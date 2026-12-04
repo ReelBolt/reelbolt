@@ -212,7 +212,7 @@ log "3/7 starting the enrolled worker"
 WORKER_PID=$!
 CONNECTED=0
 for _ in $(seq 1 60); do
-  if curl -s "http://127.0.0.1:$GW_PORT/metrics" | grep -q 'reelbolt_runner_connected{kind="CloudPool"} 1'; then CONNECTED=1; break; fi
+  if grep -q 'reelbolt_runner_connected{kind="CloudPool"} 1' < <(curl -s "http://127.0.0.1:$GW_PORT/metrics"); then CONNECTED=1; break; fi
   sleep 0.5
 done
 [ "$CONNECTED" = "1" ] || { tail -30 "$TMP/worker.log"; fail "the worker never showed up as a connected CloudPool runner"; }

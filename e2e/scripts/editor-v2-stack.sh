@@ -206,7 +206,7 @@ check_ports() {
   local mine p
   mine=$(docker ps --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Ports}}')
   for p in 18080 18443 15432 19000 15674 15675; do
-    if ss -ltnH 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$p\$" && ! grep -q ":$p->" <<<"$mine"; then
+    if grep -qE "[:.]$p\$" < <(ss -ltnH 2>/dev/null | awk '{print $4}') && ! grep -q ":$p->" <<<"$mine"; then
       die "port $p is already in use by something outside $PROJECT; free it or stop that process yourself"
     fi
   done

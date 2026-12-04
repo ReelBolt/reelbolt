@@ -11,7 +11,7 @@ import nextTypescript from 'eslint-config-next/typescript';
 // gain a literal string in its markup again: the list only grows. See docs/i18n.md.
 const migrated = JSON.parse(readFileSync(new URL('./i18n/migrated.json', import.meta.url), 'utf8'));
 
-export default [
+const config = [
   {
     ignores: ['.next/**', 'out/**', 'next-env.d.ts', 'functions/_pick-locale.js'],
   },
@@ -32,3 +32,5 @@ export default [
     files: migrated,
   },
 ];
+
+export default config;

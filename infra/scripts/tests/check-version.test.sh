@@ -65,7 +65,7 @@ run_check() { # ROOT
 echo "1. a consistent tree"
 run_check "$scratch"
 if [ "$status" -eq 0 ]; then ok "clean tree exits 0"; else ko "clean tree exits 0 (got $status)" "$out"; fi
-if printf '%s' "$out" | grep -qF "version ok: $(cat "$scratch/VERSION")"; then
+if grep -qF "version ok: $(cat "$scratch/VERSION")" <<<"$out"; then
   ok "clean tree prints version ok"
 else
   ko "clean tree prints version ok" "$out"
@@ -78,7 +78,7 @@ ver_re="$(sed -n 1p "$scratch/VERSION" | tr -d '[:space:]' | sed 's/\./\\./g')"
 sed -i "s/${ver_re}/&-x/" "$scratch/$drifted"
 run_check "$scratch"
 if [ "$status" -eq 1 ]; then ok "drifted tree exits 1"; else ko "drifted tree exits 1 (got $status)" "$out"; fi
-if printf '%s' "$out" | grep -qF "drift: $drifted"; then
+if grep -qF "drift: $drifted" <<<"$out"; then
   ok "drifted tree names the file"
 else
   ko "drifted tree names the file" "$out"
@@ -97,7 +97,7 @@ echo "3. a missing surface"
 rm "$scratch/web/lib/version.ts"
 run_check "$scratch"
 if [ "$status" -eq 1 ]; then ok "missing surface exits 1"; else ko "missing surface exits 1 (got $status)" "$out"; fi
-if printf '%s' "$out" | grep -qF "drift: web/lib/version.ts"; then
+if grep -qF "drift: web/lib/version.ts" <<<"$out"; then
   ok "missing surface names the file"
 else
   ko "missing surface names the file" "$out"

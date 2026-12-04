@@ -81,7 +81,7 @@ for hostile in "compositor-linux-x64-gnu}\$(touch\${IFS}$canary)\${y" "composito
   ( export FAKE_PROBE="FREE /usr/bin/ffmpeg\nCFILE $hdir/libavcodec.so\nNONFREE $hdir/ffmpeg"; expect_fail "hostile directory name fails the gate: ${hostile:0:40}" "not a known Remotion compositor package\|not under @remotion\|not a known" )
 done
 [ ! -e "$canary" ] && ok "hostile directory names executed nothing" || ko "a hostile directory name executed a command"
-( export FAKE_PROBE=""; o="$(run)" && echo "$o" | grep -q "gate: passed" ) && ok "image with no ffmpeg passes" || ko "image with no ffmpeg failed"
+( export FAKE_PROBE=""; o="$(run)" && grep -q "gate: passed" <<<"$o" ) && ok "image with no ffmpeg passes" || ko "image with no ffmpeg failed"
 ( export FAKE_NO_IMAGE=1; "$script" --image img --bundle-dir "$b" >/dev/null 2>&1 && exit 1 || exit 0 ) && ok "unknown image: refused" || ko "unknown image accepted"
 
 passed="$(grep -c '^ok$' "$work/results" || true)"; failed="$(grep -c '^ko$' "$work/results" || true)"

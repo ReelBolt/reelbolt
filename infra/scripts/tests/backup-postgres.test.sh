@@ -97,7 +97,7 @@ ko() {
 step() { printf '\n== %s\n' "$1"; }
 
 assert_contains() { # NAME HAYSTACK NEEDLE
-  if printf '%s' "$2" | grep -qF -- "$3"; then
+  if grep -qF -- "$3" <<<"$2"; then
     ok "$1"
   else
     ko "$1 (missing: $3)" "$2"
@@ -105,7 +105,7 @@ assert_contains() { # NAME HAYSTACK NEEDLE
 }
 
 assert_not_contains() { # NAME HAYSTACK NEEDLE
-  if printf '%s' "$2" | grep -qF -- "$3"; then
+  if grep -qF -- "$3" <<<"$2"; then
     ko "$1 (unexpectedly present: $3)" "$2"
   else
     ok "$1"
@@ -262,7 +262,7 @@ else
   ko "exactly one object under dumps/ (found $count)" "$objects_json"
 fi
 
-if printf '%s' "$name" | grep -Eq '^reelbolt-[0-9]{8}T[0-9]{6}Z\.tar\.age$'; then
+if grep -Eq '^reelbolt-[0-9]{8}T[0-9]{6}Z\.tar\.age$' <<<"$name"; then
   ok "the object is named dumps/reelbolt-<ts>.tar.age ($name)"
 else
   ko "the object is named dumps/reelbolt-<ts>.tar.age (got '$name')"
@@ -285,7 +285,7 @@ else
 fi
 
 assert_contains "the log line carries the object key" "$log_line" "dumps/$name"
-if printf '%s' "$log_line" | grep -Eq 'sha256=[0-9a-f]{64}'; then
+if grep -Eq 'sha256=[0-9a-f]{64}' <<<"$log_line"; then
   ok "the log line carries a sha256 of the ciphertext"
 else
   ko "the log line carries a sha256 of the ciphertext" "$log_line"

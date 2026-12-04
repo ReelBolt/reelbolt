@@ -33,7 +33,7 @@ refuse_project() {
     echo "E2E_PROJECT is empty; refusing (an empty project name means the default stack)." >&2
     exit 2
   fi
-  if ! printf '%s' "$lower" | grep -Eq '^[a-z0-9][a-z0-9_-]*$'; then
+  if ! grep -Eq '^[a-z0-9][a-z0-9_-]*$' <<<"$lower"; then
     echo "E2E_PROJECT='$name' is not a valid compose project name ([a-z0-9][a-z0-9_-]*)." >&2
     exit 2
   fi

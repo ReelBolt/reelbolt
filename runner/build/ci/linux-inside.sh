@@ -84,10 +84,10 @@ case "$got" in
 esac
 out=$("$dist/reelbolt-runner" update --check 2>&1 || true)
 if [ "${HAS_KEY:-false}" = "true" ]; then
-	if printf '%s' "$out" | grep -q "no release public key"; then
+	if grep -q "no release public key" <<<"$out"; then
 		echo "::error::the release public key was not stamped into the binary"; printf '%s\n' "$out"; exit 1
 	fi
-elif ! printf '%s' "$out" | grep -q "no release public key"; then
+elif ! grep -q "no release public key" <<<"$out"; then
 	echo "::error::this build was supposed to carry no trust root and did not say so"; printf '%s\n' "$out"; exit 1
 fi
 
