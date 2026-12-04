@@ -100,13 +100,21 @@ public class ColorGradeRoomStepExecutor : RoomStepExecutorBase<ColorGradePlanOut
         ILogger<ColorGradeRoomStepExecutor> logger,
         IDecisionGate? decisionGate = null,
         IInferenceProviderResolver? decisionResolver = null,
-        IDecisionClientFactory? decisionClientFactory = null)
+        IDecisionClientFactory? decisionClientFactory = null,
+        RoomTeamEventPublisher? teamEvents = null)
         : base(chatClients, toolProvider, agentRegistry, workspace, executionContextAccessor, logger,
-            decisionGate, decisionResolver, decisionClientFactory)
+            decisionGate, decisionResolver, decisionClientFactory, teamEvents)
     {
     }
 
+    /// <inheritdoc />
+    protected override ReelBolt.WorkflowEngine.Agents.AgentRunResult ReconcileDirectWrite(
+        ReelBolt.WorkflowEngine.Agents.AgentRunResult result, IReadOnlyList<ReelBolt.Shared.Workflows.RunTimeline.TimelineAction> written) =>
+        RunTimeline.ColoristDirectWrite.Reconcile(result, written);
+
     public override StepType StepType => StepType.ColorGradeRoom;
+
+    protected override bool RunsAsDecisionSourceOnNewEngine => true;
 
     protected override string RoomKind => "ColorGradeRoom";
 

@@ -48,6 +48,7 @@ export function estimateBasisLabelMsg(basis: CreditEstimateBasis): Msg | string 
     case 'AgentTypeHistory': return msg('billing.estimate.basis.agentTypeHistory');
     case 'OwnProvider': return msg('billing.estimate.basis.ownProvider');
     case 'AudioGeneration': return msg('billing.estimate.basis.audioGeneration');
+    case 'VideoGeneration': return msg('billing.estimate.basis.videoGeneration');
     default: return basis;
   }
 }

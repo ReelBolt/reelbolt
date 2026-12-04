@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { doc, media, track } from '../../__tests__/fixtures';
-import { ANALYSIS_KINDS, KIND_LABEL, describeKind, eventTypeCounts, documentFileIds, documentMediaRefs, MAX_ANALYSIS_SOURCES, mergeFileAnalysis, shotMotion, type FileAnalysisData } from '../media-analysis';
+import { ANALYSIS_KINDS, KIND_LABEL, describeKind, eventTypeCounts, documentFileIds, documentMediaRefs, MAX_ANALYSIS_SOURCES, mergeFileAnalysis, notApplicableReason, shotMotion, type FileAnalysisData, type KindStatus, type MediaAnalysisStatus } from '../media-analysis';
 import { readTranscript } from '../../transcript/transcript';
 import { readShots } from '../../cut/cut';
 import { sourceMatcher } from '../analysis';
@@ -96,5 +96,34 @@ describe('render-output (stepResult) clips', () => {
     const seed = { stepResultId: 's', artifact: {}, sources: [] };
     const merged = mergeFileAnalysis(seed, [{ mediaRef: `step_result:${STEP}`, projectFileId: null, silence: null, shots: null, motion: null, transcript: [{ text: 'hi', startSec: 0, endSec: 1, estimated: false }] }], only);
     expect(merged?.sources).toEqual([{ sourceIndex: 0, projectFileId: null, mediaRef: `step_result:${STEP}` }]);
+  });
+});
+
+describe('notApplicableReason', () => {
+  const NO_KIND: KindStatus = { state: 'none', reason: null, requestId: null, updatedAt: null, summary: null };
+  const state = (kind: keyof MediaAnalysisStatus['kinds'], over: Partial<KindStatus>): MediaAnalysisStatus => ({
+    mediaRef: 'file:x',
+    kinds: { silence: NO_KIND, shots: NO_KIND, motion: NO_KIND, transcript: NO_KIND, beats: NO_KIND, events: NO_KIND, [kind]: { ...NO_KIND, ...over } },
+  });
+  const audio = 'This file has no audio track.';
+  const picture = 'This file has no picture, so there are no shots or motion to find.';
+
+  it('returns the sentence when every source says the kind cannot apply', () => {
+    expect(notApplicableReason([state('transcript', { state: 'not_applicable', reason: audio })], 'transcript')).toBe(audio);
+    expect(notApplicableReason([state('shots', { state: 'not_applicable', reason: picture })], 'shots')).toBe(picture);
+    expect(notApplicableReason([state('transcript', { state: 'not_applicable', reason: audio }), state('transcript', { state: 'not_applicable', reason: audio })], 'transcript')).toBe(audio);
+  });
+
+  it('is null when a source can produce the kind, is unreadable, or has no opinion yet', () => {
+    expect(notApplicableReason([state('transcript', { state: 'not_applicable', reason: audio }), state('transcript', { state: 'ready', reason: null })], 'transcript')).toBeNull();
+    expect(notApplicableReason([state('transcript', { state: 'not_applicable', reason: audio }), null], 'transcript')).toBeNull();
+    expect(notApplicableReason([state('transcript', {})], 'transcript')).toBeNull();
+    expect(notApplicableReason(undefined, 'transcript')).toBeNull();
+    expect(notApplicableReason([state('silence', { state: 'not_applicable', reason: audio })], 'transcript')).toBeNull();
+  });
+
+  it('describeKind repeats the service sentence for a not-applicable kind', () => {
+    expect(describeKind('transcript', { ...NO_KIND, state: 'not_applicable', reason: audio })).toBe(audio);
+    expect(describeKind('shots', { ...NO_KIND, state: 'not_applicable', reason: null })).toBe('This kind cannot apply to this file.');
   });
 });

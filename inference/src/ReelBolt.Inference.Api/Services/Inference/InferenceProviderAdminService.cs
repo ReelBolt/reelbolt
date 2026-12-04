@@ -44,7 +44,7 @@ public sealed record AdminOutcome<T>(AdminStatus Status, T? Value = default, obj
     public static AdminOutcome<T> PaymentRequired() => new(AdminStatus.PaymentRequired, default, new
     {
         error = InferenceProviderAdminService.ByoNotInPlanCode,
-        message = "Your plan does not include bringing your own inference provider. Upgrade to add one."
+        message = "Your plan does not include bringing your own inference provider. " + ReelBolt.Shared.Billing.PurchaseWording.ProviderUpgrade
     });
 }
 

@@ -13,6 +13,7 @@ export type ExecutionStreamEventType =
   | 'step.tool-called'
   | 'step.reasoning'
   | 'step.chat-turn'
+  | 'team.event'
   | 'execution.running'
   | 'execution.completed'
   | 'execution.failed';
@@ -39,6 +40,7 @@ const STREAM_EVENT_TYPES: ExecutionStreamEventType[] = [
   'step.tool-called',
   'step.reasoning',
   'step.chat-turn',
+  'team.event',
   'execution.running',
   'execution.completed',
   'execution.failed',

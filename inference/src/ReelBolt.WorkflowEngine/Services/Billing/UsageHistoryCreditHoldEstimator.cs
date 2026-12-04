@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -6,6 +8,8 @@ using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.Metering;
 using ReelBolt.Shared.Styles;
+using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.Workflows.ChangeRequests;
 using ReelBolt.WorkflowEngine.Data;
 using ReelBolt.WorkflowEngine.Services.Briefs;
 
@@ -76,6 +80,14 @@ public interface ICreditHoldEstimator
     }
 
     /// <summary>
+    /// What each seat of the run's team steps would hold as an ordinary step, by StepOrder (the plan zeroes a seat's own hold: the Team
+    /// step holds for them). Empty when the run has no team or the plan could not be computed.
+    /// </summary>
+    ValueTask<IReadOnlyDictionary<int, long>> RunTeamSeatHoldsAsync(
+        Guid organizationId, IReadOnlyList<WorkflowStep> runSteps, int? outputResolution, CancellationToken ct = default)
+        => ValueTask.FromResult<IReadOnlyDictionary<int, long>>(new Dictionary<int, long>());
+
+    /// <summary>
     /// B6c: the hold for a <see cref="StepType.VideoGenerate"/> step, sized from its OWN settings —
     /// the clips it will order, at the per-second rate card price the settlement will use
     /// (<see cref="VideoGenerateCreditPricing"/>). <c>null</c> when the step cannot be priced that
@@ -85,6 +97,18 @@ public interface ICreditHoldEstimator
     /// </summary>
     ValueTask<long?> TryVideoGenerateHoldMillisAsync(
         string? videoGenerateConfigJson, CancellationToken ct = default);
+
+    /// <summary>
+    /// The exact hold for a <see cref="StepType.Voiceover"/> step whose lines are known before it runs
+    /// (<see cref="ReelBolt.Shared.Workflows.VoiceoverSourceKind.Inline"/>): the UTF-8 bytes of the
+    /// sanitized text the synthesis will meter, priced at the resolved model's <c>TtsInputBytes</c>
+    /// row. <c>null</c> when the text is only known at run time (a referenced step's output) or the
+    /// provider or price cannot be resolved; the caller then takes the cold-start profile, never a
+    /// zero hold. The default answers null.
+    /// </summary>
+    ValueTask<long?> TryVoiceoverHoldMillisAsync(
+        string? voiceoverConfigJson, Guid projectId, string? overridesJson, CancellationToken ct = default)
+        => ValueTask.FromResult<long?>(null);
 
     /// <summary>
     /// T-108: the hold for a <see cref="StepType.AudioGenerate"/> step, sized from its OWN settings — takes x the
@@ -188,6 +212,205 @@ public sealed class UsageHistoryCreditHoldEstimator(
                 "Pricing a VideoGenerate step's credit hold from its own settings failed; falling back to B0's default");
             return null;
         }
+    }
+
+    /// <summary>
+    /// The exact Voiceover hold when the lines are Inline: the UTF-8 length of the sanitized text the
+    /// synthesis will meter, priced at the resolved model's TtsInputBytes row. Null (fallback) for a
+    /// referenced source, an unreadable config, no provider or no price.
+    /// </summary>
+    public async ValueTask<long?> TryVoiceoverHoldMillisAsync(
+        string? voiceoverConfigJson, Guid projectId, string? overridesJson, CancellationToken ct = default)
+    {
+        if (videoProviders is null || prices is null || string.IsNullOrWhiteSpace(voiceoverConfigJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            VoiceoverStepConfig? config = VoiceoverStepConfig.Parse(voiceoverConfigJson);
+            if (config?.Source is not { Kind: VoiceoverSourceKind.Inline, Lines: { Count: > 0 } lines })
+            {
+                return null;
+            }
+
+            IReadOnlyList<GlossaryEntry> glossary = await LoadProjectGlossaryAsync(projectId, ct).ConfigureAwait(false);
+            if (config.PronunciationOverrides is { Count: > 0 } stepOverrides)
+            {
+                HashSet<string> covered = new(
+                    stepOverrides.Select(o => o.Term.Normalize(NormalizationForm.FormC)),
+                    StringComparer.OrdinalIgnoreCase);
+                glossary = [.. glossary.Where(g => !covered.Contains(g.Term.Normalize(NormalizationForm.FormC)))];
+            }
+
+            Dictionary<int, LineOverride> lineOverrides = ParseLineOverrides(overridesJson, lines.Count);
+
+            long bytes = 0;
+            for (int i = 0; i < lines.Count; i++)
+            {
+                LineOverride? lineOverride = lineOverrides.TryGetValue(i, out LineOverride? found) ? found : null;
+                string effectiveText = lineOverride?.Text ?? lines[i].Text;
+                string sanitized = VoiceoverTextSanitizer.Sanitize(effectiveText, int.MaxValue);
+                if (string.IsNullOrWhiteSpace(sanitized))
+                {
+                    continue;
+                }
+
+                IReadOnlyList<GlossaryEntry> lineGlossary = lineOverride is { Pronunciation.Count: > 0 } own
+                    ? [.. own.Pronunciation, .. glossary.Where(g => !own.Pronunciation.Any(o => string.Equals(o.Term, g.Term, StringComparison.OrdinalIgnoreCase)))]
+                    : glossary;
+                string spoken = lineGlossary.Count > 0
+                    ? PronunciationRespeller.Apply(sanitized, lineGlossary).Text
+                    : sanitized;
+                bytes += Encoding.UTF8.GetByteCount(spoken);
+            }
+
+            if (bytes <= 0)
+            {
+                return null;
+            }
+
+            ResolvedSpeechSynthesisProvider? provider = await videoProviders
+                .ResolveSpeechSynthesisAsync(config.ProviderId, ct)
+                .ConfigureAwait(false);
+            if (provider is null)
+            {
+                return null;
+            }
+
+            string model = string.IsNullOrWhiteSpace(config.Model) ? provider.ModelName : config.Model;
+            PriceQuote quote = await prices.PriceAsync(
+                new PriceRequest(
+                    provider.ProviderId, provider.AccountId, provider.Kind,
+                    InferenceProviderCapability.SpeechSynthesis, model, UsageKind.TtsInputBytes, null,
+                    MeteringChatClient.BillingModeOf(provider.OrganizationId), bytes),
+                ct).ConfigureAwait(false);
+            return Math.Max(0, quote.CreditsMillis);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex,
+                "Pricing a Voiceover step's exact credit hold from its inline text failed; falling back to the cold-start profile");
+            return null;
+        }
+    }
+
+    private async Task<IReadOnlyList<GlossaryEntry>> LoadProjectGlossaryAsync(Guid projectId, CancellationToken ct)
+    {
+        await using WorkflowEngineDbContext db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var rows = await db.ProjectPronunciationEntries
+            .AsNoTracking()
+            .Where(e => e.ProjectId == projectId)
+            .Select(e => new { e.Term, e.Spelling, e.CaseSensitive })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [.. rows
+            .OrderBy(r => r.Term, StringComparer.Ordinal)
+            .Select(r => new GlossaryEntry(r.Term, r.Spelling, r.CaseSensitive))];
+    }
+
+    private sealed record LineOverride(string? Text, IReadOnlyList<GlossaryEntry> Pronunciation);
+
+    private static Dictionary<int, LineOverride> ParseLineOverrides(string? overridesJson, int lineCount)
+    {
+        Dictionary<int, LineOverride> map = [];
+        if (string.IsNullOrWhiteSpace(overridesJson))
+        {
+            return map;
+        }
+
+        try
+        {
+            Dictionary<string, Dictionary<string, JsonElement>>? overrides = JsonSerializer.Deserialize<
+                Dictionary<string, Dictionary<string, JsonElement>>>(overridesJson, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            if (overrides is null)
+            {
+                return map;
+            }
+
+            string? starText = null;
+            List<GlossaryEntry> starPronunciation = [];
+            Dictionary<int, string> lineText = [];
+            Dictionary<int, List<GlossaryEntry>> linePronunciation = [];
+            foreach ((string id, Dictionary<string, JsonElement> fields) in overrides)
+            {
+                bool star = id == ChangeRequestValidator.AllItems;
+                int index = -1;
+                if (!star && !(id.StartsWith("vo", StringComparison.Ordinal) && int.TryParse(id.AsSpan(2), out index)))
+                {
+                    continue;
+                }
+
+                string? text = fields.TryGetValue("text", out JsonElement textElement) && textElement.ValueKind == JsonValueKind.String
+                    ? textElement.GetString()
+                    : null;
+                List<GlossaryEntry> pronunciation = ParsePronunciation(fields);
+
+                if (star)
+                {
+                    starText = text ?? starText;
+                    starPronunciation.AddRange(pronunciation);
+                }
+                else
+                {
+                    if (text is not null)
+                    {
+                        lineText[index] = text;
+                    }
+
+                    if (pronunciation.Count > 0)
+                    {
+                        linePronunciation[index] = pronunciation;
+                    }
+                }
+            }
+
+            for (int i = 0; i < lineCount; i++)
+            {
+                string? text = lineText.TryGetValue(i, out string? ownText) ? ownText : starText;
+                List<GlossaryEntry> own = linePronunciation.TryGetValue(i, out List<GlossaryEntry>? entries) ? entries : [];
+                IReadOnlyList<GlossaryEntry> pronunciation =
+                    [.. own, .. starPronunciation.Where(s => !own.Any(o => string.Equals(o.Term, s.Term, StringComparison.OrdinalIgnoreCase)))];
+                if (text is not null || pronunciation.Count > 0)
+                {
+                    map[i] = new LineOverride(text, pronunciation);
+                }
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return map;
+    }
+
+    private static List<GlossaryEntry> ParsePronunciation(Dictionary<string, JsonElement> fields)
+    {
+        List<GlossaryEntry> entries = [];
+        if (!fields.TryGetValue("pronunciation", out JsonElement pronunciation) || pronunciation.ValueKind != JsonValueKind.Array)
+        {
+            return entries;
+        }
+
+        foreach (JsonElement entry in pronunciation.EnumerateArray())
+        {
+            string? term = entry.ValueKind == JsonValueKind.Object && entry.TryGetProperty("term", out JsonElement t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
+            string? spelling = entry.ValueKind == JsonValueKind.Object && entry.TryGetProperty("spelling", out JsonElement s) && s.ValueKind == JsonValueKind.String ? s.GetString() : null;
+            if (PronunciationGlossaryValidator.Validate(term, spelling).Count > 0)
+            {
+                continue;
+            }
+
+            entries.Add(new GlossaryEntry(
+                PronunciationGlossaryValidator.Normalize(term!), PronunciationGlossaryValidator.Normalize(spelling!), false));
+        }
+
+        return entries;
     }
 
     /// <summary>T-108's AudioGenerate arm: the same posture as the VideoGenerate one (a failure is a null, never a 0).</summary>
@@ -394,6 +617,30 @@ public sealed class UsageHistoryCreditHoldEstimator(
         // hold at the run's resolution — the p90, else B0's default low, by the same resolution rule.
         return await HoldMillisAsync(
             organizationId, step.StepType, step.AgentDefinitionId, step.AgentDefinition?.AgentType, outputResolution, ct).ConfigureAwait(false);
+    }
+
+    public async ValueTask<IReadOnlyDictionary<int, long>> RunTeamSeatHoldsAsync(
+        Guid organizationId, IReadOnlyList<WorkflowStep> runSteps, int? outputResolution, CancellationToken ct = default)
+    {
+        if (organizationId == Guid.Empty)
+        {
+            return new Dictionary<int, long>();
+        }
+
+        try
+        {
+            RunHoldPlan plan = await PlanAsync(organizationId, runSteps, outputResolution, ct).ConfigureAwait(false);
+            return plan.TeamSeatHolds ?? new Dictionary<int, long>();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Planning the team seat holds for organization {OrganizationId} failed", organizationId);
+            return new Dictionary<int, long>();
+        }
     }
 
     private static int IndexOf(IReadOnlyList<WorkflowStep> runSteps, WorkflowStep step)

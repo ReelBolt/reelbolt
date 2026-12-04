@@ -274,6 +274,50 @@ public class NonChatMeteringTests
     }
 
     [Fact]
+    public async Task A_fal_scribe_transcription_records_AsrAudioSeconds_against_the_org_at_the_published_rate()
+    {
+        Guid capabilityId = Guid.NewGuid();
+        Guid organizationId = Guid.NewGuid();
+        ModelPriceService prices = new(new FalScribePriceSource(capabilityId));
+        CapturingSink sink = new();
+        UsageRecorder recorder = new(prices, sink, NullLogger<UsageRecorder>.Instance);
+        ResolvedTranscriptionProvider provider = new(
+            capabilityId, "fal-scribe", InferenceProviderKind.FalAi, "https://queue.fal.run",
+            FalAiScribeTranscriptionClient.DefaultModel, "k", 60);
+        ITranscriptionClient client = new MeteringTranscriptionClient(new FakeTranscription(), provider, recorder);
+
+        using (UsageScope.Begin(organizationId, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), UsageSource.Workflow))
+        await using (MemoryStream stream = new(Wav(16_000, 2.5)))
+        {
+            await client.TranscribeAsync(stream, "a.wav", null, true, CancellationToken.None);
+        }
+
+        UsageEvent row = (await Flush(recorder, sink)).Should().ContainSingle().Subject;
+        row.OrganizationId.Should().Be(organizationId);
+        row.Kind.Should().Be(UsageKind.AsrAudioSeconds);
+        row.Quantity.Should().Be(2.5m);
+        row.ProviderKind.Should().Be(InferenceProviderKind.FalAi);
+        row.CostUsd.Should().BeApproximately(2.5m * 0.000133333333m, 0.0000001m);
+    }
+
+    private sealed class FalScribePriceSource(Guid capabilityId) : IModelPriceSource
+    {
+        private static readonly DateTime Past = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        public Task<ModelPriceSnapshot> LoadAsync(CancellationToken ct)
+        {
+            SuggestedPrice price = ReelBolt.Inference.Api.Services.Billing.PriceBook.SuggestFor(
+                InferenceProviderKind.FalAi, InferenceProviderCapability.Transcription,
+                FalAiScribeTranscriptionClient.DefaultModel).Single();
+            return Task.FromResult(new ModelPriceSnapshot(
+                [new PricedCapability(capabilityId, Guid.NewGuid(), null, InferenceProviderKind.FalAi,
+                    InferenceProviderCapability.Transcription, FalAiScribeTranscriptionClient.DefaultModel)],
+                [ReelBolt.Inference.Api.Services.Billing.PriceBook.ToRow(capabilityId, price, Past)],
+                []));
+        }
+    }
+
+    [Fact]
     public async Task Transcription_decorator_does_not_record_when_the_duration_cannot_be_read()
     {
         (UsageRecorder recorder, CapturingSink sink) = NewRecorder();

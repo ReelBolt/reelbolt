@@ -571,6 +571,7 @@ internal sealed class LocalObjectStoreWorkspace : IProjectFileWorkspace
 {
     private readonly string _objectRoot;
     private readonly ConcurrentQueue<string> _uploadedKeys = new();
+    private readonly TaskCompletionSource _downloadStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _downloadCount;
 
     public LocalObjectStoreWorkspace(string objectRoot) => _objectRoot = objectRoot;
@@ -586,12 +587,15 @@ internal sealed class LocalObjectStoreWorkspace : IProjectFileWorkspace
 
     public int DownloadCount => Volatile.Read(ref _downloadCount);
 
+    public Task DownloadStarted => _downloadStarted.Task;
+
     public IReadOnlyList<string> UploadedKeys => _uploadedKeys.ToArray();
 
     public async Task DownloadStorageKeyToFileAsync(
         Guid projectId, string storageKey, string destinationPath, CancellationToken ct)
     {
         Interlocked.Increment(ref _downloadCount);
+        _downloadStarted.TrySetResult();
 
         if (DownloadGate is { } gate)
         {
@@ -716,12 +720,24 @@ internal sealed class LocalObjectStoreWorkspace : IProjectFileWorkspace
 internal sealed class RecordingProgressSink : IMediaDerivativeProgressSink
 {
     private readonly ConcurrentQueue<MediaDerivativeProgressUpdate> _updates = new();
+    private readonly TaskCompletionSource _reported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _failed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public IReadOnlyList<MediaDerivativeProgressUpdate> Updates => _updates.ToArray();
 
     public IReadOnlyList<MediaDerivativeProgressStage> Stages => _updates.Select(u => u.Stage).ToArray();
 
-    public void Report(MediaDerivativeProgressUpdate update) => _updates.Enqueue(update);
+    public Task Reported => _reported.Task;
+
+    public Task Failed => _failed.Task;
+
+    public void Report(MediaDerivativeProgressUpdate update)
+    {
+        _updates.Enqueue(update);
+        _reported.TrySetResult();
+        if (update.Stage == MediaDerivativeProgressStage.Failed)
+            _failed.TrySetResult();
+    }
 }
 
 /// <summary>

@@ -80,13 +80,16 @@ public class DailiesRoomStepExecutor : RoomStepExecutorBase<TakeSelectionOutput>
         ILogger<DailiesRoomStepExecutor> logger,
         IDecisionGate? decisionGate = null,
         IInferenceProviderResolver? decisionResolver = null,
-        IDecisionClientFactory? decisionClientFactory = null)
+        IDecisionClientFactory? decisionClientFactory = null,
+        RoomTeamEventPublisher? teamEvents = null)
         : base(chatClients, toolProvider, agentRegistry, workspace, executionContextAccessor, logger,
-            decisionGate, decisionResolver, decisionClientFactory)
+            decisionGate, decisionResolver, decisionClientFactory, teamEvents)
     {
     }
 
     public override StepType StepType => StepType.DailiesRoom;
+
+    protected override bool RunsAsDecisionSourceOnNewEngine => true;
 
     protected override string RoomKind => "DailiesRoom";
 

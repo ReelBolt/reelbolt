@@ -2,12 +2,12 @@
 title: Cos'è ReelBolt
 sidebar_position: 1
 description: Scegli cosa vuoi creare con ReelBolt, da un video promozionale al taglio dei tuoi filmati, ai sottotitoli, a una voce, a un doppiaggio o a una miniatura, e trova la pagina che ti mostra come fare.
-i18n_source_sha: 74f4a4a462f9ceab26a8a9a1c55411bc3828290e
+i18n_source_sha: 70bc32d5ad9e2eec34fe19f194accb8fc60cbc21
 ---
 
 :::note Versione alpha
 
-ReelBolt 0.4.0-alpha — alpha pubblica. Aspettati qualche spigolo: le cose potrebbero cambiare.
+ReelBolt 0.5.0 — alpha pubblica. Aspettati qualche spigolo: le cose potrebbero cambiare.
 
 L'accesso anticipato significa che le funzioni possono cambiare, che non c'è alcuna garanzia di livello di servizio e che il tuo feedback è benvenuto.
 

@@ -398,8 +398,10 @@ public class VideoStoryEditorAgent : ReelBoltAgentBase
           the later span loses the part the earlier one already played.
         - Without such a request keep the source order. Reordering a person speaking breaks what they are
           saying; reorder whole thoughts or whole shots, never the middle of a sentence.
-        - Where a workflow plays one clip only in its own order, your list is put back in source order for
-          you, so asking for a different order can never break the edit.
+        - Say it with the "order" field of your decision. Set "order" to "asListed" ONLY when the brief or notes ask
+          for a structure (the result first, a hook, a story order): the film then plays your Keep spans in exactly the
+          order you list them. Otherwise leave "order" out (or "source"): the compile keeps source order and puts a
+          reordered list back, so asking for a different order without it can never break the edit.
 
         ## Tools
 

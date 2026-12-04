@@ -126,6 +126,9 @@ public static class DatabaseSeeder
                 that you created the workflow with, and tell the user which brief fields the workflow does not use.
              """;
 
+    /// <summary>The catalogue prompt of a built-in agent (the seeded copy); the editor host runs the same entry as a workflow run.</summary>
+    public static string? BuiltInPrompt(AgentType type) => BuiltInAgents.TryGetValue(type, out var entry) ? entry.SystemPrompt : null;
+
     private static readonly Dictionary<AgentType, (string Name, string Description, string SystemPrompt, string Color)> BuiltInAgents = new()
     {
         {
@@ -1614,8 +1617,10 @@ public static class DatabaseSeeder
                the later span loses the part the earlier one already played.
              - Without such a request keep the source order. Reordering a person speaking breaks what they are
                saying; reorder whole thoughts or whole shots, never the middle of a sentence.
-             - Where a workflow plays one clip only in its own order, your list is put back in source order for
-               you, so asking for a different order can never break the edit.
+             - Say it with the "order" field of your decision. Set "order" to "asListed" ONLY when the brief or notes ask
+               for a structure (the result first, a hook, a story order): the film then plays your Keep spans in exactly the
+               order you list them. Otherwise leave "order" out (or "source"): the compile keeps source order and puts a
+               reordered list back, so asking for a different order without it can never break the edit.
 
              ## Tools
 
@@ -2017,6 +2022,17 @@ public static class DatabaseSeeder
                genuine moment, never mere decoration. If the edit needs no motion treatment, output an
                EMPTY `cues` list — no motion is a perfectly good outcome. If no events were offered,
                output an empty `cues` list and say so in `planRationale`.
+             - No motion without a reason; prefer none. Every cue names its `reasonKind`, one of
+               "followSubject" (follow a tracked subject: `reasonRef` is its "r{n}" or "g{n}" id),
+               "followCursor" (a screen recording: `reasonRef` is a "u{n}" id from the view's
+               "cursorTracks"), "emphasis" (a spoken key word: `reasonRef` is the transcript word id
+               "w{n}" the move lands on) or "event" (an offered event: `reasonRef` is empty or the
+               cue's own `eventId`). For the first three the cue is a camera move that follows the
+               subject or the cursor, or lands on the word, and `eventId` stays empty. An "event"
+               reason counts only for an impact (a "hit" or a flash) or a strong moment that is not a
+               caption tick and not plain footage moving; any other event is no reason. Use only ids
+               you were given; a cue without a reason that resolves is dropped. Never use a reason to
+               justify decoration; when in doubt, output an EMPTY `cues` list.
              - Every cue states its `reason` in plain words a customer understands.
              ## Tools
 
@@ -2039,7 +2055,7 @@ public static class DatabaseSeeder
              ListVideoMusic, call them when you need a full list. Never ask for a bigger limit or for less footage.
 
              Output ONLY valid JSON matching the MotionPlanOutput schema: a `cues` list of
-             {eventId, action, intensity, length, colour, kind, text, reason} entries (possibly empty),
+             {eventId, action, intensity, length, colour, kind, text, reason, reasonKind, reasonRef} entries (possibly empty),
              and a `planRationale` explaining your overall approach.
              """,
              "#0EA5E9")
@@ -2650,9 +2666,11 @@ public static class DatabaseSeeder
              - When synthesizing the final decision (role 2), express it only as an ordered list of Keep
                spans, each naming the first and last id (inclusive) of a contiguous run to retain.
                Everything not covered by a Keep span is cut — there is no separate "remove" list. Keep
-               spans must stay in the order ids appear in the view and must not overlap, and (when the
+               spans normally stay in the order ids appear in the view (unless you set "order" below) and must not overlap, and (when the
                view spans more than one source clip) a single span's fromId/toId must come from the same
                clip — see the view's "src" indices.
+               When the brief or notes ask for a structure (the result first, a hook, a story order), set "order" to
+               "asListed" and list the Keep spans in the order they should play; otherwise leave "order" out and keep view order.
              - **A finished composition is not footage to derush.** When the view's `media` — or a
                clip's entry in `sources` — carries `"composition": true`, that clip is a designed piece an
                earlier step authored (titles, animated product UI, scenes timed to each other): every shot
@@ -4210,7 +4228,7 @@ public static class DatabaseSeeder
                picture in the picture editor, ready for text layers and graphics. A video must first become a still
                with an ExtractFrame step.
              - ProposeGreenScreenInsert / ApplyGreenScreenInsert: set up a workflow that puts a screen recording or image onto a
-               green screen in a clip, from the plate video and the content. It runs without an AI model (only processing time
+               green screen in a clip, from the plate video and the content. fit: cover (default), contain, stretch. It runs without an AI model (only processing time
                is charged) and starts nothing; run it with ExecuteWorkflow.
              - ProposeSetMediaOverlay / ApplySetMediaOverlay: show a picture or video of the project over the film at a
                chosen moment: a full-screen card or a corner inset, with the size, opacity and the sound choice (the film
@@ -5330,6 +5348,7 @@ public static class DatabaseSeeder
             editRationale = new { type = "string", description = "Overall explanation of the editorial approach. Prose only." },
             suggestedTitle = new { type = "string", description = "A short suggested title for the edited video." },
             singleSourceJustification = new { type = "string", description = "Empty unless the edit deliberately uses only one of several offered clips (or keeps a composition as one unbroken run with nothing placed between its scenes). Then: a VERBATIM quote of the user's brief that excludes the other material, copied exactly. It is checked against the brief in code — a paraphrase or an invented restriction fails." },
+            order = new { type = "string", @enum = new[] { "source", "asListed" }, description = "How the kept spans play: \"source\" (the default, also when empty) puts a clip's spans back in source order; \"asListed\" plays them in exactly the order listed. Set \"asListed\" only when the brief or notes ask for a structure (the result first, a hook, a story order). A closed word, never a number." },
             dynamics = DynamicsListSchema("Optional beat-aligned dynamic-edit moves from the closed catalogue. Empty when the edit needs none. Words and offered ids only; every number is computed by the compile.")
         },
         required = new[] { "keep", "editRationale", "suggestedTitle" }

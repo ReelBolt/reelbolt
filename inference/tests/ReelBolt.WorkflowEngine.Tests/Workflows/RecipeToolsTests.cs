@@ -1,3 +1,4 @@
+using ReelBolt.Shared.Workflows.Apps;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -10,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Moq;
 using ReelBolt.Inference.Api.Agents.Tools;
+using ReelBolt.Inference.Api.Controllers;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.Assistant;
 using ReelBolt.Inference.Api.Services.Auth;
@@ -17,11 +19,14 @@ using ReelBolt.Inference.Api.Services.Billing;
 using ReelBolt.Inference.Api.Services.Workflows;
 using ReelBolt.Shared.Auth;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Data.Models.Billing;
 using ReelBolt.Shared.DesignSystems;
+using ReelBolt.Shared.Editing;
 using ReelBolt.Shared.Tenancy;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.Lint;
 using ReelBolt.WorkflowEngine.Tests.Agents;
+using ReelBolt.WorkflowEngine.Tests.Billing;
 using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests.Workflows;
@@ -78,13 +83,14 @@ public class RecipeToolsTests : IDisposable
 
     private AssistantRecipeTools Tools(
         ProjectReadinessSnapshot? snapshot = null, bool emailVerified = true, IWorkflowLinter? linter = null,
-        IWorkflowCostEstimator? estimator = null, IOrganizationEntitlements? entitlements = null, Guid? as_ = null)
+        IWorkflowCostEstimator? estimator = null, IOrganizationEntitlements? entitlements = null, Guid? as_ = null,
+        INonWorkflowChargeService? charges = null, TimeProvider? clock = null)
     {
         Caller caller = new(as_ ?? _user, emailVerified);
         return new AssistantRecipeTools(
             _db, TestTenancy.Access(_db, caller), new FakeReadiness(snapshot ?? Ready),
             AssistantToolTestFactory.TemplateProvisioning(_db), new WorkflowEditDiffService(_db, _tokens), _tokens, caller,
-            entitlements, estimator, linter);
+            entitlements, estimator, linter, charges: charges, clock: clock);
     }
 
     private async Task<JsonElement> CallAsync(AssistantRecipeTools tools, string tool, Dictionary<string, object?> args, Guid? project = null)
@@ -270,6 +276,125 @@ public class RecipeToolsTests : IDisposable
         result.GetProperty("workflowName").GetString().Should().Be("Launch film");
         result.GetProperty("costClass").GetString().Should().Be("Uses credits and a voice");
         result.GetProperty("paidItems").EnumerateArray().Single().GetProperty("item").GetString().Should().Be("a narration voice");
+    }
+
+    [Fact]
+    public async Task Estimate_of_a_hidden_timeline_render_answers_the_editor_render_estimate()
+    {
+        Guid timelineId = Guid.NewGuid();
+        EditTimeline document = new(
+            id: timelineId,
+            projectId: _project.Id,
+            name: "Cut",
+            settings: new EditTimelineSettings(1920, 1080, new Rational(30, 1), 48000, new Rational(1, 1), AspectPolicy.Fit, 0),
+            tracks:
+            [
+                new Track(EditTimelineSeeder.TrackId("V1"), TrackKind.Video, "Video", null, 100, false, true, false, false, null,
+                    [new MediaClip(Guid.NewGuid(), "Clip", 0, 300, new AssetRef(AssetRefKind.ProjectFile, ProjectFileId: Guid.NewGuid()))])
+            ],
+            markers: []);
+        _db.EditTimelines.Add(new EditTimelineEntity
+        {
+            Id = timelineId,
+            ProjectId = _project.Id,
+            Name = "Cut",
+            Revision = 1,
+            DocumentJson = JsonSerializer.Serialize(document, EditTimelineJson.Options)
+        });
+        _db.CreditAccounts.Add(new CreditAccount { Id = Guid.NewGuid(), OrganizationId = _project.OrganizationId, BalanceMillis = 20_000 });
+
+        Guid workflowId = Guid.NewGuid();
+        Guid agent = _db.AgentDefinitions.First(a => a.AgentType == AgentType.VideoTransform).Id;
+        TimelineRenderStepConfig config = new(EditTimelineId: timelineId, Revision: 1);
+        _db.WorkflowDefinitions.Add(new WorkflowDefinition
+        {
+            Id = workflowId,
+            ProjectId = _project.Id,
+            Name = "Render: Cut",
+            Kind = WorkflowDefinitionKind.TimelineRender
+        });
+        _db.WorkflowSteps.Add(new WorkflowStep
+        {
+            Id = Guid.NewGuid(),
+            WorkflowDefinitionId = workflowId,
+            AgentDefinitionId = agent,
+            StepOrder = 1,
+            StepType = StepType.TimelineRender,
+            Label = "Render Cut",
+            TimelineRenderConfigJson = JsonSerializer.Serialize(config, EditTimelinesController.RenderConfigJsonOptions)
+        });
+        _db.SaveChanges();
+
+        FakeNonWorkflowCharges charges = new() { AvailableMillis = 20_000, EstimateMillis = 7_500 };
+        JsonElement result = await CallAsync(Tools(estimator: Estimator().Object, charges: charges), "EstimateWorkflowRun",
+            new() { ["workflowId"] = workflowId });
+
+        result.GetProperty("workflowName").GetString().Should().Be("Render: Cut");
+        result.GetProperty("billingEnabled").GetBoolean().Should().BeTrue();
+        result.GetProperty("usualCredits").GetProperty("low").GetDouble().Should().Be(7.5);
+        result.GetProperty("usualCredits").GetProperty("high").GetDouble().Should().Be(7.5);
+        result.GetProperty("neededToStartCredits").GetDouble().Should().Be(7.5);
+        result.GetProperty("balanceCredits").GetDouble().Should().Be(20);
+        result.GetProperty("estimateSeconds").GetDouble().Should().Be(20);
+        result.GetProperty("paidItems").EnumerateArray().Single().GetProperty("item").GetString().Should().Be("a timeline render");
+        charges.Estimates.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Estimate_of_a_standard_workflow_with_a_render_step_exposes_the_gate_figure()
+    {
+        Guid timelineId = Guid.NewGuid();
+        EditTimeline document = new(
+            id: timelineId,
+            projectId: _project.Id,
+            name: "Cut",
+            settings: new EditTimelineSettings(1920, 1080, new Rational(30, 1), 48000, new Rational(1, 1), AspectPolicy.Fit, 0),
+            tracks:
+            [
+                new Track(EditTimelineSeeder.TrackId("V1"), TrackKind.Video, "Video", null, 100, false, true, false, false, null,
+                    [new MediaClip(Guid.NewGuid(), "Clip", 0, 300, new AssetRef(AssetRefKind.ProjectFile, ProjectFileId: Guid.NewGuid()))])
+            ],
+            markers: []);
+        _db.EditTimelines.Add(new EditTimelineEntity
+        {
+            Id = timelineId,
+            ProjectId = _project.Id,
+            Name = "Cut",
+            Revision = 1,
+            DocumentJson = JsonSerializer.Serialize(document, EditTimelineJson.Options)
+        });
+        _db.CreditAccounts.Add(new CreditAccount { Id = Guid.NewGuid(), OrganizationId = _project.OrganizationId, BalanceMillis = 20_000 });
+
+        Guid workflowId = Guid.NewGuid();
+        Guid agent = _db.AgentDefinitions.First(a => a.AgentType == AgentType.VideoTransform).Id;
+        TimelineRenderStepConfig config = new(EditTimelineId: timelineId, Revision: 1);
+        _db.WorkflowDefinitions.Add(new WorkflowDefinition
+        {
+            Id = workflowId,
+            ProjectId = _project.Id,
+            Name = "Launch film",
+            Kind = WorkflowDefinitionKind.Standard
+        });
+        _db.WorkflowSteps.Add(new WorkflowStep
+        {
+            Id = Guid.NewGuid(),
+            WorkflowDefinitionId = workflowId,
+            AgentDefinitionId = agent,
+            StepOrder = 1,
+            StepType = StepType.TimelineRender,
+            Label = "Render Cut",
+            TimelineRenderConfigJson = JsonSerializer.Serialize(config, EditTimelinesController.RenderConfigJsonOptions)
+        });
+        _db.SaveChanges();
+
+        FakeNonWorkflowCharges charges = new() { AvailableMillis = 20_000, EstimateMillis = 7_500 };
+        JsonElement result = await CallAsync(Tools(estimator: Estimator().Object, charges: charges), "EstimateWorkflowRun",
+            new() { ["workflowId"] = workflowId });
+
+        result.GetProperty("renderCredits").GetProperty("high").GetDouble().Should().Be(7.5);
+        result.GetProperty("renderCredits").GetProperty("acceptEstimateCredits").GetDouble().Should().Be(7.5);
+        result.GetProperty("renderCredits").GetProperty("renderSteps").GetInt32().Should().Be(1);
+        result.GetProperty("neededToStartCredits").GetDouble().Should().Be(12, "the workflow's other estimate needs more to start");
     }
 
     [Fact]
@@ -541,7 +666,7 @@ public class RecipeToolsTests : IDisposable
     [Fact]
     public void Every_catalog_recipe_has_curated_goals_including_both_subtitles_recipes()
     {
-        WorkflowTemplateCatalog.GetAll().Where(t => !RecipeFit.HasCuratedGoals(t.Key)).Select(t => t.Key).Should().BeEmpty();
+        WorkflowTemplateCatalog.GetAll().Where(t => !ReceiptEditions.Keys.Contains(t.Key) && !RecipeFit.HasCuratedGoals(t.Key)).Select(t => t.Key).Should().BeEmpty();
         WorkflowTemplateCatalog.GetAll().Select(t => t.Key).Should().Contain(["video-subtitles", "video-subtitles-translated"]);
     }
 
@@ -746,6 +871,87 @@ public class RecipeToolsTests : IDisposable
         error.Should().StartWith(AssistantMarketplaceTools.FenceStartPrefix).And.Contain("LABEL-INJECT");
         copied.GetProperty("code").GetString().Should().Be(own.GetProperty("code").GetString());
         copied.GetProperty("communityOrigin").GetBoolean().Should().BeTrue();
+    }
+
+    private sealed class FakeModels(params AppModelCandidate[] candidates) : IAppInputModelResolverSource
+    {
+        public Guid? AskedOrganization { get; private set; }
+
+        public Task<IReadOnlyList<AppModelCandidate>> CandidatesAsync(Guid? organizationId, Guid projectId, CancellationToken ct)
+        {
+            AskedOrganization = organizationId;
+            return Task.FromResult<IReadOnlyList<AppModelCandidate>>(candidates);
+        }
+    }
+
+    private async Task<(JsonElement Result, List<IReadOnlyList<WorkflowStep>> Priced)> EstimateClipWithModelAsync(
+        FakeModels models, Guid chosen, IOrganizationEntitlements? entitlements = null, string inputId = "videoModel")
+    {
+        List<IReadOnlyList<WorkflowStep>> priced = [];
+        Mock<IWorkflowCostEstimator> estimator = Estimator();
+        estimator.Setup(e => e.EstimateAsync(It.IsAny<Guid?>(), It.IsAny<IReadOnlyList<WorkflowStep>>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+            .Callback((Guid? _, IReadOnlyList<WorkflowStep> steps, int? _, CancellationToken _) => priced.Add(steps))
+            .ReturnsAsync((Guid? _, IReadOnlyList<WorkflowStep> steps, int? _, CancellationToken _) => new WorkflowCostEstimate(
+                true, false, 4000, 9000, 12000, [], 0, 0, CreditRangeBasis.FirstRun, 0, []));
+        Caller caller = new(_user);
+        AssistantRecipeTools tools = new(
+            _db, TestTenancy.Access(_db, caller), new FakeReadiness(Ready),
+            AssistantToolTestFactory.TemplateProvisioning(_db), new WorkflowEditDiffService(_db, _tokens), _tokens, caller,
+            entitlements, costEstimator: estimator.Object, appModels: models);
+        JsonElement brief = JsonSerializer.SerializeToElement(new { inputs = new Dictionary<string, string> { ["idea"] = "steam over espresso", [inputId] = chosen.ToString() } });
+        JsonElement result = await CallAsync(tools, "EstimateWorkflowRun", new() { ["templateKey"] = "ai-clip-from-idea", ["brief"] = brief });
+        return (result, priced);
+    }
+
+    [Fact]
+    public async Task Estimate_of_a_recipe_not_created_yet_prices_the_model_the_brief_chose()
+    {
+        Guid cheap = Guid.NewGuid();
+        FakeModels models = new(new AppModelCandidate(cheap, "VideoGeneration", "MiniMax", "MiniMax-H3-Lite", "MiniMax H3 Lite", IsPlatform: true));
+
+        (JsonElement result, List<IReadOnlyList<WorkflowStep>> priced) = await EstimateClipWithModelAsync(models, cheap);
+
+        result.TryGetProperty("error", out _).Should().BeFalse(result.GetRawText());
+        WorkflowStep step = priced.Single().Single(s => s.StepType == StepType.VideoGenerate);
+        step.VideoGenerateConfigJson.Should().Contain("MiniMax-H3-Lite").And.NotContain("\"model\":\"MiniMax-H3\"");
+        models.AskedOrganization.Should().Be(_project.OrganizationId, "candidates are the caller's organization's, never another's");
+    }
+
+    [Fact]
+    public async Task Estimate_of_a_recipe_not_created_yet_refuses_a_model_that_is_not_selectable_like_a_saved_workflow()
+    {
+        FakeModels models = new(new AppModelCandidate(Guid.NewGuid(), "VideoGeneration", "MiniMax", "MiniMax-H3-Lite", "MiniMax H3 Lite", IsPlatform: true));
+
+        (JsonElement result, List<IReadOnlyList<WorkflowStep>> priced) = await EstimateClipWithModelAsync(models, Guid.NewGuid());
+
+        result.GetProperty("code").GetString().Should().Be(AppInputValueValidator.ModelUnavailableCode);
+        result.GetProperty("inputId").GetString().Should().Be("videoModel");
+        priced.Should().BeEmpty("a refused model is never priced as the default");
+    }
+
+    [Fact]
+    public async Task Estimate_of_a_recipe_not_created_yet_refuses_an_unknown_input_id()
+    {
+        FakeModels models = new();
+
+        (JsonElement result, List<IReadOnlyList<WorkflowStep>> priced) = await EstimateClipWithModelAsync(models, Guid.NewGuid(), inputId: "noSuchInput");
+
+        result.GetProperty("error").GetString().Should().Contain("noSuchInput");
+        priced.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Estimate_of_a_recipe_not_created_yet_refuses_a_model_the_plan_does_not_include()
+    {
+        Guid cheap = Guid.NewGuid();
+        FakeModels models = new(new AppModelCandidate(cheap, "VideoGeneration", "MiniMax", "MiniMax-H3-Lite", "MiniMax H3 Lite", IsPlatform: true));
+        Mock<IOrganizationEntitlements> plan = new();
+        plan.Setup(e => e.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Returns(new ValueTask<OrganizationEntitlementSet>(new OrganizationEntitlementSet { VideoGenAllowed = false }));
+
+        (JsonElement result, _) = await EstimateClipWithModelAsync(models, cheap, plan.Object);
+
+        result.GetProperty("code").GetString().Should().Be(AppInputValueValidator.ModelNotInPlanCode);
     }
 
     /// <summary>MKT-01 sweep: the estimate of a copied community recipe quotes its name fenced; a user's own stays plain.</summary>

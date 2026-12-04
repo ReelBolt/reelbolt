@@ -40,7 +40,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// real run — this file can only prove what the reviewer is told.
 /// </para>
 /// </summary>
-public class VideoReviewPassHistoryTests
+public partial class VideoReviewPassHistoryTests
 {
     private const string PlanPass1 =
         """{"status":"completed","segments":8,"outputDurationSec":74.3,"retainedRatio":0.412,"planOnly":true,"encoded":false}""";

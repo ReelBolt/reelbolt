@@ -467,14 +467,18 @@ public static class LineageSeeder
         new(c.Id, c.Name, c.RecordIn, c.RecordOut, c.AssetRef, c.SourceIn, c.PlaybackRate, c.Enabled, c.Provenance,
             c.GainDb, c.Transform, c.Crop, c.Reverse, c.Hold, c.FadeInFrames, c.FadeOutFrames,
             c.Grade, c.Mask, c.Keyer, c.Effects, c.Stabilize, c.Reframe, c.RetimeQuality, c.CornerPin, c.ChannelMap, c.LinkId, c.RegionEffects,
-            inputProfile, c.SourceRotation);
+            inputProfile, c.SourceRotation, c.BlendMode, c.SpeedRamp, c.Border, c.Purpose, c.Overlay, FadeOutSec: c.FadeOutSec,
+            ReframeZoompan: c.ReframeZoompan)
+        { Intent = c.Intent };
 
     /// <summary>MediaClip's fields are read-only on the record, so a fade is written by rebuilding it field for field.</summary>
     private static MediaClip WithFades(MediaClip c, long? fadeIn, long? fadeOut) =>
         new(c.Id, c.Name, c.RecordIn, c.RecordOut, c.AssetRef, c.SourceIn, c.PlaybackRate, c.Enabled, c.Provenance,
             c.GainDb, c.Transform, c.Crop, c.Reverse, c.Hold,
             fadeIn ?? c.FadeInFrames, fadeOut ?? c.FadeOutFrames,
-            c.Grade, c.Mask, c.Keyer, c.Effects, c.Stabilize, c.Reframe, c.RetimeQuality, c.CornerPin, c.ChannelMap, c.LinkId, c.RegionEffects, c.InputProfile, c.SourceRotation, c.BlendMode);
+            c.Grade, c.Mask, c.Keyer, c.Effects, c.Stabilize, c.Reframe, c.RetimeQuality, c.CornerPin, c.ChannelMap, c.LinkId, c.RegionEffects, c.InputProfile, c.SourceRotation, c.BlendMode, c.SpeedRamp, c.Border, c.Purpose, c.Overlay, FadeOutSec: c.FadeOutSec,
+            ReframeZoompan: c.ReframeZoompan)
+        { Intent = c.Intent };
 
     /// <summary>
     /// Resolves the overlap a treated crossfade seam puts between two cuts. The seeded document cannot blend two

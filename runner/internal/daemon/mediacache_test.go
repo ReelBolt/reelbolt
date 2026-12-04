@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/config"
-	"github.com/vecchiotom/reelbolt/runner/internal/identity"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent/srccache"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/identity"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent/srccache"
 )
 
 // memRing is an in-memory secret store, so these tests never write the

@@ -115,8 +115,16 @@
       "musicNoTracks": "Non è stata aggiunta nessuna musica",
       "sfxNoClips": "Non è stato aggiunto nessun effetto sonoro",
       "targetLengthMissed": "Il video non ha la durata che hai chiesto",
+      "filmLongerThanAsked": "Il video è più lungo di quanto hai chiesto",
       "voiceProviderUnhealthy": "La voce narrante potrebbe non funzionare",
-      "voiceProviderFallback": "È stata usata una voce narrante di riserva"
+      "voiceProviderFallback": "È stata usata una voce narrante di riserva",
+      "invertedSpanNormalized": "Una parte del montaggio è stata adattata alle riprese",
+      "narrationLineShortened": "Una battuta della voce narrante è stata accorciata"
+    },
+    "warningBodies": {
+      "filmLongerThanAsked": "Hai chiesto {target} secondi, ma il video dura {actual} secondi. Mantiene le frasi intere e tutte le clip scelte per il montaggio, quindi non poteva essere più breve senza spezzare una frase o togliere una clip.",
+      "invertedSpanNormalized": "Una delle clip scelte per il montaggio indicava due momenti nell'ordine sbagliato, quindi il montaggio riproduce il tratto che li comprende entrambi. Non è stato tolto nulla.",
+      "narrationLineShortened": "La battuta «{line}» non entrava nel suo spazio, quindi è stata accorciata e realizzata di nuovo. Questa esecuzione potrebbe costare più dell'importo esatto trattenuto."
     },
     "runNamed": "Esecuzione {number}",
     "runUnnamed": "Esecuzione",
@@ -435,7 +443,8 @@
       "NotCharged": "non addebitato",
       "AgentTypeHistory": "dalle tue esecuzioni passate di questo tipo di agente",
       "OwnProvider": "con la tua chiave del provider, non addebitato",
-      "AudioGeneration": "calcolato in base alle riprese e alla durata richieste da questo passaggio"
+      "AudioGeneration": "calcolato in base alle riprese e alla durata richieste da questo passaggio",
+      "VideoGeneration": "calcolato in base alle clip e alla durata richieste da questo passaggio"
     },
     "basisPastRuns": "Basato su {count, plural, one {# esecuzione passata} other {# esecuzioni passate}} di questo flusso di lavoro.",
     "basisStepHistory": "Basato su quanto sono costati questi passaggi in questo spazio di lavoro.",

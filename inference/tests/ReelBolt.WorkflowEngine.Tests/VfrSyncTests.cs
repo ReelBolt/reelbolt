@@ -34,7 +34,7 @@ public class VfrSyncTests(Xunit.Abstractions.ITestOutputHelper output)
     [InlineData(0, 0, null)]
     [InlineData(30, 0, null)]
     public void Normalize_rate_keeps_real_high_rate_footage_and_refuses_absurd_or_unknown_rates(int num, int den, string? expected) =>
-        VideoCompileStepExecutor.VfrNormalizeRate(num, den).Should().Be(expected);
+        VfrNormalize.Rate(num, den).Should().Be(expected);
 
     [Fact]
     public void Select_cut_normalizes_before_the_cut_and_bounds_the_hold()
@@ -56,7 +56,7 @@ public class VfrSyncTests(Xunit.Abstractions.ITestOutputHelper output)
     [Fact]
     public void Insert_dip_cut_normalizes_when_the_rate_is_usable_and_a_duration_is_known()
     {
-        VideoCompileStepExecutor.BuildInsertDipFilter([(2.8, 3.6)], InsertContentDipMode.Cut, 30, 1, 10)
+        ScreenInsertResolver.BuildInsertDipFilter([(2.8, 3.6)], InsertContentDipMode.Cut, 30, 1, 10)
             .Should().Be("fps=30/1:start_time=0,tpad=stop=-1:stop_mode=clone,trim=end=10.066667," +
                          "select='not(between(t,2.8,3.6))',setpts=N/FRAME_RATE/TB");
     }
@@ -64,16 +64,16 @@ public class VfrSyncTests(Xunit.Abstractions.ITestOutputHelper output)
     [Fact]
     public void Insert_dip_cut_normalizes_only_with_a_usable_rate_and_a_duration()
     {
-        VideoCompileStepExecutor.BuildInsertDipFilter([(2.8, 3.6)], InsertContentDipMode.Cut, 30, 1, 0)
+        ScreenInsertResolver.BuildInsertDipFilter([(2.8, 3.6)], InsertContentDipMode.Cut, 30, 1, 0)
             .Should().Be("select='not(between(t,2.8,3.6))',setpts=N/FRAME_RATE/TB");
-        VideoCompileStepExecutor.BuildInsertDipFilter([(2.8, 3.6)], InsertContentDipMode.Cut, 1000, 1, 10)
+        ScreenInsertResolver.BuildInsertDipFilter([(2.8, 3.6)], InsertContentDipMode.Cut, 1000, 1, 10)
             .Should().Be("select='not(between(t,2.8,3.6))',setpts=N/FRAME_RATE/TB");
     }
 
     [Fact]
     public void Segmented_reframe_branch_carries_the_normalize_head_before_the_trim()
     {
-        string head = VideoCompileStepExecutor.VfrNormalizeHead("30/1", 4);
+        string head = VfrNormalize.Head("30/1", 4);
         IReadOnlyList<string>? parts = ReframeFilterBuilder.SpanVideoChain(new ReframeSpanChain(
             0, 1, "1", "4", "crop=10:10", "", false, 0, false, 160, 120, 30, 1, "", "", null, head));
         parts![0].Should().StartWith("[0:v]fps=30/1:start_time=0,tpad=stop=-1:stop_mode=clone,trim=end=4.066667,trim=start=1:end=4,");

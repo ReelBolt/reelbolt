@@ -144,6 +144,9 @@ public sealed record WorkflowCostEstimate(
     /// cap) treats it as unpriced.
     /// </summary>
     public bool PricedFromSeedFallback { get; init; }
+
+    /// <summary>For each Team step (by StepOrder), what its dearest turn can cost: one accepted extension is priced from it. Null without a team.</summary>
+    public IReadOnlyDictionary<int, long>? TeamTurnWorstMillis { get; init; }
 }
 
 /// <summary>What the execute preflight decided.</summary>
@@ -914,24 +917,70 @@ public sealed class WorkflowCostEstimator(
             ? extraRuns * Math.Max(d.HoldMillis, d.FixedMaxMillis)
             : 0L);
 
-        List<WorkflowStepCostEstimate> perStep = [.. shown.Select(d => new WorkflowStepCostEstimate(
-            d.Step.StepOrder,
-            d.Step.StepType.ToString(),
-            d.Step.AgentDefinitionId,
-            d.Step.Label,
-            d.Cost.P25Millis,
-            d.Cost.P75Millis,
-            d.HoldMillis,
-            d.Basis.ToString(),
-            d.Cost.TypicalMillis,
-            range.ExpectedRunsByStepOrder.GetValueOrDefault(d.Step.StepOrder, 1d),
-            d.FixedMaxMillis))];
+        // An inline VideoGenerate step is priced INTO the usual range (its takes cost what they cost), so it is not also
+        // in the fixed "up to" total: fixed keeps what the range does not hold (plan-sourced video, other fixed-price steps)
+        // plus the headroom a review loop may add beyond the expected passes. high + fixed stays the true worst case.
+        // On the past-runs basis the shown range comes from history, not from the combination, so it does NOT contain the
+        // priced video: the video then stays in the fixed total (high + fixed never understates what the hold covers).
+        bool pastRuns = display.RunTotals.Count(t => t > 0) >= Math.Max(1, display.MinRuns);
+        List<WorkflowStepCostEstimate> perStep = [.. shown.Select(d => d.UsualMillis > 0 && !pastRuns
+            ? new WorkflowStepCostEstimate(
+                d.Step.StepOrder, d.Step.StepType.ToString(), d.Step.AgentDefinitionId, d.Step.Label,
+                d.UsualMillis, d.UsualMillis, d.HoldMillis, d.Basis.ToString(), d.UsualMillis,
+                range.ExpectedRunsByStepOrder.GetValueOrDefault(d.Step.StepOrder, 1d), 0)
+            : new WorkflowStepCostEstimate(
+                d.Step.StepOrder,
+                d.Step.StepType.ToString(),
+                d.Step.AgentDefinitionId,
+                d.Step.Label,
+                d.Cost.P25Millis,
+                d.Cost.P75Millis,
+                d.HoldMillis,
+                d.Basis.ToString(),
+                d.Cost.TypicalMillis,
+                range.ExpectedRunsByStepOrder.GetValueOrDefault(d.Step.StepOrder, 1d),
+                d.FixedMaxMillis))];
 
         // Run level: the workflow's own past runs once there are enough of them, else the combination.
         long[] totals = [.. display.RunTotals.Where(t => t > 0).Order()];
         long typical = range.TypicalMillis;
         long low = CheapestPathLowMillis(steps, inputs, loops) is { } branchLow ? Math.Min(range.LowMillis, branchLow) : range.LowMillis;
         long high = range.HighMillis;
+
+        // A fixed-price VideoGenerate step is out of the combined range; its takes still cost what they cost, so the usual
+        // range carries them (times the passes a review loop makes in expectation); "up to" stays the cap. The low edge
+        // counts only the steps every branch runs.
+        bool[] onEveryPath = WorkflowBranchReach.OnEveryPath(steps);
+        long usualAll = 0;
+        long usualAlways = 0;
+        for (int i = 0; i < shown.Count; i++)
+        {
+            if (shown[i].UsualMillis <= 0)
+            {
+                continue;
+            }
+
+            long add = (long)Math.Round(shown[i].UsualMillis * range.ExpectedRunsByStepOrder.GetValueOrDefault(shown[i].Step.StepOrder, 1d));
+            usualAll += add;
+            if (onEveryPath.Length != shown.Count || onEveryPath[i])
+            {
+                // The bottom of the range is one pass of the video, not the passes a review loop makes in expectation.
+                usualAlways += shown[i].UsualMillis;
+            }
+        }
+
+        typical += usualAll;
+        high += usualAll;
+        low += usualAlways;
+        long fixedMax = range.FixedMaxMillis;
+        foreach (StepDisplay d in shown.Where(d => d.UsualMillis > 0 && !pastRuns))
+        {
+            LoopInput? window = RunCreditRange.WindowOf(d.Step.StepOrder, loops);
+            long counted = d.FixedMaxMillis * (window is null ? 1 : Math.Max(1, window.MaxIterations));
+            long inRange = (long)Math.Round(d.UsualMillis * range.ExpectedRunsByStepOrder.GetValueOrDefault(d.Step.StepOrder, 1d));
+            fixedMax += Math.Max(0, counted - inRange) - counted;
+        }
+
         string rangeBasis = shown.Any(d => d.Basis is CreditEstimateBasis.History or CreditEstimateBasis.AgentTypeHistory)
             ? CreditRangeBasis.StepHistory
             : CreditRangeBasis.FirstRun;
@@ -951,12 +1000,16 @@ public sealed class WorkflowCostEstimator(
             required,
             perStep,
             typical,
-            range.FixedMaxMillis + reviewRerunMax,
+            fixedMax + reviewRerunMax,
             rangeBasis,
             totals.Length,
             reviewRerunMax > 0
                 ? [.. SpreadReasons(shown, loops, runLoops.ReviewLoops, runLoops.UnknownForEach, variance, range), CreditSpreadReasons.ReviewStepReruns]
-                : SpreadReasons(shown, loops, runLoops.ReviewLoops, runLoops.UnknownForEach, variance, range));
+                : SpreadReasons(shown, loops, runLoops.ReviewLoops, runLoops.UnknownForEach, variance, range))
+        {
+            // A Team step's hold is already in RequiredMillis (the plan folds its seats into it); this carries the figure an extension is priced from.
+            TeamTurnWorstMillis = holds.TeamSeatHolds is null ? null : ReelBolt.Shared.Workflows.Team.TeamHoldPlan.DearestTurnByTeam(steps, holds.TeamSeatHolds)
+        };
     }
 
     /// <summary>
@@ -986,7 +1039,7 @@ public sealed class WorkflowCostEstimator(
     /// </summary>
     private sealed record StepDisplay(
         WorkflowStep Step, StepCostDistribution Cost, long FixedMaxMillis, long HoldMillis, CreditEstimateBasis Basis, bool OwnProvider,
-        bool AtResolution = false);
+        bool AtResolution = false, long UsualMillis = 0);
 
     private static StepDisplay DisplayStep(
         WorkflowStep step,
@@ -1013,7 +1066,12 @@ public sealed class WorkflowCostEstimator(
             long ceiling = videoHold is { } declared && declared > 0
                 ? declared
                 : Math.Max(0, pricer.Price(StepUsageProfiles.VideoGenerateMaxClips, AgentType.Custom, null).CreditsMillis);
-            return new StepDisplay(step, default, ceiling, holdMillis, CreditEstimateBasis.VideoGeneration, false);
+            // The usual figure (display only, the hold does not move): an inline step orders exactly takes x seconds, so its
+            // declared price IS what it usually costs. A plan-sourced step's clip count is unknown until the planner runs: ceiling only.
+            long usual = videoHold is { } priced && priced > 0 && VideoGenerateCreditPricing.TryShape(step.VideoGenerateConfigJson, null) is not null
+                ? priced
+                : 0;
+            return new StepDisplay(step, default, ceiling, holdMillis, CreditEstimateBasis.VideoGeneration, false, UsualMillis: usual);
         }
 
         if (step.StepType == StepType.AudioGenerate)

@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using ReelBolt.Shared.Workflows.Apps;
 
 namespace ReelBolt.Shared.Workflows;
 
@@ -59,6 +60,26 @@ public enum TimelineRenderEncoderSpeed
     Fast,
     Medium,
     Slow
+}
+
+/// <summary>The audio codec the delivery muxes. The compile's own closed set is Aac, libmp3lame and copy; <see cref="Copy"/> is
+/// expressible here so a carried copy is accepted and applied as far as this render can: a mixed program is always encoded, so the
+/// default codec is used and the step output carries a visible warning.</summary>
+[JsonConverter(typeof(TimelineRenderEnumJsonConverter<TimelineRenderAudioCodec>))]
+public enum TimelineRenderAudioCodec
+{
+    Aac,
+    Mp3,
+    Copy
+}
+
+/// <summary>Where a render sits in an encode-once workflow, mirroring <c>CompileEncodeStage</c>: <see cref="Plan"/> resolves and
+/// delivers no file; <see cref="Final"/> is the one encode. Appended; names only.</summary>
+[JsonConverter(typeof(TimelineRenderEnumJsonConverter<TimelineRenderEncodeStage>))]
+public enum TimelineRenderEncodeStage
+{
+    Final,
+    Plan
 }
 
 /// <summary>How the delivery encode spends bits. Appended; names only.</summary>
@@ -137,6 +158,8 @@ public sealed record TimelineRenderRange(long InFrame, long OutFrame);
 /// <param name="AudioBitrateKbps">AAC bitrate, 64..320 kbps.</param>
 /// <param name="RateControl">Quality (CRF only), Capped (CRF plus a maximum) or Average (target bitrate).</param>
 /// <param name="VideoBitrateKbps">Video bitrate in kbps, 200..100000; required by Capped and Average, forbidden by Quality.</param>
+/// <param name="AudioCodec">The delivered audio codec: AAC or MP3. Copy is accepted and ignored, because a mixed program is never an encoded stream to copy; the default codec is used and a warning is shown.</param>
+/// <param name="Stage">Final (the one encode) or Plan (resolve and deliver no file).</param>
 public sealed record TimelineRenderEncodeSettings(
     int? Width = null,
     int? Height = null,
@@ -145,7 +168,9 @@ public sealed record TimelineRenderEncodeSettings(
     TimelineRenderEncoderSpeed Speed = TimelineRenderEncoderSpeed.Medium,
     int AudioBitrateKbps = 192,
     TimelineRenderRateControl RateControl = TimelineRenderRateControl.Quality,
-    int? VideoBitrateKbps = null);
+    int? VideoBitrateKbps = null,
+    TimelineRenderAudioCodec AudioCodec = TimelineRenderAudioCodec.Aac,
+    TimelineRenderEncodeStage Stage = TimelineRenderEncodeStage.Final);
 
 /// <summary>
 /// Optional two-pass <c>loudnorm</c> targets for the program mix (EBU R128 style). Omitted means the
@@ -158,6 +183,20 @@ public sealed record TimelineRenderLoudness(
     double TargetLufs = -16.0,
     double TruePeakDbtp = -1.5,
     double LoudnessRange = 11.0);
+
+/// <summary>A loudness target by word (appended; names only). <c>Voice</c> is the record's own defaults (-16 LUFS).</summary>
+[JsonConverter(typeof(TimelineRenderEnumJsonConverter<TimelineRenderLoudnessTarget>))]
+public enum TimelineRenderLoudnessTarget
+{
+    /// <summary>-16 LUFS, -1.5 dBTP: speech-led social and podcast delivery.</summary>
+    Voice,
+
+    /// <summary>-14 LUFS, -1 dBTP: streaming platforms.</summary>
+    Streaming,
+
+    /// <summary>-23 LUFS, -1 dBTP, range 7: broadcast (EBU R128).</summary>
+    Broadcast
+}
 
 /// <summary>
 /// JSON configuration for a <see cref="StepType.TimelineRender"/> workflow step, deserialised from
@@ -190,6 +229,7 @@ public sealed record TimelineRenderStepConfig(
     int Version = 1,
     int? Revision = null,
     TimelineRenderRange? Range = null,
+    [property: AppBindable(AppInputType.Choice, Label = "Format")]
     TimelineRenderPreset Preset = TimelineRenderPreset.Hd1080p16x9,
     TimelineRenderEncodeSettings? Encode = null,
     string OutputFileName = "timeline-render.mp4",
@@ -198,11 +238,37 @@ public sealed record TimelineRenderStepConfig(
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     string? AudioJobKind = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    TimelineRenderCaptions? Captions = null)
+    [property: AppBindable(AppInputType.Choice, Label = "Captions")]
+    TimelineRenderCaptions? Captions = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    bool UseRunTimeline = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    [property: AppBindable(AppInputType.Choice, Label = "Loudness")]
+    TimelineRenderLoudnessTarget? LoudnessTarget = null)
 {
+    /// <summary>
+    /// The config with <see cref="Loudness"/> filled from <see cref="LoudnessTarget"/> when the explicit record is absent (an explicit
+    /// <see cref="Loudness"/> always wins); the same instance when there is nothing to fill.
+    /// </summary>
+    public TimelineRenderStepConfig WithLoudnessWord() => Loudness is null && LoudnessTarget is { } word
+        ? this with
+        {
+            Loudness = word switch
+            {
+                TimelineRenderLoudnessTarget.Broadcast => new TimelineRenderLoudness(-23.0, -1.0, 7.0),
+                TimelineRenderLoudnessTarget.Streaming => new TimelineRenderLoudness(-14.0, -1.0, 11.0),
+                _ => new TimelineRenderLoudness()
+            }
+        }
+        : this;
+
     /// <summary>True when enabled captions are burned into the picture (absent field = true, the legacy behaviour).</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool BurnInCaptions => Captions is null or TimelineRenderCaptions.BurnIn or TimelineRenderCaptions.Both;
+
+    /// <summary>True when the render resolves and delivers no file: the plan stage of an encode-once workflow.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsPlanStage => Encode?.Stage == TimelineRenderEncodeStage.Plan;
 
     /// <summary>True when the SRT/VTT sidecars are written.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -234,7 +300,7 @@ public sealed record TimelineRenderStepConfig(
         if (Version != CurrentVersion)
             errors.Add($"version must be {CurrentVersion}, found {Version}.");
 
-        if (EditTimelineId == Guid.Empty)
+        if (EditTimelineId == Guid.Empty && !UseRunTimeline)
             errors.Add("editTimelineId is required.");
 
         if (Revision is { } revision && revision < 1)
@@ -247,6 +313,9 @@ public sealed record TimelineRenderStepConfig(
             if (range.OutFrame <= range.InFrame)
                 errors.Add($"range.outFrame ({range.OutFrame}) must be greater than range.inFrame ({range.InFrame}).");
         }
+
+        if (LoudnessTarget is { } loudnessWord && !Enum.IsDefined(loudnessWord))
+            errors.Add($"loudnessTarget '{loudnessWord}' is not a known loudness target.");
 
         if (Captions is { } captions && !Enum.IsDefined(captions))
             errors.Add($"captions '{captions}' is not a known captions mode.");
@@ -268,6 +337,10 @@ public sealed record TimelineRenderStepConfig(
                 errors.Add($"encode.crf must be between {MinCrf} and {MaxCrf}, found {encode.Crf}.");
             if (!Enum.IsDefined(encode.Speed))
                 errors.Add($"encode.speed '{encode.Speed}' is not a known speed.");
+            if (!Enum.IsDefined(encode.AudioCodec))
+                errors.Add($"encode.audioCodec '{encode.AudioCodec}' is not a known audio codec.");
+            if (!Enum.IsDefined(encode.Stage))
+                errors.Add($"encode.stage '{encode.Stage}' is not a known encode stage.");
             if (encode.AudioBitrateKbps < MinAudioBitrateKbps || encode.AudioBitrateKbps > MaxAudioBitrateKbps)
                 errors.Add($"encode.audioBitrateKbps must be between {MinAudioBitrateKbps} and {MaxAudioBitrateKbps}, found {encode.AudioBitrateKbps}.");
             if (!Enum.IsDefined(encode.RateControl))

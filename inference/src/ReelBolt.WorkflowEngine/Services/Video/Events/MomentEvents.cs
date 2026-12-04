@@ -52,10 +52,26 @@ internal static class MomentEvents
     /// <param name="fps">The frame rate of the analysed grid the frame numbers count on.</param>
     public static List<VideoEvent> Combine(
         List<VideoEvent> classified, List<VideoEvent> moments, Func<int, bool>? inFilmedShot = null, double fps = ReferenceFps)
+        => Combine(classified, moments, inFilmedShot, fps, probe: null);
+
+    /// <summary>
+    /// Counts the comparisons <see cref="Near"/> performs, so a test can assert the scan's growth without a clock.
+    /// </summary>
+    internal sealed class NearProbe
+    {
+        internal long Comparisons { get; private set; }
+
+        internal void Reset() => Comparisons = 0;
+
+        internal void Compared() => Comparisons++;
+    }
+
+    internal static List<VideoEvent> Combine(
+        List<VideoEvent> classified, List<VideoEvent> moments, Func<int, bool>? inFilmedShot, double fps, NearProbe? probe)
     {
         (int slowMoveFrames, int sameMoveFrames, int sameInstantFrames) = FrameWindows(fps);
         VideoEvent Camera(VideoEvent e) => inFilmedShot is not null && inFilmedShot(e.Frame) ? e with { Kind = VideoEventKinds.Footage } : e;
-        bool NearAny(int[] sorted, int frame) => Near(sorted, frame, sameInstantFrames);
+        bool NearAny(int[] sorted, int frame) => Near(sorted, frame, sameInstantFrames, probe);
 
         int[] instants = [.. moments.Where(m => m.Type != VideoEventType.CaptionTick).Select(m => m.Frame).Order()];
         int[] ticks = [.. moments.Where(m => m.Type == VideoEventType.CaptionTick).Select(m => m.Frame).Order()];
@@ -78,7 +94,7 @@ internal static class MomentEvents
                     {
                         VideoEvent? stop = cameraStops.FirstOrDefault(c => c.Frame >= e.Frame && !droppedStops.Contains(c.Frame));
                         // the edit moments already hold this instant (a cut, a transition, the whole picture starting to move)
-                        if (Near(wholePicture, e.Frame, sameMoveFrames) || spans.Any(s => s.Start - sameMoveFrames <= e.Frame && e.Frame <= s.End))
+                        if (Near(wholePicture, e.Frame, sameMoveFrames, probe) || spans.Any(s => s.Start - sameMoveFrames <= e.Frame && e.Frame <= s.End))
                         {
                             if (stop is not null)
                                 droppedStops.Add(stop.Frame);
@@ -116,11 +132,19 @@ internal static class MomentEvents
     private const double SlowMoveStrength = 0.3;
 
     /// <summary>True when a sorted instant lies within <paramref name="window"/> frames of <paramref name="frame"/>: one binary search, O(log m).</summary>
-    private static bool Near(int[] sorted, int frame, int window)
+    private static bool Near(int[] sorted, int frame, int window, NearProbe? probe)
     {
-        int i = Array.BinarySearch(sorted, frame - window);
-        if (i < 0)
-            i = ~i;
-        return i < sorted.Length && sorted[i] <= frame + window;
+        int lo = 0;
+        int hi = sorted.Length;
+        int target = frame - window;
+        while (lo < hi)
+        {
+            probe?.Compared();
+            int mid = (lo + hi) >>> 1;
+            if (sorted[mid] < target) lo = mid + 1;
+            else hi = mid;
+        }
+
+        return lo < sorted.Length && sorted[lo] <= frame + window;
     }
 }

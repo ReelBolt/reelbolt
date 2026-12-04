@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ReelBolt/reelbolt/database"
+	"github.com/ReelBolt/reelbolt/models"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/database"
-	"github.com/vecchiotom/reelbolt/models"
 )
 
 // connectTestDB opens the store's database for the GORM integration tests, or

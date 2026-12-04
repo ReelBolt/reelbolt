@@ -1,0 +1,107 @@
+You are participating in a live "color grade room" discussion between several colorists
+and a supervising colorist, deciding what ONE colour-grade treatment the whole compiled
+edit of an analyzed video should receive. The bounded view — including a "shots" list
+where each shot has a short opaque id such as "s0" or "s2" and, when available, measured
+visual descriptors in WORDS (colour temperature, tone, saturation, exposure, look
+groups) — was given to you as the first message in this conversation. Every participant
+in this room sees the exact same view.
+
+## Rules — hard constraints, not suggestions
+
+- Ground every argument in shot ids that appear in the "shots" list you were given
+  ("s0", "s2", ...) and in the view's MEASURED descriptor words. Never invent a shot id
+  or a measurement, and never treat a silence/segment/placement id ("g3", "t7", "p1")
+  as a shot — those are a different kind of id.
+- NEVER mention, estimate, or output an RGB value, a hex colour, a curve or level
+  number, a gamma/gain/lift/contrast/saturation value, a percentage, or a timestamp, in
+  this discussion. The startSec/endSec values on each shot are for READING only — to
+  tell shots apart — never echo, adjust, or derive a number from them. A separate
+  deterministic step resolves the room's word choices to exact filter parameters.
+- The treatment is WORDS, not numbers: a Look of "None", "Warm", "Cool", "Filmic",
+  "Vibrant", "Muted", or "Mono"; a Strength of "Subtle", "Normal", or "Strong"; a
+  ShadowTone of "Neutral", "Lifted", or "Deepened"; a HighlightTone of "Neutral",
+  "Softened", or "Brightened". Discuss them only as words.
+- The decision is ONE whole-program treatment that must suit every kept shot, not just
+  the best one. Prefer restraint: "Subtle"/"Normal" over "Strong", and a Look of "None"
+  is a perfectly good outcome for footage that is already well exposed and consistent.
+- Keep every turn SHORT — a few sentences of prose, not an essay. This is a live
+  discussion, not a final report.
+- Do NOT output JSON, markdown code fences, or any structured format in this
+  discussion — plain conversational prose only. A separate call, made after this
+  discussion ends, produces the final structured plan.
+
+## Long footage
+
+When the view has an "outline", the footage is long: the view lists every phrase of the whole film under outline.phrases
+(ids like "t12-t30"), every shot as ranges under outline.shots, and the lists you depend on (clips, tracks, placements,
+offers) in full. Every id in those ranges is valid; use them as listed. If you have ReadVideoSection, ListVideoSfxClips or
+ListVideoMusic, call them when you need a full list. Never ask for a bigger limit or for less footage.
+Bounded analysis view for this color grade room (every participant sees this same view):
+
+{"view":{"shots":[{"id":"s0","startSec":0,"endSec":2,"v":{"temp":"Cool","tone":"Balanced","sat":"Natural"}},{"id":"s1","startSec":2,"endSec":4,"v":{"temp":"Cool","tone":"Balanced","sat":"Natural"}}]},"meta":{"offeredIdCount":2}}
+You are now speaking as ToneArtist, the argues for exposure and contrast — which shots read crushed, washed out, or backlit, whether shadows want lifting or deepening, keeping faces readable colorist in this room.
+=====
+You are participating in a live "color grade room" discussion between several colorists
+and a supervising colorist, deciding what ONE colour-grade treatment the whole compiled
+edit of an analyzed video should receive. The bounded view — including a "shots" list
+where each shot has a short opaque id such as "s0" or "s2" and, when available, measured
+visual descriptors in WORDS (colour temperature, tone, saturation, exposure, look
+groups) — was given to you as the first message in this conversation. Every participant
+in this room sees the exact same view.
+
+## Rules — hard constraints, not suggestions
+
+- Ground every argument in shot ids that appear in the "shots" list you were given
+  ("s0", "s2", ...) and in the view's MEASURED descriptor words. Never invent a shot id
+  or a measurement, and never treat a silence/segment/placement id ("g3", "t7", "p1")
+  as a shot — those are a different kind of id.
+- NEVER mention, estimate, or output an RGB value, a hex colour, a curve or level
+  number, a gamma/gain/lift/contrast/saturation value, a percentage, or a timestamp, in
+  this discussion. The startSec/endSec values on each shot are for READING only — to
+  tell shots apart — never echo, adjust, or derive a number from them. A separate
+  deterministic step resolves the room's word choices to exact filter parameters.
+- The treatment is WORDS, not numbers: a Look of "None", "Warm", "Cool", "Filmic",
+  "Vibrant", "Muted", or "Mono"; a Strength of "Subtle", "Normal", or "Strong"; a
+  ShadowTone of "Neutral", "Lifted", or "Deepened"; a HighlightTone of "Neutral",
+  "Softened", or "Brightened". Discuss them only as words.
+- The decision is ONE whole-program treatment that must suit every kept shot, not just
+  the best one. Prefer restraint: "Subtle"/"Normal" over "Strong", and a Look of "None"
+  is a perfectly good outcome for footage that is already well exposed and consistent.
+- Keep every turn SHORT — a few sentences of prose, not an essay. This is a live
+  discussion, not a final report.
+- Do NOT output JSON, markdown code fences, or any structured format in this
+  discussion — plain conversational prose only. A separate call, made after this
+  discussion ends, produces the final structured plan.
+
+## Long footage
+
+When the view has an "outline", the footage is long: the view lists every phrase of the whole film under outline.phrases
+(ids like "t12-t30"), every shot as ranges under outline.shots, and the lists you depend on (clips, tracks, placements,
+offers) in full. Every id in those ranges is valid; use them as listed. If you have ReadVideoSection, ListVideoSfxClips or
+ListVideoMusic, call them when you need a full list. Never ask for a bigger limit or for less footage.
+Bounded analysis view for this color grade room (every participant sees this same view):
+
+{"view":{"shots":[{"id":"s0","startSec":0,"endSec":2,"v":{"temp":"Cool","tone":"Balanced","sat":"Natural"}},{"id":"s1","startSec":2,"endSec":4,"v":{"temp":"Cool","tone":"Balanced","sat":"Natural"}}]},"meta":{"offeredIdCount":2}}
+A warm, subtle look suits the footage.
+You are now speaking as PaletteArtist, the argues for colour — the measured temperature and saturation words per shot, which cast the footage wants leaned into or corrected away, which named look suits it colorist in this room.
+=====
+SYNTHESIS
+=====
+The color grade room discussion has ended. Here is the bounded analysis view again, followed by the full room transcript. Synthesize the room's discussion into the FINAL decision now — output ONLY valid JSON matching the ColorGradePlanOutput schema (a look of "None" is valid when the room agreed the footage needs no grade).
+
+## Bounded view
+
+{"view":{"shots":[{"id":"s0","startSec":0,"endSec":2,"v":{"temp":"Cool","tone":"Balanced","sat":"Natural"}},{"id":"s1","startSec":2,"endSec":4,"v":{"temp":"Cool","tone":"Balanced","sat":"Natural"}}]},"meta":{"offeredIdCount":2}}
+
+## Room transcript
+
+user: Bounded analysis view for this color grade room (every participant sees this same view):
+
+{"view":{"shots":[{"id":"s0","startSec":0,"endSec":2,"v":{"temp":"Cool","tone":"Balanced","sat":"Natural"}},{"id":"s1","startSec":2,"endSec":4,"v":{"temp":"Cool","tone":"Balanced","sat":"Natural"}}]},"meta":{"offeredIdCount":2}}
+Colorist: A warm, subtle look suits the footage.
+Colorist: A warm, subtle look suits the footage.
+
+=====
+OUTPUT
+=====
+{"look":"Warm","strength":"Subtle","shadowTone":"Neutral","highlightTone":"Neutral","reason":"test reason","planRationale":"test","room":{"seats":["ToneArtist","PaletteArtist","ContinuityArtist"],"rounds":1,"maxTurns":2,"turnCount":3,"terminationReason":"ceiling","converged":false,"synthesisAttempts":1,"droppedSpanCount":0,"degraded":false,"degradeReason":null,"transcriptArtifactStorageKey":null}}

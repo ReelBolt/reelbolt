@@ -41,6 +41,9 @@ import {
   GOOGLE_NO_MODEL_TRAINING_STATEMENT,
 } from '@/lib/google-user-data';
 import { PROVIDER_DATA_HANDLING } from '@/lib/provider-data-handling';
+import { DpaDocument } from '@/components/legal/DpaDocument';
+import { DPA_TEXTS } from '@/lib/dpa';
+import { Link } from '@/i18n/link';
 
 export const metadata = buildMetadata({
   title: 'Privacy Policy',
@@ -464,6 +467,21 @@ export default function PrivacyPolicyPage() {
         used, and an avatar cannot be created from a file that has not been screened yet.
       </p>
       <p className={p}>
+        <strong>Transcribing audio.</strong> When you ask for a transcript of a video or audio file,
+        we send its whole audio track, not just the stretch used for safety screening, to the
+        transcription provider set for your workspace. Today that is fal.ai, which serves
+        ElevenLabs&apos; speech-to-text model; it can also be OpenAI&apos;s Whisper or Fish Audio.
+        Each provider processes that audio under its own terms, including how long it keeps a
+        copy — we do not control that retention and we name each provider we use in Section 6.
+        We also send each generated voice-over line, which may be a cloned
+        voice, to the same provider to time its words, and on a self-hosted voice server the
+        recordings you give for a cloned voice. A transcript's audio goes in WAV chunks, with a
+        language hint when one is set; a voice-over line goes whole, and a cloned-voice recording
+        goes as you uploaded it, with its file name. The picture and the original video file are
+        not sent. Lawful basis: performance of our contract
+        with you (Article 6(1)(b) GDPR), because you asked for that work.
+      </p>
+      <p className={p}>
         <strong>Community recipes</strong> (Section 3). The text of a recipe you publish is checked
         by OpenAI&apos;s moderation service, one of the providers named for safety screening above, and the
         preview video is screened and scanned for illegal material like other videos. Lawful basis:
@@ -738,6 +756,11 @@ export default function PrivacyPolicyPage() {
         you, so it is an independent controller of that data under its own privacy notice, not a
         processor acting for us. We receive only what we need to run your account, such as your
         subscription status, the transactions on it and any discount applied.
+      </p>
+      <p className={p}>
+        For the content you upload and generate, we act as your processor under the Data Processing
+        Agreement in <a href="#dpa" className="text-accent-ink underline underline-offset-2 hover:text-accent">Section 15</a>,
+        which lists the sub-processors it covers.
       </p>
       <p className={p}>
         The AI model providers listed above are the model providers you may be routed through when{' '}
@@ -1023,6 +1046,19 @@ export default function PrivacyPolicyPage() {
         <a href={`mailto:${PRIVACY_EMAIL}`} className="text-accent-ink hover:text-accent">{PRIVACY_EMAIL}</a>
       </p>
       <p className={p}>{DPO_STATEMENT}</p>
+
+      <h2 id="dpa" className={h2}>15. {DPA_TEXTS.en.heading}</h2>
+      <p className={p}>
+        For the content you upload and generate and for the data of your own users, you are the
+        controller and we are your processor. This Section is the agreement that governs that
+        processing. It is part of the Terms of Service, and you accept it when you accept the Terms and
+        this Privacy Policy. An Italian translation is at{' '}
+        <Link href="/legal/dpa-it" className="text-accent-ink hover:text-accent">
+          /legal/dpa-it
+        </Link>
+        ; the English text prevails.
+      </p>
+      <DpaDocument lang="en" />
     </>
   );
 }

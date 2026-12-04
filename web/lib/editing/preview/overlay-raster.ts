@@ -8,6 +8,7 @@
  */
 
 import type { ClipTransform, Item } from '../types';
+import { bandAccentBox } from '../engine/band-title';
 import { drawBars } from './bars-pattern';
 import { evaluateKeyframed } from './scheduler';
 import { TEXT_LINE_HEIGHT, titleTemplateLayout } from './title-template';
@@ -57,6 +58,33 @@ function safeColor(value: unknown, fallback: string): string {
   return typeof value === 'string' && SAFE_COLOR.test(value) ? value : fallback;
 }
 
+/** A band title as the compile draws a graphic: the accent box inside its band, the text centred in it and the subtext under it. */
+function drawBandTitle(ctx: Ctx2D, item: Extract<Item, { type: 'titleClip' }>, width: number, height: number): void {
+  const band = item.band!;
+  const box = bandAccentBox(band, item.box, width, height);
+  const boxOpacity = item.box?.opacity ?? 0.6;
+  if (item.box && boxOpacity > 0) {
+    ctx.globalAlpha = Math.min(1, boxOpacity);
+    ctx.fillStyle = safeColor(item.box.color, '#000000');
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+  }
+  const fontPx = Math.max(1, Math.round((band.textHeight ?? 0.05) * height));
+  const lineH = fontPx * TEXT_LINE_HEIGHT;
+  const subtext = item.subtext ?? '';
+  const family = sanitizeFontFamily(item.fontFamily);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = safeColor(item.color, '#FFFFFF');
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.font = `${fontPx}px ${family}`;
+  ctx.fillText(item.text, box.x + box.w / 2, subtext ? box.y + (box.h / 2 - lineH) / 2 : box.y + (box.h - lineH) / 2, box.w);
+  if (subtext) {
+    const subPx = Math.max(10, Math.round(fontPx * 0.7));
+    ctx.font = `${subPx}px ${family}`;
+    ctx.fillText(subtext, box.x + box.w / 2, box.y + box.h / 2 + (box.h / 2 - subPx * TEXT_LINE_HEIGHT) / 2, box.w);
+  }
+}
+
 /** Draws every overlay item for one frame. Returns how many items were drawn. */
 export function rasterizeOverlays(ctx: Ctx2D, items: readonly OverlayItem[]): number {
   const { width, height } = ctx.canvas;
@@ -84,6 +112,11 @@ export function rasterizeOverlays(ctx: Ctx2D, items: readonly OverlayItem[]): nu
     const transformed = !!(tf && ctx.save && ctx.translate && ctx.rotate && ctx.scale);
     switch (item.type) {
       case 'titleClip': {
+        if (item.band) {
+          drawBandTitle(ctx, item, width, height);
+          drawn += 1;
+          break;
+        }
         const fontSize = typeof item.fontSize === 'number' && item.fontSize > 0 ? item.fontSize : 48;
         const scaled = (fontSize / 1080) * height;
         const fontPx = Math.max(8, Math.round(scaled));

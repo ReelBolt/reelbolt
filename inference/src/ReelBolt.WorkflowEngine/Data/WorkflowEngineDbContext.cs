@@ -34,6 +34,7 @@ public class WorkflowEngineDbContext : DbContext
     public DbSet<ReviewScore> ReviewScores => Set<ReviewScore>();
     public DbSet<WorkflowStepCacheEntry> WorkflowStepCacheEntries => Set<WorkflowStepCacheEntry>();
     public DbSet<DecisionObservation> DecisionObservations => Set<DecisionObservation>();
+    public DbSet<TeamTurnRecordEntity> TeamTurnRecords => Set<TeamTurnRecordEntity>();
     public DbSet<ExternalGenerationJob> ExternalGenerationJobs => Set<ExternalGenerationJob>();
     public DbSet<RunnerJob> RunnerJobs => Set<RunnerJob>();
     public DbSet<RunnerSession> RunnerSessions => Set<RunnerSession>();
@@ -76,6 +77,7 @@ public class WorkflowEngineDbContext : DbContext
     public DbSet<CompositionWorkspaceVersion> CompositionWorkspaceVersions => Set<CompositionWorkspaceVersion>();
     public DbSet<CompositionRevision> CompositionRevisions => Set<CompositionRevision>();
     public DbSet<StepChangeRequest> StepChangeRequests => Set<StepChangeRequest>();
+    public DbSet<TeamMessage> TeamMessages => Set<TeamMessage>();
     public DbSet<EditImageGraphicRequest> EditImageGraphicRequests => Set<EditImageGraphicRequest>();
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<OrganizationMembership> OrganizationMemberships => Set<OrganizationMembership>();
@@ -84,6 +86,9 @@ public class WorkflowEngineDbContext : DbContext
     /// <summary>API-owned audit table (content moderation): the engine appends rows, never migrates it.</summary>
     public DbSet<ContentModerationDecision> ContentModerationDecisions => Set<ContentModerationDecision>();
     public DbSet<Plan> Plans => Set<Plan>();
+    public DbSet<Execution.RunTimeline.RunTimelineRow> RunTimelines => Set<Execution.RunTimeline.RunTimelineRow>();
+    public DbSet<Execution.RunTimeline.RunTimelineBatchRow> RunTimelineBatches => Set<Execution.RunTimeline.RunTimelineBatchRow>();
+    public DbSet<Execution.RunTimeline.RunTimelineSnapshotRow> RunTimelineSnapshots => Set<Execution.RunTimeline.RunTimelineSnapshotRow>();
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
     public DbSet<CreditAccount> CreditAccounts => Set<CreditAccount>();
     public DbSet<CreditLedgerEntry> CreditLedgerEntries => Set<CreditLedgerEntry>();
@@ -679,6 +684,21 @@ public class WorkflowEngineDbContext : DbContext
             entity.ToTable("step_change_requests", t => t.ExcludeFromMigrations());
         });
 
+        // The customer in the room: API-owned (migration AddTeamMessages); the engine only reads it, by (org, project,
+        // execution) and sequence, through ITeamMessageReader. No FK to projects: the API owns that relationship.
+        modelBuilder.Entity<TeamMessage>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.ExecutionId, e.Sequence }).IsUnique();
+            entity.HasIndex(e => new { e.OrganizationId, e.CreatedAt });
+            entity.HasIndex(e => new { e.UserId, e.CreatedAt });
+            entity.Property(e => e.Kind).HasMaxLength(16);
+            entity.Property(e => e.Status).HasMaxLength(16);
+            entity.Property(e => e.Text).HasMaxLength(TeamMessage.MaxTextLength);
+            entity.Property(e => e.AnchorItemId).HasMaxLength(64);
+            entity.ToTable("team_messages", t => t.ExcludeFromMigrations());
+        });
+
         // Designed-graphic requests (docs/editor.md "Designed graphics"). Owned by InferenceApiDbContext
         // (migration AddEditImageGraphicRequests); mapped here with ExcludeFromMigrations because the
         // engine reads a request by its execution and writes the Result* columns once the PNG is
@@ -786,6 +806,8 @@ public class WorkflowEngineDbContext : DbContext
                 .HasColumnType("jsonb");
             entity.Property(e => e.ImageGenerateConfigJson)
                 .HasColumnType("jsonb");
+            entity.Property(e => e.TeamConfigJson)
+                .HasColumnType("jsonb");
             entity.Property(e => e.ContinueCompositionJson)
                 .HasColumnType("jsonb");
             // Non-null, false for every existing row (the migration's column default).
@@ -885,6 +907,14 @@ public class WorkflowEngineDbContext : DbContext
                 // historically results no longer needed when a step definition is removed
                 .OnDelete(DeleteBehavior.Cascade);
             entity.HasIndex(e => e.TimelineStorageKey);
+            // Kept explicitly: the composite index below starts with the same column, so EF would otherwise drop this one.
+            entity.HasIndex(e => e.WorkflowExecutionId).HasDatabaseName("ix_workflow_step_results_workflow_execution_id");
+            // The backstop for "a team station use is bought at most once": live station rows only (superseded rows from a
+            // Retry or Resume keep their triple, and loop rows have no station_use_index).
+            entity.HasIndex(e => new { e.WorkflowExecutionId, e.WorkflowStepId, e.StationUseIndex })
+                .IsUnique()
+                .HasDatabaseName("ux_workflow_step_results_station_use")
+                .HasFilter("superseded_at IS NULL AND station_use_index IS NOT NULL");
             // The daily operator digest's window scan over FAILED steps only: rows that completed in the window, and the
             // (rare) failed rows that never recorded a completion time, matched on their execution time. Partial, so they
             // stay small and cost writes of non-failed rows nothing.
@@ -956,6 +986,14 @@ public class WorkflowEngineDbContext : DbContext
         // DecisionObservation: deliberately NO HasOne/foreign key to WorkflowExecution or
         // WorkflowStepResult — see DecisionObservation's own doc comment for why (observations
         // must survive execution/step-result deletion and can be queried independently).
+        // Team session turn records: engine-owned, no foreign keys (keyed by the denormalized execution id), read in Sequence order on a Resume.
+        modelBuilder.Entity<TeamTurnRecordEntity>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.ExecutionId, e.TeamStepOrder, e.Sequence }).IsUnique();
+            entity.Property(e => e.BoardJson).HasColumnType("jsonb");
+        });
+
         modelBuilder.Entity<DecisionObservation>(entity =>
         {
             entity.HasKey(e => e.Id);
@@ -1169,6 +1207,39 @@ public class WorkflowEngineDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(e => e.JobId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Run timeline (docs/design/shared-project-engine.md "Where the run timeline lives"): engine-owned, one row per
+        // execution, reached only through an authorized execution (no Tenant filter). Cascade off the execution.
+        modelBuilder.Entity<Execution.RunTimeline.RunTimelineRow>(entity =>
+        {
+            entity.ToTable("run_timelines");
+            entity.HasKey(e => e.ExecutionId);
+            entity.Property(e => e.Revision).IsConcurrencyToken();
+            entity.Property(e => e.DocumentJson).HasColumnType("jsonb");
+            entity.Property(e => e.SeedDocumentJson).HasColumnType("jsonb");
+            entity.HasOne<WorkflowExecution>().WithMany().HasForeignKey(e => e.ExecutionId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<Execution.RunTimeline.RunTimelineBatchRow>(entity =>
+        {
+            entity.ToTable("run_timeline_batches");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Mode).HasMaxLength(16);
+            entity.Property(e => e.ActionsJson).HasColumnType("jsonb");
+            entity.Property(e => e.AppliedKeysJson).HasColumnType("jsonb");
+            entity.Property(e => e.DropsJson).HasColumnType("jsonb");
+            entity.Property(e => e.ActionsHash).HasMaxLength(64);
+            entity.HasIndex(e => new { e.ExecutionId, e.Sequence }).IsUnique();
+            entity.HasIndex(e => e.StepResultId);
+            entity.HasIndex(e => new { e.ExecutionId, e.WorkflowStepId });
+            entity.HasOne<WorkflowExecution>().WithMany().HasForeignKey(e => e.ExecutionId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<Execution.RunTimeline.RunTimelineSnapshotRow>(entity =>
+        {
+            entity.ToTable("run_timeline_snapshots");
+            entity.HasKey(e => new { e.ExecutionId, e.Revision });
+            entity.Property(e => e.DocumentJson).HasColumnType("jsonb");
+            entity.HasOne<WorkflowExecution>().WithMany().HasForeignKey(e => e.ExecutionId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

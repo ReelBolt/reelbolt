@@ -36,6 +36,7 @@ export function useWorkspaceCore(ctx: EditorWorkspaceInput) {
   const revision = useEditorStore(store, (s) => s.revision);
   const dirty = useEditorStore(store, (s) => s.dirty);
   const [silenceOpen, setSilenceOpen] = useState(false);
+  const [silenceTrimOpen, setSilenceTrimOpen] = useState(false);
   const [beatsOpen, setBeatsOpen] = useState(false);
   const [showBeats, setShowBeats] = useState(true);
   const [assistHelper, setAssistHelper] = useState<ProposalAgent | undefined>(undefined);
@@ -178,7 +179,7 @@ export function useWorkspaceCore(ctx: EditorWorkspaceInput) {
   const endFrame = useMemo(() => timelineEndFrame(shownDoc), [shownDoc]);
   const rate = doc.settings.rate;
 
-  return { showRefusal, showLandedToast, showPipToast, doc, revision, dirty, silenceOpen, setSilenceOpen, beatsOpen, setBeatsOpen, showBeats, setShowBeats, assistHelper, setAssistHelper, sessionRef, getMeters, ui, pageHeadingRef, history, cursor, save, statsStore, sessionKind, onStats, simpleChoice, setSimpleChoice, attachViewerZone, fullscreenOn, fullscreenSupported, toggleFullscreen, exitFullscreen, viewerPortalTheme, deviceFacts, leftTab, setLeftTab, rightTab, setRightTab, isPhone, platformAssistant, isTablet, canvasRef, refreshRevisions, readOnly, readOnlyMessage, applyBatch, saveStill, auditionState, setAudition, audition, auditionRef, gradePreviewValue, shownDoc, selectedFileId, previewItem, pausePlayback, endFrame, rate };
+  return { showRefusal, showLandedToast, showPipToast, doc, revision, dirty, silenceOpen, setSilenceOpen, silenceTrimOpen, setSilenceTrimOpen, beatsOpen, setBeatsOpen, showBeats, setShowBeats, assistHelper, setAssistHelper, sessionRef, getMeters, ui, pageHeadingRef, history, cursor, save, statsStore, sessionKind, onStats, simpleChoice, setSimpleChoice, attachViewerZone, fullscreenOn, fullscreenSupported, toggleFullscreen, exitFullscreen, viewerPortalTheme, deviceFacts, leftTab, setLeftTab, rightTab, setRightTab, isPhone, platformAssistant, isTablet, canvasRef, refreshRevisions, readOnly, readOnlyMessage, applyBatch, saveStill, auditionState, setAudition, audition, auditionRef, gradePreviewValue, shownDoc, selectedFileId, previewItem, pausePlayback, endFrame, rate };
 }
 
 export type WorkspaceCoreCtx = EditorWorkspaceInput & ReturnType<typeof useWorkspaceCore>;

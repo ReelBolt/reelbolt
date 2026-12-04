@@ -1,8 +1,11 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Briefs;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.Apps;
+using ReelBolt.WorkflowEngine.Execution.StepExecutors;
+using ReelBolt.WorkflowEngine.Services.Styles;
 using ReelBolt.Shared.Workflows.Replay;
 using ReelBolt.WorkflowEngine.Data;
 
@@ -46,7 +49,7 @@ public static class ExecutionSnapshotter
     /// Tracked by <paramref name="db"/>, with <see cref="WorkflowExecution.WorkflowDefinition"/> and its
     /// steps (and their agents) loaded, as <see cref="WorkflowExecutorService.ExecuteAsync"/> loads it.
     /// </param>
-    public static async Task<ExecutionRunPlan> PrepareAsync(WorkflowEngineDbContext db, WorkflowExecution execution, CancellationToken ct)
+    public static async Task<ExecutionRunPlan> PrepareAsync(WorkflowEngineDbContext db, WorkflowExecution execution, CancellationToken ct, bool newEngine = false)
     {
         if (execution.SnapshotDefinitionId is null)
         {
@@ -55,11 +58,13 @@ public static class ExecutionSnapshotter
                 // A hidden system run (a revision or change-request replay among them) runs steps already bound from
                 // the source run's snapshot; its replayed brief still carries the values its conditions read.
                 List<WorkflowStep> systemSteps = [.. execution.WorkflowDefinition.Steps.OrderBy(s => s.StepOrder)];
+                if (newEngine)
+                    systemSteps = await StoredRunConverter.ConvertAsync(db, execution, systemSteps, ct);
                 return new ExecutionRunPlan(systemSteps, await ReplayAgentModelsAsync(db, execution, systemSteps, ct), AppInputSnapshotBinding.StateFor(
                     execution, execution.WorkflowDefinition.AppManifestJson, systemSteps, systemSteps));
             }
 
-            await TakeAsync(db, execution, ct);
+            await TakeAsync(db, execution, ct, newEngine);
         }
 
         Guid snapshotId = execution.SnapshotDefinitionId!.Value;
@@ -70,6 +75,9 @@ public static class ExecutionSnapshotter
             .Where(s => s.WorkflowDefinitionId == snapshotId)
             .OrderBy(s => s.StepOrder)
             .ToListAsync(ct);
+
+        if (newEngine)
+            steps = await StoredRunConverter.ConvertAsync(db, execution, steps, ct);
 
         // Loaded separately rather than Include'd: a required-navigation Include is an inner join, and a
         // step whose agent row is gone must still run on the snapshot's values, not silently vanish.
@@ -97,7 +105,7 @@ public static class ExecutionSnapshotter
         return new ExecutionRunPlan(steps, agents, appInputs);
     }
 
-    private static async Task TakeAsync(WorkflowEngineDbContext db, WorkflowExecution execution, CancellationToken ct)
+    private static async Task TakeAsync(WorkflowEngineDbContext db, WorkflowExecution execution, CancellationToken ct, bool newEngine)
     {
         WorkflowDefinition source = execution.WorkflowDefinition;
         DateTime now = DateTime.UtcNow;
@@ -136,6 +144,40 @@ public static class ExecutionSnapshotter
         if (AppInputUsage.Declares(manifest))
             snapshot.AppManifestJson = source.AppManifestJson;
 
+        // The new engine (NewEngine): decided here, once, for the snapshot; the run keeps it from then on. A run with no snapshot yet has never
+        // run, so it takes the switch's value now, and the API's refusal at Execute, Retry and Resume uses the same rule (NewEngine.Refusal).
+        // The agent type of each step's agent: the same input the API's start check gives the same judgement.
+        Guid[] cloneAgentIds = [.. clones.Select(c => c.AgentDefinitionId).Distinct()];
+        Dictionary<Guid, AgentType> cloneAgentTypes = newEngine
+            ? await db.AgentDefinitions.AsNoTracking().Where(a => cloneAgentIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.AgentType, ct)
+            : [];
+        NewEngine.Assessment assessment = NewEngine.Assess(source.TemplateKey, clones, cloneAgentTypes);
+        NewEngine.StartRefusal? startRefusal = NewEngine.CheckStart(newEngine, hasSnapshot: false, source.TemplateKey, clones,
+            RunSettingWriter.For(execution, storedBrief) with { ReachableStepOrders = NewEngine.ReachableStepOrders(manifest, clones, storedBrief) }, cloneAgentTypes);
+        bool startsOnPreviousRenderer = newEngine && startRefusal is { Code: NewEngine.RefusalCode }
+            && NewEngine.FallsBackToPreviousRenderer(assessment);
+        if (startRefusal is not null && !startsOnPreviousRenderer)
+            throw new NewEngineNotSupportedException(startRefusal.Code, startRefusal.Message);
+        if (newEngine && startRefusal is null)
+        {
+            if (!assessment.Supported)
+                throw new NewEngineNotSupportedException(NewEngine.RefusalCode, NewEngine.RefusalMessage(assessment.UncoveredStep!.Value));
+            if (assessment.EditionKey is not null)
+            {
+                Guid renderAgentId = await db.AgentDefinitions.AsNoTracking()
+                    .Where(a => a.IsBuiltIn && a.AgentType == AgentType.VideoTransform)
+                    .Select(a => a.Id).FirstOrDefaultAsync(ct);
+                if (renderAgentId == Guid.Empty)
+                    throw new InvalidOperationException("The render agent is not available.");
+                NewEngine.Apply(assessment, clones, renderAgentId);
+            }
+
+            string? runFileName = await VideoCompileStepExecutor.ResolveRunFileNameAsync(db, execution, iterationCount: 0, NullLogger.Instance, ct);
+            IReadOnlyList<string> uncarried = NewEngine.CarryEncodeSettings(clones, runFileName);
+            if (uncarried.Count > 0)
+                throw new NewEngineNotSupportedException(NewEngine.OffCode, NewEngine.UnavailableMessage(uncarried));
+        }
+
         db.WorkflowDefinitions.Add(snapshot);
         db.Entry(snapshot).Property(WorkflowEngineDbContext.SnapshotOfExecutionIdColumn).CurrentValue = execution.Id;
 
@@ -147,7 +189,7 @@ public static class ExecutionSnapshotter
         // built-ins and the run's OWN organization's agents are recorded (SQFU-S3): another
         // organization's id is never frozen into this run, and resolves fail-closed at run time
         // exactly as it would without a snapshot.
-        HashSet<Guid> agentIds = [.. sourceSteps.Select(s => s.AgentDefinitionId)];
+        HashSet<Guid> agentIds = [.. clones.Select(s => s.AgentDefinitionId)];
         foreach (WorkflowStep step in sourceSteps)
             agentIds.UnionWith(StepAgentReferences.Extract(step).Select(r => r.AgentDefinitionId));
         Guid organizationId = execution.OrganizationId;
@@ -157,6 +199,8 @@ public static class ExecutionSnapshotter
 
         execution.SnapshotDefinitionId = snapshot.Id;
         execution.AgentSnapshotJson = AgentSnapshot.Capture(agents).WithAppModels(agentModels).Serialize();
+        execution.Renderer = startsOnPreviousRenderer || !newEngine ? NewEngine.PreviousRenderer : NewEngine.RunTimelineRenderer;
+        execution.RendererReason = startsOnPreviousRenderer ? NewEngine.PreviousRendererReason(assessment) : null;
         await db.SaveChangesAsync(ct);
     }
 

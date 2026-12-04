@@ -147,7 +147,7 @@
   "openSource.faq.items.0.a": "'Free to run under AGPL-3.0' claim and who pays for what",
   "openSource.faq.items.1.a": "Self-hosting support claim: community help through GitHub issues, no SLA",
   "openSource.faq.items.2.a": "Work-use answer: engine licence, Company License size limit, commercial licence offer; legal-adjacent",
-  "openSource.faq.items.3.a": "Production-readiness claim (early alpha, version 0.4.0-alpha)",
+  "openSource.faq.items.3.a": "Production-readiness claim (early alpha, version 0.5.0)",
   "openSource.faq.items.4.a": "CLA terms and copyright retention; same wording as contribute.p1",
   "home.page.openSource.body": "Open-source claim and self-hosting offer ('nothing is locked away')",
   "about.ownership.l3": "Self-hosting claim ('run yourself if your security rules require it')",

@@ -728,7 +728,7 @@ public class DynamicsProofTests(ITestOutputHelper output)
         bool dynamicsOn = variant != "dynamics-off";
         VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-        VideoCompileStepExecutor.ResetPerspectiveAvailabilityCacheForTests();
+        ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
         VideoCompileStepExecutor.ResetXfadeAvailabilityCacheForTests();
 

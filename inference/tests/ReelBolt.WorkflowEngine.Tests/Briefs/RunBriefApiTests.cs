@@ -561,18 +561,22 @@ public class RunBriefApiTests
         Harness h = await HarnessAsync(db, Pro);
         WorkflowStep step = await AddOpenVideoStepAsync(db, h);
         var user = new FakeCurrentUser(h.Project.OwnerId);
-        RunStartGate gate = new(db, user, null, null, new ReelBolt.Inference.Api.Services.DesignSystems.DesignBuildEstimateGate(db, null, null), lintGate: WarnOnlyLint(db));
+        RunStartGate gate = new(db, user,
+            ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
+            ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.BillingOffEstimator(),
+            new ReelBolt.Inference.Api.Services.DesignSystems.DesignBuildEstimateGate(db, null, null),
+            ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.SourceGate(db), lintGate: WarnOnlyLint(db));
         List<WorkflowStep> steps = [.. db.WorkflowSteps.Where(s => s.WorkflowDefinitionId == h.Workflow.Id)];
         RunStartRun run = new(Guid.NewGuid(), null);
         Guid fileId = Guid.NewGuid();
         RunBrief? stored = WorkflowLintGate.BriefFromStored(RunBriefJson.Serialize(new StoredRunBrief(SourceFiles: [new RunBriefSourceFiles(RunBriefFileRole.Video, [fileId])])));
 
-        ShouldBeVideoNotChosen(await gate.RefuseAsync(h.Project, h.Workflow.Id, null, RunStartPricing.AllOf(steps), null, default, run, null) as ObjectResult);
-        ShouldBeVideoNotChosen(await gate.RefuseAsync(h.Project, h.Workflow.Id, null, RunStartPricing.Charged(steps, [step.StepOrder]), null, default, run, null) as ObjectResult);
-        (await gate.RefuseAsync(h.Project, h.Workflow.Id, null, RunStartPricing.Charged(steps, [1]), null, default, run, null))
-            .Should().BeNull("the analyze step already ran, so it is not this resume's problem");
-        (await gate.RefuseAsync(h.Project, h.Workflow.Id, null, RunStartPricing.AllOf(steps), null, default, run, stored))
-            .Should().BeNull("the run's stored brief names the video");
+        ShouldBeVideoNotChosen((await gate.RefuseAsync(h.Project, h.Workflow.Id, null, RunStartPricing.AllOf(steps), null, default, run, null)).Refusal as ObjectResult);
+        ShouldBeVideoNotChosen((await gate.RefuseAsync(h.Project, h.Workflow.Id, null, RunStartPricing.Charged(steps, [step.StepOrder]), null, default, run, null)).Refusal as ObjectResult);
+        (await gate.RefuseAsync(h.Project, h.Workflow.Id, null, RunStartPricing.Charged(steps, [1]), null, default, run, null)).Outcome.IsAllowed
+            .Should().BeTrue("the analyze step already ran, so it is not this resume's problem");
+        (await gate.RefuseAsync(h.Project, h.Workflow.Id, null, RunStartPricing.AllOf(steps), null, default, run, stored)).Outcome.IsAllowed
+            .Should().BeTrue("the run's stored brief names the video");
     }
 
     [Fact]
@@ -800,11 +804,12 @@ public class RunBriefApiTests
             ReelBolt.WorkflowEngine.Tests.Agents.AssistantToolTestFactory.P2Tools(db, user, tokens).PictureDocuments,
             ReelBolt.WorkflowEngine.Tests.Agents.AssistantToolTestFactory.P2Tools(db, user, tokens).GreenScreen,
             TestTenancy.Access(db, user),
-            planGate,
+            planGate ?? ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
             null,
             new WorkflowExecutionPreflight(db, h.Estimator),
-            null, null, null,
-            lintGate);
+            ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllDesignBuildGate(), null, null,
+            lintGate,
+            sourceGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.SourceGate(db));
     }
 
     private static async Task<JsonElement> InvokeToolAsync(

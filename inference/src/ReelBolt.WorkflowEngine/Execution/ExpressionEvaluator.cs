@@ -269,6 +269,10 @@ public class ExpressionEvaluator
 
             foreach (JsonProperty prop in specDoc.RootElement.EnumerateObject())
             {
+                // The step's timeline lanes live in this JSON too (an object under "lanes"); they are not a mapping entry,
+                // and a non-string value never throws away the whole mapping.
+                if (prop.Name.Equals("lanes", StringComparison.OrdinalIgnoreCase) || prop.Value.ValueKind != JsonValueKind.String)
+                    continue;
                 string? expression = prop.Value.GetString();
                 if (expression == null) continue;
 

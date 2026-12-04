@@ -18,6 +18,21 @@ public enum VideoTranscriptionMode
 }
 
 /// <summary>
+/// What a <c>VideoAnalyze</c> step puts in its output <c>view</c>. Append-only: persisted by name.
+/// </summary>
+public enum VideoViewMode
+{
+    /// <summary>The bounded, id-anchored view (today's output, byte for byte).</summary>
+    Full,
+
+    /// <summary>
+    /// A receipt: whether each kind of material exists and how much, in counts and words, with no id and no media text.
+    /// The agents read the material itself with the analysis read tools.
+    /// </summary>
+    Receipt
+}
+
+/// <summary>
 /// How much per-shot visual/audio detail (Phase 1 descriptors) the bounded prompt view includes
 /// per offered shot. <c>VideoAnalyzeStepExecutor.BuildBoundedView</c> degrades through these
 /// levels (Full → Compact → None) BEFORE ever dropping an offered item to fit
@@ -757,6 +772,13 @@ public sealed record VideoAnalyzeStepConfig(
     /// <c>events_unavailable</c>. Default <c>false</c>: nothing is decoded and the artifact and view are byte-identical.
     /// </summary>
     bool AnalyzeEvents = false,
+    /// <summary>
+    /// S47, opt-in (no auto-detect): derive a screen-recording cursor track (<c>u{n}</c>) per source from the frame grid's small
+    /// localized motion, so a motion cue can follow the cursor. Needs <c>AnalyzeVisuals</c>. Default <c>false</c>: nothing is
+    /// derived and the artifact is byte-identical.
+    /// </summary>
+    [property: AppBindable(AppInputType.Toggle, Label = "Follow the cursor")]
+    bool DeriveCursorTracks = false,
     /// <summary>Most events kept per source by the detector (the strongest win). Null = the engine default; clamped 10..2000.</summary>
     int? MaxEvents = null,
     // -- Progressive context (docs/video-editing.md "Outline and windows"). Appended last; off is byte-identical. --
@@ -808,7 +830,15 @@ public sealed record VideoAnalyzeStepConfig(
     /// in the analysis but get no sound; a camera flash and an impact are always offered.
     /// </summary>
     [property: AppBindable(AppInputType.Toggle, Label = "Sounds on filmed footage too")]
-    bool SfxOnFootage = false)
+    bool SfxOnFootage = false,
+    /// <summary>
+    /// What the step hands the agents after it. <see cref="VideoViewMode.Full"/> (the default, and what an absent member
+    /// means) is the bounded view every run has always had. <see cref="VideoViewMode.Receipt"/> hands a receipt, counts and
+    /// words only, and the agents read the rest with the analysis read tools (docs/design/shared-project-engine.md). Appended
+    /// LAST and left out of a saved config while it is Full, so no existing config or step-cache key changes.
+    /// </summary>
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    VideoViewMode ViewMode = VideoViewMode.Full)
 {
     /// <summary>The config's own camera-profile errors (empty when unset or valid).</summary>
     public List<string> ValidateSourceInputProfiles() =>

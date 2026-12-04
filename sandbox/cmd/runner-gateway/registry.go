@@ -9,7 +9,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // conn is one live runner connection: the gateway's whole view of a socket.

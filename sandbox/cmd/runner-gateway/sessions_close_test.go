@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // The specification ends a session's job three ways: "complete (outcome

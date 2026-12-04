@@ -53,6 +53,7 @@ public sealed record AppBindingStep(
         StepType.AudioCleanup => s.AudioCleanupConfigJson,
         StepType.VideoEnhance => s.VideoEnhanceConfigJson,
         StepType.ImageGenerate => s.ImageGenerateConfigJson,
+        StepType.Team => s.TeamConfigJson,
         _ => null
     };
 
@@ -81,6 +82,7 @@ public sealed record AppBindingStep(
             case StepType.AudioCleanup: s.AudioCleanupConfigJson = json; break;
             case StepType.VideoEnhance: s.VideoEnhanceConfigJson = json; break;
             case StepType.ImageGenerate: s.ImageGenerateConfigJson = json; break;
+            case StepType.Team: s.TeamConfigJson = json; break;
         }
     }
 
@@ -106,6 +108,7 @@ public sealed record AppBindingStep(
         StepType.AudioCleanup => s.AudioCleanupConfigJson,
         StepType.VideoEnhance => s.VideoEnhanceConfigJson,
         StepType.ImageGenerate => s.ImageGenerateConfigJson,
+        StepType.Team => s.TeamConfigJson,
         _ => null
     };
 }

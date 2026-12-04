@@ -67,7 +67,7 @@ public class EndToEndRenderBench
             (int)Math.Round(scene.Fps), 1, scene.Frames / scene.Fps);
 
     /// <summary>Canvas px back to source px through the inverse fit (the same mapping <see cref="CompileStage"/> uses for its own SourcePx).</summary>
-    internal static List<Quad> ToSource(IEnumerable<Quad> canvas, VideoCompileStepExecutor.SourceCanvasFit fit, int sw, int sh)
+    internal static List<Quad> ToSource(IEnumerable<Quad> canvas, SourceCanvasFit fit, int sw, int sh)
     {
         double X(double v) => (v - fit.OffsetX) / fit.Width * sw;
         double Y(double v) => (v - fit.OffsetY) / fit.Height * sh;

@@ -87,8 +87,14 @@ public static class WorkflowTemplateAppInputs
         }
 
         // The preset recipes (WorkflowTemplatePresets): new built-ins that show off the dynamic inputs, listed after the rest.
-        edition.AddRange(WorkflowTemplatePresets.Build(templates));
-        edition.AddRange(VideoAppTemplates.Build());
+        List<WorkflowTemplateDefinition> presets = [.. WorkflowTemplatePresets.Build(templates)];
+        List<WorkflowTemplateDefinition> videoApps = [.. VideoAppTemplates.Build()];
+        // The opt-in receipt editions (hidden, creatable by key), built on the served templates and kept before the presets
+        // and the three apps, which stay last.
+        edition.AddRange(ReceiptEditions.Build([.. edition, .. videoApps]));
+        edition.AddRange(TimelineRenderEditions.Build(edition));
+        edition.AddRange(presets);
+        edition.AddRange(videoApps);
         return edition;
     }
 

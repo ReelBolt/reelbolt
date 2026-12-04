@@ -44,6 +44,18 @@ public class WorkflowLintI18nTests
         return step;
     }
 
+    private static WorkflowStep WithLanes(WorkflowStep step, string lanesJson)
+    {
+        step.InputMappingJson = $$"""{"lanes":{{lanesJson}}}""";
+        return step;
+    }
+
+    private static WorkflowStep ParallelWithAgents(WorkflowStep step, int count)
+    {
+        step.ParallelAgentIdsJson = "[" + string.Join(",", Enumerable.Range(0, count).Select(_ => $"\"{Guid.NewGuid()}\"")) + "]";
+        return step;
+    }
+
     private static Dictionary<string, Func<Task<IReadOnlyList<LintFinding>>>> BuildFixtures()
     {
         Dictionary<string, Func<Task<IReadOnlyList<LintFinding>>>> fixtures = new(StringComparer.Ordinal)
@@ -166,6 +178,24 @@ public class WorkflowLintI18nTests
                 ReviewLoopAt(7, 6),
                 Voiceover(8, """{"source":{"kind":"Inline","lines":[{"text":"hi","startSec":0}]}}"""),
                 Compile(10, $"{{{KeepWhole}}}")]),
+            ["WL035.overlap"] = () => LintAsync([
+                Of(1, StepType.VideoAnalyze, """{"version":1}"""),
+                WithLanes(Of(2, StepType.Parallel), """{"members":[{"writes":["grade"]},{"writes":["grade","music"]}]}""")]),
+            ["WL035.cutClass"] = () => LintAsync([
+                Of(1, StepType.VideoAnalyze, """{"version":1}"""),
+                WithLanes(Of(2, StepType.Parallel), """{"members":[{"writes":["cut"]},{"writes":["music"]}]}""")]),
+            ["WL035.members"] = () => LintAsync([
+                Of(1, StepType.VideoAnalyze, """{"version":1}"""),
+                ParallelWithAgents(WithLanes(Of(2, StepType.Parallel), """{"members":[{"writes":["grade"]}]}"""), 2)]),
+            ["WL035.undeclared"] = () => LintAsync([
+                Of(1, StepType.VideoAnalyze, """{"version":1}"""),
+                WithLanes(Agent(2, AgentType.AuthorAgent), """{"writes":["grade"]}"""),
+                Of(3, StepType.Parallel)]),
+            ["WL038"] = () => LintAsync([WithLanes(Agent(1, AgentType.AuthorAgent), """{"reads":["gradee"]}""")]),
+            ["WL036"] = () => LintAsync([WithLanes(Agent(1, AgentType.AuthorAgent), """{"writes":["grade"]}""")]),
+            ["WL037"] = () => LintAsync([
+                Of(1, StepType.VideoAnalyze, """{"version":1}"""),
+                WithLanes(Agent(2, AgentType.AuthorAgent), """{"reads":["captions"]}""")]),
             ["WL021"] = () => LintAsync([
                 Of(1, StepType.Revise),
                 Voiceover(2, """{"source":{"kind":"Inline","lines":[{"text":"hi","startSec":0}]}}"""),

@@ -102,6 +102,151 @@ public class EditTimelineContractCorpusTests
             .Should().Equal(expected.Select(n => n!.GetValue<string>()));
     }
 
+    public static TheoryData<string> FlattenFixtureNames()
+    {
+        var data = new TheoryData<string>();
+        foreach (string file in Directory.GetFiles(FixtureDirectory(), "*.json").OrderBy(f => f, StringComparer.Ordinal))
+        {
+            if (JsonNode.Parse(File.ReadAllText(file))!["flatten"] is not null) data.Add(Path.GetFileNameWithoutExtension(file));
+        }
+
+        return data;
+    }
+
+    [Fact]
+    public void Flatten_fixtures_are_present() => Directory.GetFiles(FixtureDirectory(), "*.json").Count(f => JsonNode.Parse(File.ReadAllText(f))!["flatten"] is not null).Should().BeGreaterThanOrEqualTo(2);
+
+    [Theory]
+    [MemberData(nameof(FlattenFixtureNames))]
+    public void Flatten_matches_the_shared_expectation(string name)
+    {
+        JsonObject fixture = Load(name);
+        JsonObject flatten = fixture["flatten"]!.AsObject();
+        EditTimeline document = JsonSerializer.Deserialize<EditTimeline>(fixture["document"]!.ToJsonString(), EditTimelineJson.Options)!;
+        EditTimeline flat = TimelineFlattener.Flatten(document);
+        Canonical(ProjectFlatten(flat).ToJsonString()).Should().Be(Canonical(flatten["expected"]!.ToJsonString()));
+    }
+
+    private static readonly Dictionary<string, string[]> SalientKeys = new(StringComparer.Ordinal)
+    {
+        ["caption"] = ["type", "name", "recordIn", "recordOut", "enabled", "text", "font", "highlight", "highlightColor", "look", "position"],
+        ["mediaClip"] = ["type", "name", "recordIn", "recordOut", "sourceIn", "playbackRate", "enabled", "assetRef", "gainDb", "inputProfile", "whips", "fadeInFrames", "fadeOutFrames"],
+    };
+
+    private static JsonArray ProjectFlatten(EditTimeline flat)
+    {
+        JsonArray tracks = [];
+        foreach (Track track in flat.Tracks)
+        {
+            JsonArray items = [];
+            foreach (Item item in track.Items) items.Add(SalientItem(item));
+            tracks.Add(new JsonObject
+            {
+                ["kind"] = track.Kind == TrackKind.Video ? "video" : "audio",
+                ["name"] = track.Name,
+                ["mute"] = track.Mute,
+                ["items"] = items,
+            });
+        }
+
+        return tracks;
+    }
+
+    private static JsonObject SalientItem(Item item)
+    {
+        JsonObject source = JsonNode.Parse(JsonSerializer.Serialize(item, EditTimelineJson.Options))!.AsObject();
+        string type = source["type"]!.GetValue<string>();
+        string[] keys = SalientKeys.TryGetValue(type, out string[]? salient) ? salient : ["type", "name", "recordIn", "recordOut", "enabled"];
+        JsonObject projection = [];
+        foreach (string key in keys)
+        {
+            if (source[key] is not { } value || value.GetValueKind() == JsonValueKind.Null) continue;
+            if (key is "fadeInFrames" or "fadeOutFrames" && value.GetValue<double>() == 0) continue;
+            projection[key] = value.DeepClone();
+        }
+
+        if (projection["assetRef"] is JsonObject assetRef)
+        {
+            foreach (string key in assetRef.Where(p => p.Value is null || p.Value.GetValueKind() == JsonValueKind.Null).Select(p => p.Key).ToList())
+            {
+                assetRef.Remove(key);
+            }
+        }
+
+        return projection;
+    }
+
+    public static TheoryData<string> PrimitiveFixtureNames()
+    {
+        var data = new TheoryData<string>();
+        foreach (string file in Directory.GetFiles(FixtureDirectory(), "*.json").OrderBy(f => f, StringComparer.Ordinal))
+        {
+            if (JsonNode.Parse(File.ReadAllText(file))!["primitive"] is not null) data.Add(Path.GetFileNameWithoutExtension(file));
+        }
+
+        return data;
+    }
+
+    /// <summary>
+    /// S02 (additive fixture field): <c>primitive</c> = <c>{call, args, ops, result | refused}</c>. The C# structural primitive
+    /// (<see cref="TimelinePrimitives"/>) must emit the same engine ops the TS runner applies and produce the same document
+    /// (<c>result</c>, which the TS runner computed with <c>apply.ts</c>), or refuse where the engine refuses.
+    /// </summary>
+    [Fact]
+    public void Primitive_fixtures_are_present() => Directory.GetFiles(FixtureDirectory(), "primitive-*.json").Length.Should().BeGreaterThanOrEqualTo(47);
+
+    [Theory]
+    [MemberData(nameof(PrimitiveFixtureNames))]
+    public void Primitive_matches_the_engine(string name)
+    {
+        JsonObject fixture = Load(name);
+        JsonObject primitive = fixture["primitive"]!.AsObject();
+        EditTimeline document = JsonSerializer.Deserialize<EditTimeline>(fixture["document"]!.ToJsonString(), EditTimelineJson.Options)!;
+        JsonObject args = primitive["args"]!.AsObject();
+        var sut = new TimelinePrimitives();
+
+        Func<PrimitiveResult> run = primitive["call"]!.GetValue<string>() switch
+        {
+            "rippleRemove" => () => sut.RippleRemove(document, args["itemId"]!.GetValue<string>()),
+            "insertClip" => () => sut.InsertClip(document, args["trackId"]!.GetValue<string>(), args["item"]!.AsObject()),
+            "setProperty" => () => sut.SetProperty(document, args["itemId"]!.GetValue<string>(), args["key"]!.GetValue<string>(), args["value"]),
+            "addKeyframes" => () => sut.AddKeyframes(
+                document,
+                (args["itemId"] ?? args["trackId"])!.GetValue<string>(),
+                args["trackId"] is not null,
+                args["param"]!.GetValue<string>(),
+                args["keys"]!.AsArray().Select(k => new KeyframeSpec(k!["frame"]!.GetValue<long>(), k["value"]!.GetValue<double>(), k["interp"]!.GetValue<string>())).ToList()),
+            "addTransition" => () => sut.AddTransition(document, args["afterItemId"]!.GetValue<string>(), args["transition"]!.AsObject(), args["framesBefore"]!.GetValue<long>(), args["framesAfter"]!.GetValue<long>()),
+            string other => throw new InvalidOperationException($"unknown primitive call '{other}'"),
+        };
+
+        PrimitiveResult outcome = run();
+        if (primitive["refused"] is JsonObject refused)
+        {
+            outcome.Applied.Should().BeFalse("the engine refuses this edit, so the primitive must too");
+            outcome.Refusal!.Reason.ToString().Should().Be(refused["reason"]!.GetValue<string>(), $"the refusal reason is pinned; the primitive said: {outcome.Refusal.Message}");
+            return;
+        }
+
+        outcome.Applied.Should().BeTrue($"the engine applies this edit; the primitive refused: {outcome.Refusal?.Message}");
+        TimelineEdit edit = outcome.Edit!;
+        Canonical(JsonSerializer.Serialize(edit.Document, EditTimelineJson.Options))
+            .Should().Be(Canonical(JsonSerializer.Serialize(JsonSerializer.Deserialize<EditTimeline>(primitive["result"]!.ToJsonString(), EditTimelineJson.Options), EditTimelineJson.Options)));
+        Canonical(new JsonArray(edit.Ops.Select(o => (JsonNode?)o.DeepClone()).ToArray()).ToJsonString())
+            .Should().Be(Canonical(primitive["ops"]!.ToJsonString()));
+    }
+
+    /// <summary>The JSON with object members sorted and numbers normalised, so only content is compared.</summary>
+    private static string Canonical(string json) => CanonicalNode(JsonNode.Parse(json)).ToJsonString();
+
+    private static JsonNode? CanonicalNode(JsonNode? node) => node switch
+    {
+        JsonObject o => new JsonObject(o.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => KeyValuePair.Create(p.Key, CanonicalNode(p.Value)))),
+        JsonArray a => new JsonArray(a.Select(CanonicalNode).ToArray()),
+        JsonValue v when v.GetValueKind() == JsonValueKind.Number => JsonValue.Create(v.GetValue<double>()),
+        _ => node?.DeepClone(),
+    };
+
     /// <summary>
     /// R01.6 (additive fixture field): <c>sourceDurations</c> — the known length in frames of the sources the
     /// document names, <c>[{projectFileId|stepResultId, frames}]</c>. Absent means no duration is known.
@@ -147,7 +292,7 @@ public class EditTimelineContractCorpusTests
         EditTimeline? document;
         try
         {
-            document = JsonSerializer.Deserialize<EditTimeline>(documentJson, EditTimelineJson.Options);
+            document = JsonSerializer.Deserialize<EditTimeline>(documentJson, EditTimelineJson.BodyOptions);
         }
         catch (JsonException ex)
         {

@@ -12,10 +12,12 @@ using Moq;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.Workflows.Apps;
 using ReelBolt.WorkflowEngine.Agents;
 using ReelBolt.WorkflowEngine.Agents.Tools;
 using ReelBolt.WorkflowEngine.Execution;
 using ReelBolt.WorkflowEngine.Execution.StepExecutors;
+using ReelBolt.WorkflowEngine.Services.Billing;
 using ReelBolt.WorkflowEngine.Services.Storage;
 using Xunit;
 
@@ -61,7 +63,7 @@ public class ColorGradeRoomStepExecutorTests
             executionContextAccessor, NullLogger<ColorGradeRoomStepExecutor>.Instance);
     }
 
-    private static StepExecutionContext CreateContext(string? colorGradeRoomConfigJson, IReadOnlyList<StepOutputHistoryEntry>? history = null)
+    private static StepExecutionContext CreateContext(string? colorGradeRoomConfigJson, IReadOnlyList<StepOutputHistoryEntry>? history = null, WorkflowStep? render = null)
     {
         var step = new WorkflowStep
         {
@@ -75,7 +77,7 @@ public class ColorGradeRoomStepExecutorTests
         {
             Execution = new WorkflowExecution { Id = Guid.NewGuid(), ProjectId = ProjectId },
             Step = step,
-            AllSteps = [step],
+            AllSteps = render is null ? [step] : [step, render],
             AccumulatedOutput = string.Empty,
             StepOutputHistory = history ?? [],
             CurrentStepIndex = 2,
@@ -114,10 +116,59 @@ public class ColorGradeRoomStepExecutorTests
             planRationale = rationale
         });
 
+    /// <summary>Golden: every prompt, the synthesis prompt and the output of an ordinary grade room, captured from the group-chat path.</summary>
+    [Fact]
+    public async Task TeamMode_off_room_is_byte_identical_to_the_golden_capture()
+    {
+        ColorGradeRoomStepExecutor executor = CreateExecutor(
+            out Mock<IAgentChatClientProvider> chatClients, out _, out Mock<IAgentRegistry> agentRegistry, out _);
+        var roomClient = new ReelBolt.WorkflowEngine.Tests.Team.GoldenCapturingChatClient("A warm, subtle look suits the footage.");
+        chatClients
+            .Setup(c => c.GetAsync(It.IsAny<AgentType>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(roomClient);
+        string? synthesisPrompt = null;
+        var director = new Mock<IReelBoltAgent>();
+        director
+            .Setup(a => a.RunAsync(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .Callback<string, Guid?, CancellationToken>((prompt, _, _) => synthesisPrompt = prompt)
+            .ReturnsAsync(new AgentRunResult { Output = BuildPlanJson(), Success = true });
+        agentRegistry.Setup(r => r.GetByType(It.IsAny<AgentType>(), It.IsAny<Guid?>())).Returns(director.Object);
+        string config = JsonSerializer.Serialize(
+            new ColorGradeRoomStepConfig(View: new ExtractInputRef(ExtractInputSource.Previous), Rounds: 1, MaxTurns: 2), ConfigOptions);
+        StepExecutionContext context = CreateContext(config, history: [new StepOutputHistoryEntry(1, "Analyze", BuildViewJson("s0", "s1"))]);
+
+        StepExecutionResult result = await executor.ExecuteAsync(context);
+
+        result.Status.Should().Be(StepStatus.Completed);
+        string captured = string.Join("\n=====\n", roomClient.Prompts.Concat(["SYNTHESIS", synthesisPrompt ?? "", "OUTPUT", result.Output]));
+        (bool ok, string message) = ReelBolt.WorkflowEngine.Tests.Team.RoomGolden.Compare("colorgraderoom-off.txt", captured);
+        ok.Should().BeTrue(message);
+    }
+
     private static string ErrorCode(StepExecutionResult result)
     {
         using JsonDocument doc = JsonDocument.Parse(result.Output);
         return doc.RootElement.GetProperty("error").GetProperty("code").GetString() ?? string.Empty;
+    }
+
+    [Fact]
+    public async Task A_color_grade_room_on_a_run_of_the_new_engine_proceeds_to_its_own_input_checks()
+    {
+        ColorGradeRoomStepExecutor executor = CreateExecutor(out Mock<IAgentChatClientProvider> chatClients, out _, out _, out _);
+        StepExecutionContext context = CreateContext("{}", render: new WorkflowStep
+        {
+            Id = Guid.NewGuid(),
+            StepOrder = 4,
+            StepType = StepType.TimelineRender,
+            TimelineRenderConfigJson = """{"version":1,"useRunTimeline":true}"""
+        });
+
+        StepExecutionResult result = await executor.ExecuteAsync(context);
+
+        result.Status.Should().Be(StepStatus.Failed);
+        ErrorCode(result).Should().Be("VIEW_UNRESOLVED", "the guard is gone and the genuine missing-view refusal still fires");
+        result.UserMessage.Should().NotBe(NewEngine.RefusalMessage(StepType.ColorGradeRoom));
+        chatClients.VerifyNoOtherCalls();
     }
 
     [Fact]

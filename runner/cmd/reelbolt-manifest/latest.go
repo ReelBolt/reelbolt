@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/update"
+	"github.com/ReelBolt/reelbolt/runner/internal/update"
 )
 
 // The download page's contract (site/lib/runner-downloads.ts) is that every

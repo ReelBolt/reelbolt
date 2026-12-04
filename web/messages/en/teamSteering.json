@@ -1,0 +1,37 @@
+{
+  "title": "Talk to the team",
+  "intro": "Tell the team what you want changed while it works. It reads your note at its next turn and answers on the board. A note asks; it cannot change prices, permissions or what the run may spend.",
+  "empty": "The team's conversation appears here as it happens.",
+  "you": "You",
+  "question": "The team asked: {text}",
+  "placeholder": "Say what you want, for example: make the opening warmer",
+  "answerPlaceholder": "Answer the team's question",
+  "send": "Send note",
+  "answer": "Send answer",
+  "anchor": "About: {label}",
+  "anchorClear": "Clear",
+  "stopHere": "Stop here",
+  "controlsComingSoon": "Stop here and Finish now are coming soon.",
+  "finish": "Finish now",
+  "stopping": "The run stops after the current turn and keeps the best clean version so far. No more work and no final polish.",
+  "stopNoCleanRender": "No finished version yet: stopping now keeps what was spent and gives no film.",
+  "finishing": "The team wraps up after its current turn: the final render runs and the run ends normally.",
+  "limits": "The team may decline a note that needs something its recipe does not include.",
+  "notRunning": "The team can only be steered while the run is going. To change a finished film, request a change.",
+  "errors": {
+    "rate": "You have sent a lot of notes. Wait a little and try again.",
+    "notRunning": "The run is no longer going.",
+    "policy": "That note may break the content policy. Reword it and try again.",
+    "generic": "That did not go through. Try again."
+  },
+  "extension": {
+    "open": "Give the team more turns",
+    "title": "More turns",
+    "price": "More turns cost up to {credits, number} credits more. You are only charged for what is used.",
+    "free": "More turns are not charged on this installation.",
+    "accept": "Accept the price and extend",
+    "insufficient": "Your balance does not cover this. Add credits, or finish now.",
+    "done": "The extension was requested.",
+    "unavailable": "This run cannot be extended."
+  }
+}

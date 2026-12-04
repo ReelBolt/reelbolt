@@ -164,4 +164,14 @@ public class FailureMessagesTests
             .Should().Be("Out of credits.");
         FailureMessages.RunMessage(Flat).Should().Be(FailureMessages.UserMessage(FailureMessages.EnsureCode(null, Flat)));
     }
+
+    [Theory]
+    [InlineData("RENDER_NOT_SUPPORTED_YET")]
+    [InlineData("RENDER_SETTING_UNAVAILABLE")]
+    public void A_new_engine_refusal_shows_the_named_room_or_setting_not_the_generic_sentence(string code)
+    {
+        string m = FailureMessages.RunMessage(Flat, FailureClass.PlatformInternal, code, "This recipe cannot run yet because of its colour grade room step.");
+
+        m.Should().Be("This recipe cannot run yet because of its colour grade room step.");
+    }
 }

@@ -19,7 +19,7 @@ public class MotionPlanTranslatorTests
     private static MotionPlanOutput Plan(params MotionCue[] cues) => new() { Cues = [.. cues] };
 
     private static MotionCue Cue(string id, string action, string intensity = "Normal", string length = "", string colour = "", string kind = "", string text = "") =>
-        new() { EventId = id, Action = action, Intensity = intensity, Length = length, Colour = colour, Kind = kind, Text = text, Reason = "r" };
+        new() { EventId = id, Action = action, Intensity = intensity, Length = length, Colour = colour, Kind = kind, Text = text, Reason = "r", ReasonKind = "event" };
 
     [Fact]
     public void Every_action_word_maps_to_its_primitive()

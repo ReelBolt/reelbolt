@@ -179,5 +179,11 @@ public static class LineageConfigCoverage
         ["Dynamics"] = "fallback",
         // The planned moves reach the output only through the dynamics stage (like Dynamics itself); the plan is read at compile time.
         ["DynamicsPlan"] = "fallback",
+        // Who may reorder the kept spans (the author lets the editor set the order); the seeded document shows the order that played, not the permission.
+        ["AllowEditorOrder"] = "irrelevant",
+        // The advisory shadow of the compile on the run timeline: it records the compile, it does not change what the seeded document shows.
+        ["ShadowTimeline"] = "irrelevant",
+        ["ShadowOnly"] = "irrelevant",
+        ["SilenceTrim"] = "irrelevant",
     };
 }

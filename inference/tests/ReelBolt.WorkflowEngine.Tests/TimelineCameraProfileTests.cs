@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using ReelBolt.Shared.Workflows.RunTimeline;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -22,7 +23,7 @@ using Xunit.Abstractions;
 namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
-/// T-011: a clip with <see cref="MediaClip.InputProfile"/> is converted from camera log to Rec.709 at
+/// a clip with <see cref="MediaClip.InputProfile"/> is converted from camera log to Rec.709 at
 /// the start of its leg, before trim/crop/transform/stabilise/keyer/grade. The exact-string tests pin
 /// the argv (and prove a profile-less region is byte-identical); the real-ffmpeg tests prove the
 /// picture is legal Rec.709 and independent of the file's colour tags.
@@ -354,7 +355,8 @@ public sealed class TimelineCameraProfileTests : IDisposable
         string scratch = Path.Combine(_work, "scratch-" + Guid.NewGuid().ToString("N"));
         TimelineRenderEnvironment env = new(
             new NoopRunner(), scratch, "/fonts/missing.ttf", TimeSpan.FromMinutes(2), 2, NullRegionCache.Instance, ProjectId,
-            ToneMapCapability: new FakeHdr(hdrAvailable), CameraProfileCapability: new UntouchableProfileCapability());
+            ToneMapCapability: new FakeHdr(hdrAvailable), CameraProfileCapability: new UntouchableProfileCapability())
+        { Clearance = ReelBolt.WorkflowEngine.Tests.StoredClearance.For(doc) };
         return await new TimelineRenderer(NullLogger.Instance)
             .RenderAsync(doc, new TimelineRenderStepConfig(doc.Id, Preset: TimelineRenderPreset.Master), assets, Path.Combine(_work, "out.mp4"), env, CancellationToken.None);
     }
@@ -435,7 +437,7 @@ public sealed class TimelineCameraProfileTests : IDisposable
             NullLogger<FfmpegVideoToolRunner>.Instance);
         string scratch = Path.Combine(_work, "scratch-" + Guid.NewGuid().ToString("N"));
         string output = Path.Combine(_work, "out-" + Guid.NewGuid().ToString("N") + ".mp4");
-        TimelineRenderEnvironment env = new(runner, scratch, "/fonts/missing.ttf", TimeSpan.FromMinutes(2), 2, NullRegionCache.Instance, ProjectId);
+        TimelineRenderEnvironment env = new(runner, scratch, "/fonts/missing.ttf", TimeSpan.FromMinutes(2), 2, NullRegionCache.Instance, ProjectId) { Clearance = ReelBolt.WorkflowEngine.Tests.StoredClearance.For(doc) };
         return await new TimelineRenderer(NullLogger.Instance)
             .RenderAsync(doc, new TimelineRenderStepConfig(doc.Id, Preset: TimelineRenderPreset.Master), _assets, output, env, CancellationToken.None);
     }

@@ -49,6 +49,12 @@ public class ApplicationUser
     public bool McpMediaEgressEnabled { get; set; }
 
     /// <summary>
+    /// Per-user opt-in that lets connected tools (MCP) start paid AskSpecialist runs. Off by default; read live on
+    /// every call, never cached.
+    /// </summary>
+    public bool McpPaidToolsEnabled { get; set; }
+
+    /// <summary>
     /// Assistant auto mode (docs/design/assistant-approvals.md). Off by default: the in-app assistant
     /// asks with a permission card before every change. When true it skips the card for every action —
     /// deletions and paid runs included — and still reports what it did. Read live on each gated call,

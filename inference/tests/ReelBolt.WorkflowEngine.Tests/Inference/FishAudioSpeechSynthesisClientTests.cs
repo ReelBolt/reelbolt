@@ -39,7 +39,19 @@ public class FishAudioSpeechSynthesisClientTests
         mockHandler.LastRequest!.Should().NotBeNull();
         mockHandler.LastRequest!.Headers.Should().ContainKey("model");
         var modelHeader = mockHandler.LastRequest!.Headers.GetValues("model").FirstOrDefault();
-        modelHeader.Should().Be("s2.1-pro");
+        modelHeader.Should().Be("drama-3");
+    }
+
+    [Theory]
+    [InlineData(null, null, "drama-3")]
+    [InlineData("", "", "drama-3")]
+    [InlineData("s2.1-pro", null, "s2.1-pro")]
+    [InlineData(null, "s2.1-pro-free", "s2.1-pro-free")]
+    [InlineData("s2-pro", "s2.1-pro", "s2-pro")]
+    public void The_platform_default_is_drama_3_and_an_explicit_choice_is_kept(
+        string? requestModel, string? clientModel, string expected)
+    {
+        FishAudioSpeechSynthesisClient.ResolveEffectiveModel(requestModel, clientModel).Should().Be(expected);
     }
 
     [Fact]

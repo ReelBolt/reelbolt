@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "source": "docs/mcp-directories.md, Submission material: the example prompts and test cases of each listing",
+  "listings": {
+    "claude": {
+      "prompts": [
+        {
+          "text": "Show me the last five runs in my ReelBolt project and tell me which ones failed.",
+          "tools": [
+            "ListProjects",
+            "ListWorkflowExecutions",
+            "GetWorkflowExecution"
+          ]
+        },
+        {
+          "text": "Open my product launch workflow and list the steps in order.",
+          "tools": [
+            "ListWorkflows",
+            "GetWorkflow"
+          ]
+        },
+        {
+          "text": "Check my product launch workflow for errors and tell me what a run would cost.",
+          "tools": [
+            "ValidateWorkflow",
+            "EstimateWorkflowRun"
+          ]
+        }
+      ],
+      "mustNotServe": [
+        "GenerateSubjectClip",
+        "DesignGraphic",
+        "RunPictureTool",
+        "EnhanceVideo",
+        "CleanAudio",
+        "CreateAvatarVariant",
+        "CreateObjectAvatar",
+        "AddLibraryVoice",
+        "SearchVoiceLibrary",
+        "ListSocialAccounts",
+        "ListScheduledPosts"
+      ]
+    },
+    "chatgpt": {
+      "prompts": [
+        {
+          "text": "Show me the last five runs in my ReelBolt project and tell me which ones failed.",
+          "tools": [
+            "ListProjects",
+            "ListWorkflowExecutions",
+            "GetWorkflowExecution"
+          ]
+        },
+        {
+          "text": "Open my product launch workflow and list the steps in order.",
+          "tools": [
+            "ListWorkflows",
+            "GetWorkflow"
+          ]
+        },
+        {
+          "text": "Make a short video about my product launch in my ReelBolt project.",
+          "tools": [
+            "CreateFromTemplate",
+            "ExecuteWorkflow",
+            "GetExecutionStatus"
+          ]
+        },
+        {
+          "text": "List my projects.",
+          "tools": [
+            "ListProjects"
+          ]
+        },
+        {
+          "text": "Show the steps of a named workflow.",
+          "tools": [
+            "GetWorkflow"
+          ]
+        },
+        {
+          "text": "Start a run of a named workflow and report its status.",
+          "tools": [
+            "ExecuteWorkflow",
+            "GetExecutionStatus"
+          ]
+        },
+        {
+          "text": "Validate a named workflow and report any errors.",
+          "tools": [
+            "ValidateWorkflow"
+          ]
+        },
+        {
+          "text": "Generate a short video from a text prompt in a project.",
+          "tools": [
+            "CreateFromTemplate",
+            "ExecuteWorkflow"
+          ]
+        }
+      ],
+      "mustNotServe": [
+        "ListSocialAccounts",
+        "ListScheduledPosts"
+      ]
+    }
+  }
+}

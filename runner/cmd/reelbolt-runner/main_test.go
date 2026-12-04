@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
 )
 
 func TestHostOf(t *testing.T) {

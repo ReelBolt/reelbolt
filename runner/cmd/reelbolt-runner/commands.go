@@ -15,15 +15,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/caps"
-	"github.com/vecchiotom/reelbolt/runner/internal/config"
-	"github.com/vecchiotom/reelbolt/runner/internal/daemon"
-	"github.com/vecchiotom/reelbolt/runner/internal/deviceapi"
-	"github.com/vecchiotom/reelbolt/runner/internal/foldersync"
-	"github.com/vecchiotom/reelbolt/runner/internal/governor"
-	"github.com/vecchiotom/reelbolt/runner/internal/pairing"
-	"github.com/vecchiotom/reelbolt/runner/internal/runtimeimage"
-	"github.com/vecchiotom/reelbolt/runner/internal/update"
+	"github.com/ReelBolt/reelbolt/runner/internal/caps"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/daemon"
+	"github.com/ReelBolt/reelbolt/runner/internal/deviceapi"
+	"github.com/ReelBolt/reelbolt/runner/internal/foldersync"
+	"github.com/ReelBolt/reelbolt/runner/internal/governor"
+	"github.com/ReelBolt/reelbolt/runner/internal/pairing"
+	"github.com/ReelBolt/reelbolt/runner/internal/runtimeimage"
+	"github.com/ReelBolt/reelbolt/runner/internal/update"
 )
 
 // defaultAPIBase is the origin the pairing routes are reached at: the

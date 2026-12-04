@@ -423,5 +423,6 @@ public sealed class ObjectEffectApplier(
     public static MediaClip WithRegionEffects(MediaClip c, IReadOnlyList<RegionClipEffect> effects) =>
         new(c.Id, c.Name, c.RecordIn, c.RecordOut, c.AssetRef, c.SourceIn, c.PlaybackRate, c.Enabled, c.Provenance, c.GainDb, c.Transform,
             c.Crop, c.Reverse, c.Hold, c.FadeInFrames, c.FadeOutFrames, c.Grade, c.Mask, c.Keyer, c.Effects, c.Stabilize, c.Reframe,
-            c.RetimeQuality, c.CornerPin, c.ChannelMap, c.LinkId, effects, c.InputProfile, c.SourceRotation);
+            c.RetimeQuality, c.CornerPin, c.ChannelMap, c.LinkId, effects, c.InputProfile, c.SourceRotation, FadeOutSec: c.FadeOutSec,
+            ReframeZoompan: c.ReframeZoompan);
 }

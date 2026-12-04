@@ -51,6 +51,7 @@ export function crCopy(t: CrT) {
     noLines: t('noLines'),
     priceAbout: (low: string, high: string) => (low === high ? t('priceAboutOne', { low }) : t('priceAboutRange', { low, high })),
     thisPart: (credits: string) => t('thisPart', { credits }),
+    thisPartUpTo: (credits: string) => t('thisPartUpTo', { credits }),
     shortfall: t('shortfall'),
     shortfallBody: t('shortfallBody'),
     topUp: t('topUp'),
@@ -71,6 +72,15 @@ export function crCopy(t: CrT) {
 /** A standing cost warning per `costNote` key the server sends. An unknown key shows nothing. */
 export function costNote(t: CrT, key: string): string | null {
   return key === 'script' ? t('costNotes.script') : null;
+}
+
+/**
+ * The server words a near-slot voiceover's exact price as an upper bound ("Up to, from the re-made
+ * lines…"): a line that does not fit its slot may be shortened and synthesized again. The figure
+ * must carry that label, not read as a bare price.
+ */
+export function isUpToExactNote(note: string | null | undefined): boolean {
+  return !!note && /^\s*up to\b/i.test(note);
 }
 
 /** What a step's items are called: a kind that the messages turn into the right words ("Choose lines"). */

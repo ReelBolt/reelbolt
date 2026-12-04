@@ -11,13 +11,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ReelBolt/reelbolt/config"
+	"github.com/ReelBolt/reelbolt/database"
+	"github.com/ReelBolt/reelbolt/middleware"
+	"github.com/ReelBolt/reelbolt/models"
+	"github.com/ReelBolt/reelbolt/services"
+	"github.com/ReelBolt/reelbolt/telemetry"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/config"
-	"github.com/vecchiotom/reelbolt/database"
-	"github.com/vecchiotom/reelbolt/middleware"
-	"github.com/vecchiotom/reelbolt/models"
-	"github.com/vecchiotom/reelbolt/services"
-	"github.com/vecchiotom/reelbolt/telemetry"
 )
 
 // recordFunnelEvent emits one alpha funnel event (alpha-launch T-018). A package var, like the

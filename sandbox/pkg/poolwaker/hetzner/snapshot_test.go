@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/poolwaker"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/poolwaker"
 )
 
 func TestCoreLimitRefusalBecomesASizeRefusal(t *testing.T) {

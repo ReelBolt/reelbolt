@@ -338,6 +338,7 @@ public static class StepCreditDefaults
 
         // PinInsert (T-206) resolves references and writes a plan: no provider call, no media work.
         StepType.PinInsert => (NoHold, NoHold),
+        StepType.ResolveRunTimeline => (NoHold, NoHold),
 
         // The DesignSystem op runs no provider call of its own: the design system is read from the
         // project (and, when the config names them, from Agent fallback steps that are charged on

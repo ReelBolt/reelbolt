@@ -114,7 +114,7 @@ public class MomentLookAgentTools
         {
             VideoEventsAgentTools.RunAnalysis? analysis = await _analysis.LoadAnalysisAsync(context).ConfigureAwait(false);
             if (analysis is null)
-                return Refusal(NoAnalysis, "This run has no video analysis with events.");
+                return ReelBolt.Shared.Analysis.NoAnalysisAnswer.Json([ReelBolt.Shared.Data.Models.MediaAnalysisKinds.Events], "This run has no video analysis with events.");
 
             VideoAnalysisRenderEvent? e = analysis.Artifact.Events?.FirstOrDefault(x => string.Equals(x.Id, id, StringComparison.Ordinal));
             if (e is null)

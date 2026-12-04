@@ -57,6 +57,8 @@ public static class AppCostClass
                 case StepType.DailiesRoom:
                 case StepType.Revise:
                 case StepType.DesignGraphic:
+                case StepType.Team:
+                    // A team spends credits through its seats' turns (each is a model call), so it is never free.
                     credits = true;
                     break;
             }

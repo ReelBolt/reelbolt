@@ -16,6 +16,7 @@ using ReelBolt.Inference.Api.Services.Billing;
 using ReelBolt.Shared.Billing;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Data.Models.Billing;
+using ReelBolt.Inference.Api.Services.Assistant;
 using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests.Agents;
@@ -109,6 +110,223 @@ public class AssistantRunToolsTests
         object? raw = await tool.InvokeAsync(arguments, ct);
         string text = raw is JsonElement { ValueKind: JsonValueKind.String } s ? s.GetString()! : raw!.ToString()!;
         return JsonDocument.Parse(text).RootElement.Clone();
+    }
+
+    [Fact]
+    public async Task GetExecutionStatus_finished_run_carries_the_digest_outputs_warnings_cost_in_one_call()
+    {
+        Scenario s = Seed(ExecutionStatus.Passed);
+        using (s.Db)
+        {
+            WorkflowStepResult compile = s.Db.WorkflowStepResults.Single(r => r.WorkflowStepId == s.Compile.Id);
+            compile.OutputJson = "{\"outputResolution\":{\"honoured\":false,\"requested\":\"4k\",\"width\":1920,\"height\":1080}}";
+            s.Db.ProjectFiles.Add(new ProjectFile
+            {
+                Id = Guid.NewGuid(),
+                ProjectId = s.Project.Id,
+                OriginalFileName = "final.mp4",
+                StorageKey = compile.OutputStorageKey!,
+                MimeType = "video/mp4",
+            });
+            s.Db.SaveChanges();
+
+            JsonElement r = await InvokeAsync(Tools(s.Db, Owner, configuration: Billing(true)), Owner, s.Project.Id, "GetExecutionStatus", args: ("executionId", s.Run.Id));
+
+            JsonElement output = r.GetProperty("outputs").EnumerateArray().Single();
+            output.GetProperty("outputId").GetGuid().Should().Be(compile.Id);
+            output.GetProperty("name").GetString().Should().Be("final.mp4");
+            output.GetProperty("kind").GetString().Should().Be("video");
+            output.GetProperty("savedAsFile").GetString().Should().Be("final.mp4");
+            r.GetProperty("warnings").EnumerateArray().Single().GetString().Should().Contain("4k was not applied");
+            r.GetProperty("creditsCharged").GetDecimal().Should().Be(27m);
+            r.TryGetProperty("failure", out _).Should().BeFalse();
+            r.GetRawText().Length.Should().BeLessThan(4_000);
+        }
+    }
+
+    private static WorkflowStepResult AddOutputStep(Scenario s, int order, string? outputJson = null)
+    {
+        var step = new WorkflowStep
+        {
+            Id = Guid.NewGuid(),
+            WorkflowDefinitionId = s.Analyze.WorkflowDefinitionId,
+            AgentDefinitionId = s.Analyze.AgentDefinitionId,
+            StepOrder = order,
+            Label = $"Extra {order}",
+            StepType = StepType.VideoCompile,
+        };
+        var result = new WorkflowStepResult
+        {
+            Id = Guid.NewGuid(),
+            WorkflowExecutionId = s.Run.Id,
+            WorkflowStepId = step.Id,
+            Status = StepStatus.Completed,
+            ExecutedAt = DateTime.UtcNow.AddSeconds(-20),
+            CompletedAt = DateTime.UtcNow,
+            OutputStorageKey = $"projects/{s.Project.Id}/outputFiles/{s.Run.Id}/extra-{order}.mp4",
+            OutputJson = outputJson,
+        };
+        s.Db.WorkflowSteps.Add(step);
+        s.Db.WorkflowStepResults.Add(result);
+        return result;
+    }
+
+    [Fact]
+    public async Task GetExecutionStatus_digest_caps_outputs_and_warnings_and_says_how_many_outputs_were_left_out()
+    {
+        Scenario s = Seed(ExecutionStatus.Passed);
+        using (s.Db)
+        {
+            const string Warn = "{\"outputResolution\":{\"honoured\":false,\"requested\":\"4k\"}}";
+            for (int i = 0; i < 24; i++)
+                AddOutputStep(s, 10 + i, Warn);
+            s.Db.SaveChanges();
+
+            JsonElement r = await InvokeAsync(Tools(s.Db, Owner), Owner, s.Project.Id, "GetExecutionStatus", args: ("executionId", s.Run.Id));
+
+            r.GetProperty("outputs").GetArrayLength().Should().Be(AssistantRunTools.DigestMaxOutputs);
+            r.GetProperty("outputsOmitted").GetInt32().Should().Be(5, "25 outputs, 20 shown");
+            r.GetProperty("warnings").GetArrayLength().Should().Be(AssistantRunTools.DigestMaxWarnings);
+            r.GetRawText().Length.Should().BeLessThan(8_000);
+        }
+    }
+
+    [Fact]
+    public async Task GetExecutionStatus_digest_does_not_name_a_quarantined_or_held_saved_file()
+    {
+        Scenario s = Seed(ExecutionStatus.Passed);
+        using (s.Db)
+        {
+            WorkflowStepResult quarantined = AddOutputStep(s, 10);
+            WorkflowStepResult held = AddOutputStep(s, 11);
+            s.Db.ProjectFiles.Add(new ProjectFile
+            {
+                Id = Guid.NewGuid(),
+                ProjectId = s.Project.Id,
+                OriginalFileName = "quarantined.mp4",
+                MimeType = "video/mp4",
+                StorageKey = quarantined.OutputStorageKey!,
+                CsamStatus = CsamScanStatus.Quarantined,
+            });
+            // A file made before the project's quarantine marker is held, while the run itself began after it.
+            DateTime marker = DateTime.UtcNow.AddHours(-1);
+            s.Db.Projects.Single(p => p.Id == s.Project.Id).ContentQuarantinedAt = marker;
+            s.Db.ProjectFiles.Add(new ProjectFile
+            {
+                Id = Guid.NewGuid(),
+                ProjectId = s.Project.Id,
+                OriginalFileName = "held.mp4",
+                MimeType = "video/mp4",
+                StorageKey = held.OutputStorageKey!,
+                UploadedAt = marker.AddHours(-1),
+                OutputProducedAt = marker.AddHours(-1),
+            });
+            s.Db.WorkflowExecutions.Single(e => e.Id == s.Run.Id).FirstStartedAt = DateTime.UtcNow.AddMinutes(-3);
+            s.Db.SaveChanges();
+
+            JsonElement r = await InvokeAsync(Tools(s.Db, Owner), Owner, s.Project.Id, "GetExecutionStatus", args: ("executionId", s.Run.Id));
+
+            string raw = r.GetRawText();
+            raw.Should().NotContain("quarantined.mp4").And.NotContain("held.mp4");
+            r.GetProperty("outputs").EnumerateArray()
+                .Where(o => o.GetProperty("name").GetString()!.StartsWith("extra-"))
+                .Should().OnlyContain(o => o.GetProperty("savedAsFile").ValueKind == JsonValueKind.Null);
+        }
+    }
+
+    [Fact]
+    public async Task GetExecutionStatus_running_run_answer_has_none_of_the_digest_and_keeps_its_output_shape()
+    {
+        Scenario s = Seed(ExecutionStatus.Running);
+        using (s.Db)
+        {
+            s.Db.WorkflowStepResults.Single(r => r.WorkflowStepId == s.Analyze.Id).OutputStorageKey =
+                $"projects/{s.Project.Id}/outputFiles/{s.Run.Id}/analysis.mp4";
+            s.Db.SaveChanges();
+
+            JsonElement r = await InvokeAsync(Tools(s.Db, Owner), Owner, s.Project.Id, "GetExecutionStatus", args: ("executionId", s.Run.Id));
+
+            foreach (string absent in new[] { "warnings", "failure", "outputsOmitted", "failureCode" })
+                r.TryGetProperty(absent, out _).Should().BeFalse(absent);
+            r.GetProperty("outputs").EnumerateArray().Single().EnumerateObject().Select(p => p.Name)
+                .Should().BeEquivalentTo(["outputId", "stepOrder", "label"]);
+            r.GetProperty("terminal").GetBoolean().Should().BeFalse();
+        }
+    }
+
+    [Fact]
+    public async Task GetExecutionStatus_cancelled_run_without_a_message_gets_a_plain_sentence_and_no_null_code()
+    {
+        Scenario s = Seed(ExecutionStatus.Cancelled);
+        using (s.Db)
+        {
+            JsonElement r = await InvokeAsync(Tools(s.Db, Owner), Owner, s.Project.Id, "GetExecutionStatus", args: ("executionId", s.Run.Id));
+
+            JsonElement failure = r.GetProperty("failure");
+            failure.GetProperty("message").GetString().Should().Be("The run was cancelled.");
+            failure.TryGetProperty("code", out _).Should().BeFalse();
+        }
+    }
+
+    [Fact]
+    public async Task GetExecutionStatus_failed_run_digest_has_code_and_a_bounded_sentence()
+    {
+        Scenario s = Seed(ExecutionStatus.Failed);
+        using (s.Db)
+        {
+            WorkflowStepResult compile = s.Db.WorkflowStepResults.Single(r => r.WorkflowStepId == s.Compile.Id);
+            compile.Status = StepStatus.Failed;
+            compile.FailureCode = "RENDER_FAILED";
+            s.Db.SaveChanges();
+
+            JsonElement r = await InvokeAsync(Tools(s.Db, Owner), Owner, s.Project.Id, "GetExecutionStatus", args: ("executionId", s.Run.Id));
+
+            r.GetProperty("failure").GetProperty("code").GetString().Should().Be("RENDER_FAILED");
+            r.GetProperty("failure").GetProperty("message").GetString()!.Length.Should().BeLessThanOrEqualTo(AssistantRunTools.DigestMaxTextChars + 1);
+            r.GetRawText().Length.Should().BeLessThan(12_000);
+        }
+    }
+
+    [Fact]
+    public async Task GetExecutionStatus_running_run_has_no_digest()
+    {
+        Scenario s = Seed(ExecutionStatus.Running);
+        using (s.Db)
+        {
+            JsonElement r = await InvokeAsync(Tools(s.Db, Owner), Owner, s.Project.Id, "GetExecutionStatus", args: ("executionId", s.Run.Id));
+
+            r.TryGetProperty("warnings", out _).Should().BeFalse();
+            r.TryGetProperty("failure", out _).Should().BeFalse();
+            r.GetProperty("outputs").GetArrayLength().Should().Be(0);
+        }
+    }
+
+    [Theory]
+    [InlineData(ExecutionStatus.Passed)]
+    [InlineData(ExecutionStatus.Failed)]
+    [InlineData(ExecutionStatus.Cancelled)]
+    [InlineData(ExecutionStatus.Running)]
+    public async Task GetExecutionStatus_real_results_validate_against_the_published_output_schema(ExecutionStatus status)
+    {
+        Scenario s = Seed(status);
+        using (s.Db)
+        {
+            JsonElement r = await InvokeAsync(Tools(s.Db, Owner, configuration: Billing(true)), Owner, s.Project.Id, "GetExecutionStatus", args: ("executionId", s.Run.Id));
+
+            McpOutputSchemas.TryBuildStructured("GetExecutionStatus", r.GetRawText(), out _).Should().BeTrue("a real result must satisfy its schema");
+        }
+    }
+
+    [Fact]
+    public async Task GetCreditBalance_results_and_refusals_validate_against_the_published_output_schema()
+    {
+        using InferenceApiDbContext db = CreateDb();
+        var snapshot = new CreditBalanceSnapshot(40_000, 5_000, "pro", new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc));
+        JsonElement on = await InvokeAsync(Tools(db, Owner, new FixedBalance(snapshot)), Owner, null, "GetCreditBalance");
+        JsonElement off = await InvokeAsync(Tools(db, Owner, new FixedBalance(null)), Owner, null, "GetCreditBalance");
+
+        McpOutputSchemas.TryBuildStructured("GetCreditBalance", on.GetRawText(), out _).Should().BeTrue();
+        McpOutputSchemas.TryBuildStructured("GetCreditBalance", off.GetRawText(), out _).Should().BeTrue();
     }
 
     [Fact]

@@ -251,7 +251,7 @@ public static class AssistantPlatformTools
 
     /// <summary>The classification of <paramref name="toolName"/>, or null when the table does not list it.</summary>
     public static AssistantToolCost? Classify(string? toolName) =>
-        toolName is not null && Tools.TryGetValue(toolName, out AssistantToolCost? cost) ? cost : null;
+        toolName is not null && Tools.TryGetValue(toolName, out AssistantToolCost? cost) ? cost : McpTimelineCatalog.Cost(toolName);
 
     /// <summary>
     /// Whether a call of <paramref name="toolName"/> is pre-claimed as Platform-billed: a Platform-billed tool and, failing

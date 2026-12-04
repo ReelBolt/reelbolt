@@ -10,6 +10,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
@@ -29,20 +30,25 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using ReelBolt.Inference.Api.Agents.Tools;
 using ReelBolt.Inference.Api.Controllers;
 using ReelBolt.Inference.Api.Controllers.Dto;
 using ReelBolt.Inference.Api.Data;
+using ReelBolt.Inference.Api.Services.Assistant;
 using ReelBolt.Inference.Api.Services.Auth;
 using ReelBolt.Inference.Api.Services.Storage;
 using ReelBolt.Shared.Auth;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Editing;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.IntegrationEvents;
 using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests;
@@ -155,6 +161,129 @@ public class EditTimelinesControllerTests
             // No side rows either: a rejected PATCH appends no op and writes no snapshot.
             (await db.EditTimelineOps.CountAsync()).Should().Be(0);
             (await db.EditTimelineSnapshots.CountAsync()).Should().Be(0);
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("NoTimeline")]
+    [InlineData("TimelineGone")]
+    public async Task PatchEditTimeline_CannotClearOrChangeTheServerOwnedSeedWarning(string? clientWarning)
+    {
+        string databaseName = NewDatabaseName();
+        Guid projectId;
+        Guid timelineId;
+        Guid ownerId;
+        Guid storedExecutionId = Guid.NewGuid();
+
+        using (InferenceApiDbContext db = CreateContext(databaseName))
+        {
+            Project project = await AddProjectAsync(db, "Proj");
+            ownerId = project.OwnerId;
+            projectId = project.Id;
+            Guid id = Guid.NewGuid();
+            EditTimeline document = BlankDocument(project.Id, id, "Original") with
+            {
+                Seed = new EditTimelineSeed(storedExecutionId, 1, "NotAvailable")
+            };
+            timelineId = (await AddTimelineAsync(db, project.Id, "Original", document, revision: 1)).Id;
+        }
+
+        using (InferenceApiDbContext db = CreateContext(databaseName))
+        {
+            EditTimeline submission = BlankDocument(projectId, timelineId, "Edited") with
+            {
+                Seed = new EditTimelineSeed(Guid.NewGuid(), 9, clientWarning)
+            };
+
+            ActionResult<EditTimelineResponse> result = await CreateController(db, ownerId).PatchEditTimeline(
+                projectId, timelineId, new PatchEditTimelineRequest(1, null, submission), CancellationToken.None);
+
+            result.Result.Should().BeOfType<OkObjectResult>().Which.StatusCode.Should().Be(200);
+        }
+
+        using (InferenceApiDbContext db = CreateContext(databaseName))
+        {
+            EditTimeline stored = JsonSerializer.Deserialize<EditTimeline>(
+                (await db.EditTimelines.AsNoTracking().SingleAsync(t => t.Id == timelineId)).DocumentJson, DocumentJsonOptions)!;
+            stored.Seed!.Warning.Should().Be("NotAvailable", "the seed warning is server-owned");
+            stored.Seed.ExecutionId.Should().Be(storedExecutionId, "the whole seed record is server-owned");
+        }
+    }
+
+    [Fact]
+    public async Task PatchEditTimeline_CannotAddASeedWarningTheTimelineDidNotHave()
+    {
+        string databaseName = NewDatabaseName();
+        Guid projectId;
+        Guid timelineId;
+        Guid ownerId;
+
+        using (InferenceApiDbContext db = CreateContext(databaseName))
+        {
+            Project project = await AddProjectAsync(db, "Proj");
+            ownerId = project.OwnerId;
+            projectId = project.Id;
+            Guid id = Guid.NewGuid();
+            EditTimeline document = BlankDocument(project.Id, id, "Original") with
+            {
+                Seed = new EditTimelineSeed(Guid.NewGuid(), 1)
+            };
+            timelineId = (await AddTimelineAsync(db, project.Id, "Original", document, revision: 1)).Id;
+        }
+
+        using (InferenceApiDbContext db = CreateContext(databaseName))
+        {
+            EditTimeline submission = BlankDocument(projectId, timelineId, "Edited") with
+            {
+                Seed = new EditTimelineSeed(Guid.NewGuid(), 9, "TimelineGone")
+            };
+
+            await CreateController(db, ownerId).PatchEditTimeline(
+                projectId, timelineId, new PatchEditTimelineRequest(1, null, submission), CancellationToken.None);
+        }
+
+        using (InferenceApiDbContext db = CreateContext(databaseName))
+        {
+            EditTimeline stored = JsonSerializer.Deserialize<EditTimeline>(
+                (await db.EditTimelines.AsNoTracking().SingleAsync(t => t.Id == timelineId)).DocumentJson, DocumentJsonOptions)!;
+            stored.Seed!.Warning.Should().BeNull("a caller cannot forge provenance");
+        }
+    }
+
+    [Fact]
+    public async Task PatchEditTimeline_OmittingTheSeedKeepsTheStoredSeedWarning()
+    {
+        string databaseName = NewDatabaseName();
+        Guid projectId;
+        Guid timelineId;
+        Guid ownerId;
+
+        using (InferenceApiDbContext db = CreateContext(databaseName))
+        {
+            Project project = await AddProjectAsync(db, "Proj");
+            ownerId = project.OwnerId;
+            projectId = project.Id;
+            Guid id = Guid.NewGuid();
+            EditTimeline document = BlankDocument(project.Id, id, "Original") with
+            {
+                Seed = new EditTimelineSeed(Guid.NewGuid(), 1, "NotAvailable")
+            };
+            timelineId = (await AddTimelineAsync(db, project.Id, "Original", document, revision: 1)).Id;
+        }
+
+        using (InferenceApiDbContext db = CreateContext(databaseName))
+        {
+            await CreateController(db, ownerId).PatchEditTimeline(
+                projectId, timelineId, new PatchEditTimelineRequest(1, null, BlankDocument(projectId, timelineId, "Edited")), CancellationToken.None);
+        }
+
+        using (InferenceApiDbContext db = CreateContext(databaseName))
+        {
+            EditTimeline stored = JsonSerializer.Deserialize<EditTimeline>(
+                (await db.EditTimelines.AsNoTracking().SingleAsync(t => t.Id == timelineId)).DocumentJson, DocumentJsonOptions)!;
+            stored.Seed!.Warning.Should().Be("NotAvailable");
         }
     }
 
@@ -670,6 +799,74 @@ public class EditTimelinesControllerTests
     }
 
     [Fact]
+    public async Task Mcp_apply_persists_exactly_the_document_PATCH_persists_for_the_same_ops()
+    {
+        string databaseName = NewDatabaseName();
+        Guid projectId;
+        Guid timelineId;
+        Guid ownerId;
+        Guid changeSetId;
+
+        using (InferenceApiDbContext db = CreateContext(databaseName))
+        {
+            Project project = await AddProjectAsync(db, "Proj");
+            projectId = project.Id;
+            ownerId = project.OwnerId;
+            EditTimeline blank = BlankDocument(project.Id, Guid.NewGuid(), "Cut");
+            timelineId = blank.Id;
+            await AddTimelineAsync(db, project.Id, "Cut", blank, revision: 1);
+
+            McpTimelineToolFactory factory = new(db, TestTenancy.Access(db, StubCurrentUser(ownerId)),
+                new McpTimelineSessions(), NullLogger<McpTimelineToolFactory>.Instance);
+            AIFunction note = factory.Create(new AssistantToolContext(ownerId, project.Id, Initiator: ExecutionInitiator.Mcp, EditTimelineId: timelineId))
+                .Single(f => f.Name == "AddNote");
+            await note.InvokeAsync(new AIFunctionArguments(new Dictionary<string, object?> { ["text"] = "a note" }));
+        }
+
+        string mcpDocumentJson;
+        string mcpOpsJson;
+        using (InferenceApiDbContext db = CreateContext(databaseName))
+        {
+            changeSetId = (await db.EditTimelineChangeSets.AsNoTracking().SingleAsync(c => c.Status == EditChangeSetStatus.Pending)).Id;
+            McpTimelineToolFactory factory = new(db, TestTenancy.Access(db, StubCurrentUser(ownerId)),
+                new McpTimelineSessions(), NullLogger<McpTimelineToolFactory>.Instance);
+            AIFunction apply = factory.Create(new AssistantToolContext(ownerId, projectId, Initiator: ExecutionInitiator.Mcp, EditTimelineId: timelineId))
+                .Single(f => f.Name == McpTimelineCatalog.ApplyTimelineChanges);
+            object? raw = await apply.InvokeAsync(new AIFunctionArguments(new Dictionary<string, object?>
+            {
+                ["baseRevision"] = 1,
+                ["changeSetId"] = changeSetId.ToString()
+            }));
+            string text = raw switch
+            {
+                string s => s,
+                JsonElement { ValueKind: JsonValueKind.String } e => e.GetString()!,
+                JsonElement e => e.GetRawText(),
+                _ => raw?.ToString() ?? string.Empty
+            };
+            JsonNode.Parse(text)!["ok"]!.GetValue<bool>().Should().BeTrue(text);
+
+            mcpDocumentJson = (await db.EditTimelines.AsNoTracking().SingleAsync(t => t.Id == timelineId)).DocumentJson;
+            mcpOpsJson = (await db.EditTimelineOps.AsNoTracking().SingleAsync(o => o.TimelineId == timelineId)).OpsJson;
+        }
+
+        using (InferenceApiDbContext db = CreateContext(databaseName))
+        {
+            EditTimeline applied = JsonSerializer.Deserialize<EditTimeline>(mcpDocumentJson, EditTimelineJson.Options)!;
+            JsonElement ops = JsonDocument.Parse(mcpOpsJson).RootElement.Clone();
+            EditTimelinesController controller = CreateController(db, ownerId);
+
+            ActionResult<EditTimelineResponse> result = await controller.PatchEditTimeline(
+                projectId, timelineId, new PatchEditTimelineRequest(2, ops, applied), CancellationToken.None);
+
+            EditTimelineResponse patched = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value
+                .Should().BeOfType<EditTimelineResponse>().Subject;
+            JsonSerializer.Serialize(patched.Document, EditTimelineJson.Options).Should().Be(mcpDocumentJson,
+                "the MCP accept writes the same document through the same commit core as PATCH");
+        }
+    }
+
+    [Fact]
     public async Task PatchEditTimeline_AtEveryTwentiethRevision_WritesExactlyOneSnapshot()
     {
         using InferenceApiDbContext db = CreateContext(NewDatabaseName());
@@ -798,6 +995,21 @@ public class EditTimelinesControllerTests
 
         ActionResult<EditTimelineResponse> result = await controller.CreateEditTimeline(
             project.Id, new CreateEditTimelineRequest("Bad", null, bad), CancellationToken.None);
+
+        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        (await db.EditTimelines.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task CreateEditTimeline_BlankWithAnUndefinedAspectPolicy_IsA400()
+    {
+        using InferenceApiDbContext db = CreateContext(NewDatabaseName());
+        Project project = await AddProjectAsync(db, "Proj");
+        EditTimelinesController controller = CreateController(db, project.OwnerId);
+        EditTimelineSettings bad = new(1920, 1080, new Rational(30, 1), 48000, new Rational(1, 1), (AspectPolicy)99, 0);
+
+        ActionResult<EditTimelineResponse> result = await controller.CreateEditTimeline(
+            project.Id, new CreateEditTimelineRequest("Bad aspect", null, bad), CancellationToken.None);
 
         result.Result.Should().BeOfType<BadRequestObjectResult>();
         (await db.EditTimelines.CountAsync()).Should().Be(0);
@@ -1079,7 +1291,7 @@ public class EditTimelinesControllerTests
     [Fact]
     public async Task CreateEditTimeline_FromASeed_ReadsTheVideoAnalyzeArtifactNotTheCompileStepsNewerEdl()
     {
-        // QA C-323-1 (T-107): the seed row is a real VideoCompile result whose ArtifactStorageKey is
+        // QA C-323-1: the seed row is a real VideoCompile result whose ArtifactStorageKey is
         // its EDL, under the same video-analysis/ prefix and written after the analysis. The EDL has
         // no sources[], so reading "the newest artifact under the prefix" seeds an unprobed source
         // silent. Only a VideoAnalyze step's artifact speaks for the sources.
@@ -1378,6 +1590,146 @@ public class EditTimelinesControllerTests
         body.Name.Should().Be("Cut");
         body.Revision.Should().Be(7);
         body.Document.Tracks.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task GetEditTimeline_ReportsAnAttachmentCutAwayAndClearsItWhenTheRecutRestoresIt()
+    {
+        using InferenceApiDbContext db = CreateContext(NewDatabaseName());
+        Project project = await AddProjectAsync(db, "Proj");
+        ProjectFile file = await AddProjectFileAsync(db, project.Id, "talk.mp4");
+        const string key = "0123456789abcdef";
+        await SeedShotsAsync(db, project, file, key, (10, 12));
+        string anchorId = $"shot:{key}:s1";
+        Guid attachedId = Guid.NewGuid();
+        MediaClip attached = new(attachedId, "title", 60, 90,
+            new AssetRef(AssetRefKind.ProjectFile, ProjectFileId: file.Id), 0)
+        {
+            Intent = new ItemIntent("title", anchorId, null)
+        };
+        Guid timelineId = Guid.NewGuid();
+        EditTimeline placed = WithVideo(timelineId, project.Id, file.Id, sourceIn: 0, attached);
+        EditTimelineEntity timeline = await AddTimelineAsync(db, project.Id, "Cut", placed, revision: 1);
+        EditTimelinesController controller = CreateController(db, project.OwnerId);
+
+        EditTimelineResponse first = ((OkObjectResult)(await controller.GetEditTimeline(
+            project.Id, timeline.Id, CancellationToken.None)).Result!).Value.Should().BeOfType<EditTimelineResponse>().Subject;
+        first.UnplacedAnchors.Should().BeEmpty();
+        first.Document.Tracks.SelectMany(t => t.Items).Single(i => i.Id == attachedId).RecordIn.Should().Be(60);
+
+        timeline.DocumentJson = JsonSerializer.Serialize(
+            WithVideo(timelineId, project.Id, file.Id, sourceIn: 450, attached), DocumentJsonOptions);
+        await db.SaveChangesAsync();
+
+        EditTimelineResponse cutAway = ((OkObjectResult)(await controller.GetEditTimeline(
+            project.Id, timeline.Id, CancellationToken.None)).Result!).Value.Should().BeOfType<EditTimelineResponse>().Subject;
+        cutAway.UnplacedAnchors.Should().ContainSingle();
+        cutAway.UnplacedAnchors![0].ItemId.Should().Be(attachedId);
+        cutAway.UnplacedAnchors[0].AnchorId.Should().Be(anchorId);
+        cutAway.UnplacedAnchors[0].Reason.Should().Be("anchor_cut_away");
+        Item stayed = cutAway.Document.Tracks.SelectMany(t => t.Items).Single(i => i.Id == attachedId);
+        stayed.RecordIn.Should().Be(60);
+        stayed.RecordOut.Should().Be(90);
+        stayed.Intent!.AnchorId.Should().Be(anchorId);
+
+        timeline.DocumentJson = JsonSerializer.Serialize(
+            WithVideo(timelineId, project.Id, file.Id, sourceIn: 0, attached), DocumentJsonOptions);
+        await db.SaveChangesAsync();
+
+        EditTimelineResponse restored = ((OkObjectResult)(await controller.GetEditTimeline(
+            project.Id, timeline.Id, CancellationToken.None)).Result!).Value.Should().BeOfType<EditTimelineResponse>().Subject;
+        restored.UnplacedAnchors.Should().BeEmpty();
+        restored.Document.Tracks.SelectMany(t => t.Items).Single(i => i.Id == attachedId).Intent!.AnchorId.Should().Be(anchorId);
+    }
+
+    [Fact]
+    public async Task PatchEditTimeline_ReconcilesAnAttachedItemAndFlagsItWhenTheAnchorIsLost()
+    {
+        using InferenceApiDbContext db = CreateContext(NewDatabaseName());
+        Project project = await AddProjectAsync(db, "Proj");
+        ProjectFile file = await AddProjectFileAsync(db, project.Id, "talk.mp4");
+        const string key = "0123456789abcdef";
+        await SeedShotsAsync(db, project, file, key, (2, 4));
+        string anchorId = $"shot:{key}:s1";
+        Guid attachedId = Guid.NewGuid();
+        MediaClip attached = new(attachedId, "title", 60, 90,
+            new AssetRef(AssetRefKind.ProjectFile, ProjectFileId: file.Id), 0)
+        {
+            Intent = new ItemIntent("title", anchorId, null)
+        };
+        Guid timelineId = Guid.NewGuid();
+        EditTimelineEntity timeline = await AddTimelineAsync(
+            db, project.Id, "Cut", WithVideo(timelineId, project.Id, file.Id, sourceIn: 0, attached), revision: 1);
+        EditTimelinesController controller = CreateController(db, project.OwnerId);
+        JsonElement emptyOps = JsonSerializer.SerializeToElement(Array.Empty<JsonObject>());
+
+        EditTimelineResponse moved = ((OkObjectResult)(await controller.PatchEditTimeline(
+            project.Id, timeline.Id,
+            new PatchEditTimelineRequest(1, emptyOps, WithVideo(timelineId, project.Id, file.Id, sourceIn: 30, attached)),
+            CancellationToken.None)).Result!).Value.Should().BeOfType<EditTimelineResponse>().Subject;
+        Item followed = moved.Document.Tracks.SelectMany(t => t.Items).Single(i => i.Id == attachedId);
+        followed.RecordIn.Should().Be(30);
+        followed.RecordOut.Should().Be(60);
+        followed.Intent!.AnchorId.Should().Be(anchorId);
+        moved.UnplacedAnchors.Should().BeEmpty();
+
+        EditTimelineResponse lost = ((OkObjectResult)(await controller.PatchEditTimeline(
+            project.Id, timeline.Id,
+            new PatchEditTimelineRequest(2, emptyOps, WithVideo(timelineId, project.Id, file.Id, sourceIn: 450, followed)),
+            CancellationToken.None)).Result!).Value.Should().BeOfType<EditTimelineResponse>().Subject;
+        Item stayed = lost.Document.Tracks.SelectMany(t => t.Items).Single(i => i.Id == attachedId);
+        stayed.RecordIn.Should().Be(30);
+        stayed.RecordOut.Should().Be(60);
+        lost.UnplacedAnchors.Should().ContainSingle();
+        lost.UnplacedAnchors![0].ItemId.Should().Be(attachedId);
+        lost.UnplacedAnchors[0].AnchorId.Should().Be(anchorId);
+        lost.UnplacedAnchors[0].Reason.Should().Be("anchor_cut_away");
+    }
+
+    private static EditTimeline WithVideo(Guid timelineId, Guid projectId, Guid fileId, long sourceIn, Item attached) =>
+        new(
+            timelineId, projectId, "Cut",
+            new EditTimelineSettings(1920, 1080, new Rational(30, 1), 48000, new Rational(1, 1), AspectPolicy.Fit, 0),
+            [
+                new Track(EditTimelineSeeder.TrackId("V1"), TrackKind.Video, "Video", null, 100, false, true, false, false, null,
+                [
+                    new MediaClip(Guid.NewGuid(), "clip", 0, 900, new AssetRef(AssetRefKind.ProjectFile, ProjectFileId: fileId), sourceIn)
+                ]),
+                new Track(EditTimelineSeeder.TrackId("V2"), TrackKind.Video, "Graphics", null, 100, false, true, false, false, null, [attached])
+            ],
+            []);
+
+    private static async Task SeedShotsAsync(
+        InferenceApiDbContext db, Project project, ProjectFile file, string key, params (double Start, double End)[] shots)
+    {
+        Guid resultId = Guid.NewGuid();
+        db.MediaAnalysisResults.Add(new MediaAnalysisResult
+        {
+            Id = resultId,
+            OrganizationId = project.OrganizationId,
+            Digest = key + "0000000000000000",
+            Kind = MediaAnalysisKinds.Shots,
+            Language = string.Empty,
+            ResultJson = JsonSerializer.Serialize(new AnalysisShotsResult(
+                shots.Select(s => new AnalysisRange(s.Start, s.End)).ToList(), false), MediaAnalysisJson.Options),
+            SummaryJson = "{}",
+            CreatedAt = DateTime.UtcNow
+        });
+        db.MediaAnalysisRequests.Add(new MediaAnalysisRequest
+        {
+            Id = Guid.NewGuid(),
+            RequestId = Guid.NewGuid(),
+            ProjectId = project.Id,
+            OrganizationId = project.OrganizationId,
+            MediaRef = $"file:{file.Id}",
+            Kind = MediaAnalysisKinds.Shots,
+            Language = string.Empty,
+            State = MediaAnalysisStates.Ready,
+            ResultId = resultId,
+            CreatedAt = DateTime.UtcNow.AddMinutes(-1),
+            UpdatedAt = DateTime.UtcNow.AddMinutes(-1)
+        });
+        await db.SaveChangesAsync();
     }
 
     [Fact]
@@ -3100,6 +3452,27 @@ public class EditTimelinesControllerTests
         db.ProjectFiles.Add(file);
         await db.SaveChangesAsync();
         return file;
+    }
+
+    // ---- privacy: the copy keeps the provenance ----
+
+    [Fact]
+    public async Task DuplicateEditTimeline_KeepsTheSeedStepResult()
+    {
+        using InferenceApiDbContext db = CreateContext(NewDatabaseName());
+        Project project = await AddProjectAsync(db, "Proj");
+        Guid timelineId = Guid.NewGuid();
+        EditTimelineEntity source = await AddTimelineAsync(db, project.Id, "Seeded", BlankDocument(project.Id, timelineId, "Seeded"), 1);
+        Guid seed = Guid.NewGuid();
+        source.SeedStepResultId = seed;
+        await db.SaveChangesAsync();
+
+        ActionResult<EditTimelineResponse> result = await CreateController(db, project.OwnerId, StubStorage(project.Id, "k", "{}"))
+            .DuplicateEditTimeline(project.Id, source.Id, new DuplicateEditTimelineRequest("Copy"), CancellationToken.None);
+
+        EditTimelineResponse copy = result.Result.Should().BeOfType<ObjectResult>().Subject.Value.Should().BeOfType<EditTimelineResponse>().Subject;
+        copy.SeedStepResultId.Should().Be(seed);
+        copy.Id.Should().NotBe(source.Id);
     }
 
     private static async Task<WorkflowExecution> AddExecutionAsync(InferenceApiDbContext db, Guid projectId)

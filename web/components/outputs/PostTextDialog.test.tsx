@@ -156,3 +156,46 @@ describe('PostTextDialog write flow', () => {
     expect(api.write).toHaveBeenLastCalledWith('p', 'o', expect.objectContaining({ platforms: ['x'] }));
   });
 });
+
+describe('PostTextDialog media egress refusal', () => {
+  const refusal = () => new ApiError('Media agreement needed.', 403, [], { code: 'media_egress_not_allowed', message: 'Media agreement needed.' });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.matchMedia = ((query: string) => ({
+      matches: false, media: query, onchange: null, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(),
+    })) as unknown as typeof window.matchMedia;
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { addEventListener: vi.fn(), removeEventListener: vi.fn() } });
+    globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+  });
+
+  it('on an estimate 403 explains, links to the Avatars tab, disables Write and recovers when read-video is off', async () => {
+    api.estimate.mockImplementation((_p: string, _o: string, req: { readVideo: boolean }) => (req.readVideo ? Promise.reject(refusal()) : Promise.resolve(estimate)));
+    view();
+    fireEvent.click(screen.getByTestId('post-text-open'));
+    await screen.findByText('About 1 credits');
+    fireEvent.click(screen.getByTestId('post-text-read-video'));
+    const box = await screen.findByTestId('post-text-egress');
+    expect(box.textContent).toContain(en.egress.body);
+    expect(screen.getByTestId('post-text-egress-link').getAttribute('href')).toBe('/projects/p?tab=avatars');
+    expect((screen.getByTestId('post-text-write') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('post-text-egress-off'));
+    await waitFor(() => expect(screen.queryByTestId('post-text-egress')).toBeNull());
+    await waitFor(() => expect((screen.getByTestId('post-text-write') as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it('on a write 403 shows the translated message instead of the server sentence', async () => {
+    api.estimate.mockResolvedValue(estimate);
+    api.write.mockRejectedValueOnce(refusal());
+    view();
+    fireEvent.click(screen.getByTestId('post-text-open'));
+    await screen.findByText('About 1 credits');
+    fireEvent.click(screen.getByTestId('post-text-read-video'));
+    await screen.findByText('About 1 credits');
+    fireEvent.click(screen.getByTestId('post-text-write'));
+    const box = await screen.findByTestId('post-text-egress');
+    expect(box.textContent).toContain(en.egress.body);
+    expect(screen.queryByTestId('post-text-error')).toBeNull();
+    expect((screen.getByTestId('post-text-write') as HTMLButtonElement).disabled).toBe(true);
+  });
+});

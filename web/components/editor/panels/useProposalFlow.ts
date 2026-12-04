@@ -14,7 +14,8 @@ import { analysisNeedOf, didLineMsg, swapsRefusedMsg, groundingLineMsg, proposal
 import { useT } from '@/i18n';
 import { describeError } from '@/lib/api/describe-error';
 import { onBatchLanded } from '@/lib/editing/store/editor-store';
-import { clearProposalReview, groupFit, failProposal, keepRemainingGroups, landProposal, onProposalReviewRequested, peekProposalReview, proposalIntentOf, proposalLaunchEntry } from '@/lib/editing/background/proposal';
+import { clearProposalReview, groupFit, failProposal, keepRemainingGroups, landProposal, onProposalReviewRequested, peekProposalReview, proposalIntentOf, proposalLaunchEntry, type Placements, type ProposalIntent } from '@/lib/editing/background/proposal';
+import { rideChangeSetOnNextSave } from '@/lib/editing/sync/change-set-ride';
 import { getResultsStore } from '@/lib/editing/background/results-store';
 import { refusalSentenceMsg } from '@/lib/editing/labels-msg';
 
@@ -83,6 +84,8 @@ export function useProposalFlow({ doc, projectId, timelineId, readOnly, inOut, o
   // The background record of the proposal being shown: it keeps the answer if this panel goes away.
   const results = getResultsStore(timelineId);
   const entryId = useRef<string | null>(null);
+  // A saved change set opened from the list: its own launch placements stand in for the background entry's.
+  const saved = useRef<{ id: string; launch: { placements: Placements; surroundings: ProposalIntent['surroundings'] } } | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -93,6 +96,7 @@ export function useProposalFlow({ doc, projectId, timelineId, readOnly, inOut, o
   /** Setting null is a rejection: the kept copy goes with it. */
   const setProposal = useCallback(
     (next: EditProposalResponse | null) => {
+      if (next === null) saved.current = null;
       if (next === null && entryId.current) {
         keepRemainingGroups(results, entryId.current, null, 'discarded');
         entryId.current = null;
@@ -221,8 +225,13 @@ export function useProposalFlow({ doc, projectId, timelineId, readOnly, inOut, o
     setProposal(null);
     const launched = proposalLaunchEntry(doc, { agent, brief: brief.trim() || null, range }, `proposal-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, new Date().toISOString());
     results.launch(launched);
+    saved.current = null;
+    const launchIntent = proposalIntentOf(launched);
     try {
-      const response = await request(projectId, timelineId, { agent, range, brief: brief.trim() || null });
+      const response = await request(projectId, timelineId, {
+        agent, range, brief: brief.trim() || null,
+        launch: launchIntent.placements && launchIntent.surroundings ? { placements: launchIntent.placements, surroundings: launchIntent.surroundings } : null,
+      });
       landProposal(results, launched.id, response);
       if (!mounted.current) return;
       entryId.current = launched.id;
@@ -258,6 +267,22 @@ export function useProposalFlow({ doc, projectId, timelineId, readOnly, inOut, o
   }, [waitingForAnalysis, analysisDone, analysisFailed]);
 
 
+  /**
+   * Opens a saved change set for review against ITS OWN launch placements. False when it was saved without them (asked before they were
+   * kept): the caller says so, it is never loaded to fail silently as "changed".
+   */
+  const loadSaved = (id: string, response: EditProposalResponse, launch: { placements?: Record<string, unknown>; surroundings?: unknown } | null | undefined): boolean => {
+    if (!launch?.placements || !launch.surroundings) return false;
+    entryId.current = null;
+    saved.current = { id, launch: { placements: launch.placements as Placements, surroundings: launch.surroundings as ProposalIntent['surroundings'] } };
+    setProposalState(response);
+    setAnalysisNeed(null);
+    setSelected(new Set(response.groups.map((_, i) => i)));
+    setAcknowledged(new Set());
+    setError(null);
+    return true;
+  };
+
   const accepting = useRef(false);
   const accept = async (which: Set<number>): Promise<boolean> => {
     if (!proposal || accepting.current) return false;
@@ -268,7 +293,12 @@ export function useProposalFlow({ doc, projectId, timelineId, readOnly, inOut, o
       // the paid answer stays in the "needs your OK" list, where "Apply what still fits" handles them.
       checkCutCaps(proposal.groups, which);
       const entry = entryId.current ? results.getEntries().find((e) => e.id === entryId.current) : undefined;
-      const fit = groupFit(doc, proposal, entry ? proposalIntentOf(entry).placements : undefined, which, entry ? proposalIntentOf(entry).surroundings : undefined);
+      const fit = groupFit(
+        doc, proposal,
+        entry ? proposalIntentOf(entry).placements : saved.current?.launch.placements,
+        which,
+        entry ? proposalIntentOf(entry).surroundings : saved.current?.launch.surroundings,
+      );
       if (fit.stale.length > 0 || fit.changed.length > 0) {
         setError(tb('panelStale'));
         return false;
@@ -283,6 +313,9 @@ export function useProposalFlow({ doc, projectId, timelineId, readOnly, inOut, o
       // "Go on" lands it later through the same store call.
       onBatchLanded(plan.ops, () => {
         landed = true;
+        // The saved change set (this ask's, or one opened from the list) rides on the next document save: accepted means applied.
+        const rideId = saved.current?.id ?? proposal.changeSetId;
+        if (rideId) rideChangeSetOnNextSave(rideId, proposal.mcpRevision);
         if (id) keepRemainingGroups(results, id, remaining.length > 0 ? { ...proposal, groups: remaining } : null, 'applied');
         if (!mounted.current) return;
         if (remaining.length === 0) {
@@ -305,5 +338,5 @@ export function useProposalFlow({ doc, projectId, timelineId, readOnly, inOut, o
     }
   };
 
-  return { didLine, swapsLine, analysisNeed: needNow, waitingForAnalysis: waitingForAnalysis && !analysisFailed, analysisFailed, analysisUnreadable, retryAnalysisCheck, onAnalysisStarted, unaffordableLine, agent, setAgent, brief, setBrief, loading, proposal, setProposal, selected, setSelected, acknowledged, setAcknowledged, error, setError, showGhosts, setShowGhosts, items, diff, range, quote, priceLine, allowanceLine, blockedLine, skip, ask, accept, availability, unavailable, agentReason, analysisAvailable, grounding, refreshAvailability };
+  return { loadSaved, didLine, swapsLine, analysisNeed: needNow, waitingForAnalysis: waitingForAnalysis && !analysisFailed, analysisFailed, analysisUnreadable, retryAnalysisCheck, onAnalysisStarted, unaffordableLine, agent, setAgent, brief, setBrief, loading, proposal, setProposal, selected, setSelected, acknowledged, setAcknowledged, error, setError, showGhosts, setShowGhosts, items, diff, range, quote, priceLine, allowanceLine, blockedLine, skip, ask, accept, availability, unavailable, agentReason, analysisAvailable, grounding, refreshAvailability };
 }

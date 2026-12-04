@@ -40,7 +40,7 @@ public class WorkflowLinterRuleTests
     [Fact]
     public void The_rule_table_has_every_rule_once_with_the_spec_severities()
     {
-        StepCompatibilityRules.All.Select(r => r.Id).Should().Equal(Enumerable.Range(1, 34).Select(i => $"WL{i:000}"));
+        StepCompatibilityRules.All.Select(r => r.Id).Should().Equal(Enumerable.Range(1, 39).Select(i => $"WL{i:000}").Append("WL040"));
         Dictionary<string, LintSeverity> expected = new()
         {
             ["WL001"] = LintSeverity.Error,
@@ -76,7 +76,13 @@ public class WorkflowLinterRuleTests
             ["WL031"] = LintSeverity.Info,
             ["WL032"] = LintSeverity.Info,
             ["WL033"] = LintSeverity.Warning,
-            ["WL034"] = LintSeverity.Error
+            ["WL034"] = LintSeverity.Error,
+            ["WL035"] = LintSeverity.Error,
+            ["WL036"] = LintSeverity.Warning,
+            ["WL037"] = LintSeverity.Warning,
+            ["WL038"] = LintSeverity.Error,
+            ["WL039"] = LintSeverity.Error,
+            ["WL040"] = LintSeverity.Error
         };
         foreach (StepCompatibilityRule rule in StepCompatibilityRules.All)
         {

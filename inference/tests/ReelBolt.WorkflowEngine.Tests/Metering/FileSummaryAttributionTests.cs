@@ -276,7 +276,7 @@ public class FileSummaryAttributionTests
         await service.StartAsync(CancellationToken.None);
         try
         {
-            DateTime deadline = DateTime.UtcNow.AddSeconds(30);
+            DateTime deadline = DateTime.UtcNow.Add(LoadBudget.For(30));
             while (true)
             {
                 using InferenceApiDbContext poll = new(dbOptions);

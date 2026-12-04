@@ -23,7 +23,7 @@ public sealed class RunSeedSurfaceTests
     {
         InferenceApiDbContext d = db ?? w.Db;
         WorkflowExecution run = d.WorkflowExecutions.Find((earlier ? w.EarlierRun : w.LaterRun).Id)!;
-        (_, string? reason) = await CompositionReplaySources.ResolveAsync(d, w.Project.Id, run, null, [], null, CancellationToken.None);
+        (_, string? reason, _) = await CompositionReplaySources.ResolveAsync(d, w.Project.Id, run, null, [], null, CancellationToken.None);
         return reason;
     }
 

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ReelBolt/reelbolt/middleware"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/middleware"
 )
 
 // countingReader counts what a handler pulled from the request body.

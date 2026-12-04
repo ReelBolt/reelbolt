@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/caps"
-	"github.com/vecchiotom/reelbolt/runner/internal/config"
-	"github.com/vecchiotom/reelbolt/runner/internal/llmrelay"
+	"github.com/ReelBolt/reelbolt/runner/internal/caps"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/llmrelay"
 )
 
 // llmRefreshEvery is how often the shared model list is re-read.

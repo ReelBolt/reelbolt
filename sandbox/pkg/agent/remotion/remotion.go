@@ -26,9 +26,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/container"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/container"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // maxInlineOutput caps the stdout and stderr one exec op returns inline. The

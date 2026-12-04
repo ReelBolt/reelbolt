@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Alert, Button, Checkbox, Group, Modal, NumberInput, ScrollArea, Select, SimpleGrid, Stack, Text, Tooltip } from '@mantine/core';
 import { useIsTouchSurface } from '@/lib/editing/use-device-class';
 import { IconWaveSine } from '@tabler/icons-react';
@@ -9,6 +9,8 @@ import type { EditTimeline, MediaClip } from '@/lib/editing/types';
 import { framesToTimecode } from '@/lib/editing/time';
 import { compileRemoveSilence, mapSourceSilenceToRecord, type RecordSpan, type SourceSilenceSpan } from '@/lib/editing/silence/remove-silence';
 import { sourceMatcher, useTimelineAnalysis } from '@/lib/editing/api/analysis';
+import { documentMediaRefs, useKindNotApplicable } from '@/lib/editing/api/media-analysis';
+import { reasonMsg } from '@/lib/editing/reason-msg';
 import { AnalysisHelpLink } from './AnalysisHelpLink';
 import { EditorIcon } from '../ui';
 import { humanizeErrorT } from '@/components/editor/shell/humanize-error-t';
@@ -88,6 +90,8 @@ export function RemoveSilenceDialog({ opened, onClose, doc, projectId, seedStepR
   const { data: analysis, isLoading, error } = useTimelineAnalysis(projectId, opened ? seedStepResultId : null, opened ? doc : undefined);
   const artifact = analysis?.artifact;
   const matches = sourceMatcher(analysis, doc);
+  const refs = useMemo(() => documentMediaRefs(doc), [doc]);
+  const silenceNotApplicable = useKindNotApplicable(projectId, opened ? refs : [], 'silence');
   const fps = doc.settings.rate.den === 0 ? 30 : doc.settings.rate.num / doc.settings.rate.den;
   const touch = useIsTouchSurface();
   const inputStyles = touch ? { input: { minHeight: TOUCH_TARGET }, option: { minHeight: TOUCH_TARGET } } : undefined;
@@ -136,7 +140,7 @@ export function RemoveSilenceDialog({ opened, onClose, doc, projectId, seedStepR
     if (real.ops.length === 0) return;
     onAudition(real.ops, tx('removeSilenceOther2', { cuts: real.cuts }));
   };
-  const noAnalysis = !isLoading && !error && rows.length === 0 && (analysis === null || analysis === undefined);
+  const noAnalysis = !isLoading && !error && silenceNotApplicable === null && rows.length === 0 && (analysis === null || analysis === undefined);
   return (
     <Modal
       opened={opened}
@@ -154,6 +158,11 @@ export function RemoveSilenceDialog({ opened, onClose, doc, projectId, seedStepR
           </Alert>
         )}
         {noAnalysis && seedStepResultId === null && <AnalysisHelpLink projectId={projectId} />}
+        {silenceNotApplicable !== null && (
+          <Text size="xs" c="dimmed" role="status" data-testid="remove-silence-not-applicable">
+            {silenceNotApplicable.length > 0 ? tx.msg(reasonMsg('mediaAnalysis', silenceNotApplicable)) : tx('notApplicable')}
+          </Text>
+        )}
         {error && <Alert color="red" title={tx('theAnalysisCouldNot')}>{humanizeErrorT(tx, error, tx('tryAgainInA'))}</Alert>}
         <SimpleGrid cols={touch ? 1 : 3}>
           <Select
@@ -172,7 +181,7 @@ export function RemoveSilenceDialog({ opened, onClose, doc, projectId, seedStepR
         <ScrollArea.Autosize mah={260}>
           <Stack gap={4}>
             {isLoading && <Text size="xs" c="dimmed">{tx('readingTheAnalysis')}</Text>}
-            {!isLoading && rows.length === 0 && analysis && !error && (
+            {!isLoading && rows.length === 0 && analysis && !error && silenceNotApplicable === null && (
               <Text size="xs" c="dimmed" data-testid="remove-silence-none">{tx('theAnalysisListsNo')}</Text>
             )}
             {rows.map((row) => (

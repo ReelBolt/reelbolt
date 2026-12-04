@@ -15,6 +15,7 @@ using Microsoft.Extensions.Options;
 using Moq;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.Workflows.RunTimeline;
 using ReelBolt.WorkflowEngine.Execution;
 using ReelBolt.WorkflowEngine.Execution.StepExecutors;
 using ReelBolt.WorkflowEngine.Services.Storage;
@@ -255,7 +256,10 @@ public class VideoCompileGeneratedClipsTests
         Confidence: 0.9, MeanAreaRatio: 0.12, MeanAspectRatio: 0.6,
         MotionClass: "Slow", ColorName: "green");
 
-    private static void ServeOwnGeneratedClips(Mock<IProjectFileWorkspace> workspace) =>
+    private static readonly Guid RegisteredGeneratedFileId = Guid.Parse("00000000-0000-4000-8000-0000000000c1");
+
+    private static void ServeOwnGeneratedClips(Mock<IProjectFileWorkspace> workspace)
+    {
         workspace
             .Setup(w => w.DownloadStorageKeyToFileAsync(
                 It.IsAny<Guid>(), It.Is<string>(k => k.StartsWith($"projects/{ProjectId}/agentFiles/generated/", StringComparison.Ordinal)),
@@ -265,6 +269,15 @@ public class VideoCompileGeneratedClipsTests
                 File.WriteAllBytes(destPath, [0x0A, 0x0B, 0x0C]);
                 return Task.CompletedTask;
             });
+        workspace
+            .Setup(w => w.RegisterStoredObjectAsync(
+                It.IsAny<Guid>(), It.Is<string>(k => k.StartsWith($"projects/{ProjectId}/agentFiles/generated/", StringComparison.Ordinal)),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<long>(), It.IsAny<SummaryStatus>(), It.IsAny<FileIndexingStatus>(),
+                It.IsAny<CancellationToken>(), It.IsAny<string>()))
+            .ReturnsAsync((Guid projectId, string key, string fileName, string mime, long size, SummaryStatus summary,
+                FileIndexingStatus indexing, CancellationToken _, string category) =>
+                new ProjectWorkspaceFile(RegisteredGeneratedFileId, projectId, fileName, null, category, key, mime, size, DateTime.UnixEpoch, null));
+    }
 
     [Fact]
     public async Task ScreenContent_is_composited_into_the_offered_plate_overlapping_its_anchor_through_the_existing_insert_path()
@@ -297,12 +310,33 @@ public class VideoCompileGeneratedClipsTests
         JsonObject applied = (JsonObject)inserts["appliedInserts"]!.AsArray()[0]!;
         applied["regionId"]!.GetValue<string>().Should().Be("r0");
         applied["contentOrigin"]!.GetValue<string>().Should().Be("generated");
+        applied["contentFileId"]!.GetValue<string>().Should().Be(RegisteredGeneratedFileId.ToString(),
+            "the delivered generated clip is registered as a project file, so the kept insert can name it");
+        applied["contentProjectFileId"]!.GetValue<string>().Should().Be(RegisteredGeneratedFileId.ToString());
 
         // Zero new compositing code: the clip went through the same perspective + alphamerge chain a
         // plan insert does, as its own extra -i.
         string graph = FilterComplex(EncodeInvocation(run));
         graph.Should().Contain("perspective=").And.Contain("alphamerge");
         EncodeInvocation(run).Count(a => a == "-i").Should().Be(2);
+    }
+
+    [Fact]
+    public void A_registered_generated_clip_is_kept_by_the_insert_carry_with_its_file_id()
+    {
+        ResolvedScreenInsert resolved = new(
+            "r0", OwnGeneratedKey(1), 10, 20,
+            [new InsertQuadFrame(0, 100, 100, 500, 100, 100, 400, 500, 400), new InsertQuadFrame(30, 120, 100, 520, 100, 120, 400, 520, 400)], 30, 1);
+        JsonObject node = new()
+        {
+            ["appliedInserts"] = new JsonArray(new JsonObject { ["regionId"] = "r0", ["contentFileId"] = RegisteredGeneratedFileId.ToString() })
+        };
+        VideoCompileStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EnableInserts = true };
+
+        AnchorInsert kept = VideoCompileStepExecutor.BuildKeptInserts(config, [resolved], node, 1920, 1080).Single();
+
+        kept.ContentFileId.Should().Be(RegisteredGeneratedFileId);
+        kept.Unsupported.Should().BeNull("a generated clip registered as a project file is a project file the insert can name");
     }
 
     [Fact]
@@ -1136,8 +1170,6 @@ public class VideoCompileGeneratedClipsTests
         StepExecutionContext context = CreateContext(
             artifact, decisionJson, manifestJson, out Mock<IProjectFileWorkspace> workspace,
             configOverride, manifestAvailable, takeSelectionJson);
-        configureWorkspace?.Invoke(workspace);
-
         // Re-configured AFTER CreateContext's own upload setup (Moq resolves overlapping setups to
         // the most recently configured one) so the EDL's bytes can be captured while the temp file
         // still exists. The EDL is uploaded twice — the second write carries timelineStorageKey —
@@ -1155,6 +1187,7 @@ public class VideoCompileGeneratedClipsTests
             })
             .ReturnsAsync(EdlKey);
         workspace.SetupRegisteredRenderPublish();
+        configureWorkspace?.Invoke(workspace);
 
         List<List<string>> invocations = new();
         string? graph = null;
@@ -1163,7 +1196,7 @@ public class VideoCompileGeneratedClipsTests
         // caches inside the executor; reset them so each test's own mocked runner is consulted.
         VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-        VideoCompileStepExecutor.ResetPerspectiveAvailabilityCacheForTests();
+        ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
 
         var toolRunner = new Mock<IVideoToolRunner>();

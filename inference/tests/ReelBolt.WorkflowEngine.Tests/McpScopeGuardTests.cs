@@ -38,6 +38,22 @@ public class McpScopeGuardTests
 
     private static ClaimsPrincipal Scoped(string scope) => Principal(("scope", scope));
 
+    /// <summary>
+    /// An API key can never reach the assistant tool-call bridge (whose callers act as Initiator=Mcp and are granted by the user's
+    /// MCP media setting): the key scopes a key can hold are a closed set that has none of the bridge's scopes, and the guard
+    /// refuses a key on a route that declares no scope.
+    /// </summary>
+    [Fact]
+    public void An_API_key_holding_every_key_scope_cannot_reach_the_tool_call_route()
+    {
+        string[] bridgeScopes = [InferenceRoutes.ToolsScope, InferenceRoutes.AdminScope, InferenceRoutes.RunsWatchScope];
+        ApiScopes.All.Intersect(bridgeScopes).Should().BeEmpty("a key cannot be given a scope the bridge accepts");
+
+        ClaimsPrincipal key = Principal((AuthClaims.Scope, string.Join(' ', ApiScopes.All)), (AuthClaims.ApiKeyId, Guid.NewGuid().ToString()));
+        McpScopeGuard.IsApiKey(key).Should().BeTrue();
+        McpScopeGuard.IsAllowed(key, "POST", InferenceRoutes.ToolCall, InferenceAllowed).Should().BeFalse();
+    }
+
     private static async Task<(int Status, bool NextCalled, string Body)> Run(
         ClaimsPrincipal? user, string method, string path, McpAllowedRoute[] allowed)
     {

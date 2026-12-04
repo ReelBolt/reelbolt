@@ -40,6 +40,11 @@ public class PowerBiReadOnlyRoleGuardTests
     public static readonly IReadOnlyDictionary<string, string> Excluded =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
+            // --- run timeline internals (shared project engine): action log, materialized documents and snapshots ---
+            ["run_timelines"] = "run internals: the materialized timeline document; not a BI fact",
+            ["run_timeline_batches"] = "run internals: the action log (agent actions and reasons); not a BI fact",
+            ["run_timeline_snapshots"] = "run internals: a document per revision; not a BI fact",
+            ["team_turn_records"] = "team session internals: board and cost of each turn; not a BI fact",
             // --- customer-chosen labels: not in the BI extract scope ---
             ["project_tags"] = "customer-chosen labels; not in the BI extract scope",
             ["project_tag_links"] = "customer-chosen labels; not in the BI extract scope",
@@ -86,6 +91,7 @@ public class PowerBiReadOnlyRoleGuardTests
             ["runner_sessions"] = "engine-owned runner session; not in the BI extract scope",
             ["composition_revisions"] = "engine-owned composition revision; not in the BI extract scope",
             ["object_effect_requests"] = "internal object-search request and timeline-intent bookkeeping; holds user-typed prompts, no reporting value",
+            ["team_messages"] = "customer free text to a running team, with user ids; private, not in the BI extract",
             ["step_change_requests"] = "API-owned change request; same scope as composition_revisions, not in the BI extract",
             ["composition_workspaces"] = "engine-owned composition workspace; not in the BI extract scope",
             ["composition_workspace_versions"] = "engine-owned composition version; not in the BI extract scope",
@@ -96,6 +102,7 @@ public class PowerBiReadOnlyRoleGuardTests
             ["edit_review_decisions"] = "API-owned guest approval record (guest names and notes); not in the BI extract scope",
             ["edit_timeline_comments"] = "engine-owned edit timeline comment; not in the BI extract scope",
             ["edit_timeline_snapshots"] = "engine-owned edit timeline snapshot; not in the BI extract scope",
+            ["edit_timeline_change_sets"] = "API-owned staged AI-assist proposals (user content: proposal bodies, launch placements, settlement); not in the BI extract scope",
             ["edit_image_documents"] = "engine-owned image edit document; not in the BI extract scope",
             ["edit_image_layers"] = "engine-owned image edit layer; not in the BI extract scope",
             ["edit_image_exports"] = "engine-owned image edit export; not in the BI extract scope",

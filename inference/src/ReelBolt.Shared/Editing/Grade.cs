@@ -339,7 +339,12 @@ public sealed class ShapeMaskJsonConverter : JsonConverter<ShapeMask>
 /// <c>Blend</c> [0, 1] as ffmpeg's <c>colorkey</c> takes them, and <c>Spill</c> [0, 1] — how much of
 /// the key colour's cast to pull out of the remaining pixels.
 /// </summary>
-public sealed record ChromaKeyer(string Color = "#00FF00", double Similarity = 0.3, double Blend = 0, double Spill = 0)
+public sealed record ChromaKeyer(
+    string Color = "#00FF00",
+    double Similarity = 0.3,
+    double Blend = 0,
+    double Spill = 0,
+    int? PlateDominance = null)
 {
     public string Color { get; } = Color;
 
@@ -348,6 +353,13 @@ public sealed record ChromaKeyer(string Color = "#00FF00", double Similarity = 0
     public double Blend { get; } = Blend;
 
     public double Spill { get; } = Spill;
+
+    /// <summary>
+    /// An insert matte measured by the plate's own chroma dominance (0..255): the compile keys against the plate's level rather than a distance
+    /// radius. <c>null</c> keys by colour distance, as before, and is never written.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? PlateDominance { get; } = PlateDominance;
 }
 
 /// <summary>One effect of the closed catalogue (P7), <see cref="EditTimelineValidator.EffectTypes"/>, with an amount in [0, 1] ([0, 2] for blur: sigma = amount x 20).</summary>
@@ -365,8 +377,14 @@ public sealed record ClipEffect(string Type, double Amount = 0.5, bool Enabled =
 /// <c>invert</c>, outside) the object a segmentation <see cref="Mask"/> follows. Strength is in [0, 1].
 /// </summary>
 [JsonConverter(typeof(RegionClipEffectJsonConverter))]
-public sealed record RegionClipEffect(string Effect, double Strength, ShapeMask Mask, bool Enabled = true)
+public sealed record RegionClipEffect(string Effect, double Strength, ShapeMask Mask, bool Enabled = true, string? FromId = null, string? ToId = null, double Opacity = 1.0)
 {
+    /// <summary>C2: the offered item or event id the effect starts at (ids only, no times). <c>null</c> is the whole clip.</summary>
+    public string? FromId { get; } = FromId;
+
+    /// <summary>C2: the offered item or event id the effect ends at. <c>null</c> runs to the end of the clip.</summary>
+    public string? ToId { get; } = ToId;
+
     public string Effect { get; } = Effect;
 
     public double Strength { get; } = Strength;
@@ -375,6 +393,9 @@ public sealed record RegionClipEffect(string Effect, double Strength, ShapeMask 
     public ShapeMask Mask { get; } = Mask;
 
     public bool Enabled { get; } = Enabled;
+
+    /// <summary>The mask's alpha multiplier 0..1 (1 is a no-op), as the compile's <c>opacity</c> resolves it.</summary>
+    public double Opacity { get; } = Opacity;
 }
 
 /// <summary>
@@ -417,7 +438,24 @@ public sealed class RegionClipEffectJsonConverter : JsonConverter<RegionClipEffe
             throw new JsonException("a region effect's mask is invalid: " + ex.Message);
         }
 
-        return new RegionClipEffect(root.GetProperty("effect").GetString()!, root.GetProperty("strength").GetDouble(), mask, root.GetProperty("enabled").GetBoolean());
+        string? Id(string name)
+        {
+            if (!root.TryGetProperty(name, out JsonElement id) || id.ValueKind == JsonValueKind.Null)
+            {
+                return null;
+            }
+
+            return id.ValueKind == JsonValueKind.String ? id.GetString() : throw new JsonException($"a region effect's {name} must be a string id");
+        }
+
+        double opacity = 1.0;
+        if (root.TryGetProperty("opacity", out JsonElement opacityMember) && opacityMember.ValueKind != JsonValueKind.Null)
+        {
+            if (opacityMember.ValueKind != JsonValueKind.Number) throw new JsonException("a region effect's opacity must be a number");
+            opacity = opacityMember.GetDouble();
+        }
+
+        return new RegionClipEffect(root.GetProperty("effect").GetString()!, root.GetProperty("strength").GetDouble(), mask, root.GetProperty("enabled").GetBoolean(), Id("fromId"), Id("toId"), opacity);
     }
 
     public override void Write(Utf8JsonWriter writer, RegionClipEffect value, JsonSerializerOptions options)
@@ -428,6 +466,21 @@ public sealed class RegionClipEffectJsonConverter : JsonConverter<RegionClipEffe
         writer.WritePropertyName("mask");
         JsonSerializer.Serialize(writer, value.Mask, options);
         writer.WriteBoolean("enabled", value.Enabled);
+        if (value.FromId is not null)
+        {
+            writer.WriteString("fromId", value.FromId);
+        }
+
+        if (value.ToId is not null)
+        {
+            writer.WriteString("toId", value.ToId);
+        }
+
+        if (value.Opacity != 1.0)
+        {
+            writer.WriteNumber("opacity", value.Opacity);
+        }
+
         writer.WriteEndObject();
     }
 }

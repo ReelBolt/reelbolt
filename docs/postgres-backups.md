@@ -6,9 +6,12 @@ get it back. The scripts are `infra/scripts/backup-postgres.sh` (the backup) and
 in, see `two-box-deployment.md`; for the wider backup picture, see
 [`disaster-recovery.md`](disaster-recovery.md).
 
-**Nothing here runs yet.** The units are inert until `/opt/reelbolt/.env` carries the variables, the
-bucket exists, and `age` and `rclone` are installed on the control box; the job starts only once the
-branch is deployed and the setup below is done.
+**Running nightly; observed 2026-11-27.** The timer `reelbolt-postgres-backup.timer` is enabled on the
+control box and fires at 03:40 UTC with up to 15 minutes of random delay. The last logged runs, on
+2026-11-25, 26 and 27, each ended with `uploaded` between about 03:45 and 03:55 UTC. The R2 bucket
+`reelbolt-backups` holds 39 objects under `dumps/`, the oldest `dumps/reelbolt-20261029T034634Z.tar.age`, and
+the 30-day lifecycle rule is expiring older ones. The two things not yet done are listed under
+[What this does not cover](#what-this-does-not-cover).
 
 ## What is backed up, and why
 
@@ -77,7 +80,8 @@ A deployment that *is* switched to `DataProtection:Store=Database` is different:
 dump and are wrapped — by `DATA_PROTECTION_KMS_LOCAL_KEY` with the local wrapper, or by the AWS KMS CMK —
 and that wrapper key must be available to unwrap them.
 
-The database is 62 MB (measured on the control box, 2026-10-20); the encrypted dump is about 18 MB.
+The database is 62 MB (measured on the control box, 2026-10-20); the encrypted dump was about 18 MB then. On 2026-11-27 the dump was 64020480 bytes
+plaintext and 64036296 bytes encrypted, with no key-ring files (`ring_files=0`, ring not included).
 `two-box-deployment.md` (section "Back up Postgres") records the earlier **10207 kB** from
 2026-10-08. The media box holds no database, and nothing in this work touches it — the two-box split
 exists precisely so that box holds no user data.
@@ -126,7 +130,7 @@ What that buys, and what it does not:
 
 Objects under `dumps/` expire after **30 days**, enforced by one R2 lifecycle rule scoped to the
 `dumps/` prefix. The window is chosen for recovery value, not storage cost: 30 dumps of an 18 MB
-archive cost almost nothing. It is long enough to cover a bad migration or a deletion nobody notices for
+archive (about 64 MB each as of 2026-11-27) cost little. It is long enough to cover a bad migration or a deletion nobody notices for
 weeks, and it spans a monthly restore-drill cadence so a drill can always run against a real object. It
 also bounds how long a second copy of customer emails and wrapped provider keys sits outside the
 primary database — 7 days would be defensible on those grounds, 90 would not.
@@ -248,7 +252,7 @@ These are operator steps. There is no infrastructure-as-code for the bucket — 
    tail -1 /var/log/reelbolt/backup-postgres.log
    ```
 
-8. **Alert on a missing run.** Watch for the absence of the `uploaded` line for a day (see above).
+8. **Alert on a missing run.** Install the alert units; see [Missed-run alert](#missed-run-alert).
 
 ## Restore
 
@@ -374,6 +378,57 @@ member, and a perfectly good dump whose asserted row is absent — the last one 
 Docker and image pulls, so it is run on demand like `restore-drill.sh` itself, not as part of
 an operator file.
 
+## Missed-run alert
+
+Two independent triggers mail the operator (`OPERATOR_DIGEST_EMAIL`) through go-api's internal mail
+endpoint, using the closed `operator_alert` template. Both run `infra/scripts/backup-alert.sh`.
+
+| Trigger | When | Mail kind |
+| --- | --- | --- |
+| `OnFailure=` on `reelbolt-postgres-backup.service` (unit `reelbolt-postgres-backup-alert.service`) | the backup run exits non-zero, including a `TimeoutStartSec` kill | `backup_failed`, detail is the last `backup-postgres: ...` journal line, plus the newest object it can see |
+| `reelbolt-postgres-backup-check.timer` (06:30 UTC daily, `Persistent=true`) | the newest `dumps/reelbolt-<ts>.tar.age` with a size above zero is older than `PG_BACKUP_ALERT_MAX_AGE_HOURS` (default 26), or there is none | `backup_missing` |
+| the same check | the `dumps/` listing itself fails | `backup_unverifiable` |
+
+A fresh backup logs one `OK` line to the journal and sends nothing. On a night the backup fails you get
+two mails, the failure at once and `backup_missing` at 06:30; that is expected.
+
+How it sends: the script finds the running `go-api` container(s) by the compose service label (a
+blue-green release may run two), takes the bridge IP and POSTs to `:8080/internal/mail/send`, trying each
+until one answers 202. The bearer token (`INTERNAL_API_TOKEN` from `/opt/reelbolt/.env`) goes to curl in a
+0600 header file, never on the command line. Only containers whose compose project starts with
+`reelbolt` are used. If go-api cannot be reached or refuses the request, the script logs
+`ALERT NOT DELIVERED` and exits non-zero, so the unit appears in `systemctl --failed`. That is the only
+case `systemctl --failed` catches: go-api answers 202 before the asynchronous SMTP send, so an SMTP
+failure shows only in go-api's log and the alert unit still succeeds.
+
+Limits:
+
+- **The box down means no alert at all.** Both triggers run on the control box.
+- **Mail depends on go-api and SMTP.** A go-api outage drops the alert to the journal and a failed unit;
+  an SMTP problem after go-api accepted the mail is visible only in go-api's log.
+- **The check runs once a day.** After a late or catch-up run, a missed backup can take up to about 44 hours
+  to be caught.
+- **An empty prefix may report `backup_unverifiable`** instead of `backup_missing`; it alerts either way.
+- **Future-dated objects** (name timestamp more than 1 hour ahead) are ignored and logged, never counted
+  as fresh.
+- **The check needs R2 listing credentials** (`RCLONE_CONFIG`, `PG_BACKUP_DEST`); a credential that cannot
+  list yields `backup_unverifiable`, not silence.
+
+Test it without sending: `infra/scripts/backup-alert.sh --check-fresh --dry-run` (or `--job-failed
+--dry-run`) prints the JSON body and sends nothing. To send a real `backup_failed` mail, run
+`systemctl start reelbolt-postgres-backup-alert.service` and read `journalctl -u
+reelbolt-postgres-backup-alert.service`. The hermetic test is `infra/scripts/tests/backup-alert.test.sh`.
+
+Apply on the control box, after the go-api build that carries the `operator_alert` template is live:
+
+1. Copy `reelbolt-postgres-backup.service`, `reelbolt-postgres-backup-alert.service`,
+   `reelbolt-postgres-backup-check.service` and `reelbolt-postgres-backup-check.timer` from
+   `infra/systemd/` to `/etc/systemd/system/`, and make sure the updated `backup-alert.sh` is in
+   `/opt/reelbolt/infra/scripts/`.
+2. `systemctl daemon-reload`
+3. `systemctl enable --now reelbolt-postgres-backup-check.timer`
+4. Optionally set `PG_BACKUP_ALERT_MAX_AGE_HOURS` in `/opt/reelbolt/.env`.
+
 ## What this does not cover
 
 - **Garage objects.** User-uploaded files are copied to a second provider by
@@ -382,10 +437,13 @@ an operator file.
   database only.
 - **The media box.** It holds no database and nothing here touches it — that is the point of the
   two-box split.
-- **Anything before the deploy.** The bucket and its lifecycle rule must be created, the R2 token put
-  in `/opt/reelbolt/rclone.conf`, `apt-get install -y age rclone` run on the control box, the units
-  installed and enabled, and the branch deployed. Until then the job does not run at all.
-- **R2 itself, and the timer on the box.** `reelbolt-backups` does not exist yet, so no run has
-  uploaded through R2 or exercised the lifecycle rule, and the timer has never fired on the control
-  box. The S3 path is proven against `rclone serve s3` in the test above, which is a real S3 endpoint
-  but not R2's implementation of one.
+- **A restore drill against an object fetched from R2.** None is recorded. The age identity is held
+  by the operator off the control box, so the drill has to run where the operator has it. Until one
+  passes, the restore path is tested against local files and `rclone serve s3`, not against a real
+  nightly object.
+- **The alert path end to end on the live box.** The alert is built and tested hermetically (see
+  [Missed-run alert](#missed-run-alert)); until its units are applied, a night with no `uploaded` line
+  goes unnoticed.
+- **R2 itself in the automated test.** The S3 path in the test above is proven against
+  `rclone serve s3`, which is a real S3 endpoint but not R2's implementation of one. The live runs and
+  the lifecycle rule are the evidence for R2.

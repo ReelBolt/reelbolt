@@ -342,7 +342,7 @@ public class VideoCompileMediaOverlayRealFfmpegTests
         {
             VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
             VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-            VideoCompileStepExecutor.ResetPerspectiveAvailabilityCacheForTests();
+            ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
             VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
 
             Guid executionId = Guid.NewGuid();
@@ -566,7 +566,7 @@ public class VideoCompileMediaOverlayRealFfmpegTests
         {
             VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
             VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-            VideoCompileStepExecutor.ResetPerspectiveAvailabilityCacheForTests();
+            ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
             VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
             try
             {

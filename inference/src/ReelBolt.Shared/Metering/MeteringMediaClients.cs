@@ -499,6 +499,8 @@ public sealed class MeteringSpeechSynthesisClient : ISpeechSynthesisClient, IWra
 
     public async Task<SynthesizedSpeech> SynthesizeAsync(SpeechRequest request, CancellationToken ct)
     {
+        long inputBytes = Encoding.UTF8.GetByteCount(request.Text ?? string.Empty);
+
         SynthesizedSpeech speech = await _inner.SynthesizeAsync(request, ct);
 
         try
@@ -506,7 +508,7 @@ public sealed class MeteringSpeechSynthesisClient : ISpeechSynthesisClient, IWra
             // A per-request model override changes what the vendor bills, so it is the model on the row.
             string model = string.IsNullOrWhiteSpace(request.ModelOverride) ? _provider.ModelName : request.ModelOverride;
             await _recorder.RecordAsync(new UsageRecordRequest(
-                UsageKind.TtsInputBytes, Encoding.UTF8.GetByteCount(request.Text ?? string.Empty), _provider.ProviderId,
+                UsageKind.TtsInputBytes, inputBytes, _provider.ProviderId,
                 _provider.Kind, model, MeteringChatClient.BillingModeOf(_provider.OrganizationId),
                 Capability: InferenceProviderCapability.SpeechSynthesis, AccountId: _provider.AccountId), ct);
         }

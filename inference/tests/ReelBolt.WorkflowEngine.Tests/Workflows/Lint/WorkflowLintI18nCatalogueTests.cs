@@ -98,7 +98,14 @@ public class WorkflowLintI18nCatalogueTests
         new("WL032", "WL032", ["input", "count"], ["input", "inputId", "count"]),
         new("WL033", "WL033", ["input", "actor", "credits", "cap"], ["input", "stepOrder", "stepLabel?", "credits", "cap"]),
         new("WL034.useSibling", "WL034.useSibling", ["actor", "model", "sibling"], ["stepOrder", "stepLabel?", "model", "sibling"]),
-        new("WL034.noSibling", "WL034.noSibling", ["actor", "model"], ["stepOrder", "stepLabel?", "model"])
+        new("WL034.noSibling", "WL034.noSibling", ["actor", "model"], ["stepOrder", "stepLabel?", "model"]),
+        new("WL035.overlap", "WL035.overlap", ["actor", "lane"], ["stepOrder", "stepLabel?", "lane"]),
+        new("WL035.cutClass", "WL035.cutClass", ["actor"], ["stepOrder", "stepLabel?"]),
+        new("WL035.members", "WL035.members", ["actor"], ["stepOrder", "stepLabel?"]),
+        new("WL035.undeclared", "WL035.undeclared", ["actor"], ["stepOrder", "stepLabel?"]),
+        new("WL036", "WL036", ["actor"], ["stepOrder", "stepLabel?"]),
+        new("WL037", "WL037", ["actor", "lane"], ["stepOrder", "stepLabel?", "lane"]),
+        new("WL038", "WL038", ["actor"], ["stepOrder", "stepLabel?"])
     ];
 
     /// <summary>Every <c>labelId</c> a rule-built fix carries (the fix row of the finding shape).</summary>

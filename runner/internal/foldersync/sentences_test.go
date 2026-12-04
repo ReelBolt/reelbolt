@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/deviceapi"
+	"github.com/ReelBolt/reelbolt/runner/internal/deviceapi"
 )
 
 func TestProblemSentencesArePlain(t *testing.T) {

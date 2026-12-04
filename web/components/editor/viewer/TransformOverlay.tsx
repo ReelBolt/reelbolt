@@ -11,6 +11,8 @@ import { useEditorStore } from '@/lib/editing/store/use-editor-store';
 import {
   CORNER_HANDLES,
   EDGE_HANDLES,
+  bandBoxFor,
+  bandValuesForBox,
   boxAsValues,
   padMagnet,
   scaleFromEdge,
@@ -53,6 +55,7 @@ import {
   type TransformValues,
   type Vec,
 } from '@/lib/editing/viewer-transform';
+import { notifications } from '@mantine/notifications';
 import { useT } from '@/i18n';
 import { msg } from '@/i18n/msg';
 import classes from './TransformOverlay.module.css';
@@ -187,10 +190,15 @@ function OverlayFor({ store, doc, clip, frame, playing, sourceSizeFor, readOnly 
   const title = clip.type === 'titleClip' ? clip : null;
   const titleBase = useMemo(() => (title ? titleFrame(title, canvas) : null), [title, canvas]);
   const base = title && titleBase ? { w: titleBase.w, h: titleBase.h } : baseOf(clip as MediaClip);
-  const frameOf = (v: TransformValues): Frame => (title && titleBase ? titleBoxFor(titleBase, v, canvas) : frameFor(v, base, canvas));
+  const isBand = title !== null && title.band != null;
+  const frameOf = (v: TransformValues): Frame => (title && titleBase ? (isBand ? bandBoxFor(titleBase, v, canvas) : titleBoxFor(titleBase, v, canvas)) : frameFor(v, base, canvas));
   // The drag math runs in the media-clip convention (centre = canvas centre + position); a title converts in and out of it.
   const toVirtual = (v: TransformValues): TransformValues => (title ? boxAsValues(frameOf(v), base, canvas, v.scaleY !== undefined) : v);
-  const fromVirtual = (virt: TransformValues, real: TransformValues): TransformValues => (title && titleBase ? titleValuesForBox(titleBase, frameFor(virt, base, canvas), real, canvas) : virt);
+  const fromVirtual = (virt: TransformValues, real: TransformValues): TransformValues => {
+    if (!title || !titleBase) return virt;
+    const box = frameFor(virt, base, canvas);
+    return isBand ? bandValuesForBox(titleBase, box, real, canvas) : titleValuesForBox(titleBase, box, real, canvas);
+  };
   const values = draft && draft.itemId === clip.id ? draft.values : transformAt(clip, frame);
   const k = size.w > 0 ? size.w / canvas.width : 0;
   const frameBox = frameOf(values);
@@ -311,7 +319,8 @@ function OverlayFor({ store, doc, clip, frame, playing, sourceSizeFor, readOnly 
     if (cancel || !g.moved || !live) return;
     const label = g.kind === 'move' ? t('movePicture') : g.kind === 'scale' ? t('scalePicture') : t('rotatePicture2');
     try {
-      commitTransform(store, clip, live.values, frame, label);
+      const becamePlain = isBand && Math.abs(live.values.rotation) > 1e-9;
+      if (commitTransform(store, clip, live.values, frame, label) && becamePlain) notifications.show({ color: 'blue', role: 'status', message: t('bandTitleBecamePlain') });
     } catch {
       /* a refused op leaves the document untouched; the draft is already cleared */
     }

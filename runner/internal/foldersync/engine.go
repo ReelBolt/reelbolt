@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/deviceapi"
+	"github.com/ReelBolt/reelbolt/runner/internal/deviceapi"
 )
 
 // API is the slice of the device API the engine uses; *deviceapi.Client

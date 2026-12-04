@@ -115,8 +115,16 @@
       "musicNoTracks": "No music was added",
       "sfxNoClips": "No sound effects were added",
       "targetLengthMissed": "The video is not the length you asked for",
+      "filmLongerThanAsked": "The video is longer than you asked for",
       "voiceProviderUnhealthy": "The narration voice may not work",
-      "voiceProviderFallback": "A backup narration voice was used"
+      "voiceProviderFallback": "A backup narration voice was used",
+      "invertedSpanNormalized": "Part of the edit was fitted to the footage",
+      "narrationLineShortened": "A narration line was shortened"
+    },
+    "warningBodies": {
+      "filmLongerThanAsked": "You asked for {target} seconds, but the video is {actual} seconds long. It keeps whole sentences and every clip chosen for the edit, so it couldn't be shorter without breaking a sentence or dropping a clip.",
+      "invertedSpanNormalized": "One of the clips chosen for the edit pointed at two moments in the wrong order, so the edit plays the stretch that covers both. Nothing was removed.",
+      "narrationLineShortened": "The line “{line}” did not fit its slot, so it was shortened and made again. This run may cost more than the exact amount held."
     },
     "runNamed": "Run {number}",
     "runUnnamed": "Run",
@@ -435,7 +443,8 @@
       "NotCharged": "not charged",
       "AgentTypeHistory": "from your own past runs of this kind of agent",
       "OwnProvider": "on your own provider key, not charged",
-      "AudioGeneration": "priced from the takes and length this step asks for"
+      "AudioGeneration": "priced from the takes and length this step asks for",
+      "VideoGeneration": "priced from the clips and length this step asks for"
     },
     "basisPastRuns": "Based on {count, plural, one {# past run} other {# past runs}} of this workflow.",
     "basisStepHistory": "Based on what these steps have cost in this workspace.",

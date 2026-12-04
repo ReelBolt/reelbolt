@@ -21,4 +21,18 @@ public static class WellKnownModelCatalog
 
     /// <summary>The compute model's code.</summary>
     public const string ComputeModelCode = "compute";
+
+    public static readonly Guid SpeechProviderId = new("6f1c2a4e-0c3b-4d7e-9a51-1c0d5e7b2a04");
+
+    public static readonly Guid SpeechModelId = new("6f1c2a4e-0c3b-4d7e-9a51-1c0d5e7b2a05");
+
+    public static readonly Guid SpeechCapabilityId = new("6f1c2a4e-0c3b-4d7e-9a51-1c0d5e7b2a06");
+
+    public const string SpeechProviderName = "Fish Audio";
+
+    public const string SpeechProviderEndpoint = "https://api.fish.audio";
+
+    public const string SpeechModelCode = "drama-3";
+
+    public const string SpeechModelDisplayName = "Fish Audio Drama 3";
 }

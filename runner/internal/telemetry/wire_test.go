@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/telemetrywire"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/telemetrywire"
 )
 
 // The collector (the runner gateway's /telemetry/v1/reports) refuses any

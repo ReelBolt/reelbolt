@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/deviceapi"
+	"github.com/ReelBolt/reelbolt/runner/internal/deviceapi"
 )
 
 // forgetTimeout bounds the "remove me" call. Unpairing never waits long on the

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vecchiotom/reelbolt/services"
+	"github.com/ReelBolt/reelbolt/services"
 )
 
 func captureAuthLog(t *testing.T) *bytes.Buffer {

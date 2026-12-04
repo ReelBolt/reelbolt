@@ -40,6 +40,7 @@
     <!-- The official Meta PDQ regression vector (bridge-1-original.jpg, SHA-256 b5b0799…7298).
          PdqHasherTests pins the computed hash to the documented one within Hamming distance 11. -->
     <None Update="TestData\PdqParity\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="TestData\sentence-cuts-corpus\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Update="TestData\ffprobe-rotation\**\*" CopyToOutputDirectory="PreserveNewest" />
     <!-- A reviewer completion captured verbatim from staging (promo-2, iteration 1): its fenced JSON
          block follows prose and leaves every `criteria` entry unclosed. Read by

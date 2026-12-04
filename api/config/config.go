@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-var Version = "0.4.0-alpha"
+var Version = "0.5.0"
 
 type AppConfig struct {
 	DatabaseURL  string
@@ -128,6 +128,11 @@ type AppConfig struct {
 	// host). No trailing slash.
 	OAuthIssuer string
 
+	// MCPPublicURL is the public MCP resource URL (MCP_PUBLIC_URL, the same variable the MCP server
+	// reads). It is the RFC 8707 `resource` value; `{MCPPublicURL}/{listingId}` binds a token to one
+	// connector-directory listing. Defaults to OAuthIssuer + "/mcp". No trailing slash.
+	MCPPublicURL string
+
 	// InternalAPIToken is the shared secret the Inference API presents on /internal/mail/send
 	// (INTERNAL_API_TOKEN). Unset means "no internal mail": the endpoint answers 404 and every
 	// .NET-originated mail is skipped with a log line. All outbound mail is sent from here, because
@@ -235,6 +240,11 @@ func Load() {
 	// The OAuth issuer/endpoint origin. Defaults to the API's public origin; a deployment
 	// that serves the API on its own hostname sets OAUTH_ISSUER (docs/design/mcp-oauth.md §8).
 	Cfg.OAuthIssuer = strings.TrimRight(getEnv("OAUTH_ISSUER", Cfg.PublicBaseURL), "/")
+
+	Cfg.MCPPublicURL = strings.TrimRight(getEnv("MCP_PUBLIC_URL", Cfg.OAuthIssuer+"/mcp"), "/")
+	if os.Getenv("MCP_PUBLIC_URL") == "" {
+		log.Printf("MCP_PUBLIC_URL is not set: the OAuth resource defaults to %s (OAUTH_ISSUER + /mcp); it must equal the MCP server's MCP_PUBLIC_URL", Cfg.MCPPublicURL)
+	}
 
 	if Cfg.RunnerGatewayURL == "" {
 		log.Printf("RUNNER_GATEWAY_URL is not set: a runner can be approved, but pairing cannot finish (the runner is told it has no gateway) and no runner can connect")

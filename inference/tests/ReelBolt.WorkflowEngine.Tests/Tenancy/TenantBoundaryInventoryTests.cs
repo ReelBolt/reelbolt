@@ -122,7 +122,10 @@ public class TenantBoundaryInventoryTests
             typeof(SocialPost),
             // Webhook endpoints (public-api T-009): organization-owned and addressed by id on the public and dashboard
             // webhook routes. Their deliveries are children reached only through the endpoint.
-            typeof(ReelBolt.Inference.Api.Data.WebhookEndpoint)
+            typeof(ReelBolt.Inference.Api.Data.WebhookEndpoint),
+            // edit_timeline_change_sets (E1): addressed by a caller-chosen id (the job id), so it carries the named filter on its denormalized
+            // organization_id; every route also matches project, timeline and caller.
+            typeof(EditTimelineChangeSet)
         ];
 
         TenantFilteredEntityTypes().Should().BeEquivalentTo(expected,
@@ -214,6 +217,9 @@ public class TenantBoundaryInventoryTests
     // Step change requests: project children like CompositionRevision, reached only through the
     // project-authorized change-request routes; OrganizationId is denormalized, never a guard.
     [InlineData(typeof(StepChangeRequest))]
+    // Team messages: project children reached only through the project-authorized team routes (TeamSteeringController);
+    // OrganizationId is denormalized for the engine's three-way filter, never a guard.
+    [InlineData(typeof(TeamMessage))]
     // Designed-graphic requests: project children reached only through EditImageGraphicsController's
     // project check, then constrained to the document; OrganizationId is denormalized, never a guard.
     [InlineData(typeof(EditImageGraphicRequest))]
@@ -520,6 +526,9 @@ public class TenantBoundaryInventoryTests
         // Step change requests: all four actions (capabilities, list, estimate, create) resolve the project
         // through IProjectAccessService first and look the run up WITHIN that project.
         "StepChangeRequestsController",
+        // Team steering: all five actions (list, post, pause/finish, extend quote, extend) resolve the project through
+        // IProjectAccessService first (View to read, Edit to write) and look the run up WITHIN that project.
+        "TeamSteeringController",
         // Design systems (SPEC 9): all eight Phase-2 actions resolve the project through
         // IProjectAccessService first — View to read, Edit to write — and every version/source row is
         // reached through its design_systems.project_id.
@@ -539,6 +548,8 @@ public class TenantBoundaryInventoryTests
         // project through IProjectAccessService with Edit as their first statement, then look the
         // timeline up within that project under the soft-delete filter (404 for the rest).
         "EditTimelinesController",
+        "EditTimelineAnchorsController",
+        "PublicEditTimelinesController",
         // Guest review links, owner side (Wave 4): create/revoke resolve the project with Edit, list/get with View, in
         // one IProjectAccessService call per action; the timeline and the link are then looked up WITHIN that project,
         // and edit_review_links carries the Tenant filter as the backstop. The anonymous public controller
@@ -580,6 +591,7 @@ public class TenantBoundaryInventoryTests
         // (the computed camera path) each resolve the project through IProjectAccessService once per action (Edit to start or compute,
         // View to read); the source, run, timeline and track are then looked up WITHIN that project.
         "SubjectTracksController",
+        "InsertRegionsController",
         "EditTimelineFollowController",
         // Computer folder links (docs/local-folder-sync.md): all four actions (list, pause, resume,
         // remove) resolve the project through IProjectAccessService first — View to read, Edit to
@@ -597,6 +609,7 @@ public class TenantBoundaryInventoryTests
         // Delete to delete a version or "Delete forever" a file — and every version/file id is
         // looked up WITHIN that project, so foreign or missing is the same 404.
         "ProjectHistoryController",
+        "RunEditorCopyController",
         "ProjectPronunciationController",
         // Built-in sound library add + starter set: both actions resolve the project through IProjectAccessService (Edit) first;
         // the source key comes only from the platform library table, the destination key from its validated slug.
@@ -729,11 +742,12 @@ public class TenantBoundaryInventoryTests
         // and loudness/estimate delegates to EstimateRender (one check, shared with render/estimate), so
         // those three actions each consult the service exactly once at runtime but add no textual
         // occurrence: three fewer in the source.
-        int extraChecks = controllerName == "EditTimelinesController" ? 1 : 0;
+        int extraChecks = controllerName is "EditTimelinesController" or "PublicEditTimelinesController" ? 1 : 0;
         // ProjectHistoryController's canEdit/canDelete are pure IProjectAccessService.Allows checks on
         // the project it already loaded for the one per-action GetAsync, not extra lookups.
         int pureChecks = controllerName == "ProjectHistoryController" ? 2 : 0;
-        int sharedHelperActions = controllerName == "EditTimelinesController" ? 3 : 0;
+        // E1: accept and reject both delegate to DecideChangeSetAsync (one check, shared): one more action than occurrences.
+        int sharedHelperActions = controllerName == "EditTimelinesController" ? 4 : 0;
         int checks = Occurrences(ControllerSource(controllerName), "_projectAccess") - 2 - extraChecks - pureChecks + sharedHelperActions;
 
         checks.Should().Be(actionCount,

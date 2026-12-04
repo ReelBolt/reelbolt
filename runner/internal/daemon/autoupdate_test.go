@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/identity"
-	"github.com/vecchiotom/reelbolt/runner/internal/update"
+	"github.com/ReelBolt/reelbolt/runner/internal/identity"
+	"github.com/ReelBolt/reelbolt/runner/internal/update"
 )
 
 // fakeUpdater stands in for the signed auto-update. It records whether it was

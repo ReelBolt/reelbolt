@@ -4,6 +4,7 @@ import React, { useMemo } from 'react';
 import { Button, Stack, Text } from '@mantine/core';
 import { documentMediaRefs, useDocumentSourceStatuses, type MediaAnalysisStatus } from '@/lib/editing/api/media-analysis';
 import type { EditTimeline } from '@/lib/editing/types';
+import { reasonMsg } from '@/lib/editing/reason-msg';
 import { useT } from '@/i18n';
 import { AnalyseFirst } from './AnalyseFirst';
 
@@ -13,6 +14,7 @@ export type TranscriptStartState =
   | { kind: 'notAnalysed'; refs: string[] }
   | { kind: 'running' }
   | { kind: 'unreadable' }
+  | { kind: 'notApplicable'; reason: string | null; refs: string[] }
   | { kind: 'failed'; reason: string | null; refs: string[] };
 
 /** What to say about the transcripts of the sources the timeline shows, from their statuses (null = unreadable). */
@@ -25,7 +27,10 @@ export function transcriptStartState(refs: readonly string[], statuses: Readonly
   const failed = refs.map((r, i) => ({ r, k: of(i) })).filter((x) => x.k?.state === 'failed');
   if (failed.length > 0) return { kind: 'failed', reason: failed[0].k?.reason ?? null, refs: failed.map((x) => x.r) };
   const todo = refs.filter((_, i) => (of(i)?.state ?? 'none') === 'none');
-  return todo.length > 0 ? { kind: 'notAnalysed', refs: todo } : { kind: 'none' };
+  if (todo.length > 0) return { kind: 'notAnalysed', refs: todo };
+  const notApplicable = refs.map((r, i) => ({ r, k: of(i) })).filter((x) => x.k?.state === 'not_applicable');
+  if (notApplicable.length === refs.length) return { kind: 'notApplicable', reason: notApplicable[0]?.k?.reason ?? null, refs: notApplicable.map((x) => x.r) };
+  return { kind: 'none' };
 }
 
 export interface TranscriptStartProps {
@@ -48,6 +53,13 @@ export function TranscriptStart({ doc, projectId, readOnly, emptyText, tapStyle 
 
   if (state.kind === 'loading') return <Text size="xs" c="dimmed">{t('lookingForTheWords')}</Text>;
   if (state.kind === 'none') return <Text size="xs" c="dimmed" data-testid="transcript-empty">{emptyText}</Text>;
+  if (state.kind === 'notApplicable') {
+    return (
+      <Text size="xs" c="dimmed" role="status" data-testid="transcript-not-applicable">
+        {state.reason && state.reason.length > 0 ? t.msg(reasonMsg('mediaAnalysis', state.reason)) : t('notApplicable')}
+      </Text>
+    );
+  }
   if (state.kind === 'running') return <Text size="xs" c="dimmed" role="status" data-testid="transcript-running">{t('findingTheWords')}</Text>;
   if (state.kind === 'unreadable') {
     return (

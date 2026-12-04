@@ -77,6 +77,10 @@ if [ -f "$SNIP" ]; then
     done
     grep -Eq '^[[:space:]]*proxy_set_header[[:space:]]+Host' "$SNIP" \
         && { echo "FAIL proxy-client-headers.conf sets Host (it would change the Host upstreams see)"; FAIL=1; }
+    grep -q 'proxy_set_header X-ReelBolt-Mcp-Listing "";' "$SNIP" \
+        || { echo "FAIL proxy-client-headers.conf does not blank X-ReelBolt-Mcp-Listing"; FAIL=1; }
+    grep -q 'proxy_set_header X-ReelBolt-Mcp-Listing "";' "$DIR/private-server.conf.template" \
+        || { echo "FAIL private-server.conf.template does not blank X-ReelBolt-Mcp-Listing"; FAIL=1; }
     grep -q 'proxy-client-headers.conf' "$DIR/Dockerfile" \
         || { echo "FAIL Dockerfile does not copy proxy-client-headers.conf into the image"; FAIL=1; }
     if [ -f "$DIR/../docker-compose.yml" ]; then

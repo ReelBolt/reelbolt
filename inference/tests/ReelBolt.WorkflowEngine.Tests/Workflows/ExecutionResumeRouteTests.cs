@@ -135,7 +135,7 @@ public sealed class ExecutionResumeRouteTests : IDisposable
             new WorkflowTemplateProvisioningService(db, NullLogger<WorkflowTemplateProvisioningService>.Instance, new ConfigurationBuilder().Build()),
             new WorkflowExecutionService(db, Mock.Of<IPublishEndpoint>(), NullLogger<WorkflowExecutionService>.Instance),
             NullLogger<WorkflowsController>.Instance,
-            planGate: planGate,
+            planGate: planGate ?? ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
             costEstimator: Estimator(db, billingEnabled),
             designBuildGate: designBuildGate);
     }

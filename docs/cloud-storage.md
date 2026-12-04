@@ -1,7 +1,8 @@
 # Cloud storage (Cloudflare R2)
 
 The cloud deployment keeps all media and artifacts in one Cloudflare R2 bucket in the EU
-jurisdiction. Self-hosting keeps using the bundled Garage container; the application code is
+jurisdiction. Observed 2026-11-27: the live buckets (`reelbolt`, `reelbolt-backups`, `reelbolt-bi`) are in the
+default jurisdiction, placed by a location hint (WEUR or EEUR), not in the EU jurisdiction. Self-hosting keeps using the bundled Garage container; the application code is
 identical for both and is configured only through the `MinIO__*` keys (the prefix is historical).
 This page is the operator reference for the R2 side. The code is `ReelBolt.Shared/Storage`
 (`S3ClientFactory`, `PresignedUrlService`); the runner side of presigned URLs is in

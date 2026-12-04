@@ -45,6 +45,7 @@ public sealed class FailureClassifierTests
     [InlineData("ENCODE_FAILED", FailureClass.PlatformInternal)]
     [InlineData("CENSOR_UNVERIFIED", FailureClass.PlatformInternal)]
     [InlineData("INSERT_TRACKING_FAILED", FailureClass.PlatformInternal)]
+    [InlineData("INVERTED_SPAN", FailureClass.PlatformInternal)]
     [InlineData("UNEXPECTED_ERROR", FailureClass.PlatformInternal)]
     [InlineData("TRANSCRIPTION_FAILED", FailureClass.PlatformProviderError)]
     [InlineData("ALL_TAKES_FAILED", FailureClass.PlatformProviderError)]
@@ -116,6 +117,26 @@ public sealed class FailureClassifierTests
         // recognised, so an unmapped future code is refunded rather than charged on the strength of it.
         FailureClassifier.TryGetCode("EFFECT_SOMETHING_NEW", out _).Should().BeFalse();
         FailureClassifier.ForCode("EFFECT_SOMETHING_NEW").Should().Be(FailureClass.PlatformInternal);
+    }
+
+    [Theory]
+    [InlineData("TEAM_STOPPED_NO_RENDER", FailureClass.UserCancelled)]
+    [InlineData("TEAM_NO_CLEAN_REVISION", FailureClass.PlatformInternal)]
+    [InlineData("TEAM_HOLD_UNKNOWN", FailureClass.PlatformInternal)]
+    [InlineData("TIMELINE_COMMIT_REFUSED", FailureClass.PlatformInternal)]
+    [InlineData("TIMELINE_NOT_FOUND", FailureClass.UserInput)]
+    public void Team_timeline_and_steering_codes_keep_their_reviewed_class(string code, FailureClass expected)
+        => FailureClassifier.ForCode(code).Should().Be(expected);
+
+    [Fact]
+    public void A_team_stop_is_the_customers_choice_and_keeps_the_spend()
+    {
+        FailureClass mapped = FailureClassifier.ForCode("TEAM_STOPPED_NO_RENDER");
+
+        mapped.Should().Be(FailureClass.UserCancelled);
+        CreditGate.IsRefundable(mapped).Should().BeFalse("a Stop the customer asked for settles what was spent, it does not refund it");
+        FailureClassifier.ForException(new OperationCanceledException(), "Stopped by user 42")
+            .Should().Be(FailureClass.UserCancelled);
     }
 
     [Fact]

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/identity"
+	"github.com/ReelBolt/reelbolt/runner/internal/identity"
 )
 
 func newAPITest(t *testing.T) (*App, http.Handler, func()) {

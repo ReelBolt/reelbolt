@@ -182,6 +182,8 @@ type OAuthAuthorizationCode struct {
 	Scope          string     `gorm:"column:scope"`
 	ExpiresAt      time.Time  `gorm:"column:expires_at"`
 	ConsumedAt     *time.Time `gorm:"column:consumed_at"`
+	// McpListing is the connector-directory listing the grant is bound to (nullable; EF owns the column).
+	McpListing *string `gorm:"column:mcp_listing"`
 }
 
 func (OAuthAuthorizationCode) TableName() string { return "oauth_authorization_codes" }
@@ -200,6 +202,8 @@ type OAuthRefreshToken struct {
 	ExpiresAt      time.Time  `gorm:"column:expires_at"`
 	RevokedAt      *time.Time `gorm:"column:revoked_at"`
 	RotatedFromID  *uuid.UUID `gorm:"type:uuid;column:rotated_from_id"`
+	// McpListing is carried unchanged through every rotation (nullable; EF owns the column).
+	McpListing *string `gorm:"column:mcp_listing"`
 }
 
 func (OAuthRefreshToken) TableName() string { return "oauth_refresh_tokens" }

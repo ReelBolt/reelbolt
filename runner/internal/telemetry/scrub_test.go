@@ -139,7 +139,7 @@ func TestAllowlistRefusesAnythingOutsideItsAlphabet(t *testing.T) {
 		{"a job type", AllowJobType("remotion.workspace-session"), "remotion.workspace-session"},
 		{"a project name is not a job type", AllowJobType("Acme Spring Campaign"), Unknown},
 		{"a panic type", AllowSymbol("runtime.boundsError"), "runtime.boundsError"},
-		{"a stack symbol", AllowSymbol("github.com/vecchiotom/reelbolt/runner/internal/ui.(*Shell).Start"), "github.com/vecchiotom/reelbolt/runner/internal/ui.(*Shell).Start"},
+		{"a stack symbol", AllowSymbol("github.com/ReelBolt/reelbolt/runner/internal/ui.(*Shell).Start"), "github.com/ReelBolt/reelbolt/runner/internal/ui.(*Shell).Start"},
 		// A symbol is never a path: the stack's file name goes through
 		// AllowFile, so this rule only has to refuse text that is obviously not
 		// a Go symbol at all.

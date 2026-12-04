@@ -90,5 +90,11 @@
     "noFrames": "Non è stato creato nessun fotogramma.",
     "noWebSearch": "La ricerca sul web non è attiva, quindi si usano gli hashtag proposti dal modello.",
     "searchUnusable": "Questo provider di ricerca non è utilizzabile qui, quindi si usano gli hashtag proposti dal modello."
+  },
+  "egress": {
+    "title": "Leggere il video richiede l'accordo sui contenuti multimediali del progetto",
+    "body": "Per leggere il video di questo progetto serve l'accordo sui contenuti multimediali del progetto, da dare una sola volta nella scheda Avatar. Fino ad allora puoi scrivere il testo senza leggere il video.",
+    "open": "Apri la scheda Avatar",
+    "off": "Disattiva \"Leggi anche il video\""
   }
 }

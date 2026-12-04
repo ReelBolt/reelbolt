@@ -1,10 +1,12 @@
 using System.Reflection;
 using System.Text;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Configuration;
 using ReelBolt.Shared.Agents;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Workflows.Apps;
 using ReelBolt.Shared.Workflows.Lint;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Shared.Workflows;
 
@@ -56,7 +58,9 @@ public sealed record StepCard(
     IReadOnlyList<StepCardMistake> CommonMistakes,
     JsonNode? ConfigFields,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<StepCardBindableField>? BindableFields = null);
+    IReadOnlyList<StepCardBindableField>? BindableFields = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<string>? Lanes = null);
 
 /// <summary>What a recipe contains, from <see cref="WorkflowTemplateCatalog"/>: names and classes only.</summary>
 public sealed record TemplateFact(
@@ -78,6 +82,29 @@ public sealed record TemplateFact(
 /// </summary>
 public static class StepCatalog
 {
+    /// <summary>The compile-retirement switch (<c>Engine:Compile:Retired</c>, env <c>ENGINE_COMPILE_RETIRED</c>, default false).</summary>
+    public const string CompileRetiredKey = "Engine:Compile:Retired";
+
+    private static readonly Func<bool> EnvironmentCompileRetired =
+        static () => bool.TryParse(Environment.GetEnvironmentVariable("ENGINE_COMPILE_RETIRED"), out bool on) && on;
+
+    private static Func<bool>? _compileRetiredSwitch;
+
+    /// <summary>
+    /// Installs the deployment's live compile-retirement value. The API installs the configured switch at startup; code that installs
+    /// none reads <c>ENGINE_COMPILE_RETIRED</c>. <paramref name="retired"/> null restores that default.
+    /// </summary>
+    public static void UseCompileRetiredSwitch(Func<bool>? retired) => _compileRetiredSwitch = retired;
+
+    /// <summary>Whether <see cref="StepType.VideoCompile"/> is hidden from new work right now.</summary>
+    public static bool CompileRetired => (_compileRetiredSwitch ?? EnvironmentCompileRetired)();
+
+    /// <summary>Whether the switch is on; unset or unreadable is off.</summary>
+    public static bool IsCompileRetired(IConfiguration configuration) =>
+        bool.TryParse(configuration[CompileRetiredKey], out bool on) && on;
+
+    private static bool Hidden(StepType stepType) => stepType == StepType.VideoCompile && CompileRetired;
+
     private static readonly Lazy<IReadOnlyDictionary<StepType, StepCardAttribute>> Attributes = new(LoadAttributes);
 
     /// <summary>The hand-written attribute for a step type, or null when nobody wrote one (the drift guard fails then).</summary>
@@ -100,21 +127,23 @@ public static class StepCatalog
     /// <summary>
     /// One card per <see cref="StepType"/>, in enum order. Config schemas and the app-bindable fields
     /// (docs/design/app-inputs.md 7.1) are included only when asked for; the assistant's <c>GetStepCatalog</c> starts
-    /// asking for the bindable fields in lane L8, once app inputs can be saved.
+    /// asking for the bindable fields in lane L8, once app inputs can be saved. With compile retirement on,
+    /// <see cref="StepType.VideoCompile"/> is left out.
     /// </summary>
     public static IReadOnlyList<StepCard> GetAll(bool includeConfigFields = false, bool includeBindableFields = false)
     {
         StepConfigSchemaExporter exporter = new();
-        return Enum.GetValues<StepType>().Select(t => Build(t, includeConfigFields ? exporter : null, includeBindableFields)).ToList();
+        return Enum.GetValues<StepType>().Where(t => !Hidden(t)).Select(t => Build(t, includeConfigFields ? exporter : null, includeBindableFields)).ToList();
     }
 
-    /// <summary>The card of one step type, with its config schema (and its app-bindable fields when asked for).</summary>
-    public static StepCard Get(StepType stepType, bool includeBindableFields = false) =>
-        Build(stepType, new StepConfigSchemaExporter(), includeBindableFields);
+    /// <summary>The card of one step type, with its config schema (and its app-bindable fields when asked for); null when compile retirement hides it.</summary>
+    public static StepCard? Get(StepType stepType, bool includeBindableFields = false) =>
+        Hidden(stepType) ? null : Build(stepType, new StepConfigSchemaExporter(), includeBindableFields);
 
     /// <summary>The recipe facts, one per template, in catalog order.</summary>
     public static IReadOnlyList<TemplateFact> GetTemplateFacts() =>
-        WorkflowTemplateCatalog.GetAll().Where(t => AppStepFacts.PersonAvatarsEnabled || !WorkflowTemplateCatalog.IsAvatarTemplate(t.Key)).Select(t =>
+        // The receipt editions are measurement-only and never shown, so they are not in the assistant's corpus either.
+        WorkflowTemplateCatalog.GetAll().Where(t => !ReceiptEditions.Keys.Contains(t.Key) && !TimelineRenderEditions.Keys.Contains(t.Key) && (AppStepFacts.PersonAvatarsEnabled || !WorkflowTemplateCatalog.IsAvatarTemplate(t.Key))).Select(t =>
         {
             IReadOnlyList<AppStepFacts> facts = AppStepFacts.FromTemplate(t);
             return new TemplateFact(
@@ -143,6 +172,8 @@ public static class StepCatalog
             sb.Append("Read by: ").AppendJoin(", ", card.Produces.ReadableBy).Append('\n');
         if (card.ReadsFromRun.Count > 0)
             sb.Append("Reads from the run brief: ").AppendJoin(", ", card.ReadsFromRun).Append('\n');
+        if (card.Lanes is { Count: > 0 })
+            sb.Append("Timeline lanes (reads and writes, undeclared means all): ").AppendJoin(", ", card.Lanes).Append('\n');
         foreach (StepCardPairing p in card.PairsWith)
             sb.Append("Pairs with ").Append(p.Next).Append(": ").Append(p.Via).Append('\n');
         foreach (StepCardMistake m in card.CommonMistakes)
@@ -206,8 +237,19 @@ public static class StepCatalog
             pairs,
             mistakes,
             schema,
-            includeBindableFields ? BindableFieldsOf(stepType) : null);
+            includeBindableFields ? BindableFieldsOf(stepType) : null,
+            LanesOf(stepType));
     }
+
+    /// <summary>
+    /// The timeline lanes a step of this type may declare in <c>reads</c> and <c>writes</c> (the <c>lanes</c> member of
+    /// its input mapping), as the lane words; null for a step type that cannot declare them. A step that declares none
+    /// reads and writes every lane (docs/design/shared-project-engine.md "Lanes and the dependency graph").
+    /// </summary>
+    public static IReadOnlyList<string>? LanesOf(StepType stepType) =>
+        stepType is StepType.Agent or StepType.Parallel
+            ? [.. Enum.GetValues<TimelineLane>().Select(l => l.ToString().ToLowerInvariant())]
+            : null;
 
     /// <summary>The settings of a step type an app input may fill (empty for a type with none).</summary>
     public static IReadOnlyList<StepCardBindableField> BindableFieldsOf(StepType stepType) =>

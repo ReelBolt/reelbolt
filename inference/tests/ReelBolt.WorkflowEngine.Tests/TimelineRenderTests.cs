@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using ReelBolt.Shared.Workflows.RunTimeline;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -134,7 +135,7 @@ public class TimelineRenderTests
         EditTimeline shifted = Doc(VideoTrack("1", Clip("1", 100, 160, AssetA)));
         RenderRegion shiftedRegion = SegmentPlanner.Plan(shifted, new TimelineRenderRange(100, 160)).Regions[0];
         RegionRecipeHasher.Hash(shiftedRegion, Target(), Assets, "font").Should().Be(baseline);
-        RegionRecipeHasher.RendererVersion.Should().Be("timeline-render-region-v7", "bump this when the region argv changes for the same inputs");
+        RegionRecipeHasher.RendererVersion.Should().Be("timeline-render-region-v20", "bump this when the region argv changes for the same inputs");
     }
 
     private static string Graph(IReadOnlyList<string> args) => args[args.ToList().IndexOf("-filter_complex") + 1];
@@ -223,7 +224,7 @@ public class TimelineRenderTests
         EditTimeline doc = Doc(VideoTrack("1", Clip("1", 0, 90, AssetA)), AudioTrack("3", Clip("2", 0, 6, AssetA)));
         string scratch = Path.Combine(Path.GetTempPath(), "tl-render-" + Guid.NewGuid().ToString("N"));
         RecordingRunner runner = new();
-        TimelineRenderEnvironment env = new(runner, scratch, "/fonts/missing.ttf", TimeSpan.FromMinutes(1), 1, NullRegionCache.Instance, ProjectId);
+        TimelineRenderEnvironment env = new(runner, scratch, "/fonts/missing.ttf", TimeSpan.FromMinutes(1), 1, NullRegionCache.Instance, ProjectId) { Clearance = ReelBolt.WorkflowEngine.Tests.StoredClearance.For(doc) };
 
         TimelineRenderResult result = await new TimelineRenderer(NullLogger.Instance).RenderAsync(
             doc, new TimelineRenderStepConfig(doc.Id, Preset: TimelineRenderPreset.Master), Assets, Path.Combine(scratch, "out.mp4"), env, CancellationToken.None);
@@ -279,7 +280,7 @@ public class TimelineRenderTests
         string[] hashes = Hashes(doc, "missing");
         HitOnceCache cache = new(hashes[0]);
 
-        TimelineRenderEnvironment env = new(runner, scratch, "/fonts/missing.ttf", TimeSpan.FromMinutes(1), 1, cache, ProjectId);
+        TimelineRenderEnvironment env = new(runner, scratch, "/fonts/missing.ttf", TimeSpan.FromMinutes(1), 1, cache, ProjectId) { Clearance = ReelBolt.WorkflowEngine.Tests.StoredClearance.For(doc) };
         TimelineRenderStepConfig config = new(doc.Id, Preset: TimelineRenderPreset.Master);
         TimelineRenderResult result = await new TimelineRenderer(NullLogger.Instance).RenderAsync(doc, config, Assets, Path.Combine(scratch, "out.mp4"), env, CancellationToken.None);
 
@@ -298,12 +299,59 @@ public class TimelineRenderTests
         Directory.Delete(scratch, recursive: true);
     }
 
+    [Theory]
+    [InlineData(-20.0, -3.0)]
+    [InlineData(-18.0, -2.0)]
+    public async Task The_reported_loudness_is_the_delivered_measurement_after_normalisation(double mixLufs, double deliveredLufs)
+    {
+        EditTimeline doc = Doc(VideoTrack("1", Clip("1", 0, 90, AssetA)), AudioTrack("3", Clip("2", 0, 90, AssetA)));
+        string scratch = Path.Combine(Path.GetTempPath(), "tl-render-" + Guid.NewGuid().ToString("N"));
+        string output = Path.Combine(scratch, "out.mp4");
+        RecordingRunner runner = new(args =>
+        {
+            if (!args.Any(a => a.Contains("print_format=json", StringComparison.Ordinal))) return string.Empty;
+            double lufs = args.Any(a => a.EndsWith("out.mp4", StringComparison.Ordinal)) ? deliveredLufs : mixLufs;
+            return "{\"input_i\":\"" + lufs.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\",\"input_tp\":\"-3.0\",\"input_lra\":\"8.0\",\"input_thresh\":\"-30.0\",\"target_offset\":\"1.0\"}";
+        });
+        TimelineRenderEnvironment env = new(runner, scratch, "/fonts/missing.ttf", TimeSpan.FromMinutes(1), 1, NullRegionCache.Instance, ProjectId) { Clearance = ReelBolt.WorkflowEngine.Tests.StoredClearance.For(doc) };
+        TimelineRenderStepConfig config = new(doc.Id, Preset: TimelineRenderPreset.Master, Loudness: new TimelineRenderLoudness(TargetLufs: -16, TruePeakDbtp: -1.5, LoudnessRange: 11));
+
+        TimelineRenderResult result = await new TimelineRenderer(NullLogger.Instance).RenderAsync(doc, config, Assets, output, env, CancellationToken.None);
+
+        result.LoudnessNormalised.Should().BeTrue();
+        result.MeasuredLoudness!.InputIntegratedLufs.Should().BeApproximately(deliveredLufs, 1e-9, "the delivered film is measured after normalisation, not the pre-normalisation mix");
+        runner.Invocations.Should().Contain(a => a.Any(x => x.EndsWith("out.mp4", StringComparison.Ordinal)) && a.Any(x => x.Contains("print_format=json", StringComparison.Ordinal)));
+        Directory.Delete(scratch, recursive: true);
+    }
+
+    [Fact]
+    public async Task A_failed_delivered_loudness_measure_keeps_the_input_figure_and_warns()
+    {
+        EditTimeline doc = Doc(VideoTrack("1", Clip("1", 0, 90, AssetA)), AudioTrack("3", Clip("2", 0, 90, AssetA)));
+        string scratch = Path.Combine(Path.GetTempPath(), "tl-render-" + Guid.NewGuid().ToString("N"));
+        string output = Path.Combine(scratch, "out.mp4");
+        RecordingRunner runner = new(
+            stderr: args => args.Any(a => a.Contains("print_format=json", StringComparison.Ordinal))
+                ? "{\"input_i\":\"-20.0\",\"input_tp\":\"-3.0\",\"input_lra\":\"8.0\",\"input_thresh\":\"-30.0\",\"target_offset\":\"1.0\"}"
+                : string.Empty,
+            fails: args => args.Any(a => a.EndsWith("out.mp4", StringComparison.Ordinal)) && args.Any(a => a.Contains("print_format=json", StringComparison.Ordinal)));
+        TimelineRenderEnvironment env = new(runner, scratch, "/fonts/missing.ttf", TimeSpan.FromMinutes(1), 1, NullRegionCache.Instance, ProjectId) { Clearance = ReelBolt.WorkflowEngine.Tests.StoredClearance.For(doc) };
+        TimelineRenderStepConfig config = new(doc.Id, Preset: TimelineRenderPreset.Master, Loudness: new TimelineRenderLoudness(TargetLufs: -16, TruePeakDbtp: -1.5, LoudnessRange: 11));
+
+        TimelineRenderResult result = await new TimelineRenderer(NullLogger.Instance).RenderAsync(doc, config, Assets, output, env, CancellationToken.None);
+
+        result.LoudnessNormalised.Should().BeTrue();
+        result.MeasuredLoudness!.InputIntegratedLufs.Should().BeApproximately(-20.0, 1e-9, "a failed delivered measure keeps the input mix measurement");
+        result.Warnings.Should().Contain(w => w.Code == "loudness_unmeasured");
+        Directory.Delete(scratch, recursive: true);
+    }
+
     [Fact]
     public async Task An_unresolved_asset_is_refused_before_any_ffmpeg_call()
     {
         EditTimeline doc = Doc(VideoTrack("1", Clip("1", 0, 30, AssetA)));
         RecordingRunner runner = new();
-        TimelineRenderEnvironment env = new(runner, Path.GetTempPath(), "/fonts/f.ttf", TimeSpan.FromMinutes(1), 1, NullRegionCache.Instance, ProjectId);
+        TimelineRenderEnvironment env = new(runner, Path.GetTempPath(), "/fonts/f.ttf", TimeSpan.FromMinutes(1), 1, NullRegionCache.Instance, ProjectId) { Clearance = ReelBolt.WorkflowEngine.Tests.StoredClearance.For(doc) };
         Func<Task> act = () => new TimelineRenderer(NullLogger.Instance).RenderAsync(doc, new TimelineRenderStepConfig(doc.Id), new Dictionary<AssetRef, LocalAsset>(), "/tmp/out.mp4", env, CancellationToken.None);
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*was not resolved before rendering*");
         runner.Invocations.Should().BeEmpty();
@@ -400,6 +448,60 @@ public class TimelineRenderTests
         graph.Should().NotContain("pad=", "a transformed layer is positioned, never padded to the canvas");
     }
 
+    private static GradeStack ExposureGrade() =>
+        new(true, [new GradeNode(Guid.NewGuid(), "Warm", true, new GradePrimaries(Exposure: 0.5))]);
+
+    private static ClipTransform ShrinkingScale() =>
+        new(Scale: new Keyframed<double>(2, [new Keyframe<double>(0, 2, InterpKind.Linear), new Keyframe<double>(20, 1.25, InterpKind.Linear)]));
+
+    private static MediaClip DepthClip(
+        string id, ClipTransform? transform, GradeStack? grade = null, ShapeMask? mask = null,
+        ChromaKeyer? keyer = null, QuadCorners? cornerPin = null) =>
+        new(Guid.Parse($"{id}{id}{id}{id}{id}{id}{id}{id}-{id}{id}{id}{id}-4{id}{id}{id}-8{id}{id}{id}-{id}{id}{id}{id}{id}{id}{id}{id}{id}{id}{id}{id}"),
+            $"clip-{id}", 0, 30, AssetA, Transform: transform, Grade: grade, Mask: mask, Keyer: keyer, CornerPin: cornerPin);
+
+    private static string RegionGraph(MediaClip clip)
+    {
+        EditTimeline doc = Doc(VideoTrack("1", clip));
+        RenderRegion region = SegmentPlanner.Plan(doc, null).Regions[0];
+        return Graph(RegionFilterGraphBuilder.Build(region, Target(), Assets, "/scratch/region.mp4", "/fonts/f.ttf", n => $"/scratch/text-{n}.txt", 2).Args);
+    }
+
+    [Fact]
+    public void A_keyframed_shrinking_scale_is_applied_after_the_grade_so_the_colour_filters_see_a_constant_size()
+    {
+        MediaClip clip = DepthClip("1", ShrinkingScale(), ExposureGrade());
+
+        string graph = RegionGraph(clip);
+
+        int grade = graph.IndexOf("lutrgb", StringComparison.Ordinal);
+        int depthScale = graph.IndexOf("scale=w='trunc(", StringComparison.Ordinal);
+        grade.Should().BeGreaterThan(0, "the clip is graded");
+        depthScale.Should().BeGreaterThan(grade, "ffmpeg's colour filters abort on a frame stream that changes size");
+    }
+
+    [Fact]
+    public void A_mask_a_keyer_a_corner_pin_or_a_static_scale_keeps_the_grade_after_the_depth_scale()
+    {
+        QuadCorners corners = new(new QuadPoint(0, 0), new QuadPoint(1, 0), new QuadPoint(1, 1), new QuadPoint(0, 1));
+        (string Guard, MediaClip Clip)[] guarded =
+        [
+            ("mask", DepthClip("2", ShrinkingScale(), ExposureGrade(), mask: new ShapeMask())),
+            ("keyer", DepthClip("3", ShrinkingScale(), ExposureGrade(), keyer: new ChromaKeyer())),
+            ("cornerPin", DepthClip("4", ShrinkingScale(), ExposureGrade(), cornerPin: corners)),
+            ("staticScale", DepthClip("5", new ClipTransform(Scale: new Keyframed<double>(1.5)), ExposureGrade())),
+        ];
+
+        foreach ((string guard, MediaClip clip) in guarded)
+        {
+            string graph = RegionGraph(clip);
+            int grade = graph.IndexOf("lutrgb", StringComparison.Ordinal);
+            int depthScale = graph.IndexOf("scale=w='trunc(", StringComparison.Ordinal);
+            grade.Should().BeGreaterThan(0, guard);
+            depthScale.Should().BeLessThan(grade, $"{guard} keeps the pre-existing order");
+        }
+    }
+
     [Fact]
     public void Fades_and_a_keyframed_opacity_become_one_geq_alpha_curve_only_where_they_vary()
     {
@@ -437,7 +539,7 @@ public class TimelineRenderTests
 
         RegionFilterGraphBuilder.RegionArgv second = RegionFilterGraphBuilder.Build(plan.Regions[1], Target(), Assets, "/scratch/r1.mp4", "/fonts/f.ttf", n => $"/scratch/t-{n}.txt", 1);
         second.Args.Should().ContainInOrder("-ss", "3", "-i", "/tmp/b.mp4");
-        Graph(second.Args).Should().Contain("[0:v]trim=end_frame=1,setpts=PTS-STARTPTS,loop=loop=-1:size=1:start=0,trim=duration=1,setpts=N/(30/1)/TB,fps=30/1,scale=320:180");
+        Graph(second.Args).Should().Contain("[0:v]trim=end_frame=1,setpts=PTS-STARTPTS,loop=loop=-1:size=1:start=0,setpts=N/(30/1)/TB,trim=end_frame=30,fps=30/1,scale=320:180");
 
         plan.AudioClips.Should().ContainSingle("the held clip is silent").Which.Clip.Reverse.Should().BeTrue();
         string mix = Graph(AudioMixBuilder.BuildMixArgs(plan, Target(), Assets, "/scratch/mix.wav", 1, doc.Tracks));
@@ -498,14 +600,31 @@ public class TimelineRenderTests
         incoming.FadeIn.Should().Be(new AudioFade(60, 90));
 
         string graph = Graph(AudioMixBuilder.BuildMixArgs(plan, Target(), Assets, "/scratch/mix.wav", 1, doc.Tracks));
-        graph.Should().Contain("volume='1*clip((3-t)/1,0,1)':eval=frame,adelay=0|0,apad=whole_dur=5[a0]");
-        graph.Should().Contain("volume='1*clip((t-(0))/1,0,1)':eval=frame,adelay=2000|2000,apad=whole_dur=5[a1]");
+        graph.Should().Contain("afade=t=out:st=2:d=1,adelay=0|0,apad=whole_dur=5[a0]");
+        graph.Should().Contain("afade=t=in:st=0:d=1,adelay=2000|2000,apad=whole_dur=5[a1]");
 
         // No handle: the incoming clip starts at source 0 and cannot be pulled back → hard cut, reported.
         EditTimeline noHandle = Doc(AudioTrack("3", Clip("1", 0, 60, AssetA), new Transition(Guid.NewGuid(), "x", 60, 90, "fade"), Clip("2", 90, 150, AssetB)));
         RenderPlan hard = SegmentPlanner.Plan(noHandle, null);
         hard.SkippedItems.Should().ContainSingle().Which.Reason.Should().Be("insufficient_handles");
         hard.AudioClips.Select(a => (a.StartFrame, a.EndFrame)).Should().Equal((0L, 60L), (90L, 150L));
+    }
+
+    [Fact]
+    public void A_clip_between_two_audio_transitions_keeps_its_fade_in_from_the_first_and_fades_out_over_the_second()
+    {
+        EditTimeline doc = Doc(AudioTrack("3",
+            Clip("1", 0, 60, AssetA), new Transition(Guid.NewGuid(), "x", 60, 90, "fade"),
+            Clip("2", 90, 150, AssetB, sourceIn: 45), new Transition(Guid.NewGuid(), "y", 150, 170, "fade"),
+            Clip("3", 170, 230, AssetA, sourceIn: 45)));
+        RenderPlan plan = SegmentPlanner.Plan(doc, null);
+
+        plan.SkippedItems.Should().BeEmpty();
+        plan.AudioClips.Should().HaveCount(3);
+        AudioClipPlan middle = plan.AudioClips.Single(a => a.Clip.Name == "clip-2");
+        (middle.StartFrame, middle.EndFrame, middle.SourceInFrames).Should().Be((60L, 170L, 15.0), "pulled back by the first seam and played on through the second");
+        middle.FadeIn.Should().Be(new AudioFade(60, 90), "the fade-in of the seam it leads out of the first clip into must not be lost to the second seam");
+        middle.FadeOut.Should().Be(new AudioFade(150, 170));
     }
 
     [Fact]
@@ -567,7 +686,7 @@ public class TimelineRenderTests
     // ── doubles ──────────────────────────────────────────────────────────────
 
     /// <summary>Succeeds every call, records every argv, and "writes" the output file ffmpeg would have.</summary>
-    private sealed class RecordingRunner : IVideoToolRunner
+    private sealed class RecordingRunner(Func<IReadOnlyList<string>, string>? stderr = null, Func<IReadOnlyList<string>, bool>? fails = null) : IVideoToolRunner
     {
         public List<IReadOnlyList<string>> Invocations { get; } = [];
 
@@ -580,7 +699,8 @@ public class TimelineRenderTests
                 Directory.CreateDirectory(Path.GetDirectoryName(output)!);
                 File.WriteAllBytes(output, [0]);
             }
-            return Task.FromResult(new VideoToolResult(0, string.Empty, string.Empty, false));
+            string text = stderr?.Invoke(args) ?? string.Empty;
+            return Task.FromResult(new VideoToolResult(fails?.Invoke(args) == true ? 1 : 0, string.Empty, text, false));
         }
 
         public Task<VideoToolResult> RunFfmpegAsync(IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct) => Record(args);

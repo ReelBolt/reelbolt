@@ -45,7 +45,7 @@ export interface ProjectFile {
   originalFileName: string;
   originalPath?: string; // may include folder segments when imported from directories
   directoryPath?: string;
-  /** `github` for files synced from a repository. */
+  /** `github` for files synced from a repository; `voice_line` for a spoken line and `pickup_line` for a re-recorded line of a film made from the run timeline. */
   sourceKind?: string | null;
   category: string; // userFiles | agentFiles | outputFiles
   mimeType: string;

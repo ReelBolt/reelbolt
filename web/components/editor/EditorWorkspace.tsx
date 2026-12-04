@@ -14,7 +14,7 @@ export type { EditorWorkspaceProps } from './workspace/types';
  * This file only joins the two halves. `workspace/useEditorController` is everything the workspace knows and can do
  * (domain hooks, no markup); `workspace/view/*` builds the markup from it (view hooks that return elements and keep no state).
  */
-export function EditorWorkspace({ store, sync, onReload, seedStepResultId = null }: EditorWorkspaceProps) {
-  const controller = useEditorController({ store, sync, onReload, seedStepResultId });
+export function EditorWorkspace({ store, sync, onReload, seedStepResultId = null, seedWarning = null }: EditorWorkspaceProps) {
+  const controller = useEditorController({ store, sync, onReload, seedStepResultId, seedWarning });
   return useEditorView(controller);
 }

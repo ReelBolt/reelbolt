@@ -48,6 +48,10 @@ vi.mock('@/lib/api/executions', () => ({
   getStepResult: vi.fn(async (_p: string, _e: string, id: string) => ({ ...execution.stepResults.find((r) => r.id === id)!, detailOmitted: false })),
   stopExecution: vi.fn(), retryExecution: vi.fn(), resumeExecution: vi.fn(),
 }));
+vi.mock('@/lib/api/team-steering', () => ({
+  listTeamMessages: vi.fn(async () => ({ messages: [], lastSequence: 0 })),
+  postTeamMessage: vi.fn(), pauseTeam: vi.fn(), finishTeam: vi.fn(), extendTeam: vi.fn(), getTeamExtensionQuote: vi.fn(),
+}));
 // `fetcher` is what the SWR-backed hooks call; the page now reads the workspace's runners (E8-UI)
 // to name the machine a step ran on, so the client mock has to provide it too.
 vi.mock('@/lib/api/client', async (importOriginal) => ({
@@ -217,6 +221,28 @@ describe('Execution page', () => {
     expect(within(summary).getByText(/Iter 0/)).toBeTruthy();
   });
 
+  it('says in one visible line when the run used the previous renderer, and why', async () => {
+    execution = { ...execution, renderer: 'video_compile', rendererReason: 'branch_shape' };
+    await renderPage();
+    expect(screen.getByTestId('run-previous-renderer').textContent).toBe(
+      'This run used the previous renderer because its steps branch in a way the new renderer cannot follow.',
+    );
+  });
+
+  it('shows the previous-renderer line with the generic sentence when no reason was recorded', async () => {
+    execution = { ...execution, renderer: 'video_compile', rendererReason: null };
+    await renderPage();
+    expect(screen.getByTestId('run-previous-renderer').textContent).toBe(
+      'This run used the previous renderer because the new renderer was not in use when it started.',
+    );
+  });
+
+  it('shows no previous-renderer line for a run that converted', async () => {
+    execution = { ...execution, renderer: 'run_timeline' };
+    await renderPage();
+    expect(screen.queryByTestId('run-previous-renderer')).toBeNull();
+  });
+
   it('shows run warnings (contract C1) prominently at the top', async () => {
     execution = {
       ...execution, status: 'Passed', completedAt: '2026-10-04T14:40:00Z',
@@ -235,6 +261,24 @@ describe('Execution page', () => {
     // The alert precedes the status card in document order.
     expect(alerts[0].compareDocumentPosition(screen.getByTestId('run-summary')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(screen.getByTestId('run-summary')).getAllByText('Done')[0]).toBeTruthy();
+  });
+
+  it('names the narration line a shortened line warning is about', async () => {
+    execution = {
+      ...execution, status: 'Passed', completedAt: '2026-10-04T14:40:00Z',
+      stepResults: [
+        result('r1', 's1', 'Completed', 1000, '2026-10-04T14:02:00Z'),
+        result('r3', 's3', 'Completed', 1000, '2026-10-04T14:30:00Z', JSON.stringify({
+          view: { lines: [{ id: 'vo1', text: 'A quiet street at dawn.' }] },
+          warnings: [{ code: 'narration_line_shortened', message: 'Line vo1 did not fit its slot and was shortened and synthesized again, so the charge may exceed the exact hold.' }],
+        })),
+      ],
+    };
+    await renderPage();
+    const alert = screen.getAllByRole('alert')[0];
+    expect(alert.textContent).toContain('A narration line was shortened');
+    expect(alert.textContent).toContain('“A quiet street at dawn.”');
+    expect(alert.textContent).not.toContain('vo1');
   });
 
   it('shows an amber Needs attention badge and the server message for a passed run below the bar', async () => {
@@ -602,6 +646,14 @@ describe('Execution page: the first result', () => {
   const withOutputs = () =>
     vi.mocked(fetcher).mockImplementation((async (key: string) => (key.endsWith('/outputs') ? [OUTPUT] : [])) as never);
   afterEach(() => { vi.mocked(fetcher).mockImplementation((async () => []) as never); });
+
+  it('sends "Edit in the editor" to the editor entry that resolves the film source', async () => {
+    withOutputs();
+    execution = { ...execution, status: 'Passed', completedAt: '2026-10-04T14:40:00Z' };
+    await renderPage();
+    const link = screen.getByRole('link', { name: 'Edit in the editor' });
+    expect(link.getAttribute('href')).toBe('/projects/p1/editor/sr1');
+  });
 
   it('shows the one-time moment above the player of a first finished video, with the run\'s own length and three next steps', async () => {
     withOutputs();

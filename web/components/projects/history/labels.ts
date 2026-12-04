@@ -133,6 +133,7 @@ const REASON: Record<string, Msg> = {
   WORKFLOW_INVALID: msg('projectHistory.reason.workflowInvalid'),
   WORKFLOW_RUN_ACTIVE: msg('projectHistory.reason.workflowRunActive'),
   TIMELINE_INVALID: msg('projectHistory.reason.timelineInvalid'),
+  CENSOR_NOT_CARRIED: msg('projectHistory.reason.censorNotCarried'),
   // Server-side validation and skipped items (contract sections 5 and 8).
   INVALID_NAME: msg('projectHistory.reason.invalidName'),
   INVALID_SCOPE: msg('projectHistory.reason.invalidScope'),
@@ -174,6 +175,7 @@ export const RESTORE_REASON_CODES = [
   'WORKFLOW_INVALID',
   'WORKFLOW_RUN_ACTIVE',
   'TIMELINE_INVALID',
+  'CENSOR_NOT_CARRIED',
   'EGRESS_CONSENT_RESET',
   'NOTHING_TO_RESTORE',
   'RESTORE_FAILED',

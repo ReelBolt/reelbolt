@@ -353,7 +353,8 @@ public class OutputResolutionApiTests
             .Build();
         var controller = new WorkflowAssistantController(
             db, user, TestTenancy.Access(db, user), new WorkflowEditDiffService(db),
-            new AssistantExecutionGuard(db, config), h.ExecutionService, costEstimator: h.Estimator);
+            new AssistantExecutionGuard(db, config), h.ExecutionService,
+            planGate: h.Gate, costEstimator: h.Estimator);
 
         ActionResult<WorkflowExecutionResponse> result = await controller.Execute(
             h.Project.Id, h.Workflow.Id, new ExecuteWorkflowRequest(OutputResolution: "2160p"), default);
@@ -482,6 +483,110 @@ public class OutputResolutionApiTests
         (await db.WorkflowExecutions.CountAsync()).Should().Be(0);
     }
 
+    // --- assistant plan gate: chat (Assistant) and MCP, before the credit preflight ------------------
+
+    [Theory]
+    [InlineData(ExecutionInitiator.Assistant)]
+    [InlineData(ExecutionInitiator.Mcp)]
+    public async Task The_assistant_tool_refuses_an_over_resolution_run_before_any_credit_check(ExecutionInitiator initiator)
+    {
+        using InferenceApiDbContext db = NewContext();
+        Harness h = await HarnessAsync(db, Creator, balanceMillis: 0);
+
+        JsonElement result = await InvokeToolAsync(ToolProvider(db, h, planGate: h.Gate),
+            new AssistantToolContext(h.Project.OwnerId, h.Project.Id, Initiator: initiator), "ExecuteWorkflow",
+            ("workflowId", h.Workflow.Id), ("userRequest", "go"), ("regenerateVideoClips", false), ("outputResolution", "2160p"));
+
+        result.TryGetProperty("code", out _).Should().BeFalse("the credit preflight must not answer a plan refusal");
+        result.GetProperty("planGate").GetProperty("code").GetString().Should().Be("PLAN_NOT_ENTITLED");
+        result.GetProperty("planGate").GetProperty("feature").GetString().Should().Be("resolution");
+        await AssertNothingStartedAsync(db, h);
+    }
+
+    [Theory]
+    [InlineData(ExecutionInitiator.Assistant)]
+    [InlineData(ExecutionInitiator.Mcp)]
+    public async Task The_assistant_tool_refuses_a_step_the_plan_lacks_before_any_credit_check(ExecutionInitiator initiator)
+    {
+        using InferenceApiDbContext db = NewContext();
+        Harness h = await HarnessAsync(db, new OrganizationEntitlementSet { Tier = "creator", MaxOutputHeight = 1080, VideoGenAllowed = false }, balanceMillis: 0);
+        db.WorkflowSteps.Add(new WorkflowStep
+        {
+            Id = Guid.NewGuid(),
+            WorkflowDefinitionId = h.Workflow.Id,
+            StepOrder = 3,
+            StepType = StepType.VideoGenerate,
+            AgentDefinitionId = h.Workflow.Steps.First().AgentDefinitionId
+        });
+        await db.SaveChangesAsync();
+
+        JsonElement result = await InvokeToolAsync(ToolProvider(db, h, planGate: h.Gate),
+            new AssistantToolContext(h.Project.OwnerId, h.Project.Id, Initiator: initiator), "ExecuteWorkflow",
+            ("workflowId", h.Workflow.Id), ("userRequest", "go"), ("regenerateVideoClips", false));
+
+        result.TryGetProperty("code", out _).Should().BeFalse("the credit preflight must not answer a plan refusal");
+        result.GetProperty("planGate").GetProperty("code").GetString().Should().Be("PLAN_NOT_ENTITLED");
+        result.GetProperty("planGate").GetProperty("feature").GetString().Should().Be(PlanGate.VideoGenerationFeature);
+        await AssertNothingStartedAsync(db, h);
+    }
+
+    [Theory]
+    [InlineData(ExecutionInitiator.Assistant)]
+    [InlineData(ExecutionInitiator.Mcp)]
+    public async Task The_assistant_tool_refuses_an_over_concurrency_run_before_any_credit_check(ExecutionInitiator initiator)
+    {
+        using InferenceApiDbContext db = NewContext();
+        Harness h = await HarnessAsync(db, new OrganizationEntitlementSet { Tier = "creator", MaxOutputHeight = 1080, MaxConcurrentExecutions = 1 }, balanceMillis: 0);
+        db.WorkflowExecutions.Add(new WorkflowExecution
+        {
+            Id = Guid.NewGuid(),
+            WorkflowDefinitionId = h.Workflow.Id,
+            ProjectId = h.Project.Id,
+            OrganizationId = h.Project.OrganizationId,
+            Status = ExecutionStatus.Running,
+            QueuedAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
+
+        JsonElement result = await InvokeToolAsync(ToolProvider(db, h, planGate: h.Gate),
+            new AssistantToolContext(h.Project.OwnerId, h.Project.Id, Initiator: initiator), "ExecuteWorkflow",
+            ("workflowId", h.Workflow.Id), ("userRequest", "go"), ("regenerateVideoClips", false));
+
+        result.TryGetProperty("code", out _).Should().BeFalse("the credit preflight must not answer a plan refusal");
+        result.GetProperty("planGate").GetProperty("code").GetString().Should().Be(PlanGate.ConcurrencyCode);
+        result.GetProperty("planGate").GetProperty("feature").GetString().Should().Be("concurrent_executions", "the 429 plan refusal");
+        (await db.WorkflowExecutions.CountAsync()).Should().Be(1, "only the already-running row exists");
+        (await db.CreditAccounts.SingleAsync()).BalanceMillis.Should().Be(0);
+        h.Publish.Verify(p => p.Publish(It.IsAny<WorkflowExecutionRequested>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task When_both_the_resolution_and_the_credits_would_fail_the_resolution_refusal_wins()
+    {
+        using InferenceApiDbContext db = NewContext();
+        Harness h = await HarnessAsync(db, Creator, balanceMillis: 0);
+
+        // Same run on a plan that renders 2160p, with no credits: the preflight answers (so the empty balance does refuse).
+        JsonElement credit = await InvokeToolAsync(ToolProvider(db, h, planGate: new PlanGateService(db, Fixed(Pro))),
+            new AssistantToolContext(h.Project.OwnerId, h.Project.Id), "ExecuteWorkflow",
+            ("workflowId", h.Workflow.Id), ("userRequest", "go"), ("regenerateVideoClips", false), ("outputResolution", "2160p"));
+        credit.TryGetProperty("planGate", out _).Should().BeFalse();
+        credit.GetRawText().Should().Contain("credit", "an empty balance is refused by the credit preflight when the plan allows the run");
+
+        JsonElement plan = await InvokeToolAsync(ToolProvider(db, h, planGate: h.Gate),
+            new AssistantToolContext(h.Project.OwnerId, h.Project.Id), "ExecuteWorkflow",
+            ("workflowId", h.Workflow.Id), ("userRequest", "go"), ("regenerateVideoClips", false), ("outputResolution", "2160p"));
+        plan.TryGetProperty("code", out _).Should().BeFalse();
+        plan.GetProperty("planGate").GetProperty("code").GetString().Should().Be("PLAN_NOT_ENTITLED");
+    }
+
+    private static async Task AssertNothingStartedAsync(InferenceApiDbContext db, Harness h)
+    {
+        (await db.WorkflowExecutions.CountAsync()).Should().Be(0, "a plan refusal creates no execution row");
+        (await db.CreditAccounts.SingleAsync()).BalanceMillis.Should().Be(0, "no credit hold was taken");
+        h.Publish.Verify(p => p.Publish(It.IsAny<WorkflowExecutionRequested>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     // --- helpers -------------------------------------------------------------------
 
     private sealed record Harness(
@@ -581,9 +686,11 @@ public class OutputResolutionApiTests
             ReelBolt.WorkflowEngine.Tests.Agents.AssistantToolTestFactory.P2Tools(db, user, tokens).PictureDocuments,
             ReelBolt.WorkflowEngine.Tests.Agents.AssistantToolTestFactory.P2Tools(db, user, tokens).GreenScreen,
             TestTenancy.Access(db, user),
-            planGate,
+            planGate ?? h.Gate,
             null,
-            new WorkflowExecutionPreflight(db, h.Estimator));
+            new WorkflowExecutionPreflight(db, h.Estimator),
+            designBuildGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllDesignBuildGate(),
+            sourceGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.SourceGate(db));
     }
 
     private static async Task<JsonElement> InvokeToolAsync(

@@ -8,8 +8,9 @@ import { ApiError } from '@/lib/api/client';
 import { createEditorStore, type EditorStore } from '@/lib/editing/store';
 import { readStoredQuality } from '@/lib/editing/preview/device-budget';
 import { createSyncClient, getEditTimeline, type SyncClient } from '@/lib/editing/sync';
+import type { EditTimelineSeedWarning } from '@/lib/editing/sync/api';
 import { EditorWorkspace } from '@/components/editor/EditorWorkspace';
-import { editorHubHref } from '@/lib/editing/open-timeline';
+import { editorHubHref, parseSeedWarning } from '@/lib/editing/open-timeline';
 import { initialiseEditorPage, pageToWorkspace } from '@/lib/editing/page-url';
 import { useT } from '@/i18n';
 import { describeError } from '@/lib/api/describe-error';
@@ -40,6 +41,7 @@ export default function TimelineEditorPage({ params }: Props) {
   const [reloadKey, setReloadKey] = useState(0);
   const disposers = useRef<(() => void)[]>([]);
   const [seedStepResultId, setSeedStepResultId] = useState<string | null>(null);
+  const [seedWarning, setSeedWarning] = useState<EditTimelineSeedWarning | null>(null);
 
   // The fetch is the external system here: every state write happens after the await, never in the
   // effect body itself, and a response for a route the viewer already left is dropped.
@@ -59,6 +61,7 @@ export default function TimelineEditorPage({ params }: Props) {
       .then((response) => {
         if (cancelled) return;
         setSeedStepResultId(response.seedStepResultId);
+        setSeedWarning(parseSeedWarning(response.seedWarning ?? new URLSearchParams(window.location.search).get('seedWarning')));
         const store = createEditorStore({
           projectId,
           timelineId,
@@ -69,7 +72,7 @@ export default function TimelineEditorPage({ params }: Props) {
         // R04.5: the preview quality this person last picked on this device (Auto when they never did).
         store.setUi({ playbackResolution: readStoredQuality() });
         // R02.5: `canEdit` false (a viewer) opens it view-only; R02.1: watch for the same timeline in another tab.
-        const sync = createSyncClient({ store, canEdit: response.canEdit !== false, presence: true, onIdentityChanged: () => setReloadKey((k) => k + 1) });
+        const sync = createSyncClient({ store, canEdit: response.canEdit !== false, presence: true, unplacedAnchors: response.unplacedAnchors, onIdentityChanged: () => setReloadKey((k) => k + 1) });
         sync.attachLifecycle(window);
         // P9: edits queued offline by an earlier session are reconciled against what just loaded;
         // R02.2: then a journal from an earlier visit is offered back (Restore / Discard).
@@ -141,7 +144,7 @@ export default function TimelineEditorPage({ params }: Props) {
         </Button>,
       );
     case 'ready':
-      return <EditorWorkspace store={state.store} sync={state.sync} onReload={reload} seedStepResultId={seedStepResultId} />;
+      return <EditorWorkspace store={state.store} sync={state.sync} onReload={reload} seedStepResultId={seedStepResultId} seedWarning={seedWarning} />;
     default:
       return null;
   }

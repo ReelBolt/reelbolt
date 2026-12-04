@@ -209,7 +209,7 @@ worse than one that says what is missing.
 ### One trap worth knowing about
 
 A **main** package is stamped as `-X main.Version=1.4.2`, not by its import path.
-Go accepts `-X github.com/vecchiotom/reelbolt/runner/cmd/reelbolt-runner.Version=1.4.2`,
+Go accepts `-X github.com/ReelBolt/reelbolt/runner/cmd/reelbolt-runner.Version=1.4.2`,
 records it in the binary's build settings, and silently ignores it: the binary
 reports `dev`, and `dev` refuses every update (`refuse-unknown-version`). A
 library package is the other way round - `runner/internal/update`'s release-key

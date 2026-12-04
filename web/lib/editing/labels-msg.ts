@@ -25,6 +25,7 @@ const TRANSITION_KEYS: ReadonlySet<string> = new Set([
   'fade', 'dissolve', 'fadeblack', 'fadewhite', 'fadegrays', 'distance', 'pixelize', 'wipeleft', 'wiperight', 'wipeup', 'wipedown', 'wipetl', 'wipetr', 'wipebl', 'wipebr',
   'slideleft', 'slideright', 'slideup', 'slidedown', 'smoothleft', 'smoothright', 'smoothup', 'smoothdown', 'circlecrop', 'rectcrop', 'circleopen', 'circleclose',
   'vertopen', 'vertclose', 'horzopen', 'horzclose', 'diagtl', 'diagtr', 'diagbl', 'diagbr', 'hlslice', 'hrslice', 'vuslice', 'vdslice', 'radial', 'zoomin', 'squeezev', 'squeezeh', 'hblur',
+  'coverleft', 'coverright', 'coverup', 'coverdown', 'revealleft', 'revealright', 'revealup', 'revealdown', 'hlwind', 'hrwind', 'vuwind', 'vdwind',
 ]);
 
 /** `transitionParity(type).line` as a message. */

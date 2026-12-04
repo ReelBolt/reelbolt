@@ -4,11 +4,14 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.DependencyInjection;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.Metering;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.Review;
+using ReelBolt.Shared.Workflows.RunTimeline;
+using ReelBolt.Shared.Workflows.RunTimeline.Tools;
 using ReelBolt.WorkflowEngine.Agents;
 using ReelBolt.WorkflowEngine.Execution.Decision;
 using ReelBolt.WorkflowEngine.Observability;
@@ -127,6 +130,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
     private readonly Lazy<IReviewFilmDurationProbe?> _lengthProbe;
     private readonly Lazy<IReviewFilmFacts?> _filmFacts;
     private readonly Lazy<IReviewRenderQuality?> _renderQuality;
+    private readonly IServiceProvider? _services;
 
     /// <param name="services">Optional; when supplied, the visual check (docs/video-editing.md "Visual check in
     /// review loops") is composed lazily from it, on the first iteration that enables the check.</param>
@@ -142,6 +146,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
             new Lazy<IReviewFilmFacts?>(() => services is null ? null : FfmpegReviewFilmFacts.TryCreate(services)),
             new Lazy<IReviewRenderQuality?>(() => services is null ? null : ReviewRenderQuality.TryCreate(services)))
     {
+        _services = services;
     }
 
     /// <summary>Test seam: the visual check supplied directly (null = not wired in this host).</summary>
@@ -183,6 +188,116 @@ public class ReviewLoopStepExecutor : IStepExecutor
     public StepType StepType => StepType.ReviewLoop;
 
     public async Task<StepExecutionResult> ExecuteAsync(StepExecutionContext context)
+    {
+        StepExecutionResult result = await ExecuteCoreAsync(context);
+
+        // The promo run timeline of a run on the new engine: written only when this pass ends the chain.
+        if (_services?.GetService<IPromoShadowTimeline>() is { } shadow
+            && result.Status == StepStatus.Completed
+            && (result.NextStepIndex >= context.AllSteps.Count
+                // A promo timeline edition: only the render of the run timeline follows, and it needs the shadow written first.
+                || (RunsOnNewEngine(context) && context.AllSteps.Skip(result.NextStepIndex).All(s => s.StepType == StepType.TimelineRender))))
+        {
+            try
+            {
+                await shadow.RecordAsync(context, context.CancellationToken);
+            }
+            catch (PromoShadowTimelineException ex)
+            {
+                // The film of a run on the new engine renders from this timeline: not written is a failed step, never a silent gap.
+                return new StepExecutionResult
+                {
+                    FailureClass = FailureClass.PlatformInternal,
+                    Retryable = !ex.IsUnsupported,
+                    FailureCode = ex.IsUnsupported ? PromoShadowTimelineException.UnsupportedCode : PromoShadowTimelineException.Code,
+                    Output = new System.Text.Json.Nodes.JsonObject
+                    {
+                        ["status"] = "failed",
+                        ["error"] = new System.Text.Json.Nodes.JsonObject { ["code"] = ex.IsUnsupported ? PromoShadowTimelineException.UnsupportedCode : PromoShadowTimelineException.Code, ["message"] = ex.UserMessage }
+                    }.ToJsonString(),
+                    NextStepIndex = result.NextStepIndex,
+                    NewIterationCount = result.NewIterationCount,
+                    DurationMs = result.DurationMs,
+                    Status = StepStatus.Failed,
+                    ErrorDetails = ex.Message
+                };
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>True when the run has a render of the run timeline: a timeline edition (everything below is off for any other run).</summary>
+    private static bool RunsOnNewEngine(StepExecutionContext context) =>
+        ReelBolt.Shared.Workflows.ChangeRequests.StepChangeCapabilities.RunsOnNewEngine(context.AllSteps);
+
+    /// <summary>
+    /// Enters a timeline host for the reviewer of a timeline edition (readers and <c>AddNote</c> on the notes lane only); null, and
+    /// nothing entered, for any other run or when no run timeline is registered.
+    /// </summary>
+    private IDisposable? BeginTimelineReviewer(StepExecutionContext context)
+    {
+        if (_services is null || !RunsOnNewEngine(context))
+            return null;
+        IServiceScope scope = _services.CreateScope();
+        IRunTimelineStore? store = scope.ServiceProvider.GetService<IRunTimelineStore>();
+        IRunTimelineWriter? writer = scope.ServiceProvider.GetService<IRunTimelineWriter>();
+        if (store is null || writer is null)
+        {
+            scope.Dispose();
+            return null;
+        }
+
+        RunTimelineHost host = new(store, writer, context.Execution.Id, context.StepResultId, context.Step.Id, context.Step.Label ?? "Reviewer",
+            new HashSet<TimelineLane> { TimelineLane.Notes });
+        return new CompositeDisposable(TimelineStepAmbient.Enter(host), scope);
+    }
+
+    private sealed class CompositeDisposable(params IDisposable[] parts) : IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (IDisposable part in parts.Reverse())
+                part.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// The loop-back index of a timeline edition: the earliest step from the loop target on that writes a lane carrying an open note
+    /// (never earlier than <paramref name="targetIndex"/>, so the loop never grows). Today's index for any other run, with no notes,
+    /// a note that names no lane, or when anything goes wrong reading the timeline.
+    /// </summary>
+    private async Task<int> NarrowToNoteLanesAsync(StepExecutionContext context, int targetIndex)
+    {
+        if (_services is null || !RunsOnNewEngine(context))
+            return targetIndex;
+        try
+        {
+            using IServiceScope scope = _services.CreateScope();
+            IRunTimelineStore? store = scope.ServiceProvider.GetService<IRunTimelineStore>();
+            if (store is null)
+                return targetIndex;
+            IReadOnlyList<TimelineBatch> batches = await store.ListBatchesAsync(context.Execution.Id, false, context.CancellationToken);
+            IReadOnlySet<TimelineLane> lanes = NoteLanes.OpenNoteLanes(batches, out int unanchored);
+            if (lanes.Count == 0 || unanchored > 0)
+                return targetIndex;
+
+            List<(int StepOrder, StepLaneDeclaration Lanes)> candidates =
+                [.. context.AllSteps.Skip(targetIndex).Take(context.CurrentStepIndex - targetIndex).Select(s => (s.StepOrder, StepLaneDeclaration.Read(s)))];
+            IReadOnlyList<int> rerun = NoteLanes.StepsToRerun(candidates, lanes);
+            if (rerun.Count == 0)
+                return targetIndex;
+            int narrowed = context.AllSteps.FindIndex(s => s.StepOrder == rerun.Min());
+            return narrowed > targetIndex ? narrowed : targetIndex;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "ReviewLoop step {StepOrder}: the notes could not be read; looping back as usual", context.Step.StepOrder);
+            return targetIndex;
+        }
+    }
+
+    private async Task<StepExecutionResult> ExecuteCoreAsync(StepExecutionContext context)
     {
         IReelBoltAgent? agent = _agentRegistry.GetByType(context.Step.AgentDefinition.AgentType);
         if (agent == null)
@@ -239,6 +354,8 @@ public class ReviewLoopStepExecutor : IStepExecutor
         // targeted-look invitation. Each is opt-in; with all of them off nothing is appended (byte-identical).
         if (quality is not null && RenderQualityReport.ReviewInputBlock(quality) is { } qualityBlock)
             input = input + "\n\n" + qualityBlock;
+        if (ReviewSpeechFacts.Block(context.AccumulatedOutput, gateConfig?.VisualCheck?.ClampedFailScoreCap ?? ReviewSpeechFacts.DefaultCap) is { } speechBlock)
+            input = input + "\n\n" + speechBlock;
         VisualCheckConfig? lookConfig = gateConfig?.VisualCheck;
         foreach (string block in await BuildFilmFactBlocksAsync(context, lookConfig))
             input = input + "\n\n" + block;
@@ -253,7 +370,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
             input = input + "\n\n" + ReviewTargetedLooks.InvitationBlock(maxLookRounds, lookConfig!.ClampedFramesPerRound);
         else
             maxLookRounds = 0;
-        // T-007: the numbers from earlier passes of THIS run. Null on the first pass, and then
+        // the numbers from earlier passes of THIS run. Null on the first pass, and then
         // nothing is appended — a one-pass run's prompt input is byte-identical to before.
         if (context.ReviewPassHistory is { Length: > 0 } passHistory)
             input = input + "\n\n" + passHistory;
@@ -274,6 +391,8 @@ public class ReviewLoopStepExecutor : IStepExecutor
             context.CorrelationId,
             context.Execution.OrganizationId,
             stepResultId: context.StepResultId);
+        // A timeline edition: the reviewer reads the timeline and may leave notes (AddNote, the Notes lane only).
+        using IDisposable? timelineReviewer = BeginTimelineReviewer(context);
         AgentRunResult result = await agent.RunAsync(input, context.Step.AgentDefinitionId, context.CancellationToken);
         int tokensUsed = result.TokensUsed;
         List<ReviewLookRound> lookRounds = [];
@@ -314,7 +433,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
         int reviewerScore = ToReviewScore(scan);
         if (scan.UnaccountedKeyCount > 0)
         {
-            // Fail closed (T-019): a verdict key sits outside every readable verdict object, so the
+            // Fail closed: a verdict key sits outside every readable verdict object, so the
             // reviewer's output cannot be trusted to say what it scored. Scored 0 and loops back.
             _logger.LogWarning(
                 "ReviewLoop step {StepOrder}: unaccounted verdict key ({UnaccountedKeyCount} occurrence(s) outside every readable verdict object) in the reviewer output (StepResultId={StepResultId}); scoring it 0. Output preview: {OutputPreview}",
@@ -354,7 +473,8 @@ public class ReviewLoopStepExecutor : IStepExecutor
         // model's answer against what the reviewer actually said.
         // The interleave cap (docs/video-editing.md "Using every clip offered") rides the same rails:
         // an edit that left offered clips unused without a verified reason from the brief cannot pass.
-        int score = ApplyDeterministicCaps(reviewerScore, context.AccumulatedOutput);
+        int speechCap = SpeechCap(context.Step);
+        int score = ApplyDeterministicCaps(reviewerScore, context.AccumulatedOutput, speechCap);
         string output = visual is null ? result.Output : VisualCheckReport.AttachToOutput(result.Output, visual, reviewerType);
         if (lookRounds.Count > 0 || skippedLooks.Count > 0)
         {
@@ -459,7 +579,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
 
         if (loopsBack)
         {
-            int targetIndex = loopTargetIndex;
+            int targetIndex = await NarrowToNoteLanesAsync(context, loopTargetIndex);
             if (adjustments?.RerunFromStepOrder is { } rerunFrom
                 && context.AllSteps.FindIndex(s => s.StepOrder == rerunFrom) is var rerunIndex and >= 0
                 && rerunIndex < targetIndex)
@@ -1409,7 +1529,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
 
     /// <summary>
     /// The score ceiling for a compile that was asked to put content on tracked screens and put none there
-    /// (T-206). The same level as <see cref="InterleaveScoreCap"/>: below every video template's pass mark, so
+    ///. The same level as <see cref="InterleaveScoreCap"/>: below every video template's pass mark, so
     /// the loop goes back with the regions and the compile's reasons instead of passing a film with a bare plate.
     /// </summary>
     internal const int InsertsNotAppliedScoreCap = 6;
@@ -1490,8 +1610,8 @@ public class ReviewLoopStepExecutor : IStepExecutor
     }
 
     /// <summary>Every deterministic cap the loop applies: the narration caps, the interleave cap and the inserts cap.</summary>
-    internal static int ApplyDeterministicCaps(int score, string? priorOutput)
-        => ReviewEditFacts.ApplyCaps(ApplyInsertsNotAppliedCap(ApplyInterleaveCap(ApplyNarrationCaps(score, priorOutput), priorOutput), priorOutput), priorOutput);
+    internal static int ApplyDeterministicCaps(int score, string? priorOutput, int speechCap = ReviewSpeechFacts.DefaultCap)
+        => ReviewSpeechFacts.ApplyCap(ReviewEditFacts.ApplyCaps(ApplyInsertsNotAppliedCap(ApplyInterleaveCap(ApplyNarrationCaps(score, priorOutput), priorOutput), priorOutput), priorOutput), priorOutput, speechCap);
 
     /// <summary>
     /// True when any deterministic cap would lower a score for this prior output — the calibrated early
@@ -1517,11 +1637,11 @@ public class ReviewLoopStepExecutor : IStepExecutor
     /// Scores one review exactly as the loop does, and says which cap lowered it. The number is
     /// <see cref="ApplyDeterministicCaps"/>' own, so it cannot drift from the score the loop decides on.
     /// </summary>
-    internal static CappedReviewScore ScoreReview(string reviewOutput, string? priorOutput, AgentType? agentType = null, bool visualCheckEnabled = false, bool renderQualityEnabled = false)
+    internal static CappedReviewScore ScoreReview(string reviewOutput, string? priorOutput, AgentType? agentType = null, bool visualCheckEnabled = false, bool renderQualityEnabled = false, int speechCap = ReviewSpeechFacts.DefaultCap)
     {
         int reviewerScore = ParseReviewScore(reviewOutput, agentType);
-        int score = ApplyDeterministicCaps(reviewerScore, priorOutput);
-        string? capReason = score < reviewerScore ? DeterministicCapReason(reviewerScore, score, priorOutput) : null;
+        int score = ApplyDeterministicCaps(reviewerScore, priorOutput, speechCap);
+        string? capReason = score < reviewerScore ? DeterministicCapReason(reviewerScore, score, priorOutput, speechCap) : null;
 
         // QA-P1-15: the visual check's cap is recorded in the iteration output itself (docs/video-editing.md
         // "Visual check in review loops"), so it is read back from there — but ONLY when the run's own
@@ -1557,6 +1677,10 @@ public class ReviewLoopStepExecutor : IStepExecutor
     internal static bool AdjustmentsAllowed(WorkflowStep step) =>
         TryReadConfig(step.ReviewLoopConfigJson) is { AllowAdjustments: true };
 
+    /// <summary>The ceiling the speech check puts on a score: the step's configured FailScoreCap, default 6.</summary>
+    internal static int SpeechCap(WorkflowStep step) =>
+        TryReadConfig(step.ReviewLoopConfigJson)?.VisualCheck?.ClampedFailScoreCap ?? ReviewSpeechFacts.DefaultCap;
+
     internal static bool RenderQualityEnabled(WorkflowStep step) =>
         TryReadConfig(step.ReviewLoopConfigJson)?.VisualCheck is { QualityChecks: true };
 
@@ -1568,7 +1692,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
     /// alone, so the one that set the final number is the one that returns it when applied to the
     /// reviewer's score by itself.
     /// </summary>
-    private static string? DeterministicCapReason(int reviewerScore, int score, string? priorOutput)
+    private static string? DeterministicCapReason(int reviewerScore, int score, string? priorOutput, int speechCap)
     {
         if (ApplyNarrationFitCap(reviewerScore, priorOutput) == score)
             return NarrationOverflowCapReason;
@@ -1586,6 +1710,8 @@ public class ReviewLoopStepExecutor : IStepExecutor
             return InterleaveCapReason;
         if (ReviewEditFacts.CapReason(score, priorOutput) is { } editReason && ReviewEditFacts.ApplyCaps(reviewerScore, priorOutput) == score)
             return editReason;
+        if (ReviewSpeechFacts.ApplyCap(reviewerScore, priorOutput, speechCap) == score && ReviewSpeechFacts.ApplyCap(UncappedProbeScore, priorOutput, speechCap) < UncappedProbeScore)
+            return ReviewSpeechFacts.CapReason;
         return null;
     }
 
@@ -1672,7 +1798,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
 
     /// <summary>
     /// Internal (not private) so both the main pipeline and video-editing review outputs' scores
-    /// are directly unit-testable. The root key read depends on the reviewer's agent type (T-019, see
+    /// are directly unit-testable. The root key read depends on the reviewer's agent type (see
     /// <see cref="ReviewScoreKeysFor"/>): "overallScore" for <c>AgentType.ReviewAgent</c>, "score" for
     /// <c>AgentType.VideoReviewAgent</c>, and "overallScore" then "score" for an unknown agent. A type
     /// that is not supplied is read as unknown. Historically this method only ever checked "score",
@@ -1696,17 +1822,17 @@ public class ReviewLoopStepExecutor : IStepExecutor
         }
     }
 
-    /// <summary>The root key a ReviewAgent verdict is read from, and only that one (T-019).</summary>
+    /// <summary>The root key a ReviewAgent verdict is read from, and only that one.</summary>
     private static readonly string[] ReviewAgentScoreKeys = ["overallScore"];
 
-    /// <summary>The root key a VideoReviewAgent verdict is read from, and only that one (T-019).</summary>
+    /// <summary>The root key a VideoReviewAgent verdict is read from, and only that one.</summary>
     private static readonly string[] VideoReviewAgentScoreKeys = ["score"];
 
     /// <summary>Any other or unknown agent: "overallScore" then "score", root only, whichever the root carries first.</summary>
     private static readonly string[] UnknownAgentScoreKeys = ["overallScore", "score"];
 
     /// <summary>
-    /// The root keys a reviewer's verdict is read from, for the agent that produced it (T-019). The
+    /// The root keys a reviewer's verdict is read from, for the agent that produced it. The
     /// declared root of each schema is its only key: <c>ReviewOutput</c> is "overallScore",
     /// <c>VideoReviewOutput</c> is "score". Any other or unknown agent type reads "overallScore" then
     /// "score". These same keys are the ones whose stray occurrences fail the review closed.
@@ -1728,7 +1854,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
     /// <summary>
     /// The 0-10 loop score of a scan: the verdict's score rounded DOWN (7.5 is 7, which fails a pass
     /// mark of 8; the output schemas are integers, so a fraction is out of schema). Zero, which loops
-    /// back, when no verdict was accepted or any verdict key is unaccounted for (T-019).
+    /// back, when no verdict was accepted or any verdict key is unaccounted for.
     /// </summary>
     private static int ToReviewScore(RobustJsonExtractor.VerdictScan scan) =>
         scan.Verdict is null || scan.UnaccountedKeyCount > 0
@@ -2005,7 +2131,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
     }
 
     // ---------------------------------------------------------------------
-    // Facts from earlier passes of the same review loop (T-007)
+    // Facts from earlier passes of the same review loop
     // ---------------------------------------------------------------------
 
     /// <summary>

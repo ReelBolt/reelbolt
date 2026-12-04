@@ -197,11 +197,11 @@ public class RemoteMediaOpResilienceTests
             new RemoteMediaOptions { SmallOpTimeoutSeconds = 1, OpSettleGraceSeconds = 0, OpPollIntervalMilliseconds = 5 },
             requestTimeoutSeconds: 1);
 
-        System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
-        Func<Task> act = () => workspace.StatAsync("clip.mp4", CancellationToken.None);
+        Func<Task> act = () => workspace.StatAsync("clip.mp4", CancellationToken.None)
+            .WaitAsync(LoadBudget.For(20));
 
-        await act.Should().ThrowAsync<Exception>();
-        sw.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(20));
+        (await act.Should().ThrowAsync<Exception>()).Which
+            .Should().NotBeAssignableTo<TimeoutException>("the refusal comes from the small op's short deadline, not the harness budget");
         wire.TimeoutSeconds.Should().OnlyContain(t => t == 1);
     }
 }

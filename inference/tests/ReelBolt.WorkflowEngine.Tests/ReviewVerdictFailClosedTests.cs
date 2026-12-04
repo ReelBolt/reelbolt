@@ -193,33 +193,27 @@ public class ReviewVerdictFailClosedTests
             "{\"score\":6,\"issues\":[{\"SCORE\":9}]}", AgentType.VideoReviewAgent).Should().Be(6);
     }
 
-    // ---- SEC-6: the candidate scan is linear. '{[{]}' never balances, so each early-closing candidate used
-    // to scan to the end of the text. The worker runs on its own thread so a slow scan fails the test
-    // instead of hanging the run. ----
-
-    [Theory]
-    [InlineData(256 * 1024)]
-    [InlineData(1024 * 1024)]
-    public async System.Threading.Tasks.Task Brace_bracket_text_of_the_given_size_scores_0_in_linear_time(int length)
+    [Fact]
+    public void Brace_bracket_text_scores_0_with_a_near_linear_scan()
     {
-        string raw = string.Concat(System.Linq.Enumerable.Repeat("{[{]}", length / 5 + 1))[..length];
         int score = -1;
-        long elapsedMs = -1;
-
-        System.Threading.Tasks.Task worker = System.Threading.Tasks.Task.Run(() =>
-        {
-            System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
-            score = ReviewLoopStepExecutor.ParseReviewScore(raw, AgentType.ReviewAgent);
-            elapsedMs = clock.ElapsedMilliseconds;
-        });
-
-        bool finished = await System.Threading.Tasks.Task.WhenAny(worker, System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(90))) == worker;
-
-        finished.Should().BeTrue("the score scan must finish within 90 s");
-        // 3 s, not 1 s: a loaded shared box measured 1 s once at 1 MB. The quadratic scan this guards against
-        // took 58 s at 256 KB and over 600 s at 1 MB, so 3 s still fails it by two orders of magnitude.
-        elapsedMs.Should().BeLessThan(3000, because: $"{length} bytes of '{{[{{]}}' must score in linear time (under 3 s)");
-        score.Should().Be(0);
+        ComplexityGuard.AssertNearLinear(
+            n =>
+            {
+                string raw = string.Concat(System.Linq.Enumerable.Repeat("{\"a\":[{", n));
+                long steps = 0;
+                return (
+                    () => score = RobustJsonExtractor.Measured(
+                        () => ReviewLoopStepExecutor.ParseReviewScore(raw, AgentType.ReviewAgent), out steps),
+                    () =>
+                    {
+                        score.Should().Be(0, "unbalanced brace-bracket text carries no verdict");
+                        return steps;
+                    }
+                );
+            },
+            2 * 1024,
+            name: nameof(Brace_bracket_text_scores_0_with_a_near_linear_scan));
     }
 
     [Fact]

@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // Server kinds Detect and the capability document report. They are guesses for

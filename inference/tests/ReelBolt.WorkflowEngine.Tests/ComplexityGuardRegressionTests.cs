@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using AwesomeAssertions;
 using ReelBolt.Shared.Editing.Proposals;
@@ -6,7 +8,6 @@ using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
-// Scaling guards (see ComplexityGuard). They run alone, outside the parallel collections.
 [Collection(ComplexityGuardCollection.Name)]
 public sealed class ComplexityGuardRegressionTests
 {
@@ -19,14 +20,17 @@ public sealed class ComplexityGuardRegressionTests
     [Fact]
     public void Merge_word_guard_stays_fast_on_a_very_long_transcript()
     {
-        // Scaling guard, not an absolute bound: 8x the transcript must cost ~8x, not ~64x. Gaps are 0.2 s (< MinKeepSec)
-        // so every gap reaches the word guard.
         ComplexityGuard.AssertNearLinear(
             n =>
             {
-                (double Start, double End)[] words = GuardWords(n);
-                (double Start, double End)[] spans = GuardSpans(n);
-                return () => ProposalCuts.Merge(spans.ToList(), words.ToList()).Should().NotBeEmpty();
+                CountingList words = new(GuardWords(n));
+                CountingList spans = new(GuardSpans(n));
+                return (() =>
+                {
+                    words.Reset();
+                    spans.Reset();
+                    ProposalCuts.Merge(spans, words).Should().NotBeEmpty();
+                }, () => words.Steps + spans.Steps);
             },
             2_000,
             name: nameof(Merge_word_guard_stays_fast_on_a_very_long_transcript));
@@ -35,12 +39,12 @@ public sealed class ComplexityGuardRegressionTests
     [Fact]
     public void ParseReviewScore_scores_brace_heavy_unbalanced_text_in_linear_time()
     {
-        // Scaling guard (4x input must cost ~4x, not ~16x); the old quadratic scan took over a second at 60k.
         ComplexityGuard.AssertNearLinear(
             n =>
             {
-                string raw = string.Concat(System.Linq.Enumerable.Repeat("{\"a\":[{", n));
-                return () => ReviewLoopStepExecutor.ParseReviewScore(raw);
+                string raw = string.Concat(Enumerable.Repeat("{\"a\":[{", n));
+                long steps = 0;
+                return (() => { _ = RobustJsonExtractor.Measured(() => ReviewLoopStepExecutor.ParseReviewScore(raw), out steps); }, () => steps);
             },
             2_000,
             name: "ParseReviewScore");
@@ -49,14 +53,43 @@ public sealed class ComplexityGuardRegressionTests
     [Fact]
     public void ExtractScoredJsonObject_is_linear_on_brace_heavy_unbalanced_text()
     {
-        // Scaling guard (4x input must cost ~4x, not ~16x); the old quadratic scan took over a second at 60k.
         ComplexityGuard.AssertNearLinear(
             n =>
             {
-                string raw = string.Concat(System.Linq.Enumerable.Repeat("{\"a\":[{", n));
-                return () => RobustJsonExtractor.ExtractScoredJsonObject(raw, ScoreKeys);
+                string raw = string.Concat(Enumerable.Repeat("{\"a\":[{", n));
+                long steps = 0;
+                return (() => { _ = RobustJsonExtractor.Measured(() => RobustJsonExtractor.ExtractScoredJsonObject(raw, ScoreKeys), out steps); }, () => steps);
             },
             2_000,
             name: "ExtractScoredJsonObject");
+    }
+
+    private sealed class CountingList((double Start, double End)[] items) : IReadOnlyList<(double Start, double End)>
+    {
+        public long Steps { get; private set; }
+
+        public void Reset() => Steps = 0;
+
+        public (double Start, double End) this[int index]
+        {
+            get
+            {
+                Steps++;
+                return items[index];
+            }
+        }
+
+        public int Count => items.Length;
+
+        public IEnumerator<(double Start, double End)> GetEnumerator()
+        {
+            foreach ((double Start, double End) item in items)
+            {
+                Steps++;
+                yield return item;
+            }
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }

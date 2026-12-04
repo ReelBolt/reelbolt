@@ -3,10 +3,14 @@ using System.Text.Json;
 namespace ReelBolt.Inference.Api.Controllers.Dto;
 
 /// <summary>R09.1: <c>POST …/analysis</c> and <c>…/analysis/estimate</c> body.</summary>
-public sealed record MediaAnalysisRequestBody(IReadOnlyList<string>? Kinds, string? Language);
+/// <summary>
+/// <see cref="Consent"/> is the person's agreement to a metered kind that is not the transcript (the shot captions): without it the
+/// kind is not started and the answer says so.
+/// </summary>
+public sealed record MediaAnalysisRequestBody(IReadOnlyList<string>? Kinds, string? Language, bool? Consent = null);
 
 /// <summary>
-/// One kind's state. <see cref="State"/> is none, queued, running, ready or failed; <see cref="Reason"/> is plain language.
+/// One kind's state. <see cref="State"/> is none, queued, running, ready, failed or not_applicable; <see cref="Reason"/> is plain language.
 /// <see cref="Outdated"/> is true on a ready <c>events</c> result made by an earlier version of the detector: it is still
 /// served, and asking for the kind again makes a fresh one that replaces it. Left out of the JSON otherwise.
 /// </summary>

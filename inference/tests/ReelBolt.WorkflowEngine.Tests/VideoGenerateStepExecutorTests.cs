@@ -1941,7 +1941,6 @@ public class VideoGenerateStepExecutorTests
     // ------------------------------------------------------------------------------------------
 
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan NoProgressWindow = TimeSpan.FromMilliseconds(200);
     private static readonly Guid ProviderA = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
     private static readonly Guid ProviderB = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000002");
 
@@ -2000,7 +1999,7 @@ public class VideoGenerateStepExecutorTests
         var run1 = executor.ExecuteAsync(ctx(CfgFor(null), NewExecution(), CancellationToken.None));
         await vendor.PollStarted("r1").WaitAsync(Deadline);
         var run2 = executor.ExecuteAsync(ctx(CfgFor(null), NewExecution(), CancellationToken.None));
-        await Task.Delay(NoProgressWindow);
+        await WaitForSlotWaiterAsync(executor, Guid.Empty);
 
         vendor.SubmitCount.Should().Be(1, "the only slot is held by the first execution's take until its polling ends");
         run2.IsCompleted.Should().BeFalse();
@@ -2049,7 +2048,7 @@ public class VideoGenerateStepExecutorTests
         {
             // Two slots: the second submit must happen while r1 still polls. Wait for it (bounded), rather than
             // asserting inside a fixed window a loaded CI host can miss (QA T-021).
-            DateTime deadline = DateTime.UtcNow.AddSeconds(5);
+            DateTime deadline = DateTime.UtcNow + LoadAwareBudget(5);
             while (vendor.SubmitCount < expectedConcurrentSubmits && DateTime.UtcNow < deadline)
             {
                 await Task.Delay(20);
@@ -2058,7 +2057,7 @@ public class VideoGenerateStepExecutorTests
         else
         {
             // One slot: prove the second take does NOT submit while r1 holds it.
-            await Task.Delay(NoProgressWindow);
+            await WaitForSlotWaiterAsync(executor, ProviderA);
         }
 
         vendor.SubmitCount.Should().Be(expectedConcurrentSubmits);
@@ -2067,6 +2066,14 @@ public class VideoGenerateStepExecutorTests
         vendor.CompletePoll("r2", new ExternalJobStatus(ExternalJobState.Failed, null, "vendor said no"));
         await Task.WhenAll(run1, run2).WaitAsync(Deadline);
         vendor.SubmitCount.Should().Be(2);
+
+        List<string> events = vendor.Events.ToList();
+        int secondSubmit = events.IndexOf("submit:r2");
+        int firstPollEnd = events.IndexOf("poll-end:r1");
+        if (expectedConcurrentSubmits > 1)
+            secondSubmit.Should().BeLessThan(firstPollEnd, "a free slot admits the second take before the first stops polling");
+        else
+            secondSubmit.Should().BeGreaterThan(firstPollEnd, "the only slot keeps the second take from submitting until the first stops polling");
     }
 
     [Fact]
@@ -2082,7 +2089,7 @@ public class VideoGenerateStepExecutorTests
         using var cts = new CancellationTokenSource();
         var execution2 = NewExecution();
         var run2 = executor.ExecuteAsync(ctx(CfgFor(ProviderA), execution2, cts.Token));
-        await Task.Delay(NoProgressWindow);
+        await WaitForSlotWaiterAsync(executor, ProviderA);
         cts.Cancel();
         var result2 = await run2.WaitAsync(Deadline);
 
@@ -2123,7 +2130,7 @@ public class VideoGenerateStepExecutorTests
 
         using var cts = new CancellationTokenSource();
         var run2 = executor.ExecuteAsync(ctx(CfgFor(ProviderA), execution2, cts.Token));
-        await Task.Delay(NoProgressWindow);
+        await WaitForSlotWaiterAsync(executor, ProviderA);
         cts.Cancel();
         var result2 = await run2.WaitAsync(Deadline);
 
@@ -2244,7 +2251,7 @@ public class VideoGenerateStepExecutorTests
         var run1 = executor.ExecuteAsync(ctx(CfgFor(ProviderA), NewExecution(), CancellationToken.None));
         await vendor.PollStarted("r1").WaitAsync(Deadline);
         var run2 = executor.ExecuteAsync(ctx(CfgFor(ProviderA, timeoutSeconds: 60), NewExecution(), CancellationToken.None));
-        await Task.Delay(NoProgressWindow);
+        await WaitForSlotWaiterAsync(executor, ProviderA);
         vendor.SubmitCount.Should().Be(1);
 
         // Execution 2 "waits" an hour for the slot — far past its 60s TimeoutSeconds.
@@ -2302,6 +2309,45 @@ public class VideoGenerateStepExecutorTests
     {
         using var db = factory.CreateDbContext();
         return db.ExternalGenerationJobs.AsNoTracking().Single(j => j.ExecutionId == executionId && j.ClipId == clipId);
+    }
+
+    private static async Task WaitForSlotWaiterAsync(VideoGenerateStepExecutor executor, Guid providerKey)
+    {
+        var slots = (System.Collections.Concurrent.ConcurrentDictionary<Guid, SemaphoreSlim>)typeof(VideoGenerateStepExecutor)
+            .GetField("_providerSlots", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(executor)!;
+        System.Reflection.FieldInfo asyncHead = typeof(SemaphoreSlim)
+            .GetField("m_asyncHead", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        System.Reflection.FieldInfo syncWaiters = typeof(SemaphoreSlim)
+            .GetField("m_waitCount", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+
+        DateTime deadline = DateTime.UtcNow + LoadAwareBudget();
+        while (DateTime.UtcNow < deadline)
+        {
+            if (slots.TryGetValue(providerKey, out SemaphoreSlim? slot)
+                && (asyncHead.GetValue(slot) is not null || (int)syncWaiters.GetValue(slot)! > 0))
+                return;
+
+            await Task.Delay(10);
+        }
+
+        throw new TimeoutException($"the take never queued on the provider slot {providerKey}");
+    }
+
+    private static TimeSpan LoadAwareBudget(double secondsAtRest = 10)
+    {
+        double load;
+        try
+        {
+            string[] parts = File.ReadAllText("/proc/loadavg").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            load = double.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or FormatException or IndexOutOfRangeException)
+        {
+            load = Environment.ProcessorCount;
+        }
+
+        return TimeSpan.FromSeconds(Math.Max(secondsAtRest, load));
     }
 
     /// <summary>

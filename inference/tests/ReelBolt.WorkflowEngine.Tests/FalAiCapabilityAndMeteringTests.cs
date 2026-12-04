@@ -37,6 +37,7 @@ public class FalAiCapabilityAndMeteringTests
     // the same credential and the same queue contract. FalAiVideoGenerationClientTests holds the video
     // arm's own invariants.
     [InlineData(InferenceProviderCapability.VideoGeneration)]
+    [InlineData(InferenceProviderCapability.Transcription)]
     public void FalAi_serves_the_analysis_image_and_video_capabilities(InferenceProviderCapability capability)
     {
         InferenceProvidersController.IsUnsupportedCombination(InferenceProviderKind.FalAi, capability, out string error)
@@ -45,14 +46,13 @@ public class FalAiCapabilityAndMeteringTests
 
     /// <summary>
     /// The trap the coverage test caught when BlackForestLabs landed, asserted directly so the same
-    /// hole cannot open twice: Chat, Vision, Transcription and Decision have NO per-kind rule because
+    /// hole cannot open twice: Chat, Vision and Decision have NO per-kind rule because
     /// IsUnsupportedCombination falls through to ALLOW, so a new kind without its own negative rule is
-    /// accepted for all four.
+    /// accepted for all three.
     /// </summary>
     [Theory]
     [InlineData(InferenceProviderCapability.Chat)]
     [InlineData(InferenceProviderCapability.Vision)]
-    [InlineData(InferenceProviderCapability.Transcription)]
     [InlineData(InferenceProviderCapability.Decision)]
     [InlineData(InferenceProviderCapability.Embedding)]
     [InlineData(InferenceProviderCapability.SpeechSynthesis)]

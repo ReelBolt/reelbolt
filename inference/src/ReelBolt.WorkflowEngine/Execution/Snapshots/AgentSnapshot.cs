@@ -102,6 +102,10 @@ public sealed class AgentSnapshot
         return new AgentSnapshot(_byId.Values.Select(e => chosen.TryGetValue(e.Id, out Guid model) ? e with { AppModelProviderId = model } : e));
     }
 
+    /// <summary>This snapshot with <paramref name="agents"/> recorded too; an agent it already holds keeps its recorded values.</summary>
+    public AgentSnapshot With(IEnumerable<AgentDefinition> agents) =>
+        new(_byId.Values.Concat(agents.Select(AgentSnapshotEntry.From)).GroupBy(e => e.Id).Select(g => g.First()));
+
     /// <summary>The app-chosen Chat models this snapshot records (agent id to capability id), or null when none.</summary>
     public IReadOnlyDictionary<Guid, Guid>? AppModels()
     {

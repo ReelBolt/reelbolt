@@ -8,11 +8,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ReelBolt/reelbolt/database"
+	"github.com/ReelBolt/reelbolt/models"
+	"github.com/ReelBolt/reelbolt/services"
+	"github.com/ReelBolt/reelbolt/telemetry"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/database"
-	"github.com/vecchiotom/reelbolt/models"
-	"github.com/vecchiotom/reelbolt/services"
-	"github.com/vecchiotom/reelbolt/telemetry"
 )
 
 type contextKey string

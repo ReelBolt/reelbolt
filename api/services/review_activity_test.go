@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ReelBolt/reelbolt/models"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/models"
 )
 
 func TestReviewActivityRouting(t *testing.T) {

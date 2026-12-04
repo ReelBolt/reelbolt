@@ -118,6 +118,119 @@ Schema (object) of `brief.inputs`, derived from the app manifest by the pure bui
 (`kind` "input") is sent as `brief.inputs[id]`; a brief field as `brief.<field>`; files as `brief.sourceFiles`.
 The customer walkthrough is `user-guide/api/apps.md`.
 
+## Edit timelines
+
+An API key is the agent surface for the same lifecycle the MCP timeline tools offer. Every route
+runs the server method the editor already uses, so there is one validator, one `baseRevision` and
+one permission check for both surfaces (Edit on the project; a stale base `409` with
+`error.currentRevision`). Each declares its own scope and is fail-closed like every public endpoint;
+each write is subject to the per-key rate limit and the audit row. `Idempotency-Key` is honoured on
+create and render.
+
+| Route (under `/api/public/v1`) | Scope |
+|---|---|
+| `POST /projects/{p}/timelines` — blank, or from a run's step result (`stepResultId`) | `timelines.write` |
+| `GET /projects/{p}/timelines/{id}` — the document and its revision | `timelines.read` |
+| `PATCH /projects/{p}/timelines/{id}` — `baseRevision` + `document` + opaque `ops` | `timelines.write` |
+| `POST /projects/{p}/timelines/{id}/render` | `timelines.write` |
+| `GET /projects/{p}/timelines/{id}/renders/{executionId}` — poll | `timelines.read` |
+| `POST /projects/{p}/timelines/{id}/renders/{executionId}/output/link` — short-lived output link | `timelines.read` |
+
+Create, read and edit reuse `EditTimelineCreationService`, `EditTimelineValidator` and
+`EditTimelineCommit`; render goes through the one `TimelineRenderQueue`, with the same plan,
+credit and restore gates as the editor. The poll and the output link read the editor's own render
+list, so a held output is omitted and the link passes the same addressable-key, output-hold and
+publish-moderation gates. No answer names a storage key, bucket or storage URL: a finished render is
+addressed by its `stepResultId` or fetched through the short-lived output link. A project outside
+the key's project list is absent (`404`). The public edit takes a full document and its ops; the
+MCP staged change set (`changeSetId`) is not accepted here.
+
+**Create a blank timeline, or seed one from a run.** `settings` is optional; omit it for the
+project defaults.
+
+```http
+POST /api/public/v1/projects/{p}/timelines
+Authorization: Bearer rbk_...
+Idempotency-Key: 9c1e...
+Content-Type: application/json
+
+{ "name": "Launch cut", "stepResultId": null }
+```
+
+```json
+201 Created
+{
+  "id": "4d0f...",
+  "projectId": "...",
+  "name": "Launch cut",
+  "revision": 1,
+  "document": { "schemaVersion": 2, "tracks": [], "markers": [] },
+  "seedStepResultId": null,
+  "createdAt": "2026-11-02T10:00:00Z",
+  "updatedAt": "2026-11-02T10:00:00Z",
+  "unplacedItems": []
+}
+```
+
+Send `"stepResultId": "<guid>"` to copy a finished run's timeline instead. The `201` then lists
+`unplacedItems` — the manifest items the copy could not carry — with `track`, `itemId`, `label`
+and `reason`.
+
+**Read.** `GET …/timelines/{id}` returns the document, its `revision`, `canEdit` and
+`unplacedAnchors`:
+
+```json
+{
+  "id": "4d0f...",
+  "revision": 7,
+  "document": { "schemaVersion": 2, "tracks": [] },
+  "canEdit": true,
+  "unplacedAnchors": [
+    { "itemId": "3f0c...", "anchorId": "shot:1a2b3c4d5e6f7a8b:s3", "reason": "anchor_cut_away" }
+  ]
+}
+```
+
+An unplaced item stays at its own frame; it is never moved. Re-cutting the anchor back clears the
+entry on the next read.
+
+**Edit.** `PATCH …/timelines/{id}` takes the revision the edit was made from, the full document
+and the ops:
+
+```json
+{
+  "baseRevision": 7,
+  "document": { "schemaVersion": 2, "tracks": [] },
+  "ops": [{ "type": "blade", "itemId": "3f0c...", "atFrame": 240, "newItemId": "8a2e..." }]
+}
+```
+
+A stale base answers `409` with `error.currentRevision`; a document the validator refuses answers
+`400 invalid_document` with every `{path, message}`. `changeSetId` is refused here.
+
+**Render.** `POST …/timelines/{id}/render` starts a delivery render and answers `202`:
+
+```json
+{ "executionId": "...", "workflowId": "...", "timelineId": "...", "revision": 8, "preset": "delivery", "outputFileName": "launch.mp4" }
+```
+
+Poll `GET …/renders/{executionId}` for `status`, `sizeBytes`, `durationSec`, `hasOutput` and
+`stepResultId`. When the render is done, `POST …/renders/{executionId}/output/link` mints a
+short-lived link:
+
+```json
+{ "url": "https://…", "expiresAt": "2026-11-02T10:15:00Z" }
+```
+
+The poll answers `202` while the render is not ready (a pending moderation verdict, for example);
+a blocked output answers `422` with a code, and an output held by the project's content hold is
+refused through the output gate with its own status. No response ever carries a storage key: the
+link is the only short-lived, key-free URL, while the poll names the `stepResultId` and the
+project's own file and output routes reach the same bytes through the caller's View access.
+
+The gap analysis and the tool shapes are in
+[`design/agent-timelines.md`](design/agent-timelines.md), section 9.
+
 ## Tables and owners
 
 | Table | Owner | Notes |

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // endRecordingSession is an executor session that also wants the end, so the

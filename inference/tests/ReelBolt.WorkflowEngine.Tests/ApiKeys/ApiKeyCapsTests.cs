@@ -331,9 +331,13 @@ public sealed class ApiKeyCapsTests : IDisposable
         Mock<IDesignBuildEstimateGate> designBuild = new();
         designBuild.Setup(g => g.CheckAsync(It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<double?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DesignBuildGateResult.NotApplicable);
-        RunStartGate gate = new(db, new FakeUser(_org), null, estimator.Object, designBuild.Object);
+        RunStartGate gate = new(db, new FakeUser(_org),
+            ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
+            estimator.Object,
+            designBuild.Object,
+            ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.SourceGate(db));
 
-        ActionResult? refused = await gate.RefuseAsync(project, Guid.NewGuid(), null, RunStartPricing.AllOf([]), null, default, apiKeyId: _key);
+        ActionResult? refused = (await gate.RefuseAsync(project, Guid.NewGuid(), null, RunStartPricing.AllOf([]), null, default, apiKeyId: _key)).Refusal;
         ObjectResult result = refused.Should().BeOfType<ObjectResult>().Subject;
         result.StatusCode.Should().Be(402);
         System.Text.Json.JsonElement body = System.Text.Json.JsonSerializer.SerializeToElement(result.Value);
@@ -345,7 +349,7 @@ public sealed class ApiKeyCapsTests : IDisposable
         body.GetProperty("resetsAt").GetDateTime().Should().Be(DateTime.UtcNow.Date.AddDays(1));
         body.GetProperty("message").GetString().Should().NotBeNullOrWhiteSpace();
 
-        (await gate.RefuseAsync(project, Guid.NewGuid(), null, RunStartPricing.AllOf([]), null, default)).Should().BeNull();
+        (await gate.RefuseAsync(project, Guid.NewGuid(), null, RunStartPricing.AllOf([]), null, default)).Outcome.IsAllowed.Should().BeTrue();
     }
 
     // ---------------------------------------------------------------- dashboard usage

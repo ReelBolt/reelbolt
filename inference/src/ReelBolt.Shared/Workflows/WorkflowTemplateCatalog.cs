@@ -45,7 +45,8 @@ public sealed record WorkflowTemplateStepDefinition(
     string? PinInsertConfigJson = null,
     string? AudioCleanupConfigJson = null,
     string? VideoEnhanceConfigJson = null,
-    string? ImageGenerateConfigJson = null);
+    string? ImageGenerateConfigJson = null,
+    string? TeamConfigJson = null);
 
 public sealed record WorkflowTemplateDefinition(
     string Key,
@@ -1746,7 +1747,21 @@ public static class WorkflowTemplateCatalog
     /// its template).
     /// </summary>
     public static IReadOnlyList<WorkflowTemplateDefinition> GetAll() =>
-        Apps.AppStepFacts.AvatarsEnabled ? _servedTemplates.Value : _servedTemplatesNoAvatarInput.Value;
+        Apps.AppStepFacts.AvatarsEnabled ? _publicTemplates.Value : _publicTemplatesNoAvatarInput.Value;
+
+    private static readonly Lazy<IReadOnlyList<WorkflowTemplateDefinition>> _publicTemplates =
+        new(() => [.. _servedTemplates.Value.Where(t => !Apps.TimelineRenderEditions.Keys.Contains(t.Key))]);
+
+    private static readonly Lazy<IReadOnlyList<WorkflowTemplateDefinition>> _publicTemplatesNoAvatarInput =
+        new(() => [.. _servedTemplatesNoAvatarInput.Value.Where(t => !Apps.TimelineRenderEditions.Keys.Contains(t.Key))]);
+
+    /// <summary>
+    /// The internal steps of a recipe on the new engine (<see cref="Apps.NewEngine"/>): the timeline-render edition of
+    /// <paramref name="key"/>. Never listed and never creatable by key; <see cref="GetAll()"/> and <see cref="GetByKey"/> leave it out.
+    /// </summary>
+    internal static WorkflowTemplateDefinition? GetEditionByKey(string key) =>
+        _servedTemplates.Value.FirstOrDefault(t => Apps.TimelineRenderEditions.Keys.Contains(t.Key)
+            && string.Equals(t.Key, key, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The templates a person or the gallery may pick from: <see cref="GetAll()"/> without the hidden ones.</summary>
     public static IReadOnlyList<WorkflowTemplateDefinition> GetListed() =>

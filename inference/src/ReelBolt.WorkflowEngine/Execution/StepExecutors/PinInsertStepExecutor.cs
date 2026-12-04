@@ -277,7 +277,7 @@ public sealed class PinInsertStepExecutor : IStepExecutor
             ProjectWorkspaceFile? file = files.FirstOrDefault(f => f.Id == reference.ProjectFileId);
             if (file is null)
                 return new(null, $"project file {reference.ProjectFileId} is not in this project", kind);
-            return VideoCompileStepExecutor.IsInsertableMime(file.MimeType)
+            return ScreenInsertResolver.IsInsertableMime(file.MimeType)
                 ? new(file.Id.ToString("D"), null, kind)
                 : new(null, $"project file '{file.OriginalFileName}' is not a video or an image", kind);
         }
@@ -295,7 +295,7 @@ public sealed class PinInsertStepExecutor : IStepExecutor
                 : $"{what} has no output in this project", kind);
         }
 
-        return VideoCompileStepExecutor.IsInsertableMime(resolved.MimeType)
+        return ScreenInsertResolver.IsInsertableMime(resolved.MimeType)
             ? new(resolved.StorageKey, null, kind)
             : new(null, $"the output of {(reference.Kind == InsertContentRef.StepKind ? $"step {reference.StepOrder}" : "that step result")} is not a video or an image", kind);
     }

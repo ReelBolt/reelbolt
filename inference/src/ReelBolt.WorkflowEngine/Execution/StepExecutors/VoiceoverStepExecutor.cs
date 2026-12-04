@@ -3,14 +3,19 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using ReelBolt.Shared;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Data.OutputSchemas;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.Moderation;
+using ReelBolt.Shared.Storage;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.Workflows.Apps;
 using ReelBolt.Shared.Workflows.ChangeRequests;
+using ReelBolt.WorkflowEngine.Data;
 using ReelBolt.WorkflowEngine.Execution.Decision;
 using ReelBolt.WorkflowEngine.Execution.Replay;
 using ReelBolt.WorkflowEngine.Services.Storage;
@@ -59,6 +64,15 @@ namespace ReelBolt.WorkflowEngine.Execution.StepExecutors;
 ///    it was written for — and <c>meta</c> gains the report's counters plus the promoted integers
 ///    <c>meta.overflowWords</c>/<c>meta.overflowLineCount</c>. A `failed` line carries no <c>fit</c>
 ///    at all. No model computes a duration anywhere on this path
+/// 9. Every `ok` line is ALSO published as an ordinary audio project file: a copy of the line's WAV
+///    under <c>outputFiles/voiceover/{executionId}/</c>, registered with its real mime and length, so
+///    the narration appears in Files, is downloadable and can be placed on a timeline. The existing
+///    artifact and output JSON are unchanged (the files are additive). Idempotent by storage key and by the
+///    preserved file name (a quarantine rewrites the key): a key or name a project-file row already
+///    carries is never uploaded or registered again, so a retry does not duplicate the files. A row that is quarantined or withheld by the project's output hold is
+///    REFUSED by name (<see cref="NarrationFileWithheldCode"/>) — the retry never registers a fresh
+///    row over the verdict — and a registry that cannot be read publishes nothing rather than risk
+///    one. Best effort throughout, and never fails the step
 ///
 /// Output: {"view":{"lines":[...],"meta":{"totalLines":N,"failedLines":M,"skippedLines":K,"allLinesFailed":bool,"emptyReason":"narration_plan_empty","alignment":{"applied":bool,"alignedLines":A,"unalignedLines":U,"reasons":{"&lt;REASON&gt;":count}},"fit":{"measuredLineCount":n,"overflowLineCount":n,"overflowWords":n,"overflowTotalSec":s,"maxOverflowSec":s,"unknownWindowLineCount":n},"overflowWords":n,"overflowLineCount":n}}}
 /// <c>meta.emptyReason</c> is present ONLY on the empty-plan path — a well-formed
@@ -184,6 +198,9 @@ public class VoiceoverStepExecutor : IStepExecutor, IChangeRequestAwareStepExecu
     /// <summary>Category segment of every per-line artifact key — matches the default of <see cref="IProjectFileWorkspace.UploadArtifactAsync"/>.</summary>
     private const string ArtifactCategory = "agentFiles";
 
+    /// <summary>Named refusal of a line whose published narration file is quarantined or withheld.</summary>
+    internal const string NarrationFileWithheldCode = "NARRATION_FILE_WITHHELD";
+
     /// <summary>
     /// Named reason a per-line artifact is refused because the synthesized bytes are not a RIFF/WAVE
     /// container. Distinct from <see cref="NotDecodableReason"/> so an operator can tell "the vendor
@@ -238,6 +255,13 @@ public class VoiceoverStepExecutor : IStepExecutor, IChangeRequestAwareStepExecu
     private readonly IProjectFileWorkspace _workspace;
     private readonly IVoiceoverAlignmentService _alignmentService;
     private readonly ILogger<VoiceoverStepExecutor> _logger;
+
+    /// <summary>
+    /// Optional scope factory for the narration project-file idempotency lookup: the quarantine-hidden file list
+    /// cannot answer "is this key already registered", so the lookup reads every row (including quarantined ones)
+    /// directly. Absent only in direct-construction code paths, which then fall back to the workspace list.
+    /// </summary>
+    private readonly IServiceScopeFactory? _scopes;
     private readonly IProjectVoiceResolver? _voiceResolver;
     private readonly Services.Avatars.IAvatarResolver? _avatars;
     private readonly IProjectPronunciationResolver? _glossaryResolver;
@@ -331,8 +355,10 @@ public class VoiceoverStepExecutor : IStepExecutor, IChangeRequestAwareStepExecu
         // pre-existing construction site keeps compiling; absent = the generous default.
         IOptions<VoiceoverFitOptions>? fitOptions = null,
         // Avatars phase 3: VoiceFromAvatar reads the run's avatar's linked voice. Null = such a step fails closed.
-        Services.Avatars.IAvatarResolver? avatars = null)
+        Services.Avatars.IAvatarResolver? avatars = null,
+        IServiceScopeFactory? scopes = null)
     {
+        _scopes = scopes;
         _avatars = avatars;
         _toolRunner = toolRunner;
         _shortener = shortener;
@@ -1029,6 +1055,7 @@ public class VoiceoverStepExecutor : IStepExecutor, IChangeRequestAwareStepExecu
             // voice service narrates"): the resolver may have passed over a default whose connection
             // test failed, or may have had nothing healthier to use.
             List<StepOutputWarning> providerWarnings = ProviderHealthWarnings(provider);
+            List<StepOutputWarning> narrationWarnings = [];
             if (SpeechLanguageSupport.Check(provider.Kind, config.Language) == SpeechLanguageVerdict.NotListed)
             {
                 providerWarnings.Add(new StepOutputWarning(
@@ -1168,6 +1195,21 @@ public class VoiceoverStepExecutor : IStepExecutor, IChangeRequestAwareStepExecu
             var pronunciationByLineId = new Dictionary<string, IReadOnlyList<PronunciationEntry>>(StringComparer.Ordinal);
 
 
+            // On a run of the new engine (the snapshot's own fact, never the live setting) each line records the project voice it was spoken in, or "library"
+            // for a voice no project voice names; the film made from the run timeline reads consent from it. Any other run writes nothing of this.
+            bool newEngineRun = NewEngine.RunsOnNewEngine(context.AllSteps);
+            Dictionary<string, Guid> projectVoiceByRemote = new(StringComparer.Ordinal);
+            if (newEngineRun && _voiceResolver is not null)
+            {
+                foreach (ResolvedProjectVoice selectable in await _voiceResolver.ListSelectableAsync(context.Execution.ProjectId, context.CancellationToken))
+                    if (selectable.RemoteVoiceId is { Length: > 0 } remote) projectVoiceByRemote.TryAdd(remote, selectable.Id);
+            }
+
+            string? VoiceProjectOf(string? remoteVoiceId) =>
+                !newEngineRun ? null
+                : string.IsNullOrWhiteSpace(remoteVoiceId) ? RunTimelineVoiceMixLibrary
+                : projectVoiceByRemote.TryGetValue(remoteVoiceId, out Guid project) ? project.ToString("D") : RunTimelineVoiceMixLibrary;
+
             // (5) Per line: content-addressed artifact, object store as the cache, never-throws discipline
             var outputLines = new List<VoiceoverOutputLine>();
             int failedCount = 0;
@@ -1250,7 +1292,8 @@ public class VoiceoverStepExecutor : IStepExecutor, IChangeRequestAwareStepExecu
                     provider.Endpoint,
                     pronunciation,
                     provider.Kind == InferenceProviderKind.OpenAICompatible ? null : FishLanguageTag.From(config.Language),
-                    originalLine.Speed);
+                    originalLine.Speed,
+                    VoiceProjectOf(effectiveVoiceId));
 
                 string relativeArtifactPath = $"voiceover/lines/{contentKey}.wav";
 
@@ -1542,6 +1585,9 @@ public class VoiceoverStepExecutor : IStepExecutor, IChangeRequestAwareStepExecu
                             // The text was written by OUR shortener, not the user: platform-caused, so refunded.
                             return await FailRefundedAsync(context, sw, newlyCreatedKeys, "CONTENT_BLOCKED", blocked, FailureClass.PlatformInternal);
                         sanitizedLines[o.Index] = (o.Index, sanitizedLines[o.Index].Original, clean);
+                        narrationWarnings.Add(new StepOutputWarning(
+                            NarrationLineShortenedCode,
+                            $"Line vo{o.Index} did not fit its slot and was shortened and synthesized again, so the charge may exceed the exact hold."));
                         // The respelled form of the new line is what will be spoken, so it is screened too.
                         ApplyGlossaryToLines();
                         if (!string.Equals(spokenByIndex[o.Index], clean, StringComparison.Ordinal)
@@ -1590,6 +1636,9 @@ public class VoiceoverStepExecutor : IStepExecutor, IChangeRequestAwareStepExecu
                 // one pass, same positional invariant as the fit attachment above.
                 if (outputLines[i].Status == "ok" && voiceByIndex.TryGetValue(i, out string? spokenVoice))
                     outputLines[i] = outputLines[i] with { VoiceId = spokenVoice };
+
+                if (newEngineRun && outputLines[i].Status == "ok")
+                    outputLines[i] = outputLines[i] with { VoiceProject = VoiceProjectOf(outputLines[i].VoiceId) };
 
                 if (outputLines[i].Status != "failed" && i < sanitizedLines.Count)
                 {
@@ -1696,7 +1745,7 @@ public class VoiceoverStepExecutor : IStepExecutor, IChangeRequestAwareStepExecu
                     carriedLines.Count);
             }
 
-            string outputJson = WithWarnings(serializedOutput, providerWarnings);
+            string outputJson = WithWarnings(serializedOutput, [.. providerWarnings, .. narrationWarnings]);
             string artifactLocalPath = Path.Combine(Path.GetTempPath(), $"voiceover_artifact_{Guid.NewGuid()}.json");
             string artifactStorageKey = string.Empty;
 
@@ -1716,6 +1765,8 @@ public class VoiceoverStepExecutor : IStepExecutor, IChangeRequestAwareStepExecu
                 if (File.Exists(artifactLocalPath))
                     try { File.Delete(artifactLocalPath); } catch { }
             }
+
+            await PublishNarrationProjectFilesAsync(context, outputLines, context.CancellationToken);
 
             sw.Stop();
 
@@ -1958,6 +2009,7 @@ public class VoiceoverStepExecutor : IStepExecutor, IChangeRequestAwareStepExecu
     internal const string VoiceProviderFallbackCode = "voice_provider_fallback";
     internal const string VoiceProviderUnhealthyCode = "voice_provider_unhealthy";
     internal const string VoiceLanguageUnlistedCode = "voice_language_unlisted";
+    internal const string NarrationLineShortenedCode = "narration_line_shortened";
 
     /// <summary>The plain reason a Voiceover step is skipped when the run brief says the film is not narrated.</summary>
     internal const string SilentRunReason = "This run is not narrated (the run brief set the voice to none), so no voiceover was made.";
@@ -2122,6 +2174,168 @@ public class VoiceoverStepExecutor : IStepExecutor, IChangeRequestAwareStepExecu
 
         return Failure(context, sw, code, message, failureClass, userMessage);
     }
+
+    /// <summary>
+    /// Publishes every delivered line as an ordinary audio project file: the line's stored WAV is copied
+    /// under <c>outputFiles/voiceover/{executionId}/{executionId:N}-{lineId}-{contentKey}.wav</c> and the copy is
+    /// registered with its real mime (audio/wav) and length, so Files lists it and a timeline can place it. The file
+    /// name carries the execution id because both quarantine paths preserve it while rewriting the storage key, so it
+    /// is the identifier a retry can still find. The step's own artifact and output JSON are untouched. Idempotent by
+    /// storage key or preserved file name: a destination a project-file row already carries is skipped, so a retry
+    /// adds nothing. Best effort per line; a failure is a logged warning and never fails the step.
+    /// </summary>
+    private async Task PublishNarrationProjectFilesAsync(
+        StepExecutionContext context, IReadOnlyList<VoiceoverOutputLine> lines, CancellationToken ct)
+    {
+        List<(string Id, string StorageKey)> delivered =
+        [
+            .. lines
+                .Where(l => l.Status == "ok" && !string.IsNullOrWhiteSpace(l.StorageKey))
+                .Select(l => (l.Id, l.StorageKey!))
+        ];
+        if (delivered.Count == 0) return;
+
+        Guid projectId = context.Execution.ProjectId;
+        Dictionary<string, bool>? registered = await RegisteredStorageKeysAsync(projectId, ct);
+        if (registered is null) return;
+        string exec8 = context.Execution.Id.ToString("N")[..8];
+
+        for (int i = 0; i < delivered.Count; i++)
+        {
+            (string id, string sourceKey) = delivered[i];
+            string fileName = VoiceLineStorage.NarrationFileName(context.Execution.Id, id, sourceKey);
+            string relative = VoiceLineStorage.NarrationRelativePath(context.Execution.Id, id, sourceKey);
+            string destinationKey = ProjectFilePath.BuildStorageKey(
+                projectId, VoiceLineStorage.NarrationCategory, directoryPath: null, storageFileName: relative);
+            if (registered.TryGetValue(destinationKey, out bool blocked)
+                || registered.TryGetValue(fileName, out blocked))
+            {
+                if (blocked)
+                    _logger.LogWarning(
+                        "{Code}: voiceover line {Id}: the existing narration file {FileName} is quarantined or withheld; refusing to publish over it",
+                        NarrationFileWithheldCode, id, fileName);
+                continue;
+            }
+
+            string tempPath = Path.Combine(Path.GetTempPath(), $"voiceover_narration_{Guid.NewGuid():N}.wav");
+            string? uploadedKey = null;
+            try
+            {
+                await _workspace.DownloadStorageKeyToFileAsync(projectId, sourceKey, tempPath, ct);
+                if (!File.Exists(tempPath)) continue;
+
+                long sizeBytes = new FileInfo(tempPath).Length;
+                uploadedKey = await _workspace.UploadArtifactAsync(
+                    projectId, tempPath, relative, "audio/wav", ct, VoiceLineStorage.NarrationCategory);
+                await _workspace.RegisterStoredObjectAsync(
+                    projectId, uploadedKey, $"Narration - {exec8} - line {i + 1}.wav", "audio/wav", sizeBytes,
+                    SummaryStatus.Done, FileIndexingStatus.NotIndexed, ct, category: VoiceLineStorage.NarrationCategory);
+                registered[uploadedKey] = false;
+                registered[fileName] = false;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                if (uploadedKey is not null)
+                    await TryDeleteOrphanAsync(projectId, uploadedKey);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                if (uploadedKey is not null)
+                    await TryDeleteOrphanAsync(projectId, uploadedKey);
+                _logger.LogWarning(ex, "Voiceover line {Id}: could not publish the narration as a project file", id);
+            }
+            finally
+            {
+                if (File.Exists(tempPath))
+                    try { File.Delete(tempPath); } catch { }
+            }
+        }
+    }
+
+    /// <summary>Removes an object uploaded by a publication whose file row was never written, so no orphan remains.</summary>
+    private async Task TryDeleteOrphanAsync(Guid projectId, string storageKey)
+    {
+        try
+        {
+            await _workspace.DeleteArtifactAsync(projectId, storageKey, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not delete orphaned narration object {StorageKey}", storageKey);
+        }
+    }
+
+    /// <summary>
+    /// Every project file of the project, indexed by its current storage key AND by the identifiers both quarantine
+    /// paths preserve (the storage file name and the original file name), with whether that row is quarantined or
+    /// withheld by the project's output hold (the same rows the served file list hides). A quarantine REWRITES
+    /// <see cref="ProjectFile.StorageKey"/>, so the key alone would miss a moved row on retry. Null means the lookup
+    /// itself failed, in which case nothing is published: a retry that cannot tell whether an output was quarantined
+    /// must never register over it.
+    /// </summary>
+    private async Task<Dictionary<string, bool>?> RegisteredStorageKeysAsync(Guid projectId, CancellationToken ct)
+    {
+        try
+        {
+            if (_scopes is not null)
+            {
+                using IServiceScope scope = _scopes.CreateScope();
+                WorkflowEngineDbContext db = scope.ServiceProvider.GetRequiredService<WorkflowEngineDbContext>();
+                List<ProjectFile> rows = await db.ProjectFiles.AsNoTracking().IgnoreQueryFilters()
+                    .Where(f => f.ProjectId == projectId)
+                    .Select(f => new ProjectFile
+                    {
+                        StorageKey = f.StorageKey,
+                        StorageFileName = f.StorageFileName,
+                        OriginalFileName = f.OriginalFileName,
+                        CsamStatus = f.CsamStatus,
+                        ModerationStatus = f.ModerationStatus,
+                        OutputProducedAt = f.OutputProducedAt,
+                        UploadedAt = f.UploadedAt
+                    })
+                    .ToListAsync(ct);
+                ProjectOutputHoldState hold = await ProjectOutputHold.ReadAsync(db, projectId, ct);
+
+                Dictionary<string, bool> states = new(StringComparer.Ordinal);
+                foreach (ProjectFile row in rows)
+                {
+                    bool blocked = IsBlocked(projectId, row, hold);
+                    Add(row.StorageKey);
+                    Add(row.StorageFileName);
+                    Add(row.OriginalFileName);
+
+                    void Add(string? identifier)
+                    {
+                        if (string.IsNullOrWhiteSpace(identifier)) return;
+                        states[identifier] = (states.TryGetValue(identifier, out bool existing) && existing) || blocked;
+                    }
+                }
+
+                return states;
+            }
+
+            IReadOnlyList<ProjectWorkspaceFile> files = await _workspace.ListFilesAsync(projectId, ct);
+            return (files ?? []).ToDictionary(f => f.StorageKey, _ => false, StringComparer.Ordinal);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex,
+                "Could not read project {ProjectId}'s file registry; no narration file is published this run", projectId);
+            return null;
+        }
+    }
+
+    private static bool IsBlocked(Guid projectId, ProjectFile row, ProjectOutputHoldState hold) =>
+        row.CsamStatus == CsamScanStatus.Quarantined
+        || row.ModerationStatus == FileModerationStatus.Quarantined
+        || (hold.IsActive
+            && ProjectOutputHold.IsPlatformMade(projectId, row.StorageKey, row.OutputProducedAt)
+            && hold.HoldsFile(ProjectOutputHold.FileStamp(row.OutputProducedAt, row.UploadedAt)));
 
     private static StepExecutionResult Failure(
         StepExecutionContext context,
@@ -2505,7 +2719,8 @@ public class VoiceoverStepExecutor : IStepExecutor, IChangeRequestAwareStepExecu
         string? endpoint,
         IReadOnlyList<PronunciationEntry>? pronunciation = null,
         string? fishLanguage = null,
-        double? speed = null)
+        double? speed = null,
+        string? voiceProject = null)
     {
         static string Field(string? value)
         {
@@ -2543,6 +2758,11 @@ public class VoiceoverStepExecutor : IStepExecutor, IChangeRequestAwareStepExecu
         if (speed is double rate)
             material += "\nspeed-v1\n" + Field(rate.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
 
+        // On a run of the new engine the line records the project voice it was spoken in (or "library"), so the key covers it and ONLY then: a line made
+        // without the record (an older output, or any run of the old engine) keeps its key, and is never reused for a run that needs the record.
+        if (voiceProject is not null)
+            material += "\nvoiceproject-v1\n" + Field(voiceProject);
+
         using (var sha = SHA256.Create())
         {
             var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(material));
@@ -2552,6 +2772,8 @@ public class VoiceoverStepExecutor : IStepExecutor, IChangeRequestAwareStepExecu
             return Convert.ToHexString(hash).ToLowerInvariant();
         }
     }
+
+    private const string RunTimelineVoiceMixLibrary = "library";
 
     private sealed record VoiceoverOutputLine(
         string Id,
@@ -2593,5 +2815,7 @@ public class VoiceoverStepExecutor : IStepExecutor, IChangeRequestAwareStepExecu
         // What the speech provider was sent for the line when the project's pronunciations respelled it (the written
         // `text` stays the caption's words). Omitted when it equals `text`. A later change request compares it with the
         // glossary as it stands then, to remake lines whose pronunciation changed. Appended last, additive.
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Spoken = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Spoken = null,
+        // The project voice the line was spoken in (its id), or "library", on a run of the new engine only; absent on every other output. Appended last, additive.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VoiceProject = null);
 }

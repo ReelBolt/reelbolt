@@ -25,7 +25,7 @@ describe('the xfade word table', () => {
   });
 
   it('marks only the words the viewer cannot reproduce exactly as approximate, each with a reason', () => {
-    expect(Object.keys(XFADE_PARITY).sort()).toEqual(['dissolve', 'distance', 'fadegrays', 'hblur']);
+    expect(Object.keys(XFADE_PARITY).sort()).toEqual(['coverdown', 'coverleft', 'coverright', 'coverup', 'dissolve', 'distance', 'fadegrays', 'hblur', 'hlwind', 'hrwind', 'revealdown', 'revealleft', 'revealright', 'revealup', 'vdwind', 'vuwind']);
     for (const entry of Object.values(XFADE_PARITY)) expect(entry.note?.length ?? 0).toBeGreaterThan(10);
     expect(xfadeParityOf('wiperight')).toBe('exact');
     expect(xfadeParityOf('hblur')).toBe('approximate');
@@ -34,7 +34,8 @@ describe('the xfade word table', () => {
 
 describe('xfadePixel against real ffmpeg xfade frames', () => {
   // The fixture frames come from ffmpeg 8 (gbrp inputs, duration 1, 8 fps): frame n is at t = n/8, kernel progress 1 - t.
-  for (const word of XFADE_WORDS) {
+  // The words with no kernel of their own show a dissolve in the viewer (marked approximate); the export applies the real transition.
+  for (const word of XFADE_WORDS.filter((w) => !('coverleft coverright coverup coverdown revealleft revealright revealup revealdown hlwind hrwind vuwind vdwind'.split(' ')).includes(w))) {
     it(`${word} matches within one level per channel`, () => {
       for (const n of ['2', '4', '6']) {
         const expected = bytes((fixture.frames as Record<string, Record<string, string>>)[word][n]);

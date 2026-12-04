@@ -238,6 +238,7 @@ public sealed class ModelCatalogUpgrader(
         bool computeCreated = await GuardedAsync("compute_provider", false, () => EnsureComputeProviderAsync(ct), ct);
         (int ported, bool stamped) = await GuardedAsync("price_port", (0, false), () => PortPricesOnceAsync(ct), ct);
         int variants = await GuardedAsync("video_variants", 0, () => AddVideoResolutionVariantsAsync(ct), ct);
+        await GuardedAsync("speech_default", false, () => EnsurePlatformSpeechDefaultAsync(ct), ct);
 
         ConsolidationReport consolidated = ConsolidationReport.Empty;
         switch (Mode)
@@ -369,6 +370,129 @@ public sealed class ModelCatalogUpgrader(
         {
             await db.SaveChangesAsync(ct);
             logger.LogInformation("Model catalog: created the system compute provider ({ProviderId})", WellKnownModelCatalog.ComputeProviderId);
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// Makes Drama 3 the platform's default <see cref="InferenceProviderCapability.SpeechSynthesis"/> capability so a fresh
+    /// workspace resolves it without choosing. Reuses any platform Fish Audio account; creates one from
+    /// <c>FishAudio:ApiKey</c> (or <c>FISH_AUDIO_API_KEY</c>) when none exists. An organization's own default still wins
+    /// at resolution time. True when it wrote anything.
+    /// </summary>
+    public async Task<bool> EnsurePlatformSpeechDefaultAsync(CancellationToken ct = default)
+    {
+        DateTime now = Now;
+        bool changed = false;
+
+        InferenceProvider? provider = await db.InferenceProviders.IgnoreQueryFilters()
+            .Where(p => p.OrganizationId == null && p.Kind == InferenceProviderKind.FishAudio)
+            .OrderBy(p => p.IsSystem ? 0 : 1)
+            .ThenBy(p => p.CreatedAt)
+            .FirstOrDefaultAsync(ct);
+
+        if (provider is null)
+        {
+            string? key = configuration["FishAudio:ApiKey"]?.Trim();
+            if (string.IsNullOrEmpty(key))
+            {
+                key = Environment.GetEnvironmentVariable("FISH_AUDIO_API_KEY")?.Trim();
+            }
+
+            if (string.IsNullOrEmpty(key))
+            {
+                return false;
+            }
+
+            provider = new InferenceProvider
+            {
+                Id = WellKnownModelCatalog.SpeechProviderId,
+                OrganizationId = null,
+                Name = WellKnownModelCatalog.SpeechProviderName,
+                Kind = InferenceProviderKind.FishAudio,
+                Endpoint = WellKnownModelCatalog.SpeechProviderEndpoint,
+                ApiKeyEncrypted = secrets.Protect(key),
+                ApiKeyLastFour = key.Length >= 4 ? key[^4..] : key,
+                IsEnabled = true,
+                IsSystem = true,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+            db.InferenceProviders.Add(provider);
+            changed = true;
+        }
+
+        InferenceModel? model = await db.InferenceModels.IgnoreQueryFilters()
+            .Include(m => m.Capabilities)
+            .FirstOrDefaultAsync(m => m.ProviderId == provider.Id && m.ModelCode == WellKnownModelCatalog.SpeechModelCode, ct);
+        if (model is null)
+        {
+            model = new InferenceModel
+            {
+                Id = WellKnownModelCatalog.SpeechModelId,
+                ProviderId = provider.Id,
+                OrganizationId = null,
+                ModelCode = WellKnownModelCatalog.SpeechModelCode,
+                DisplayName = WellKnownModelCatalog.SpeechModelDisplayName,
+                IsEnabled = true,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+            db.InferenceModels.Add(model);
+            changed = true;
+        }
+
+        ModelCapability? capability = model.Capabilities
+            .FirstOrDefault(c => c.Capability == InferenceProviderCapability.SpeechSynthesis);
+        if (capability is null)
+        {
+            capability = new ModelCapability
+            {
+                Id = WellKnownModelCatalog.SpeechCapabilityId,
+                ModelId = model.Id,
+                OrganizationId = null,
+                Capability = InferenceProviderCapability.SpeechSynthesis,
+                IsDefault = false,
+                IsEnabled = true,
+                PriceSource = ModelPriceSource.Table,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+            model.Capabilities.Add(capability);
+            changed = true;
+            await db.SaveChangesAsync(ct);
+        }
+
+        List<ModelCapability> others = await db.ModelCapabilities.IgnoreQueryFilters()
+            .Where(c => c.OrganizationId == null
+                        && c.Capability == InferenceProviderCapability.SpeechSynthesis
+                        && c.Id != capability.Id
+                        && c.IsDefault)
+            .ToListAsync(ct);
+        if (others.Count > 0)
+        {
+            foreach (ModelCapability other in others)
+            {
+                other.IsDefault = false;
+            }
+
+            await db.SaveChangesAsync(ct);
+            changed = true;
+        }
+
+        if (!capability.IsDefault)
+        {
+            capability.IsDefault = true;
+            await db.SaveChangesAsync(ct);
+            changed = true;
+        }
+
+        if (changed)
+        {
+            logger.LogInformation(
+                "Model catalog: Drama 3 is the platform default SpeechSynthesis capability (provider {ProviderId})",
+                provider.Id);
         }
 
         return changed;

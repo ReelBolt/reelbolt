@@ -189,3 +189,64 @@ test("callTool: malformed JSON -> throws", async () => {
     return true;
   });
 });
+
+test("catalog passes an abort signal to fetch when given one", async () => {
+  const signals: unknown[] = [];
+  const client = createApiClient({
+    apiBaseUrl: "http://api",
+    fetchImpl: (async (_u: unknown, init: { signal?: AbortSignal }) => {
+      signals.push(init.signal);
+      return new Response(JSON.stringify({ tools: [] }), { status: 200 });
+    }) as unknown as typeof fetch,
+  });
+  const ac = new AbortController();
+  await client.catalog("t", "claude", ac.signal);
+  await client.catalog("t", "claude");
+  assert.equal(signals[0], ac.signal);
+  assert.equal(signals[1], undefined);
+});
+
+test("callTool: sends the client's title and name in headers when clientInfo is known, and omits them without", async () => {
+  const { fn, calls } = makeFetch({ body: { content: [{ type: "text", text: "ok" }] } });
+  const client = createApiClient({ ...base, fetchImpl: fn });
+  await client.callTool("GetProject", {}, undefined, "tok", "chatgpt", { name: "chatgpt-mcp", title: "ChatGPT" });
+  await client.callTool("GetProject", {}, undefined, "tok", undefined, undefined);
+  await client.callTool("GetProject", {}, undefined, "tok", undefined, { name: "   ", title: "\u202E\u200B" });
+  const first = calls[0].init.headers as Record<string, string>;
+  assert.equal(first["X-ReelBolt-Mcp-Client-Title"], "ChatGPT");
+  assert.equal(first["X-ReelBolt-Mcp-Client-Name"], "chatgpt-mcp");
+  for (const c of calls.slice(1)) {
+    const h = c.init.headers as Record<string, string>;
+    assert.equal("X-ReelBolt-Mcp-Client-Title" in h, false);
+    assert.equal("X-ReelBolt-Mcp-Client-Name" in h, false);
+  }
+});
+
+test("callTool: a hostile client name is stripped, capped and percent-encoded in the header", async () => {
+  const { fn, calls } = makeFetch({ body: { content: [{ type: "text", text: "ok" }] } });
+  const client = createApiClient({ ...base, fetchImpl: fn });
+  await client.callTool("GetProject", {}, undefined, "tok", undefined, { name: "\u202Eevil\u0000\n\u200Bname " + "x".repeat(500) });
+  const h = calls[0].init.headers as Record<string, string>;
+  const decoded = decodeURIComponent(h["X-ReelBolt-Mcp-Client-Name"]);
+  assert.ok(decoded.length <= 64);
+  assert.match(decoded, /^evil name x+$/);
+  assert.match(h["X-ReelBolt-Mcp-Client-Name"], /^[\x20-\x7E]+$/, "header value is plain ASCII");
+});
+
+test("callTool: a lone surrogate or an emoji cut at the cap never fails the call; the header is valid or absent", async () => {
+  for (const name of ["\uD800", "Chat\uD800GPT", "x".repeat(63) + "\u{1F600}", "\u{1F600}".repeat(100)]) {
+    const { fn, calls } = makeFetch({ body: { content: [{ type: "text", text: "ok" }] } });
+    const client = createApiClient({ ...base, fetchImpl: fn });
+    const res = await client.callTool("GetProject", {}, undefined, "tok", undefined, { name, title: name });
+    assert.equal(res.isError, false);
+    const h = calls[0].init.headers as Record<string, string>;
+    for (const key of ["X-ReelBolt-Mcp-Client-Name", "X-ReelBolt-Mcp-Client-Title"]) {
+      if (key in h) {
+        assert.match(h[key], /^[\x20-\x7E]+$/);
+        const decoded = decodeURIComponent(h[key]);
+        assert.ok(Array.from(decoded).length <= 64);
+        assert.doesNotThrow(() => encodeURIComponent(decoded));
+      }
+    }
+  }
+});

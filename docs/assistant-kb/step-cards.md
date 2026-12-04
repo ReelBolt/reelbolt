@@ -33,12 +33,19 @@ Generated from the step catalog; do not edit by hand.
 - Agent step. Runs one AI agent with its prompt and tools and records its answer as the step's output.
 - Cost: Uses credits.
 - Needs: project files of the role the step reads (check WL010)
+- Needs: an earlier video analysis step (check WL036)
+- Needs: an earlier step that writes each lane this step reads (check WL037)
+- Needs: only lane names from the closed list (check WL038)
 - Needs: An agent chosen on the step
 - Produces: The agent's text or schema-checked JSON answer
 - Read by: Any later step
+- Timeline lanes (reads and writes, undeclared means all): cut, sound, music, voice, captions, graphics, motion, grade, effects, notes, script, direction, plates, composition
 - Pairs with Voiceover: the Voiceover source names this step when it writes the lines
 - Pairs with VideoCompile: reads an editor, planner or supervisor agent's decision by step order
 - Common mistake WL010 source-media-missing, fix: Upload the missing media to the project
+- Common mistake WL036 timeline-writer-without-analysis, fix: Add the missing step
+- Common mistake WL037 timeline-lane-never-written, fix: Change the step setting the message names
+- Common mistake WL038 timeline-lane-unknown, fix: Change the step setting the message names
 <!-- step-card:end Agent -->
 
 ## Conditional
@@ -115,10 +122,19 @@ Generated from the step catalog; do not edit by hand.
 
 - Parallel step. Runs several agents at the same time and merges their answers into one list.
 - Cost: Uses credits.
+- Needs: Parallel members with disjoint write lanes, none of them cut (check WL035)
+- Needs: an earlier video analysis step (check WL036)
+- Needs: an earlier step that writes each lane this step reads (check WL037)
+- Needs: only lane names from the closed list (check WL038)
 - Needs: Two or more agents chosen on the step
 - Produces: A list of each agent's answer
 - Read by: Any later step
+- Timeline lanes (reads and writes, undeclared means all): cut, sound, music, voice, captions, graphics, motion, grade, effects, notes, script, direction, plates, composition
 - Pairs with Agent: a later agent can read the merged answers
+- Common mistake WL035 parallel-lanes-conflict, fix: Change the step setting the message names
+- Common mistake WL036 timeline-writer-without-analysis, fix: Add the missing step
+- Common mistake WL037 timeline-lane-never-written, fix: Change the step setting the message names
+- Common mistake WL038 timeline-lane-unknown, fix: Change the step setting the message names
 <!-- step-card:end Parallel -->
 
 ## Extract
@@ -584,3 +600,49 @@ Generated from the step catalog; do not edit by hand.
 - Pairs with VideoCompile: the enhanced video can be the source
 - Common mistake WL015 egress-permission-missing, fix: Fill in the app field the message names, on the run page
 <!-- step-card:end VideoEnhance -->
+
+## Team
+
+A Team step lets several agent steps of different crafts (a lead, members, a reviewer, optional advisers) work one timeline together in turns, talking through notes, hand-offs and a board, until the lead ends the session and the reviewer's score, the free checks and the bounds agree. Every seat is an ordinary agent step named by its step number; the template fixes who is in the team and the lead may only reorder or skip inside it. A session never fails a run for not converging: a bound ends it at the best revision.
+
+What to put in the brief: Say what the film should be; the team splits it among the crafts.
+
+Typical mistakes: A seat that is not an agent step, a step in two teams, or no credit ceiling for the session.
+
+<!-- step-card:begin Team -->
+Generated from the step catalog; do not edit by hand.
+
+- Team step. Lets several agents of different crafts work one timeline as a team with a lead and a reviewer, until the film is right or a bound is hit.
+- Cost: Uses credits.
+- Needs: a plan that includes the feature or resolution (check WL007)
+- Needs: member steps that are agent steps of the same workflow, each in one team only (check WL039)
+- Needs: at least one and at most eight agent nodes, existing stations, a writer for every lane that is read, a session ceiling (check WL040)
+- Needs: The member steps named on the step
+- Needs: A run timeline
+- Produces: A finished timeline revision and the team's open notes
+- Read by: Any later step
+- Pairs with TimelineRender: renders the revision the team ends on
+- Common mistake WL007 plan-not-entitled, fix: Choose a different plan, resolution or step
+- Common mistake WL039 team-roster-invalid, fix: Point the reference at the right earlier step
+- Common mistake WL040 team-workflow-invalid, fix: Change the step setting the message names
+<!-- step-card:end Team -->
+
+## ResolveRunTimeline
+
+A ResolveRunTimeline step is a hidden step the new engine inserts directly before a video edit step. It reads the analysis and the story decision from earlier steps, resolves the cut through the shared cut planner, writes the cut onto the run timeline and keeps the resolved spans the render lays the film from. It is never offered, never authored and never cached: the engine, not a recipe, decides it. A run whose cut cannot be resolved is refused rather than rendered from a guess.
+
+What to put in the brief: Nothing; the step reads the same brief, style and decision the video edit step reads.
+
+Typical mistakes: None from a recipe author, because the step cannot be added by hand; a run the new engine refuses names the setting or part of the film it cannot make yet.
+
+<!-- step-card:begin ResolveRunTimeline -->
+Generated from the step catalog; do not edit by hand.
+
+- ResolveRunTimeline step. Resolves the run timeline's cut from the analysis and the story decision. Run only by the new engine, never authored.
+- Cost: No credits.
+- Needs: A video analysis step
+- Needs: A story decision
+- Produces: The run timeline's cut and the resolved spans the film is laid from
+- Read by: Any later step
+- Pairs with TimelineRender: renders the run timeline the resolver writes
+<!-- step-card:end ResolveRunTimeline -->

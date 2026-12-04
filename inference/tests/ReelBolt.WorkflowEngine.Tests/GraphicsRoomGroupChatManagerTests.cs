@@ -27,7 +27,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// </summary>
 public class GraphicsRoomGroupChatManagerTests
 {
-    private static readonly HashSet<string> OfferedIds = new(StringComparer.Ordinal) { "p0", "p1", "p2" };
+    private static readonly HashSet<string> OfferedIds = new(StringComparer.Ordinal) { "p0", "p1", "p2", "p3" };
 
     private static GraphicsRoomStepConfig BuildConfig(
         int rounds = 2,
@@ -159,6 +159,31 @@ public class GraphicsRoomGroupChatManagerTests
     }
 
     [Fact]
+    public async Task Different_offered_placement_id_mentions_each_round_keep_the_room_running_past_the_minimum_rounds()
+    {
+        GraphicsRoomStepConfig config = BuildConfig(rounds: 3, maxTurns: 11, termination: EditRoomTerminationMode.Converged, minConvergenceRounds: 2);
+        string[] ids = ["p0", "p1", "p2", "p3"];
+        int turn = -1;
+        string Next() => $"I propose {ids[Interlocked.Increment(ref turn) % ids.Length]}.";
+        IReadOnlyList<AIAgent> participants =
+        [
+            new FakeAgent("Seat0", Next),
+            new FakeAgent("Seat0", Next),
+            new FakeAgent("Seat1", Next),
+            new FakeAgent("Seat1", Next),
+            new FakeAgent("Seat2", Next),
+            new FakeAgent("Seat2", Next),
+            new FakeAgent("Director", "Still discussing."),
+            new FakeAgent("Director", "Still discussing.")
+        ];
+
+        (IReadOnlyList<ChatMessage> transcript, GraphicsRoomGroupChatManager manager) = await RunRoomAsync(config, participants);
+
+        manager.TerminationReason.Should().BeNull("each round's seats mention different ids, so no two rounds agree");
+        (transcript.Count - 1).Should().Be(11, "the room runs its three seat rounds and then the director to the ceiling");
+    }
+
+    [Fact]
     public async Task FixedTurns_ignores_a_sentinel_and_runs_to_the_ceiling()
     {
         GraphicsRoomStepConfig config = BuildConfig(rounds: 1, maxTurns: 5, termination: EditRoomTerminationMode.FixedTurns);
@@ -229,6 +254,7 @@ public class GraphicsRoomGroupChatManagerTests
     {
         private readonly string _name;
         private readonly string _text;
+        private readonly Func<string>? _textFactory;
 
         public FakeAgent(string name, string text)
         {
@@ -236,7 +262,16 @@ public class GraphicsRoomGroupChatManagerTests
             _text = text;
         }
 
+        public FakeAgent(string name, Func<string> text)
+        {
+            _name = name;
+            _text = string.Empty;
+            _textFactory = text;
+        }
+
         public override string Name => _name;
+
+        private string NextText() => _textFactory?.Invoke() ?? _text;
 
         protected override ValueTask<AgentSession> CreateSessionCoreAsync(CancellationToken cancellationToken) =>
             ValueTask.FromResult<AgentSession>(new FakeSession());
@@ -251,14 +286,14 @@ public class GraphicsRoomGroupChatManagerTests
 
         protected override Task<AgentResponse> RunCoreAsync(
             IEnumerable<ChatMessage> messages, AgentSession? session, AgentRunOptions? options, CancellationToken cancellationToken) =>
-            Task.FromResult(new AgentResponse(new ChatMessage(ChatRole.Assistant, _text) { AuthorName = _name }));
+            Task.FromResult(new AgentResponse(new ChatMessage(ChatRole.Assistant, NextText()) { AuthorName = _name }));
 
         protected override async IAsyncEnumerable<AgentResponseUpdate> RunCoreStreamingAsync(
             IEnumerable<ChatMessage> messages, AgentSession? session, AgentRunOptions? options,
             [EnumeratorCancellation] CancellationToken cancellationToken)
         {
             await Task.Yield();
-            yield return new AgentResponseUpdate(ChatRole.Assistant, _text) { AuthorName = _name };
+            yield return new AgentResponseUpdate(ChatRole.Assistant, NextText()) { AuthorName = _name };
         }
     }
 }

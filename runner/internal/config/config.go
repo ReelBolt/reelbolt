@@ -17,7 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/governor"
+	"github.com/ReelBolt/reelbolt/runner/internal/governor"
 	"time"
 )
 

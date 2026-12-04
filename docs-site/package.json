@@ -1,6 +1,6 @@
 {
   "name": "reelbolt-docs",
-  "version": "0.4.0-alpha",
+  "version": "0.5.0",
   "private": true,
   "description": "ReelBolt documentation site (the user guide), built from /docs/user-guide with Docusaurus.",
   "scripts": {

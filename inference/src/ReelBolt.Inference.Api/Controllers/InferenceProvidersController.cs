@@ -595,6 +595,8 @@ public class InferenceProvidersController : ControllerBase
     /// FishAudio can only serve SpeechSynthesis and Transcription — Fish Audio publishes a
     /// text-to-speech (<c>POST /v1/tts</c>) and a speech-to-text (<c>POST /v1/asr</c>) endpoint and
     /// nothing else.
+    /// FalAi serves Transcription through the hosted ElevenLabs Scribe v2 queue endpoint; the client
+    /// takes a presigned GET URL, so this capability does not change the stream-based default path.
     /// </summary>
     internal static bool IsUnsupportedCombination(
         InferenceProviderKind kind,
@@ -859,13 +861,6 @@ public class InferenceProvidersController : ControllerBase
             return true;
         }
 
-        // FalAi restrictions. Same "serves exactly these" shape as MiniMax, OpenJev and FishAudio, and
-        // it is not optional: Chat, Vision, Transcription and Decision have no per-kind rule of their
-        // own because this method falls through to ALLOW, so without this block a FalAi CHAT row would
-        // be accepted at the API boundary while the capability table said the kind serves segmentation
-        // and depth only. That exact hole was found by
-        // PriceCoverageTests.Capability_table_agrees_with_the_admin_boundary_for_every_pair when
-        // BlackForestLabs landed; this rule exists so the same hole cannot open twice.
         if (kind == InferenceProviderKind.FalAi &&
             capability != InferenceProviderCapability.Segmentation &&
             capability != InferenceProviderCapability.Depth &&
@@ -877,15 +872,17 @@ public class InferenceProvidersController : ControllerBase
             capability != InferenceProviderCapability.FrameInterpolation &&
             capability != InferenceProviderCapability.VideoOutpaint &&
             capability != InferenceProviderCapability.LipSync &&
+            capability != InferenceProviderCapability.Transcription &&
             !ImageJobCapabilities.IsImageJob(capability))
         {
             error = "FalAi providers can serve Segmentation, Depth, VideoSegmentation, VideoGeneration, MusicGeneration, " +
-                    "SoundEffectGeneration, AudioIsolation, VideoUpscale, FrameInterpolation, VideoOutpaint, LipSync and the image capabilities " +
+                    "SoundEffectGeneration, AudioIsolation, VideoUpscale, FrameInterpolation, VideoOutpaint, LipSync, Transcription and the image capabilities " +
                     "(ImageGeneration, ImageEdit, ImageErase, ImageFill, ImageExpand, ImageBackgroundReplace, " +
                     "ImageRelight, ImageUpscale) and nothing else - fal.ai's queue hosts segmentation, depth, " +
-                    "text-prompted video segmentation, image generation / editing and video generation " +
-                    "endpoints (FalAiVideoCatalog, fal-ai/sam-3-1/video-rle), and this " +
-                    "platform configures no chat, vision, transcription, decision, embedding or speech endpoint " +
+                    "text-prompted video segmentation, image generation / editing, video generation and hosted " +
+                    "transcription endpoints (FalAiVideoCatalog, fal-ai/sam-3-1/video-rle, " +
+                    "fal-ai/elevenlabs/speech-to-text/scribe-v2), and this " +
+                    "platform configures no chat, vision, decision, embedding or speech-synthesis endpoint " +
                     "through it. Use 'FalAi' " +
                     "for those, 'AzureOpenAI', 'OpenAICompatible', 'Anthropic', 'Gemini' or " +
                     "'DeepSeek' for chat and vision, 'AzureOpenAI', 'OpenAICompatible' or 'FishAudio' for " +

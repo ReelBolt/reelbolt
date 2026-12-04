@@ -64,8 +64,8 @@ public class InsertContentRefTests
 
         config.InsertContentRef.Should().BeNull();
         config.InsertContents![0].InsertContentRef.Should().BeNull();
-        VideoCompileStepExecutor.PickInsertContent(config, Region("r1")).Should().Be((Id2, (InsertContentFit?)null));
-        VideoCompileStepExecutor.PickInsertContent(config, Region("r2")).Should().Be((Id1, (InsertContentFit?)null));
+        ScreenInsertResolver.PickInsertContent(config, Region("r1")).Should().Be((Id2, (InsertContentFit?)null));
+        ScreenInsertResolver.PickInsertContent(config, Region("r2")).Should().Be((Id1, (InsertContentFit?)null));
     }
 
     [Fact]

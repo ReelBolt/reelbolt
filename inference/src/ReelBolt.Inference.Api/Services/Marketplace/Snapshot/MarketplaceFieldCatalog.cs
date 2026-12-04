@@ -132,7 +132,7 @@ internal static class MarketplaceFieldCatalog
             "ExtractStepConfig.SortBy", "ExtractStepConfig.IdsPath",
             "ExtractStepConfig.RecordsPath", "ExtractStepConfig.Categories",
             "ExtractStepConfig.IncludeExtensions", "ExtractStepConfig.ExcludePathContains",
-            "ExtractExpectation.RequiredPaths", "ExtractExpectation.NonEmptyStringPaths"
+            "ExtractExpectation.RequiredPaths", "ExtractExpectation.NonEmptyStringPaths", "TeamStepConfig.Shape"
         })
             r[key] = FieldRule.Keep;
 
@@ -146,6 +146,8 @@ internal static class MarketplaceFieldCatalog
             "VideoEnhanceStepConfig.Prompt", "ImageGenerateStepConfig.Prompt", "ImageGenerateStepConfig.Instruction", "ImageGenerateStepConfig.ItemList"
         })
             r[key] = FieldRule.Text;
+
+        r["TeamStepConfig.Shape"] = FieldRule.Keep;
 
         // ---- audio cleanup: the hosted-model provider is an open slot; the upload consent is never carried (a copy starts with it off) ----
         r["AudioCleanupStepConfig.ProviderId"] = FieldRule.Slot(PortableSlotKinds.Provider);
@@ -163,6 +165,8 @@ internal static class MarketplaceFieldCatalog
         // ---- follow a tracked subject: a track id of the analysis, a closed shape (r1, g2) ----
         r["FollowSubjectRequest.TrackId"] = FieldRule.Keep;
         r["EventMoveRequest.EventId"] = FieldRule.Keep;
+        // A transcript word id of the analysis (w3): closed shape (MotionReasons.IsWordId), never text or a time; same class as EventId.
+        r["EventMoveRequest.WordId"] = FieldRule.Keep;
         r["FlashCueRequest.EventId"] = FieldRule.Keep;
         r["VideoRegionEffect.FromEventId"] = FieldRule.Keep;
         r["VideoRegionEffect.ToEventId"] = FieldRule.Keep;

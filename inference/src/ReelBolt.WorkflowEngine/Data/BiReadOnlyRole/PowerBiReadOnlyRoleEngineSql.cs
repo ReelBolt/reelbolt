@@ -88,6 +88,8 @@ public static class PowerBiReadOnlyRoleEngineSql
                 "pending_resume",
                 "project_id",
                 "queued_at",
+                "renderer",
+                "renderer_reason",
                 "resume_count",
                 "snapshot_definition_id",
                 "started_at",
@@ -119,12 +121,21 @@ public static class PowerBiReadOnlyRoleEngineSql
                 "reused_from_step_result_id",
                 "runner_id",
                 "runner_job_id",
+                "station_use_index",
                 "status",
                 "superseded_at",
                 "timeline_storage_key",
                 "tokens_used",
                 "workflow_execution_id",
-                "workflow_step_id"
+                "workflow_step_id",
+                "cached_input_tokens",
+                "chars_compacted",
+                "compacted_calls",
+                "input_chars",
+                "iteration_cap_reached",
+                "model_calls",
+                "peak_context_chars",
+                "tool_call_count"
             },
             ["runner_jobs"] = new[]
             {
@@ -196,6 +207,7 @@ BEGIN
       current_step_id, design_system_pin_json, first_started_at, heartbeat_at, id, initiated_by_user_id,
       initiator, iteration_count, lease_expires_at, lease_owner, organization_id,
       output_format_override, output_resolution, pending_resume, project_id, queued_at,
+      renderer, renderer_reason,
       resume_count, snapshot_definition_id, started_at, status, workflow_definition_id)
       ON workflow_executions TO powerbi_ro;
     GRANT SELECT (artifact_storage_key, cached_tokens_saved, completed_at,
@@ -203,8 +215,10 @@ BEGIN
       failure_class, failure_code, from_cache, from_runner, id, input_tokens,
       is_pinned, iteration_number, output_storage_key, output_tokens,
       primary_model_name, primary_provider_id, reused_from_step_result_id,
-      runner_id, runner_job_id, status, superseded_at, timeline_storage_key, tokens_used,
-      workflow_execution_id, workflow_step_id)
+      runner_id, runner_job_id, station_use_index, status, superseded_at, timeline_storage_key, tokens_used,
+      workflow_execution_id, workflow_step_id,
+      cached_input_tokens, chars_compacted, compacted_calls, input_chars, iteration_cap_reached, model_calls,
+      peak_context_chars, tool_call_count)
       ON workflow_step_results TO powerbi_ro;
     GRANT SELECT (attempt, completed_at, created_at, error_class, execution_id, gateway_instance, id,
       idempotency_key, lease_epoch, lease_expires_at, lease_owner_runner_id, max_attempts,
@@ -223,6 +237,29 @@ END $$;";
         @"DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='powerbi_ro') THEN GRANT SELECT (api_key_id) ON workflow_executions TO powerbi_ro; END IF; END $$;";
 
     /// <summary>
+    /// StepLoopFactsColumnGrantSql: grants the BI role the eight per-step loop-fact columns added to
+    /// <c>workflow_step_results</c> by <c>AddStepLoopFacts</c> (counts and sizes only). Guarded on the role
+    /// existing. The registry block is not re-run by later migrations, so that migration calls this from its Up.
+    /// </summary>
+    public const string StepLoopFactsColumnGrantSql =
+        @"DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='powerbi_ro') THEN GRANT SELECT (cached_input_tokens, chars_compacted, compacted_calls, input_chars, iteration_cap_reached, model_calls, peak_context_chars, tool_call_count) ON workflow_step_results TO powerbi_ro; END IF; END $$;";
+
+    /// <summary>
+    /// RendererColumnGrantSql: grants the BI role the <c>workflow_executions.renderer</c> and <c>renderer_reason</c> columns added by
+    /// <c>AddExecutionRenderer</c>. Guarded on the role existing; the registry block is not re-run by later migrations.
+    /// </summary>
+    public const string RendererColumnGrantSql =
+        @"DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='powerbi_ro') THEN GRANT SELECT (renderer, renderer_reason) ON workflow_executions TO powerbi_ro; END IF; END $$;";
+
+    /// <summary>
+    /// StationUseIndexColumnGrantSql: grants the BI role the <c>workflow_step_results.station_use_index</c> column added by
+    /// <c>AddTeamStationUseIndex</c> (a station's use ordinal, an index and nothing of the content). Guarded on the role existing.
+    /// The registry block is not re-run by later migrations, so that migration calls this from its Up.
+    /// </summary>
+    public const string StationUseIndexColumnGrantSql =
+        @"DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='powerbi_ro') THEN GRANT SELECT (station_use_index) ON workflow_step_results TO powerbi_ro; END IF; END $$;";
+
+    /// <summary>
     /// Down: revoke both grant forms unconditionally - the table-level entry and the column-level grants
     /// for the two column-granted tables - so the role returns to a known state whichever revision of
     /// <see cref="Up"/> ran first. Guarded on <c>powerbi_ro</c> existing, since a REVOKE from a missing
@@ -237,6 +274,7 @@ BEGIN
       current_step_id, design_system_pin_json, first_started_at, heartbeat_at, id, initiated_by_user_id,
       initiator, iteration_count, lease_expires_at, lease_owner, organization_id,
       output_format_override, output_resolution, pending_resume, project_id, queued_at,
+      renderer, renderer_reason,
       resume_count, snapshot_definition_id, started_at, status, workflow_definition_id)
       ON workflow_executions FROM powerbi_ro;
     REVOKE SELECT (artifact_storage_key, cached_tokens_saved, completed_at,
@@ -244,8 +282,10 @@ BEGIN
       failure_class, failure_code, from_cache, from_runner, id, input_tokens,
       is_pinned, iteration_number, output_storage_key, output_tokens,
       primary_model_name, primary_provider_id, reused_from_step_result_id,
-      runner_id, runner_job_id, status, superseded_at, timeline_storage_key, tokens_used,
-      workflow_execution_id, workflow_step_id)
+      runner_id, runner_job_id, station_use_index, status, superseded_at, timeline_storage_key, tokens_used,
+      workflow_execution_id, workflow_step_id,
+      cached_input_tokens, chars_compacted, compacted_calls, input_chars, iteration_cap_reached, model_calls,
+      peak_context_chars, tool_call_count)
       ON workflow_step_results FROM powerbi_ro;
     REVOKE SELECT (attempt, completed_at, created_at, error_class, execution_id, gateway_instance, id,
       idempotency_key, lease_epoch, lease_expires_at, lease_owner_runner_id, max_attempts,

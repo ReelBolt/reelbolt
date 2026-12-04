@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/governor"
+	"github.com/ReelBolt/reelbolt/runner/internal/governor"
 )
 
 // TrayState is what the tray icon, its tooltip and the menu's first line say.

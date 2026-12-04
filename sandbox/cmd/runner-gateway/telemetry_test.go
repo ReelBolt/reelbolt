@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/telemetrywire"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/telemetrywire"
 )
 
 const telemetryCrash = `{"schema":"reelbolt.telemetry/1","kind":"crash","id":"0123456789abcdef0123456789abcdef",` +

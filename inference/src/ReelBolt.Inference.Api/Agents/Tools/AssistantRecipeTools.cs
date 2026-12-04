@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using ReelBolt.Inference.Api.Controllers;
+using ReelBolt.Inference.Api.Controllers.Dto;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.Assistant;
 using ReelBolt.Inference.Api.Services.Auth;
@@ -62,6 +63,9 @@ public sealed partial class AssistantRecipeTools
     private readonly IPlanGateService? _planGate;
     private readonly StepProviderOwnershipValidator _providerOwnership;
     private readonly AppInputValueValidator? _appInputs;
+    private readonly IAppInputModelResolverSource? _appModels;
+    private readonly INonWorkflowChargeService? _charges;
+    private readonly TimeProvider _clock;
 
     public AssistantRecipeTools(
         InferenceApiDbContext db,
@@ -76,9 +80,15 @@ public sealed partial class AssistantRecipeTools
         IWorkflowLinter? linter = null,
         IPlanGateService? planGate = null,
         StepProviderOwnershipValidator? providerOwnership = null,
-        AppInputValueValidator? appInputs = null)
+        AppInputValueValidator? appInputs = null,
+        IAppInputModelResolverSource? appModels = null,
+        INonWorkflowChargeService? charges = null,
+        TimeProvider? clock = null)
     {
         _appInputs = appInputs;
+        _appModels = appModels;
+        _charges = charges;
+        _clock = clock ?? TimeProvider.System;
         _db = db;
         _projectAccess = projectAccess;
         _readiness = readiness;
@@ -325,8 +335,12 @@ public sealed partial class AssistantRecipeTools
         {
             WorkflowDefinition? workflow = await _db.WorkflowDefinitions.AsNoTracking()
                 .Include(w => w.Steps)
-                .FirstOrDefaultAsync(w => w.Id == id && w.ProjectId == project.Id && w.Kind == WorkflowDefinitionKind.Standard, ct);
+                .FirstOrDefaultAsync(w => w.Id == id && w.ProjectId == project.Id && w.Kind != WorkflowDefinitionKind.ExecutionSnapshot, ct);
             if (workflow is null)
+                return new { error = "workflow not found" };
+            if (workflow.Kind == WorkflowDefinitionKind.TimelineRender)
+                return await EstimateTimelineRenderAsync(project, workflow, ct);
+            if (workflow.Kind != WorkflowDefinitionKind.Standard)
                 return new { error = "workflow not found" };
             steps = [.. workflow.Steps.OrderBy(s => s.StepOrder)];
             subject = workflow.Name;
@@ -365,18 +379,35 @@ public sealed partial class AssistantRecipeTools
             steps = dry;
             if (template.AppManifest is { } recipeManifest)
             {
-                // The recipe's defaults (and the brief's inputs) decide its branch; models are the steps' own (none chosen yet).
-                AppInputGateResult gate = AppInputValueValidator.Evaluate(recipeManifest, [.. dry], brief?.Inputs, brief?.Notes, forEstimate: true);
-                if (gate is { Refused: false, Applies: true, BoundSteps: { } bound, ReachableStepOrders: { } reachable })
+                // The recipe's defaults (and the brief's inputs) decide its branch; a chosen model is re-resolved against the
+                // caller's organization's selectable models (platform + own rows only), exactly as a saved workflow's estimate does.
+                IReadOnlyList<AppModelCandidate>? candidates = _appModels is not null && AppInputValueValidator.UsesModelInputs(recipeManifest)
+                    ? await _appModels.CandidatesAsync(project.OrganizationId, project.Id, ct)
+                    : null;
+                OrganizationEntitlementSet? plan = _entitlements is not null && brief?.Inputs is { Count: > 0 } && AppInputValueValidator.UsesModelInputs(recipeManifest)
+                    ? await _entitlements.GetAsync(project.OrganizationId, ct)
+                    : null;
+                AppInputGateResult gate = AppInputValueValidator.Evaluate(
+                    recipeManifest, [.. dry], brief?.Inputs, brief?.Notes, forEstimate: true, candidates: candidates, plan: plan);
+                if (gate.Refused)
+                    return new { error = gate.Message, code = gate.Code, inputId = gate.InputId };
+                if (gate is { Applies: true, BoundSteps: { } bound, ReachableStepOrders: { } reachable })
                 {
                     steps = [.. bound.OrderBy(s => s.StepOrder)];
                     charged = reachable;
+                    agentModels = gate.AgentModels;
+                    stepModels = gate.StepModels;
                 }
             }
 
             recipeTitle = RecipeFit.Describe(template).Title;
             subject = recipeTitle;
         }
+
+        TimelineRenderQueue.WorkflowRenderEstimate? renderEstimate = workflowId is not null
+            ? await TimelineRenderQueue.EstimateWorkflowRenderStepsAsync(
+                _db, _entitlements, _charges, _costEstimator, _clock, project, steps, ct)
+            : null;
 
         using IDisposable chosenModels = ReelBolt.Shared.Metering.AppAgentModelAmbient.Enter(agentModels, stepModels);
         // The paid items are the ones the chosen branch runs.
@@ -394,6 +425,7 @@ public sealed partial class AssistantRecipeTools
         // name) are fenced for the model, once, on every return path, after the result is complete.
         JsonObject Done()
         {
+            AttachRenderEstimate(result, renderEstimate);
             if (communitySubject)
                 AssistantMarketplaceTools.FenceProposal(result, "workflowName", "paidItems", "summary");
             return result;
@@ -426,7 +458,9 @@ public sealed partial class AssistantRecipeTools
 
         result["billingEnabled"] = true;
         result["basis"] = estimate.HasHistory ? "past runs of this workspace" : "typical figures (no history yet)";
-        result["usualCredits"] = new JsonObject { ["low"] = Round(low), ["high"] = Round(high) };
+        // A run whose only cost is plan-sourced generated video has no usual range (0-0 says nothing): leave it out, the "up to" figure follows.
+        if (high > 0)
+            result["usualCredits"] = new JsonObject { ["low"] = Round(low), ["high"] = Round(high) };
         if (typical > 0)
             result["typicalCredits"] = Round(typical);
         result["neededToStartCredits"] = Round(required);
@@ -441,6 +475,94 @@ public sealed partial class AssistantRecipeTools
             ? $"{subject} {wording}."
             : CreditCostWording.RunCostUnknown;
         return Done();
+    }
+
+    private async Task<object> EstimateTimelineRenderAsync(Project project, WorkflowDefinition workflow, CancellationToken ct)
+    {
+        TimelineRenderQueue.WorkflowRenderEstimate? render = await TimelineRenderQueue.EstimateWorkflowRenderStepsAsync(
+            _db, _entitlements, _charges, _costEstimator, _clock, project, workflow.Steps, ct);
+        if (render is null)
+            return new { error = "workflow not found" };
+
+        JsonObject result = new()
+        {
+            ["projectName"] = project.Name,
+            ["workflowName"] = workflow.Name,
+            ["costClass"] = AppCostClass.UsesCredits,
+            ["billingEnabled"] = render.BillingEnabled
+        };
+        if (render.PlanViolation is { } violation)
+        {
+            result["planGate"] = JsonSerializer.SerializeToNode(violation.ToBody(), Json);
+            result["affordable"] = false;
+            result["paidItems"] = new JsonArray();
+            return result;
+        }
+
+        if (render.Unavailable)
+        {
+            result["renderCreditsUnavailable"] = true;
+            result["affordable"] = false;
+            result["paidItems"] = new JsonArray();
+            return result;
+        }
+
+        if (!render.BillingEnabled)
+        {
+            result["summary"] = "Credits are not metered on this workspace, so this render is not priced in credits.";
+            result["paidItems"] = new JsonArray();
+            return result;
+        }
+
+        result["usualCredits"] = new JsonObject
+        {
+            ["low"] = Round(render.CreditsLow),
+            ["high"] = Round(render.CreditsHigh)
+        };
+        result["neededToStartCredits"] = Round(render.Credits);
+        result["acceptEstimateCredits"] = render.AcceptFigure;
+        result["balanceCredits"] = Round(render.BalanceCredits);
+        result["affordable"] = render.Affordable;
+        result["estimateSeconds"] = render.Estimates.FirstOrDefault(e => e.BillingEnabled)?.EstimateSeconds;
+        result["paidItems"] = new JsonArray(
+            new JsonObject { ["step"] = workflow.Name, ["item"] = "a timeline render" });
+        result["summary"] = System.FormattableString.Invariant(
+            $"This render needs {render.Credits:0.##} credits (low {render.CreditsLow:0.##}, high {render.CreditsHigh:0.##}).");
+        return result;
+    }
+
+    private static void AttachRenderEstimate(JsonObject result, TimelineRenderQueue.WorkflowRenderEstimate? render)
+    {
+        if (render is null)
+            return;
+        if (render.PlanViolation is { } violation)
+        {
+            result["renderPlanGate"] = JsonSerializer.SerializeToNode(violation.ToBody(), Json);
+            return;
+        }
+
+        if (render.Unavailable)
+        {
+            result["renderCreditsUnavailable"] = true;
+            return;
+        }
+
+        if (!render.BillingEnabled)
+            return;
+
+        result["renderCredits"] = new JsonObject
+        {
+            ["low"] = Round(render.CreditsLow),
+            ["high"] = Round(render.CreditsHigh),
+            ["neededToStartCredits"] = Round(render.Credits),
+            ["acceptEstimateCredits"] = render.AcceptFigure,
+            ["balanceCredits"] = Round(render.BalanceCredits),
+            ["affordable"] = render.Affordable,
+            ["renderSteps"] = render.Estimates.Count
+        };
+        double needed = result["neededToStartCredits"] is JsonValue value && value.TryGetValue(out double current) ? current : 0;
+        if (render.AcceptFigure > needed)
+            result["neededToStartCredits"] = render.AcceptFigure;
     }
 
     private static double Round(double credits) => Math.Round(credits, 2);

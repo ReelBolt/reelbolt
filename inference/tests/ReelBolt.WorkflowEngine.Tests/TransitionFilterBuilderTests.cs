@@ -86,7 +86,8 @@ public class TransitionFilterBuilderTests
 
         string? suffix = TransitionFilterBuilder.BuildDipCutVideoFilterSuffix(seams, timeline);
 
-        suffix.Should().Be("fade=t=out:st=9.8:d=0.2:color=black,fade=t=in:st=10:d=0.2:color=black");
+        suffix.Should().Be("fade=t=out:st=9.8:d=0.2:color=black:enable='between(t,9.8,10)'," +
+            "fade=t=in:st=10:d=0.2:color=black:enable='between(t,10,10.2)'");
     }
 
     [Fact]

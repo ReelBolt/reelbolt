@@ -7,7 +7,7 @@ import (
 	"log"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // This file is the runner-facing half of the job state machine: claiming work

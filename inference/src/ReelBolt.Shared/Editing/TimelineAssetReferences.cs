@@ -1,3 +1,5 @@
+using ReelBolt.Shared.Data.Models;
+
 namespace ReelBolt.Shared.Editing;
 
 /// <summary>P7/P8: the asset references a document carries — media sources (root, nested and multicam angles) and LUT files.</summary>
@@ -44,8 +46,15 @@ public static class TimelineAssetReferences
                     case MediaClip clip:
                         yield return clip.AssetRef;
                         break;
-                    case InsertClip { AssetRef: { } insertRef }:
-                        yield return insertRef;
+                    case InsertClip insert:
+                        if (insert.AssetRef is { } insertRef) yield return insertRef;
+                        if (insert.InsertIntent?.Content is { } intentContent && IntentContentRef(intentContent) is { } intentRef)
+                            yield return intentRef;
+                        foreach (InsertPlate? plate in insert.Plates ?? [])
+                        {
+                            if (plate?.AssetRef is { } plateRef) yield return plateRef;
+                        }
+
                         break;
                     case MulticamClip multicam:
                         foreach (MulticamAngle? angle in multicam.Angles ?? [])
@@ -57,6 +66,19 @@ public static class TimelineAssetReferences
             }
         }
     }
+
+    /// <summary>
+    /// N41: the asset an insert intent's content names, when it names one the document can stage (a project file or a
+    /// step result). A <c>Step</c> reference is resolved from the compile's own step history and has no document asset.
+    /// </summary>
+    public static AssetRef? IntentContentRef(ReelBolt.Shared.Workflows.InsertContentRef content) => content.Kind switch
+    {
+        ReelBolt.Shared.Workflows.InsertContentRef.ProjectFileKind when content.ProjectFileId is Guid fileId =>
+            new AssetRef(AssetRefKind.ProjectFile, fileId, null),
+        ReelBolt.Shared.Workflows.InsertContentRef.StepResultKind when content.StepResultId is Guid resultId =>
+            new AssetRef(AssetRefKind.StepResult, null, resultId),
+        _ => null
+    };
 
     /// <summary>
     /// Every step result an item's provenance names (the step that decided a clip seeded from a

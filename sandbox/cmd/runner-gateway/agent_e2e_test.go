@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // These tests put the two halves of the protocol together: the worker library

@@ -15,9 +15,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/ReelBolt/reelbolt/config"
 	"github.com/google/uuid"
 	amqp "github.com/rabbitmq/amqp091-go"
-	"github.com/vecchiotom/reelbolt/config"
 )
 
 // WorkflowEvent is the structure broadcast to SSE clients.
@@ -463,7 +463,7 @@ func newPrivateQueueName() string {
 
 // hubOnlyExchanges are relayed to SSE clients and nothing else: private queue only.
 func hubOnlyExchanges() []string {
-	return []string{exchangeExecutionRunning, exchangeStepStarted, exchangeStepComplete, exchangeStepToolCalled, exchangeStepReasoning, exchangeStepProgress, exchangeStepChatTurn, exchangeMediaDerivativeProgress}
+	return []string{exchangeExecutionRunning, exchangeStepStarted, exchangeStepComplete, exchangeStepToolCalled, exchangeStepReasoning, exchangeStepProgress, exchangeStepChatTurn, exchangeTeamEvent, exchangeMediaDerivativeProgress}
 }
 
 // hubExchanges are every exchange the private queue binds: Hub-only plus the run-terminal pair
@@ -563,6 +563,8 @@ func dispatchHub(msg amqp.Delivery) {
 		eventType = "step.progress"
 	case exchangeStepChatTurn:
 		eventType = "step.chat-turn"
+	case exchangeTeamEvent:
+		eventType = eventTypeTeamEvent
 	case exchangeMediaDerivativeProgress:
 		eventType = eventTypeMediaDerivativeProgress
 	default:
@@ -570,6 +572,26 @@ func dispatchHub(msg amqp.Delivery) {
 	}
 
 	messagePayload := unwrapMassTransitMessage(msg.Body)
+
+	if eventType == eventTypeTeamEvent {
+		projected, executionID, ok := projectTeamEvent(messagePayload)
+		if !ok {
+			// A team event that cannot be scoped to a run, or that is not a known kind, never reaches a browser.
+			return
+		}
+		if teamEventProjectHeld(executionID) {
+			// A held project shows no team preview or conversation: the same output hold as the film.
+			return
+		}
+
+		Hub.broadcast(WorkflowEvent{
+			Type:        eventType,
+			ExecutionID: executionID,
+			Timestamp:   time.Now().UTC(),
+			Data:        projected,
+		})
+		return
+	}
 
 	if eventType == eventTypeMediaDerivativeProgress {
 		projected, projectID, ok := projectMediaDerivativeProgress(messagePayload)

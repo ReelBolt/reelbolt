@@ -17,6 +17,27 @@
     "pickTracks": "Scegli la traccia musica e almeno una traccia voce."
   },
   "loudness": {
+    "documentTarget": "Obiettivo di volume nella timeline",
+    "documentTargetHint": "Salvato con la timeline e usato dal render. L'obiettivo locale qui sotto è solo una comodità.",
+    "documentTargetUnset": "Non impostato",
+    "documentTargetSaved": "Obiettivo di volume {target}",
+    "documentTargetCleared": "Obiettivo di volume rimosso",
+    "documentDriven": "Sto usando {target} dalla timeline. Scegli un'altra parola qui sopra per cambiarlo.",
+    "documentOff": "La timeline non imposta un obiettivo di volume, quindi Allinea all'obiettivo non è disponibile.",
+    "summaryOff": "Nessun obiettivo di volume nella timeline. Scegli una parola qui sopra per impostarlo.",
+    "measuredNoTarget": "Misurati {lufs} LUFS. Nessun obiettivo di volume impostato.",
+    "words": {
+      "off": "Disattivato",
+      "streaming": "Streaming",
+      "broadcast": "Broadcast",
+      "social": "Social"
+    },
+    "wordHints": {
+      "off": "Nessun obiettivo di volume",
+      "streaming": "Servizi di streaming online",
+      "broadcast": "TV e radio",
+      "social": "Instagram, TikTok, YouTube"
+    },
     "targets": {
       "social": {
         "label": "Social",

@@ -19,9 +19,9 @@ import (
 	"context"
 	"strings"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/runtime"
+	"github.com/ReelBolt/reelbolt/runner/internal/runtime"
 )
 
 // Document is the `hello.capabilities` object. Aliased, so the runner and the

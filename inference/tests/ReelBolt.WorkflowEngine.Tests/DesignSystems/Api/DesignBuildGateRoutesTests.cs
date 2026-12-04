@@ -905,7 +905,7 @@ public sealed partial class DesignBuildGateRoutesTests : IDisposable
                 _db, NullLogger<WorkflowTemplateProvisioningService>.Instance, new ConfigurationBuilder().Build()),
             new WorkflowExecutionService(_db, Mock.Of<IPublishEndpoint>(), NullLogger<WorkflowExecutionService>.Instance),
             NullLogger<WorkflowsController>.Instance,
-            planGate: planGate,
+            planGate: planGate ?? ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
             costEstimator: estimator,
             designBuildGate: Gate(estimator));
     }
@@ -919,7 +919,7 @@ public sealed partial class DesignBuildGateRoutesTests : IDisposable
             _db, user, TestTenancy.Access(_db, user), new WorkflowEditDiffService(_db),
             new AssistantExecutionGuard(_db, config),
             new WorkflowExecutionService(_db, Mock.Of<IPublishEndpoint>(), NullLogger<WorkflowExecutionService>.Instance),
-            planGate: planGate,
+            planGate: planGate ?? ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
             costEstimator: estimator,
             designBuildGate: Gate(estimator));
     }
@@ -953,10 +953,11 @@ public sealed partial class DesignBuildGateRoutesTests : IDisposable
             ReelBolt.WorkflowEngine.Tests.Agents.AssistantToolTestFactory.P2Tools(_db, user, tokens).PictureDocuments,
             ReelBolt.WorkflowEngine.Tests.Agents.AssistantToolTestFactory.P2Tools(_db, user, tokens).GreenScreen,
             TestTenancy.Access(_db, user),
-            planGate,
+            planGate ?? ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
             null,
             new WorkflowExecutionPreflight(_db, estimator),
-            Gate(estimator));
+            Gate(estimator),
+            sourceGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.SourceGate(_db));
 
         var context = new AssistantToolContext(
             _owner, _project.Id, Initiator: initiator, ChatApproved: chatApproved ?? initiator == ExecutionInitiator.Assistant);

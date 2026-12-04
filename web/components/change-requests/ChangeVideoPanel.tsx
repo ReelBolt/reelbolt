@@ -16,7 +16,7 @@ import { formatCredits } from '@/lib/utils/usage-labels';
 import { useFormat, useT } from '@/i18n';
 import { ChangeHistory } from './ChangeHistory';
 import { FilmChangeSection } from './FilmChangeSection';
-import { crCopy, useCrT } from './change-request-copy';
+import { crCopy, isUpToExactNote, useCrT } from './change-request-copy';
 import { describeChangeRequestError } from './change-request-errors';
 import {
   DEFAULT_MAX_TARGETS,
@@ -289,7 +289,9 @@ function ChangeVideoCard({
           )}
           {route === 'set' && setEstimate?.billingEnabled && setEstimate.targetExactCredits != null && (
             <Text size="sm" data-testid="change-set-exact" title={setEstimate.targetExactNote ?? undefined}>
-              {CR_COPY.thisPart(formatCredits(setEstimate.targetExactCredits, fm.locale))}
+              {isUpToExactNote(setEstimate.targetExactNote)
+                ? CR_COPY.thisPartUpTo(formatCredits(setEstimate.targetExactCredits, fm.locale))
+                : CR_COPY.thisPart(formatCredits(setEstimate.targetExactCredits, fm.locale))}
             </Text>
           )}
           {needs && <Text size="sm" data-testid="change-set-needs">{needs}</Text>}

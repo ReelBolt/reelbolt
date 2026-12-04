@@ -111,7 +111,8 @@
       "notCharged": "non addebitato",
       "agentTypeHistory": "dalle tue esecuzioni precedenti di questo tipo di agente",
       "ownProvider": "con la tua chiave del provider, non addebitato",
-      "audioGeneration": "calcolato in base alle take e alla durata richieste da questo passaggio"
+      "audioGeneration": "calcolato in base alle take e alla durata richieste da questo passaggio",
+      "videoGeneration": "calcolato in base alle clip e alla durata richieste da questo passaggio"
     },
     "headlineSingle": "≈ {typical, number} crediti",
     "headline": "≈ {typical, number} crediti (di solito {low, number}–{high, number})",

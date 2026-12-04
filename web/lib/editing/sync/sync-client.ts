@@ -86,6 +86,7 @@
 import { ApiError } from '../../api/client';
 import { assertInvariants, EditEngineError } from '../engine';
 import { refusalSentence } from '../refusal';
+import { clearChangeSetRide, peekChangeSetRide, peekChangeSetSeen } from './change-set-ride';
 import type { EditorStore } from '../store/editor-store';
 import { browserQueueStorage, queueKey, readQueue, reconcileQueue, type QueueEntry, type QueueStorage } from './offline-queue';
 import type { EditTimeline } from '../types';
@@ -96,8 +97,10 @@ import { TabPresence, type PresenceRole } from './tab-presence';
 import {
   defaultSyncApi,
   type EditTimelineConflict,
+  type EditTimelineResponse,
   type EditTimelineSyncApi,
   type EditTimelineViolation,
+  type UnplacedAnchor,
   type WireOp,
 } from './api';
 
@@ -157,6 +160,11 @@ export interface SaveState {
   rebaseReason?: string | null;
   /** R02.2: stamped when the user asks (the chip's "Sign in") to see the sign-in dialog again. */
   signInRequestedAt?: number | null;
+  /**
+   * The GET/PATCH read's `unplacedAnchors`: attached items whose anchor no enabled clip plays. A
+   * display fact only — the document is never changed to make an item "placed".
+   */
+  unplacedAnchors?: UnplacedAnchor[];
 }
 
 /** Whether the store is frozen for this save state (the conflict banner, another tab, view-only). */
@@ -196,6 +204,8 @@ export interface SyncClientOptions {
   userId?: () => string;
   /** R02.2: delay between an edit and its journal write, ms. Default 250. */
   journalDelayMs?: number;
+  /** The document read's `unplacedAnchors` (GET). Later reads replace it; nothing else does. */
+  unplacedAnchors?: readonly UnplacedAnchor[];
 }
 
 export type SaveStateListener = (state: SaveState) => void;
@@ -316,6 +326,7 @@ export class SyncClient {
       recovery: null,
       mergedAt: null,
       rebaseReason: null,
+      unplacedAnchors: [...(options.unplacedAnchors ?? [])],
     };
     // R02.5: a view-only document is frozen from the start — no edit can be made, so none can be sent.
     if (this.viewOnly) this.store.setReadOnly(true);
@@ -510,14 +521,18 @@ export class SyncClient {
     this.setState({ status: this.state.attempt > 0 ? 'retrying' : 'saving', message: null });
 
     const sent: SentRequest = { baseRevision, doc, opCount: storeState.pendingOps.length, extraCount: extraSent.length };
-    const request = { baseRevision, ops, document: doc };
+    // A staged change set the person just applied rides on this save: the server marks it accepted in the same transaction.
+    const changeSetId = peekChangeSetRide();
+    const changeSetSeen = changeSetId ? peekChangeSetSeen() : undefined;
+    const request = { baseRevision, ops, document: doc, ...(changeSetId ? { changeSetId } : {}), ...(changeSetSeen !== undefined ? { changeSetSeen } : {}) };
     this.inFlightRequest = { ...sent, extras: extraSent, keepalive };
     try {
       const response = keepalive
         ? await this.api.patchEditTimeline(storeState.projectId, storeState.timelineId, request, { keepalive: true })
         : await this.api.patchEditTimeline(storeState.projectId, storeState.timelineId, request);
       this.inFlightRequest = null;
-      this.onSaved(response.revision, sent.opCount, doc);
+      if (changeSetId) clearChangeSetRide(changeSetId);
+      this.onSaved(response.revision, sent.opCount, doc, response.unplacedAnchors);
     } catch (error) {
       this.inFlightRequest = null;
       this.extraOps = [...extraSent, ...this.extraOps];
@@ -537,7 +552,7 @@ export class SyncClient {
         }
         if (landed) {
           this.extraOps = this.extraOps.slice(landed.extraCount);
-          this.onSaved(baseRevision + 1, landed.opCount, landed.doc);
+          this.onSaved(baseRevision + 1, landed.opCount, landed.doc, landed.unplacedAnchors);
           return;
         }
       }
@@ -551,7 +566,8 @@ export class SyncClient {
     }
   }
 
-  private onSaved(revision: number, sentOpCount: number, doc: EditTimeline): void {
+  private onSaved(revision: number, sentOpCount: number, doc: EditTimeline, unplacedAnchors?: readonly UnplacedAnchor[]): void {
+    if (unplacedAnchors) this.setState({ unplacedAnchors: [...unplacedAnchors] });
     this.uncertainSends = [];
     if (this.retryHandle !== null) this.clearTimer(this.retryHandle); // a last-chance save beat a retry
     this.retryHandle = null;
@@ -587,8 +603,8 @@ export class SyncClient {
    * first — null when the head is elsewhere or holds a document none of them sent, `'unknown'` when
    * the head could not be read.
    */
-  private async landedEarlier(baseRevision: number): Promise<SentRequest | null | 'unknown'> {
-    let head: { revision: number; document: EditTimeline };
+  private async landedEarlier(baseRevision: number): Promise<(SentRequest & { unplacedAnchors?: UnplacedAnchor[] }) | null | 'unknown'> {
+    let head: EditTimelineResponse;
     try {
       const { projectId, timelineId } = this.store.getState();
       head = await this.api.getEditTimeline(projectId, timelineId);
@@ -598,7 +614,7 @@ export class SyncClient {
     if (head.revision !== baseRevision + 1) return null;
     for (let i = this.uncertainSends.length - 1; i >= 0; i--) {
       const candidate = this.uncertainSends[i];
-      if (candidate.baseRevision === baseRevision && sameDocument(head.document, candidate.doc)) return candidate;
+      if (candidate.baseRevision === baseRevision && sameDocument(head.document, candidate.doc)) return { ...candidate, unplacedAnchors: head.unplacedAnchors };
     }
     return null;
   }

@@ -7,6 +7,9 @@ using ReelBolt.WorkflowEngine.Services.Video.Events;
 
 namespace ReelBolt.WorkflowEngine.Services.Video;
 
+/// <summary>What a shot-captions run must prove before it asks a model anything: the request's organization, the organization the provider resolver is actually scoped to, and what the API priced.</summary>
+public sealed record ShotCaptionRun(Guid OrganizationId, Guid? AmbientOrganizationId, ShotCaptionPricing? Pricing);
+
 /// <summary>
 /// R09.1: runs the analysis kinds on ONE local file. Silence, shots and motion are deterministic ffmpeg (no model call, no
 /// credits); the transcript calls the default Transcription provider. Every failure becomes an outcome with a plain
@@ -22,12 +25,27 @@ public sealed class MediaAnalysisService(
     ITranscriptionClientFactory transcription,
     IOptions<VideoEditingOptions> options,
     ILogger<MediaAnalysisService> logger,
-    IVideoEventDetector? events = null)
+    IVideoEventDetector? events = null,
+    IFrameGridSampler? grids = null,
+    IShotCaptioner? captioner = null,
+    IKeyframeExtractor? keyframes = null)
 {
     /// <summary>The detector thresholds the VideoAnalyze defaults use (silence -34 dB / 350 ms, scene 0.30).</summary>
     public const double SilenceThresholdDb = -34.0;
     public const double MinSilenceSeconds = 0.35;
     public const double SceneThreshold = 0.30;
+
+    /// <summary>The visual grid VideoAnalyze's defaults use (2 fps, 32x18, at most 4000 frames).</summary>
+    public const double GridSampleFps = 2.0;
+    public const int GridWidth = 32;
+    public const int GridHeight = 18;
+    public const int MaxGridFrames = 4000;
+
+    /// <summary>The shot-caption limits VideoAnalyze's defaults use (<c>MaxCaptionedShots</c> 50, <c>MinCaptionShotSeconds</c> 1.0, <c>KeyframeMaxWidth</c> 512, <c>MaxCaptionChars</c> 320).</summary>
+    public const int MaxCaptionedShots = ReelBolt.Shared.Analysis.ShotCaptionLimits.MaxCaptionedShots;
+    public const double MinCaptionShotSeconds = ReelBolt.Shared.Analysis.ShotCaptionLimits.MinCaptionShotSeconds;
+    public const int CaptionKeyframeWidth = ReelBolt.Shared.Analysis.ShotCaptionLimits.KeyframeMaxWidth;
+    public const int MaxCaptionChars = ReelBolt.Shared.Analysis.ShotCaptionLimits.MaxCaptionChars;
     public const long MaxAsrChunkBytes = 5_000_000;
     private const int AsrMaxAttempts = 2;
 
@@ -35,18 +53,27 @@ public sealed class MediaAnalysisService(
 
     /// <summary>Plain, user-facing sentences. Never an exception message, a path or a provider name.</summary>
     public const string CouldNotRead = "We couldn't read this file. It may be damaged or not a video or audio file.";
-    public const string NoAudio = "This file has no audio track.";
-    public const string NoVideo = "This file has no picture, so there are no shots or motion to find.";
+    public const string NoAudio = MediaAnalysisMessages.NoAudio;
+    public const string NoVideo = MediaAnalysisMessages.NoVideo;
     public const string NoProvider = "Transcription isn't set up for this workspace yet.";
     public const string TranscriptionFailed = "The transcription service couldn't process this file. You were not charged.";
     public const string NoBeat = "No steady beat was found in this file.";
+    public const string RefusedNotPriced = "Picture descriptions were not priced for this request, so nothing ran. You were not charged.";
+    public const string RefusedNoOrganization = "Picture descriptions need a workspace, so nothing ran. You were not charged.";
+    public const string RefusedNoTenancy = "Picture descriptions could not be tied to your workspace, so nothing ran. You were not charged.";
+    public const string RefusedProviderChanged = "The picture description model changed since it was priced, so nothing ran. You were not charged.";
+    public const string RefusedUnheld = "The picture description model is charged and no credits were held for it, so nothing ran. You were not charged.";
+    public const string NoVisionProvider = "Picture descriptions aren't set up for this workspace yet.";
+    public const string NoSubtitleTrack = "This file carries no subtitle track.";
     public const string Generic = "The analysis didn't finish. Try again in a moment.";
 
     /// <summary>Only the first 20 minutes of a music file are tracked: a full song's grid is far more than enough.</summary>
     public const double MaxBeatSeconds = 1200;
 
     public async Task<IReadOnlyList<MediaAnalysisKindOutcome>> AnalyseAsync(
-        string localPath, IReadOnlyList<string> kinds, string? language, double? heldSeconds, Action<string, int>? progress, CancellationToken ct)
+        string localPath, IReadOnlyList<string> kinds, string? language, double? heldSeconds, Action<string, int>? progress, CancellationToken ct,
+        int? heldCalls = null,
+        ShotCaptionRun? captionRun = null)
     {
         MediaProbeResult? source;
         try
@@ -83,12 +110,14 @@ public sealed class MediaAnalysisService(
                     case MediaAnalysisKinds.Silence when !hasAudio:
                     case MediaAnalysisKinds.Transcript when !hasAudio:
                     case MediaAnalysisKinds.Beats when !hasAudio:
-                        outcome = Fail(kind, NoAudio);
+                        outcome = NotApplicable(kind, NoAudio);
                         break;
+                    case MediaAnalysisKinds.ShotLook when !hasVideo:
+                    case MediaAnalysisKinds.ShotCaptions when !hasVideo:
                     case MediaAnalysisKinds.Shots when !hasVideo:
                     case MediaAnalysisKinds.Motion when !hasVideo:
                     case MediaAnalysisKinds.Events when !hasVideo:
-                        outcome = Fail(kind, NoVideo);
+                        outcome = NotApplicable(kind, NoVideo);
                         break;
                     case MediaAnalysisKinds.Silence:
                         silenceSpans = await silence.DetectAsync(localPath, SilenceThresholdDb, MinSilenceSeconds, source.DurationSec, ct).ConfigureAwait(false);
@@ -102,6 +131,15 @@ public sealed class MediaAnalysisService(
                         break;
                     case MediaAnalysisKinds.Events:
                         outcome = await EventsAsync(localPath, source, ct).ConfigureAwait(false);
+                        break;
+                    case MediaAnalysisKinds.ShotLook:
+                        outcome = await ShotLookAsync(localPath, source, ct).ConfigureAwait(false);
+                        break;
+                    case MediaAnalysisKinds.ShotCaptions:
+                        outcome = await ShotCaptionsAsync(localPath, source, heldCalls, captionRun, ct).ConfigureAwait(false);
+                        break;
+                    case MediaAnalysisKinds.SubtitleTrack:
+                        outcome = await SubtitleTrackAsync(localPath, ct).ConfigureAwait(false);
                         break;
                     case MediaAnalysisKinds.Beats:
                         outcome = await BeatsAsync(localPath, source.DurationSec, ct).ConfigureAwait(false);
@@ -135,6 +173,9 @@ public sealed class MediaAnalysisService(
     private static MediaAnalysisKindOutcome Fail(string kind, string reason) =>
         new(kind, false, null, null, reason, null, false);
 
+    private static MediaAnalysisKindOutcome NotApplicable(string kind, string reason) =>
+        new(kind, false, null, null, reason, null, false, NotApplicable: true);
+
     private static MediaAnalysisKindOutcome SilenceOutcome(IReadOnlyList<(double StartSec, double EndSec)> spans, double durationSec)
     {
         bool truncated = spans.Count > MediaAnalysisJson.MaxItems;
@@ -167,6 +208,136 @@ public sealed class MediaAnalysisService(
         return new(MediaAnalysisKinds.Motion, true,
             MediaAnalysisJson.Serialize(new AnalysisMotionResult(windows.Take(MediaAnalysisJson.MaxItems).ToList(), truncated)),
             MediaAnalysisJson.Serialize(new { windowCount = windows.Count, stillSeconds = Round(still) }), null, null, false);
+    }
+
+    /// <summary>
+    /// Per-shot brightness and colour words, from the same grid pass and analyzer VideoAnalyze's visual phase uses, so the
+    /// words equal the ones a run would store. Free: ffmpeg and pure code, no model.
+    /// </summary>
+    private async Task<MediaAnalysisKindOutcome> ShotLookAsync(string localPath, MediaProbeResult source, CancellationToken ct)
+    {
+        if (grids is null) return Fail(MediaAnalysisKinds.ShotLook, Generic);
+        IReadOnlyList<(double StartSec, double EndSec)> spans =
+            await shots.DetectShotsAsync(localPath, SceneThreshold, source.DurationSec, ct).ConfigureAwait(false);
+        if (spans.Count == 0) spans = [(0, Math.Max(source.DurationSec, 0.001))];
+
+        LocalMediaWorkspace workspace = LocalMediaWorkspace.ForLocalFile(localPath, runner, logger);
+        string virtualPath = LocalMediaWorkspace.VirtualPathOf(localPath, workspace.RootPath);
+        FrameGridResult grid = await grids.SampleAsync(
+            workspace, virtualPath, GridSampleFps, GridWidth, GridHeight, source.DurationSec, MaxGridFrames, ct)
+            .ConfigureAwait(false);
+        if (grid.FrameCount <= 0) return Fail(MediaAnalysisKinds.ShotLook, Generic);
+
+        FrameGridAnalyzer.Options analyzer = new();
+        List<ReelBolt.Shared.Analysis.AnalysisShotLook> looks = [];
+        foreach ((double startSec, double endSec) in spans.Take(MediaAnalysisJson.MaxItems))
+        {
+            List<byte[]> frames = FrameGridAnalyzer.SliceShotFrames(
+                grid.PixelData, grid.FrameCount, grid.GridWidth, grid.GridHeight, grid.EffectiveFps, startSec, endSec, out int first);
+            if (frames.Count == 0) continue;
+            double offset = grid.EffectiveFps > 0 ? first / grid.EffectiveFps : startSec;
+            (string? brightness, string? colour) = ReelBolt.Shared.Analysis.ShotLookWords.From(
+                FrameGridAnalyzer.AnalyzeShot(frames, grid.GridWidth, grid.GridHeight, grid.EffectiveFps, analyzer, offset));
+            looks.Add(new(Round(startSec), Round(endSec), brightness, colour));
+        }
+
+        return new(MediaAnalysisKinds.ShotLook, true,
+            MediaAnalysisJson.Serialize(new ReelBolt.Shared.Analysis.AnalysisShotLookResult(looks, spans.Count > MediaAnalysisJson.MaxItems)),
+            MediaAnalysisJson.Serialize(new { shotCount = looks.Count }), null, null, false);
+    }
+
+    /// <summary>
+    /// What each shot shows, in words, from the same selection and captioner VideoAnalyze's vision phase uses. METERED: one
+    /// small Vision call per captioned shot, counted by the consumer's usage scope like every other model call. The API starts
+    /// this kind only with the person's agreement; a shot whose call fails is left out, never fatal to the others.
+    /// </summary>
+    private async Task<MediaAnalysisKindOutcome> ShotCaptionsAsync(string localPath, MediaProbeResult source, int? heldCalls, ShotCaptionRun? run, CancellationToken ct)
+    {
+        if (captioner is null || keyframes is null) return Fail(MediaAnalysisKinds.ShotCaptions, Generic);
+        // The calls were held (and priced) before the run: never make more, and with none held make none at all.
+        int allowed = ReelBolt.Shared.Analysis.ShotCaptionLimits.CallsAllowed(heldCalls);
+        if (allowed == 0) return Fail(MediaAnalysisKinds.ShotCaptions, Generic);
+
+        // Nothing is asked of a model unless the run can prove what it is about to spend is what the API priced.
+        if (run?.Pricing is not { } pricing) return Fail(MediaAnalysisKinds.ShotCaptions, RefusedNotPriced);
+        if (run.OrganizationId == Guid.Empty) return Fail(MediaAnalysisKinds.ShotCaptions, RefusedNoOrganization);
+        if (run.AmbientOrganizationId != run.OrganizationId) return Fail(MediaAnalysisKinds.ShotCaptions, RefusedNoTenancy);
+        ResolvedInferenceProvider? provider;
+        try
+        {
+            provider = await providers.ResolveVisionAsync(null, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Vision provider resolution failed");
+            provider = null;
+        }
+
+        if (provider is null) return Fail(MediaAnalysisKinds.ShotCaptions, NoVisionProvider);
+        if (provider.ProviderId != pricing.ProviderId || !string.Equals(provider.ModelName, pricing.ModelName, StringComparison.Ordinal))
+            return Fail(MediaAnalysisKinds.ShotCaptions, RefusedProviderChanged);
+        if (pricing.BillingEnabled && provider.IsPlatformManaged && !pricing.HoldTaken)
+            return Fail(MediaAnalysisKinds.ShotCaptions, RefusedUnheld);
+
+        IReadOnlyList<(double StartSec, double EndSec)> spans =
+            await shots.DetectShotsAsync(localPath, SceneThreshold, source.DurationSec, ct).ConfigureAwait(false);
+        if (spans.Count == 0) spans = [(0, Math.Max(source.DurationSec, 0.001))];
+        List<ReelBolt.Shared.Workflows.VideoAnalysisShot> all = spans
+            .Select((s, i) => new ReelBolt.Shared.Workflows.VideoAnalysisShot($"s{i}", s.StartSec, s.EndSec)).ToList();
+        IReadOnlyList<string> picked = KeyframeSelector.SelectShotsToCaption(
+            all, null, ReelBolt.Shared.Workflows.VideoCaptionSelection.EvenlySpaced, allowed, MinCaptionShotSeconds);
+
+        LocalMediaWorkspace workspace = LocalMediaWorkspace.ForLocalFile(localPath, runner, logger);
+        string virtualPath = LocalMediaWorkspace.VirtualPathOf(localPath, workspace.RootPath);
+        List<ReelBolt.Shared.Analysis.AnalysisShotCaption> found = [];
+        foreach (string id in picked)
+        {
+            ct.ThrowIfCancellationRequested();
+            ReelBolt.Shared.Workflows.VideoAnalysisShot shot = all.First(x => x.Id == id);
+            try
+            {
+                string jpg = $"caption-{id}.jpg";
+                await keyframes.ExtractKeyframeAsync(workspace, virtualPath, jpg, KeyframeSelector.ChooseKeyframeSec(shot), CaptionKeyframeWidth, ct).ConfigureAwait(false);
+                string path = await workspace.MaterializeAsync(jpg, ct).ConfigureAwait(false);
+                ReelBolt.Shared.Workflows.VideoShotCaption caption = await captioner.CaptionAsync(
+                    provider, new ShotCaptionRequest(id, path, 0), MaxCaptionChars, ct).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(caption.Summary))
+                    found.Add(new(Round(shot.StartSec), Round(shot.EndSec), caption.Summary.Trim(), caption.Subjects, caption.Mood));
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Captioning shot {ShotId} failed; leaving it out", id);
+            }
+        }
+
+        if (found.Count == 0) return Fail(MediaAnalysisKinds.ShotCaptions, Generic);
+        return new(MediaAnalysisKinds.ShotCaptions, true,
+            MediaAnalysisJson.Serialize(new ReelBolt.Shared.Analysis.AnalysisShotCaptionsResult(found, false)),
+            MediaAnalysisJson.Serialize(new { shotCount = found.Count }), null, null, false);
+    }
+
+    /// <summary>The file's own caption (subtitle) track as timed lines. Free. A file without one fails in plain words.</summary>
+    private async Task<MediaAnalysisKindOutcome> SubtitleTrackAsync(string localPath, CancellationToken ct)
+    {
+        VideoToolResult result = await runner.RunFfmpegAsync(
+            FfmpegArgvBuilder.BuildSubtitleTrackArgs(localPath, _options.FfmpegThreads),
+            SourceTimeoutPolicy.Analyze(_options), ct).ConfigureAwait(false);
+        IReadOnlyList<ReelBolt.Shared.Analysis.AnalysisCaptionLine> lines =
+            result.Succeeded ? ReelBolt.Shared.Analysis.SrtLines.Parse(result.StdOut) : [];
+        if (lines.Count == 0) return Fail(MediaAnalysisKinds.SubtitleTrack, NoSubtitleTrack);
+
+        return new(MediaAnalysisKinds.SubtitleTrack, true,
+            MediaAnalysisJson.Serialize(new ReelBolt.Shared.Analysis.AnalysisSubtitleTrackResult(
+                lines.Take(MediaAnalysisJson.MaxItems).ToList(), lines.Count > MediaAnalysisJson.MaxItems)),
+            MediaAnalysisJson.Serialize(new { lineCount = lines.Count }), null, null, false);
     }
 
     private async Task<MediaAnalysisKindOutcome> EventsAsync(string localPath, MediaProbeResult source, CancellationToken ct)
@@ -297,11 +468,13 @@ public sealed class MediaAnalysisService(
             ITranscriptionClient client = transcription.Get(provider);
             List<TranscriptSegment> segments = [];
             List<TranscriptWord> words = [];
+            List<TranscriptGap>? gaps = null;
             if (chunks.Count <= 1)
             {
                 TranscriptResult one = await TranscribeWithRetryAsync(client, wav, language, ct).ConfigureAwait(false);
                 segments.AddRange(one.Segments);
                 words.AddRange(one.Words);
+                if (one.Gaps is not null) gaps = [.. one.Gaps];
             }
             else
             {
@@ -313,10 +486,15 @@ public sealed class MediaAnalysisService(
                     TranscriptResult part = await TranscribeWithRetryAsync(client, chunkPath, language, ct).ConfigureAwait(false);
                     segments.AddRange(part.Segments.Select(s => s with { StartSec = s.StartSec + startSec, EndSec = s.EndSec + startSec }));
                     words.AddRange(part.Words.Select(w => w with { StartSec = w.StartSec + startSec, EndSec = w.EndSec + startSec }));
+                    if (part.Gaps is not null)
+                    {
+                        gaps ??= [];
+                        gaps.AddRange(part.Gaps.Select(g => g with { StartSec = g.StartSec + startSec, EndSec = g.EndSec + startSec }));
+                    }
                 }
             }
 
-            return TranscriptOutcome(segments, words, language, durationSec);
+            return TranscriptOutcome(segments, words, language, durationSec, gaps);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -355,17 +533,19 @@ public sealed class MediaAnalysisService(
     }
 
     /// <summary>
-    /// Measured words come straight from the recogniser. When it returned segments only, each segment's words are spread
-    /// over the segment in proportion to their length and flagged <c>estimated</c> (the editor shows them as approximate).
+    /// Measured words come straight from the recogniser, with their own confidence when it reported one. When it returned
+    /// segments only, each segment's words are spread over the segment in proportion to their length and flagged
+    /// <c>estimated</c> (the editor shows them as approximate), with no confidence. Measured gaps are stored as reported.
     /// </summary>
     public static MediaAnalysisKindOutcome TranscriptOutcome(
-        IReadOnlyList<TranscriptSegment> segments, IReadOnlyList<TranscriptWord> measured, string? language, double durationSec)
+        IReadOnlyList<TranscriptSegment> segments, IReadOnlyList<TranscriptWord> measured, string? language, double durationSec,
+        IReadOnlyList<TranscriptGap>? measuredGaps = null)
     {
         List<AnalysisWord> all = [];
         if (measured.Count > 0)
         {
             all.AddRange(measured.Where(w => !string.IsNullOrWhiteSpace(w.Text))
-                .Select(w => new AnalysisWord(w.Text.Trim(), Round(w.StartSec), Round(Math.Max(w.EndSec, w.StartSec)), false)));
+                .Select(w => new AnalysisWord(w.Text.Trim(), Round(w.StartSec), Round(Math.Max(w.EndSec, w.StartSec)), false, w.Confidence)));
         }
         else
         {
@@ -387,9 +567,10 @@ public sealed class MediaAnalysisService(
 
         bool truncated = all.Count > MediaAnalysisJson.MaxWords;
         int estimated = all.Count(w => w.Estimated);
+        List<AnalysisGap>? gaps = measuredGaps?.Select(g => new AnalysisGap(Round(g.StartSec), Round(g.EndSec))).ToList();
         return new(MediaAnalysisKinds.Transcript, true,
-            MediaAnalysisJson.Serialize(new AnalysisTranscriptResult(language, all.Take(MediaAnalysisJson.MaxWords).ToList(), truncated)),
-            MediaAnalysisJson.Serialize(new { wordCount = all.Count, estimatedWordCount = estimated, measuredWordCount = all.Count - estimated, language }),
+            MediaAnalysisJson.Serialize(new AnalysisTranscriptResult(language, all.Take(MediaAnalysisJson.MaxWords).ToList(), truncated, gaps)),
+            MediaAnalysisJson.Serialize(new { wordCount = all.Count, estimatedWordCount = estimated, measuredWordCount = all.Count - estimated, gapCount = gaps?.Count, language }),
             null, durationSec, false);
     }
 

@@ -18,7 +18,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/services"
+	"github.com/ReelBolt/reelbolt/services"
 	"golang.org/x/crypto/bcrypt"
 )
 

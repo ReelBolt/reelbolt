@@ -44,6 +44,7 @@ describe('history labels', () => {
       'WORKFLOW_INVALID',
       'WORKFLOW_RUN_ACTIVE',
       'TIMELINE_INVALID',
+      'CENSOR_NOT_CARRIED',
       'EGRESS_CONSENT_RESET',
       'NOTHING_TO_RESTORE',
       'RESTORE_FAILED',

@@ -204,9 +204,8 @@ public sealed class OutputsPicturePreviewTests
         (await ImageThumbnailer.WaitForSlotAsync(CancellationToken.None)).Should().BeTrue();
         try
         {
-            System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
-            IActionResult r = await c.DownloadOutput(w.Project.Id, id, CancellationToken.None, null, "160");
-            sw.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(4));
+            IActionResult r = await c.DownloadOutput(w.Project.Id, id, CancellationToken.None, null, "160")
+                .WaitAsync(LoadBudget.For(4));
             Read(r).Should().Equal(png);
             r.Should().BeOfType<FileStreamResult>().Subject.ContentType.Should().Be("image/png");
         }

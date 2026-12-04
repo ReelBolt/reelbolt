@@ -21,6 +21,7 @@ using ReelBolt.Shared.Auth;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Styles;
 using ReelBolt.Shared.Tenancy;
+using ReelBolt.Inference.Api.Services.Assistant;
 using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests.Agents;
@@ -347,6 +348,20 @@ public class AssistantAnyProjectTests
     // ---------------------------------------------------------------------
     // A page with no project open can work on any project of the workspace
     // ---------------------------------------------------------------------
+
+    [Fact]
+    public async Task ListProjects_and_GetProject_results_validate_against_the_published_output_schemas()
+    {
+        using World w = new();
+        AssistantToolProvider provider = w.Provider();
+
+        string list = await InvokeTextAsync(provider, w.HomePage, "ListProjects");
+        string one = await InvokeTextAsync(provider, w.HomePage, "GetProject", ("projectId", w.Beta.Id));
+
+        McpOutputSchemas.TryBuildStructured("ListProjects", list, out System.Text.Json.Nodes.JsonObject wrapped).Should().BeTrue(list);
+        wrapped.ContainsKey(McpOutputSchemas.ItemsKey).Should().BeTrue("a top-level array is returned wrapped");
+        McpOutputSchemas.TryBuildStructured("GetProject", one, out _).Should().BeTrue(one);
+    }
 
     [Fact]
     public async Task ListProjectFiles_takes_filters_and_refuses_a_forged_cursor()

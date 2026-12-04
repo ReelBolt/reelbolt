@@ -17,7 +17,7 @@ using Xunit;
 namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
-/// T-015: a segmentation mask is drawn by alphamerging the verified FFV1 gray mask onto the clip's own
+/// a segmentation mask is drawn by alphamerging the verified FFV1 gray mask onto the clip's own
 /// leg (source time, source geometry) before its crop/transform. A timeline with no segmentation mask
 /// must produce byte-identical argv (the golden strings below were captured from the pre-change builder).
 /// </summary>
@@ -129,7 +129,7 @@ public class TimelineRenderSegmentationMaskTests
     [Fact]
     public void The_region_hash_carries_the_mask_content_hash_invert_and_feather_and_the_renderer_version_moved()
     {
-        RegionRecipeHasher.RendererVersion.Should().Be("timeline-render-region-v7");
+        RegionRecipeHasher.RendererVersion.Should().Be("timeline-render-region-v20", "bump this when the region argv changes for the same inputs");
         string Hash(ShapeMask? mask, IReadOnlyDictionary<SegmentationMaskRef, LocalSegmentationMask>? masks)
         {
             RenderRegion region = SegmentPlanner.Plan(Doc(Clip(mask: mask)), null).Regions[0];
@@ -145,7 +145,7 @@ public class TimelineRenderSegmentationMaskTests
         Hash(null, null).Should().NotBe(baseline);
     }
 
-    // ── Binding to the clip (T-103) ──────────────────────────────────────────
+    // ── Binding to the clip ──────────────────────────────────────────
 
     private static SegmentationTrackFacts Facts(AssetRef? asset = null, bool trimmed = false, double coverage = 10, string? geometry = "upright-1") =>
         new("g1", asset ?? AssetA, trimmed, coverage, geometry);

@@ -94,6 +94,24 @@ public class TimelineRenderRegionEffectTests
     }
 
     [Fact]
+    public void Nine_tracks_read_every_mask_and_render_through_their_union()
+    {
+        string[] tracks = [.. Enumerable.Range(1, 9).Select(i => "g" + i)];
+        Dictionary<SegmentationMaskRef, LocalSegmentationMask> masks = tracks.ToDictionary(
+            id => new SegmentationMaskRef(Analysis, id), id => new LocalSegmentationMask($"/tmp/{id}.mkv", "hash-" + id));
+
+        RegionFilterGraphBuilder.RegionArgv argv = Build(Doc(Clip([Fx("blur", 1, Seg(tracks: tracks))])), masks);
+        string graph = GraphOf(argv);
+        foreach (string id in tracks)
+        {
+            Joined(argv).Should().Contain($"-i /tmp/{id}.mkv");
+            graph.Should().Contain($"mk{tracks.ToList().IndexOf(id)}]");
+        }
+
+        graph.Should().Contain("[l0re0mu8]", "the union blends every one of the nine tracks");
+    }
+
+    [Fact]
     public void Strength_up_to_two_is_passed_through_unchanged()
     {
         string graph = GraphOf(Build(Doc(Clip([Fx("blur", 2)]))));
@@ -109,7 +127,7 @@ public class TimelineRenderRegionEffectTests
         Joined(argv).Should().Contain(InputGuard + "-ss 1 -t 2.5 -i /tmp/a.mp4 " + InputGuard + "-ss 1 -t 2.5 -i /tmp/g1.mkv");
 
         RegionFilterGraphBuilder.RegionArgv held = Build(Doc(Clip([Fx()], hold: true)));
-        string hold = "trim=end_frame=1,setpts=PTS-STARTPTS,loop=loop=-1:size=1:start=0,trim=duration=1,setpts=N/(30/1)/TB,fps=30/1";
+        string hold = "trim=end_frame=1,setpts=PTS-STARTPTS,loop=loop=-1:size=1:start=0,setpts=N/(30/1)/TB,trim=end_frame=30,fps=30/1";
         GraphOf(held).Should().Contain($"[0:v]{hold}[l0rp];[1:v]{hold},format=gray[l0re0mk0]");
     }
 
@@ -168,7 +186,7 @@ public class TimelineRenderRegionEffectTests
     [Fact]
     public void The_hash_covers_every_effect_input_and_ignores_a_disabled_entry()
     {
-        RegionRecipeHasher.RendererVersion.Should().Be("timeline-render-region-v7");
+        RegionRecipeHasher.RendererVersion.Should().Be("timeline-render-region-v20", "bump this when the region argv changes for the same inputs");
         string baseline = Hash([Fx()]);
         Hash([Fx()]).Should().Be(baseline, "deterministic");
         Hash(null).Should().NotBe(baseline, "an effect-only clip is not the identity recipe");

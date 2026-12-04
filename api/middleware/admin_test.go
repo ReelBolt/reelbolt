@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/models"
-	"github.com/vecchiotom/reelbolt/services"
+	"github.com/ReelBolt/reelbolt/models"
+	"github.com/ReelBolt/reelbolt/services"
 )
 
 func captureLog(t *testing.T) *bytes.Buffer {

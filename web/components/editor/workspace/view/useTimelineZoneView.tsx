@@ -33,7 +33,7 @@ import type { ViewerZoneViewCtx } from './useViewerZoneView';
 
 /** The timeline pane: toolbar, canvas, track headers and the phone's clip strip. A view hook: it returns elements and keeps no state. */
 export function useTimelineZoneView(ctx: ViewerZoneViewCtx) {
-  const { store, chords, ui, setTool, doc, isPhone, timelineDoc, paintFlags, parityOf, rationaleFrames, clipArt, artVersion, timelineView, busyClipIds, badgesOf, jobOf, editing, revealAdjustment, onJobClick, readOnly, setSpeed, seek, onSelect, applyBatch, linkOptions, commitTrim, timelineId, pool, toolbarRef, toolbarFold, isTablet, liveChordLabel, undo, liveAria, cursor, redo, history, recordFirst, bladeAtPlayhead, extractSelection, liftSelection, closeGapBefore, closeTrackGaps, nudgeSelection, setUi, setSilenceOpen, setBeatsOpen, beatOverlay, showBeats, setShowBeats, eventsLane, zoomTo, zoomToFit, timelineBodyRef, onToggleTrack, onTarget, onAddTrack, onRemoveTrack, onSetTrackProperty, onMoveTrack, onAddTrackAt, setTimelineView, ghostState, beatGrid, renderRegions, snap, snapSource, badgeTitle, jobsAnimating, rate, dispatch, dropPoolItem, setBadgeMenu, openInspector, planTrim, projectId, revision, dirty, renders, rendersLoading, refreshRenders, selectedClip, setMarks, flushForRender, setWorkspace, simple, setSimplePlace } = ctx;
+  const { store, chords, ui, setTool, doc, isPhone, timelineDoc, paintFlags, parityOf, rationaleFrames, clipArt, artVersion, timelineView, busyClipIds, badgesOf, jobOf, unplacedOf, editing, revealAdjustment, onJobClick, readOnly, setSpeed, seek, onSelect, applyBatch, linkOptions, commitTrim, timelineId, pool, toolbarRef, toolbarFold, isTablet, liveChordLabel, undo, liveAria, cursor, redo, history, recordFirst, bladeAtPlayhead, extractSelection, liftSelection, closeGapBefore, closeTrackGaps, nudgeSelection, setUi, setSilenceOpen, setBeatsOpen, beatOverlay, showBeats, setShowBeats, eventsLane, zoomTo, zoomToFit, timelineBodyRef, onToggleTrack, onTarget, onAddTrack, onRemoveTrack, onSetTrackProperty, onMoveTrack, onAddTrackAt, setTimelineView, ghostState, beatGrid, renderRegions, snap, snapSource, badgeTitle, jobsAnimating, rate, dispatch, dropPoolItem, setBadgeMenu, openInspector, planTrim, projectId, revision, dirty, renders, rendersLoading, refreshRenders, selectedClip, setMarks, flushForRender, setWorkspace, simple, setSimplePlace } = ctx;
   const tx = useT('editor.editorWorkspace');
   const tBadges = useT('editor-timeline.badges');
   const tS = useT('editor-simple.timeline');
@@ -78,6 +78,7 @@ export function useTimelineZoneView(ctx: ViewerZoneViewCtx) {
           busyClipIds={busyClipIds}
           badgesOf={badgesOf}
           jobOf={jobOf}
+          unplacedOf={unplacedOf}
           onClipBadge={({ itemId, kind }) => {
             if (kind === 'more') {
               store.setUi({ selection: [itemId] });
@@ -304,6 +305,7 @@ export function useTimelineZoneView(ctx: ViewerZoneViewCtx) {
             busyClipIds={busyClipIds}
             badgesOf={badgesOf}
             badgeTitle={badgeTitle}
+            unplacedOf={unplacedOf}
             jobOf={jobOf}
             jobsAnimating={jobsAnimating}
             onClipJob={onJobClick}

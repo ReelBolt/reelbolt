@@ -17,7 +17,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/update"
+	"github.com/ReelBolt/reelbolt/runner/internal/update"
 )
 
 // runCmd executes one command with its streams captured.
@@ -140,7 +140,7 @@ func TestLdflagsNamesTheVariablesTheRunnerActuallyDeclares(t *testing.T) {
 	// A library package is addressed by its full import path; a main package is
 	// addressed as "main.X" and the bare symbol name is declared in the file.
 	for _, v := range []string{currentVar, nextVar, telemetryVar} {
-		if !strings.HasPrefix(v, "github.com/vecchiotom/reelbolt/runner/") {
+		if !strings.HasPrefix(v, "github.com/ReelBolt/reelbolt/runner/") {
 			t.Fatalf("%s is not a package path in this module", v)
 		}
 	}

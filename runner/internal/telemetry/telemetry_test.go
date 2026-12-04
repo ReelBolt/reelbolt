@@ -155,7 +155,7 @@ func TestACrashPayloadCarriesNothingThatIdentifiesTheUser(t *testing.T) {
 		"?X-Amz-Signature=9f8c1d2e3b4a5c6d7e8f9012345678abcdef0123456789" +
 		" for alice@example.com on studio-laptop (" + deviceID + ", " + workspaceID + ")")
 	stack := []byte("goroutine 7 [running]:\n" +
-		"github.com/vecchiotom/reelbolt/runner/internal/ui.(*Shell).startRunner.func1()\n" +
+		"github.com/ReelBolt/reelbolt/runner/internal/ui.(*Shell).startRunner.func1()\n" +
 		"\t/home/alice/ReelBolt/runner/internal/ui/shell.go:271 +0x1a2\n" +
 		"runtime.gopanic(...)\n" +
 		"\t/usr/local/go/src/runtime/panic.go:720 +0x2c\n" +

@@ -109,10 +109,11 @@ public class PickupPlanOutputInvariantTests
         // SingleSourceJustification — a verbatim QUOTE from the brief (a string, never a time or a
         // repair) the interleave guard checks in code (docs/video-editing.md "Using every clip offered").
         // Dynamics — a list of word-and-offered-id entries (DynamicsEntryOutput, strings only; docs/design/dynamic-edit.md).
+        // Order — one closed word (source | asListed): whether the Keep spans play in the order listed (S46); a string, never a time.
         typeof(VideoEditDecisionOutput)
             .GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Select(p => p.Name)
-            .Should().BeEquivalentTo(["Keep", "EditRationale", "SuggestedTitle", "SingleSourceJustification", "Dynamics"]);
+            .Should().BeEquivalentTo(["Keep", "EditRationale", "SuggestedTitle", "SingleSourceJustification", "Dynamics", "Order"]);
         typeof(VideoEditKeepSpan)
             .GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Select(p => p.Name)

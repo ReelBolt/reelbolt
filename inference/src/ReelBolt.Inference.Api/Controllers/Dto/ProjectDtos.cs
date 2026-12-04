@@ -29,11 +29,11 @@ public record TransferProjectRequest(Guid OrganizationId);
 /// <summary>The project's new organization after a successful transfer.</summary>
 public record TransferProjectResponse(Guid Id, Guid OrganizationId);
 
+/// <summary>A project as the dashboard reads it; <c>AnalyzeOnUpload</c> is on for every project created from now on.</summary>
 public record ProjectResponse(
     Guid Id, string Name, string? Description, string Status,
     DateTime CreatedAt, DateTime UpdatedAt,
     Guid? FolderId = null, IReadOnlyList<ProjectTagRef>? Tags = null,
-    // The project's choice to analyse each new video when it is uploaded (off by default).
     bool AnalyzeOnUpload = false);
 
 public record ProjectTagRef(Guid Id, string Name, string Color);
@@ -63,7 +63,8 @@ public record ProjectFileResponse(
     DateTime? IndexedAt,
     string? IndexingError,
     DateTime UploadedAt,
-    string ModerationStatus);
+    string ModerationStatus,
+    string? SourceKind = null);
 
 /// <summary>
 /// <c>POST …/files/upload-url</c>: the browser asks for permission and a place to PUT. The size and
@@ -273,7 +274,10 @@ public record WorkflowStepResponse(
     string? PinInsertConfigJson = null,
     string? AudioCleanupConfigJson = null,
     string? VideoEnhanceConfigJson = null,
-    string? ImageGenerateConfigJson = null);
+    string? ImageGenerateConfigJson = null,
+    // Omitted when null, so a workflow without a Team step serializes exactly as before.
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? TeamConfigJson = null);
 
 public record CreateWorkflowRequest(
     string Name, List<CreateWorkflowStepRequest> Steps, bool RequiresUserInput = false,
@@ -355,7 +359,8 @@ public record CreateWorkflowStepRequest(
     string? AudioCleanupConfigJson = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     string? VideoEnhanceConfigJson = null,
-    string? ImageGenerateConfigJson = null);
+    string? ImageGenerateConfigJson = null,
+    string? TeamConfigJson = null);
 
 public record UpdateWorkflowRequest(
     string? Name, List<CreateWorkflowStepRequest> Steps, bool? RequiresUserInput = null,
@@ -413,7 +418,14 @@ public record WorkflowExecutionResponse(
     // App inputs (docs/design/app-inputs.md 10.4): the run's app fields in words, labelled by its own page. Left out
     // when the run set none, so a run without app inputs reads exactly as before.
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<ReelBolt.Inference.Api.Services.Briefs.RunAppInputResponse>? AppInputs = null);
+    IReadOnlyList<ReelBolt.Inference.Api.Services.Briefs.RunAppInputResponse>? AppInputs = null,
+    string? Renderer = null,
+    string? RendererReason = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    EngineConversionResponse? EngineConversion = null);
+
+/// <summary>What a resume's conversion does: the run moves to the new engine and the film step from this order is made again.</summary>
+public record EngineConversionResponse(bool Converted, int? ReRanFromStepOrder);
 
 /// <summary>
 /// Body of <c>POST .../executions/{id}/resume</c> (optional). A resume keeps the run's own request, style,

@@ -1430,7 +1430,7 @@ public class VideoMultiSourceTests
     {
         VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-        VideoCompileStepExecutor.ResetPerspectiveAvailabilityCacheForTests();
+        ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
 
         var toolRunner = new Mock<IVideoToolRunner>();
         // The perspective/alphamerge probe (tracked screen inserts — see
@@ -1689,8 +1689,8 @@ public class VideoMultiSourceTests
 
         // 1080x1920 into 1920x1080: scale factor is bounded by height (1080/1920 = 0.5625), so the
         // picture is 607.5 wide, centered => x offset (1920 - 607.5)/2 = 656.25.
-        VideoCompileStepExecutor.SourceCanvasFit fit =
-            VideoCompileStepExecutor.SourceCanvasFit.For(portraitSource, canvas);
+        SourceCanvasFit fit =
+            SourceCanvasFit.For(portraitSource, canvas);
 
         fit.Width.Should().BeApproximately(607.5, 0.01);
         fit.Height.Should().BeApproximately(1080.0, 0.01);
@@ -1699,9 +1699,9 @@ public class VideoMultiSourceTests
 
         // A clip that already matches the canvas gets the identity fit, so a single-source compile
         // is byte-identical to before this mapping existed.
-        VideoCompileStepExecutor.SourceCanvasFit same =
-            VideoCompileStepExecutor.SourceCanvasFit.For(canvas, canvas);
-        same.Should().Be(new VideoCompileStepExecutor.SourceCanvasFit(0, 0, 1920, 1080));
+        SourceCanvasFit same =
+            SourceCanvasFit.For(canvas, canvas);
+        same.Should().Be(new SourceCanvasFit(0, 0, 1920, 1080));
 
         // And the corners actually land inside the pillarboxed strip, not across the whole frame.
         VideoInsertRegionTrack track = BuildInsertTrackOnSource(1, "r0", "s1", 0.0, 4.0);
@@ -1709,9 +1709,9 @@ public class VideoMultiSourceTests
         OutputTimeline timeline = OutputTimeline.Build(
             spans, [new SeamPlan(0, SeamTreatment.HardCut, 0, 0, "", 0, "test")]);
 
-        IReadOnlyList<InsertQuadFrame> mapped = VideoCompileStepExecutor.BuildInsertKeyframes(
+        IReadOnlyList<InsertQuadFrame> mapped = ScreenInsertResolver.BuildInsertKeyframes(
             track, timeline, canvas, (0.0, 4.0), 96, overscan: 0.0, sourceFit: fit);
-        IReadOnlyList<InsertQuadFrame> unmapped = VideoCompileStepExecutor.BuildInsertKeyframes(
+        IReadOnlyList<InsertQuadFrame> unmapped = ScreenInsertResolver.BuildInsertKeyframes(
             track, timeline, canvas, (0.0, 4.0), 96, overscan: 0.0);
 
         mapped.Should().NotBeEmpty();

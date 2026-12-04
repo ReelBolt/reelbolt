@@ -10,6 +10,10 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 
 vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+vi.mock('@/lib/editing/open-timeline.client', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useSourceTimeline: () => ({ data: { sourceTimelineId: null, censoringStepOrder: null, previousStepResultId: null }, error: undefined }),
+}));
 
 import { StepResultPanel } from './StepResultPanel';
 import { VideoEditorFlagProvider } from '@/components/shell/VideoEditorFlag';

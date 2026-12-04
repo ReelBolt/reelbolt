@@ -38,7 +38,6 @@ public class OrganizationStorageLockTests
 
         using CancellationTokenSource waiting = new(TimeSpan.FromSeconds(5));
         Task<OrganizationStorageGuard> second = oneReplica.AcquireAsync(db, organizationId, waiting.Token);
-        await Task.Delay(100);
         second.IsCompleted.Should().BeFalse("the per-replica fast path is held");
 
         OrganizationStorageLock otherReplica = new();

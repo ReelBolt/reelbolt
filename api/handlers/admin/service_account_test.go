@@ -10,7 +10,7 @@ import (
 
 	"github.com/gorilla/mux"
 
-	"github.com/vecchiotom/reelbolt/testutil/fakesql"
+	"github.com/ReelBolt/reelbolt/testutil/fakesql"
 )
 
 const svcID = "00000000-0000-0000-0000-0000000000aa"

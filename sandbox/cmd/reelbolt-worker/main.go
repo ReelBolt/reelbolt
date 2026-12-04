@@ -71,9 +71,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/container"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/container"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // Version is stamped at build time (-X main.Version=...). It is what the worker

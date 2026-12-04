@@ -188,14 +188,28 @@ public class VideoAppsTests
         t.Steps.Select((s, i) => (s, i)).Where(p => reach.Contains(p.i + 1)).Select(p => p.s.AgentType)
             .Should().NotContain([AgentType.SoundDesigner, AgentType.MusicSupervisor, AgentType.MotionDirector, AgentType.MotionGraphicsPlanner, AgentType.ShotDirector, AgentType.NarrationWriter, AgentType.PickupPlanner]);
 
-        // Video events are on by default: the motion step runs, the compile applies it and cuts land on events.
-        Defaults(m)["motion"].GetString().Should().Be("subtle");
-        Defaults(m)["speedRamps"].GetBoolean().Should().BeTrue();
-        Defaults(m)["flashes"].GetBoolean().Should().BeTrue();
+        // S47: motion only on a reason, default none. The motion step does not run and the compile renders no motion.
+        Defaults(m)["motion"].GetString().Should().Be("off");
+        Defaults(m)["speedRamps"].GetBoolean().Should().BeFalse();
+        Defaults(m)["flashes"].GetBoolean().Should().BeFalse();
         Defaults(m)["cutOnEvents"].GetBoolean().Should().BeTrue();
         AppInputCheckResult c = AppInputValueChecker.Check(m, steps, Defaults(m));
-        StaticBranchResolver.ReachableStepOrders(steps, c.Values).Should().Contain(steps.First(s => s.Name == "Plan moves, ramps and flashes on the action").StepOrder);
-        CompileConfig(AppInputBinder.Bind(m, steps, c.Values, null), steps, true).Replace(" ", "").Should().Contain("\"enableMotion\":true");
+        StaticBranchResolver.ReachableStepOrders(steps, c.Values).Should().NotContain(steps.First(s => s.Name == "Plan moves, ramps and flashes on the action").StepOrder);
+        CompileConfig(AppInputBinder.Bind(m, steps, c.Values, null), steps, true).Replace(" ", "").Should().Contain("\"enableMotion\":false");
+        // Cursor tracks are derived only for screen recordings (the whatIsIt answer), never for footage.
+        string Analyze(Dictionary<string, JsonElement> values) => AppInputBinder.Bind(m, steps, AppInputValueChecker.Check(m, steps, values).Values, null)
+            .Steps.Where(s => s.Step.StepType == StepType.VideoAnalyze).Select(s => s.Step.ConfigJson!).First().Replace(" ", "");
+        Analyze(Defaults(m)).Should().Contain("\"deriveCursorTracks\":false");
+        Dictionary<string, JsonElement> screen = Defaults(m);
+        screen["whatIsIt"] = J("\"screen\"");
+        Analyze(screen).Should().Contain("\"deriveCursorTracks\":true");
+        Dictionary<string, JsonElement> footageWithMotion = Defaults(m);
+        footageWithMotion["motion"] = J("\"dynamic\"");
+        Analyze(footageWithMotion).Should().Contain("\"deriveCursorTracks\":false");
+        // Golden: the default compile config carries no motion at all (no hand-written moves, ramps, flashes or follow).
+        string golden = CompileConfig(AppInputBinder.Bind(m, steps, c.Values, null), steps, true).Replace(" ", "");
+        golden.Should().NotContain("\"eventMoves\":[{").And.NotContain("\"speedRamps\":[{").And.NotContain("\"flashCues\":[{").And.NotContain("followSubject\":[{");
+        golden.Should().Contain("\"enableMotion\":false").And.Contain("\"cutOnEvents\":true");
     }
 
     [Fact]

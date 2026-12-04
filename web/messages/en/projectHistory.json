@@ -70,6 +70,7 @@
     "alreadyCurrent": "This design system version is already the current one.",
     "designVersionInvalid": "The design system version it used cannot be restored.",
     "timelineInvalid": "The timeline no longer passes today's checks.",
+    "censorNotCarried": "This timeline was deleted before seeded timelines were tracked, in a project that has used censoring, so it can't be restored safely.",
     "projectTooLarge": "This project has too many files to save as one version.",
     "namedVersionLimit": "This project already has the maximum number of named versions. Delete one first.",
     "projectRunActive": "A run is using this project. Wait for it to finish, then try again.",

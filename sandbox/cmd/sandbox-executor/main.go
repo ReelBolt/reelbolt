@@ -21,7 +21,7 @@ import (
 
 	"github.com/gorilla/mux"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/container"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/container"
 )
 
 var Version = "dev"

@@ -8,14 +8,14 @@ namespace ReelBolt.WorkflowEngine.Services.Video;
 /// The time-varying part of one source clip's canvas fit (docs/video-editing.md "Keyframed
 /// reframing"): the stretches the subject safe area pads, and the clip's reframes. Every piece of
 /// geometry that lands on the picture — tracked inserts, plate guards, censor masks, overlays —
-/// asks <see cref="VideoCompileStepExecutor.SourceCanvasFit.At"/> for the fit at its own source
+/// asks <see cref="SourceCanvasFit.At"/> for the fit at its own source
 /// moment, which comes here.
 /// </summary>
 internal sealed class ReframeFitTimeline(
     int sourceWidth,
     int sourceHeight,
     IReadOnlyList<VideoReframe> reframes,
-    IReadOnlyList<(double Start, double End, VideoCompileStepExecutor.SourceCanvasFit Fit)> padWindows,
+    IReadOnlyList<(double Start, double End, SourceCanvasFit Fit)> padWindows,
     int canvasWidth = 0,
     int canvasHeight = 0)
 {
@@ -24,10 +24,10 @@ internal sealed class ReframeFitTimeline(
     /// the safe-area pad inside a padded span, then re-expressed for the reframe window the
     /// <c>zoompan</c> stage crops at that moment (<see cref="ReframeGeometry.PixelWindow"/>).
     /// </summary>
-    public VideoCompileStepExecutor.SourceCanvasFit Apply(VideoCompileStepExecutor.SourceCanvasFit baseFit, double sourceSec)
+    public SourceCanvasFit Apply(SourceCanvasFit baseFit, double sourceSec)
     {
-        VideoCompileStepExecutor.SourceCanvasFit fit = baseFit with { Timeline = null };
-        foreach ((double start, double end, VideoCompileStepExecutor.SourceCanvasFit pad) in padWindows)
+        SourceCanvasFit fit = baseFit with { Timeline = null };
+        foreach ((double start, double end, SourceCanvasFit pad) in padWindows)
         {
             if (sourceSec >= start && sourceSec < end)
             {
@@ -118,6 +118,15 @@ internal sealed class ReframePlan
 
     /// <summary>Whether <paramref name="span"/> is padded inside the safe area.</summary>
     public bool SafePads(VideoCompileStepExecutor.ResolvedSpan span) => _safePadded.Contains(span);
+
+    /// <summary>
+    /// The uniform scale that turns the run timeline's own canvas fit of <paramref name="span"/>'s whole picture into the
+    /// compile's safe-area pad, or null when the span is not padded or its source size is unknown.
+    /// </summary>
+    public double? SafePadScaleFor(VideoCompileStepExecutor.ResolvedSpan span, int canvasWidth, int canvasHeight)
+    {
+        return _safePadded.Contains(span) ? ReframePlanner.SafePadScale(_sourceMedia(span.SourceIndex), canvasWidth, canvasHeight, SafeMargin) : null;
+    }
 
     /// <summary>The span's <c>fps,zoompan</c> stage at the canvas rate, or null.</summary>
     public string? StageFor(VideoCompileStepExecutor.ResolvedSpan span, int fpsNum, int fpsDen)
@@ -214,7 +223,7 @@ internal static class ReframePlanner
         var safePadded = new HashSet<VideoCompileStepExecutor.ResolvedSpan>();
         var shotsNode = new JsonArray();
         var yieldedNode = new JsonArray();
-        var padWindows = new Dictionary<int, List<(double, double, VideoCompileStepExecutor.SourceCanvasFit)>>();
+        var padWindows = new Dictionary<int, List<(double, double, SourceCanvasFit)>>();
         if (fits.CoverFit && margin > 0)
         {
             var reported = new Dictionary<string, JsonArray>(StringComparer.Ordinal);
@@ -349,16 +358,33 @@ internal static class ReframePlanner
     /// Where a clip padded inside the safe area lands: fitted into <see cref="ReframeFilterBuilder.SafeBox"/>
     /// and centred on the canvas — the geometry mirror of <see cref="ReframeFilterBuilder.SafePadSuffix"/>.
     /// </summary>
-    internal static VideoCompileStepExecutor.SourceCanvasFit SafePadFit(VideoAnalysisMedia source, VideoAnalysisMedia canvas, double margin)
+    /// <summary>
+    /// The uniform scale a source fitted to <paramref name="canvas"/> by <c>force_original_aspect_ratio=decrease</c> takes to
+    /// become the compile's safe-area pad instead, or null when a size is unknown or the scale is not usable.
+    /// </summary>
+    internal static double? SafePadScale(VideoAnalysisMedia source, int canvasWidth, int canvasHeight, double margin)
+    {
+        if (source.Width <= 0 || source.Height <= 0 || canvasWidth <= 0 || canvasHeight <= 0)
+            return null;
+        double fit = Math.Min(canvasWidth / (double)source.Width, canvasHeight / (double)source.Height);
+        if (!(fit > 0) || !double.IsFinite(fit))
+            return null;
+        SourceCanvasFit safe = SafePadFit(
+            source, new VideoAnalysisMedia(0, 0, 0, canvasWidth, canvasHeight), margin);
+        double scale = Math.Min(safe.Width / (double)source.Width, safe.Height / (double)source.Height) / fit;
+        return double.IsFinite(scale) && scale > 0 ? scale : null;
+    }
+
+    internal static SourceCanvasFit SafePadFit(VideoAnalysisMedia source, VideoAnalysisMedia canvas, double margin)
     {
         int cw = Math.Max(2, canvas.Width) - Math.Max(2, canvas.Width) % 2;
         int ch = Math.Max(2, canvas.Height) - Math.Max(2, canvas.Height) % 2;
         if (source.Width <= 0 || source.Height <= 0)
-            return VideoCompileStepExecutor.SourceCanvasFit.Identity(canvas);
+            return SourceCanvasFit.Identity(canvas);
         (int bw, int bh) = ReframeFilterBuilder.SafeBox(cw, ch, margin);
         double scale = Math.Min(bw / (double)source.Width, bh / (double)source.Height);
         double w = source.Width * scale, h = source.Height * scale;
-        return new VideoCompileStepExecutor.SourceCanvasFit((cw - w) / 2.0, (ch - h) / 2.0, w, h);
+        return new SourceCanvasFit((cw - w) / 2.0, (ch - h) / 2.0, w, h);
     }
 
     /// <summary>

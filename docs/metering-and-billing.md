@@ -361,13 +361,14 @@ the UHD price is 4x the 1080p one) and, when the step transcribes (`Transcriptio
 settled far above what was held and shown.
 
 `SourceFootageCredits` (`ReelBolt.Shared/Metering`) closes that gap as an **addition**, never a replacement, in the
-shared `RunCreditHolds.Plan`: when every source of the step is a **project file** (`VideoSourceKind.ProjectFile`), the
-plan adds `max(0, analyse(real seconds at the source's tier) - analyse(138.7 s at 1080p)) + asr(audio seconds)` to
-the step's hold, priced through the same `IProfileQuantityPricer` as the profile (no price is restated). The real seconds
+shared `RunCreditHolds.Plan`: for each **known file** of the step (a pinned `VideoSourceKind.ProjectFile`, or the run
+brief's files for an open `ProjectFile` slot or a `BriefFiles` source), the plan adds
+`max(0, analyse(real seconds at the source's tier) - analyse(138.7 s at 1080p)) + asr(audio seconds)` to the step's hold, priced through the same `IProfileQuantityPricer` as the profile (no price is restated). The real seconds
 and tier come from the file's **stored probe** (`media_derivatives.source_probe_json`, the newest readable one); a file
 with no probe is known by its **size** only (`size / 2 MB/s`, capped at `VideoSourceLimits.DefaultMaxSeconds`, priced at
 the 1080p reference and assumed to have sound). The author's `InSec`/`OutSec` trim window is what is priced, and a
-source without audio adds no ASR. An unknown source (a step output, a brief file, no probe and no size), a resolver
+source without audio adds no ASR. An unknown source (a step output, a file outside the step's project or organization,
+no probe and no size) adds nothing, and the step's other known files still count. A step with no known file, a resolver
 failure, or a source small enough to sit inside the 138.7 s profile all give **today's hold**: holds only grow, and a
 resolver failure never fails a run (it is logged and the step holds its default). Prices are unchanged.
 
@@ -1876,3 +1877,11 @@ The assistant states the credits actually charged (the sum of `workflow_step_res
 ## Repeat refunded too-demanding runs
 
 A `SOURCE_TOO_DEMANDING` step failure is refunded in full, so it costs compute and no credits. To stop an organization repeating it, the run gate (`RunStartGate.RefuseAsync`, shared by Execute, Retry, Resume, the assistant and MCP `ExecuteWorkflow`) refuses with 429 `TOO_DEMANDING_LIMIT` and a `Retry-After`, **before the credit preflight**, when the organization already has `VideoSources:MaxTooDemandingFailuresPerDay` (default 3, `0` or negative disables) such step results in the last rolling 24 h and the run has a known-heavy `VideoAnalyze` source. Nothing is reserved or spent by the refusal. If the count cannot be read the run is allowed. See `docs/video-editing.md`.
+
+## Measuring agent steps
+
+Measurement only (shared-project-engine, phase 0); it changes no run, price, hold or estimate. When a step makes model calls, `workflow_step_results` records what its loop did, next to the tokens it already had: `cached_input_tokens` (bigint, summed per call and capped at that call's input, as `MeteringChatClient` meters it), `model_calls`, `tool_call_count`, `input_chars`, `peak_context_chars`, `chars_compacted` (bigint; per run the most one call lost, summed over the step's runs), `compacted_calls` and `iteration_cap_reached`. All are nullable: null means "not recorded", never zero, so a step with no model call, a step-cache hit (`from_cache`) and every step run before the migration (`AddStepLoopFacts`, engine history) stay null. The executors fill `StepExecutionContext.LoopFacts` (an agent step per run, including its repair and final-render reminder turns; a room per seat turn plus its synthesis or solo run) and `WorkflowExecutorService` copies it onto the row beside the token split. Loop facts sum every run of the step (repair and reminder runs included) while `input_tokens` / `output_tokens` keep their existing meaning. The columns are counts and sizes only and are granted to `powerbi_ro` (registry and operator script).
+
+`infra/metering/agent-step-baseline.sql` is the read-only report over them (per agent type x template key x step type, cache hits excluded, p25/p50/p75; snapshot runs resolve to the definition they were started from), and `tools/agent-step-baseline/` runs it and prints candidate `StepUsageProfiles` entries for a person to review. Nothing edits the profile numbers automatically. The report is operator-only (it reads across all organizations and is never shown to a tenant), runs as an operator login that can read `usage_events`, `workflow_step_results`, `workflow_steps`, `workflow_definitions`, `workflow_executions` and `agent_definitions` (not `powerbi_ro`, which cannot read `workflow_steps` or `workflow_definitions`), in a read-only session, using the standard `PG*` environment and `~/.pgpass`, groups by step status and defaults to `Completed`. The facts cover Agent and room steps only; `input_chars` is the full prompt for an agent step and the input view for a room; an agent run that throws records nothing; a room's `model_calls` counts one per seat turn (a lower bound) and leaves `tool_call_count` null for seat-only rooms.
+
+Cached input per provider: the OpenAI SDK adapter fills `UsageDetails.CachedInputTokenCount` from `prompt_tokens_details.cached_tokens` only. DeepSeek's own top-level `prompt_cache_hit_tokens` is not read, so a DeepSeek response that carries only that field meters its cache hits as uncached input; Gemini's OpenAI-compatible endpoint is metered correctly exactly when it reports the standard nested field. `CachedInputUsageMappingTests` pins this; the billing path is unchanged.

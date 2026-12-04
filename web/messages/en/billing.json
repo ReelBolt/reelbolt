@@ -111,7 +111,8 @@
       "notCharged": "not charged",
       "agentTypeHistory": "from your own past runs of this kind of agent",
       "ownProvider": "on your own provider key, not charged",
-      "audioGeneration": "priced from the takes and length this step asks for"
+      "audioGeneration": "priced from the takes and length this step asks for",
+      "videoGeneration": "priced from the clips and length this step asks for"
     },
     "headlineSingle": "≈ {typical, number} credits",
     "headline": "≈ {typical, number} credits (usually {low, number}–{high, number})",

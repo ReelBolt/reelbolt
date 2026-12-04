@@ -3,8 +3,8 @@ package admin
 import (
 	"time"
 
+	"github.com/ReelBolt/reelbolt/models"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/models"
 )
 
 type CreateUserRequest struct {

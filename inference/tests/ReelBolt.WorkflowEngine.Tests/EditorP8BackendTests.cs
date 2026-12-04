@@ -1,6 +1,8 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -639,10 +641,10 @@ public class EditorP8BackendTests
     }
 
     private (InferenceApiDbContext Db, EditTimelinesController Controller, Guid ProjectId, Guid TimelineId, Guid Org) ChargedProposalSetup(
-        Billing.FakeNonWorkflowCharges charges, IAgentChatClientProvider? chatClients = null, EditProposalRateLimiter? limiter = null)
+        Billing.FakeNonWorkflowCharges charges, IAgentChatClientProvider? chatClients = null, EditProposalRateLimiter? limiter = null, string? databaseName = null)
     {
         Guid userId = Guid.NewGuid();
-        InferenceApiDbContext db = CreateContext(Guid.NewGuid().ToString());
+        InferenceApiDbContext db = CreateContext(databaseName ?? Guid.NewGuid().ToString());
         Project project = new() { Id = Guid.NewGuid(), Name = "P", OwnerId = userId, OrganizationId = TestTenancy.OrgOf(userId), CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
         db.Projects.Add(project);
         EditTimeline document = ProposalDoc() with { ProjectId = project.Id };
@@ -662,6 +664,33 @@ public class EditorP8BackendTests
         public DateTimeOffset Now { get; set; } = new(2026, 10, 25, 12, 0, 0, TimeSpan.Zero);
 
         public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private static TimeSpan LoadAwareBudget(double secondsAtRest = 10)
+    {
+        double load;
+        try
+        {
+            string[] parts = File.ReadAllText("/proc/loadavg").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            load = double.Parse(parts[0], CultureInfo.InvariantCulture);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or FormatException or IndexOutOfRangeException)
+        {
+            load = Environment.ProcessorCount;
+        }
+
+        return TimeSpan.FromSeconds(Math.Max(secondsAtRest, load));
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, string because)
+    {
+        DateTime deadline = DateTime.UtcNow + LoadAwareBudget();
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline)
+                throw new TimeoutException(because);
+            await Task.Delay(5);
+        }
     }
 
     private static EditProposalRateLimiter Limiter(int perHour, TimeProvider? clock = null) =>
@@ -713,22 +742,55 @@ public class EditorP8BackendTests
         }
 
         model.LastAgent.Should().BeNull();
-        limiter.Peek(db.Projects.First().OwnerId, projectId).Used.Should().Be(0);
+        (await limiter.PeekAsync(db, db.Projects.First().OwnerId, projectId, CancellationToken.None)).Used.Should().Be(0);
     }
 
+    private static EditTimelineChangeSet CountedRow(Guid user, Guid project) => new()
+    {
+        Id = Guid.NewGuid(),
+        ProjectId = project,
+        TimelineId = Guid.NewGuid(),
+        UserId = user,
+        Agent = "recut",
+        Status = EditChangeSetStatus.Expired,
+        OwnerInstance = "x"
+    };
+
     [Fact]
-    public void R11_1_the_cap_window_slides_after_an_hour()
+    public async Task R11_1_the_cap_window_slides_after_an_hour_and_is_counted_in_the_database()
     {
         ManualClock clock = new();
         EditProposalRateLimiter limiter = Limiter(1, clock);
+        string name = Guid.NewGuid().ToString();
+        using InferenceApiDbContext replicaA = CreateContext(name);
+        using InferenceApiDbContext replicaB = CreateContext(name);
         Guid user = Guid.NewGuid(), project = Guid.NewGuid();
 
-        limiter.TryAcquire(user, project, out _).Should().BeTrue();
-        limiter.TryAcquire(user, project, out EditProposalRateState full).Should().BeFalse();
+        (await limiter.TryAcquireAsync(replicaA, CountedRow(user, project), CancellationToken.None)).Acquired.Should().BeTrue();
+        (bool ok, EditProposalRateState full, _) = await limiter.TryAcquireAsync(replicaB, CountedRow(user, project), CancellationToken.None);
+        ok.Should().BeFalse("another replica sees the slot the first one took");
         full.RetryAfterSeconds.Should().BeInRange(3590, 3600);
         clock.Now = clock.Now.AddMinutes(61);
-        limiter.TryAcquire(user, project, out _).Should().BeTrue();
-        limiter.TryAcquire(Guid.NewGuid(), project, out _).Should().BeTrue("the cap is per user");
+        (await limiter.TryAcquireAsync(replicaB, CountedRow(user, project), CancellationToken.None)).Acquired.Should().BeTrue();
+        (await limiter.TryAcquireAsync(replicaA, CountedRow(Guid.NewGuid(), project), CancellationToken.None)).Acquired.Should().BeTrue("the cap is per user");
+    }
+
+    [Fact]
+    public async Task R11_1_the_429_path_answers_PROPOSAL_RATE_LIMITED_with_retryAfter_from_the_database_count()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        EditProposalRateLimiter limiter = Limiter(1);
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, _) = ChargedProposalSetup(charges, limiter: limiter);
+        using InferenceApiDbContext ownedDb = db;
+        FakeModel model = new(new EditProposalOutput { Summary = "one", Actions = [] });
+
+        (await controller.ProposeEdit(projectId, timelineId, new EditProposalRequest("recut", null, null), model, CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
+        ObjectResult limited = (await controller.ProposeEdit(projectId, timelineId, new EditProposalRequest("recut", null, null), model, CancellationToken.None))
+            .Result.Should().BeOfType<ObjectResult>().Subject;
+        limited.StatusCode.Should().Be(StatusCodes.Status429TooManyRequests);
+        JsonSerializer.SerializeToElement(limited.Value).GetProperty("retryAfter").GetInt32().Should().BeGreaterThan(0);
+        Code(limited).Should().Be("PROPOSAL_RATE_LIMITED");
+        db.EditTimelineChangeSets.Count().Should().Be(1, "the refused call wrote no counted attempt");
     }
 
     [Fact]
@@ -852,7 +914,7 @@ public class EditorP8BackendTests
         charges.Settled.Should().ContainSingle().Which.ActualMillis.Should().Be(metered);
         charges.Released.Should().BeEmpty("the tokens were consumed, so they are charged");
         JsonSerializer.SerializeToElement(failed.Value).GetProperty("creditsUsed").GetDouble().Should().BeGreaterThan(0);
-        limiter.Peek(db.Projects.First().OwnerId, projectId).Used.Should().Be(1, "an unparseable answer costs money, so it uses a slot");
+        (await limiter.PeekAsync(db, db.Projects.First().OwnerId, projectId, CancellationToken.None)).Used.Should().Be(1, "an unparseable answer costs money, so it uses a slot");
     }
 
     [Fact]
@@ -1217,15 +1279,10 @@ public class EditorP8BackendTests
 
     private static async Task<ObjectResult> PollUntilDoneAsync(EditTimelinesController controller, Guid projectId, Guid timelineId, Guid jobId)
     {
-        for (int i = 0; i < 500; i++)
-        {
-            ObjectResult r = (await controller.GetProposalJob(projectId, timelineId, jobId, ((EditProposalJobStore)controller.HttpContext.Items["jobs"]!), CancellationToken.None))
-                .Should().BeAssignableTo<ObjectResult>().Subject;
-            if (r.StatusCode != StatusCodes.Status202Accepted) return r;
-            await Task.Delay(10);
-        }
-
-        throw new TimeoutException("job never finished");
+        EditProposalJobStore jobs = (EditProposalJobStore)controller.HttpContext.Items["jobs"]!;
+        await WaitUntilAsync(() => jobs.IsFinished(jobId), "the proposal job finished");
+        return (await controller.GetProposalJob(projectId, timelineId, jobId, jobs, CancellationToken.None))
+            .Should().BeAssignableTo<ObjectResult>().Subject;
     }
 
     private static async Task<Guid> StartJobAsync(EditTimelinesController controller, Guid projectId, Guid timelineId, IEditProposalModel model, EditProposalJobStore jobs)
@@ -1240,6 +1297,28 @@ public class EditorP8BackendTests
     }
 
     private static string Code(ObjectResult r) => JsonSerializer.SerializeToElement(r.Value).GetProperty("code").GetString()!;
+
+    [Fact]
+    public async Task The_mcp_client_headers_on_the_proposals_route_never_reach_the_stored_change_set()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, _) = ChargedProposalSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        using EditProposalJobStore jobs = Jobs();
+        controller.HttpContext.Request.Headers["X-ReelBolt-Mcp-Client-Name"] = "ChatGPT";
+        controller.HttpContext.Request.Headers["X-ReelBolt-Mcp-Client-Title"] = "ChatGPT";
+        controller.HttpContext.Request.Headers["X-ReelBolt-Mcp-Listing"] = "cursor";
+        BlockingModel model = new();
+
+        Guid jobId = await StartJobAsync(controller, projectId, timelineId, model, jobs);
+        await model.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        model.Finish(new EditProposalOutput { Summary = "done", Actions = [] });
+        await PollUntilDoneAsync(controller, projectId, timelineId, jobId);
+
+        EditTimelineChangeSet row = db.EditTimelineChangeSets.AsNoTracking().Single(c => c.Id == jobId);
+        row.ClientLabel.Should().BeNull("only the MCP bridge's tool-call route reads the client headers");
+        row.Agent.Should().Be("recut");
+    }
 
     [Fact]
     public async Task Background_proposal_answers_202_then_polls_running_then_the_proposal()
@@ -1305,12 +1384,15 @@ public class EditorP8BackendTests
         var charges = new Billing.FakeNonWorkflowCharges();
         (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, _) = ChargedProposalSetup(charges);
         using InferenceApiDbContext ownedDb = db;
-        using EditProposalJobStore jobs = Jobs(abandon: 0.05);
+        ManualClock clock = new();
+        using EditProposalJobStore jobs = Jobs(abandon: 0.05, clock: clock);
         BlockingModel model = new();
 
         await StartJobAsync(controller, projectId, timelineId, model, jobs);
-        await model.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        for (int i = 0; i < 500 && charges.Released.Count == 0; i++) await Task.Delay(10);
+        await model.Started.Task.WaitAsync(LoadAwareBudget());
+        clock.Now = clock.Now.AddSeconds(1);
+        jobs.Sweep();
+        await WaitUntilAsync(() => model.Cancelled && charges.Released.Count > 0, "the abandoned job was cancelled and its hold released");
 
         model.Cancelled.Should().BeTrue();
         charges.Released.Should().ContainSingle();
@@ -1399,10 +1481,14 @@ public class EditorP8BackendTests
         var charges = new Billing.FakeNonWorkflowCharges();
         (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, _) = ChargedProposalSetup(charges);
         using InferenceApiDbContext ownedDb = db;
-        using EditProposalJobStore jobs = Jobs(abandon: 0.1);
+        ManualClock clock = new();
+        using EditProposalJobStore jobs = Jobs(abandon: 0.1, clock: clock);
 
-        await StartJobAsync(controller, projectId, timelineId, new FakeModel(new EditProposalOutput { Summary = "ok", Actions = [] }), jobs);
-        for (int i = 0; i < 500 && charges.Released.Count == 0; i++) await Task.Delay(10);
+        Guid jobId = await StartJobAsync(controller, projectId, timelineId, new FakeModel(new EditProposalOutput { Summary = "ok", Actions = [] }), jobs);
+        await WaitFinishedAsync(jobs, jobId);
+        clock.Now = clock.Now.AddSeconds(1);
+        jobs.Sweep();
+        await WaitUntilAsync(() => charges.Released.Count > 0, "the unread finished job's hold was released");
 
         charges.Released.Should().ContainSingle();
         charges.Settled.Should().BeEmpty();
@@ -1431,8 +1517,15 @@ public class EditorP8BackendTests
     public async Task Two_concurrent_reads_settle_once()
     {
         var charges = new Billing.FakeNonWorkflowCharges();
-        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, _) = ChargedProposalSetup(charges);
+        string databaseName = Guid.NewGuid().ToString();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, _) = ChargedProposalSetup(charges, databaseName: databaseName);
         using InferenceApiDbContext ownedDb = db;
+        using InferenceApiDbContext replicaDb = CreateContext(databaseName);
+        ICurrentUser replicaCaller = Caller(db.Projects.Single().OwnerId);
+        EditTimelinesController replicaController = new(
+            replicaDb, replicaCaller, TestTenancy.Access(replicaDb, replicaCaller),
+            new Mock<IFileStorageService>().Object, new Mock<IWorkflowExecutionService>().Object, charges);
+        replicaController.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         using EditProposalJobStore jobs = Jobs();
         BlockingModel model = new();
         Guid jobId = await StartJobAsync(controller, projectId, timelineId, model, jobs);
@@ -1447,7 +1540,7 @@ public class EditorP8BackendTests
         await WaitFinishedAsync(jobs, job2);
         await Task.WhenAll(
             controller.GetProposalJob(projectId, timelineId, job2, jobs, CancellationToken.None),
-            controller.GetProposalJob(projectId, timelineId, job2, jobs, CancellationToken.None));
+            replicaController.GetProposalJob(projectId, timelineId, job2, jobs, CancellationToken.None));
 
         charges.Settled.Should().ContainSingle();
     }
@@ -1510,11 +1603,8 @@ public class EditorP8BackendTests
         model.Finish(null);
     }
 
-    private static async Task WaitFinishedAsync(EditProposalJobStore jobs, Guid jobId)
-    {
-        for (int i = 0; i < 500 && !jobs.IsFinished(jobId); i++) await Task.Delay(10);
-        jobs.IsFinished(jobId).Should().BeTrue();
-    }
+    private static Task WaitFinishedAsync(EditProposalJobStore jobs, Guid jobId) =>
+        WaitUntilAsync(() => jobs.IsFinished(jobId), "the proposal job finished");
 
     private static readonly EditProposalOutcome ReadyOutcome = new(StatusCodes.Status200OK, new { ok = true });
 
@@ -1557,7 +1647,7 @@ public class EditorP8BackendTests
             Task sweep = Task.Run(jobs.Sweep);
             EditProposalPoll result = await poll;
             await sweep;
-            for (int w = 0; w < 500 && closes.Count == 0; w++) await Task.Delay(2); // a sweep's release runs on its own task
+            await WaitUntilAsync(() => closes.Count > 0, "a sweep's release ran on its own task");
 
             closes.Should().ContainSingle();
             if (result.State == EditProposalPollState.Ready) closes[0].Should().BeTrue("a returned body was settled");
@@ -1582,7 +1672,7 @@ public class EditorP8BackendTests
         clock.Now = clock.Now.AddSeconds(46);
         jobs.Sweep();
         (await jobs.PollAsync(unread, user, Guid.Empty, Guid.Empty)).Should().BeEquivalentTo(new EditProposalPoll(EditProposalPollState.Expired));
-        for (int w = 0; w < 500 && released.Count == 0; w++) await Task.Delay(2);
+        await WaitUntilAsync(() => released.Count > 0, "the sweep released the unread answer");
         released.Should().Equal(false);
 
         List<bool> delivered = [];
@@ -1648,5 +1738,926 @@ public class EditorP8BackendTests
         StartFake(jobs, user2, [], finishImmediately: false);
         StartFake(jobs, user2, [], finishImmediately: false);
         jobs.TryReserve(user2).Should().BeFalse("running jobs are never evicted");
+    }
+
+    // ── E1: proposals are persisted staged change sets ─────────────────────────────────────────────────────────────
+
+    private (InferenceApiDbContext Db, EditTimelinesController Controller, Guid ProjectId, Guid TimelineId, Guid UserId, string DbName) StagedSetup(
+        Billing.FakeNonWorkflowCharges charges)
+    {
+        Guid userId = Guid.NewGuid();
+        string name = Guid.NewGuid().ToString();
+        InferenceApiDbContext db = CreateContext(name);
+        Project project = new() { Id = Guid.NewGuid(), Name = "P", OwnerId = userId, OrganizationId = TestTenancy.OrgOf(userId), CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
+        db.Projects.Add(project);
+        EditTimeline document = ProposalDoc() with { ProjectId = project.Id };
+        EditTimelineEntity row = new() { Id = Guid.NewGuid(), ProjectId = project.Id, Name = "P8", DocumentJson = JsonSerializer.Serialize(document, Json), Revision = 3, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
+        db.EditTimelines.Add(row);
+        db.SaveChanges();
+        return (db, ControllerOn(db, userId, charges), project.Id, row.Id, userId, name);
+    }
+
+    private static EditTimelinesController ControllerOn(InferenceApiDbContext db, Guid userId, Billing.FakeNonWorkflowCharges? charges = null)
+    {
+        ICurrentUser caller = Caller(userId);
+        EditTimelinesController controller = new(db, caller, TestTenancy.Access(db, caller), new Mock<IFileStorageService>().Object, new Mock<IWorkflowExecutionService>().Object, charges, null, proposalLimiter: Limiter(100));
+        controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+        return controller;
+    }
+
+    private async Task<Guid> DeliveredChangeSetAsync(EditTimelinesController controller, Guid projectId, Guid timelineId, EditProposalJobStore jobs, string summary = "staged")
+    {
+        BlockingModel model = new();
+        Guid jobId = await StartJobAsync(controller, projectId, timelineId, model, jobs);
+        await model.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        model.Finish(new EditProposalOutput { Summary = summary, Actions = [] });
+        (await PollUntilDoneAsync(controller, projectId, timelineId, jobId)).Should().BeOfType<OkObjectResult>();
+        return jobId;
+    }
+
+    private static IReadOnlyList<EditChangeSetResponse> Listed(ActionResult<IReadOnlyList<EditChangeSetResponse>> r) =>
+        r.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeAssignableTo<IReadOnlyList<EditChangeSetResponse>>().Subject;
+
+    [Fact]
+    public async Task A_delivered_proposal_is_a_pending_change_set_that_survives_an_API_restart_without_a_second_charge()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, Guid userId, string dbName) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        using EditProposalJobStore before = Jobs();
+        Guid jobId = await DeliveredChangeSetAsync(controller, projectId, timelineId, before);
+        charges.Settled.Should().ContainSingle("charge on delivery, as today");
+
+        // "Restart": a brand-new job store and a new context over the same database know nothing of the job.
+        using InferenceApiDbContext afterDb = CreateContext(dbName);
+        using EditProposalJobStore after = Jobs();
+        EditTimelinesController restarted = ControllerOn(afterDb, userId, charges);
+        ObjectResult replay = (await restarted.GetProposalJob(projectId, timelineId, jobId, after, CancellationToken.None)).Should().BeAssignableTo<ObjectResult>().Subject;
+        replay.StatusCode.Should().Be(StatusCodes.Status200OK);
+        JsonSerializer.SerializeToElement(replay.Value).GetProperty("summary").GetString().Should().Be("staged");
+        charges.Settled.Should().ContainSingle("a re-read after a restart never charges again");
+
+        IReadOnlyList<EditChangeSetResponse> pending = Listed(await restarted.ListChangeSets(projectId, timelineId, CancellationToken.None));
+        EditChangeSetResponse one = pending.Should().ContainSingle().Subject;
+        one.Id.Should().Be(jobId);
+        one.State.Should().Be("pending");
+        one.Agent.Should().Be("recut");
+        one.BaseRevision.Should().Be(3);
+        one.Proposal.Should().NotBeNull();
+        one.Proposal!.Value.GetProperty("summary").GetString().Should().Be("staged");
+    }
+
+    [Fact]
+    public async Task Accepting_or_rejecting_records_the_outcome_once_and_a_second_decision_is_409()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, _, _) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        using EditProposalJobStore jobs = Jobs();
+        Guid first = await DeliveredChangeSetAsync(controller, projectId, timelineId, jobs, "one");
+        Guid second = await DeliveredChangeSetAsync(controller, projectId, timelineId, jobs, "two");
+
+        OkObjectResult accepted = (await controller.AcceptChangeSet(projectId, timelineId, first, CancellationToken.None)).Should().BeOfType<OkObjectResult>().Subject;
+        accepted.Value.Should().BeOfType<EditChangeSetResponse>().Which.State.Should().Be("accepted");
+        ObjectResult again = (await controller.RejectChangeSet(projectId, timelineId, first, CancellationToken.None)).Should().BeOfType<ConflictObjectResult>().Subject;
+        JsonSerializer.SerializeToElement(again.Value).GetProperty("state").GetString().Should().Be("accepted");
+
+        (await controller.RejectChangeSet(projectId, timelineId, second, CancellationToken.None)).Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<EditChangeSetResponse>().Which.State.Should().Be("rejected");
+        Listed(await controller.ListChangeSets(projectId, timelineId, CancellationToken.None)).Should().BeEmpty("decided change sets are no longer pending");
+        db.EditTimelineChangeSets.Count(c => c.DecidedAt != null).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Accepting_an_mcp_set_applies_only_what_the_person_loaded_and_keeps_later_actions_pending()
+    {
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, Guid userId, _) = StagedSetup(new Billing.FakeNonWorkflowCharges());
+        using InferenceApiDbContext ownedDb = db;
+        Guid id = Guid.NewGuid();
+        JsonArray notes = new([.. Enumerable.Range(0, 3).Select(i => (JsonNode)JsonNode.Parse(
+            "{\"kind\":\"AddNote\",\"lane\":\"Notes\",\"ids\":[],\"words\":{},\"text\":\"n" + i + "\",\"reason\":\"\",\"authorAgent\":\"Claude\",\"authorStep\":\"" + Guid.Empty + "\"}")!)]);
+        db.EditTimelineChangeSets.Add(new EditTimelineChangeSet
+        {
+            Id = id,
+            ProjectId = projectId,
+            TimelineId = timelineId,
+            UserId = userId,
+            OrganizationId = TestTenancy.OrgOf(userId),
+            Agent = "Claude",
+            BaseRevision = 3,
+            Status = EditChangeSetStatus.Pending,
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow,
+            ExpiresAt = DateTime.UtcNow.AddHours(1),
+            OutcomeStatus = 200,
+            OutcomeJson = new JsonObject { ["mcpActions"] = notes, ["mcpRevision"] = 3 }.ToJsonString()
+        });
+        await db.SaveChangesAsync();
+
+        // The one accept path: the document write carries the set id and how many actions the person loaded (1 of 3).
+        (await controller.PatchEditTimeline(
+            projectId, timelineId,
+            new PatchEditTimelineRequest(3, JsonDocument.Parse("""[{"op":"trim","trackId":"V1"}]""").RootElement.Clone(), BlankDocument(projectId, timelineId), id, 1),
+            CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
+
+        db.EditTimelineChangeSets.Single(c => c.Id == id).Status.Should().Be(EditChangeSetStatus.Accepted);
+        EditTimelineChangeSet later = db.EditTimelineChangeSets.Single(c => c.Id != id);
+        later.Status.Should().Be(EditChangeSetStatus.Pending);
+        later.Agent.Should().Be("Claude");
+        later.OrganizationId.Should().Be(db.EditTimelineChangeSets.Single(c => c.Id == id).OrganizationId);
+        JsonNode.Parse(later.OutcomeJson!)!["mcpActions"]!.AsArray().Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task An_mcp_set_is_never_accepted_wholesale_a_save_or_accept_without_seen_is_refused()
+    {
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, Guid userId, _) = StagedSetup(new Billing.FakeNonWorkflowCharges());
+        using InferenceApiDbContext ownedDb = db;
+        Guid id = Guid.NewGuid();
+        db.EditTimelineChangeSets.Add(new EditTimelineChangeSet
+        {
+            Id = id,
+            ProjectId = projectId,
+            TimelineId = timelineId,
+            UserId = userId,
+            OrganizationId = TestTenancy.OrgOf(userId),
+            Agent = "Claude",
+            BaseRevision = 3,
+            Status = EditChangeSetStatus.Pending,
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow,
+            ExpiresAt = DateTime.UtcNow.AddHours(1),
+            OutcomeStatus = 200,
+            OutcomeJson = new JsonObject { ["mcpActions"] = new JsonArray(), ["mcpRevision"] = 0 }.ToJsonString()
+        });
+        await db.SaveChangesAsync();
+
+        (await controller.AcceptChangeSet(projectId, timelineId, id, CancellationToken.None)).Should().BeOfType<BadRequestObjectResult>();
+        (await controller.PatchEditTimeline(projectId, timelineId, Patch(projectId, timelineId, baseRevision: 3, changeSetId: id), CancellationToken.None))
+            .Result.Should().BeOfType<BadRequestObjectResult>();
+        db.EditTimelineChangeSets.Single(c => c.Id == id).Status.Should().Be(EditChangeSetStatus.Pending);
+    }
+
+    [Fact]
+    public async Task Two_replicas_claiming_the_same_change_set_decide_it_exactly_once()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, Guid userId, string dbName) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        using EditProposalJobStore jobs = Jobs();
+        Guid jobId = await DeliveredChangeSetAsync(controller, projectId, timelineId, jobs);
+
+        using InferenceApiDbContext replicaA = CreateContext(dbName);
+        using InferenceApiDbContext replicaB = CreateContext(dbName);
+        DateTime now = DateTime.UtcNow;
+        EditChangeSetDecision a = await EditChangeSets.DecideAsync(replicaA, projectId, timelineId, userId, jobId, accept: true, now, CancellationToken.None);
+        EditChangeSetDecision b = await EditChangeSets.DecideAsync(replicaB, projectId, timelineId, userId, jobId, accept: false, now, CancellationToken.None);
+
+        a.Should().Be(EditChangeSetDecision.Decided);
+        b.Should().Be(EditChangeSetDecision.NotPending, "the second replica lost the claim");
+        using InferenceApiDbContext check = CreateContext(dbName);
+        check.EditTimelineChangeSets.Single().Status.Should().Be(EditChangeSetStatus.Accepted, "the first claim stands");
+    }
+
+    [Fact]
+    public async Task A_failed_background_proposal_is_staged_as_failed_never_pending_and_replays_after_a_restart()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, Guid userId, string dbName) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        using EditProposalJobStore jobs = Jobs();
+        Guid jobId = await StartJobAsync(controller, projectId, timelineId, new FakeModel(AgentEditProposalModel.Parse("not json at all")), jobs);
+        ObjectResult done = await PollUntilDoneAsync(controller, projectId, timelineId, jobId);
+        done.StatusCode.Should().Be(StatusCodes.Status424FailedDependency);
+
+        Listed(await controller.ListChangeSets(projectId, timelineId, CancellationToken.None)).Should().BeEmpty();
+        using InferenceApiDbContext afterDb = CreateContext(dbName);
+        using EditProposalJobStore after = Jobs();
+        ObjectResult replay = (await ControllerOn(afterDb, userId, charges).GetProposalJob(projectId, timelineId, jobId, after, CancellationToken.None)).Should().BeAssignableTo<ObjectResult>().Subject;
+        replay.StatusCode.Should().Be(StatusCodes.Status424FailedDependency);
+        Code(replay).Should().Be("PROPOSAL_FAILED");
+        (await controller.AcceptChangeSet(projectId, timelineId, jobId, CancellationToken.None)).Should().BeOfType<ConflictObjectResult>();
+    }
+
+    [Fact]
+    public async Task A_running_change_set_whose_worker_is_gone_answers_410_after_a_restart_and_is_expired()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, Guid userId, string dbName) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        Guid live = Guid.NewGuid();
+        Guid dead = Guid.NewGuid();
+        db.EditTimelineChangeSets.Add(new EditTimelineChangeSet { Id = live, ProjectId = projectId, TimelineId = timelineId, UserId = userId, Agent = "recut", OwnerInstance = "other-replica", CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow });
+        db.EditTimelineChangeSets.Add(new EditTimelineChangeSet { Id = dead, ProjectId = projectId, TimelineId = timelineId, UserId = userId, Agent = "recut", OwnerInstance = "other-replica", CreatedAt = DateTime.UtcNow.AddHours(-1), UpdatedAt = DateTime.UtcNow.AddHours(-1) });
+        db.SaveChanges();
+        using EditProposalJobStore jobs = Jobs();
+
+        ObjectResult stillRunning = (await controller.GetProposalJob(projectId, timelineId, live, jobs, CancellationToken.None)).Should().BeAssignableTo<ObjectResult>().Subject;
+        stillRunning.StatusCode.Should().Be(StatusCodes.Status202Accepted, "another replica may still be running it");
+        ObjectResult gone = (await controller.GetProposalJob(projectId, timelineId, dead, jobs, CancellationToken.None)).Should().BeAssignableTo<ObjectResult>().Subject;
+        gone.StatusCode.Should().Be(StatusCodes.Status410Gone);
+        Code(gone).Should().Be("PROPOSAL_EXPIRED");
+        using InferenceApiDbContext check = CreateContext(dbName);
+        check.EditTimelineChangeSets.Single(c => c.Id == dead).Status.Should().Be(EditChangeSetStatus.Expired);
+    }
+
+    [Fact]
+    public async Task Change_sets_of_another_user_timeline_or_project_are_plain_404s()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, _, string dbName) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        using EditProposalJobStore jobs = Jobs();
+        Guid jobId = await DeliveredChangeSetAsync(controller, projectId, timelineId, jobs);
+
+        // A stranger from another organization: the project is not theirs.
+        using InferenceApiDbContext strangerDb = CreateContext(dbName);
+        EditTimelinesController stranger = ControllerOn(strangerDb, Guid.NewGuid(), charges);
+        (await stranger.ListChangeSets(projectId, timelineId, CancellationToken.None)).Result.Should().BeOfType<NotFoundResult>();
+        (await stranger.AcceptChangeSet(projectId, timelineId, jobId, CancellationToken.None)).Should().BeOfType<NotFoundResult>();
+        (await stranger.RejectChangeSet(projectId, timelineId, jobId, CancellationToken.None)).Should().BeOfType<NotFoundResult>();
+        (await stranger.GetProposalJob(projectId, timelineId, jobId, jobs, CancellationToken.None)).Should().BeOfType<NotFoundResult>();
+
+        // The owner, but the wrong timeline or an unknown id.
+        (await controller.ListChangeSets(projectId, Guid.NewGuid(), CancellationToken.None)).Result.Should().BeOfType<NotFoundResult>();
+        (await controller.AcceptChangeSet(projectId, Guid.NewGuid(), jobId, CancellationToken.None)).Should().BeOfType<NotFoundResult>();
+        (await controller.AcceptChangeSet(projectId, timelineId, Guid.NewGuid(), CancellationToken.None)).Should().BeOfType<NotFoundResult>();
+        db.EditTimelineChangeSets.Single().Status.Should().Be(EditChangeSetStatus.Pending, "no foreign call changed it");
+    }
+
+    [Fact]
+    public async Task The_expiry_sweep_expires_stale_pending_and_orphaned_running_rows_and_deletes_old_settled_ones()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, Guid userId, _) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        using EditProposalJobStore jobs = Jobs();
+        Guid pending = await DeliveredChangeSetAsync(controller, projectId, timelineId, jobs);
+        DateTime now = DateTime.UtcNow;
+        EditTimelineChangeSet Row(EditChangeSetStatus status, DateTime updated, DateTime? expires = null) => new()
+        {
+            Id = Guid.NewGuid(),
+            ProjectId = projectId,
+            TimelineId = timelineId,
+            UserId = userId,
+            Agent = "recut",
+            Status = status,
+            OwnerInstance = "x",
+            CreatedAt = updated,
+            UpdatedAt = updated,
+            ExpiresAt = expires
+        };
+        EditTimelineChangeSet orphan = Row(EditChangeSetStatus.Running, now.AddHours(-1));
+        EditTimelineChangeSet oldDone = Row(EditChangeSetStatus.Accepted, now.AddDays(-40));
+        EditTimelineChangeSet freshDone = Row(EditChangeSetStatus.Rejected, now.AddDays(-1));
+        db.EditTimelineChangeSets.AddRange(orphan, oldDone, freshDone);
+        db.SaveChanges();
+        EditProposalOptions options = new();
+
+        (await EditChangeSets.SweepAsync(db, options, now, CancellationToken.None)).Should().Be(2, "the orphan expires and the old settled row goes");
+        db.ChangeTracker.Clear();
+        db.EditTimelineChangeSets.Single(c => c.Id == orphan.Id).Status.Should().Be(EditChangeSetStatus.Expired);
+        db.EditTimelineChangeSets.Any(c => c.Id == oldDone.Id).Should().BeFalse();
+        db.EditTimelineChangeSets.Any(c => c.Id == freshDone.Id).Should().BeTrue();
+        db.EditTimelineChangeSets.Single(c => c.Id == pending).Status.Should().Be(EditChangeSetStatus.Pending);
+
+        // A week and a bit later the undecided one expires too, and is no longer listed or decidable.
+        DateTime later = now.AddHours(options.ChangeSetPendingHours + 1);
+        await EditChangeSets.SweepAsync(db, options, later, CancellationToken.None);
+        db.ChangeTracker.Clear();
+        db.EditTimelineChangeSets.Single(c => c.Id == pending).Status.Should().Be(EditChangeSetStatus.Expired);
+        (await EditChangeSets.ListPendingAsync(db, projectId, timelineId, userId, later, CancellationToken.None)).Should().BeEmpty();
+        (await EditChangeSets.DecideAsync(db, projectId, timelineId, userId, pending, true, later, CancellationToken.None)).Should().Be(EditChangeSetDecision.NotPending);
+    }
+
+    [Fact]
+    public async Task An_undecided_change_set_past_its_expiry_cannot_be_accepted_even_before_the_sweep_runs()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, Guid userId, _) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        using EditProposalJobStore jobs = Jobs();
+        Guid jobId = await DeliveredChangeSetAsync(controller, projectId, timelineId, jobs);
+        DateTime later = DateTime.UtcNow.AddDays(30);
+
+        (await EditChangeSets.DecideAsync(db, projectId, timelineId, userId, jobId, true, later, CancellationToken.None)).Should().Be(EditChangeSetDecision.NotPending);
+        (await EditChangeSets.ListPendingAsync(db, projectId, timelineId, userId, later, CancellationToken.None)).Should().BeEmpty();
+    }
+
+    // ── E1 review follow-ups ───────────────────────────────────────────────────────────────────────────────────────
+
+    private sealed class ThrowingLimiter() : EditProposalRateLimiter(Microsoft.Extensions.Options.Options.Create(new EditProposalOptions()))
+    {
+        public override Task<(bool Acquired, EditProposalRateState State, bool Busy)> TryAcquireAsync(
+            InferenceApiDbContext db, EditTimelineChangeSet row, CancellationToken ct, int mineRunning = 0, int maxRunning = 0, double staleSeconds = 0) =>
+            throw new InvalidOperationException("database unavailable");
+    }
+
+    private static Microsoft.Extensions.DependencyInjection.ServiceProvider ScopedProvider(string dbName, Billing.FakeNonWorkflowCharges charges)
+    {
+        Microsoft.Extensions.DependencyInjection.ServiceCollection services = new();
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped(services, _ => CreateContext(dbName));
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<ReelBolt.Inference.Api.Services.Billing.INonWorkflowChargeService>(services, charges);
+        return Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
+    }
+
+    [Fact]
+    public async Task A_failure_between_the_hold_and_the_cap_insert_gives_the_hold_and_the_running_slot_back()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, Guid userId, string _) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        EditTimelinesController throwing = new(db, Caller(userId), TestTenancy.Access(db, Caller(userId)), new Mock<IFileStorageService>().Object, new Mock<IWorkflowExecutionService>().Object, charges, null, proposalLimiter: new ThrowingLimiter());
+        throwing.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+        using EditProposalJobStore jobs = Jobs();
+
+        Func<Task> ask = async () => await throwing.ProposeEdit(projectId, timelineId, new EditProposalRequest("recut", null, null), new FakeModel(new EditProposalOutput()), CancellationToken.None, true, jobs);
+
+        await ask.Should().ThrowAsync<InvalidOperationException>();
+        charges.Holds.Should().ContainSingle();
+        charges.Released.Should().ContainSingle("the hold was released, not leaked");
+        jobs.RunningFor(userId).Should().Be(0, "the reserved running slot was given back");
+    }
+
+    [Fact]
+    public async Task A_long_running_session_survives_the_sweep_until_its_own_deadline()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, Guid userId, _) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        EditProposalOptions options = new();
+        DateTime now = DateTime.UtcNow;
+        EditTimelineChangeSet session = new()
+        {
+            Id = Guid.NewGuid(),
+            ProjectId = projectId,
+            TimelineId = timelineId,
+            UserId = userId,
+            Agent = "recut",
+            OwnerInstance = "other",
+            CreatedAt = now.AddMinutes(-10),
+            UpdatedAt = now.AddMinutes(-10),
+            DeadlineAt = now.AddMinutes(20)
+        };
+        db.EditTimelineChangeSets.Add(session);
+        db.SaveChanges();
+
+        await EditChangeSets.SweepAsync(db, options, now, CancellationToken.None);
+        db.ChangeTracker.Clear();
+        db.EditTimelineChangeSets.Single().Status.Should().Be(EditChangeSetStatus.Running, "ten minutes in, well inside its own 30-minute deadline");
+        (await EditChangeSets.CountRunningElsewhereAsync(db, userId, now, 405, CancellationToken.None)).Should().Be(1);
+
+        await EditChangeSets.RecordOutcomeAsync(db, projectId, timelineId, userId, session.Id, 200, new { summary = "late" }, now, TimeSpan.FromHours(1), null, CancellationToken.None);
+        db.ChangeTracker.Clear();
+        db.EditTimelineChangeSets.Single().Status.Should().Be(EditChangeSetStatus.Pending, "it still becomes a pending change set on delivery");
+
+        EditTimelineChangeSet dead = new()
+        {
+            Id = Guid.NewGuid(),
+            ProjectId = projectId,
+            TimelineId = timelineId,
+            UserId = userId,
+            Agent = "recut",
+            OwnerInstance = "other",
+            CreatedAt = now.AddMinutes(-40),
+            UpdatedAt = now.AddMinutes(-1),
+            DeadlineAt = now.AddMinutes(-5)
+        };
+        db.EditTimelineChangeSets.Add(dead);
+        db.SaveChanges();
+        await EditChangeSets.SweepAsync(db, options, now, CancellationToken.None);
+        db.ChangeTracker.Clear();
+        db.EditTimelineChangeSets.Single(c => c.Id == dead.Id).Status.Should().Be(EditChangeSetStatus.Expired, "past its own deadline");
+    }
+
+    [Fact]
+    public void Deleting_a_timeline_cannot_reset_the_hourly_cap_and_the_cap_query_has_an_index()
+    {
+        using InferenceApiDbContext db = CreateContext(Guid.NewGuid().ToString());
+        Microsoft.EntityFrameworkCore.Metadata.IEntityType type = db.Model.FindEntityType(typeof(EditTimelineChangeSet))!;
+        type.GetForeignKeys().Should().NotContain(f => f.PrincipalEntityType.ClrType == typeof(EditTimelineEntity), "rows must not cascade with a timeline");
+        type.GetForeignKeys().Should().Contain(f => f.PrincipalEntityType.ClrType == typeof(Project));
+        type.GetIndexes().Should().Contain(i => i.Properties.Select(p => p.Name).SequenceEqual(new[] { "UserId", "ProjectId", "CreatedAt" }));
+    }
+
+    [Fact]
+    public async Task A_finished_unread_answer_is_stored_and_a_rebuilt_store_delivers_it_with_one_charge()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController replicaA, Guid projectId, Guid timelineId, Guid userId, string dbName) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        using var provider = ScopedProvider(dbName, charges);
+        replicaA.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { RequestServices = provider } };
+        replicaA.Url = new Mock<Microsoft.AspNetCore.Mvc.IUrlHelper>().Object;
+        using EditProposalJobStore jobsA = Jobs();
+        BlockingModel model = new();
+        Guid jobId = await StartJobAsync(replicaA, projectId, timelineId, model, jobsA);
+        await model.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        model.Finish(new EditProposalOutput { Summary = "stored", Actions = [] });
+        await WaitUntilAsync(
+            () =>
+            {
+                using InferenceApiDbContext peek = CreateContext(dbName);
+                return peek.EditTimelineChangeSets.Single().Status == EditChangeSetStatus.Finished;
+            },
+            "the unread answer was persisted");
+        using (InferenceApiDbContext peek = CreateContext(dbName))
+        {
+            EditTimelineChangeSet stored = peek.EditTimelineChangeSets.Single();
+            stored.Status.Should().Be(EditChangeSetStatus.Finished, "the unread answer is persisted at completion");
+            stored.SettlementJson.Should().NotBeNullOrEmpty();
+        }
+
+        charges.Settled.Should().BeEmpty("nobody has read it yet: charge on delivery");
+
+        // Another replica (or this one after a restart) holds no job in memory and reads it first.
+        using InferenceApiDbContext dbB = CreateContext(dbName);
+        using EditProposalJobStore jobsB = Jobs();
+        EditTimelinesController replicaB = ControllerOn(dbB, userId, charges);
+        ObjectResult first = (await replicaB.GetProposalJob(projectId, timelineId, jobId, jobsB, CancellationToken.None)).Should().BeAssignableTo<ObjectResult>().Subject;
+        first.StatusCode.Should().Be(StatusCodes.Status200OK);
+        JsonSerializer.SerializeToElement(first.Value).GetProperty("summary").GetString().Should().Be("stored");
+        charges.Settled.Should().ContainSingle("settled on the first read");
+
+        (await replicaB.GetProposalJob(projectId, timelineId, jobId, jobsB, CancellationToken.None)).Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status200OK);
+        charges.Settled.Should().ContainSingle("a second read never charges again");
+        CreateContext(dbName).EditTimelineChangeSets.Single().Status.Should().Be(EditChangeSetStatus.Pending);
+    }
+
+    [Fact]
+    public async Task A_finished_answer_nobody_reads_is_released_by_the_sweep_and_never_charged()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController _, Guid projectId, Guid timelineId, Guid userId, string dbName) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        ReelBolt.Inference.Api.Services.Billing.ChargeHold hold = new(true, Guid.NewGuid(), 4000, 9000, null);
+        string settlement = JsonSerializer.Serialize(new EditTimelinesController.ProposalSettlement(hold, 1500, null, null, Guid.NewGuid(), projectId, "recut"), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        db.EditTimelineChangeSets.Add(new EditTimelineChangeSet
+        {
+            Id = Guid.NewGuid(),
+            ProjectId = projectId,
+            TimelineId = timelineId,
+            UserId = userId,
+            Agent = "recut",
+            Status = EditChangeSetStatus.Finished,
+            OutcomeStatus = 200,
+            OutcomeJson = "{}",
+            SettlementJson = settlement,
+            OwnerInstance = "x",
+            CreatedAt = DateTime.UtcNow.AddHours(-1),
+            UpdatedAt = DateTime.UtcNow.AddHours(-1)
+        });
+        db.SaveChanges();
+        using var provider = ScopedProvider(dbName, charges);
+        ReelBolt.Inference.Api.Services.Background.EditChangeSetSweepService sweep = new(
+            Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(provider),
+            Microsoft.Extensions.Options.Options.Create(new EditProposalOptions()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ReelBolt.Inference.Api.Services.Background.EditChangeSetSweepService>.Instance);
+
+        (await sweep.SweepOnceAsync(CancellationToken.None)).Should().BeGreaterThan(0);
+
+        charges.Released.Should().ContainSingle("the hold is released");
+        charges.Settled.Should().BeEmpty();
+        CreateContext(dbName).EditTimelineChangeSets.Single().Status.Should().Be(EditChangeSetStatus.Expired);
+    }
+
+    [Fact]
+    public async Task A_synchronous_proposal_leaves_a_counted_attempt_carrying_the_loaded_revision()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, _, _) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+
+        (await controller.ProposeEdit(projectId, timelineId, new EditProposalRequest("recut", null, null), new FakeModel(new EditProposalOutput { Summary = "s", Actions = [] }), CancellationToken.None))
+            .Result.Should().BeOfType<OkObjectResult>();
+
+        EditTimelineChangeSet row = db.EditTimelineChangeSets.Single();
+        row.BaseRevision.Should().Be(3);
+        row.Status.Should().Be(EditChangeSetStatus.Expired, "a synchronous call is a counted attempt, never listed as pending");
+    }
+
+    [Fact]
+    public async Task A_listed_change_set_is_stale_when_the_timeline_moved_on_since_its_base_revision()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, _, _) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        using EditProposalJobStore jobs = Jobs();
+        await DeliveredChangeSetAsync(controller, projectId, timelineId, jobs);
+        Listed(await controller.ListChangeSets(projectId, timelineId, CancellationToken.None)).Single().Stale.Should().BeFalse();
+
+        db.EditTimelines.Single().Revision = 4;
+        db.SaveChanges();
+
+        Listed(await controller.ListChangeSets(projectId, timelineId, CancellationToken.None)).Single().Stale.Should().BeTrue();
+    }
+
+    // ── E1 security follow-ups ─────────────────────────────────────────────────────────────────────────────────────
+
+    private async Task<(Guid JobId, EditProposalJobStore Store, EditTimelinesController Owner, Guid ProjectId, Guid TimelineId, Guid UserId, string DbName, Billing.FakeNonWorkflowCharges Charges, Microsoft.Extensions.DependencyInjection.ServiceProvider Provider, InferenceApiDbContext Db)>
+        FinishedUnreadAsync(double abandon, TimeProvider? clock = null)
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController owner, Guid projectId, Guid timelineId, Guid userId, string dbName) = StagedSetup(charges);
+        var provider = ScopedProvider(dbName, charges);
+        owner.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { RequestServices = provider } };
+        owner.Url = new Mock<Microsoft.AspNetCore.Mvc.IUrlHelper>().Object;
+        EditProposalJobStore store = Jobs(abandon: abandon, clock: clock);
+        BlockingModel model = new();
+        Guid jobId = await StartJobAsync(owner, projectId, timelineId, model, store);
+        await model.Started.Task.WaitAsync(LoadAwareBudget());
+        model.Finish(new EditProposalOutput { Summary = "unread", Actions = [] });
+        await WaitUntilAsync(
+            () => store.IsFinished(jobId) && CreateContext(dbName).EditTimelineChangeSets.Single().Status == EditChangeSetStatus.Finished,
+            "the unread answer finished and was stored");
+        return (jobId, store, owner, projectId, timelineId, userId, dbName, charges, provider, db);
+    }
+
+    [Fact]
+    public async Task A_job_the_store_releases_unread_expires_its_row_so_a_later_poll_is_410_and_nothing_is_charged()
+    {
+        ManualClock clock = new();
+        (Guid jobId, EditProposalJobStore store, _, Guid projectId, Guid timelineId, Guid userId, string dbName, Billing.FakeNonWorkflowCharges charges, var provider, InferenceApiDbContext db) =
+            await FinishedUnreadAsync(abandon: 0.05, clock: clock);
+        using (db) using (provider) using (store)
+        {
+            clock.Now = clock.Now.AddSeconds(1);
+            store.Sweep();
+            await WaitUntilAsync(
+                () => charges.Released.Count > 0 && CreateContext(dbName).EditTimelineChangeSets.Single().Status == EditChangeSetStatus.Expired,
+                "the store released the unread answer's hold and expired the row");
+            charges.Released.Should().ContainSingle("the store released the unread answer's hold");
+            CreateContext(dbName).EditTimelineChangeSets.Single().Status.Should().Be(EditChangeSetStatus.Expired, "the row expires in the same step");
+
+            using InferenceApiDbContext dbB = CreateContext(dbName);
+            using EditProposalJobStore other = Jobs();
+            ObjectResult gone = (await ControllerOn(dbB, userId, charges).GetProposalJob(projectId, timelineId, jobId, other, CancellationToken.None)).Should().BeAssignableTo<ObjectResult>().Subject;
+            gone.StatusCode.Should().Be(StatusCodes.Status410Gone);
+            charges.Settled.Should().BeEmpty("a released hold is never settled");
+            charges.Released.Should().ContainSingle("released once");
+        }
+    }
+
+    [Fact]
+    public async Task The_database_delivery_refuses_a_finished_row_past_its_abandon_deadline_and_releases_the_hold_once()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, Guid userId, string dbName) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        ReelBolt.Inference.Api.Services.Billing.ChargeHold hold = new(true, Guid.NewGuid(), 4000, 9000, null);
+        string settlement = JsonSerializer.Serialize(new EditTimelinesController.ProposalSettlement(hold, 1500, null, null, Guid.NewGuid(), projectId, "recut"), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Guid jobId = Guid.NewGuid();
+        db.EditTimelineChangeSets.Add(new EditTimelineChangeSet
+        {
+            Id = jobId,
+            ProjectId = projectId,
+            TimelineId = timelineId,
+            UserId = userId,
+            Agent = "recut",
+            Status = EditChangeSetStatus.Finished,
+            OutcomeStatus = 200,
+            OutcomeJson = "{\"summary\":\"late\"}",
+            SettlementJson = settlement,
+            OwnerInstance = "x",
+            CreatedAt = DateTime.UtcNow.AddMinutes(-5),
+            UpdatedAt = DateTime.UtcNow.AddMinutes(-5)
+        });
+        db.SaveChanges();
+        using EditProposalJobStore jobs = Jobs();
+
+        for (int i = 0; i < 2; i++)
+        {
+            ObjectResult r = (await controller.GetProposalJob(projectId, timelineId, jobId, jobs, CancellationToken.None)).Should().BeAssignableTo<ObjectResult>().Subject;
+            r.StatusCode.Should().Be(StatusCodes.Status410Gone);
+        }
+
+        charges.Settled.Should().BeEmpty();
+        charges.Released.Should().ContainSingle("the loser of the claim releases nothing, the winner releases once");
+        CreateContext(dbName).EditTimelineChangeSets.Single().Status.Should().Be(EditChangeSetStatus.Expired);
+    }
+
+    [Fact]
+    public async Task The_owner_delivery_claims_the_row_once_and_a_later_read_from_another_replica_does_not_settle_again()
+    {
+        (Guid jobId, EditProposalJobStore store, EditTimelinesController owner, Guid projectId, Guid timelineId, Guid userId, string dbName, Billing.FakeNonWorkflowCharges charges, var provider, InferenceApiDbContext db) =
+            await FinishedUnreadAsync(abandon: 30);
+        using (db) using (store) using (provider)
+        {
+            (await owner.GetProposalJob(projectId, timelineId, jobId, store, CancellationToken.None)).Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status200OK);
+            CreateContext(dbName).EditTimelineChangeSets.Single().Status.Should().Be(EditChangeSetStatus.Pending, "the owner's delivery went through the database claim");
+            charges.Settled.Should().ContainSingle();
+
+            using InferenceApiDbContext dbB = CreateContext(dbName);
+            using EditProposalJobStore other = Jobs();
+            (await ControllerOn(dbB, userId, charges).GetProposalJob(projectId, timelineId, jobId, other, CancellationToken.None)).Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status200OK);
+            charges.Settled.Should().ContainSingle("still one settle");
+        }
+    }
+
+    [Fact]
+    public async Task When_another_replica_delivered_first_the_owner_does_not_settle_its_in_memory_copy_again()
+    {
+        (Guid jobId, EditProposalJobStore store, EditTimelinesController owner, Guid projectId, Guid timelineId, Guid userId, string dbName, Billing.FakeNonWorkflowCharges charges, var provider, InferenceApiDbContext db) =
+            await FinishedUnreadAsync(abandon: 30);
+        using (db) using (store) using (provider)
+        {
+            using InferenceApiDbContext dbB = CreateContext(dbName);
+            using EditProposalJobStore other = Jobs();
+            (await ControllerOn(dbB, userId, charges).GetProposalJob(projectId, timelineId, jobId, other, CancellationToken.None)).Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status200OK);
+            charges.Settled.Should().ContainSingle("the other replica claimed and settled first");
+
+            (await owner.GetProposalJob(projectId, timelineId, jobId, store, CancellationToken.None)).Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status200OK);
+            charges.Settled.Should().ContainSingle("the owner lost the claim and settled nothing");
+            charges.Released.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task The_running_limit_is_checked_in_the_same_locked_step_as_the_insert_so_two_replicas_cannot_both_admit()
+    {
+        EditProposalRateLimiter limiter = Limiter(100);
+        string name = Guid.NewGuid().ToString();
+        using InferenceApiDbContext replicaA = CreateContext(name);
+        using InferenceApiDbContext replicaB = CreateContext(name);
+        Guid user = Guid.NewGuid(), project = Guid.NewGuid();
+        EditTimelineChangeSet Job() => new()
+        {
+            Id = Guid.NewGuid(),
+            ProjectId = project,
+            TimelineId = Guid.NewGuid(),
+            UserId = user,
+            Agent = "recut",
+            Status = EditChangeSetStatus.Running,
+            OwnerInstance = "replica-a",
+            DeadlineAt = DateTime.UtcNow.AddMinutes(5)
+        };
+
+        (bool first, _, bool firstBusy) = await limiter.TryAcquireAsync(replicaA, Job(), CancellationToken.None, mineRunning: 1, maxRunning: 1, staleSeconds: 400);
+        (bool second, _, bool secondBusy) = await limiter.TryAcquireAsync(replicaB, Job(), CancellationToken.None, mineRunning: 1, maxRunning: 1, staleSeconds: 400);
+
+        (first, firstBusy).Should().Be((true, false));
+        (second, secondBusy).Should().Be((false, true), "the second replica sees the first one's running job");
+        CreateContext(name).EditTimelineChangeSets.Count().Should().Be(1, "the refused one wrote nothing");
+    }
+
+    [Fact]
+    public async Task Accepting_a_stale_change_set_directly_is_refused_on_the_server_and_a_current_one_is_accepted()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, _, _) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        using EditProposalJobStore jobs = Jobs();
+        Guid jobId = await DeliveredChangeSetAsync(controller, projectId, timelineId, jobs);
+        db.EditTimelines.Single().Revision = 4;
+        db.SaveChanges();
+
+        ObjectResult refused = (await controller.AcceptChangeSet(projectId, timelineId, jobId, CancellationToken.None)).Should().BeOfType<ConflictObjectResult>().Subject;
+        Code(refused).Should().Be("CHANGE_SET_STALE");
+        db.EditTimelineChangeSets.AsNoTracking().Single().Status.Should().Be(EditChangeSetStatus.Pending, "nothing was recorded");
+
+        db.EditTimelines.Single().Revision = 3;
+        db.SaveChanges();
+        (await controller.AcceptChangeSet(projectId, timelineId, jobId, CancellationToken.None)).Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<EditChangeSetResponse>().Which.State.Should().Be("accepted");
+    }
+
+    // ── E1 round three: accept rides the document write, launch placements, cross-replica polls ───────────────────
+
+    private static EditTimeline BlankDocument(Guid projectId, Guid timelineId) =>
+        new(
+            id: timelineId,
+            projectId: projectId,
+            name: "P8",
+            settings: new EditTimelineSettings(1920, 1080, new Rational(30, 1), 48000, new Rational(1, 1), AspectPolicy.Fit, 0),
+            tracks:
+            [
+                new Track(EditTimelineSeeder.TrackId("V1"), TrackKind.Video, "Video", null, 100, false, true, false, false, null, Array.Empty<Item>()),
+                new Track(EditTimelineSeeder.TrackId("A1"), TrackKind.Audio, "Audio", null, 100, false, true, false, false, null, Array.Empty<Item>())
+            ],
+            markers: Array.Empty<Marker>());
+
+    private static PatchEditTimelineRequest Patch(Guid projectId, Guid timelineId, int baseRevision, Guid? changeSetId) => new(
+        baseRevision, JsonDocument.Parse("""[{"op":"trim","trackId":"V1"}]""").RootElement.Clone(), BlankDocument(projectId, timelineId), changeSetId);
+
+    [Fact]
+    public async Task A_document_write_carrying_the_change_set_id_marks_it_accepted_in_the_same_commit_when_it_lands_on_the_sets_base()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, _, _) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        using EditProposalJobStore jobs = Jobs();
+        Guid jobId = await DeliveredChangeSetAsync(controller, projectId, timelineId, jobs);
+
+        ActionResult<EditTimelineResponse> saved = await controller.PatchEditTimeline(projectId, timelineId, Patch(projectId, timelineId, baseRevision: 3, changeSetId: jobId), CancellationToken.None);
+
+        saved.Result.Should().BeOfType<OkObjectResult>();
+        db.EditTimelines.AsNoTracking().Single().Revision.Should().Be(4);
+        EditTimelineChangeSet row = db.EditTimelineChangeSets.AsNoTracking().Single();
+        row.Status.Should().Be(EditChangeSetStatus.Accepted, "the write committed on the set's own base, so it was applied");
+        row.DecidedAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_document_write_on_another_base_does_not_mark_the_change_set_and_a_failed_write_never_does()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, _, _) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        using EditProposalJobStore jobs = Jobs();
+        Guid jobId = await DeliveredChangeSetAsync(controller, projectId, timelineId, jobs);
+
+        // A stale write (base 2, the row is at 3) conflicts: nothing is written and the set stays pending.
+        (await controller.PatchEditTimeline(projectId, timelineId, Patch(projectId, timelineId, baseRevision: 2, changeSetId: jobId), CancellationToken.None)).Result.Should().BeOfType<ConflictObjectResult>();
+        db.EditTimelineChangeSets.AsNoTracking().Single().Status.Should().Be(EditChangeSetStatus.Pending);
+
+        // An ordinary write moves the timeline on; a later write that carries the id is on another base than the set's, so it is not accepted.
+        (await controller.PatchEditTimeline(projectId, timelineId, Patch(projectId, timelineId, baseRevision: 3, changeSetId: null), CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
+        (await controller.PatchEditTimeline(projectId, timelineId, Patch(projectId, timelineId, baseRevision: 4, changeSetId: jobId), CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
+        db.EditTimelineChangeSets.AsNoTracking().Single().Status.Should().Be(EditChangeSetStatus.Pending, "committed on revision 4, not on the set's base 3");
+    }
+
+    [Fact]
+    public async Task A_proposal_request_stores_its_launch_placements_and_only_the_single_set_read_returns_them()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, _, _) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        using EditProposalJobStore jobs = Jobs();
+        BlockingModel model = new();
+        JsonElement launch = JsonDocument.Parse("""{"placements":{"c1":{"recordIn":0,"recordOut":90,"sourceIn":0,"rate":1}},"surroundings":{"items":{},"endFrame":300}}""").RootElement.Clone();
+        controller.HttpContext.Items["jobs"] = jobs;
+        ObjectResult accepted = (await controller.ProposeEdit(projectId, timelineId, new EditProposalRequest("recut", null, null, launch), model, CancellationToken.None, true, jobs))
+            .Result.Should().BeOfType<ObjectResult>().Subject;
+        Guid jobId = JsonSerializer.SerializeToElement(accepted.Value).GetProperty("jobId").GetGuid();
+        await model.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        model.Finish(new EditProposalOutput { Summary = "with launch", Actions = [] });
+        await PollUntilDoneAsync(controller, projectId, timelineId, jobId);
+
+        EditChangeSetResponse listed = Listed(await controller.ListChangeSets(projectId, timelineId, CancellationToken.None)).Single();
+        listed.Launch.Should().BeNull("the list stays light: the launch placements are read only for the set being reviewed");
+
+        EditChangeSetResponse one = (await controller.GetChangeSet(projectId, timelineId, jobId, CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<EditChangeSetResponse>().Subject;
+        one.Launch.Should().NotBeNull();
+        one.Launch!.Value.GetProperty("placements").GetProperty("c1").GetProperty("recordOut").GetInt32().Should().Be(90);
+        (await controller.GetChangeSet(projectId, timelineId, Guid.NewGuid(), CancellationToken.None)).Result.Should().BeOfType<NotFoundResult>();
+
+        (await controller.ProposeEdit(projectId, timelineId, new EditProposalRequest("recut", null, null, JsonDocument.Parse("[1]").RootElement.Clone()), model, CancellationToken.None, true, jobs))
+            .Result.Should().BeOfType<BadRequestObjectResult>("the launch must be a JSON object");
+    }
+
+    [Fact]
+    public async Task A_finished_answer_that_cannot_be_stored_releases_its_hold_and_answers_424_not_charged()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, _, string dbName) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        Microsoft.Extensions.DependencyInjection.ServiceCollection services = new();
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<InferenceApiDbContext>(services, _ => throw new InvalidOperationException("database unavailable"));
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<ReelBolt.Inference.Api.Services.Billing.INonWorkflowChargeService>(services, charges);
+        using var provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
+        controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { RequestServices = provider } };
+        controller.Url = new Mock<Microsoft.AspNetCore.Mvc.IUrlHelper>().Object;
+        using EditProposalJobStore jobs = Jobs();
+        BlockingModel model = new();
+        Guid jobId = await StartJobAsync(controller, projectId, timelineId, model, jobs);
+        await model.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        model.Finish(new EditProposalOutput { Summary = "never stored", Actions = [] });
+
+        // The poll goes through the same provider, so read it with a controller on a working database.
+        using InferenceApiDbContext dbB = CreateContext(dbName);
+        EditTimelinesController reader = ControllerOn(dbB, db.Projects.First().OwnerId, charges);
+        await WaitUntilAsync(() => jobs.IsFinished(jobId), "the job that cannot be stored finished");
+        ObjectResult done = (await reader.GetProposalJob(projectId, timelineId, jobId, jobs, CancellationToken.None)).Should().BeAssignableTo<ObjectResult>().Subject;
+
+        done.StatusCode.Should().Be(StatusCodes.Status424FailedDependency);
+        Code(done).Should().Be("PROPOSAL_FAILED");
+        charges.Released.Should().ContainSingle("the hold was released, not left open");
+        charges.Settled.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Every_poll_is_recorded_on_the_row_for_the_owner_to_see()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController controller, Guid projectId, Guid timelineId, Guid userId, _) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        Guid jobId = Guid.NewGuid();
+        db.EditTimelineChangeSets.Add(new EditTimelineChangeSet
+        {
+            Id = jobId,
+            ProjectId = projectId,
+            TimelineId = timelineId,
+            UserId = userId,
+            Agent = "recut",
+            OwnerInstance = "other-replica",
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow,
+            DeadlineAt = DateTime.UtcNow.AddMinutes(5)
+        });
+        db.SaveChanges();
+        using EditProposalJobStore jobs = Jobs();
+
+        await controller.GetProposalJob(projectId, timelineId, jobId, jobs, CancellationToken.None);
+
+        db.EditTimelineChangeSets.AsNoTracking().Single().LastPolledAt.Should().NotBeNull("a poll answered by any replica is written to the row");
+    }
+
+    private static async Task<bool> SurvivesAbandonAsync(Func<Guid, Task<DateTimeOffset?>>? external)
+    {
+        ManualClock clock = new();
+        using EditProposalJobStore jobs = ManualJobs(clock);
+        jobs.ExternalLastPolled = external;
+        bool cancelled = false;
+        TaskCompletionSource started = new();
+        jobs.Start(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), async ct =>
+        {
+            ct.Register(() => cancelled = true);
+            started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+            return (new EditProposalOutcome(200, new { }), null);
+        });
+        await started.Task.WaitAsync(LoadBudget.For(5));
+        clock.Now = clock.Now.AddSeconds(46);
+        jobs.Sweep();
+        return !cancelled;
+    }
+
+    [Fact]
+    public async Task The_owner_keeps_a_job_alive_that_was_polled_on_another_replica_and_cancels_one_nobody_polled_anywhere()
+    {
+        (await SurvivesAbandonAsync(_ => Task.FromResult<DateTimeOffset?>(DateTimeOffset.UtcNow))).Should().BeTrue("a poll anywhere in the last moments keeps it");
+        (await SurvivesAbandonAsync(_ => Task.FromResult<DateTimeOffset?>(null))).Should().BeFalse("nobody polled it anywhere");
+        (await SurvivesAbandonAsync(null)).Should().BeFalse("with no database to ask, the local clock decides as before");
+    }
+
+    [Fact]
+    public async Task The_running_count_spans_organizations_for_one_user_even_under_another_organizations_tenant_filter()
+    {
+        Guid userId = Guid.NewGuid();
+        Guid orgA = Guid.NewGuid(), orgB = Guid.NewGuid();
+        TestTenancy.MutableTenant tenant = new();
+        DbContextOptions<InferenceApiDbContext> options = new DbContextOptionsBuilder<InferenceApiDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        using InferenceApiDbContext db = new(options, tenant);
+        foreach (Guid org in new[] { orgA, orgB })
+        {
+            db.EditTimelineChangeSets.Add(new EditTimelineChangeSet
+            {
+                Id = Guid.NewGuid(),
+                ProjectId = Guid.NewGuid(),
+                TimelineId = Guid.NewGuid(),
+                UserId = userId,
+                OrganizationId = org,
+                Agent = "recut",
+                Status = EditChangeSetStatus.Running,
+                OwnerInstance = "other",
+                CreatedAt = DateTime.UtcNow,
+                UpdatedAt = DateTime.UtcNow,
+                DeadlineAt = DateTime.UtcNow.AddMinutes(5)
+            });
+        }
+
+        db.SaveChanges();
+        tenant.ActAsOrganization(orgA);
+
+        db.EditTimelineChangeSets.Count().Should().Be(1, "the Tenant filter hides the other organization's row from an ordinary query");
+        (await EditChangeSets.CountRunningElsewhereAsync(db, userId, DateTime.UtcNow, 400, CancellationToken.None)).Should().Be(2, "the user's running limit spans organizations");
+    }
+
+    [Fact]
+    public async Task The_persist_reread_treats_any_row_past_running_as_stored_except_expired_and_missing()
+    {
+        var charges = new Billing.FakeNonWorkflowCharges();
+        (InferenceApiDbContext db, EditTimelinesController _, Guid projectId, Guid timelineId, Guid userId, string dbName) = StagedSetup(charges);
+        using InferenceApiDbContext ownedDb = db;
+        using var provider = ScopedProvider(dbName, charges);
+        Microsoft.Extensions.DependencyInjection.IServiceScopeFactory scopes = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(provider);
+        Dictionary<EditChangeSetStatus, Guid> ids = [];
+        foreach (EditChangeSetStatus status in Enum.GetValues<EditChangeSetStatus>())
+        {
+            Guid id = Guid.NewGuid();
+            ids[status] = id;
+            db.EditTimelineChangeSets.Add(new EditTimelineChangeSet
+            {
+                Id = id,
+                ProjectId = projectId,
+                TimelineId = timelineId,
+                UserId = userId,
+                Agent = "recut",
+                Status = status,
+                OwnerInstance = "x",
+                CreatedAt = DateTime.UtcNow,
+                UpdatedAt = DateTime.UtcNow
+            });
+        }
+
+        db.SaveChanges();
+
+        foreach ((EditChangeSetStatus status, Guid id) in ids)
+        {
+            bool expected = status is not (EditChangeSetStatus.Running or EditChangeSetStatus.Expired);
+            (await EditTimelinesController.IsStoredAsync(scopes, null, id)).Should().Be(expected, $"a {status} row");
+        }
+
+        (await EditTimelinesController.IsStoredAsync(scopes, null, Guid.NewGuid())).Should().BeFalse("no row at all: release the hold");
     }
 }

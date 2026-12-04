@@ -201,7 +201,9 @@ public class DrainMonitorTests : IDisposable
         var sw = System.Diagnostics.Stopwatch.StartNew();
         Func<Task> act = () => filter.Send(ctx.Object, new Mock<IPipe<ExceptionReceiveContext>>().Object);
         await act.Should().ThrowAsync<DrainReleasedException>();
-        sw.Elapsed.Should().BeGreaterThan(TimeSpan.FromMilliseconds(800));
+        DrainRequeueFilter.RequeueBackoff.Should().BeGreaterThan(TimeSpan.Zero, "a requeued message is paused, not hot-looped");
+        sw.Elapsed.Should().BeGreaterThanOrEqualTo(
+            DrainRequeueFilter.RequeueBackoff - TimeSpan.FromMilliseconds(200), "the requeue pauses before releasing");
     }
 
     [Fact]

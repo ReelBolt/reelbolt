@@ -19,11 +19,11 @@ const strings = {
     userGuide: 'User guide',
     releaseNotes: 'Release notes',
     openReelBolt: 'Open ReelBolt',
-    announcement: 'ReelBolt 0.4.0-alpha — public alpha. Expect rough edges; things may change.',
+    announcement: 'ReelBolt 0.5.0 — public alpha. Expect rough edges; things may change.',
     footerDocs: 'Docs',
     footerProduct: 'Product',
     dashboard: 'Dashboard',
-    copyright: (year) => `© ${year} ReelBolt 0.4.0-alpha<br />ReelBolt™ is a trademark of Tommaso Celano.`,
+    copyright: (year) => `© ${year} ReelBolt 0.5.0<br />ReelBolt™ is a trademark of Tommaso Celano.`,
   },
   it: {
     title: 'Documentazione di ReelBolt',
@@ -32,11 +32,11 @@ const strings = {
     userGuide: 'Guida utente',
     releaseNotes: 'Note di rilascio',
     openReelBolt: 'Apri ReelBolt',
-    announcement: 'ReelBolt 0.4.0-alpha — alpha pubblica. Aspettati qualche spigolo; le cose possono cambiare.',
+    announcement: 'ReelBolt 0.5.0 — alpha pubblica. Aspettati qualche spigolo; le cose possono cambiare.',
     footerDocs: 'Documentazione',
     footerProduct: 'Prodotto',
     dashboard: 'Dashboard',
-    copyright: (year) => `© ${year} ReelBolt 0.4.0-alpha<br />ReelBolt™ è un marchio di Tommaso Celano.`,
+    copyright: (year) => `© ${year} ReelBolt 0.5.0<br />ReelBolt™ è un marchio di Tommaso Celano.`,
   },
 };
 

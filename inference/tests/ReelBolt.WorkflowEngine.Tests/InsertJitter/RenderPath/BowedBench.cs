@@ -190,7 +190,7 @@ public class BowedBench
         return pts;
     }
 
-    private static InsertPlateBows Median(IReadOnlyList<InsertPlateBows> all) => VideoCompileStepExecutor.MedianBows(all);
+    private static InsertPlateBows Median(IReadOnlyList<InsertPlateBows> all) => ScreenInsertResolver.MedianBows(all);
 
     private static InsertPlateBows Mean(IReadOnlyList<InsertPlateBows> all, int k, int window)
     {
@@ -246,7 +246,7 @@ public class BowedBench
                 int g = (int)Math.Round(k.TimeSec * b.Fps);
                 measuredCorners.Add(Quad.FromKeyframe(k, b.Width, b.Height));
                 truthCorners.Add(RectAt(b, g));
-                measuredBows.Add(VideoCompileStepExecutor.FromDto(k.Bows));
+                measuredBows.Add(ScreenInsertResolver.FromDto(k.Bows));
                 truthBows.Add(s.Bows(g));
             }
 

@@ -18,6 +18,7 @@ using ReelBolt.Shared.Data.Models.Billing;
 using ReelBolt.Shared.Metering;
 using ReelBolt.Shared.Tenancy;
 using ReelBolt.WorkflowEngine.Data;
+using ReelBolt.WorkflowEngine.Services.Billing;
 using ReelBolt.WorkflowEngine.Tests.Infrastructure;
 using Xunit;
 
@@ -1318,5 +1319,253 @@ public class LeastPrivilegeRolesPostgresTests(LeastPrivilegeRolesFixture fixture
             "SELECT string_agg(column_name::text, ',') FROM information_schema.columns WHERE table_schema = 'public' AND table_name = @t",
             new NpgsqlParameter("t", table));
         return [.. joined.Split(',')];
+    }
+
+    [PostgresFact]
+    [Trait("Category", "Postgres")]
+    public async Task The_engine_role_can_mark_resume_and_record_a_team_turn_and_nothing_wider()
+    {
+        Seed seed = await SeedAsync();
+        Guid executionId = Guid.NewGuid();
+        await using (WorkflowEngineDbContext admin = fixture.EngineDb(fixture.Admin(Db)))
+        {
+            WorkflowDefinition definition = new() { Id = Guid.NewGuid(), Name = "team", ProjectId = seed.Project };
+            admin.WorkflowDefinitions.Add(definition);
+            await admin.SaveChangesAsync();
+            admin.WorkflowExecutions.Add(new WorkflowExecution
+            {
+                Id = executionId,
+                WorkflowDefinitionId = definition.Id,
+                ProjectId = seed.Project,
+                OrganizationId = seed.Organization
+            });
+            await admin.SaveChangesAsync();
+        }
+
+        // The store runs AS THE ENGINE ROLE, with the lease the engine itself holds.
+        Microsoft.Extensions.DependencyInjection.ServiceCollection services = new();
+        Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.AddDbContext<WorkflowEngineDbContext>(
+            services, o => o.UseNpgsql(EngineConnection, n => n.MigrationsHistoryTable("__EFMigrationsHistory_Workflow")));
+        await using ServiceProvider provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
+        Microsoft.Extensions.DependencyInjection.IServiceScopeFactory scopes =
+            Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(provider);
+        ReelBolt.WorkflowEngine.Services.ExecutionLeaseService lease = new(
+            scopes, new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ReelBolt.WorkflowEngine.Services.ExecutionLeaseService>.Instance);
+        await fixture.ExecuteAsync(fixture.Admin(Db), $"UPDATE workflow_executions SET lease_owner = '{lease.InstanceId}' WHERE id = '{executionId}'");
+        ReelBolt.WorkflowEngine.Execution.StepExecutors.EfTeamTurnStore store = new(scopes, lease);
+
+        // INSERT of a marker, then the resume's UPDATE of it (member, batch id, time): both allowed.
+        Guid first = Guid.NewGuid(), retry = Guid.NewGuid();
+        (await store.MarkStartedAsync(executionId, seed.Organization, 10, 1, 2, first, default)).Should().BeTrue();
+        (await store.MarkStartedAsync(executionId, seed.Organization, 10, 1, 3, retry, default)).Should().BeTrue("a resumed turn re-marks itself");
+        (await store.PendingStartedAsync(executionId, 10, 1, default))!.Value.Should().Be((3, retry));
+
+        // A committed record is an INSERT; a repeat of the same turn adds no row.
+        ReelBolt.WorkflowEngine.Execution.StepExecutors.TeamTurnRecord record = new(
+            3, ReelBolt.Shared.Workflows.Team.TeamTurnKind.Work, 10, 1, 90, false, "{}", false, TurnId: retry);
+        (await store.AppendAsync(executionId, seed.Organization, 10, 1, record, default)).Should().BeTrue();
+        (await store.AppendAsync(executionId, seed.Organization, 10, 1, record, default)).Should().BeTrue();
+        (await store.ListAsync(executionId, 10, default)).Should().ContainSingle().Which.TurnId.Should().Be(retry);
+
+        // Nothing wider than that: a recorded turn's own columns are never rewritten, and nothing is deleted.
+        await RefusedAsync(EngineConnection, $"UPDATE team_turn_records SET score = 1 WHERE execution_id = '{executionId}'");
+        await RefusedAsync(EngineConnection, $"UPDATE team_turn_records SET board_json = '{{}}' WHERE execution_id = '{executionId}'");
+        await RefusedAsync(EngineConnection, $"DELETE FROM team_turn_records WHERE execution_id = '{executionId}'");
+    }
+
+    private sealed class OneEngineDb(DbContextOptions<WorkflowEngineDbContext> options) : IDbContextFactory<WorkflowEngineDbContext>
+    {
+        public WorkflowEngineDbContext CreateDbContext() => new(options);
+    }
+
+    [PostgresFact]
+    [Trait("Category", "Postgres")]
+    public async Task As_the_engine_role_the_team_cursors_persist_and_resume_and_the_message_reader_is_select_only()
+    {
+        Seed seed = await SeedAsync();
+        Guid executionId = Guid.NewGuid();
+        await using (WorkflowEngineDbContext admin = fixture.EngineDb(fixture.Admin(Db)))
+        {
+            WorkflowDefinition definition = new() { Id = Guid.NewGuid(), Name = "team", ProjectId = seed.Project };
+            admin.WorkflowDefinitions.Add(definition);
+            await admin.SaveChangesAsync();
+            admin.WorkflowExecutions.Add(new WorkflowExecution
+            {
+                Id = executionId,
+                WorkflowDefinitionId = definition.Id,
+                ProjectId = seed.Project,
+                OrganizationId = seed.Organization
+            });
+            await admin.SaveChangesAsync();
+        }
+
+        // The customer's messages, written by the API (the admin login): two directions, an answer, a control and a row of another run.
+        Guid other = Guid.NewGuid();
+        await using (InferenceApiDbContext api = fixture.ApiDb(Db))
+        {
+            TeamMessage Row(long seq, string kind, string text, Guid run) => new()
+            {
+                Id = Guid.NewGuid(),
+                OrganizationId = seed.Organization,
+                ProjectId = seed.Project,
+                ExecutionId = run,
+                Sequence = seq,
+                Kind = kind,
+                Text = text,
+                UserId = seed.User,
+                Status = TeamMessage.PendingStatus
+            };
+            await api.Database.OpenConnectionAsync();
+            await api.Database.ExecuteSqlRawAsync("SET session_replication_role = replica");
+            api.TeamMessages.AddRange(
+                Row(1, TeamMessage.DirectionKind, "one", executionId),
+                Row(2, TeamMessage.DirectionKind, "two", executionId),
+                Row(3, TeamMessage.ControlKind, TeamMessage.FinishControl, executionId),
+                Row(4, TeamMessage.AnswerKind, "four", executionId),
+                Row(5, TeamMessage.DirectionKind, "other run", other));
+            await api.SaveChangesAsync();
+        }
+
+        // The reader runs AS THE ENGINE ROLE: past the cursor, controls apart, filtered on the run, and it changes nothing.
+        ReelBolt.WorkflowEngine.Execution.Team.TeamMessageReader reader = new(new OneEngineDb(
+            new DbContextOptionsBuilder<WorkflowEngineDbContext>().UseNpgsql(EngineConnection, n => n.MigrationsHistoryTable("__EFMigrationsHistory_Workflow")).Options));
+        (await reader.ReadMessagesAsync(seed.Organization, seed.Project, executionId, 1, 50, default)).Select(m => m.Sequence).Should().Equal(2L, 4L);
+        (await reader.ReadControlsAsync(seed.Organization, seed.Project, executionId, 0, 50, default)).Select(c => c.Sequence).Should().Equal(3L);
+        await RefusedAsync(EngineConnection, $"UPDATE team_messages SET status = 'consumed' WHERE execution_id = '{executionId}'");
+        await RefusedAsync(EngineConnection, $"DELETE FROM team_messages WHERE execution_id = '{executionId}'");
+        await RefusedAsync(EngineConnection, $"INSERT INTO team_messages (id, sequence) VALUES (gen_random_uuid(), 99)");
+        (await fixture.ScalarAsync<long>(fixture.Admin(Db), "SELECT count(*) FROM team_messages WHERE status = 'pending' AND execution_id = @id",
+            new NpgsqlParameter("id", executionId))).Should().Be(4);
+
+        // The team's records, as the engine role: the cursors and the extensions applied are saved on a turn record and a control record,
+        // and a Resume lists them back in order.
+        Microsoft.Extensions.DependencyInjection.ServiceCollection services = new();
+        Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.AddDbContext<WorkflowEngineDbContext>(
+            services, o => o.UseNpgsql(EngineConnection, n => n.MigrationsHistoryTable("__EFMigrationsHistory_Workflow")));
+        await using ServiceProvider provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
+        Microsoft.Extensions.DependencyInjection.IServiceScopeFactory scopes =
+            Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(provider);
+        ReelBolt.WorkflowEngine.Services.ExecutionLeaseService lease = new(
+            scopes, new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ReelBolt.WorkflowEngine.Services.ExecutionLeaseService>.Instance);
+        await fixture.ExecuteAsync(fixture.Admin(Db), $"UPDATE workflow_executions SET lease_owner = '{lease.InstanceId}' WHERE id = '{executionId}'");
+        ReelBolt.WorkflowEngine.Execution.StepExecutors.EfTeamTurnStore store = new(scopes, lease);
+
+        ReelBolt.WorkflowEngine.Execution.StepExecutors.TeamTurnRecord turn = new(
+            2, ReelBolt.Shared.Workflows.Team.TeamTurnKind.Work, 10, 1, 90, false, "{}", false,
+            MessageCursor: 4, ControlCursor: 0, ExtensionMillis: 300_000, Extensions: 1, ExtensionHolds: "9:300000");
+        ReelBolt.WorkflowEngine.Execution.StepExecutors.TeamTurnRecord control = turn with
+        {
+            Kind = ReelBolt.Shared.Workflows.Team.TeamTurnKind.Control,
+            ControlCursor = 3,
+            Score = null
+        };
+        (await store.AppendAsync(executionId, seed.Organization, 10, 1, turn, default)).Should().BeTrue();
+        (await store.AppendAsync(executionId, seed.Organization, 10, 2, control, default)).Should().BeTrue();
+
+        IReadOnlyList<ReelBolt.WorkflowEngine.Execution.StepExecutors.TeamTurnRecord> resumed = await store.ListAsync(executionId, 10, default);
+        resumed.Select(r => r.Kind).Should().Equal(ReelBolt.Shared.Workflows.Team.TeamTurnKind.Work, ReelBolt.Shared.Workflows.Team.TeamTurnKind.Control);
+        resumed[^1].MessageCursor.Should().Be(4);
+        resumed[^1].ControlCursor.Should().Be(3);
+        resumed[^1].ExtensionHolds.Should().Be("9:300000");
+        resumed[^1].Extensions.Should().Be(1);
+    }
+
+    [PostgresFact]
+    [Trait("Category", "Postgres")]
+    public async Task As_the_engine_role_a_steered_crash_and_resume_keeps_the_cursors_and_re_holds_the_saved_extension()
+    {
+        Seed seed = await SeedAsync();
+        Guid executionId = Guid.NewGuid();
+        await using (WorkflowEngineDbContext admin = fixture.EngineDb(fixture.Admin(Db)))
+        {
+            WorkflowDefinition definition = new() { Id = Guid.NewGuid(), Name = "team", ProjectId = seed.Project };
+            admin.WorkflowDefinitions.Add(definition);
+            await admin.SaveChangesAsync();
+            admin.WorkflowExecutions.Add(new WorkflowExecution
+            {
+                Id = executionId,
+                WorkflowDefinitionId = definition.Id,
+                ProjectId = seed.Project,
+                OrganizationId = seed.Organization
+            });
+            await admin.SaveChangesAsync();
+        }
+
+        DbContextOptions<WorkflowEngineDbContext> engineOptions =
+            new DbContextOptionsBuilder<WorkflowEngineDbContext>()
+                .UseNpgsql(EngineConnection, n => n.MigrationsHistoryTable("__EFMigrationsHistory_Workflow")).Options;
+        OneEngineDb factory = new(engineOptions);
+        await using (WorkflowEngineDbContext db = factory.CreateDbContext())
+            (await new CreditLedger(db).GrantAsync(seed.Organization, CreditGrantSource.Plan, 1_000_000, null, Key())).Ok.Should().BeTrue();
+
+        Microsoft.Extensions.DependencyInjection.ServiceCollection services = new();
+        Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.AddDbContext<WorkflowEngineDbContext>(
+            services, o => o.UseNpgsql(EngineConnection, n => n.MigrationsHistoryTable("__EFMigrationsHistory_Workflow")));
+        await using ServiceProvider provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
+        Microsoft.Extensions.DependencyInjection.IServiceScopeFactory scopes =
+            Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(provider);
+        ReelBolt.WorkflowEngine.Services.ExecutionLeaseService lease = new(
+            scopes, new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ReelBolt.WorkflowEngine.Services.ExecutionLeaseService>.Instance);
+        await fixture.ExecuteAsync(fixture.Admin(Db), $"UPDATE workflow_executions SET lease_owner = '{lease.InstanceId}' WHERE id = '{executionId}'");
+        ReelBolt.WorkflowEngine.Execution.StepExecutors.EfTeamTurnStore store = new(scopes, lease);
+
+        ReelBolt.WorkflowEngine.Execution.StepExecutors.TeamTurnRecord turn = new(
+            2, ReelBolt.Shared.Workflows.Team.TeamTurnKind.Work, 10, 1, 90, false, "{}", false,
+            MessageCursor: 4, ControlCursor: 3, ExtensionMillis: 300_000, Extensions: 1, ExtensionHolds: "9:300000");
+        (await store.AppendAsync(executionId, seed.Organization, 10, 1, turn, default)).Should().BeTrue();
+        Guid orphan = Guid.NewGuid();
+        (await store.MarkStartedAsync(executionId, seed.Organization, 10, 2, 3, orphan, default)).Should().BeTrue();
+
+        await using (InferenceApiDbContext api = fixture.ApiDb(Db))
+        {
+            await api.Database.OpenConnectionAsync();
+            await api.Database.ExecuteSqlRawAsync("SET session_replication_role = replica");
+            api.TeamMessages.Add(new ReelBolt.Shared.Data.Models.TeamMessage
+            {
+                Id = Guid.NewGuid(),
+                OrganizationId = seed.Organization,
+                ProjectId = seed.Project,
+                ExecutionId = executionId,
+                Sequence = 5,
+                Kind = ReelBolt.Shared.Data.Models.TeamMessage.DirectionKind,
+                Text = "warmer opening",
+                UserId = seed.User,
+                Status = ReelBolt.Shared.Data.Models.TeamMessage.PendingStatus
+            });
+            await api.SaveChangesAsync();
+        }
+
+        IReadOnlyList<ReelBolt.WorkflowEngine.Execution.StepExecutors.TeamTurnRecord> resumed = await store.ListAsync(executionId, 10, default);
+        resumed.Should().ContainSingle();
+        resumed[0].MessageCursor.Should().Be(4);
+        resumed[0].ControlCursor.Should().Be(3);
+        resumed[0].ExtensionHolds.Should().Be("9:300000");
+        (await store.PendingStartedAsync(executionId, 10, 2, default))!.Value.Should().Be((3, orphan));
+
+        ReelBolt.WorkflowEngine.Execution.Team.TeamMessageReader reader = new(new OneEngineDb(engineOptions));
+        (await reader.ReadMessagesAsync(seed.Organization, seed.Project, executionId, resumed[0].MessageCursor, 50, default))
+            .Select(m => m.Sequence).Should().Equal(5L);
+
+        CreditGate gate = new(factory,
+            Microsoft.Extensions.Options.Options.Create(new CreditGateOptions { Enabled = true, OverdraftTolerancePercent = 0 }),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<CreditGate>.Instance);
+        WorkflowExecution run = new() { Id = executionId, OrganizationId = seed.Organization, ProjectId = seed.Project };
+        async Task<long> ReservedAsync() => await fixture.ScalarAsync<long>(EngineConnection,
+            "SELECT reserved_millis FROM credit_accounts WHERE organization_id = @o", new NpgsqlParameter("o", seed.Organization));
+
+        ReelBolt.WorkflowEngine.Execution.Team.CreditGateExtensionHolds oldHolds = new(gate, run, Guid.NewGuid());
+        (await oldHolds.TryHoldAsync(9, 300_000, default)).Should().BeTrue();
+        (await ReservedAsync()).Should().Be(300_000);
+        await oldHolds.ReleaseAllAsync(default);
+        (await ReservedAsync()).Should().Be(0);
+
+        ReelBolt.WorkflowEngine.Execution.Team.CreditGateExtensionHolds resumedHolds = new(gate, run, Guid.NewGuid());
+        (await resumedHolds.TryHoldAsync(9, 300_000, default)).Should().BeTrue();
+        (await ReservedAsync()).Should().Be(300_000);
+        await resumedHolds.ReleaseAllAsync(default);
+        (await ReservedAsync()).Should().Be(0);
     }
 }

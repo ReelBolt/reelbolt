@@ -9,7 +9,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // The downloaded-media cache: how a runner avoids fetching the same source clip

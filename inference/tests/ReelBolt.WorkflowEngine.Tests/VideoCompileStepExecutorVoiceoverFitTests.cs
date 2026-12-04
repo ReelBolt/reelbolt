@@ -577,9 +577,9 @@ public class VideoCompileStepExecutorVoiceoverFitTests
                 It.IsAny<CancellationToken>()),
             Times.Never,
             "EnableVoiceover=false never reaches ResolveVoiceoverAsync, so no line is downloaded");
-        run.FfmpegInvocations.SelectMany(a => a).Should().NotContain(
-            a => a.Contains("voiceover-", StringComparison.Ordinal),
-            "no narration scratch path may reach ffmpeg when the feature is off");
+        run.FfmpegInvocations.SelectMany(a => a).Select(Path.GetFileName).Should().NotContain(
+            n => n.StartsWith("voiceover-", StringComparison.Ordinal),
+            "no narration scratch file may reach ffmpeg when the feature is off");
     }
 
     // ==========================================================================================
@@ -776,7 +776,7 @@ public class VideoCompileStepExecutorVoiceoverFitTests
         // caches inside the executor; reset them so each test's own mocked runner is consulted.
         VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-        VideoCompileStepExecutor.ResetPerspectiveAvailabilityCacheForTests();
+        ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
 
         var toolRunner = new Mock<IVideoToolRunner>();

@@ -69,11 +69,16 @@ public class VideoGenerationBudgetGate : IVideoGenerationBudgetGate
     /// <summary>Per-org daily cap source (A12); null means no org tier (unit tests, self-host wiring).</summary>
     private readonly IOrganizationEntitlements? _entitlements;
 
+    private readonly TimeProvider _time;
+
+    /// <summary>The clock is read once per reservation: the rows it writes and the UTC day it judges them against share that instant.</summary>
     public VideoGenerationBudgetGate(
         IDbContextFactory<WorkflowEngineDbContext> dbContextFactory,
         IOptions<VideoGenerationOptions> options,
-        IOrganizationEntitlements? entitlements = null)
+        IOrganizationEntitlements? entitlements = null,
+        TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _entitlements = entitlements;
         _dbContextFactory = dbContextFactory;
         _options = options.Value;
@@ -93,6 +98,7 @@ public class VideoGenerationBudgetGate : IVideoGenerationBudgetGate
         // ExternalGenerationJobsCostCredits migration converted them.
         bool gpu = request.Unit == VideoGenerationCostUnit.GpuSeconds;
         string unitTag = gpu ? ExternalGenerationJob.GpuSecondsUnit : ExternalGenerationJob.CreditsUnit;
+        DateTime reservedAtUtc = _time.GetUtcNow().UtcDateTime;
         string capName = gpu ? "MaxGpuMinutes" : "MaxSpendCredits";
         string Money(decimal v) => gpu ? $"{v:0.##} GPU-seconds" : $"{v} credits";
 
@@ -206,7 +212,7 @@ public class VideoGenerationBudgetGate : IVideoGenerationBudgetGate
                 abandonsByHash[group.Key] = abandonsByHash.GetValueOrDefault(group.Key) + group.Count();
             }
 
-            var now = DateTime.UtcNow;
+            var now = reservedAtUtc;
             var abandoned = new List<ExternalGenerationJob>();
             foreach (var row in step.Rows.Where(j => j.Status == ExternalGenerationJobStatus.Reserved
                 && step.EarlierAttemptOwners.Contains(j.StepResultId)).OrderBy(j => j.CreatedAt))
@@ -252,7 +258,7 @@ public class VideoGenerationBudgetGate : IVideoGenerationBudgetGate
             // row is not (it may have been paid at the vendor), nor is a row abandoned just above, which
             // the query still reads as Reserved. A USD row never counts toward a GPU cap and vice versa —
             // they are not the same quantity.
-            var today = DateTime.UtcNow.Date;
+            var today = reservedAtUtc.Date;
             var ledger = await VideoBudgetAccounting.TodayRows(db.ExternalGenerationJobs, unitTag, today)
                 .ToListAsync(ct);
             var globalSpent = ledger.Sum(r => Charge(r.CostEstimate, r.ActualCost));
@@ -275,7 +281,7 @@ public class VideoGenerationBudgetGate : IVideoGenerationBudgetGate
                 .Select(p => (Guid?)p.OrganizationId)
                 .FirstOrDefaultAsync(ct);
 
-            var nowUtc = DateTime.UtcNow;
+            var nowUtc = reservedAtUtc;
             var unit = gpu ? VideoGenerationCostUnit.GpuSeconds : VideoGenerationCostUnit.Credits;
             VideoGenerationReservation Refuse(BudgetCapKind cap, decimal capValue, decimal spent, decimal needs) =>
                 DenyBudget(

@@ -36,11 +36,13 @@ public class RunRateClassifierTests
         [StepType.TimelineRender] = RunRateBucket.Free,
         [StepType.DesignSystem] = RunRateBucket.Free,
         [StepType.ExtractFrame] = RunRateBucket.Free, // one local ffmpeg frame grab, no provider call
+        [StepType.Team] = RunRateBucket.Paid, // a team of agents makes model calls (S17)
         [StepType.AudioGenerate] = RunRateBucket.Paid, // T-108: every take is a paid music/SFX vendor call
         [StepType.PinInsert] = RunRateBucket.Free, // T-206: resolves references and writes a plan, no provider call
         [StepType.ImageGenerate] = RunRateBucket.Paid, // every picture is a paid image vendor call
         [StepType.AudioCleanup] = RunRateBucket.Paid, // no config: cannot prove a local target (the config decides, see the AudioCleanup tests below)
         [StepType.VideoEnhance] = RunRateBucket.Paid, // decided by the config: a LOCAL operation is Free (see VideoEnhance_run_rate below); no or unreadable config is Paid
+        [StepType.ResolveRunTimeline] = RunRateBucket.Free,
     };
 
     private const string OfflineAnalyze =
@@ -92,6 +94,14 @@ public class RunRateClassifierTests
     {
         Converters = { new JsonStringEnumConverter() }
     };
+
+    [Fact]
+    public void A_team_step_is_paid_with_or_without_a_config_because_its_agent_turns_spend_credits()
+    {
+        RunRateClassifier.Classify([Step(StepType.Team)]).Should().Be(RunRateBucket.Paid);
+        RunRateClassifier.Classify([new WorkflowStep { StepType = StepType.Team, TeamConfigJson = """{"memberStepOrders":[2]}""" }]).Should().Be(RunRateBucket.Paid);
+        RunRateClassifier.IsStepFree(Step(StepType.Team)).Should().BeFalse();
+    }
 
     public static IEnumerable<object[]> AllStepTypes() =>
         Enum.GetValues<StepType>().Select(t => new object[] { t });

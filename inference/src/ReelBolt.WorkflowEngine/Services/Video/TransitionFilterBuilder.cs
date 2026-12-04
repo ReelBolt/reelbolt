@@ -17,7 +17,7 @@ namespace ReelBolt.WorkflowEngine.Services.Video;
 /// (a single global <c>volume=eval=frame</c> trapezoid chain, mirroring
 /// <see cref="MusicMixFilterBuilder.BuildVolumeExpression"/>'s own nested-<c>max</c> technique) and
 /// <see cref="BuildDipCutVideoFilterSuffix"/> (a chained <c>fade=out</c>/<c>fade=in</c> pair per
-/// dipped seam) serve this path.
+/// dipped seam, each gated to its own window) serve this path.
 /// </item>
 /// <item>
 /// The segmented (<c>concat</c>-based) path (<c>EncodeReencodeSegmentedAsync</c>) handles every
@@ -90,8 +90,11 @@ public static class TransitionFilterBuilder
             double half = seams[i].DurationSec / 2.0;
             double seamSec = timeline.Placements[i].OutputEndSec;
             string d = Num(half);
-            parts.Add($"fade=t=out:st={Num(Math.Max(0, seamSec - half))}:d={d}:color=black");
-            parts.Add($"fade=t=in:st={Num(seamSec)}:d={d}:color=black");
+            string outStart = Num(Math.Max(0, seamSec - half));
+            string seam = Num(seamSec);
+            string inEnd = Num(seamSec + half);
+            parts.Add($"fade=t=out:st={outStart}:d={d}:color=black:enable='between(t,{outStart},{seam})'");
+            parts.Add($"fade=t=in:st={seam}:d={d}:color=black:enable='between(t,{seam},{inEnd})'");
         }
 
         return parts.Count == 0 ? null : string.Join(",", parts);

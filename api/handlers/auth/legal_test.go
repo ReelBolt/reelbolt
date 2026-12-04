@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ReelBolt/reelbolt/models"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/models"
 )
 
 // acceptTermsCall posts to the handler as an authenticated caller.

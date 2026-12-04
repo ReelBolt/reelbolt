@@ -96,7 +96,7 @@ public partial class EngineRoleSqlDriftTests
         // The block checks the engine tables by name, whoever owns them: the names are the script's 'owned' list.
         string script = PsqlScriptRunner.Read(ScriptPath);
         QuotedNames(ArrayBody(engine, "engine_tables")).Should().BeEquivalentTo(QuotedNames(ArrayBody(script, "owned")));
-        QuotedNames(ArrayBody(script, "owned")).Should().HaveCount(11);
+        QuotedNames(ArrayBody(script, "owned")).Should().HaveCount(15);
         // The block's privilege matrices are the two scripts' grant lists, entry for entry.
         Specs(ArrayBody(engine, "engine_matrix")).Should().Equal(Specs(ArrayBody(script, "grants")));
         Specs(ArrayBody(engine, "gateway_matrix")).Should().Equal(Specs(ArrayBody(PsqlScriptRunner.Read("infra/postgres/gateway-role.sql"), "grants")));

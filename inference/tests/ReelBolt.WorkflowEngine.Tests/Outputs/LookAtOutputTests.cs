@@ -13,8 +13,10 @@ using Microsoft.Extensions.Configuration;
 using Moq;
 using ReelBolt.Inference.Api.Agents.Tools;
 using ReelBolt.Inference.Api.Services.Assistant;
+using ReelBolt.Inference.Api.Services.Avatars;
 using ReelBolt.Inference.Api.Services.Outputs;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.IntegrationEvents;
 using ReelBolt.WorkflowEngine.Tests.Agents;
@@ -93,7 +95,7 @@ public class LookAtOutputTests
 
     private OutputLinkService Links(OutputsWorld w) => new(_tokens, new ConfigurationBuilder().Build(), w.Clock);
 
-    private AssistantOutputTools Tools(OutputsWorld w, IChatClientFactory? vision, StillsExtractionGate? stillsGate = null)
+    private AssistantOutputTools Tools(OutputsWorld w, IChatClientFactory? vision, StillsExtractionGate? stillsGate = null, IMediaEgressCallPermission? mediaEgress = null)
     {
         var publish = new Mock<IPublishEndpoint>();
         publish.Setup(p => p.Publish(It.IsAny<MediaDerivativesRequested>(), It.IsAny<CancellationToken>()))
@@ -103,7 +105,8 @@ public class LookAtOutputTests
         return new AssistantOutputTools(
             w.Db, _tokens, access, new OutputDescriber(w.Db, w.Storage, Links(w), publish.Object), w.Storage,
             Mock.Of<IStorageObjectCopier>(), publish.Object, new RecordingSummarizationQueue(), null, null,
-            _resolver.Object, vision, stillsGate ?? new StillsExtractionGate(w.Clock));
+            _resolver.Object, vision, stillsGate ?? new StillsExtractionGate(w.Clock),
+            mediaEgress: mediaEgress);
     }
 
     private static async Task<JsonElement> Invoke(AIFunction tool, params (string Key, object? Value)[] args)
@@ -133,7 +136,7 @@ public class LookAtOutputTests
     }
 
     /// <summary>A stills set of the render: <paramref name="timesSec"/> stills, requested at <paramref name="requestedMs"/> (null = the even set).</summary>
-    private static MediaDerivative AddStills(OutputsWorld w, double[] timesSec, int[]? requestedMs = null)
+    private static MediaDerivative AddStills(OutputsWorld w, double[] timesSec, int[]? requestedMs = null, ProjectFile? file = null)
     {
         string dir = $"projects/{w.Project.Id}/agentFiles/media-derivatives/s{Guid.NewGuid():N}";
         string paramsJson = requestedMs is null
@@ -143,9 +146,10 @@ public class LookAtOutputTests
         {
             Id = Guid.NewGuid(),
             ProjectId = w.Project.Id,
-            SourceKind = MediaSourceKind.StepResult,
-            SourceStepResultId = w.Render.Id,
-            SourceStorageKey = w.RenderKey,
+            SourceKind = file is null ? MediaSourceKind.StepResult : MediaSourceKind.ProjectFile,
+            SourceStepResultId = file is null ? w.Render.Id : null,
+            SourceProjectFileId = file?.Id,
+            SourceStorageKey = file?.StorageKey ?? w.RenderKey,
             Kind = MediaDerivativeKind.Stills,
             ParamsJson = paramsJson,
             StorageKey = $"{dir}/still-01.jpg",
@@ -169,6 +173,383 @@ public class LookAtOutputTests
 
         w.Storage.Objects[row.IndexStorageKey] = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { count = timesSec.Length, stills = entries }));
         return row;
+    }
+
+    // ---------------------------------------------------------------- F9: a moment by event id, F11: frames as images
+
+    /// <summary>A video analysis whose event <c>e5</c> is at 4.4 s of a source that IS the render, trimmed in at 2 s.</summary>
+    private static void SeedAnalysis(OutputsWorld w, Guid? sourceStepResultId = null, Guid? sourceProjectFileId = null)
+    {
+        WorkflowStep step = new() { Id = Guid.NewGuid(), WorkflowDefinitionId = w.Step.WorkflowDefinitionId, AgentDefinitionId = Guid.NewGuid(), StepOrder = 1, StepType = StepType.VideoAnalyze };
+        string key = $"projects/{w.Project.Id}/agentFiles/video-analysis/{w.Execution.Id}/step-1-analysis.json";
+        w.Db.WorkflowSteps.Add(step);
+        w.Db.WorkflowStepResults.Add(new WorkflowStepResult
+        {
+            Id = Guid.NewGuid(),
+            WorkflowExecutionId = w.Execution.Id,
+            WorkflowStepId = step.Id,
+            Status = StepStatus.Completed,
+            ArtifactStorageKey = key,
+            CompletedAt = OutputsWorld.Now.UtcDateTime,
+        });
+        w.Db.SaveChanges();
+        var media = new ReelBolt.Shared.Workflows.VideoAnalysisMedia(30, 30, 1, 1920, 1080, "h264", "aac");
+        var events = new List<ReelBolt.Shared.Workflows.VideoAnalysisRenderEvent>
+        {
+            new("e5", "hit", "hit", 132, 4.4, SourceIndex: 0, Type: "Hit", Origin: "Pixels", Strength: 0.9),
+        };
+        var artifact = new ReelBolt.Shared.Workflows.VideoAnalysisArtifact(
+            2, media, [], [], [], [], [],
+            new ReelBolt.Shared.Workflows.VideoAnalysisProvenance(ReelBolt.Shared.Workflows.VideoTranscriptionMode.Off, false, false),
+            Sources: [new ReelBolt.Shared.Workflows.VideoAnalysisSourceInfo(0, "k", media, TrimInSec: 2, StepResultId: sourceProjectFileId is null ? sourceStepResultId ?? w.Render.Id : null, ProjectFileId: sourceProjectFileId)],
+            Events: events);
+        w.Storage.Objects[key] = Encoding.UTF8.GetBytes(
+            JsonSerializer.Serialize(artifact, ReelBolt.Shared.Workflows.VideoEvents.VideoEventReader.ArtifactJsonOptions));
+    }
+
+
+    [Fact]
+    public async Task An_event_id_is_resolved_to_its_time_on_the_server()
+    {
+        using OutputsWorld w = new();
+        WithVision();
+        SeedAnalysis(w);
+        AddStills(w, [6.4], requestedMs: [6400]);
+        var vision = new RecordingVision("The hit.");
+
+        JsonElement r = await Look(Tools(w, vision), w, ("outputId", w.Render.Id), ("eventId", "e5"));
+
+        r.GetProperty("eventId").GetString().Should().Be("e5");
+        r.GetProperty("lookedAt").EnumerateArray().Single().GetProperty("atSec").GetDouble().Should().Be(6.4, "2 s trim-in plus the event's 4.4 s");
+        vision.Text.Should().Contain("event e5");
+    }
+
+    [Theory]
+    [InlineData("e999", "no event e999")]
+    [InlineData("12", "looks like e12")]
+    public async Task An_unknown_or_malformed_event_id_is_a_plain_refusal(string id, string expected)
+    {
+        using OutputsWorld w = new();
+        WithVision();
+        SeedAnalysis(w);
+
+        JsonElement r = await Look(Tools(w, new RecordingVision("x")), w, ("outputId", w.Render.Id), ("eventId", id));
+
+        r.GetProperty("error").GetString().Should().Contain(expected);
+        _published.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_event_of_another_video_and_a_time_together_with_an_event_are_refused()
+    {
+        using OutputsWorld w = new();
+        WithVision();
+        SeedAnalysis(w, sourceStepResultId: Guid.NewGuid());
+
+        JsonElement other = await Look(Tools(w, new RecordingVision("x")), w, ("outputId", w.Render.Id), ("eventId", "e5"));
+        JsonElement both = await Look(Tools(w, new RecordingVision("x")), w, ("outputId", w.Render.Id), ("eventId", "e5"), ("atSeconds", new[] { 1.0 }));
+
+        other.GetProperty("error").GetString().Should().Contain("different video");
+        both.GetProperty("error").GetString().Should().Contain("either eventId or atSeconds");
+    }
+
+    [Fact]
+    public async Task Over_MCP_the_frames_are_also_offered_as_images_and_bounded()
+    {
+        using OutputsWorld w = new();
+        WithVision();
+        AddStills(w, [0, 1, 2, 3, 4, 5, 6, 7]);
+        AssistantToolImages.Slot slot = AssistantToolImages.Begin();
+
+        JsonElement r = await LookAs(Tools(w, new RecordingVision("Fine.")), w, ExecutionInitiator.Mcp, ("outputId", w.Render.Id));
+
+        slot.Images.Should().HaveCount(AssistantToolImages.MaxImages).And.OnlyContain(i => i.MimeType == "image/jpeg");
+        r.GetProperty("framesReturned").GetInt32().Should().Be(slot.Images.Count);
+    }
+
+    [Fact]
+    public async Task In_the_chat_no_frames_are_offered()
+    {
+        using OutputsWorld w = new();
+        WithVision();
+        AddStills(w, [0, 1]);
+        AssistantToolImages.Slot slot = AssistantToolImages.Begin();
+
+        JsonElement r = await LookAs(Tools(w, new RecordingVision("Fine.")), w, ExecutionInitiator.Assistant, ("outputId", w.Render.Id));
+
+        slot.Images.Should().BeEmpty();
+        r.TryGetProperty("framesReturned", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_project_with_avatars_and_no_agreement_does_not_send_frames_over_MCP()
+    {
+        using OutputsWorld w = new();
+        WithVision();
+        AddStills(w, [0, 1]);
+        w.Db.ProjectAvatars.Add(new ProjectAvatar { Id = Guid.NewGuid(), ProjectId = w.Project.Id, ConsentAttestedAt = DateTime.UtcNow, ConsentAttestedByUserId = w.UserId });
+        w.Db.SaveChanges();
+        AssistantToolImages.Slot slot = AssistantToolImages.Begin();
+
+        JsonElement r = await LookAs(Tools(w, new RecordingVision("Fine.")), w, ExecutionInitiator.Mcp, ("outputId", w.Render.Id));
+
+        // The look itself is refused before any model call or frame (the vision gate), so nothing is attached.
+        slot.Images.Should().BeEmpty();
+        r.GetProperty("error").GetString().Should().Contain("avatars");
+        r.TryGetProperty("answer", out _).Should().BeFalse();
+
+        // With the project's agreement recorded the same look sends them.
+        w.Project.SubjectMediaConsentAt = DateTime.UtcNow;
+        w.Db.SaveChanges();
+        AssistantToolImages.Slot after = AssistantToolImages.Begin();
+        await LookAs(Tools(w, new RecordingVision("Fine.")), w, ExecutionInitiator.Mcp, ("outputId", w.Render.Id));
+        after.Images.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Over_MCP_with_no_vision_service_the_frames_are_still_returned_with_a_note_and_no_model_call()
+    {
+        using OutputsWorld w = new();
+        AddStills(w, [0, 1, 2]);
+        AssistantToolImages.Slot slot = AssistantToolImages.Begin();
+        var vision = new RecordingVision("never asked");
+
+        JsonElement r = await LookAs(Tools(w, vision), w, ExecutionInitiator.Mcp, ("outputId", w.Render.Id));
+
+        slot.Images.Should().HaveCount(3);
+        vision.Sent.Should().BeEmpty("no model call is made, so nothing is charged");
+        r.GetProperty("describeNote").GetString().Should().Contain("No description was made");
+        r.GetProperty("framesReturned").GetInt32().Should().Be(3);
+    }
+
+    [Fact]
+    public async Task In_the_chat_with_no_vision_service_the_look_is_still_refused()
+    {
+        using OutputsWorld w = new();
+        AddStills(w, [0]);
+        AssistantToolImages.Slot slot = AssistantToolImages.Begin();
+
+        JsonElement r = await LookAs(Tools(w, new RecordingVision("x")), w, ExecutionInitiator.Assistant, ("outputId", w.Render.Id));
+
+        r.GetProperty("error").GetString().Should().Contain("No vision service");
+        slot.Images.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_output_from_before_the_quarantine_marker_gives_no_look_and_no_frames(bool byEvent)
+    {
+        using OutputsWorld w = new();
+        WithVision();
+        SeedAnalysis(w);
+        AddStills(w, [6.4], requestedMs: [6400]);
+        AddStills(w, [0, 1]);
+        DateTime marker = DateTime.UtcNow.AddDays(-1);
+        // The marker the serving gate (OutputGate, via FindSourceAsync) reads: output at or before it is held.
+        w.Db.Projects.Single(p => p.Id == w.Project.Id).CsamOutputHoldAt = marker;
+        w.Db.WorkflowExecutions.Single(e => e.Id == w.Execution.Id).FirstStartedAt = marker.AddSeconds(-3600);
+        w.Db.WorkflowStepResults.Single(r => r.Id == w.Render.Id).ExecutedAt = marker.AddSeconds(-3600);
+        await w.Db.SaveChangesAsync();
+        AssistantToolImages.Slot slot = AssistantToolImages.Begin();
+        var vision = new RecordingVision("must not be asked");
+
+        JsonElement r = await LookAs(Tools(w, vision), w, ExecutionInitiator.Mcp,
+            byEvent ? new (string Key, object? Value)[] { ("outputId", w.Render.Id), ("eventId", "e5") } : new (string Key, object? Value)[] { ("outputId", w.Render.Id) });
+
+        slot.Images.Should().BeEmpty();
+        vision.Sent.Should().BeEmpty();
+        r.TryGetProperty("answer", out _).Should().BeFalse();
+        r.TryGetProperty("framesReturned", out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_output_from_before_the_content_quarantine_marker_returns_no_frames_but_keeps_its_description(bool byEvent)
+    {
+        using OutputsWorld w = new();
+        WithVision();
+        SeedAnalysis(w);
+        AddStills(w, [6.4], requestedMs: [6400]);
+        AddStills(w, [0, 1]);
+        DateTime marker = DateTime.UtcNow.AddDays(-1);
+        w.Db.Projects.Single(p => p.Id == w.Project.Id).ContentQuarantinedAt = marker;
+        w.Db.WorkflowExecutions.Single(e => e.Id == w.Execution.Id).FirstStartedAt = marker.AddSeconds(-3600);
+        w.Db.WorkflowStepResults.Single(r => r.Id == w.Render.Id).ExecutedAt = marker.AddSeconds(-3600);
+        await w.Db.SaveChangesAsync();
+        AssistantToolImages.Slot slot = AssistantToolImages.Begin();
+
+        JsonElement r = await LookAs(Tools(w, new RecordingVision("Described.")), w, ExecutionInitiator.Mcp,
+            byEvent ? new (string Key, object? Value)[] { ("outputId", w.Render.Id), ("eventId", "e5") } : new (string Key, object? Value)[] { ("outputId", w.Render.Id) });
+
+        slot.Images.Should().BeEmpty();
+        r.TryGetProperty("framesReturned", out _).Should().BeFalse();
+        r.GetProperty("framesNote").GetString().Should().Be("Pictures of this output aren't available here.", "the note does not name the marker");
+        r.GetProperty("answer").GetString().Should().Be("Described.", "the description path is unchanged");
+    }
+
+    [Fact]
+    public async Task An_output_made_after_the_content_quarantine_marker_still_returns_its_frames()
+    {
+        using OutputsWorld w = new();
+        WithVision();
+        AddStills(w, [0, 1]);
+        DateTime marker = DateTime.UtcNow.AddDays(-1);
+        w.Db.Projects.Single(p => p.Id == w.Project.Id).ContentQuarantinedAt = marker;
+        w.Db.WorkflowExecutions.Single(e => e.Id == w.Execution.Id).FirstStartedAt = marker.AddHours(1);
+        w.Db.WorkflowStepResults.Single(r => r.Id == w.Render.Id).ExecutedAt = marker.AddHours(2);
+        await w.Db.SaveChangesAsync();
+        AssistantToolImages.Slot slot = AssistantToolImages.Begin();
+
+        await LookAs(Tools(w, new RecordingVision("Fine.")), w, ExecutionInitiator.Mcp, ("outputId", w.Render.Id));
+
+        slot.Images.Should().HaveCount(2);
+    }
+
+    /// <summary>A video or jpeg project file of the world's project, made by the engine (an output copy) at <paramref name="producedAt"/>.</summary>
+    private static ProjectFile AddMadeFile(OutputsWorld w, string name, string mime, DateTime? producedAt, bool engineMade = true)
+    {
+        var file = new ProjectFile
+        {
+            Id = Guid.NewGuid(),
+            ProjectId = w.Project.Id,
+            OriginalFileName = name,
+            MimeType = mime,
+            SizeBytes = 100,
+            StorageKey = engineMade ? $"projects/{w.Project.Id}/outputFiles/{Guid.NewGuid()}/{name}" : $"projects/{w.Project.Id}/userFiles/{Guid.NewGuid()}/{name}",
+            Category = engineMade ? "outputFiles" : "userFiles",
+            CsamStatus = CsamScanStatus.Clean,
+            OutputProducedAt = producedAt,
+            UploadedAt = producedAt ?? DateTime.UtcNow,
+        };
+        w.Db.ProjectFiles.Add(file);
+        w.Db.SaveChanges();
+        w.Storage.Objects[file.StorageKey] = Encoding.UTF8.GetBytes("jpeg-file");
+        return file;
+    }
+
+    [Fact]
+    public async Task An_event_id_on_a_picture_is_refused()
+    {
+        using OutputsWorld w = new();
+        WithVision();
+        ProjectFile picture = AddMadeFile(w, "p.jpg", "image/jpeg", null, engineMade: false);
+
+        JsonElement r = await Look(Tools(w, new RecordingVision("x")), w, ("outputId", picture.Id), ("eventId", "e5"));
+
+        r.GetProperty("error").GetString().Should().Contain("picture");
+    }
+
+    [Fact]
+    public async Task An_event_of_a_project_file_source_resolves_to_its_time_and_asks_for_those_stills()
+    {
+        using OutputsWorld w = new();
+        WithVision();
+        ProjectFile video = AddMadeFile(w, "clip.mp4", "video/mp4", null, engineMade: false);
+        SeedAnalysis(w, sourceProjectFileId: video.Id);
+
+        JsonElement r = await Look(Tools(w, new RecordingVision("x")), w, ("outputId", video.Id), ("eventId", "e5"));
+
+        r.GetProperty("status").GetString().Should().Be("pending");
+        MediaDerivativesRequested request = _published.Should().ContainSingle().Subject;
+        request.StillTimesSec.Should().Equal(6.4);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_engine_made_project_file_from_before_the_marker_returns_no_frames_but_a_later_one_does(bool byEvent)
+    {
+        using OutputsWorld w = new();
+        WithVision();
+        DateTime marker = DateTime.UtcNow.AddDays(-1);
+        w.Db.Projects.Single(p => p.Id == w.Project.Id).ContentQuarantinedAt = marker;
+        await w.Db.SaveChangesAsync();
+        ProjectFile before = AddMadeFile(w, "old.mp4", "video/mp4", marker.AddHours(-2));
+        ProjectFile after = AddMadeFile(w, "new.mp4", "video/mp4", marker.AddHours(2));
+        ProjectFile upload = AddMadeFile(w, "mine.mp4", "video/mp4", null, engineMade: false);
+        foreach (ProjectFile f in new[] { before, after, upload }) AddStills(w, [6.4], requestedMs: [6400], file: f);
+        if (byEvent) { SeedAnalysis(w, sourceProjectFileId: before.Id); }
+        (string Key, object? Value)[] Args(ProjectFile f) => byEvent ? [("outputId", f.Id), ("eventId", "e5")] : [("outputId", f.Id)];
+        if (!byEvent) foreach (ProjectFile f in new[] { before, after, upload }) AddStills(w, [0, 1], file: f);
+
+        AssistantToolImages.Slot slotBefore = AssistantToolImages.Begin();
+        JsonElement old = await LookAs(Tools(w, new RecordingVision("Described.")), w, ExecutionInitiator.Mcp, Args(before));
+        slotBefore.Images.Should().BeEmpty();
+        old.GetProperty("framesNote").GetString().Should().Be("Pictures of this output aren't available here.");
+
+        if (byEvent) { return; }
+        AssistantToolImages.Slot slotAfter = AssistantToolImages.Begin();
+        await LookAs(Tools(w, new RecordingVision("Described.")), w, ExecutionInitiator.Mcp, Args(after));
+        slotAfter.Images.Should().NotBeEmpty("a file made after the marker still returns its frames");
+        AssistantToolImages.Slot slotUpload = AssistantToolImages.Begin();
+        await LookAs(Tools(w, new RecordingVision("Described.")), w, ExecutionInitiator.Mcp, Args(upload));
+        slotUpload.Images.Should().NotBeEmpty("the customer's own upload is not an engine output");
+    }
+
+    [Fact]
+    public async Task In_an_avatar_project_frames_need_the_call_to_say_allowMediaEgress_and_the_rule_to_grant_it()
+    {
+        using OutputsWorld w = new();
+        WithVision();
+        AddStills(w, [0, 1]);
+        w.Db.ProjectAvatars.Add(new ProjectAvatar { Id = Guid.NewGuid(), ProjectId = w.Project.Id, ConsentAttestedAt = DateTime.UtcNow, ConsentAttestedByUserId = w.UserId });
+        w.Db.SaveChanges();
+        var granted = new Mock<ReelBolt.Inference.Api.Services.Avatars.IMediaEgressCallPermission>();
+        granted.Setup(g => g.GrantorAsync(It.IsAny<ReelBolt.Inference.Api.Services.Avatars.MediaEgressCall>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("mcp");
+        var denied = new Mock<ReelBolt.Inference.Api.Services.Avatars.IMediaEgressCallPermission>();
+        denied.Setup(g => g.GrantorAsync(It.IsAny<ReelBolt.Inference.Api.Services.Avatars.MediaEgressCall>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string?)null);
+
+        // The switch alone (no argument): nothing is sent, and the rule is not even asked.
+        AssistantToolImages.Slot noArg = AssistantToolImages.Begin();
+        await LookAs(Tools(w, new RecordingVision("x"), mediaEgress: granted.Object), w, ExecutionInitiator.Mcp, ("outputId", w.Render.Id));
+        noArg.Images.Should().BeEmpty();
+        granted.Verify(g => g.GrantorAsync(It.IsAny<ReelBolt.Inference.Api.Services.Avatars.MediaEgressCall>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        // The argument without the user's switch: nothing is sent.
+        AssistantToolImages.Slot noSwitch = AssistantToolImages.Begin();
+        await LookAs(Tools(w, new RecordingVision("x"), mediaEgress: denied.Object), w, ExecutionInitiator.Mcp, ("outputId", w.Render.Id), ("allowMediaEgress", true));
+        noSwitch.Images.Should().BeEmpty();
+
+        // Both: the frames go, and the rule was asked on its own surface.
+        AssistantToolImages.Slot both = AssistantToolImages.Begin();
+        await LookAs(Tools(w, new RecordingVision("x"), mediaEgress: granted.Object), w, ExecutionInitiator.Mcp, ("outputId", w.Render.Id), ("allowMediaEgress", true));
+        both.Images.Should().HaveCount(2);
+        granted.Verify(g => g.GrantorAsync(
+            It.Is<ReelBolt.Inference.Api.Services.Avatars.MediaEgressCall>(c => c.Surface == ReelBolt.Inference.Api.Services.Avatars.MediaEgressSurface.OutputLook),
+            It.IsAny<CancellationToken>()), Times.Once, "the vision gate asks first, on its own surface");
+        granted.Verify(g => g.GrantorAsync(
+            It.Is<ReelBolt.Inference.Api.Services.Avatars.MediaEgressCall>(c => c.Surface == ReelBolt.Inference.Api.Services.Avatars.MediaEgressSurface.OutputFrames
+                && c.Via == ReelBolt.Inference.Api.Services.Avatars.MediaEgressVia.Mcp),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_picture_larger_than_the_frame_size_is_not_sent_to_the_assistant_and_the_note_is_honest_without_vision()
+    {
+        using OutputsWorld w = new();
+        ProjectFile big = AddMadeFile(w, "big.jpg", "image/jpeg", null, engineMade: false);
+        // A JPEG header declaring 3000 x 2000.
+        w.Storage.Objects[big.StorageKey] = [0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x07, 0xD0, 0x0B, 0xB8, 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xFF, 0xD9];
+        AssistantToolImages.Slot slot = AssistantToolImages.Begin();
+
+        JsonElement r = await LookAs(Tools(w, new RecordingVision("x")), w, ExecutionInitiator.Mcp, ("outputId", big.Id));
+
+        slot.Images.Should().BeEmpty();
+        r.GetProperty("describeNote").GetString().Should().Contain("no frames were returned");
+        r.TryGetProperty("framesReturned", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public void The_image_slot_stops_at_its_byte_bound_and_a_closed_slot_drops_offers()
+    {
+        AssistantToolImages.Slot slot = AssistantToolImages.Begin();
+        AssistantToolImages.Offer(new byte[600_000]).Should().BeTrue();
+        AssistantToolImages.Offer(new byte[400_000]).Should().BeFalse("over the total byte bound");
+        slot.Images.Should().ContainSingle();
     }
 
     // ---------------------------------------------------------------- pending
@@ -618,5 +999,165 @@ public class LookAtOutputTests
         ResolvedOutputObject? resolved = await new OutputLinkResolver(w.Db, w.Storage).ResolveAsync(claims, CancellationToken.None);
         resolved!.StorageKey.Should().EndWith("/still-02.jpg");
         resolved.ContentType.Should().Be("image/jpeg");
+    }
+
+    // ---------------------------------------------------------------- avatar gate (media egress)
+
+    private static void AddAvatar(OutputsWorld w, AvatarSubjectKind kind = AvatarSubjectKind.Person)
+    {
+        bool isObject = kind != AvatarSubjectKind.Person;
+        w.Db.ProjectAvatars.Add(new ProjectAvatar
+        {
+            Id = Guid.NewGuid(),
+            ProjectId = w.Project.Id,
+            SubjectKind = kind,
+            Name = "Anna",
+            ConsentAttestedByUserId = w.UserId,
+            ConsentAttestedAt = DateTime.UtcNow,
+            ConsentSubjectAdult = !isObject,
+            RetentionUntil = DateTime.UtcNow.AddDays(90),
+            CreatedByUserId = w.UserId
+        });
+        w.Db.SaveChanges();
+    }
+
+    private static Task<JsonElement> LookAs(AssistantOutputTools tools, OutputsWorld w, ExecutionInitiator who, params (string Key, object? Value)[] args) =>
+        Invoke(tools.GetLookAtOutputTool(new AssistantToolContext(w.UserId, w.Project.Id, Initiator: who, ChatApproved: who == ExecutionInitiator.Assistant)), args);
+
+    private static Mock<IMediaEgressCallPermission> Grant(string? grantor)
+    {
+        var permission = new Mock<IMediaEgressCallPermission>();
+        permission.Setup(p => p.GrantorAsync(It.IsAny<MediaEgressCall>(), It.IsAny<CancellationToken>()))
+            .Returns(new ValueTask<string?>(grantor));
+        return permission;
+    }
+
+    [Fact]
+    public async Task An_avatar_project_without_consent_is_refused_in_plain_words_and_nothing_is_sent()
+    {
+        using OutputsWorld w = new();
+        WithVision();
+        AddAvatar(w);
+        ProjectFile image = AddImage(w, Encoding.UTF8.GetBytes("png-body"));
+        var vision = new RecordingVision("A poster.");
+
+        JsonElement r = await Look(Tools(w, vision, mediaEgress: Grant("x").Object), w, ("outputId", image.Id));
+
+        vision.Images.Should().BeEmpty();
+        string error = r.GetProperty("error").GetString()!;
+        error.Should().Contain("media consent").And.Contain("allowMediaEgress");
+        error.Should().NotContain(w.Project.Id.ToString()).And.NotContain(image.Id.ToString());
+    }
+
+    [Fact]
+    public async Task An_object_only_project_without_consent_is_refused_too()
+    {
+        using OutputsWorld w = new();
+        WithVision();
+        AddAvatar(w, AvatarSubjectKind.Object);
+        ProjectFile image = AddImage(w, Encoding.UTF8.GetBytes("png-body"));
+        var vision = new RecordingVision("A poster.");
+
+        JsonElement r = await Look(Tools(w, vision, mediaEgress: Grant(null).Object), w, ("outputId", image.Id));
+
+        vision.Images.Should().BeEmpty();
+        r.TryGetProperty("error", out _).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task An_avatar_project_with_recorded_consent_is_looked_at()
+    {
+        using OutputsWorld w = new();
+        WithVision();
+        AddAvatar(w);
+        w.Project.SubjectMediaConsentAt = DateTime.UtcNow;
+        w.Db.SaveChanges();
+        ProjectFile image = AddImage(w, Encoding.UTF8.GetBytes("png-body"));
+        var vision = new RecordingVision("A poster.");
+        Mock<IMediaEgressCallPermission> none = Grant(null);
+
+        JsonElement r = await Look(Tools(w, vision, mediaEgress: none.Object), w, ("outputId", image.Id));
+
+        vision.Images.Should().ContainSingle();
+        r.GetProperty("answer").GetString().Should().Be("A poster.");
+        none.Verify(p => p.GrantorAsync(It.IsAny<MediaEgressCall>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task allowMediaEgress_with_a_grant_looks_and_asks_the_output_look_surface()
+    {
+        using OutputsWorld w = new();
+        WithVision();
+        AddAvatar(w);
+        ProjectFile image = AddImage(w, Encoding.UTF8.GetBytes("png-body"));
+        var vision = new RecordingVision("A poster.");
+        Mock<IMediaEgressCallPermission> grant = Grant("mcp");
+
+        JsonElement r = await LookAs(Tools(w, vision, mediaEgress: grant.Object), w, ExecutionInitiator.Mcp,
+            ("outputId", image.Id), ("allowMediaEgress", true));
+
+        vision.Images.Should().ContainSingle();
+        r.GetProperty("answer").GetString().Should().Be("A poster.");
+        grant.Verify(p => p.GrantorAsync(
+            It.Is<MediaEgressCall>(c => c.Surface == MediaEgressSurface.OutputLook && c.Via == MediaEgressVia.Mcp && c.ProjectId == w.Project.Id),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task allowMediaEgress_without_a_grant_is_refused()
+    {
+        using OutputsWorld w = new();
+        WithVision();
+        AddAvatar(w);
+        ProjectFile image = AddImage(w, Encoding.UTF8.GetBytes("png-body"));
+        var vision = new RecordingVision("A poster.");
+
+        JsonElement r = await Look(Tools(w, vision, mediaEgress: Grant(null).Object), w,
+            ("outputId", image.Id), ("allowMediaEgress", true));
+
+        vision.Images.Should().BeEmpty();
+        r.GetProperty("error").GetString().Should().Contain("media consent");
+    }
+
+    [Fact]
+    public async Task A_project_with_no_avatars_is_unchanged_and_never_asks_the_rule()
+    {
+        using OutputsWorld w = new();
+        WithVision();
+        ProjectFile image = AddImage(w, Encoding.UTF8.GetBytes("png-body"));
+        var vision = new RecordingVision("A poster.");
+        Mock<IMediaEgressCallPermission> none = Grant(null);
+
+        JsonElement r = await Look(Tools(w, vision, mediaEgress: none.Object), w, ("outputId", image.Id));
+
+        vision.Images.Should().ContainSingle();
+        r.GetProperty("answer").GetString().Should().Be("A poster.");
+        none.Verify(p => p.GrantorAsync(It.IsAny<MediaEgressCall>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task With_the_real_rule_chat_is_refused_without_a_card_and_mcp_follows_the_users_setting()
+    {
+        foreach ((ExecutionInitiator who, bool mcpOn, bool allowed) in new[]
+                 {
+                     (ExecutionInitiator.Assistant, true, false),
+                     (ExecutionInitiator.Mcp, false, false),
+                     (ExecutionInitiator.Mcp, true, true)
+                 })
+        {
+            using OutputsWorld w = new();
+            WithVision();
+            AddAvatar(w);
+            w.Db.ApplicationUsers.Single(u => u.Id == w.UserId).McpMediaEgressEnabled = mcpOn;
+            w.Db.SaveChanges();
+            ProjectFile image = AddImage(w, Encoding.UTF8.GetBytes("png-body"));
+            var vision = new RecordingVision("A poster.");
+
+            JsonElement r = await LookAs(Tools(w, vision, mediaEgress: new MediaEgressCallPermission(w.Db)), w, who,
+                ("outputId", image.Id), ("allowMediaEgress", true));
+
+            (vision.Images.Length == 1).Should().Be(allowed, $"{who} with the MCP setting {mcpOn}");
+            r.TryGetProperty("error", out _).Should().Be(!allowed);
+        }
     }
 }

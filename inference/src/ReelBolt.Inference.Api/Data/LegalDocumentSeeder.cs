@@ -38,6 +38,29 @@ namespace ReelBolt.Inference.Api.Data;
 /// </para>
 ///
 /// <para>
+/// The Privacy default moved to <c>2026-11-28</c>: the policy and the vendor table now say that transcribing
+/// a video sends its whole audio track to the workspace's transcription provider. The
+/// <c>PrivacyTranscriptionVersion</c> migration moves an existing install's row only while it still holds the
+/// previously shipped default. Privacy only: the Terms stay at <c>2026-11-27</c>, so this is an
+/// acknowledgement and nobody is asked to re-accept the Terms.
+/// </para>
+///
+/// <para>
+/// The Privacy default moved to <c>2026-11-30</c>: transcription is done by fal.ai, which serves ElevenLabs'
+/// speech-to-text model, with OpenAI's Whisper and Fish Audio as alternatives, and the vendor table and the DPA name
+/// fal.ai for transcription. The <c>PrivacyTranscriptionProvidersVersion</c> migration moves an existing install's row
+/// only while it still holds the previously shipped default. Privacy only: the Terms stay at <c>2026-11-27</c>, so this
+/// is an acknowledgement and nobody is asked to re-accept the Terms.
+/// </para>
+///
+/// <para>
+/// Both defaults moved to <c>2026-11-27</c> for the Data Processing Agreement (Privacy Policy Section 15,
+/// accepted together with the Terms, Terms Section 10). A Terms bump asks every user to re-accept, and the
+/// full acceptance records the Terms and the Privacy row. The <c>DpaLegalVersions</c> migration moves an
+/// existing install's rows only while they still hold the previously shipped defaults.
+/// </para>
+///
+/// <para>
 /// Both defaults moved to <c>2026-11-17</c> for avatars of objects, pictures with avatars and the workspace
 /// avatar library (Terms 9.1 and 11, Privacy providers and avatar paragraph; published on 2026-11-17 by the
 /// owner's decision). A Terms bump asks every user to re-accept. The <c>AvatarLibraryLegalVersions</c>
@@ -80,10 +103,10 @@ public static class LegalDocumentSeeder
     public const string PrivacyVersionKey = "Legal:PrivacyVersion";
 
     /// <summary>The Terms version a deployment that configures nothing starts with.</summary>
-    public const string DefaultTermsVersion = "2026-11-17";
+    public const string DefaultTermsVersion = "2026-11-27";
 
     /// <summary>The Privacy version a deployment that configures nothing starts with.</summary>
-    public const string DefaultPrivacyVersion = "2026-11-17";
+    public const string DefaultPrivacyVersion = "2026-11-30";
 
     /// <summary>Recorded in <see cref="LegalDocumentVersion.UpdatedBy"/> for a seeded row.</summary>
     public const string SeedActor = "config";

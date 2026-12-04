@@ -138,6 +138,16 @@ describe('RequestStepChangeModal', () => {
     expect((await screen.findByTestId('change-request-exact', undefined, { timeout: 3000 })).textContent).toBe('This part: 1.50 credits');
   });
 
+  it('labels a near-slot estimate "Up to" when the API says the price is an upper bound', async () => {
+    apiFetch.mockResolvedValue(preview({
+      targetExactCredits: 1.5,
+      targetExactNote: 'Up to, from the re-made lines at the current rate: a line that does not fit its slot may be shortened and synthesized again.',
+    }));
+    modal();
+    await pickSpeed();
+    expect((await screen.findByTestId('change-request-exact', undefined, { timeout: 3000 })).textContent).toBe('Up to 1.50 credits');
+  });
+
   it('shows no exact line when the API sends none', async () => {
     apiFetch.mockResolvedValue(preview());
     modal();

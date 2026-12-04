@@ -87,7 +87,10 @@ public class BriefFileRunTests : IDisposable
         var user = new FakeCurrentUser(_user);
         return new WorkflowAssistantController(
             _db, user, TestTenancy.Access(_db, user), new WorkflowEditDiffService(_db),
-            new AssistantExecutionGuard(_db, new ConfigurationBuilder().Build()), _executions.Object, briefFiles: Resolver())
+            new AssistantExecutionGuard(_db, new ConfigurationBuilder().Build()), _executions.Object,
+            planGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
+            costEstimator: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.BillingOffEstimator(),
+            briefFiles: Resolver())
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
@@ -99,7 +102,10 @@ public class BriefFileRunTests : IDisposable
         return new WorkflowsController(
             _db, user, TestTenancy.Access(_db, user), Mock.Of<MassTransit.IPublishEndpoint>(),
             new WorkflowTemplateProvisioningService(_db, NullLogger<WorkflowTemplateProvisioningService>.Instance, new ConfigurationBuilder().Build()),
-            executions ?? _executions.Object, NullLogger<WorkflowsController>.Instance, briefFiles: Resolver())
+            executions ?? _executions.Object, NullLogger<WorkflowsController>.Instance,
+            planGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
+            costEstimator: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.BillingOffEstimator(),
+            briefFiles: Resolver())
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using ReelBolt.Shared.Editing.Silence;
 using ReelBolt.Shared.Workflows.Apps;
 
 namespace ReelBolt.Shared.Workflows;
@@ -790,13 +791,13 @@ public sealed record VideoCompileStepConfig(
     /// </summary>
     double? SubjectSafeArea = null,
     /// <summary>
-    /// T-106: insert content by reference — the fallback for a plate no <see cref="InsertContents"/> entry matches
+    /// insert content by reference — the fallback for a plate no <see cref="InsertContents"/> entry matches
     /// (ahead of <see cref="InsertContentProjectFileId"/>, which it supersedes when both are set). Names the content
     /// as a project file, an earlier step of THIS run, or a step result of an earlier run of this project (see
     /// <see cref="InsertContentRef"/>). Appended last; null (default) is byte-identical.
     /// </summary>
     InsertContentRef? InsertContentRef = null,
-    // -- Music gain and generated-clip audio (T-109, see docs/video-editing.md "Background music" and
+    // -- Music gain and generated-clip audio (see docs/video-editing.md "Background music" and
     //    "Generated clips (b-roll)"). Appended LAST: positional record, every call site and stored payload
     //    keeps compiling/deserializing. Both null (the default) are byte-identical. --
     /// <summary>
@@ -963,8 +964,31 @@ public sealed record VideoCompileStepConfig(
     // -- Dynamics plan (docs/design/dynamic-edit.md "A late planner"). Appended LAST: null (default, omitted from the JSON) is byte-identical. --
     [property: Description("Which step's resolved DynamicsPlanOutput to apply (a DynamicsPlanner agent step, which sees the generated clip ids the story editor cannot). Its dynamics entries are merged with the story editor's own dynamics list; on an identical anchor and effect the plan's entry wins. Only read when Dynamics is enabled. Null = none.")]
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    ExtractInputRef? DynamicsPlan = null)
+    ExtractInputRef? DynamicsPlan = null,
+    // -- Editor order. Appended LAST: false (default, omitted from the JSON) is byte-identical. --
+    [property: Description("Lets the story editor's decision play the Keep spans in the order it lists them (decision.order = asListed). The author decides: with false, a model asking for it is ignored (source order) and the step warns editor_order_not_allowed. KeepOrder=AsListed already plays the list as written. Default false.")]
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    bool AllowEditorOrder = false,
+    // -- Shadow timeline (docs/design/shared-project-engine.md, phase 2). Appended LAST: false (default, omitted from the JSON) is byte-identical. --
+    [property: Description("Records a shadow of this compile on the run timeline (the decision, grade, motion, audio, captions, graphics and inserts as actions). On the standard engine it is advisory: nothing renders from it and a failure never fails the step. On the new engine the film renders from it, so a shadow that is missing, refused or incomplete fails the step. Default false.")]
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    bool ShadowTimeline = false,
+    // -- Shadow only (docs/design/shared-project-engine.md, phase 4). Appended LAST: false (default, omitted from the JSON) is byte-identical. --
+    [property: Description("Writes the shadow timeline and stops before the encode (the plan stage of the compile, captions allowed), so a run on the new engine makes its film once, from the run timeline. Requires ShadowTimeline. Cannot be saved or started while the new engine is switched off. Default false.")]
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    bool ShadowOnly = false,
+    [property: Description("Silence trimming on the cut: the shared SilencePolicy runs on this run's gap catalogue and shortens the kept spans (Remove, Cap, Pad) or silences the source and dialogue sound in the gaps before any music mix without moving a cut (Mute); speech is never clipped. Null = off. This is the run's cut-stage policy, not the editor path.")]
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    SilencePolicy? SilenceTrim = null)
 {
+    /// <summary>
+    /// The one reading of the author's permission to reorder: the spans may play out of source order only when the workflow plays
+    /// the list as written (<see cref="KeepOrder"/>) or lets the editor set the order (<see cref="AllowEditorOrder"/>). Anything that
+    /// decides whether to reorder (S48's reorderPermitted included) reads this, never the agent's own word.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ReorderPermitted => KeepOrder == VideoKeepOrder.AsListed || AllowEditorOrder;
+
     /// <summary><see cref="MinOverlayCapHeightPct"/> as the compile applies it: clamped to 1..12 (NaN reads as the default).</summary>
     public double ClampedMinOverlayCapHeightPct => OverlayTextSizing.ClampMinCap(MinOverlayCapHeightPct);
 
@@ -1016,6 +1040,11 @@ public sealed record VideoCompileStepConfig(
 
         if (CaptionTranslationStepOrder is < 1)
             errors.Add("CaptionTranslationStepOrder must name a step (1 or higher).");
+
+        if (ShadowOnly && !ShadowTimeline)
+            errors.Add("ShadowOnly requires ShadowTimeline: a compile that writes nothing and encodes nothing has no result.");
+        if (ShadowOnly && EncodeStage is not null)
+            errors.Add("ShadowOnly cannot be combined with EncodeStage: it is its own plan-only stage.");
 
         if (EncodeStage is not null)
         {
@@ -1171,7 +1200,7 @@ public enum CaptionSource
 /// </summary>
 public enum TargetDurationMode
 {
-    /// <summary>Default: shorten span tails, longest first; never drops a span.</summary>
+    /// <summary>Default: shorten span tails, longest first; never drops a span. A cut under the target may grow back, by whole speech units, inside the footage the editor kept.</summary>
     TrimEnds,
 
     /// <summary>
@@ -1226,7 +1255,7 @@ public enum VideoBeatSync
 /// <param name="SourceIndex">Only plates tracked in this analysed source clip (0-based, the order of the analyze step's sources); null = any.</param>
 /// <param name="RegionId">Only this tracked region (<c>r{n}</c>, as the analyze step offered it); null = any.</param>
 /// <param name="Fit">This content's fit; null uses <see cref="VideoCompileStepConfig.InsertFit"/>.</param>
-/// <param name="InsertContentRef">T-106: names the content by reference instead (a prior step or step result); when set it takes the place of <paramref name="ProjectFileId"/>, which may then be left empty.</param>
+/// <param name="InsertContentRef">names the content by reference instead (a prior step or step result); when set it takes the place of <paramref name="ProjectFileId"/>, which may then be left empty.</param>
 public sealed record VideoInsertContentAssignment(
     Guid ProjectFileId,
     int? SourceIndex = null,
@@ -1235,7 +1264,7 @@ public sealed record VideoInsertContentAssignment(
     InsertContentRef? InsertContentRef = null);
 
 /// <summary>
-/// T-106: a reference to insert content that is not (yet) a project file. <c>{"from":"Step","stepOrder":3}</c> is the
+/// a reference to insert content that is not (yet) a project file. <c>{"from":"Step","stepOrder":3}</c> is the
 /// output of an earlier step of this run, <c>{"from":"StepResult","stepResultId":"…"}</c> the output of a step result
 /// of an earlier run of this project, and <c>{"from":"ProjectFile","projectFileId":"…"}</c> a project file, as
 /// <see cref="VideoCompileStepConfig.InsertContentProjectFileId"/> always did. Video or image only.

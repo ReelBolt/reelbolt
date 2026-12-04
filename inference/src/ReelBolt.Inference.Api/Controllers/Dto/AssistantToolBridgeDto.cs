@@ -53,13 +53,31 @@ public sealed class AssistantToolCallPageContext
 
     /// <summary>The picture document open in the picture editor, or null.</summary>
     public Guid? ImageDocumentId { get; set; }
+
+    /// <summary>The edit timeline open in the editor, or null. The MCP timeline tools default to it (checked against the project).</summary>
+    public Guid? EditTimelineId { get; set; }
 }
 
 /// <summary>
 /// Response of <c>GET /api/v1/assistant/tool-catalog</c>: the assistant's own registered tool set,
-/// described by the descriptors themselves.
+/// described by the descriptors themselves, plus the server instructions for the effective MCP listing (plain /mcp: the
+/// generic text; an unknown listing: none) and its ready-made prompts.
 /// </summary>
-public sealed record AssistantToolCatalogResponse(IReadOnlyList<AssistantToolDescriptorDto> Tools);
+public sealed record AssistantToolCatalogResponse(
+    IReadOnlyList<AssistantToolDescriptorDto> Tools,
+    string? Instructions = null,
+    IReadOnlyList<AssistantPromptDto>? Prompts = null);
+
+/// <summary>One MCP prompt for the catalog: the template text holds <c>{argument}</c> placeholders the MCP server fills.</summary>
+public sealed record AssistantPromptDto(
+    string Name,
+    string Title,
+    string Description,
+    IReadOnlyList<AssistantPromptArgumentDto> Arguments,
+    string Text);
+
+/// <summary>One argument of a prompt; <paramref name="Default"/> stands in when the client sends none.</summary>
+public sealed record AssistantPromptArgumentDto(string Name, string Description, bool Required, string Default);
 
 /// <summary>
 /// One catalog entry: the <c>AIFunction</c> descriptor (<c>Name</c>, <c>Description</c>,
@@ -72,7 +90,9 @@ public sealed record AssistantToolDescriptorDto(
     string Description,
     JsonElement InputSchema,
     string Title,
-    AssistantToolAnnotationsDto Annotations);
+    AssistantToolAnnotationsDto Annotations,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    JsonElement? OutputSchema = null);
 
 /// <summary>
 /// The MCP <c>annotations</c> object. Present on every catalog entry; a tool that is neither
@@ -95,12 +115,35 @@ public sealed record AssistantToolAnnotationsDto(
 /// arrive as the tool's own JSON text. It is <c>true</c> only for a genuine execution failure (the
 /// function could not be invoked, or it threw).
 /// </remarks>
-public sealed record AssistantToolCallResultDto(IReadOnlyList<AssistantToolContentDto> Content, bool IsError)
+public sealed record AssistantToolCallResultDto(
+    IReadOnlyList<AssistantToolContentDto> Content,
+    bool IsError,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    System.Text.Json.Nodes.JsonObject? StructuredContent = null)
 {
     /// <summary>The single-text-block result shape both halves of the contract use.</summary>
     public static AssistantToolCallResultDto TextResult(string text, bool isError = false) =>
         new([new AssistantToolContentDto("text", text)], isError);
+
+    /// <summary>A text block followed by image blocks (the MCP image content shape).</summary>
+    public static AssistantToolCallResultDto TextWithImages(string text, IReadOnlyList<(byte[] Data, string MimeType)> images) =>
+        new([new AssistantToolContentDto("text", text), .. images.Select(i => AssistantToolContentDto.Image(i.Data, i.MimeType))], false);
 }
 
-/// <summary>One content block of a tool result. Only <c>text</c> is produced today.</summary>
-public sealed record AssistantToolContentDto(string Type, string Text);
+/// <summary>
+/// One content block of a tool result: <c>text</c> (with <see cref="Text"/>) or <c>image</c> (base64 <see cref="Data"/>
+/// and <see cref="MimeType"/>, the MCP image content shape). Unused members are left out of the JSON.
+/// </summary>
+public sealed record AssistantToolContentDto(
+    string Type,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? Text = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? Data = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? MimeType = null)
+{
+    /// <summary>An image block carrying <paramref name="bytes"/>.</summary>
+    public static AssistantToolContentDto Image(byte[] bytes, string mimeType) =>
+        new("image", null, Convert.ToBase64String(bytes), mimeType);
+}

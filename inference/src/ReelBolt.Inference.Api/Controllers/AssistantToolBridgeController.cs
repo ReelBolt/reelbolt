@@ -8,6 +8,7 @@ using ReelBolt.Inference.Api.Agents.Tools;
 using ReelBolt.Inference.Api.Controllers.Dto;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.Assistant;
+using ReelBolt.Inference.Api.Services.Assistant.McpListings;
 using ReelBolt.Inference.Api.Services.History;
 using ReelBolt.Inference.Api.Services.Auth;
 using ReelBolt.Inference.Api.Services.Billing;
@@ -109,6 +110,14 @@ public class AssistantToolBridgeController : ControllerBase
     [HttpGet("tool-catalog")]
     public async Task<ActionResult<AssistantToolCatalogResponse>> GetToolCatalog(CancellationToken ct)
     {
+        // MCP directory listing (claim, else header): decided before any work. A mismatch is refused; an unknown or
+        // malformed listing publishes nothing; no listing is today's catalog, unchanged.
+        McpListingResolution listing = ResolveListing();
+        if (listing.Kind == McpListingKind.Mismatch)
+            return ListingMismatch();
+        if (listing.Kind == McpListingKind.Unknown)
+            return Ok(new AssistantToolCatalogResponse([]));
+
         Guid userId = _currentUser.UserId;
         // Provenance, not authority: everything a tool starts from this surface is labelled Mcp.
         AssistantToolContext context = new(userId, Initiator: ExecutionInitiator.Mcp);
@@ -122,7 +131,8 @@ public class AssistantToolBridgeController : ControllerBase
         // names are decided.
         IReadOnlySet<string> hidden = adminToolsEnabled ? new HashSet<string>(StringComparer.Ordinal) : gated;
         IReadOnlyList<AssistantToolDescriptorDto> tools = AssistantMcpToolSurface
-            .Project(provider.GetTools(context), hidden)
+            .Project(WithTimelineTools(provider.GetTools(context), context), hidden)
+            .Where(tool => listing.Kind != McpListingKind.Listing || McpListingPolicy.IsServed(listing.ListingId, tool.Name))
             .Select(tool => new AssistantToolDescriptorDto(
                 tool.Name,
                 tool.Description,
@@ -133,11 +143,58 @@ public class AssistantToolBridgeController : ControllerBase
                     tool.Annotation.ReadOnlyHint,
                     tool.Annotation.DestructiveHint,
                     tool.Annotation.IdempotentHint,
-                    tool.Annotation.OpenWorldHint)))
+                    tool.Annotation.OpenWorldHint),
+                tool.OutputSchema))
             .ToList();
 
-        return Ok(new AssistantToolCatalogResponse(tools));
+        return Ok(new AssistantToolCatalogResponse(
+            tools,
+            listing.Kind == McpListingKind.Listing ? McpListingGuidance.InstructionsFor(listing.ListingId) : McpListingGuidance.GenericInstructions,
+            McpListingPrompts.For(listing.Kind == McpListingKind.Listing ? listing.ListingId : null)
+                .Select(p => new AssistantPromptDto(
+                    p.Name, p.Title, p.Description,
+                    p.Arguments.Select(a => new AssistantPromptArgumentDto(a.Name, a.Description, a.Required, a.Default)).ToList(),
+                    p.Text))
+                .ToList()));
     }
+
+    /// <summary>
+    /// The connected assistant's display name for a change set staged on this route. The bridge's two client headers are a hint, read
+    /// here only (no other route reads them); display only, never an input to authority, ownership, limits or billing.
+    /// </summary>
+    private string ResolveClientLabel(McpListingResolution listing) =>
+        McpClientLabel.Resolve(
+            ClientHeader(McpClientLabel.TitleHeaderName),
+            ClientHeader(McpClientLabel.NameHeaderName),
+            listing.Kind == McpListingKind.Listing ? listing.ListingId : null);
+
+    /// <summary>A client header, percent-decoded (the bridge encodes it); a bad escape or an absent header is null.</summary>
+    private string? ClientHeader(string header)
+    {
+        if (!Request.Headers.TryGetValue(header, out Microsoft.Extensions.Primitives.StringValues value) || value.Count == 0)
+            return null;
+        string raw = value.ToString();
+        if (raw.Length > 512)
+            return null;
+        try
+        {
+            return Uri.UnescapeDataString(raw);
+        }
+        catch (UriFormatException)
+        {
+            return null;
+        }
+    }
+
+    private McpListingResolution ResolveListing() =>
+        McpListingPolicy.Resolve(
+            User,
+            Request.Headers.TryGetValue(McpListingPolicy.HeaderName, out Microsoft.Extensions.Primitives.StringValues header) && header.Count > 0
+                ? header.ToString()
+                : null);
+
+    private ObjectResult ListingMismatch() =>
+        StatusCode(StatusCodes.Status403Forbidden, new { error = McpListingPolicy.MismatchErrorCode });
 
     private const string DeprecatedWaitForExecution = "WaitForExecution";
 
@@ -196,6 +253,42 @@ public class AssistantToolBridgeController : ControllerBase
             return StatusCode(StatusCodes.Status403Forbidden, new { error = McpScopeGuard.ErrorCode, message = McpScopeGuard.ErrorMessage });
         }
 
+        // The directory listing's tool subset (deny by default). Same place and shape as the refusal above: before any
+        // lookup, charge or work row. The retired Propose*/Apply* names keep their "unknown tool" answer below.
+        McpListingResolution listing = ResolveListing();
+        if (listing.Kind == McpListingKind.Mismatch)
+            return ListingMismatch();
+        // chatgpt and microsoft: a credit shortfall says "more credits", never where or how to buy them.
+        bool barsPurchaseWording = listing.Kind == McpListingKind.Listing && McpListingGuidance.BarsPurchaseWording(listing.ListingId);
+        if (listing.Kind != McpListingKind.None)
+        {
+            string listedName = string.Equals(request.Name, DeprecatedWaitForExecution, StringComparison.Ordinal) ? "GetExecutionStatus" : request.Name;
+            if (!McpListingPolicy.IsRetiredPairName(listedName)
+                && (listing.Kind != McpListingKind.Listing || !McpListingPolicy.IsServed(listing.ListingId, listedName)))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    error = McpListingPolicy.ToolNotInListingErrorCode,
+                    message = "This tool is not available on this connector. " + McpListingGuidance.WhatWorksHere(listing.ListingId)
+                });
+            }
+
+            // A run-gated tool is served, but its run is judged against the workflow it would start (step types, voices).
+            // The refusal is a plain tool result the model reads (isError false), like the other tool-level refusals.
+            if (listing.Kind == McpListingKind.Listing && McpRunGate.Applies(listing.ListingId, listedName))
+            {
+                string? gateRefusal = await McpRunGate.CheckAsync(
+                    _db, listing.ListingId!, listedName, request.Arguments, request.Context?.ProjectId, _currentUser.OrganizationId, DateTime.UtcNow, ct);
+                if (gateRefusal is not null)
+                {
+                    await RecordCallAsync(userId, listedName, succeeded: false, ErrorCodes.RunNotAllowedHere, startedAt, ct);
+                    return Ok(AssistantToolCallResultDto.TextResult(
+                        JsonSerializer.Serialize(new { executed = false, code = ErrorCodes.RunNotAllowedHere, message = gateRefusal + " " + McpListingGuidance.WhatWorksHere(listing.ListingId) }),
+                        isError: false));
+                }
+            }
+        }
+
         if (string.IsNullOrWhiteSpace(request.Name))
         {
             await RecordCallAsync(userId, string.Empty, succeeded: false, ErrorCodes.NameRequired, startedAt, ct);
@@ -223,11 +316,13 @@ public class AssistantToolBridgeController : ControllerBase
             request.Context?.ProjectId,
             request.Context?.WorkflowId,
             request.Context?.ImageDocumentId,
-            ExecutionInitiator.Mcp);
+            ExecutionInitiator.Mcp,
+            EditTimelineId: request.Context?.EditTimelineId,
+            ClientLabel: ResolveClientLabel(listing));
 
         AssistantToolProvider provider = CreateToolProvider();
         provider.FailureReporting = new AssistantToolFailureReporting(_logger, "mcp", AnswerExceptions: false);
-        IReadOnlyList<AIFunction> tools = provider.GetTools(context);
+        IReadOnlyList<AIFunction> tools = WithTimelineTools(provider.GetTools(context), context);
 
         // Resolve the MCP name to its plan. A collapsed name runs Propose then Apply in this one call;
         // the retired Propose*/Apply* names are not MCP tools and are unknown here.
@@ -276,7 +371,7 @@ public class AssistantToolBridgeController : ControllerBase
         if (credits is { Allowed: false })
         {
             await RecordCallAsync(userId, toolName, succeeded: false, ErrorCodes.InsufficientCredits, startedAt, ct);
-            return Ok(AssistantToolCallResultDto.TextResult(NonWorkflowChargeResults.AssistantRefusalText(credits), isError: true));
+            return Ok(AssistantToolCallResultDto.TextResult(NonWorkflowChargeResults.AssistantRefusalText(credits, barsPurchaseWording), isError: true));
         }
 
         await using TurnCharge turnCharge = new(_charges, credits, _logger);
@@ -295,6 +390,7 @@ public class AssistantToolBridgeController : ControllerBase
         try
         {
             object? raw;
+            AssistantToolImages.Slot? images = null;
             using (UsageScope.Begin(_currentUser.OrganizationId, meteredProjectId, null, null, userId, UsageSource.Mcp))
             {
                 meteredScope = UsageScope.Current;
@@ -321,7 +417,7 @@ public class AssistantToolBridgeController : ControllerBase
                 catch (AssistantTurnStoppedException stop)
                 {
                     await RecordCallAsync(userId, toolName, succeeded: false, ErrorCodes.TurnStopped, startedAt, ct);
-                    return Ok(AssistantToolCallResultDto.TextResult(NonWorkflowChargeResults.AssistantStopText(stop.Code), isError: true));
+                    return Ok(AssistantToolCallResultDto.TextResult(NonWorkflowChargeResults.AssistantStopText(stop.Code, barsPurchaseWording), isError: true));
                 }
 
                 await using (claim)
@@ -353,6 +449,8 @@ public class AssistantToolBridgeController : ControllerBase
                         }
                     }
 
+                    // F11: frames a tool offers for the connected assistant (only this route opens a slot).
+                    images = AssistantToolImages.Begin();
                     raw = await AssistantMcpToolSurface.InvokeAsync(plan, arguments, callCts.Token);
                 }
             }
@@ -382,7 +480,21 @@ public class AssistantToolBridgeController : ControllerBase
                 startedAt,
                 ct);
 
-            return Ok(AssistantToolCallResultDto.TextResult(deprecatedAlias ? WithDeprecationNote(text) : text));
+            // A refusal raised inside a tool may carry the "add credits on the billing page" sentence; the listings that bar
+            // purchase wording get the neutral sentence instead, whichever tool it came from.
+            if (barsPurchaseWording)
+                text = NonWorkflowChargeResults.WithoutPurchaseWording(text);
+            string answer = deprecatedAlias ? WithDeprecationNote(text) : text;
+            if (!refused && images is { Images.Count: > 0 })
+                return Ok(AssistantToolCallResultDto.TextWithImages(answer, images.Images));
+
+            // F10: a tool with a published output schema must return structuredContent on a non-error result: the result as it is
+            // when it validates, else { text } (see McpOutputSchemas.BuildStructured). The text block is the same text either way.
+            // Error results returned earlier carry none.
+            AssistantToolCallResultDto textResult = AssistantToolCallResultDto.TextResult(answer);
+            return Ok(McpOutputSchemas.BuildStructured(plan.Name, text) is { } structured
+                ? textResult with { StructuredContent = structured }
+                : textResult);
         }
         catch (OperationCanceledException) when (wallClock.IsCancellationRequested && !ct.IsCancellationRequested)
         {
@@ -481,6 +593,7 @@ public class AssistantToolBridgeController : ControllerBase
         internal const string NameRequired = "name_required";
         internal const string UnknownTool = "unknown_tool";
         internal const string AdminToolsDisabled = "mcp_admin_tools_disabled";
+        internal const string RunNotAllowedHere = "mcp_run_not_allowed_here";
         internal const string ExecutionFailed = "tool_execution_failed";
         internal const string Cancelled = "cancelled";
 
@@ -520,6 +633,10 @@ public class AssistantToolBridgeController : ControllerBase
     /// are resolved from this request's own scope, sharing its DbContext and confirmation-token
     /// service.
     /// </summary>
+    /// <summary>MCP-only: the shared timeline tools join the catalog and the call path; the in-app tool set is unchanged.</summary>
+    private IReadOnlyList<AIFunction> WithTimelineTools(IReadOnlyList<AIFunction> tools, AssistantToolContext context) =>
+        HttpContext.RequestServices.GetService<McpTimelineToolFactory>() is { } factory ? [.. tools, .. factory.Create(context)] : tools;
+
     private AssistantToolProvider CreateToolProvider() =>
         AssistantToolProviderFactory.Create(
             _db,

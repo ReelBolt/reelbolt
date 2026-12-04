@@ -179,7 +179,7 @@ describe('state shaping', () => {
 
   it('re-words the operator message older servers stored (the staging file-limit failure)', () => {
     const state = pullState(linked({
-      lastError: 'vecchiotom/ReelBolt@463690a1 holds 3995 files, over the configured limit of 2000. Link a subdirectory (pathPrefix) or raise GitHub:MaxFilesPerPull.',
+      lastError: 'acme/widget@463690a1 holds 3995 files, over the configured limit of 2000. Link a subdirectory (pathPrefix) or raise GitHub:MaxFilesPerPull.',
     }));
     expect(state.kind).toBe('failed');
     const reason = (state as { reason: string }).reason;
@@ -370,7 +370,7 @@ describe('linked', () => {
 
   it('shows the stored failure in plain words, and offers to choose fewer files for a limit failure', () => {
     h.state.data = linked({
-      lastError: 'vecchiotom/ReelBolt@463690a1 holds 3995 files, over the configured limit of 2000. Link a subdirectory (pathPrefix) or raise GitHub:MaxFilesPerPull.',
+      lastError: 'acme/widget@463690a1 holds 3995 files, over the configured limit of 2000. Link a subdirectory (pathPrefix) or raise GitHub:MaxFilesPerPull.',
     });
     renderTab();
 

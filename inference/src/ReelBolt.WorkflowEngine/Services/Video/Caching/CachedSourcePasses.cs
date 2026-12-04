@@ -385,8 +385,14 @@ public sealed class CachedSourcePasses
             return null;
         try
         {
-            return await _cache
+            // Dual-read: the by-key entry first (what every existing run wrote), then the digest address.
+            byte[]? hit = await _cache
                 .TryReadAsync(source, SourcePassCache.EntryKey(source, pass, PassRevision, parameters), ct).ConfigureAwait(false);
+            if (hit is not null || !_options.SourcePassCache.AddressByDigest)
+                return hit;
+            return SourcePassCache.DigestEntryKey(source, pass, PassRevision, parameters) is { } byDigest
+                ? await _cache.TryReadAsync(source, byDigest, ct).ConfigureAwait(false)
+                : null;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -414,6 +420,8 @@ public sealed class CachedSourcePasses
             }
 
             await _cache.WriteAsync(source, SourcePassCache.EntryKey(source, pass, PassRevision, parameters), payload, ct).ConfigureAwait(false);
+            if (_options.SourcePassCache.AddressByDigest && SourcePassCache.DigestEntryKey(source, pass, PassRevision, parameters) is { } byDigest)
+                await _cache.WriteAsync(source, byDigest, payload, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {

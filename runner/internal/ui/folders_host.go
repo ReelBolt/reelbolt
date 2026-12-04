@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/config"
-	"github.com/vecchiotom/reelbolt/runner/internal/deviceapi"
-	"github.com/vecchiotom/reelbolt/runner/internal/foldersync"
-	"github.com/vecchiotom/reelbolt/runner/internal/identity"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/deviceapi"
+	"github.com/ReelBolt/reelbolt/runner/internal/foldersync"
+	"github.com/ReelBolt/reelbolt/runner/internal/identity"
 )
 
 // The engine-backed FolderOps.

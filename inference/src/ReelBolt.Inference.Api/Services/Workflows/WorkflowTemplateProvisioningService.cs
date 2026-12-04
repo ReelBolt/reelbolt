@@ -220,6 +220,7 @@ public sealed class WorkflowTemplateProvisioningService
                 AudioCleanupConfigJson = stepDefinition.AudioCleanupConfigJson,
                 VideoEnhanceConfigJson = stepDefinition.VideoEnhanceConfigJson,
                 ImageGenerateConfigJson = stepDefinition.ImageGenerateConfigJson,
+                TeamConfigJson = stepDefinition.TeamConfigJson,
                 CacheMode = stepDefinition.CacheMode
             };
 

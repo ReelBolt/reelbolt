@@ -6,12 +6,13 @@ import { Alert, Badge, Button, Checkbox, Group, Select, Stack, Text, Textarea, T
 import { IconWand, IconUserExclamation } from '@tabler/icons-react';
 import type { EditOp } from '@/lib/editing/engine';
 import type { EditTimeline, Item } from '@/lib/editing/types';
-import { PROPOSAL_AGENTS, estimateEditProposal, requestEditProposal, type ProposalEstimate, type EditProposalRequest, type EditProposalResponse, type ProposalAgent } from '@/lib/editing/sync/api';
+import { PROPOSAL_AGENTS, estimateEditProposal, rejectChangeSet, requestEditProposal, type ProposalChangeSet, type ProposalEstimate, type EditProposalRequest, type EditProposalResponse, type ProposalAgent } from '@/lib/editing/sync/api';
 import { userOwnedTouchedBy, type ProposalGhost } from '@/lib/editing/proposals/apply-proposal';
 import { framesToTimecode } from '@/lib/editing/time';
 import { useCoarsePointer } from '@/components/editor/thumbnail/useCoarsePointer';
 import { useProposalFlow, AGENT_LABELS, type ProposalFlowOptions } from './useProposalFlow';
 import { HelperAvailability } from './HelperAvailability';
+import { PendingChangeSets } from './PendingChangeSets';
 import { AnalyseFirst } from './AnalyseFirst';
 import { proposalCapReached } from '@/lib/editing/proposals/assist-text';
 import { useT } from '@/i18n';
@@ -52,7 +53,45 @@ export function ProposalPanel({ doc, projectId, timelineId, readOnly, inOut, onG
   const t = useT('editor.panels.proposalPanel');
   const coarse = useCoarsePointer();
   const tap = coarse ? { minHeight: 44, minWidth: 44 } : undefined;
-  const { agent, setAgent, brief, setBrief, loading, proposal, setProposal, selected, setSelected, acknowledged, setAcknowledged, error, showGhosts, setShowGhosts, items, diff, range, quote, unaffordableLine, priceLine, allowanceLine, blockedLine, skip, ask, accept, unavailable, agentReason, analysisAvailable, grounding, refreshAvailability, didLine, swapsLine, analysisNeed, waitingForAnalysis, analysisFailed, analysisUnreadable, retryAnalysisCheck, onAnalysisStarted } = useProposalFlow({ doc, projectId, timelineId, readOnly, inOut, onGhosts, onApply, request, estimate, availability, initialAgent, initialBrief });
+  const [pendingRefresh, setPendingRefresh] = React.useState(0);
+  const [recordFailed, setRecordFailed] = React.useState(false);
+  const [needsRefresh, setNeedsRefresh] = React.useState(false);
+  const [appliedHere, setAppliedHere] = React.useState<ReadonlySet<string>>(new Set());
+  // Rejecting records the decision on the saved change set; one retry, and a failure is shown (the set would otherwise stay pending).
+  const rejectSaved = async (id: string) => {
+    setRecordFailed(false);
+    try {
+      await rejectChangeSet(projectId, timelineId, id).catch(() => rejectChangeSet(projectId, timelineId, id));
+    } catch (e) {
+      // 409: already decided: nothing to show.
+      if ((e as { status?: number } | null)?.status !== 409) setRecordFailed(true);
+    }
+    setPendingRefresh((n) => n + 1);
+  };
+  const { loadSaved, agent, setAgent, brief, setBrief, loading, proposal, setProposal, selected, setSelected, acknowledged, setAcknowledged, error, showGhosts, setShowGhosts, items, diff, range, quote, unaffordableLine, priceLine, allowanceLine, blockedLine, skip, ask, accept, unavailable, agentReason, analysisAvailable, grounding, refreshAvailability, didLine, swapsLine, analysisNeed, waitingForAnalysis, analysisFailed, analysisUnreadable, retryAnalysisCheck, onAnalysisStarted } = useProposalFlow({ doc, projectId, timelineId, readOnly, inOut, onGhosts, onApply, request, estimate, availability, initialAgent, initialBrief });
+  // A saved (change set) proposal under review is checked against its own launch placements; applying it rides its id on the next save.
+  const reviewingRef = React.useRef<string | null>(null);
+  const review = (changeSet: ProposalChangeSet) => {
+    if (!changeSet.proposal) return;
+    setNeedsRefresh(false);
+    if (!loadSaved(changeSet.id, changeSet.proposal, changeSet.launch)) {
+      setNeedsRefresh(true);
+      return;
+    }
+    reviewingRef.current = changeSet.id;
+  };
+  // Hidden from the list only once its apply has landed (it then rides the next save); a set reviewed and abandoned stays listed.
+  const acceptSelected = async () => {
+    const id = reviewingRef.current;
+    const landed = await accept(selected);
+    if (landed && id) setAppliedHere((ids) => new Set(ids).add(id));
+  };
+  const skipEverything = () => {
+    const id = reviewingRef.current ?? proposal?.changeSetId ?? null;
+    reviewingRef.current = null;
+    if (id) void rejectSaved(id);
+    setProposal(null);
+  };
 
   return (
     <Stack gap="xs" data-testid="proposal-panel">
@@ -66,6 +105,7 @@ export function ProposalPanel({ doc, projectId, timelineId, readOnly, inOut, onG
         </Button>
       </Group>
       <ProposalBusy projectId={projectId} />
+      <PendingChangeSets projectId={projectId} timelineId={timelineId} readOnly={readOnly} refreshKey={pendingRefresh} docKey={doc} hideIds={appliedHere} onReview={review} />
       <Text size="12px" c="dimmed" data-testid="proposal-hint">
         {t('rangeLine', { hint: t.msg(AGENT_LABELS[agent].hint), range: range ? t('rangeBetween', { from: framesToTimecode(range.inFrame, doc.settings.rate), to: framesToTimecode(range.outFrame, doc.settings.rate) }) : t('theWholeTimelineMark') })}
       </Text>
@@ -90,6 +130,8 @@ export function ProposalPanel({ doc, projectId, timelineId, readOnly, inOut, onG
       {unaffordableLine && !proposalCapReached(quote) && <Text size="12px" c="red" data-testid="proposal-unaffordable">{unaffordableLine}</Text>}
       {quote?.disclosure?.summary && <Text size="12px" c="dimmed" data-testid="proposal-disclosure">{quote.disclosure.summary}{quote.modelLabel ? t('model', { modelLabel: quote.modelLabel }) : ''}</Text>}
       <Textarea size="xs" aria-label={t('brief')} placeholder={t('optionalBriefEG')} value={brief} onChange={(e) => setBrief(e.currentTarget.value)} minRows={1} maxLength={1000} data-testid="proposal-brief" />
+      {needsRefresh && <Text size="12px" c="dimmed" role="status" data-testid="proposal-pending-needs-refresh">{t('pendingNeedsRefresh')}</Text>}
+      {recordFailed && <Text size="12px" c="red" role="alert" data-testid="proposal-pending-record-failed">{t('pendingCouldNotRecord')}</Text>}
       {error && (
         <Alert color="red" variant="light" data-testid="proposal-error">
           {error}
@@ -189,10 +231,10 @@ export function ProposalPanel({ doc, projectId, timelineId, readOnly, inOut, onG
             </Alert>
           )}
           <Group gap={4}>
-            <Button size="compact-xs" fz="xs" disabled={readOnly || selected.size === 0} onClick={() => void accept(selected)} style={tap} data-testid="proposal-accept-selected">
+            <Button size="compact-xs" fz="xs" disabled={readOnly || selected.size === 0} onClick={() => void acceptSelected()} style={tap} data-testid="proposal-accept-selected">
               {t('acceptCheckedChanges', { size: selected.size })}
             </Button>
-            <Button size="compact-xs" fz="xs" variant="subtle" color="red" onClick={() => setProposal(null)} style={tap} data-testid="proposal-reject">
+            <Button size="compact-xs" fz="xs" variant="subtle" color="red" onClick={skipEverything} style={tap} data-testid="proposal-reject">
               {t('skipAll')}
             </Button>
           </Group>

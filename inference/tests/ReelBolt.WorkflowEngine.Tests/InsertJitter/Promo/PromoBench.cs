@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using Xunit;
+using ReelBolt.WorkflowEngine.Services.Video;
 
 namespace ReelBolt.WorkflowEngine.Tests.InsertJitter.Promo;
 

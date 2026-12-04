@@ -24,7 +24,7 @@ describe('regionEffects engine contract', () => {
     expect(SET_PROPERTY_ALLOWLIST.mediaClip).toContain('regionEffects');
     expect(SET_PROPERTY_ALLOWLIST.titleClip).not.toContain('regionEffects');
     expect(MAX_REGION_EFFECTS).toBe(4);
-    expect(REGION_EFFECT_TYPES).toEqual(['blur', 'pixelate', 'highlight', 'spotlight', 'colorpop', 'outline']);
+    expect(REGION_EFFECT_TYPES).toEqual(['blur', 'pixelate', 'highlight', 'spotlight', 'colorpop', 'outline', 'flash', 'glow']);
   });
 
   it('sets, round-trips through the inverse, and clears with undefined', () => {
@@ -43,7 +43,7 @@ describe('regionEffects engine contract', () => {
     ['five effects', Array.from({ length: 5 }, () => region())],
     ['unknown word', [region({ effect: 'sparkle' as never })]],
     ['negative strength', [region({ strength: -0.1 })]],
-    ['strength over 1', [region({ strength: 1.5 })]],
+    ['strength over 2', [region({ strength: 2.5 })]],
     ['NaN strength', [region({ strength: Number.NaN })]],
     ['shape mask', [region({ mask: { kind: 'rect', x: 0, y: 0, w: 1, h: 1 } as never })]],
     ['mask missing feather', [region({ mask: { ...mask, featherPx: undefined } as never })]],

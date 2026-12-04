@@ -1,3 +1,4 @@
+using ReelBolt.Shared.Workflows.RunTimeline.Tools;
 using ReelBolt.Shared.Storage;
 using System.Text;
 using Amazon.S3;
@@ -172,6 +173,32 @@ public static class WorkflowEngineServiceCollectionExtensions
         services.AddAuthorization();
         services.AddMemoryCache();
         services.TryAddSingleton<TokenMembershipValidator>();
+        // The one sentence/clause boundary source: the cut stage, the fold and the lints all take it from here.
+        services.TryAddSingleton<ReelBolt.Shared.Workflows.ISentenceBoundaries, ReelBolt.Shared.Workflows.SentenceBoundariesService>();
+
+        // --- Run timeline (engine-owned store and writer; nothing writes through it until a step is wired) ---
+        services.TryAddSingleton<ReelBolt.Shared.Workflows.RunTimeline.ITimelineFold, Execution.RunTimeline.RefusingTimelineFold>();
+        // The real fold wins over the refusing default. Its anchors are the no-anchor default here (anchored actions drop with
+        // anchor_cut_away); a footage run's artifact-backed anchors are supplied by the VideoCompile shadow hook.
+        services.TryAddSingleton<ReelBolt.Shared.Workflows.RunTimeline.ITimelineAnchors, ReelBolt.Shared.Workflows.RunTimeline.NoTimelineAnchors>();
+        // Per-run anchors: parts are asked in registration order, the first that answers wins (S05 registers its promo part).
+        services.TryAddSingleton<Services.Video.Timeline.Anchors.ITimelineAnchorsResolver, Services.Video.Timeline.Anchors.TimelineAnchorsResolver>();
+        services.TryAddSingleton<Services.Video.Timeline.Anchors.ShadowAnchorsRegistry>();
+        services.AddSingleton<Services.Video.Timeline.Anchors.ITimelineAnchorsPart, Services.Video.Timeline.Anchors.RegisteredAnchorsPart>();
+        services.AddSingleton<Services.Video.Timeline.Anchors.ITimelineAnchorsPart, Services.Video.Timeline.Anchors.FootageAnchorsPart>();
+        services.TryAddSingleton<Services.Video.Timeline.Anchors.IPromoFilmLength, Services.Video.Timeline.Anchors.FfprobePromoFilmLength>();
+        services.AddSingleton<Services.Video.Timeline.Anchors.ITimelineAnchorsPart, Services.Video.Timeline.Anchors.PromoAnchorsPart>();
+        services.Replace(ServiceDescriptor.Singleton<ReelBolt.Shared.Workflows.RunTimeline.ITimelineFold>(sp =>
+            new Services.Video.Timeline.TimelineFold(
+                new ReelBolt.Shared.Editing.TimelinePrimitives(), sp.GetRequiredService<ReelBolt.Shared.Workflows.RunTimeline.ITimelineAnchors>())));
+        services.TryAddSingleton<Execution.RunTimeline.RunTimelineService>();
+        services.TryAddSingleton<ReelBolt.Shared.Workflows.RunTimeline.IRunTimelineStore>(sp => sp.GetRequiredService<Execution.RunTimeline.RunTimelineService>());
+        services.TryAddSingleton<ReelBolt.Shared.Workflows.RunTimeline.IRunTimelineWriter>(sp => sp.GetRequiredService<Execution.RunTimeline.RunTimelineService>());
+        services.TryAddSingleton<Execution.RunTimeline.IRefusedRenderDiscarder, Execution.RunTimeline.RefusedRenderDiscarder>();
+        services.TryAddSingleton<ReelBolt.Shared.Workflows.RunTimeline.IRunTimelinePreview>(sp => sp.GetRequiredService<Execution.RunTimeline.RunTimelineService>());
+
+        // --- The customer in the room: the engine's read side of team_messages (inert until the team scheduler calls it) ---
+        services.TryAddSingleton<Execution.Team.ITeamMessageReader, Execution.Team.TeamMessageReader>();
 
         // --- Inference provider abstraction ---
         // File-system ring by default; DataProtection:Store=Database moves it into data_protection_keys
@@ -335,6 +362,7 @@ public static class WorkflowEngineServiceCollectionExtensions
         services.AddSingleton<ISilenceDetector, FfmpegSilenceDetector>();
         services.AddSingleton<IShotDetector, FfmpegShotDetector>();
         // The per-source pass cache VideoAnalyze reads and writes (VideoEditing:SourcePassCache:Enabled, default on).
+        services.AddSingleton<ReelBolt.WorkflowEngine.Services.Video.Caching.IContentDigestLookup, ReelBolt.WorkflowEngine.Services.Video.Caching.ProjectFileContentDigestLookup>();
         services.AddSingleton<ReelBolt.WorkflowEngine.Services.Video.Caching.ISourcePassCache, ReelBolt.WorkflowEngine.Services.Video.Caching.SourcePassCache>();
         // Fills that cache for a video right after its derivatives, when the request asks for it
         // (VideoEditing:SourcePassCache:WarmOnUpload, default on). The derivative dispatcher takes it as an optional dependency.
@@ -461,6 +489,9 @@ public static class WorkflowEngineServiceCollectionExtensions
         services.AddSingleton<VideoEventsAgentTools>();
         // MomentLook tool: an on-request look at one moment of the run's own analysis (one small, metered Vision call).
         services.AddSingleton<MomentLookAgentTools>();
+        services.AddSingleton<TimelineAgentTools>();
+        services.AddSingleton<TeamAgentTools>();
+        services.AddSingleton<StepOutputReadAgentTools>();
         // WebSearch tool (agent-web-search): caps and the kill switch come from the "WebSearch" section.
         services.Configure<WebSearchToolOptions>(configuration.GetSection(WebSearchToolOptions.SectionName));
         services.AddSingleton<WebSearchAgentTools>();
@@ -586,6 +617,9 @@ public static class WorkflowEngineServiceCollectionExtensions
         services.AddSingleton<IStepExecutor, AgentStepExecutor>();
         services.AddSingleton<IStepExecutor, ConditionalStepExecutor>();
         services.AddSingleton<IStepExecutor, ForEachStepExecutor>();
+        services.AddSingleton<ReelBolt.WorkflowEngine.Execution.IPromoVoiceFiles, ReelBolt.WorkflowEngine.Execution.PromoVoiceFiles>();
+        services.AddSingleton<ReelBolt.WorkflowEngine.Services.Voiceover.IVoiceLineFiles, ReelBolt.WorkflowEngine.Services.Voiceover.VoiceLineFiles>();
+        services.AddSingleton<ReelBolt.WorkflowEngine.Execution.IPromoShadowTimeline, ReelBolt.WorkflowEngine.Execution.PromoShadowTimelineWriter>();
         services.AddSingleton<IStepExecutor, ReviewLoopStepExecutor>();
         services.AddSingleton<IStepExecutor, ParallelStepExecutor>();
         services.AddSingleton<IStepExecutor, ExtractStepExecutor>();
@@ -604,6 +638,22 @@ public static class WorkflowEngineServiceCollectionExtensions
         services.AddSingleton<IStepExecutor, GraphicDesignStepExecutor>();
         // Editor v2 (P4): renders an edit_timelines document to a delivery preset; owns no table.
         services.AddSingleton<IStepExecutor, TimelineRenderStepExecutor>();
+        services.AddSingleton<IStepExecutor, ResolveRunTimelineStepExecutor>();
+        services.AddSingleton<ITeamTurnStore, EfTeamTurnStore>();
+        services.AddSingleton<IStationResultStore, EfStationResultStore>();
+        services.AddSingleton<RoomTeamEventPublisher>();
+        // The production team runner needs the run timeline store and writer; without them the factory is absent and a Team step
+        // fails closed (TEAM_UNAVAILABLE) instead of running. The factory is a singleton, so it publishes through the singleton IBus
+        // (an IPublishEndpoint), never the scoped IPublishEndpoint.
+        services.AddSingleton<ITeamTurnRunnerFactory>(sp =>
+            sp.GetService<ReelBolt.Shared.Workflows.RunTimeline.IRunTimelineStore>() is { } timelineStore && sp.GetService<ReelBolt.Shared.Workflows.RunTimeline.IRunTimelineWriter>() is { } timelineWriter
+                ? new TeamTurnRunnerFactory(
+                    timelineStore, timelineWriter, sp, sp.GetRequiredService<ITeamTurnStore>(),
+                    sp.GetService<MassTransit.IBus>(), sp.GetService<ILogger<TeamTurnRunnerFactory>>(),
+                    sp.GetService<IStationResultStore>())
+                : null!);
+        services.AddSingleton<IStepExecutor>(sp => new TeamStepExecutor(
+            sp.GetService<ITeamTurnRunnerFactory>(), sp.GetService<ILogger<TeamStepExecutor>>()));
         // Product design system (P2): skeleton today, P2-13 implements Parse/Compose/Require.
         services.AddSingleton<IStepExecutor, DesignSystemStepExecutor>();
         services.AddSingleton<IStepExecutor, ExtractFrameStepExecutor>();
@@ -615,7 +665,7 @@ public static class WorkflowEngineServiceCollectionExtensions
         services.AddSingleton<ReelBolt.Shared.Inference.IFrameInterpolationClientFactory>(sp => sp.GetRequiredService<ReelBolt.Shared.Inference.VideoEnhanceClientFactory>());
         services.AddSingleton<ReelBolt.Shared.Inference.IVideoOutpaintClientFactory>(sp => sp.GetRequiredService<ReelBolt.Shared.Inference.VideoEnhanceClientFactory>());
         services.AddSingleton<IStepExecutor, VideoEnhanceStepExecutor>();
-        // T-108: music and sound-effect generation. The factory caches one client per resolved row (singleton like
+        // music and sound-effect generation. The factory caches one client per resolved row (singleton like
         // the video factory); the probe reads each take's duration with ffprobe before it is metered; the executor
         // shares AddVideoGeneration's budget gate and ledger.
         services.AddSingleton<IAudioGenerationClientFactory, AudioGenerationClientFactory>();

@@ -9,7 +9,8 @@ public sealed record McpToolDescriptor(
     string Name,
     string Description,
     JsonElement InputSchema,
-    AssistantToolAnnotation Annotation);
+    AssistantToolAnnotation Annotation,
+    JsonElement? OutputSchema = null);
 
 /// <summary>
 /// How one MCP tool call runs: one underlying assistant tool, or a Propose/Apply pair collapsed
@@ -133,7 +134,7 @@ public static class AssistantMcpToolSurface
         new("CreatePictureDocument", "ProposeCreatePictureDocument", "ApplyCreatePictureDocument",
             "Creates a picture document from a stored image or a blank canvas and returns the document's id, name, width and height."),
         new("GreenScreenInsert", "ProposeGreenScreenInsert", "ApplyGreenScreenInsert",
-            "Creates a workflow from the green-screen insert recipe with the chosen content pinned into the tracked screens. It saves the workflow and starts no run."),
+            "Creates a workflow from the green-screen insert recipe with the chosen content pinned into the tracked screens. The optional fit argument is cover (default), contain or stretch. It saves the workflow and starts no run."),
         new("ObjectEffect", "ProposeObjectEffect", "ApplyObjectEffect",
             "Finds an object (a face, a license plate, a product) in a video clip on an editor timeline by name and puts an effect on it: blur, pixelate, highlight, spotlight, colorpop or outline. It queues an object search that spends credits (free when the same search was done before) and the finished effect is added to the timeline when the search completes. It needs the project's one-time consent to send video frames to the object-detection service, which only the user can give in the editor."),
         new("CopyMarketplaceRecipe", "ProposeCopyMarketplaceRecipe", "ApplyCopyMarketplaceRecipe",
@@ -297,7 +298,8 @@ public static class AssistantMcpToolSurface
                 tool.Name,
                 McpDescription(tool.Description ?? string.Empty),
                 InputSchemaOf(tool),
-                AssistantToolAnnotations.For(tool.Name)));
+                AssistantToolAnnotations.For(tool.Name),
+                McpOutputSchemas.For(tool.Name)));
         }
 
         return result;
@@ -343,8 +345,10 @@ public static class AssistantMcpToolSurface
             return false;
         }
 
-        if (mcpName.StartsWith("Propose", StringComparison.Ordinal)
-            || mcpName.StartsWith("Apply", StringComparison.Ordinal))
+        // ApplyRegionEffect is a timeline tool, not an Apply half of a pair.
+        if (!McpTimelineCatalog.Contains(mcpName)
+            && (mcpName.StartsWith("Propose", StringComparison.Ordinal)
+                || mcpName.StartsWith("Apply", StringComparison.Ordinal)))
         {
             plan = null!;
             return false;

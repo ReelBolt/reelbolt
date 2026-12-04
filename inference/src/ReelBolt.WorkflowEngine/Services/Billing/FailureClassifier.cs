@@ -49,6 +49,13 @@ public static class FailureClassifier
     private static readonly Dictionary<string, FailureClass> CodeTable = new(StringComparer.Ordinal)
     {
         // --- Config and wiring: the user's own workflow definition ---------------------------
+        // The new rendering. A recipe or setting it cannot run is refused before any hold (nothing is charged). A part of a film it cannot make
+        // yet, or a timeline it could not write, is a gap of ours on a recipe the standard render makes in full: refunded, never charged.
+        ["RENDER_NOT_SUPPORTED_YET"] = FailureClass.PlatformInternal,
+        ["RENDER_SETTING_UNAVAILABLE"] = FailureClass.PlatformInternal,
+        ["RENDER_PART_UNSUPPORTED"] = FailureClass.PlatformInternal,
+        ["RENDER_NOT_WRITTEN"] = FailureClass.PlatformInternal,
+        ["TEAM_STOPPED_NO_RENDER"] = FailureClass.UserCancelled,
         ["COLOR_NOT_ALLOWED"] = FailureClass.UserInput,
         ["CONFIG_INVALID"] = FailureClass.UserInput,
         // Voiceover spend bound: the step's declared words exceed Voiceover:MaxAdmittedNarrationWords.
@@ -101,6 +108,9 @@ public static class FailureClassifier
         // conservative platform reading (refund) for any path that reaches classification without it.
         ["SEGMENTATION_NO_PROVIDER"] = FailureClass.UserInput,
         ["SEGMENTATION_EGRESS_UNAVAILABLE"] = FailureClass.PlatformInternal,
+        ["TEAM_HOLD_UNKNOWN"] = FailureClass.PlatformInternal,
+        ["TEAM_NO_CLEAN_REVISION"] = FailureClass.PlatformInternal,
+        ["TIMELINE_COMMIT_REFUSED"] = FailureClass.PlatformInternal,
         ["SEGMENTATION_PROVIDER_ERROR"] = FailureClass.PlatformProviderError,
         ["SEGMENTATION_BAD_RESPONSE"] = FailureClass.PlatformInternal,
         // A tap that found no object: the customer is not charged (capped per user and project, see ObjectAnalysisService).
@@ -125,6 +135,8 @@ public static class FailureClassifier
         ["NARRATION_ANCHOR_LOST"] = FailureClass.PlatformInternal,
         ["VOICE_NOT_FOUND"] = FailureClass.UserInput,
         ["VOICE_CONSENT_MISSING"] = FailureClass.UserInput,
+        ["NARRATION_LINE_HAS_NO_FILE"] = FailureClass.PlatformInternal,
+        ["NARRATION_LINE_NOT_PLACED"] = FailureClass.PlatformInternal,
         // Avatars (docs/avatars.md "The engine avatar resolver"): an unusable avatar is the customer's input to fix and
         // fails the step, never falls back to no avatar. Raised by IAvatarResolver.ResolveRequiredAsync.
         ["AVATAR_NOT_FOUND"] = FailureClass.UserInput,
@@ -449,6 +461,10 @@ public static class FailureClassifier
         // ContextTooLargeException (Execution/Context): an Anthropic tool loop whose frozen prefix outgrew
         // WorkflowEngine:ToolLoopBudget:HardMaxChars, stopped before the provider call. Our limit, refunded.
         ["CONTEXT_TOO_LARGE"] = FailureClass.PlatformInternal,
+        // VideoCompile: a Keep span whose end id comes before its start id by more than the sentence pass's reach. The story editor
+        // (our agent) paired two ids that do not belong together, and nothing the editor chose can be guessed at, so the step stops
+        // and is refunded instead of playing footage nobody picked.
+        ["INVERTED_SPAN"] = FailureClass.PlatformInternal,
 
         // Platform-managed provider failures: the vendor's side, not the user's (provider-owner
         // rule — see this class's summary for the BYO caveat).
@@ -594,12 +610,16 @@ public static class FailureClassifier
     /// <summary>
     /// <c>SCREAMING_SNAKE</c> literals in the engine that are deliberately NOT failure codes: env
     /// var names, room-director chat sentinels, the room executors' code <em>prefixes</em> (the
-    /// composed code, e.g. <c>EDIT_ROOM_FAILED</c>, is what gets classified), and the credit gate's
-    /// reservation <em>reasons</em> (which never reach a step result). Kept here rather than in the
-    /// test so the exemption is a reviewed part of this mapping, not test-local noise.
+    /// composed code, e.g. <c>EDIT_ROOM_FAILED</c>, is what gets classified), the credit gate's
+    /// reservation <em>reasons</em> (which never reach a step result), and the delivery warnings an
+    /// ignored audio codec emits (the render still completes, so neither is ever a step failure).
+    /// Kept here rather than in the test so the exemption is a reviewed part of this mapping, not
+    /// test-local noise.
     /// </summary>
     public static readonly IReadOnlySet<string> NonCodeLiterals = new HashSet<string>(StringComparer.Ordinal)
     {
+        "AUDIO_CODEC_COPY_IGNORED",
+        "AUDIO_ONLY_MP3_IGNORED",
         "POD_NAME",          // Environment.GetEnvironmentVariable("POD_NAME") in ExecutionLeaseService
         "ROOM_DECIDED",      // the room directors' end-of-discussion sentinel
         "EDIT_ROOM",         // RoomStepExecutorBase.FailureCodePrefix
@@ -622,6 +642,7 @@ public static class FailureClassifier
         "NETWORK_FONT",      // NetworkFontPreflight's tool-result tag the model reads; a refused render fails under its own code
         "MISSING_STATIC_FILE", // StaticFilePreflight's tool-result tag, likewise never a step failure code
         "HTML5_VIDEO_IN_RENDER", // Html5VideoPreflight's tool-result tag, likewise never a step failure code
+        "NARRATION_FILE_WITHHELD",
         "WEB_SEARCH_CAP_REACHED",   // WebSearchAgentTools: tool-result error codes the model reads. A search that
         "WEB_SEARCH_UNAVAILABLE",   // fails or is capped is never a step failure, so none is a failure code.
         "WEB_SEARCH_INVALID_QUERY", // ditto

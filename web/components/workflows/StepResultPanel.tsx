@@ -11,6 +11,8 @@ import { readWarnings } from '@/lib/utils/run-summary';
 import { stepChargeLabel } from '@/lib/utils/billing';
 import { RunWarningsAlert } from '@/components/outputs/RunWarningsAlert';
 import { getOutputDownloadUrl, getOutputVideoUrl } from '@/lib/api/outputs';
+import { stepEditorEntryHref, timelineEditorHref } from '@/lib/editing/open-timeline';
+import { useSourceTimeline } from '@/lib/editing/open-timeline.client';
 import { JsonViewer } from '@/components/workflows/JsonViewer';
 import { ExecutionEventCard, isTechnicalEvent } from '@/components/workflows/ExecutionEventCard';
 import { EditRoomTranscriptPanel } from '@/components/workflows/EditRoomTranscriptPanel';
@@ -118,6 +120,18 @@ export function StepResultPanel({
     if (stepResult.outputStorageKey && stepResult.status === 'Completed') return true;
     return false;
   }, [stepResult]);
+
+  const source = useSourceTimeline(projectId, hasTimeline ? stepResult.id : null);
+  const sourceLoading = source.data === undefined && !source.error;
+  const sourceUnavailable = source.error !== undefined;
+  const sourceTimelineId = source.data?.sourceTimelineId ?? null;
+  const censoringStepOrder = source.data?.censoringStepOrder ?? null;
+  const previousStepResultId = source.data?.previousStepResultId ?? null;
+  const sourceGone = !sourceLoading && !sourceUnavailable && sourceTimelineId === null && censoringStepOrder !== null;
+  const sourceResolved = !sourceLoading && !sourceUnavailable;
+  const timelineHref = sourceTimelineId
+    ? timelineEditorHref(projectId, sourceTimelineId)
+    : `/projects/${projectId}/editor/${stepResult.id}`;
 
   const statusKey = stepResult.status ?? DEFAULT_STATUS;
   return (
@@ -271,18 +285,44 @@ export function StepResultPanel({
                       <IconTimeline size={18} style={{ color: 'var(--mantine-color-blue-4)', flexShrink: 0 }} />
                       <div>
                         <Text size="sm" fw={500}>
-                          {videoEditorOn ? t('openCutInEditor') : VIDEO_EDITOR_COMING_SOON_LABEL}
+                          {sourceGone
+                            ? t('timelineGoneTitle')
+                            : sourceUnavailable
+                              ? t('timelineUnavailableTitle')
+                              : videoEditorOn
+                                ? t('openCutInEditor')
+                                : VIDEO_EDITOR_COMING_SOON_LABEL}
                         </Text>
-                        <Text size="xs" c="dimmed">{t('seeEveryClip')}</Text>
+                        <Text size="xs" c="dimmed">
+                          {sourceGone
+                            ? t('timelineGoneBody', { order: censoringStepOrder, name: stepResult.stepLabel ?? t('unnamedStep') })
+                            : sourceUnavailable
+                              ? t('timelineUnavailableBody')
+                              : t('seeEveryClip')}
+                        </Text>
                       </div>
                     </Group>
-                    {videoEditorOn && (
+                    {sourceGone ? (
+                      previousStepResultId && (
+                        <Button
+                          component={Link}
+                          href={stepEditorEntryHref(projectId, previousStepResultId)}
+                          variant="subtle"
+                          size="xs"
+                          rightSection={<IconExternalLink size={14} />}
+                          data-testid="open-step-before"
+                        >
+                          {t('openStepBefore')}
+                        </Button>
+                      )
+                    ) : sourceResolved && videoEditorOn && (
                       <Button
                         component={Link}
-                        href={`/projects/${projectId}/editor/${stepResult.id}`}
+                        href={timelineHref}
                         variant="subtle"
                         size="xs"
                         rightSection={<IconExternalLink size={14} />}
+                        data-testid="open-in-editor"
                       >
                         {t('openInEditor')}
                       </Button>
@@ -332,15 +372,35 @@ export function StepResultPanel({
                   <Group justify="space-between" align="center" wrap="nowrap">
                     <Group gap="xs" wrap="nowrap">
                       <IconTimeline size={18} style={{ color: 'var(--mantine-color-blue-4)', flexShrink: 0 }} />
-                      <Text size="sm">{t('timelineManifest')}</Text>
+                      <Text size="sm">
+                        {sourceGone
+                          ? t('timelineGoneTitle')
+                          : sourceUnavailable
+                            ? t('timelineUnavailableTitle')
+                            : t('timelineManifest')}
+                      </Text>
                     </Group>
-                    {videoEditorOn ? (
+                    {sourceGone ? (
+                      previousStepResultId && (
+                        <Button
+                          component={Link}
+                          href={stepEditorEntryHref(projectId, previousStepResultId)}
+                          variant="subtle"
+                          size="xs"
+                          rightSection={<IconExternalLink size={14} />}
+                          data-testid="open-step-before"
+                        >
+                          {t('openStepBefore')}
+                        </Button>
+                      )
+                    ) : !sourceResolved ? null : videoEditorOn ? (
                       <Button
                         component={Link}
-                        href={`/projects/${projectId}/editor/${stepResult.id}`}
+                        href={timelineHref}
                         variant="subtle"
                         size="xs"
                         rightSection={<IconExternalLink size={14} />}
+                        data-testid="open-in-editor"
                       >
                         {t('openInEditor')}
                       </Button>

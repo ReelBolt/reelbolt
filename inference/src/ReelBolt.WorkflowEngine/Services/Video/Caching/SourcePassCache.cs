@@ -15,7 +15,11 @@ namespace ReelBolt.WorkflowEngine.Services.Video.Caching;
 /// <param name="ProjectId">The project the object belongs to. Every cache entry lives under this project.</param>
 /// <param name="StorageKey">The object's storage key.</param>
 /// <param name="Version">The object's version as the store reports it (its ETag).</param>
-public sealed record SourcePassIdentity(Guid ProjectId, string StorageKey, string Version);
+/// <param name="Digest">
+/// The lower-case hex SHA-256 of the object's bytes when it is known (the one analysis-store address). Null for a source whose
+/// digest nobody computed; such a source is addressed by key and version only, exactly as before.
+/// </param>
+public sealed record SourcePassIdentity(Guid ProjectId, string StorageKey, string Version, string? Digest = null);
 
 /// <summary>Comparing two reads of one source's identity.</summary>
 public static class SourcePassIdentityCheck
@@ -68,7 +72,8 @@ public interface ISourcePassCache
 public sealed class SourcePassCache(
     IProjectFileWorkspace files,
     IOptions<VideoEditingOptions> options,
-    ILogger<SourcePassCache> logger) : ISourcePassCache
+    ILogger<SourcePassCache> logger,
+    IContentDigestLookup? digests = null) : ISourcePassCache
 {
     /// <summary>Where every entry lives, relative to the project's own prefix.</summary>
     public const string KeyPrefix = "agentFiles/analysis-cache/";
@@ -105,6 +110,29 @@ public sealed class SourcePassCache(
         return FormattableString.Invariant($"projects/{source.ProjectId:D}/{KeyPrefix}{hash}.bin");
     }
 
+    /// <summary>
+    /// The digest-addressed twin of <see cref="EntryKey"/>: the same pass of the same bytes, whichever token or storage key
+    /// reached them (see <c>ReelBolt.Shared.Analysis.AnalysisAddress</c>). Same shape (hash and <c>.bin</c> under the cache
+    /// prefix), so retention treats it like any entry. Null when the source has no digest.
+    /// </summary>
+    public static string? DigestEntryKey(SourcePassIdentity source, string pass, string passRevision, string parameters)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (!ReelBolt.Shared.Analysis.AnalysisAddress.IsDigest(source.Digest))
+            return null;
+
+        StringBuilder material = new();
+        Append(material, "digest");
+        Append(material, source.Digest!);
+        Append(material, pass);
+        Append(material, passRevision);
+        Append(material, parameters);
+        Append(material, DeterministicStepRevisions.For(StepType.VideoAnalyze));
+
+        string hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(material.ToString())));
+        return FormattableString.Invariant($"projects/{source.ProjectId:D}/{KeyPrefix}{hash}.bin");
+    }
+
     /// <summary>True when <paramref name="entryKey"/> is an entry of this project under the cache's own prefix.</summary>
     public static bool IsEntryKey(Guid projectId, string? entryKey) =>
         !string.IsNullOrEmpty(entryKey)
@@ -119,11 +147,32 @@ public sealed class SourcePassCache(
         try
         {
             string? version = await files.GetObjectVersionAsync(projectId, storageKey, ct).ConfigureAwait(false);
-            return string.IsNullOrWhiteSpace(version) ? null : new SourcePassIdentity(projectId, storageKey, version);
+            if (string.IsNullOrWhiteSpace(version))
+                return null;
+            return new SourcePassIdentity(projectId, storageKey, version, await DigestOfAsync(projectId, storageKey, version, ct).ConfigureAwait(false));
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             logger.LogDebug(ex, "Pass cache: the version of {StorageKey} could not be read; nothing is cached for it", storageKey);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The digest the media-analysis store keys this source on, only when <c>AddressByDigest</c> is on and the project file's
+    /// stored hash vouches for this exact version. Any failure is no digest: the by-key address still works.
+    /// </summary>
+    private async Task<string?> DigestOfAsync(Guid projectId, string storageKey, string version, CancellationToken ct)
+    {
+        if (!_options.SourcePassCache.AddressByDigest || digests is null)
+            return null;
+        try
+        {
+            return await digests.FindAsync(projectId, storageKey, version, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogDebug(ex, "Pass cache: no digest for {StorageKey}; addressing it by key only", storageKey);
             return null;
         }
     }

@@ -4,9 +4,9 @@ import (
 	"context"
 	"strings"
 
+	"github.com/ReelBolt/reelbolt/database"
+	"github.com/ReelBolt/reelbolt/models"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/database"
-	"github.com/vecchiotom/reelbolt/models"
 )
 
 // localeLookup is implemented by notification stores that can also read a user's saved locale.

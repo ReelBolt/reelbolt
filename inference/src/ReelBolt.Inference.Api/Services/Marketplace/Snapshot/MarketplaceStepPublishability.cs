@@ -40,6 +40,7 @@ public static class MarketplaceStepPublishability
         StepType.VideoCompile => Share(typeof(VideoCompileStepConfig)),
         StepType.EditRoom => Share(typeof(EditRoomStepConfig)),
         StepType.GraphicsRoom => Share(typeof(GraphicsRoomStepConfig)),
+        StepType.Team => Share(typeof(ReelBolt.Shared.Workflows.Team.TeamStepConfig)),
         StepType.ColorGradeRoom => Share(typeof(ColorGradeRoomStepConfig)),
         StepType.VideoGenerate => Share(typeof(VideoGenerateStepConfig)),
         StepType.Voiceover => Share(typeof(VoiceoverStepConfig)),
@@ -58,6 +59,8 @@ public static class MarketplaceStepPublishability
         StepType.AudioCleanup => Share(typeof(AudioCleanupStepConfig)),
         StepType.VideoEnhance => Share(typeof(VideoEnhanceStepConfig)),
         StepType.ImageGenerate => Share(typeof(ImageGenerateStepConfig)),
+        StepType.ResolveRunTimeline => new StepPublishability.NotShareable(
+            StepTypeNotShareable, "A run-timeline resolver is a hidden engine step and cannot be shared."),
         _ => throw new ArgumentOutOfRangeException(nameof(stepType), stepType, "Every step type needs an explicit marketplace verdict.")
     };
 

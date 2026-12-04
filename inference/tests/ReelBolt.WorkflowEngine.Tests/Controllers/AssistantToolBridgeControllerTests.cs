@@ -30,6 +30,8 @@ using ReelBolt.Inference.Api.Services.Styles;
 using ReelBolt.Inference.Api.Services.Workflows;
 using ReelBolt.Shared.Auth;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Editing;
+using ReelBolt.Shared.Workflows.RunTimeline;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.Metering;
 using ReelBolt.Shared.Tenancy;
@@ -188,7 +190,8 @@ public class AssistantToolBridgeControllerTests
         IWorkflowExecutionPreflight? preflight = null,
         IWorkflowEditDiffService? diffService = null,
         ReelBolt.Inference.Api.Services.Telemetry.IProductEventEmitter? productEvents = null,
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null,
+        Action<IServiceCollection>? overrideServices = null)
     {
         var serviceCollection = new ServiceCollection();
         configureServices?.Invoke(serviceCollection);
@@ -233,6 +236,17 @@ public class AssistantToolBridgeControllerTests
         serviceCollection.AddScoped(_ => AssistantToolTestFactory.P2Tools(db, user, ConfirmationTokenService.CreateEphemeral()).Patch);
         serviceCollection.AddScoped(_ => AssistantToolTestFactory.P2Tools(db, user, ConfirmationTokenService.CreateEphemeral()).PictureDocuments);
         serviceCollection.AddScoped(_ => AssistantToolTestFactory.P2Tools(db, user, ConfirmationTokenService.CreateEphemeral()).GreenScreen);
+        // The factory requires the real plan gate; an unlimited plan here keeps these tests about their own subject.
+        serviceCollection.AddScoped<IPlanGateService>(_ =>
+        {
+            Mock<IOrganizationEntitlements> unlimited = new();
+            unlimited.Setup(e => e.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .Returns(new ValueTask<OrganizationEntitlementSet>(new OrganizationEntitlementSet()));
+            return new PlanGateService(db, unlimited.Object);
+        });
+        serviceCollection.AddScoped<ReelBolt.Inference.Api.Services.DesignSystems.IDesignBuildEstimateGate>(
+            _ => ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllDesignBuildGate());
+        serviceCollection.AddScoped(_ => ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.SourceGate(db));
         serviceCollection.AddScoped(_ => new AssistantMediaOverlayTools(
             db, TestTenancy.Access(db, user), new WorkflowEditDiffService(db), ConfirmationTokenService.CreateEphemeral(), user));
         serviceCollection.AddScoped(_ => new AssistantAudioCleanupTools(
@@ -257,6 +271,7 @@ public class AssistantToolBridgeControllerTests
         serviceCollection.AddScoped(_ => Mock.Of<ReelBolt.Inference.Api.Services.Media.IVideoEnhanceService>());
         serviceCollection.AddScoped(_ => AssistantToolTestFactory.VideoEnhanceTools(db, user, ConfirmationTokenService.CreateEphemeral()));
         serviceCollection.AddScoped<IProjectAccessService>(_ => TestTenancy.Access(db, user));
+        overrideServices?.Invoke(serviceCollection);
 
         var controller = new AssistantToolBridgeController(
             db, user, TestTenancy.Access(db, user), NullLogger<AssistantToolBridgeController>.Instance, charges ?? new Billing.FakeNonWorkflowCharges(), productEvents);
@@ -598,12 +613,57 @@ public class AssistantToolBridgeControllerTests
 
         payload.IsError.Should().BeTrue();
         string text = payload.Content.Should().ContainSingle().Subject.Text;
+        payload.StructuredContent.Should().BeNull("an error result carries no structuredContent");
         text.Should().StartWith("tool execution failed: the server could not run it")
             .And.Contain($"(ref {controller.HttpContext.TraceIdentifier})", "the reference names the request the log line names");
         text.Should().NotContain("System.").And.NotContain("Exception").And.NotContain("outputId")
             .And.NotContain("Argument");
         McpToolCall call = await db.McpToolCalls.SingleAsync();
         (call.Succeeded, call.ErrorCode).Should().Be((false, "tool_execution_failed"));
+    }
+
+    /// <summary>F10: a tool with a published output schema returns its result as structuredContent next to the same text.</summary>
+    [Fact]
+    public async Task A_tool_with_an_output_schema_returns_structuredContent_next_to_the_unchanged_text()
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        SeedUser(db, userId, mcpAdminToolsEnabled: false);
+        SeedProject(db, userId, "Harbour launch film");
+        AssistantToolBridgeController controller = CreateController(db, new FakeCurrentUser(userId));
+
+        AssistantToolCallResultDto list = PayloadOf(await controller.CallTool(new AssistantToolCallRequest { Name = "ListProjects" }, CancellationToken.None));
+        AssistantToolCallResultDto other = PayloadOf(await controller.CallTool(new AssistantToolCallRequest { Name = "ListAgents" }, CancellationToken.None));
+
+        list.StructuredContent.Should().NotBeNull();
+        list.StructuredContent!["items"]!.AsArray().Should().NotBeEmpty();
+        System.Text.Json.Nodes.JsonNode.Parse(list.Content[0].Text!)!.AsArray().ToJsonString()
+            .Should().Be(list.StructuredContent["items"]!.ToJsonString(), "the text block is the same data, unwrapped");
+        other.StructuredContent.Should().BeNull("a tool with no schema stays text only");
+    }
+
+    [Fact]
+    public async Task The_catalog_lists_an_output_schema_only_for_the_tools_that_have_one()
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        SeedUser(db, userId, mcpAdminToolsEnabled: false);
+        AssistantToolBridgeController controller = CreateController(db, new FakeCurrentUser(userId));
+
+        var ok = (await controller.GetToolCatalog(CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>().Subject;
+        AssistantToolCatalogResponse catalog = ok.Value.Should().BeOfType<AssistantToolCatalogResponse>().Subject;
+
+        // Every catalog tool the schema table names lists exactly that schema, and every other tool lists none.
+        foreach (AssistantToolDescriptorDto tool in catalog.Tools)
+        {
+            if (ReelBolt.Inference.Api.Services.Assistant.McpOutputSchemas.For(tool.Name) is { } expected)
+                tool.OutputSchema!.Value.GetRawText().Should().Be(expected.GetRawText(), tool.Name);
+            else
+                tool.OutputSchema.Should().BeNull(tool.Name);
+        }
+
+        catalog.Tools.Should().Contain(t => t.Name == "GetCreditBalance" && t.OutputSchema != null);
+        catalog.Tools.Should().Contain(t => t.OutputSchema == null, "most tools have no schema");
     }
 
     /// <summary>
@@ -1693,7 +1753,7 @@ public class AssistantToolBridgeControllerTests
             .Should().BeEquivalentTo(["Name", "Arguments", "Context"]);
 
         typeof(AssistantToolCallPageContext).GetProperties().Select(p => p.Name)
-            .Should().BeEquivalentTo(["ProjectId", "WorkflowId", "ImageDocumentId"]);
+            .Should().BeEquivalentTo(["ProjectId", "WorkflowId", "ImageDocumentId", "EditTimelineId"]);
     }
 
     // ---------------------------------------------------------------------
@@ -1883,4 +1943,478 @@ public class AssistantToolBridgeControllerTests
         (await db.WorkflowDefinitions.CountAsync()).Should().Be(0, "a refused apply writes no workflow");
         (await db.WorkflowSteps.CountAsync()).Should().Be(0);
     }
+
+    // ---- S28: the shared timeline tools are MCP-only and ride the same catalog, annotation, scope and logging path ----
+
+    private static Action<IServiceCollection> WithTimelineTools(InferenceApiDbContext db, ICurrentUser user) => services =>
+    {
+        services.AddSingleton<ReelBolt.Inference.Api.Services.Assistant.McpTimelineSessions>();
+        services.AddScoped(sp => new ReelBolt.Inference.Api.Services.Assistant.McpTimelineToolFactory(
+            db, TestTenancy.Access(db, user), sp.GetRequiredService<ReelBolt.Inference.Api.Services.Assistant.McpTimelineSessions>(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ReelBolt.Inference.Api.Services.Assistant.McpTimelineToolFactory>.Instance));
+    };
+
+    [Fact]
+    public async Task ToolCatalog_PublishesTheThirtyOneTimelineTools_ReadOnlyOrDestructive_AndTheChatSetIsUnchanged()
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        var user = new FakeCurrentUser(userId);
+        SeedUser(db, userId, mcpAdminToolsEnabled: true);
+
+        int without = (await CatalogOf(CreateController(db, user))).Tools.Count;
+        AssistantToolCatalogResponse catalog = await CatalogOf(CreateController(db, user, configureServices: WithTimelineTools(db, user)));
+
+        catalog.Tools.Count.Should().Be(without + 31);
+        foreach (string name in ReelBolt.Inference.Api.Services.Assistant.McpTimelineCatalog.All)
+        {
+            AssistantToolDescriptorDto dto = catalog.Tools.Single(t => t.Name == name);
+            dto.Title.Should().NotBeNullOrWhiteSpace();
+            (dto.Annotations.ReadOnlyHint ^ dto.Annotations.DestructiveHint).Should().BeTrue(name);
+        }
+
+        AssistantToolTestFactory.CreateProvider(db, user).GetTools(new AssistantToolContext(userId))
+            .Select(t => t.Name).Should().NotContain(ReelBolt.Inference.Api.Services.Assistant.McpTimelineCatalog.All, "the in-app chat tool set is unchanged");
+    }
+
+    [Theory]
+    [InlineData("ReadTimeline")]
+    [InlineData("RemoveSpan")]
+    public async Task A_timeline_tool_call_is_logged_in_mcp_tool_calls_and_a_run_watch_token_is_refused(string tool)
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        var user = new FakeCurrentUser(userId);
+        SeedUser(db, userId, mcpAdminToolsEnabled: false);
+
+        AssistantToolBridgeController watch = CreateController(db, user, configureServices: WithTimelineTools(db, user));
+        SetScope(watch, "runs.watch");
+        ObjectResult refused = (await watch.CallTool(new AssistantToolCallRequest { Name = tool }, CancellationToken.None)).Result.Should().BeOfType<ObjectResult>().Subject;
+        refused.StatusCode.Should().Be(403);
+        (await db.McpToolCalls.CountAsync()).Should().Be(0);
+
+        AssistantToolBridgeController controller = CreateController(db, user, configureServices: WithTimelineTools(db, user));
+        await controller.CallTool(new AssistantToolCallRequest { Name = tool }, CancellationToken.None);
+        (await db.McpToolCalls.SingleAsync()).ToolName.Should().Be(tool);
+    }
+
+    // ---------------------------------------------------------------------
+    // MCP directory listings (claim `mcpListing`, header X-ReelBolt-Mcp-Listing)
+    // ---------------------------------------------------------------------
+
+    private static void SetListing(AssistantToolBridgeController controller, string? claim, string? header, string scope = "assistant.tools")
+    {
+        List<System.Security.Claims.Claim> claims = [new("scope", scope)];
+        if (claim is not null)
+            claims.Add(new System.Security.Claims.Claim("mcpListing", claim));
+        controller.HttpContext.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(claims, "test"));
+        if (header is not null)
+            controller.HttpContext.Request.Headers["X-ReelBolt-Mcp-Listing"] = header;
+    }
+
+    [Fact]
+    public async Task Listing_catalog_is_filtered_and_no_listing_is_the_full_catalog()
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        SeedUser(db, userId, mcpAdminToolsEnabled: true);
+
+        AssistantToolBridgeController plain = CreateController(db, new FakeCurrentUser(userId));
+        string[] full = (await CatalogOf(plain)).Tools.Select(t => t.Name).ToArray();
+
+        AssistantToolBridgeController viaHeader = CreateController(db, new FakeCurrentUser(userId));
+        SetListing(viaHeader, null, "claude");
+        string[] claude = (await CatalogOf(viaHeader)).Tools.Select(t => t.Name).ToArray();
+
+        AssistantToolBridgeController viaClaim = CreateController(db, new FakeCurrentUser(userId));
+        SetListing(viaClaim, "claude", null);
+        (await CatalogOf(viaClaim)).Tools.Select(t => t.Name).Should().Equal(claude);
+
+        claude.Should().NotBeEmpty().And.NotContain("GenerateSubjectClip").And.Contain("ExecuteWorkflow", "a run-gated tool is listed; its run is checked per call");
+        claude.Should().OnlyContain(n => ReelBolt.Inference.Api.Services.Assistant.McpListings.McpListingPolicy.IsServed("claude", n));
+        claude.Length.Should().BeLessThan(full.Length);
+        full.Should().Contain("GenerateSubjectClip");
+    }
+
+    [Theory]
+    [InlineData("nope")]
+    [InlineData("")]
+    [InlineData("Claude")]
+    public async Task Unknown_or_malformed_listing_serves_an_empty_catalog_and_refuses_every_call(string listing)
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        SeedUser(db, userId, mcpAdminToolsEnabled: true);
+        AssistantToolBridgeController controller = CreateController(db, new FakeCurrentUser(userId));
+        SetListing(controller, null, listing);
+        (await CatalogOf(controller)).Tools.Should().BeEmpty();
+
+        db.ResetSaveCount();
+        var charges = new Billing.FakeNonWorkflowCharges();
+        AssistantToolBridgeController caller = CreateController(db, new FakeCurrentUser(userId), charges: charges);
+        SetListing(caller, listing.Length == 0 ? null : listing, listing.Length == 0 ? listing : null);
+        ObjectResult refused = (await caller.CallTool(new AssistantToolCallRequest { Name = "ListProjects" }, CancellationToken.None))
+            .Result.Should().BeOfType<ObjectResult>().Subject;
+        refused.StatusCode.Should().Be(403);
+        db.SaveCount.Should().Be(0);
+        (await db.McpToolCalls.CountAsync()).Should().Be(0);
+        charges.Turns.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Claim_and_header_that_differ_are_a_403_mismatch_on_catalog_and_call()
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        AssistantToolBridgeController controller = CreateController(db, new FakeCurrentUser(userId));
+        SetListing(controller, "claude", "chatgpt");
+        ObjectResult catalog = (await controller.GetToolCatalog(CancellationToken.None)).Result.Should().BeOfType<ObjectResult>().Subject;
+        catalog.StatusCode.Should().Be(403);
+        System.Text.Json.JsonSerializer.Serialize(catalog.Value).Should().Contain("\"error\":\"mcp_listing_mismatch\"");
+        ObjectResult call = (await controller.CallTool(new AssistantToolCallRequest { Name = "ListProjects" }, CancellationToken.None))
+            .Result.Should().BeOfType<ObjectResult>().Subject;
+        call.StatusCode.Should().Be(403);
+        System.Text.Json.JsonSerializer.Serialize(call.Value).Should().Contain("\"error\":\"mcp_listing_mismatch\"");
+    }
+
+    [Theory]
+    [InlineData("GenerateSubjectClip")]
+    [InlineData("NotARealTool")]
+    [InlineData("")]
+    public async Task Tool_not_in_listing_is_refused_before_any_lookup_charge_or_work_row(string tool)
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        SeedUser(db, userId, mcpAdminToolsEnabled: true);
+        db.ResetSaveCount();
+        var charges = new Billing.FakeNonWorkflowCharges();
+        var executionService = new Mock<IWorkflowExecutionService>(MockBehavior.Strict);
+        AssistantToolBridgeController controller = CreateController(db, new FakeCurrentUser(userId), executionService.Object, charges: charges);
+        SetListing(controller, "claude", null);
+        ObjectResult refused = (await controller.CallTool(new AssistantToolCallRequest { Name = tool }, CancellationToken.None))
+            .Result.Should().BeOfType<ObjectResult>().Subject;
+        refused.StatusCode.Should().Be(403);
+        System.Text.Json.JsonSerializer.Serialize(refused.Value).Should().Contain("\"error\":\"mcp_tool_not_in_listing\"");
+        db.SaveCount.Should().Be(0);
+        (await db.McpToolCalls.CountAsync()).Should().Be(0);
+        charges.Turns.Should().BeEmpty();
+        charges.Claims.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Retired_pair_names_keep_their_unknown_tool_answer_at_a_listing()
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        SeedUser(db, userId, mcpAdminToolsEnabled: false);
+        AssistantToolBridgeController controller = CreateController(db, new FakeCurrentUser(userId));
+        SetListing(controller, "claude", null);
+        (await controller.CallTool(new AssistantToolCallRequest { Name = "ProposeWorkflow" }, CancellationToken.None))
+            .Result.Should().BeOfType<NotFoundObjectResult>();
+    }
+
+    // ---------------------------------------------------------------------
+    // Listing guidance: instructions in the catalog, listing-aware refusals
+    // ---------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("claude")]
+    [InlineData("chatgpt")]
+    [InlineData("microsoft")]
+    [InlineData("gemini")]
+    [InlineData("cursor")]
+    [InlineData("vscode")]
+    [InlineData("community")]
+    public async Task Listing_catalog_carries_that_listings_instructions(string listing)
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        SeedUser(db, userId, mcpAdminToolsEnabled: true);
+        AssistantToolBridgeController controller = CreateController(db, new FakeCurrentUser(userId));
+        SetListing(controller, listing, null);
+        (await CatalogOf(controller)).Instructions.Should().Be(
+            ReelBolt.Inference.Api.Services.Assistant.McpListings.McpListingGuidance.InstructionsFor(listing));
+    }
+
+    [Fact]
+    public async Task Plain_catalog_carries_the_generic_instructions_and_an_unknown_listing_none()
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        SeedUser(db, userId, mcpAdminToolsEnabled: true);
+        AssistantToolBridgeController plain = CreateController(db, new FakeCurrentUser(userId));
+        (await CatalogOf(plain)).Instructions.Should().Be(
+            ReelBolt.Inference.Api.Services.Assistant.McpListings.McpListingGuidance.GenericInstructions);
+
+        AssistantToolBridgeController unknown = CreateController(db, new FakeCurrentUser(userId));
+        SetListing(unknown, null, "nope");
+        (await CatalogOf(unknown)).Instructions.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("claude", "AI generation is not available here")]
+    [InlineData("chatgpt", "avatars that have consent")]
+    [InlineData("cursor", "video as code")]
+    [InlineData("microsoft", "prompt, a template or your own files")]
+    public async Task Tool_not_in_listing_refusal_has_the_fixed_code_and_says_what_works_at_that_listing(string listing, string phrase)
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        SeedUser(db, userId, mcpAdminToolsEnabled: true);
+        AssistantToolBridgeController controller = CreateController(db, new FakeCurrentUser(userId));
+        SetListing(controller, listing, null);
+        ObjectResult refused = (await controller.CallTool(new AssistantToolCallRequest { Name = "NotARealTool" }, CancellationToken.None))
+            .Result.Should().BeOfType<ObjectResult>().Subject;
+        refused.StatusCode.Should().Be(403);
+        string json = System.Text.Json.JsonSerializer.Serialize(refused.Value);
+        json.Should().Contain("\"error\":\"mcp_tool_not_in_listing\"").And.Contain(phrase);
+    }
+
+    [Fact]
+    public async Task Run_not_allowed_here_refusal_has_the_fixed_code_and_says_what_works_at_the_listing()
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        SeedUser(db, userId, mcpAdminToolsEnabled: true);
+        AssistantToolBridgeController controller = CreateController(db, new FakeCurrentUser(userId));
+        SetListing(controller, "claude", null);
+        AssistantToolCallResultDto payload = PayloadOf(await controller.CallTool(
+            new AssistantToolCallRequest { Name = "ExecuteWorkflow" }, CancellationToken.None));
+        payload.IsError.Should().BeFalse();
+        payload.Content.Should().ContainSingle().Which.Text.Should()
+            .Contain("\"code\":\"mcp_run_not_allowed_here\"").And.Contain("\"executed\":false")
+            .And.Contain("This connector edits and reviews videos; AI generation is not available here.");
+    }
+
+    [Theory]
+    [InlineData("chatgpt")]
+    [InlineData("microsoft")]
+    public async Task Out_of_credits_on_the_barred_listings_says_more_credits_with_no_way_to_pay(string listing)
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        SeedUser(db, userId, mcpAdminToolsEnabled: false);
+        var charges = new Billing.FakeNonWorkflowCharges { RefuseTurns = NonWorkflowChargeCodes.InsufficientCredits };
+        AssistantToolBridgeController controller = CreateController(db, new FakeCurrentUser(userId), charges: charges);
+        SetListing(controller, listing, null);
+
+        AssistantToolCallResultDto payload = PayloadOf(await controller.CallTool(
+            new AssistantToolCallRequest { Name = "LookAtPicture" }, CancellationToken.None));
+
+        payload.IsError.Should().BeTrue();
+        payload.Content.Should().ContainSingle().Which.Text.Should().Be(NonWorkflowChargeResults.AssistantOutOfCreditsNoPurchaseText)
+            .And.NotContainEquivalentOf("billing").And.NotContainEquivalentOf("add credits");
+    }
+
+    [Theory]
+    [InlineData("claude")]
+    [InlineData("gemini")]
+    [InlineData("cursor")]
+    [InlineData("vscode")]
+    [InlineData("community")]
+    public async Task Out_of_credits_on_the_other_listings_keeps_the_billing_page_wording(string listing)
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        SeedUser(db, userId, mcpAdminToolsEnabled: false);
+        var charges = new Billing.FakeNonWorkflowCharges { RefuseTurns = NonWorkflowChargeCodes.InsufficientCredits };
+        AssistantToolBridgeController controller = CreateController(db, new FakeCurrentUser(userId), charges: charges);
+        SetListing(controller, listing, null);
+
+        AssistantToolCallResultDto payload = PayloadOf(await controller.CallTool(
+            new AssistantToolCallRequest { Name = "SearchPlatformDocs" }, CancellationToken.None));
+
+        payload.IsError.Should().BeTrue();
+        payload.Content.Should().ContainSingle().Which.Text.Should().Be(OutOfCreditsText);
+    }
+
+    [Theory]
+    [InlineData("chatgpt")]
+    [InlineData("microsoft")]
+    public async Task A_call_cut_off_for_credits_on_the_barred_listings_carries_no_way_to_pay(string listing)
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        SeedUser(db, userId, mcpAdminToolsEnabled: false);
+        SeedProject(db, userId, "Harbour launch film");
+        var charges = new Billing.FakeNonWorkflowCharges { StopAtCheck = 1, StopCode = NonWorkflowChargeCodes.InsufficientCredits };
+        AssistantToolBridgeController controller = CreateController(db, new FakeCurrentUser(userId), charges: charges);
+        SetListing(controller, listing, null);
+
+        AssistantToolCallResultDto payload = PayloadOf(await controller.CallTool(
+            new AssistantToolCallRequest { Name = "ListProjects" }, CancellationToken.None));
+
+        payload.IsError.Should().BeTrue();
+        payload.Content.Should().ContainSingle().Which.Text.Should().Be(NonWorkflowChargeResults.AssistantTurnOutOfCreditsNoPurchaseText);
+    }
+
+    [Theory]
+    [InlineData("claude")]
+    [InlineData("chatgpt")]
+    [InlineData("cursor")]
+    [InlineData("microsoft")]
+    public async Task Listing_catalog_carries_that_listings_prompts(string listing)
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        SeedUser(db, userId, mcpAdminToolsEnabled: true);
+        AssistantToolBridgeController controller = CreateController(db, new FakeCurrentUser(userId));
+        SetListing(controller, listing, null);
+        AssistantToolCatalogResponse catalog = await CatalogOf(controller);
+        catalog.Prompts.Should().NotBeNull();
+        catalog.Prompts!.Select(p => p.Name).Should().Equal(
+            ReelBolt.Inference.Api.Services.Assistant.McpListings.McpListingPrompts.For(listing).Select(p => p.Name));
+        catalog.Prompts.Should().OnlyContain(p => p.Text.Length > 0);
+    }
+
+    [Fact]
+    public async Task Plain_catalog_carries_the_generic_prompts_and_an_unknown_listing_none()
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        SeedUser(db, userId, mcpAdminToolsEnabled: true);
+        AssistantToolBridgeController plain = CreateController(db, new FakeCurrentUser(userId));
+        (await CatalogOf(plain)).Prompts!.Select(p => p.Name).Should().Equal(
+            ReelBolt.Inference.Api.Services.Assistant.McpListings.McpListingPrompts.For(null).Select(p => p.Name));
+
+        AssistantToolBridgeController unknown = CreateController(db, new FakeCurrentUser(userId));
+        SetListing(unknown, null, "nope");
+        (await CatalogOf(unknown)).Prompts.Should().BeNull();
+    }
+
+    private static async Task<string> PlanGatedWriteProjectFileText(string? listing)
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        Project project = SeedProject(db, userId, "MCP Project");
+        // A trial plan over its storage quota: the file tool's own plan gate refuses with "...Delete files or upgrade your plan."
+        var trial = new OrganizationEntitlementSet { Tier = "trial", MaxConcurrentExecutions = 1, StorageGb = 1 };
+        Mock<IPlanGateService> planGate = new();
+        planGate.Setup(g => g.CheckUploadAsync(It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ReelBolt.Shared.Billing.PlanGate.CheckStorage(2L * 1024 * 1024 * 1024, 100, trial));
+        AssistantToolBridgeController controller = CreateController(
+            db, new FakeCurrentUser(userId),
+            overrideServices: services => services.AddScoped(_ => new AssistantFileTools(
+                db, ConfirmationTokenService.CreateEphemeral(), Mock.Of<IFileStorageService>(), Mock.Of<IPublishEndpoint>(),
+                Mock.Of<IBackgroundTaskQueue<FileSummarizationTask>>(), TestTenancy.Access(db, new FakeCurrentUser(userId)), planGate.Object)));
+        if (listing is not null)
+            SetListing(controller, listing, null);
+
+        AssistantToolCallResultDto payload = PayloadOf(await controller.CallTool(new AssistantToolCallRequest
+        {
+            Name = "WriteProjectFile",
+            Arguments = new Dictionary<string, JsonElement>
+            {
+                ["fileName"] = JsonSerializer.SerializeToElement("notes.txt"),
+                ["mimeType"] = JsonSerializer.SerializeToElement("text/plain"),
+                ["contentBase64"] = JsonSerializer.SerializeToElement(Convert.ToBase64String("hello"u8.ToArray()))
+            },
+            Context = new AssistantToolCallPageContext { ProjectId = project.Id }
+        }, CancellationToken.None));
+        planGate.Verify(g => g.CheckUploadAsync(It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.AtLeastOnce, payload.Content[0].Text);
+        return payload.Content[0].Text;
+    }
+
+    [Theory]
+    [InlineData("chatgpt")]
+    [InlineData("microsoft")]
+    public async Task A_plan_gate_refusal_inside_a_tool_is_neutralised_on_the_barred_listings(string listing)
+    {
+        string text = await PlanGatedWriteProjectFileText(listing);
+        text.Should().Contain("Delete files").And.NotContainEquivalentOf("upgrade");
+        text.Should().NotContainEquivalentOf("add credits");
+        System.Text.Json.JsonDocument.Parse(text).Should().NotBeNull("the result is still JSON");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("claude")]
+    [InlineData("cursor")]
+    public async Task A_plan_gate_refusal_inside_a_tool_is_unchanged_on_plain_mcp_and_the_other_listings(string? listing)
+    {
+        string text = await PlanGatedWriteProjectFileText(listing);
+        text.Should().Contain("Delete files or upgrade your plan.");
+    }
+
+    [Fact]
+    public async Task Run_gate_refusal_is_a_readable_tool_result_and_starts_nothing()
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        SeedUser(db, userId, mcpAdminToolsEnabled: false);
+        Guid projectId = Guid.NewGuid(), workflowId = Guid.NewGuid();
+        db.Projects.Add(new Project { Id = projectId, Name = "p", OwnerId = userId, OrganizationId = TestTenancy.OrgOf(userId) });
+        db.WorkflowDefinitions.Add(new WorkflowDefinition { Id = workflowId, ProjectId = projectId, Name = "wf" });
+        db.WorkflowSteps.Add(new WorkflowStep { Id = Guid.NewGuid(), WorkflowDefinitionId = workflowId, StepType = StepType.VideoGenerate });
+        db.SaveChanges();
+        var charges = new Billing.FakeNonWorkflowCharges();
+        var executionService = new Mock<IWorkflowExecutionService>(MockBehavior.Strict);
+        AssistantToolBridgeController controller = CreateController(db, new FakeCurrentUser(userId), executionService.Object, charges: charges);
+        SetListing(controller, "claude", null);
+
+        AssistantToolCallResultDto payload = PayloadOf(await controller.CallTool(new AssistantToolCallRequest
+        {
+            Name = "ExecuteWorkflow",
+            Arguments = new Dictionary<string, JsonElement> { ["workflowId"] = JsonSerializer.SerializeToElement(workflowId.ToString()) },
+        }, CancellationToken.None));
+
+        payload.IsError.Should().BeFalse();
+        payload.Content[0].Text.Should().Contain("mcp_run_not_allowed_here").And.Contain("\"executed\":false");
+        (await db.WorkflowExecutions.CountAsync()).Should().Be(0, "nothing was started");
+        charges.Turns.Should().BeEmpty();
+        charges.Claims.Should().BeEmpty();
+    }
+
+    // ---- S28c: the connected assistant's name reaches the stored change-set row through the real tool-call action ----
+
+    private static async Task<string?> StageNoteOverBridgeAsync(Action<AssistantToolBridgeController>? setup, string expectNoRefusalFor = "AddNote")
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        var user = new FakeCurrentUser(userId);
+        SeedUser(db, userId, mcpAdminToolsEnabled: false);
+        Project project = SeedProject(db, userId, "p");
+        Guid timelineId = Guid.NewGuid();
+        EditTimeline doc = new(
+            id: timelineId,
+            projectId: project.Id,
+            name: "Cut",
+            settings: new EditTimelineSettings(1920, 1080, new Rational(30, 1), 48000, new Rational(1, 1), AspectPolicy.Fit, 0),
+            tracks: [new Track(EditTimelineSeeder.TrackId("V1"), TrackKind.Video, "Video", null, 100, false, true, false, false, null, Array.Empty<Item>())],
+            markers: Array.Empty<Marker>());
+        db.EditTimelines.Add(new EditTimelineEntity
+        {
+            Id = timelineId,
+            ProjectId = project.Id,
+            Name = "Cut",
+            Revision = 1,
+            DocumentJson = JsonSerializer.Serialize(doc, EditTimelineJson.Options)
+        });
+        db.SaveChanges();
+
+        AssistantToolBridgeController controller = CreateController(db, user, configureServices: WithTimelineTools(db, user));
+        setup?.Invoke(controller);
+        await controller.CallTool(new AssistantToolCallRequest
+        {
+            Name = expectNoRefusalFor,
+            Arguments = new Dictionary<string, JsonElement> { ["text"] = JsonSerializer.SerializeToElement("check the intro") },
+            Context = new AssistantToolCallPageContext { ProjectId = project.Id }
+        }, CancellationToken.None);
+        EditTimelineChangeSet row = await db.EditTimelineChangeSets.AsNoTracking().SingleAsync();
+        row.UserId.Should().Be(userId, "the token's user stays the actor");
+        return row.ClientLabel;
+    }
+
+    [Fact]
+    public async Task A_staged_change_set_over_the_bridge_stores_the_client_name_header_as_its_label() =>
+        (await StageNoteOverBridgeAsync(c => c.HttpContext.Request.Headers["X-ReelBolt-Mcp-Client-Name"] = "ChatGPT")).Should().Be("ChatGPT");
+
+    [Fact]
+    public async Task A_staged_change_set_over_the_bridge_with_no_client_headers_on_the_cursor_listing_stores_Cursor() =>
+        (await StageNoteOverBridgeAsync(c => SetListing(c, "cursor", null))).Should().Be("Cursor");
+
+    [Fact]
+    public async Task A_staged_change_set_over_the_bridge_with_neither_header_stores_the_Assistant_fallback() =>
+        (await StageNoteOverBridgeAsync(null)).Should().Be("Assistant", "the API stores the chain's last step; the web fallback only covers old null rows");
 }
+

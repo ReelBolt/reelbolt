@@ -322,6 +322,62 @@ public sealed class WorkflowExecutePreflightTests
         db.WorkflowExecutions.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_assistant_ExecuteWorkflow_tool_on_the_new_engine_refuses_an_open_compile_setting_by_name_before_anything_is_queued(bool refused)
+    {
+        OpenSettingExamples.Example example = refused ? OpenSettingExamples.Refused() : OpenSettingExamples.AtParity();
+        string compileConfig = example.ConfigJson;
+        using InferenceApiDbContext db = NewContext();
+        Guid owner = Guid.NewGuid();
+        (Project project, WorkflowDefinition workflow) = await SeedAsync(db, owner, balanceMillis: 5_000_000);
+        string key = ReelBolt.Shared.Workflows.Apps.NewEngine.CoveredKeys.First();
+        Guid agent = workflow.Steps.First().AgentDefinitionId;
+        workflow = await db.WorkflowDefinitions.Include(w => w.Steps).SingleAsync(w => w.Id == workflow.Id);
+        workflow.TemplateKey = key;
+        db.WorkflowSteps.RemoveRange(workflow.Steps);
+        await db.SaveChangesAsync();
+        int order = 1;
+        foreach (WorkflowTemplateStepDefinition t in WorkflowTemplateCatalog.GetByKey(key)!.Steps)
+        {
+            db.WorkflowSteps.Add(new WorkflowStep
+            {
+                Id = Guid.NewGuid(),
+                WorkflowDefinitionId = workflow.Id,
+                StepOrder = order++,
+                StepType = t.StepType,
+                AgentDefinitionId = agent,
+                Label = t.Label,
+                VideoCompileConfigJson = t.StepType == StepType.VideoCompile ? compileConfig : t.VideoCompileConfigJson
+            });
+        }
+
+        await db.SaveChangesAsync();
+
+        var guard = new RecordingGuard(db, config: new ConfigurationBuilder().Build(), grant: true);
+        var executionService = new RecordingExecutionService(db);
+        AssistantToolProvider provider = CreateToolProvider(db, owner, guard, executionService, CreateEstimator(db), newEngineEnabled: true);
+
+        string text = await InvokeToolAsync(
+            provider, new AssistantToolContext(owner, project.Id), "ExecuteWorkflow",
+            ("workflowId", workflow.Id), ("userRequest", "make the video"), ("regenerateVideoClips", false));
+
+        using JsonDocument doc = JsonDocument.Parse(text);
+        if (!refused)
+        {
+            doc.RootElement.TryGetProperty("code", out JsonElement code).Should().BeFalse("a setting at parity is not refused by the engine check");
+            return;
+        }
+
+        doc.RootElement.GetProperty("executed").GetBoolean().Should().BeFalse();
+        doc.RootElement.GetProperty("code").GetString().Should().Be(ReelBolt.Shared.Workflows.Apps.NewEngine.OffCode);
+        doc.RootElement.GetProperty("message").GetString().Should().Contain(example.Label).And.NotContain(example.Member);
+        guard.Calls.Should().BeEmpty("a refusal at the engine check spends no rate-limit slot");
+        executionService.Calls.Should().BeEmpty();
+        db.WorkflowExecutions.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task The_assistant_ExecuteWorkflow_tool_still_starts_a_run_the_balance_covers()
     {
@@ -941,6 +997,7 @@ public sealed class WorkflowExecutePreflightTests
             templateService,
             executionService,
             NullLogger<WorkflowsController>.Instance,
+            planGate: SpendGateTestDoubles.AllowAllPlanGate(),
             costEstimator: estimator ?? CreateEstimator(db, billingEnabled),
             designBuildGate: designBuildGate);
     }
@@ -974,6 +1031,7 @@ public sealed class WorkflowExecutePreflightTests
             new WorkflowEditDiffService(db),
             new AssistantExecutionGuard(db, config),
             new WorkflowExecutionService(db, Mock.Of<IPublishEndpoint>(), NullLogger<WorkflowExecutionService>.Instance),
+            planGate: SpendGateTestDoubles.AllowAllPlanGate(),
             costEstimator: CreateEstimator(db, billingEnabled));
     }
 
@@ -1001,7 +1059,8 @@ public sealed class WorkflowExecutePreflightTests
         IAssistantExecutionGuard guard,
         IWorkflowExecutionService executionService,
         IWorkflowCostEstimator? costEstimator,
-        ReelBolt.Inference.Api.Services.Telemetry.IProductEventEmitter? productEvents = null)
+        ReelBolt.Inference.Api.Services.Telemetry.IProductEventEmitter? productEvents = null,
+        bool? newEngineEnabled = null)
     {
         var user = new FakeCurrentUser(ownerId);
         IConfirmationTokenService tokens = ConfirmationTokenService.CreateEphemeral();
@@ -1034,10 +1093,13 @@ public sealed class WorkflowExecutePreflightTests
             ReelBolt.WorkflowEngine.Tests.Agents.AssistantToolTestFactory.P2Tools(db, user, tokens).PictureDocuments,
             ReelBolt.WorkflowEngine.Tests.Agents.AssistantToolTestFactory.P2Tools(db, user, tokens).GreenScreen,
             TestTenancy.Access(db, user),
-            null,
+            SpendGateTestDoubles.AllowAllPlanGate(),
             null,
             new WorkflowExecutionPreflight(db, costEstimator),
-            productEvents: productEvents);
+            designBuildGate: SpendGateTestDoubles.AllowAllDesignBuildGate(),
+            sourceGate: SpendGateTestDoubles.SourceGate(db),
+            productEvents: productEvents,
+            newEngineEnabled: newEngineEnabled);
     }
 
     /// <summary>Invokes one registered tool BY NAME, exactly as the model's tool call would.</summary>

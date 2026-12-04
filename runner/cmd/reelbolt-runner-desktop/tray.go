@@ -3,7 +3,7 @@ package main
 import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/ui"
+	"github.com/ReelBolt/reelbolt/runner/internal/ui"
 )
 
 // buildTray wires the shell's view onto a Wails system tray.

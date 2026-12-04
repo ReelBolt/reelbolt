@@ -184,7 +184,7 @@ public class EditorP7BackendTests
     [Fact]
     public void The_recipe_hash_covers_every_P7_field_and_is_v4()
     {
-        RegionRecipeHasher.RendererVersion.Should().Be("timeline-render-region-v7");
+        RegionRecipeHasher.RendererVersion.Should().Be("timeline-render-region-v20", "bump this when the region argv changes for the same inputs");
         string Hash(MediaClip clip) => RegionRecipeHasher.Hash(SegmentPlanner.Plan(Doc(null, VideoTrack("1", clip)), null).Regions[0], Target(), Assets, "f");
         string baseline = Hash(Clip("1", 0, 30));
         MediaClip[] variants =
@@ -435,7 +435,7 @@ public class EditorP7BackendTests
         RegionHash(moved).Should().NotBe(RegionHash(new TitleClip(moved.Id, "t", 0, 30, "Hello")));
     }
 
-    // ── Insert clips are rendered (T-017) ────────────────────────────────────
+    // ── Insert clips are rendered ────────────────────────────────────
 
     private static QuadCorners Quad(double x0, double y0, double x1, double y1, double x2, double y2, double x3, double y3) =>
         new(new QuadPoint(x0, y0), new QuadPoint(x1, y1), new QuadPoint(x2, y2), new QuadPoint(x3, y3));
@@ -497,13 +497,18 @@ public class EditorP7BackendTests
     }
 
     [Fact]
-    public void An_insert_matte_is_keyed_before_the_warp_and_is_part_of_the_hash()
+    public void An_insert_matte_keys_the_base_plate_under_the_warp_and_is_part_of_the_hash()
     {
         Keyframed<QuadCorners> quad = new(Quad(0.1, 0.1, 0.9, 0.2, 0.8, 0.9, 0.2, 0.8));
         InsertClip keyed = new(Guid.Parse("22222222-2222-4222-8222-222222222222"), "insert", 0, 30, AssetA, quad, true, null, new ChromaKeyer("#00FF00", 0.2));
         string graph = Graph(Build(Doc(null, VideoTrack("1", keyed))));
-        graph.Should().Contain("scale=320:180,setsar=1,format=rgba,colorkey=color=0x00FF00:similarity=0.2");
-        graph.IndexOf("colorkey", StringComparison.Ordinal).Should().BeLessThan(graph.IndexOf("perspective", StringComparison.Ordinal));
+        // The base picture is keyed (not the insert's own media), the layer's alpha is multiplied by the plate matte.
+        graph.Should().Contain("format=rgb24,split=3[imt0ba][imt0bk][imt0bd]").And.Contain("colorkey=0x00FF00:0.2");
+        graph.IndexOf("perspective", StringComparison.Ordinal).Should().BeLessThan(graph.IndexOf("colorkey", StringComparison.Ordinal));
+        graph.Should().Contain("alphaextract,split=2[imt0fp][imt0fa]").And.Contain("[imt0fa][imt0ma]blend=all_mode=multiply[imt0mm]").And.Contain("alphamerge[imt0lm]");
+        graph.Should().Contain("[imt0fp]").And.Contain("[imt0ds", "VideoCompile despills every matted insert, even at Spill 0");
+        string spill = Graph(Build(Doc(null, VideoTrack("1", new InsertClip(keyed.Id, keyed.Name, 0, 30, AssetA, quad, true, null, new ChromaKeyer("#00FF00", 0.2, 0, 0.5))))));
+        spill.Should().Contain("[imt0fp]").And.Contain("[imt0ds").And.Contain("blend=all_mode=darken");
         RegionRecipeHasher.Hash(SegmentPlanner.Plan(Doc(null, VideoTrack("1", keyed)), null).Regions[0], Target(), Assets, "f")
             .Should().NotBe(RegionRecipeHasher.Hash(SegmentPlanner.Plan(Doc(null, VideoTrack("1", Insert(quad))), null).Regions[0], Target(), Assets, "f"));
     }
@@ -519,5 +524,184 @@ public class EditorP7BackendTests
 
         Keyframed<QuadCorners> allFractions = new(fractionBase);
         InsertLayerBuilder.Warp(allFractions, 0, Target()).Should().Contain("perspective=x0=32:y0=18:x1=288:y1=18");
+    }
+
+    private static InsertClip MeshInsert(InsertReflections? reflections = null, ChromaKeyer? matte = null)
+    {
+        QuadPoint[] points = [new(0.1, 0.1), new(0.5, 0.05), new(0.9, 0.1), new(0.1, 0.9), new(0.5, 0.95), new(0.9, 0.9)];
+        return new InsertClip(Guid.Parse("33333333-3333-4333-8333-333333333333"), "mesh", 0, 30, AssetA,
+            new Keyframed<QuadCorners>(Quad(0.1, 0.1, 0.9, 0.1, 0.9, 0.9, 0.1, 0.9)), true, null, matte,
+            new InsertSurface("mesh", 3, 2, points), reflections);
+    }
+
+    [Fact]
+    public void A_mesh_surface_insert_renders_as_warped_cells_over_a_transparent_canvas()
+    {
+        string graph = Graph(Build(Doc(null, VideoTrack("1", MeshInsert()))));
+        graph.Should().Contain("split=2[im0s0][im0s1]");
+        graph.Should().Contain("[im0s0]crop=w='floor(iw*1/2)-floor(iw*0/2)'");
+        graph.Should().Contain("alphamerge[im0p0]");
+        graph.Should().Contain("[im0z]format=rgba[l0]");
+        System.Text.RegularExpressions.Regex.Matches(graph, "perspective=").Count.Should().Be(4, "two cells, each a content warp and a mask warp");
+    }
+
+    [Fact]
+    public void A_flat_surface_insert_keeps_the_single_quad_graph()
+    {
+        InsertClip flat = MeshInsert() with { };
+        InsertClip plain = Insert(new Keyframed<QuadCorners>(Quad(0.1, 0.1, 0.9, 0.1, 0.9, 0.9, 0.1, 0.9)));
+        string graph = Graph(Build(Doc(null, VideoTrack("1", plain))));
+        graph.Should().NotContain("[im0s");
+        graph.Should().NotContain("alphamerge");
+        flat.Surface!.Kind.Should().Be("mesh");
+    }
+
+    [Fact]
+    public void A_matted_mesh_insert_keys_the_base_under_the_tiled_layer()
+    {
+        string graph = Graph(Build(Doc(null, VideoTrack("1", MeshInsert(matte: new ChromaKeyer("#00FF00", 0.2))))));
+        graph.Should().Contain("[im0z]format=rgba[l0]").And.Contain("colorkey=0x00FF00:0.2").And.Contain("[imt0fa][imt0ma]blend=all_mode=multiply");
+        graph.Should().NotContain("colorkey=color=");
+    }
+
+    [Fact]
+    public void A_densely_tracked_quad_of_4096_keys_renders_as_a_balanced_tree_in_perspectives_frame_counter()
+    {
+        List<Keyframe<QuadCorners>> keys = [.. Enumerable.Range(0, 4096).Select(i => new Keyframe<QuadCorners>(i, Quad(0.1 + (i * 0.0001), 0.1, 0.9, 0.1, 0.9, 0.9, 0.1, 0.9), InterpKind.Linear))];
+        Keyframed<QuadCorners> dense = new(keys[0].Value, keys);
+        InsertClip insert = new(Guid.Parse("55555555-5555-4555-8555-555555555555"), "dense", 0, 30, AssetA, dense);
+        RegionFilterGraphBuilder.RegionArgv argv = Build(Doc(null, VideoTrack("1", insert)));
+        string graph = argv.GraphFile?.Contents ?? Graph(argv); // a graph this long goes to a script file
+        graph.Should().Contain("perspective=x0='").And.Contain("eval=frame");
+        graph.Length.Should().BeLessThan(30_000, "the region's graph carries only its window of the dense track");
+        InsertLayerBuilder.Warp(dense, 0, Target()).Should().Contain("lt(in,", "unwindowed, a 4096-key quad is the balanced tree");
+        InsertLayerBuilder.Warp(dense, 0, Target(), 30).Length.Should().BeLessThan(20_000, "a region only carries the keys it needs");
+        List<Keyframe<QuadCorners>> over = [.. keys.Take(256)];
+        InsertLayerBuilder.Warp(new Keyframed<QuadCorners>(over[0].Value, over), 0, Target()).Should().NotContain("lt(in,");
+    }
+
+    [Fact]
+    public void Insert_reflections_screen_the_base_reflection_inside_the_insert_alpha()
+    {
+        InsertClip plain = Insert(new Keyframed<QuadCorners>(Quad(0.1, 0.1, 0.9, 0.1, 0.9, 0.9, 0.1, 0.9)));
+        InsertClip reflecting = new(plain.Id, plain.Name, plain.RecordIn, plain.RecordOut, plain.AssetRef, plain.Quad, true, null, null, null, new InsertReflections(0.5, 0.4));
+        string graph = Graph(Build(Doc(null, VideoTrack("1", reflecting))));
+        graph.Should().Contain("blend=all_mode=screen").And.Contain("lutrgb=r='val*0.5'").And.Contain("boxblur=").And.Contain("alphaextract[ir0mk]");
+        Graph(Build(Doc(null, VideoTrack("1", plain)))).Should().NotContain("all_mode=screen");
+    }
+
+    [Fact]
+    public void Surface_and_reflections_are_part_of_the_hash_and_absent_they_add_nothing()
+    {
+        RenderRegion Region(InsertClip c) => SegmentPlanner.Plan(Doc(null, VideoTrack("1", c)), null).Regions[0];
+        string H(InsertClip c) => RegionRecipeHasher.Hash(Region(c), Target(), Assets, "f");
+        InsertClip mesh = MeshInsert();
+        InsertClip flatQuad = new(mesh.Id, mesh.Name, 0, 30, AssetA, mesh.Quad, true, null, null, null, null);
+        H(mesh).Should().NotBe(H(flatQuad));
+        H(MeshInsert(new InsertReflections(0.3, 0.2))).Should().NotBe(H(mesh));
+        H(flatQuad).Should().Be(H(new InsertClip(mesh.Id, mesh.Name, 0, 30, AssetA, mesh.Quad)));
+    }
+
+    private static MediaClip OverlayClip(MediaOverlay overlay, string? purpose = null) =>
+        new(Guid.Parse("44444444-4444-4444-8444-444444444444"), "overlay", 0, 30, AssetA, Purpose: purpose, Overlay: overlay);
+
+    [Fact]
+    public void A_picture_in_picture_overlay_is_scaled_into_the_safe_rectangle_faded_and_pinned_at_its_anchor()
+    {
+        string graph = Graph(Build(Doc(null, VideoTrack("1", OverlayClip(new MediaOverlay("pictureInPicture", "topLeft", 0.25, 0.5))))));
+        System.Text.RegularExpressions.Regex.IsMatch(graph, @"scale=\d+:\d+,format=rgba,colorchannelmixer=aa=0\.5").Should().BeTrue(graph);
+        System.Text.RegularExpressions.Regex.IsMatch(graph, @"overlay=x=\d+:y=\d+:eof_action=pass").Should().BeTrue(graph);
+    }
+
+    [Fact]
+    public void A_portrait_source_inset_keeps_its_own_aspect_inside_the_safe_rectangle()
+    {
+        MediaProbeResult portrait = new(10, 30, 1, 180, 320, "h264", "aac", 48000);
+        (string chain, string options) = RegionFilterGraphBuilder.MediaOverlayGeometry(new MediaOverlay("pictureInPicture", "bottomRight", 0.2, 1), portrait, Target());
+        chain.Should().StartWith("crop=").And.Contain("format=rgba");
+        System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(chain, @"scale=(\d+):(\d+)");
+        double ratio = double.Parse(m.Groups[1].Value) / double.Parse(m.Groups[2].Value);
+        ratio.Should().BeApproximately(180.0 / 320.0, 0.05);
+        System.Text.RegularExpressions.Match at = System.Text.RegularExpressions.Regex.Match(options, @"x=(\d+):y=(\d+)");
+        (int.Parse(at.Groups[1].Value) + int.Parse(m.Groups[1].Value)).Should().BeLessThanOrEqualTo(320);
+        (int.Parse(at.Groups[2].Value) + int.Parse(m.Groups[2].Value)).Should().BeLessThanOrEqualTo(180);
+    }
+
+    [Fact]
+    public void Dense_key_windowing_keeps_the_region_curve_and_the_hash_ignores_far_keys()
+    {
+        QuadCorners At(int i) => Quad(0.1 + (i * 0.0001), 0.1, 0.9, 0.1, 0.9, 0.9, 0.1, 0.9);
+        InsertClip Make(Func<int, QuadCorners> quadAt) => new(Guid.Parse("55555555-5555-4555-8555-555555555555"), "dense", 0, 30, AssetA,
+            new Keyframed<QuadCorners>(quadAt(0), [.. Enumerable.Range(0, 4096).Select(i => new Keyframe<QuadCorners>(i, quadAt(i), InterpKind.Linear))]));
+        string H(InsertClip c) => RegionRecipeHasher.Hash(SegmentPlanner.Plan(Doc(null, VideoTrack("1", c)), null).Regions[0], Target(), Assets, "f");
+        H(Make(At)).Should().Be(H(Make(i => i > 100 ? At(i + 1) : At(i))), "keys beyond the region window do not change its recipe");
+        H(Make(At)).Should().NotBe(H(Make(i => i == 10 ? At(i + 1) : At(i))), "a key inside the window does");
+    }
+
+    [Fact]
+    public void A_collapsed_mesh_cell_is_refused_by_name_instead_of_rendering_the_flat_quad()
+    {
+        QuadPoint[] points = [new(0.1, 0.1), new(0.1, 0.1), new(0.9, 0.1), new(0.1, 0.9), new(0.5, 0.95), new(0.9, 0.9)];
+        InsertClip collapsed = new(Guid.Parse("33333333-3333-4333-8333-333333333333"), "mesh", 0, 30, AssetA,
+            new Keyframed<QuadCorners>(Quad(0.1, 0.1, 0.9, 0.1, 0.9, 0.9, 0.1, 0.9)), true, null, null, new InsertSurface("mesh", 3, 2, points));
+        Action build = () => Graph(Build(Doc(null, VideoTrack("1", collapsed))));
+        build.Should().Throw<TimelineRenderException>().WithMessage("*mesh*");
+    }
+
+    [Fact]
+    public void A_dense_mesh_over_a_small_plate_still_renders_meshed_at_a_small_target()
+    {
+        QuadPoint[] points =
+        [
+            new(0.46, 0.46), new(0.49, 0.46), new(0.52, 0.46), new(0.55, 0.46),
+            new(0.46, 0.48), new(0.49, 0.48), new(0.52, 0.48), new(0.55, 0.48),
+            new(0.46, 0.50), new(0.49, 0.50), new(0.52, 0.50), new(0.55, 0.50),
+        ];
+        InsertClip dense = new(Guid.Parse("33333333-3333-4333-8333-333333333333"), "dense", 0, 30, AssetA,
+            new Keyframed<QuadCorners>(Quad(0.46, 0.46, 0.55, 0.46, 0.55, 0.50, 0.46, 0.50)), true, null, null, new InsertSurface("mesh", 4, 3, points));
+        InsertLayerBuilder.MeshStatements(dense, "0:v", "[out]", "im0", new RenderRegion(0, 30, []),
+            new ResolvedRenderTarget(320, 180, new Rational(30, 1), 48000, true, "libx264", "veryfast", 20, 128, ".mp4", TimelineRenderPreset.Master))
+            .Should().NotBeNull("a fold-validated mesh is never degraded because its cells are small at the render target");
+    }
+
+    [Fact]
+    public void A_card_overlay_fills_the_frame_at_zero_zero_without_a_frame()
+    {
+        string graph = Graph(Build(Doc(null, VideoTrack("1", OverlayClip(new MediaOverlay("card", "center", 0.3, 1))))));
+        graph.Should().Contain("overlay=x=0:y=0").And.NotContain("drawbox=x=0:y=0:w=iw");
+    }
+
+    [Fact]
+    public void Insert_plates_are_extra_inputs_overlaid_on_the_main_plate()
+    {
+        InsertClip main = Insert(new Keyframed<QuadCorners>(Quad(0.1, 0.1, 0.5, 0.1, 0.5, 0.9, 0.1, 0.9)));
+        InsertClip withPlate = new(main.Id, main.Name, 0, 30, AssetA, main.Quad, true, null, null, null, null,
+            [new InsertPlate(AssetA, new Keyframed<QuadCorners>(Quad(0.5, 0.1, 0.9, 0.1, 0.9, 0.9, 0.5, 0.9)))]);
+        string graph = Graph(Build(Doc(null, VideoTrack("1", withPlate))));
+        graph.Should().Contain("[1:v]").And.Contain("overlay=eof_action=pass:format=auto,format=rgba[l0]");
+        RegionRecipeHasher.Hash(SegmentPlanner.Plan(Doc(null, VideoTrack("1", withPlate)), null).Regions[0], Target(), Assets, "f")
+            .Should().NotBe(RegionRecipeHasher.Hash(SegmentPlanner.Plan(Doc(null, VideoTrack("1", main)), null).Regions[0], Target(), Assets, "f"));
+    }
+
+    [Fact]
+    public void Overlay_audio_words_reach_the_linked_audio_clip_and_a_duck_is_minus_six_db()
+    {
+        static Track AudioTrack(params Item[] items) =>
+            new(Guid.Parse("a1a1a1a1-0000-4000-8000-000000000000"), TrackKind.Audio, "A1", null, 64, false, true, false, false, null, items);
+        MediaClip Sound(string? link) => new(Guid.Parse("88888888-8888-4888-8888-888888888888"), "sound", 0, 30, AssetA, LinkId: link);
+        MediaClip Picture(MediaOverlay? overlay, string? purpose = null) =>
+            new(Guid.Parse("99999999-9999-4999-8999-999999999999"), "pic", 0, 30, AssetA, LinkId: "L", Purpose: purpose, Overlay: overlay);
+        int Count(MediaClip picture, string? soundLink) =>
+            SegmentPlanner.Plan(Doc(null, VideoTrack("1", picture), AudioTrack(Sound(soundLink))), null).AudioClips.Count;
+
+        Count(Picture(new MediaOverlay("pictureInPicture", Audio: "mute")), "L").Should().Be(0, "the muted overlay's linked sound is dropped");
+        Count(Picture(new MediaOverlay("pictureInPicture", Audio: "mute")), "other").Should().Be(1, "an unlinked sound is untouched");
+        Count(Picture(new MediaOverlay("pictureInPicture", Audio: "keep"), "cutaway"), "L").Should().Be(0, "a cutaway is picture-only");
+        Count(Picture(new MediaOverlay("pictureInPicture", Audio: "keep")), "L").Should().Be(1);
+
+        AudioClipPlan ducked = SegmentPlanner.Plan(Doc(null, VideoTrack("1", Picture(new MediaOverlay("pictureInPicture", Audio: "duck"))), AudioTrack(Sound("L"))), null).AudioClips.Single();
+        ducked.Duck.Should().BeTrue();
+        AudioMixBuilder.GainFilter(ducked, 30).Should().Be("volume=-6dB,");
+        AudioMixBuilder.GainFilter(ducked with { Duck = false }, 30).Should().BeEmpty();
     }
 }

@@ -8,6 +8,7 @@ import { FailureCard } from '@/components/shared/FailureCard';
 import { useOutputVideos } from '@/lib/hooks/use-outputs';
 import { getOutputDownloadUrl, getOutputPreviewUrl, getOutputVideoUrl, type OutputVideo } from '@/lib/api/outputs';
 import { useVideoEditorEnabled } from '@/components/shell/VideoEditorFlag';
+import { filmEditorEntryHref } from '@/lib/editing/open-timeline';
 import { stepProgressPhrase } from '@/lib/utils/agent-labels';
 import type { AppResultKind, WorkflowExecution, WorkflowStep } from '@/lib/types/workflow';
 import { failedStepCode, failureMessage, insertFailureAdvice, insertGuideHref, isActive, resolveText, runChargedNothing } from './run-model';
@@ -285,7 +286,7 @@ export function RunResult({
               />
               {editorOn && (
                 <div className={styles.buttonRow}>
-                  <Button component={Link} href={`/projects/${projectId}/editor/${output.stepResultId}`} variant="default" leftSection={<IconPencil size={16} />} style={{ minHeight: 44 }}>
+                  <Button component={Link} href={filmEditorEntryHref(projectId, output.stepResultId)} variant="default" leftSection={<IconPencil size={16} />} style={{ minHeight: 44 }}>
                     {t('editInEditor')}
                   </Button>
                 </div>
@@ -310,7 +311,7 @@ export function RunResult({
                   {t('download')}
                 </Button>
                 {editorOn && (
-                  <Button component={Link} href={`/projects/${projectId}/editor/${output.stepResultId}`} variant="default" leftSection={<IconPencil size={16} />} style={{ minHeight: 44 }}>
+                  <Button component={Link} href={filmEditorEntryHref(projectId, output.stepResultId)} variant="default" leftSection={<IconPencil size={16} />} style={{ minHeight: 44 }}>
                     {t('editInEditor')}
                   </Button>
                 )}

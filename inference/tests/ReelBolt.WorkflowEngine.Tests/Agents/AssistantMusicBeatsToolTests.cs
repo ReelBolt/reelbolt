@@ -174,7 +174,32 @@ public class AssistantMusicBeatsToolTests
     }
 
     [Fact]
-    public async Task Not_analysed_with_edit_access_starts_the_analysis_once()
+    public async Task A_file_with_no_audio_is_not_applicable_and_starts_nothing()
+    {
+        using OutputsWorld w = new();
+        w.Db.MediaDerivatives.Add(new MediaDerivative
+        {
+            Id = Guid.NewGuid(),
+            ProjectId = w.Project.Id,
+            SourceProjectFileId = w.File.Id,
+            SourceStorageKey = w.File.StorageKey,
+            Kind = MediaDerivativeKind.Proxy,
+            StorageKey = "d/proxy.mp3",
+            CacheKey = "k",
+            SourceProbeJson = new MediaSourceProbe(3, 0, 1, 0, 0, null, null, "mov", null, null, null, false).ToJson()
+        });
+        w.Db.SaveChanges();
+
+        JsonElement r = await Invoke(Tools(w), w, w.File.Id);
+
+        r.GetProperty("status").GetString().Should().Be("notApplicable");
+        r.GetProperty("message").GetString().Should().Be(MediaAnalysisMessages.NoAudio);
+        w.Db.MediaAnalysisRequests.Should().BeEmpty();
+        _publish.Invocations.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_not_analysed_with_edit_access_starts_the_analysis_once()
     {
         using OutputsWorld w = new();
         AssistantOutputTools tools = Tools(w);

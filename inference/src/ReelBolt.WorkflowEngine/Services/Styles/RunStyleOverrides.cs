@@ -65,6 +65,35 @@ public static class RunStyleOverrides
         execution.OutputFormatOverride is RunOutputFormat.Original ? null : execution.OutputFormatOverride;
 
     /// <summary>
+    /// The render preset a run format stands for on a render of the run timeline: a fixed format its own delivery preset, and Original
+    /// (or no choice) <see cref="TimelineRenderPreset.Master"/>, the timeline's own settings — the source canvas the compile resolved.
+    /// </summary>
+    public static TimelineRenderPreset TimelinePresetFor(RunOutputFormat? format) => format switch
+    {
+        RunOutputFormat.Vertical => TimelineRenderPreset.Vertical9x16,
+        RunOutputFormat.Square => TimelineRenderPreset.Square1x1,
+        RunOutputFormat.Landscape => TimelineRenderPreset.Hd1080p16x9,
+        RunOutputFormat.Portrait => TimelineRenderPreset.Portrait4x5,
+        _ => TimelineRenderPreset.Master
+    };
+
+    /// <summary>
+    /// Applies the run's format to a <c>TimelineRender</c> of the run timeline (<c>useRunTimeline</c>): the film follows the run's format, and
+    /// Original (or no choice) follows the source's own canvas through <see cref="TimelineRenderPreset.Master"/>. A config that names its own
+    /// preset, and any render of a stored editor timeline, is returned unchanged.
+    /// </summary>
+    public static TimelineRenderStepConfig ApplyToTimelineRender(
+        TimelineRenderStepConfig config, WorkflowExecution execution, bool presetSetByStep)
+    {
+        if (!config.UseRunTimeline || presetSetByStep)
+            return config;
+        return config with { Preset = TimelinePresetFor(execution.OutputFormatOverride) };
+    }
+
+    /// <summary>Whether a stored render config JSON names its <c>preset</c> itself (any casing, a non-null value).</summary>
+    public static bool PresetSetByStep(string? configJson) => NamesMember(configJson, nameof(TimelineRenderStepConfig.Preset));
+
+    /// <summary>
     /// The execution's chosen output resolution (short side in pixels), null for Auto. A stored value
     /// that is not one of <see cref="ReelBolt.Shared.Styles.OutputResolution.Allowed"/> is treated as
     /// Auto, so nothing but an allowed value ever sizes a canvas or a render argument.
@@ -214,7 +243,9 @@ public static class RunStyleOverrides
     /// Whether a stored <c>VideoCompile</c> config JSON sets <c>outputFit</c> itself (any casing, a non-null value).
     /// False for absent, null, unreadable or non-object JSON — the same as an unset fit.
     /// </summary>
-    public static bool OutputFitSetByStep(string? configJson)
+    public static bool OutputFitSetByStep(string? configJson) => NamesMember(configJson, nameof(VideoCompileStepConfig.OutputFit));
+
+    private static bool NamesMember(string? configJson, string member)
     {
         if (string.IsNullOrWhiteSpace(configJson))
             return false;
@@ -225,7 +256,7 @@ public static class RunStyleOverrides
                 return false;
             foreach (JsonProperty property in doc.RootElement.EnumerateObject())
             {
-                if (string.Equals(property.Name, nameof(VideoCompileStepConfig.OutputFit), StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(property.Name, member, StringComparison.OrdinalIgnoreCase))
                     return property.Value.ValueKind != JsonValueKind.Null;
             }
 

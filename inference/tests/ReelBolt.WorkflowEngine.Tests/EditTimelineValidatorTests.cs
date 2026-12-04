@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using AwesomeAssertions;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Editing;
@@ -63,6 +64,136 @@ public class EditTimelineValidatorTests
                 new Caption(Guid.NewGuid(), "C2", 10, 20, "Great shot \U0001F44D")));
 
         EditTimelineValidator.Validate(timeline, fixture.Context()).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_kept_caption_font_and_highlight_colour_are_validated_against_their_catalogues()
+    {
+        var fixture = new Fixture();
+        Caption Kept(string font, string highlightColor) =>
+            new(Guid.NewGuid(), "C1", 0, 10, "Hello", Font: font, HighlightColor: highlightColor);
+
+        EditTimelineValidator.Validate(Timeline(fixture, VideoTrack(Kept("Anton", "yellow"))), fixture.Context())
+            .IsValid.Should().BeTrue();
+
+        ValidationResult badFont = EditTimelineValidator.Validate(Timeline(fixture, VideoTrack(Kept("Comic Sans", "yellow"))), fixture.Context());
+        badFont.IsValid.Should().BeFalse();
+        badFont.Violations.Should().ContainSingle(v => v.Path.EndsWith(".font", StringComparison.Ordinal));
+
+        ValidationResult badColour = EditTimelineValidator.Validate(Timeline(fixture, VideoTrack(Kept("Anton", "red"))), fixture.Context());
+        badColour.IsValid.Should().BeFalse();
+        badColour.Violations.Should().ContainSingle(v => v.Path.EndsWith(".highlightColor", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Duplicate_item_track_and_marker_ids_are_refused()
+    {
+        var fixture = new Fixture();
+
+        Guid itemId = Guid.NewGuid();
+        MediaClip first = new(itemId, "A", 0, 50, fixture.OwnedFileRef);
+        MediaClip second = new(itemId, "B", 50, 100, fixture.OwnedFileRef);
+        EditTimelineValidator.Validate(Timeline(fixture, VideoTrack(first, second)), fixture.Context())
+            .Violations.Should().ContainSingle(v => v.Path == "tracks[0].items[1].id");
+
+        Guid trackId = Guid.NewGuid();
+        Track one = new(trackId, TrackKind.Video, "V1", null, 100, false, true, false, false, null, [new Caption(Guid.NewGuid(), "C1", 0, 10, "x")]);
+        Track two = new(trackId, TrackKind.Video, "V2", null, 100, false, true, false, false, null, [new Caption(Guid.NewGuid(), "C2", 0, 10, "y")]);
+        var twoTracks = new EditTimeline(Guid.NewGuid(), fixture.ProjectId, "t", Settings(), [one, two], []);
+        EditTimelineValidator.Validate(twoTracks, fixture.Context())
+            .Violations.Should().ContainSingle(v => v.Path == "tracks[1].id");
+
+        Guid markerId = Guid.NewGuid();
+        var withMarkers = new EditTimeline(Guid.NewGuid(), fixture.ProjectId, "t", Settings(), [VideoTrack()],
+            [new Marker(markerId, 0, "a", null, null, null), new Marker(markerId, 1, "b", null, null, null)]);
+        EditTimelineValidator.Validate(withMarkers, fixture.Context())
+            .Violations.Should().ContainSingle(v => v.Path == "markers[1].id");
+    }
+
+    [Fact]
+    public void Playback_rate_outside_the_render_clamp_is_refused()
+    {
+        var fixture = new Fixture();
+
+        MediaClip slow = new(Guid.NewGuid(), "slow", 0, 100, fixture.OwnedFileRef, PlaybackRate: 0.01);
+        EditTimelineValidator.Validate(Timeline(fixture, VideoTrack(slow)), fixture.Context())
+            .Violations.Should().ContainSingle(v => v.Path == "tracks[0].items[0].playbackRate");
+
+        MediaClip fast = new(Guid.NewGuid(), "fast", 0, 40, fixture.OwnedFileRef, PlaybackRate: 11);
+        EditTimelineValidator.Validate(Timeline(fixture, VideoTrack(fast)), fixture.Context())
+            .Violations.Should().ContainSingle(v => v.Path == "tracks[0].items[0].playbackRate");
+    }
+
+    [Fact]
+    public void A_stored_out_of_range_playback_rate_loads_clamped_but_a_fresh_body_is_refused()
+    {
+        var fixture = new Fixture();
+        MediaClip slow = new(Guid.NewGuid(), "slow", 0, 100, fixture.OwnedFileRef, PlaybackRate: 0.05);
+        MediaClip fast = new(Guid.NewGuid(), "fast", 100, 150, fixture.OwnedFileRef, PlaybackRate: 20);
+        EditTimeline stored = Timeline(fixture, VideoTrack(slow, fast));
+        string json = JsonSerializer.Serialize(stored, EditTimelineJson.Options);
+
+        EditTimeline loaded = JsonSerializer.Deserialize<EditTimeline>(json, EditTimelineJson.Options)!;
+        ((MediaClip)loaded.Tracks[0].Items[0]).PlaybackRate.Should().Be(0.1);
+        ((MediaClip)loaded.Tracks[0].Items[1]).PlaybackRate.Should().Be(10.0);
+        EditTimelineValidator.Validate(loaded, fixture.Context()).IsValid.Should().BeTrue("the clamped document can be saved");
+
+        EditTimeline bound = JsonSerializer.Deserialize<EditTimeline>(json, EditTimelineJson.BodyOptions)!;
+        ((MediaClip)bound.Tracks[0].Items[0]).PlaybackRate.Should().Be(0.05);
+        EditTimelineValidator.Validate(bound, fixture.Context()).Violations.Should()
+            .Contain(v => v.Path == "tracks[0].items[0].playbackRate");
+    }
+
+    [Fact]
+    public void ValidateStructure_catches_root_duplicate_ids_and_marker_duplicates()
+    {
+        var fixture = new Fixture();
+        Guid itemId = Guid.NewGuid();
+        EditTimeline duplicateItems = Timeline(fixture, VideoTrack(
+            new MediaClip(itemId, "A", 0, 50, fixture.OwnedFileRef),
+            new MediaClip(itemId, "B", 50, 100, fixture.OwnedFileRef)));
+
+        EditTimelineValidator.ValidateStructure(duplicateItems).Violations.Should()
+            .Contain(v => v.Path == "tracks[0].items[1].id");
+
+        Guid trackId = Guid.NewGuid();
+        Track one = new(trackId, TrackKind.Video, "V1", null, 100, false, true, false, false, null, [new Caption(Guid.NewGuid(), "C1", 0, 10, "x")]);
+        Track two = new(trackId, TrackKind.Video, "V2", null, 100, false, true, false, false, null, [new Caption(Guid.NewGuid(), "C2", 0, 10, "y")]);
+        EditTimelineValidator.ValidateStructure(new EditTimeline(Guid.NewGuid(), fixture.ProjectId, "t", Settings(), [one, two], []))
+            .Violations.Should().Contain(v => v.Path == "tracks[1].id");
+
+        Guid markerId = Guid.NewGuid();
+        EditTimeline duplicateMarkers = new(Guid.NewGuid(), fixture.ProjectId, "t", Settings(), [VideoTrack()],
+            [new Marker(markerId, 0, "a", null, null, null), new Marker(markerId, 1, "b", null, null, null)]);
+        EditTimelineValidator.ValidateStructure(duplicateMarkers).Violations.Should()
+            .Contain(v => v.Path == "markers[1].id");
+    }
+
+    [Fact]
+    public void A_null_marker_is_a_typed_violation_not_a_null_reference()
+    {
+        const string json = """
+            {"schemaVersion":2,"id":"0e4d2c1b-7a6f-4e3d-8c2b-1a0f9e8d7c60","projectId":"5b0f6c1e-2a3d-4c8e-9f10-1a2b3c4d5e60","name":"t","settings":{"width":1920,"height":1080,"rate":{"num":30,"den":1},"sampleRate":48000,"pixelAspect":{"num":1,"den":1},"aspectPolicy":"fit","startTimecodeFrames":0},"tracks":[],"markers":[null]}
+            """;
+        EditTimeline document = JsonSerializer.Deserialize<EditTimeline>(json, EditTimelineJson.BodyOptions)!;
+        var fixture = new Fixture();
+
+        ValidationResult full = EditTimelineValidator.Validate(document, fixture.Context());
+        full.IsValid.Should().BeFalse();
+        full.Violations.Should().Contain(v => v.Path == "markers[0]");
+
+        EditTimelineValidator.ValidateStructure(document).Violations.Should().Contain(v => v.Path == "markers[0]");
+    }
+
+    [Fact]
+    public void A_malformed_stored_item_type_is_a_json_error_not_an_invalid_operation()
+    {
+        const string json = """
+            {"schemaVersion":2,"id":"0e4d2c1b-7a6f-4e3d-8c2b-1a0f9e8d7c60","projectId":"5b0f6c1e-2a3d-4c8e-9f10-1a2b3c4d5e60","name":"t","settings":{"width":1920,"height":1080,"rate":{"num":30,"den":1},"sampleRate":48000,"pixelAspect":{"num":1,"den":1},"aspectPolicy":"fit","startTimecodeFrames":0},"tracks":[{"id":"11111111-2222-4333-8444-555555555501","kind":"video","name":"V1","height":64,"locked":false,"enabled":true,"mute":false,"solo":false,"items":[{"id":"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee01","type":123,"name":"c","recordIn":0,"recordOut":10,"playbackRate":0.05}]}],"markers":[]}
+            """;
+
+        Exception? error = Record.Exception(() => JsonSerializer.Deserialize<EditTimeline>(json, EditTimelineJson.Options));
+        error.Should().BeAssignableTo<JsonException>();
     }
 
     // ---------------------------------------------------------------------------------------

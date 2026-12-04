@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/config"
-	"github.com/vecchiotom/reelbolt/runner/internal/llmrelay"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/llmrelay"
 )
 
 // LocalModelHost is what the "Local model" screen needs from the runner. It is

@@ -114,11 +114,27 @@ Broadly, it can:
   run-resource subscription.
 - **Look at results** — get a download link for a render, ask what is on screen in it, save a render
   as a project file, upload a file or import one from a link, and check the credit balance.
-- **Read and change the brand design system** — colours, fonts and tagline as a draft, and reject or
-  decide pending changes. Approving a brand change is always done by you, in the app.
+- **Read and change the brand design system** — colours, fonts, tagline and product profile as a
+  draft, and reject or decide pending changes. Approving a brand change is always done by you, in the
+  app.
 - **Work with the picture open in the picture editor** — read what it is made of, look at what it
   actually shows, and make changes such as adding text, moving or deleting layers, changing the
   canvas, or running a paid picture tool.
+- **Create an edit timeline and stage changes on it** — a blank timeline or one from a run's step
+  result; then the spoken lines, shots, quiet gaps and moments in the footage, keeping lines,
+  removing items, trimming silence with a policy, adding a title, setting the look, placing a sound
+  and leaving a note. Changes are staged for you to accept in the editor; nothing is written to the
+  film by Claude Code.
+- **Work with voices and sound** — list and add library voices, save pronunciations, place a sound
+  on a moment, and use the free sound library. Cloned voices and hosted audio cleanups stay in the
+  app.
+- **Make objects and clips with avatars** — object avatars from files or a video, variants, imports
+  from the workspace library, and a generated clip showing up to three subjects. Making or changing
+  a person's avatar stays in the app.
+- **Keep and restore project versions, and copy community recipes** — save a restore point, name
+  what changed, restore named items, and copy a marketplace recipe into a project.
+- **Write the text to post with a finished video** — one version per platform, from the project's
+  own text; scheduling and publishing stay in the app.
 
 The footage-sharing permission on a step ("allow the footage to be sent") is yours to give, in the
 app. Claude Code cannot grant it and is refused if it tries.
@@ -128,12 +144,27 @@ written until you confirm. Starting a run, deleting something, and anything that
 costs money always come back to you first. The server does not show a confirmation card of its own,
 so Claude Code asks you itself before every write, run or paid action.
 
-**Admin tools are off by default.** Thirteen of the assistant's tools manage the deployment's own AI
-provider settings, agent skills and decision calibration, and require administrator rights. Unless they have been enabled for your account,
+**Admin tools are off by default.** Nine entries over MCP (thirteen tools in the app) manage the
+deployment's own AI provider settings, agent skills and decision calibration, and require
+administrator rights. Unless they have been enabled for your account,
 the catalog does not include them at all — they cannot be called by accident or by a cleverly worded
 request. When they are enabled they are listed, and they still check your own permissions on every
 call. Enabling them is a setting on your own account: switch on admin tools for MCP in your user
 settings in the ReelBolt web app, then reconnect. Claude Code cannot turn it on for itself.
+
+## What stays in the app
+
+The timeline works end to end over MCP: create, read, stage, accept or reject, undo with the
+editor's own edit ops, trim silence with a policy, attach to anchors, pin a screen, render and fetch. A few actions are
+deliberately the person's own, in the app:
+
+- **Scheduling or cancelling a social post.** It speaks in your name on a public channel, so it
+  needs your own click; Claude Code writes the text and you publish it.
+- **Creating, re-attesting, revoking or deleting a person's avatar**, and cloning a voice. Both need
+  the person's consent, given only in the app.
+- **Live collaboration, team steering, and exporting a timeline to another editing format.**
+
+The skills say which of these applies in each case, in plain words, before you hit it.
 
 ## What it costs
 
@@ -168,7 +199,26 @@ the source of truth rather than this README. The names this plugin's skills use:
 `EstimateWorkflowRun`, `CreateFromTemplate`, `ValidateWorkflow`, `SaveWorkflow`, `PatchWorkflow`,
 `CloneWorkflow`, `ExecuteWorkflow`, `ListWorkflowExecutions`, `GetWorkflowExecution`,
 `GetExecutionStatus`, `GetCreditBalance`, `GetOutput`, `LookAtOutput`, `GetDesignSystem`,
-`ListDesignChanges`, `SaveDesignSystem`, `DecideDesignChange`.
+`ListDesignChanges`, `SaveDesignSystem`, `DecideDesignChange`, `ListVideoEvents`,
+`DescribeVideoWindow`, `WritePostText`, `SaveOutputAsFile`, `ListProjectVersions`,
+`GetProjectChanges`, `SaveProjectVersion`, `RestoreProjectVersion`, `SearchMarketplaceRecipes`,
+`GetMarketplaceRecipe`, `CopyMarketplaceRecipe`.
+
+The **timeline** family is published alongside them, 31 tools in all: `CreateEditTimeline`,
+`CreateEditTimelineFromRun`, `ReadTimeline`, `DescribeTimelineItem`, `ListTimelineChanges`,
+`CheckTimeline`, `ApplyTimelineChanges`, `RejectTimelineChanges`, `ApplyTimelineOps`,
+`RenderTimeline`, `GetTimelineRender`, `GetMediaAnalysis`, `ReadProjectTranscript`, `KeepSpans`,
+`RemoveSpan`, `PlaceMusic`, `PlaceSound`, `AddTitle`, `AddGraphicAsset`, `PinScreen`,
+`ApplySilenceTrim`, `SetLook`, `AddMove`, `FollowSubject`, `AddRamp`, `AddFlash`,
+`ApplyRegionEffect`, `ReviseItem`, `RemoveItem`, `AddNote`, and the metered `AskSpecialist`. These
+take an optional `editTimelineId` to pick one timeline of the project.
+
+The tool set is the platform's, not one invented here, and `tools/list` from the server is the
+source of truth rather than this README. All seventeen timeline staging tools work today; accepting,
+rejecting, the editor's own edit ops with undo, silence trim, the analysis reads, anchors, screen
+pins and render/fetch are published too. See `skills/edit-timeline/SKILL.md`,
+`skills/cut-from-footage/SKILL.md`, `skills/render-and-fetch/SKILL.md`,
+`skills/snapping-points/SKILL.md` and `skills/pin-a-screen/SKILL.md`.
 
 Publishing is read-only over MCP: `ListSocialAccounts`, `ListScheduledPosts` and `GetPostPerformance`
 (a count that comes back null is "not available", never 0). There is no schedule or cancel tool in the
@@ -187,11 +237,26 @@ also accept an explicit `projectId` argument. See [`skills/inspect-run/SKILL.md`
 
 | Skill | Invoke with | What it does |
 |---|---|---|
-| `inspect-run` | `/reelbolt:inspect-run` | Reads a project's workflows, one run's status or detail, its outputs and the credit balance |
+| `start-here` | `/reelbolt:start-here` | The entry point: project, timeline, run and output explained; your first calls; which skill next |
+| `edit-timeline` | `/reelbolt:edit-timeline` | Creates or reads a timeline, stages changes, accepts or rejects the set, and applies the editor's ops with an undo |
+| `cut-from-footage` | `/reelbolt:cut-from-footage` | Cuts a recording down from its analysis, with lines, the editor's blade/trim/gap ops and `ApplySilenceTrim` (Remove/Cap/Pad/Mute) |
+| `snapping-points` | `/reelbolt:snapping-points` | Reads the analysis anchors and attaches items so a re-cut carries them; unplaced anchors |
+| `pin-a-screen` | `/reelbolt:pin-a-screen` | Pins content into a tracked screen, intent only, on a curved, reversed or held clip |
+| `render-and-fetch` | `/reelbolt:render-and-fetch` | Renders the revision you read and returns the short-lived film link |
+| `captions-and-subtitles` | `/reelbolt:captions-and-subtitles` | Burn-in, sidecar and translated subtitles through the `languages` recipe |
+| `voice-and-dubbing` | `/reelbolt:voice-and-dubbing` | Voices, the library, pronunciation, dubbing, redoing one spoken line, and the narration-gap refusals that are our side |
+| `music-and-sound` | `/reelbolt:music-and-sound` | The free sound library, placing a sound, music through a recipe, audio cleanup |
+| `motion-graphics-and-overlays` | `/reelbolt:motion-graphics-and-overlays` | Titles, overlays, screen inserts, object effects, and the editor-only motion tools |
+| `avatars-and-objects` | `/reelbolt:avatars-and-objects` | Objects, not people; the object statement; library import; clips with avatars |
+| `pictures` | `/reelbolt:pictures` | The picture and thumbnail editor: layers, canvas, paid AI tools, designed graphics |
 | `author-workflow` | `/reelbolt:author-workflow` | Recipe first, then validate → confirm → save in one call; small patches and clones |
 | `run-and-watch` | `/reelbolt:run-and-watch` | Starts a run and waits without blocking or polling in a loop |
-| `consent-and-budget` | `/reelbolt:consent-and-budget` | Footage-sharing consent, approvals, paid work, credits, limits and sign-in |
+| `inspect-run` | `/reelbolt:inspect-run` | Reads a project's workflows, one run's status or detail, its outputs and the credit balance; relays the run page's renderer sentence and the narration-gap refusals |
+| `outputs-and-publishing` | `/reelbolt:outputs-and-publishing` | Output links, keeping a render, shapes, post text, social reads, versions |
 | `design-system` | `/reelbolt:design-system` | Reads the brand design system, saves a draft, decides pending changes |
+| `consent-and-budget` | `/reelbolt:consent-and-budget` | Footage-sharing consent, approvals, paid work, credits, limits and sign-in |
+| `what-it-costs` | `/reelbolt:what-it-costs` | Free versus paid tools, pricing a run, holds and refunds, the limits |
+| `when-something-refuses` | `/reelbolt:when-something-refuses` | The refusal codes an MCP call returns and what to do next |
 
 ## Self-hosted deployments
 

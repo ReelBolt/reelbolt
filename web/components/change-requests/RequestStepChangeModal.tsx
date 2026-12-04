@@ -15,7 +15,7 @@ import { creditsNeededLine } from '@/lib/utils/billing';
 import { formatCredits } from '@/lib/utils/usage-labels';
 import type { RevisionRefusal } from '@/components/change-requests/revision-errors';
 import { useFormat, useT } from '@/i18n';
-import { costNote, crCopy, itemKindOf, itemName, keyCopy, shotOf, statusLabel, useCrT, valueLabel, type CrT } from './change-request-copy';
+import { costNote, crCopy, isUpToExactNote, itemKindOf, itemName, keyCopy, shotOf, statusLabel, useCrT, valueLabel, type CrT } from './change-request-copy';
 import { describeChangeRequestError } from './change-request-errors';
 import {
   buildChangeRequest, emptyForm, isDirect, isItemWording, overrideKind, startingDraft, visibleSpecs, type DraftValue, type FormState, type ItemDraft,
@@ -345,7 +345,9 @@ export function RequestStepChangeModal({
               )}
               {estimate?.billingEnabled && estimate.targetExactCredits != null && (
                 <Text size="sm" data-testid="change-request-exact" title={estimate.targetExactNote ?? undefined}>
-                  {CR_COPY.thisPart(formatCredits(estimate.targetExactCredits, fm.locale))}
+                  {isUpToExactNote(estimate.targetExactNote)
+                    ? CR_COPY.thisPartUpTo(formatCredits(estimate.targetExactCredits, fm.locale))
+                    : CR_COPY.thisPart(formatCredits(estimate.targetExactCredits, fm.locale))}
                 </Text>
               )}
               {needs && <Text size="sm" data-testid="change-request-needs">{needs}</Text>}

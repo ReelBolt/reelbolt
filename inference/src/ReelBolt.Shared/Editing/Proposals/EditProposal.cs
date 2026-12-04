@@ -86,7 +86,21 @@ public class EditProposalOutput
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Failed { get; set; }
+
+    /// <summary>Set only by the editor-host tool loop: counts of what the helper read and wrote (never ids). Null for the one-shot call.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public EditorHostLog? Host { get; set; }
+
+    /// <summary>
+    /// Set only by the editor-host tool loop when it stopped at the quoted cost ceiling before another model call.
+    /// A stable code, never model text.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? BudgetStop { get; set; }
 }
+
+/// <summary>"What it read": counts of one tool-loop session. No ids, no names.</summary>
+public sealed record EditorHostLog(int Rounds, int Reads, int Writes, int Refused, int Unsupported);
 
 /// <summary>One accept-or-reject unit of a proposal: a label, the ops it compiles to (TS engine op JSON), the items it touches.</summary>
 public sealed record EditProposalGroup(

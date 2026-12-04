@@ -32,7 +32,7 @@ import type { ShellStateCtx } from '../useShellState';
 
 /** The Media pool views and the Edit page's left and right tab groups. A view hook: it returns elements and keeps no state. */
 export function useSidePanelsView(ctx: ShellStateCtx) {
-  const { store, seedStepResultId, offeredSourceRef, rate, readOnly, placeChosen, projectId, placePoolSource, poolMarksRef, openSource, placePoolItem, mediaBinsTarget, mediaDetailTarget, markerRows, seek, addMarker, dispatch, doc, ui, selectedFileId, applyBatch, startAudition, timelineId, onSetProperty, proxyUrlFor, history, cursor, undo, redo, linkOptions, relinkOptions, editing, hdrKindFor, stabilizeFor, gradeLutStatus, probeFor, activateViewerTool, pool, extractAudio, assistHelper, setGhostState, revision, onRestore, refreshRevisions, leftTab, setLeftTab, rightTab, setRightTab } = ctx;
+  const { store, seedStepResultId, offeredSourceRef, rate, readOnly, placeChosen, projectId, placePoolSource, poolMarksRef, openSource, placePoolItem, mediaBinsTarget, mediaDetailTarget, markerRows, seek, addMarker, dispatch, doc, ui, selectedFileId, applyBatch, startAudition, timelineId, onSetProperty, proxyUrlFor, history, cursor, undo, redo, linkOptions, relinkOptions, editing, hdrKindFor, stabilizeFor, gradeLutStatus, probeFor, activateViewerTool, pool, extractAudio, assistHelper, setGhostState, revision, onRestore, refreshRevisions, leftTab, setLeftTab, rightTab, setRightTab, save } = ctx;
   const tx = useT('editor.editorWorkspace');
   // The Media workspace's clip actions: put the selected source (or its marked range) on the timeline.
   const poolClipActions = (item: MediaPoolItem, marks: Marks) => {
@@ -219,6 +219,7 @@ export function useSidePanelsView(ctx: ShellStateCtx) {
           probeFor={probeFor}
           projectId={projectId}
           onActivateViewerTool={activateViewerTool}
+          unplacedAnchors={save.unplacedAnchors}
           mediaClipActions={(item, trackKind) =>
             trackKind === 'video' ? (
               <ExtractAudioButton

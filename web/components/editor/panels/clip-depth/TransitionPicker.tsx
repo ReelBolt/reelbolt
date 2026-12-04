@@ -19,7 +19,7 @@ import {
   transitionParity,
   type Seam,
 } from '@/lib/editing/clip-depth';
-import type { EditTimeline, Rational, Transition } from '@/lib/editing/types';
+import { SEAM_AUDIO_WORDS, type EditTimeline, type Rational, type Transition } from '@/lib/editing/types';
 import { useRefusalToast } from '../../shell/refusal-toast';
 import { TransitionThumb } from './MotionThumb';
 import classes from './clip-depth.module.css';
@@ -189,6 +189,38 @@ export interface TransitionEditorProps {
   onDone?: () => void;
 }
 
+type SeamAudioWord = (typeof SEAM_AUDIO_WORDS)[number];
+type AudioRampChoice = SeamAudioWord | 'inherit';
+
+/** C2: the audio ramp across the seam. An absent field inherits the program's seam audio, so Inherit writes null and None the explicit word. */
+function AudioRampSelect({ transition, readOnly, onApply }: { transition: Transition; readOnly: boolean; onApply: (ops: EditOp[], label: string) => void }) {
+  const t = useT('editor.panels.clip-depth.transitionPicker');
+  const labelOf = (ramp: AudioRampChoice) =>
+    ramp === 'inherit' ? t('audioRampInherit') : ramp === 'crossfade' ? t('audioRampCrossfade') : ramp === 'dipToSilence' ? t('audioRampDipToSilence') : t('audioRampNone');
+  const current: AudioRampChoice = transition.audioRamp ?? 'inherit';
+  const choices: readonly AudioRampChoice[] = ['inherit', ...SEAM_AUDIO_WORDS];
+  return (
+    <Select
+      size="xs"
+      label={t('audioRamp')}
+      data={choices.map((ramp) => ({ value: ramp, label: labelOf(ramp) }))}
+      value={current}
+      allowDeselect={false}
+      disabled={readOnly}
+      comboboxProps={{ withinPortal: true }}
+      onChange={(next) => {
+        const choice = next as AudioRampChoice | null;
+        if (choice === null || choice === current) return;
+        onApply(
+          [{ type: 'setProperty', itemId: transition.id, key: 'audioRamp', value: choice === 'inherit' ? null : choice }],
+          t('changeAudioRamp', { v1: labelOf(choice) }),
+        );
+      }}
+      data-testid="transition-audio-ramp"
+    />
+  );
+}
+
 /** The seam menu of an existing transition: change the word (the item name follows) or remove it. */
 export function TransitionEditor({ transition, cutFrame, readOnly, onApply, onDone }: TransitionEditorProps) {
   const t = useT('editor.panels.clip-depth.transitionPicker');
@@ -207,6 +239,7 @@ export function TransitionEditor({ transition, cutFrame, readOnly, onApply, onDo
       <WordGrid value={transition.transitionType} onPick={pick} readOnly={readOnly} />
       <MoreSelect value={transition.transitionType} onPick={pick} readOnly={readOnly} />
       <ParityLine type={transition.transitionType} />
+      <AudioRampSelect transition={transition} readOnly={readOnly} onApply={onApply} />
       <Button
         size="compact-sm"
         variant="light"

@@ -23,7 +23,7 @@ namespace ReelBolt.WorkflowEngine.Tests.Styles;
 /// +prompted-region-effects-1+reframe-knots-28+mask-gap-check-2 and
 /// 2026-10-17.insert-smoothing-content-sub-shots-6+prompted-region-effects-1+mask-gap-check-2; before
 /// that, schema v8 with the prompted-region-effects VideoSegmentation fingerprint line, then the merged
-/// VideoCompile revision 2026-10-19.whole-shots-target-length-27+prompted-region-effects-1
+/// (train re-pin for sentence-cuts-1+speech-node-1+motion-reason-1: without +motion-reason-1 the keys were the previous pins) (re-recorded on purpose for word-source-index-1 and speech-node-1, S48) VideoCompile revision 2026-10-19.whole-shots-target-length-27+prompted-region-effects-1
 /// +reframe-knots-28, then the P1 and P2 compile revisions, merged P0+P1+P2; the new null config
 /// members alone leave the keys unchanged).
 /// </summary>
@@ -81,7 +81,13 @@ public class RunStyleCacheKeyGoldenTests
         // And again for +region-mask-crop-geometry-1 (VideoCompile revision tag only).
         // And again when it went v10 -> v11 (the video-enhance VideoUpscale and FrameInterpolation provider-fingerprint lines): the version string moved and the resolved-provider fingerprint gained the new capability lines. Recorded after merging master.
         // And again for SchemaVersion v12 (the VideoOutpaint fingerprint line: the version string moved and the resolved-provider fingerprint gained one more capability line).
-        Key(new WorkflowExecution()).Should().StartWith("bf411b6a136f4b53503b8c37eecf9e2fcf987de46bf1b2010c").And.HaveLength(64);
+        // And again for +sentence-cuts-1 (VideoCompile revision tag only; S46: cuts land on sentence boundaries, so cached compiles must miss).
+        // Re-pinned for the combined revision tags of the end-on-sentence and word-timings branches (+sentence-end-snap-1, +word-timings-1, +speech-units-1+snap-cuts-1).
+        // Re-pinned on purpose for +length-at-units-2 (VideoCompile, S57: the target-length fit ends spans on speech-unit boundaries) on top of the S56 combined tags: a363b892... before.
+        // Re-pinned on purpose for +end-snap-reach-1 (VideoCompile, S57: the end snap moves forward only within 0.30 s and never into another span's footage): 5fa7d302... before.
+        // Re-pinned on purpose for +inverted-span-2 (VideoCompile: a Keep span whose end id comes before its start id plays the range covering both ids): 9a5415e6... before.
+        // Re-pinned on purpose for +length-fill-1 (VideoCompile): the length fit grows a short cut by whole units inside the kept footage; only the revision tag moved.
+        Key(new WorkflowExecution()).Should().StartWith("b77ff22f232c809baad971447e539c40dc9e897a3744e71b").And.HaveLength(64);
     }
 
     [Fact]
@@ -97,7 +103,12 @@ public class RunStyleCacheKeyGoldenTests
         // And again for +region-mask-crop-geometry-1 (VideoCompile revision tag only).
         // And again for SchemaVersion v11 (same reason).
         // And again for SchemaVersion v12 (the VideoOutpaint fingerprint line; only the version string moved).
-        Key(Styled()).Should().StartWith("a944c8ee0c1732b6572d07f460de1879cce68399561ab6e226").And.HaveLength(64);
+        // And again for +sentence-cuts-1 (VideoCompile revision tag only; S46: cuts land on sentence boundaries, so cached compiles must miss).
+        // Re-pinned on purpose for +length-at-units-2 (VideoCompile, S57: the target-length fit ends spans on speech-unit boundaries) on top of the S56 combined tags: deb97edc... before.
+        // Re-pinned on purpose for +end-snap-reach-1 (VideoCompile, S57: the end snap moves forward only within 0.30 s and never into another span's footage): 7a301072... before.
+        // Re-pinned on purpose for +inverted-span-2 (VideoCompile: a Keep span whose end id comes before its start id plays the range covering both ids): e0ce4f3b... before.
+        // Re-pinned on purpose for +length-fill-1 (VideoCompile): the length fit grows a short cut by whole units inside the kept footage; only the revision tag moved.
+        Key(Styled()).Should().StartWith("7af2aaeca4882d803da199e17c4b84239334fa70a19ef9d").And.HaveLength(64);
     }
 
 }

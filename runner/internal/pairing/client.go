@@ -30,7 +30,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // RFC 8628 error codes the server can answer with. Anything else is reported

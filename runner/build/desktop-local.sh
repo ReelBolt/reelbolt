@@ -160,9 +160,9 @@ deb_version=$(printf '%s' "$version" | sed 's/^v//')
 service_origin="${REELBOLT_SERVICE_ORIGIN:-https://reelbolt.ai}"
 service_origin="${service_origin%/}"
 telemetry_stamp="${REELBOLT_TELEMETRY_ENDPOINT_STAMP:-$service_origin/runner/telemetry/v1/reports}"
-telemetry_ldflag="-X github.com/vecchiotom/reelbolt/runner/internal/config.ServiceOrigin=$service_origin"
+telemetry_ldflag="-X github.com/ReelBolt/reelbolt/runner/internal/config.ServiceOrigin=$service_origin"
 if [ "$telemetry_stamp" != "none" ]; then
-	telemetry_ldflag="$telemetry_ldflag -X github.com/vecchiotom/reelbolt/runner/internal/telemetry.CollectorEndpoint=$telemetry_stamp"
+	telemetry_ldflag="$telemetry_ldflag -X github.com/ReelBolt/reelbolt/runner/internal/telemetry.CollectorEndpoint=$telemetry_stamp"
 fi
 deb_step='
 if [ "'"$build_deb"'" = yes ]; then

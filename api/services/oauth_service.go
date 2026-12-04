@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ReelBolt/reelbolt/config"
+	"github.com/ReelBolt/reelbolt/models"
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/vecchiotom/reelbolt/config"
-	"github.com/vecchiotom/reelbolt/models"
 )
 
 // The MCP OAuth authorization server's shared primitives (docs/design/mcp-oauth.md §3-§5).
@@ -159,6 +159,12 @@ func isBase64URLChar(c rune) bool {
 // now is passed in rather than read here so one token exchange uses one clock: the caller stamps the
 // refresh row and computes expires_in from the same instant, and a test can drive the whole flow.
 func GenerateOAuthAccessToken(user *models.ApplicationUser, m *ActiveMembership, scope, termsVersion, privacyVersion string, now time.Time) (string, time.Time, error) {
+	return GenerateOAuthAccessTokenForListing(user, m, scope, termsVersion, privacyVersion, "", now)
+}
+
+// GenerateOAuthAccessTokenForListing is GenerateOAuthAccessToken plus the `mcpListing` claim, which
+// binds the token to one connector-directory listing. An empty listing omits the claim.
+func GenerateOAuthAccessTokenForListing(user *models.ApplicationUser, m *ActiveMembership, scope, termsVersion, privacyVersion, listing string, now time.Time) (string, time.Time, error) {
 	if strings.TrimSpace(scope) == "" {
 		return "", time.Time{}, errors.New("oauth access token requires a non-empty scope")
 	}
@@ -174,6 +180,7 @@ func GenerateOAuthAccessToken(user *models.ApplicationUser, m *ActiveMembership,
 		TermsVersion:       termsVersion,
 		PrivacyVersion:     privacyVersion,
 		Scope:              scope,
+		McpListing:         listing,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    config.Cfg.JWTIssuer,
 			Audience:  jwt.ClaimStrings{config.Cfg.JWTAudience},

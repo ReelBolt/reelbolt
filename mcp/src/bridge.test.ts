@@ -2,13 +2,20 @@ import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type {
+  CatalogPrompt,
   CatalogResponse,
   CatalogToolAnnotations,
 } from "./apiClient.js";
+import { readPrompts } from "./apiClient.js";
 import {
+  DEFAULT_INSTRUCTIONS,
+  fetchGuidance,
+  renderPrompt,
   injectContextWrapper,
   makeProxyServer,
   splitContext,
+  toMcpContent,
+  withResourceLinks,
 } from "./bridge.js";
 import type {
   CallResult,
@@ -33,6 +40,7 @@ interface RecordedCall {
   arguments: Record<string, unknown>;
   context: Record<string, unknown> | undefined;
   token: string | undefined;
+  client?: { title?: string; name?: string };
 }
 
 /**
@@ -43,6 +51,8 @@ interface RecordedCall {
 type StubApiClient = ReelBoltApiClient & {
   calls: RecordedCall[];
   setCallBehavior: (b: "ok" | "throw") => void;
+  /** The next tool-call answer (used once); defaults to the echo. */
+  nextResult?: CallResult;
 };
 
 function makeStubApiClient(catalog: CatalogResponse): StubApiClient {
@@ -59,10 +69,15 @@ function makeStubApiClient(catalog: CatalogResponse): StubApiClient {
       }
       return catalog;
     },
-    async callTool(name, args, context, token): Promise<CallResult> {
-      calls.push({ name, arguments: args, context, token });
+    async callTool(name, args, context, token, _listing, client): Promise<CallResult> {
+      calls.push({ name, arguments: args, context, token, client });
       if (callBehavior === "throw") {
         throw new Error("callTool: API returned 500 (simulated)");
+      }
+      if (apiClient.nextResult) {
+        const next = apiClient.nextResult;
+        apiClient.nextResult = undefined;
+        return next;
       }
       return {
         content: [{ type: "text", text: JSON.stringify({ echoedName: name }) }],
@@ -290,6 +305,7 @@ test("injectContextWrapper adds the context property and preserves existing prop
       projectId: { type: "string", format: "uuid" },
       workflowId: { type: "string", format: "uuid" },
       imageDocumentId: { type: "string", format: "uuid" },
+      editTimelineId: { type: "string", format: "uuid" },
     },
   });
   // Existing prop preserved
@@ -310,6 +326,7 @@ test("injectContextWrapper creates properties when absent and does not add to re
         projectId: { type: "string", format: "uuid" },
         workflowId: { type: "string", format: "uuid" },
         imageDocumentId: { type: "string", format: "uuid" },
+        editTimelineId: { type: "string", format: "uuid" },
       },
     },
   });
@@ -609,5 +626,261 @@ test("protocol: tools/list with an unreachable API surfaces a JSON-RPC error, no
     assert.equal((list.error as { code: number }).code, -32603, `expected -32603, got ${JSON.stringify(list.error)}`);
   } finally {
     await server.close();
+  }
+});
+
+/* ---------------------------------------------------------------------------
+ * GetOutput -> resource_link (MCP 2025-06-18)
+ * ------------------------------------------------------------------------- */
+
+const getOutputText = JSON.stringify({
+  projectName: "Launch",
+  appLink: "https://app.example.com/app/projects/p/workflows/w/executions/e",
+  output: { id: "o", kind: "render", name: "final.mp4", mimeType: "video/mp4" },
+  link: { url: "https://app.example.com/api/v1/output-links/tok.mac", expiresAt: "2026-11-27T10:15:00Z" },
+});
+
+test("withResourceLinks: GetOutput with a link adds resource_link items after the unchanged text", () => {
+  const text = [{ type: "text" as const, text: getOutputText }];
+  const out = withResourceLinks("GetOutput", text, false) as Array<Record<string, unknown>>;
+  assert.equal(out.length, 3);
+  assert.deepEqual(out[0], text[0]);
+  assert.equal(out[1].type, "resource_link");
+  assert.equal(out[1].uri, "https://app.example.com/api/v1/output-links/tok.mac");
+  assert.equal(out[1].name, "final.mp4");
+  assert.equal(out[1].mimeType, "video/mp4");
+  assert.equal(out[2].type, "resource_link");
+  assert.equal(out[2].uri, "https://app.example.com/app/projects/p/workflows/w/executions/e");
+  assert.doesNotMatch(String(out[2].uri), /tok|token|\?/);
+});
+
+test("withResourceLinks: other tools, errors, non-JSON and link-less results pass through untouched", () => {
+  const text = [{ type: "text" as const, text: getOutputText }];
+  assert.equal(withResourceLinks("GetProject", text, false), text);
+  assert.equal(withResourceLinks("GetOutput", text, true), text);
+  const plain = [{ type: "text" as const, text: "not json" }];
+  assert.equal(withResourceLinks("GetOutput", plain, false), plain);
+  const refusal = [{ type: "text" as const, text: JSON.stringify({ error: "not found" }) }];
+  assert.equal(withResourceLinks("GetOutput", refusal, false), refusal);
+});
+
+/* ---------------------------------------------------------------------------
+ * Frames as image content (F11)
+ * ------------------------------------------------------------------------- */
+
+test("toMcpContent: an image block becomes exactly { type, data, mimeType }; text passes through", () => {
+  const text = { type: "text" as const, text: "{}" };
+  const out = toMcpContent([
+    text,
+    { type: "image", data: "/9j/4AAQSkZJRg==", mimeType: "image/jpeg", extra: "x" } as never,
+  ]) as Array<Record<string, unknown>>;
+  assert.equal(out.length, 2);
+  assert.equal(out[0], text);
+  assert.deepEqual(out[1], { type: "image", data: "/9j/4AAQSkZJRg==", mimeType: "image/jpeg" });
+});
+
+test("toMcpContent: malformed or oversized image blocks are dropped, never forwarded", () => {
+  const bad = [
+    { type: "image", mimeType: "image/jpeg" },
+    { type: "image", data: "", mimeType: "image/jpeg" },
+    { type: "image", data: "not base64!", mimeType: "image/jpeg" },
+    { type: "image", data: "QUJD", mimeType: "text/html" },
+    { type: "image", data: "A".repeat(1_400_004), mimeType: "image/jpeg" },
+  ] as never;
+  assert.deepEqual(toMcpContent(bad), []);
+});
+
+/* ---------------------------------------------------------------------------
+ * outputSchema and structuredContent (F10)
+ * ------------------------------------------------------------------------- */
+
+test("outputSchema is listed only where the API sent one, and structuredContent rides next to the unchanged text", async () => {
+  const schema = { type: "object", additionalProperties: true, properties: { balance: { type: "number" } } };
+  const catalog: CatalogResponse = {
+    tools: [
+      { name: "GetCreditBalance", description: "d", inputSchema: { type: "object", properties: {} }, outputSchema: schema },
+      { name: "GetProject", description: "d", inputSchema: { type: "object", properties: {} } },
+    ],
+  };
+  const session = startSession(catalog);
+  try {
+    const list = await session.transport.request({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const tools = (list.result as { tools: Array<Record<string, unknown>> }).tools;
+    assert.deepEqual(tools.find((t) => t.name === "GetCreditBalance")!.outputSchema, schema);
+    assert.equal("outputSchema" in tools.find((t) => t.name === "GetProject")!, false);
+
+    const text = JSON.stringify({ billingEnabled: true, balance: 12.5 });
+    session.apiClient.nextResult = {
+      content: [{ type: "text", text }],
+      isError: false,
+      structuredContent: { billingEnabled: true, balance: 12.5 },
+    };
+    const call = await session.transport.request({
+      jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "GetCreditBalance", arguments: {} },
+    });
+    const result = call.result as { content: Array<{ text: string }>; structuredContent?: unknown };
+    assert.equal(result.content[0].text, text, "the text block is unchanged");
+    assert.deepEqual(result.structuredContent, { billingEnabled: true, balance: 12.5 });
+
+    // A text-only answer, and an error answer carrying structured content, both have none.
+    const plain = await session.transport.request({
+      jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "GetProject", arguments: {} },
+    });
+    assert.equal("structuredContent" in (plain.result as object), false);
+    session.apiClient.nextResult = { content: [{ type: "text", text: "x" }], isError: true, structuredContent: { a: 1 } };
+    const failed = await session.transport.request({
+      jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "GetCreditBalance", arguments: {} },
+    });
+    assert.equal("structuredContent" in (failed.result as object), false);
+  } finally {
+    await session.close();
+  }
+});
+
+/* ---------------------------------------------------------------------------
+ * fetchGuidance: the API's per-listing instructions and prompts, never a failure
+ * ------------------------------------------------------------------------- */
+const PROMPT: CatalogPrompt = {
+  name: "failed-runs",
+  title: "Which runs failed",
+  description: "Look at the last five runs.",
+  arguments: [{ name: "project", description: "The project.", required: false, default: "my ReelBolt project" }],
+  text: "Show me the last five runs in {project} and tell me which ones failed.",
+};
+
+test("fetchGuidance returns the catalog's instructions and prompts and sends the caller's token and the listing", async () => {
+  const seen: (string | undefined)[][] = [];
+  const api = {
+    catalog: async (token: string | undefined, listing?: string) => {
+      seen.push([token, listing]);
+      return { tools: [], instructions: "Lead. Create: x.", prompts: [PROMPT] };
+    },
+  } as unknown as ReelBoltApiClient;
+  assert.deepEqual(await fetchGuidance(api, "tok", "claude"), { instructions: "Lead. Create: x.", prompts: [PROMPT] });
+  assert.deepEqual(seen, [["tok", "claude"]]);
+  // No listing (plain /mcp) or no token: no API call.
+  assert.deepEqual(await fetchGuidance(api, "tok", undefined), {});
+  assert.deepEqual(await fetchGuidance(api, undefined, "claude"), {});
+  assert.equal(seen.length, 1);
+});
+
+test("fetchGuidance is empty on an error and on a slow API", async () => {
+  const failing = {
+    catalog: async () => {
+      throw new Error("down");
+    },
+  } as unknown as ReelBoltApiClient;
+  assert.equal((await fetchGuidance(failing, "tok", "claude")).instructions, undefined);
+  let aborted = false;
+  const slow = {
+    catalog: (_t: unknown, _l: unknown, signal?: AbortSignal) =>
+      new Promise(() => {
+        signal?.addEventListener("abort", () => {
+          aborted = true;
+        });
+      }),
+  } as unknown as ReelBoltApiClient;
+  assert.equal((await fetchGuidance(slow, "tok", "claude", 20)).prompts, undefined);
+  assert.equal(aborted, true, "the timeout aborts the request");
+  assert.match(DEFAULT_INSTRUCTIONS, /never a tool argument/);
+});
+
+test("renderPrompt fills the argument, falls back to the default, and keeps a value to one bounded line", () => {
+  assert.equal(
+    renderPrompt(PROMPT, { project: "Harbour film" }),
+    "Show me the last five runs in Harbour film and tell me which ones failed."
+  );
+  assert.equal(
+    renderPrompt(PROMPT, undefined),
+    "Show me the last five runs in my ReelBolt project and tell me which ones failed."
+  );
+  assert.equal(renderPrompt(PROMPT, { project: "  " }), renderPrompt(PROMPT, undefined));
+  assert.equal(renderPrompt(PROMPT, { project: 7 }), renderPrompt(PROMPT, undefined));
+  const long = renderPrompt(PROMPT, { project: "a\nb\n".repeat(200) });
+  assert.ok(!long.includes("\n"));
+  assert.ok(long.length < 300);
+});
+
+test("readPrompts keeps well-formed prompts and drops the rest", () => {
+  assert.deepEqual(readPrompts([PROMPT, { name: "x" }, null, "y", { name: "z", text: "t" }]).map((p) => p.name), [
+    "failed-runs",
+    "z",
+  ]);
+  assert.deepEqual(readPrompts(undefined), []);
+});
+
+test("prompts: advertised, listed and filled in only when the session has prompts", async () => {
+  const withPrompts = new LoopbackTransport();
+  const server = makeProxyServer({ apiClient: makeStubApiClient(makeStubCatalog()), getAuthToken: () => "t", prompts: [PROMPT] });
+  server.connect(withPrompts);
+  const without = new LoopbackTransport();
+  const plain = makeProxyServer({ apiClient: makeStubApiClient(makeStubCatalog()), getAuthToken: () => "t" });
+  plain.connect(without);
+  const init = {
+    jsonrpc: "2.0" as const,
+    id: 1,
+    method: "initialize",
+    params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "c", version: "1" } },
+  };
+  try {
+    const a = (await withPrompts.request(init)).result as { capabilities: Record<string, unknown> };
+    assert.ok("prompts" in a.capabilities);
+    const b = (await without.request(init)).result as { capabilities: Record<string, unknown> };
+    assert.equal("prompts" in b.capabilities, false, "no prompts, no capability");
+
+    withPrompts.notify({ jsonrpc: "2.0", method: "notifications/initialized" });
+    const list = (await withPrompts.request({ jsonrpc: "2.0", id: 2, method: "prompts/list" })).result as {
+      prompts: { name: string; arguments: { name: string; required: boolean }[] }[];
+    };
+    assert.equal(list.prompts[0].name, "failed-runs");
+    assert.deepEqual(list.prompts[0].arguments, [{ name: "project", description: "The project.", required: false }]);
+
+    const got = (
+      await withPrompts.request({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "prompts/get",
+        params: { name: "failed-runs", arguments: { project: "Harbour film" } },
+      })
+    ).result as { messages: { role: string; content: { text: string } }[] };
+    assert.equal(got.messages[0].role, "user");
+    assert.equal(got.messages[0].content.text, "Show me the last five runs in Harbour film and tell me which ones failed.");
+
+    const unknown = await withPrompts.request({ jsonrpc: "2.0", id: 4, method: "prompts/get", params: { name: "nope" } });
+    assert.equal((unknown.error as { code?: number } | undefined)?.code, -32602);
+
+    const none = await without.request({ jsonrpc: "2.0", id: 5, method: "prompts/list" });
+    assert.equal((none.error as { code?: number } | undefined)?.code, -32601, "plain /mcp answers method not found");
+  } finally {
+    await server.close();
+    await plain.close();
+  }
+});
+
+test("tools/call passes the initialize clientInfo (title, else name) to the API client; none when absent", async () => {
+  for (const [clientInfo, expected] of [
+    [{ name: "chatgpt-mcp", title: "ChatGPT", version: "1" }, { title: "ChatGPT", name: "chatgpt-mcp" }],
+    [{ name: "ChatGPT", version: "1" }, { name: "ChatGPT" }],
+    [undefined, undefined],
+  ] as const) {
+    const session = startSession(makeStubCatalog());
+    try {
+      await session.transport.request({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2024-11-05", capabilities: {}, ...(clientInfo ? { clientInfo } : {}) },
+      });
+      session.transport.notify({ jsonrpc: "2.0", method: "notifications/initialized" });
+      await session.transport.request({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "ListProjects", arguments: {} },
+      });
+      assert.deepEqual(session.apiClient.calls[0].client, expected);
+    } finally {
+      await session.close();
+    }
   }
 });

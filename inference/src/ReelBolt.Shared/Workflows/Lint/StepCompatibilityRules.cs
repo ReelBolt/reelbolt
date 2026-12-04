@@ -169,7 +169,7 @@ public static class LintArgs
 public sealed record LintFinding
 {
     /// <summary>Builds a finding. <paramref name="message"/>'s text is the English message; its args the tokens.</summary>
-    /// <param name="ruleId">The rule id, <c>WL000</c>…<c>WL034</c>.</param>
+    /// <param name="ruleId">The rule id, <c>WL000</c>…<c>WL040</c>.</param>
     /// <param name="severity">The severity.</param>
     /// <param name="stepOrder">The step the finding is about, or null for a workflow-level finding.</param>
     /// <param name="message">The sentence and its tokens.</param>
@@ -236,7 +236,7 @@ public enum LintBriefField
 /// One row of the rule table: the id, name, default severity, what it needs and produces (the facts the
 /// step catalog reads), the plain-language message and the fix kind.
 /// </summary>
-/// <param name="Id">Stable id, <c>WL001</c> to <c>WL034</c>. Append only.</param>
+/// <param name="Id">Stable id, <c>WL001</c> to <c>WL040</c>. Append only.</param>
 /// <param name="Name">Short kebab-case name.</param>
 /// <param name="Severity">The severity the rule reports (WL012 downgrades its brief-only variant, see the linter).</param>
 /// <param name="Description">When the rule fires, in one sentence of plain words.</param>
@@ -472,7 +472,40 @@ public static class StepCompatibilityRules
             "A VideoGenerate step shows an avatar or an object, and its model takes no pictures at all (a text-only route). The step is refused before anything is charged; the model is never changed for you.",
             ["a model that takes pictures, to show an avatar"], None,
             "The {step} shows an avatar or an object, but its model {model} takes no pictures. {hint}",
-            LintFixKind.ChooseModel)
+            LintFixKind.ChooseModel),
+        // ---- timeline lanes (docs/design/shared-project-engine.md "Lanes and the dependency graph"), appended ----
+        new("WL035", "parallel-lanes-conflict", LintSeverity.Error,
+            "A Parallel step's members write the same timeline lane, or one of them writes the cut lane (anything that changes program time), or its lane declaration does not cover every member (a member count that differs from the agent count, or no declaration while another step declares lanes). Only members with disjoint write lanes and no cut-class write can run side by side.",
+            ["Parallel members with disjoint write lanes, none of them cut"], None,
+            "The {step} lets its members write the same lane or the cut. Give each member its own lane and move the cut out of the parallel step.",
+            LintFixKind.ChangeSetting),
+        new("WL036", "timeline-writer-without-analysis", LintSeverity.Warning,
+            "A step declares that it writes timeline lanes, and no video analysis comes before it, so its tools have nothing to read.",
+            ["an earlier video analysis step"], None,
+            "The {step} writes timeline lanes, but no video analysis comes before it, so it has nothing to look at.",
+            LintFixKind.AddStep),
+        new("WL037", "timeline-lane-never-written", LintSeverity.Warning,
+            "A step declares that it reads a timeline lane, and no earlier step writes that lane.",
+            ["an earlier step that writes each lane this step reads"], None,
+            "The {step} reads the {lane} lane, but no earlier step writes it, so it will always be empty.",
+            LintFixKind.ChangeSetting),
+        new("WL038", "timeline-lane-unknown", LintSeverity.Error,
+            "A step declares a timeline lane name that does not exist. Lane names are an exact, closed list.",
+            ["only lane names from the closed list"], None,
+            "The {step} names a timeline lane that does not exist, so its lanes cannot be trusted.",
+            LintFixKind.ChangeSetting),
+        // ---- the team step (docs/design/shared-project-engine.md "The team"), appended ----
+        new("WL039", "team-roster-invalid", LintSeverity.Error,
+            "A Team step names a member, adviser or reviewer that is missing, is the team itself, is not a step an agent runs, or already belongs to another team. The team would not start.",
+            ["member steps that are agent steps of the same workflow, each in one team only"], None,
+            "The {step} names {member} as a team seat, but {problem}.",
+            LintFixKind.RetargetReference),
+        // ---- the whole-workflow team (docs/design/shared-project-engine.md "Team shape two"), appended ----
+        new("WL040", "team-workflow-invalid", LintSeverity.Error,
+            "A whole-workflow Team has no agent node to seat, more agent nodes than a team may hold, asks for a station that does not exist, has a lane that is read but never written, or has no session credit ceiling. The team would not start.",
+            ["at least one and at most eight agent nodes, existing stations, a writer for every lane that is read, a session ceiling"], None,
+            "The whole-workflow {step} cannot start: {problem}.",
+            LintFixKind.ChangeSetting)
     ];
 
     /// <summary>
@@ -508,7 +541,13 @@ public static class StepCompatibilityRules
         ["WL025"] = Of(StepType.VideoCompile),
         ["WL026"] = Of(StepType.Voiceover),
         ["WL027"] = Of(StepType.VideoGenerate),
-        ["WL034"] = Of(StepType.VideoGenerate)
+        ["WL034"] = Of(StepType.VideoGenerate),
+        ["WL035"] = Of(StepType.Parallel),
+        ["WL036"] = Of(StepType.Agent, StepType.Parallel),
+        ["WL037"] = Of(StepType.Agent, StepType.Parallel),
+        ["WL038"] = Of(StepType.Agent, StepType.Parallel),
+        ["WL039"] = Of(StepType.Team),
+        ["WL040"] = Of(StepType.Team)
     };
 
     private static IReadOnlySet<StepType> Of(params StepType[] types) => new HashSet<StepType>(types);

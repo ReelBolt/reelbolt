@@ -160,7 +160,7 @@ public class InsertTrackingQualityTests
             [new InsertQuadFrame(0, 1, 1, 2, 1, 1, 2, 2, 2)], 24, 1, Matte: Key);
 
         InsertPlateGuardPlanner.Plan plan = InsertPlateGuardPlanner.Build(
-            [filled, dropped], timeline, media, [insert], _ => VideoCompileStepExecutor.SourceCanvasFit.Identity(media),
+            [filled, dropped], timeline, media, [insert], _ => SourceCanvasFit.Identity(media),
             matteEnabled: true, minInsertConfidence: 0.5, maxKeyframes: 100);
 
         plan.Guards.Select(g => (g.RegionId, g.OutputStartSec, g.OutputEndSec)).Should().BeEquivalentTo(new[]
@@ -209,7 +209,7 @@ public class InsertTrackingQualityTests
         (OutputTimeline timeline, VideoAnalysisMedia media) = SingleSource(10);
         InsertPlateGuardPlanner.Plan plan = InsertPlateGuardPlanner.Build(
             [PlateTrack("r0", 0, 2, key: null), PlateTrack("r1", 3, 5, Key, confidence: 0.1)], timeline, media, [],
-            _ => VideoCompileStepExecutor.SourceCanvasFit.Identity(media), matteEnabled: true, minInsertConfidence: 0.5, maxKeyframes: 100);
+            _ => SourceCanvasFit.Identity(media), matteEnabled: true, minInsertConfidence: 0.5, maxKeyframes: 100);
 
         plan.Guards.Should().BeEmpty();
         plan.Report.Select(r => r!["notNeutralizedReason"]!.GetValue<string>())

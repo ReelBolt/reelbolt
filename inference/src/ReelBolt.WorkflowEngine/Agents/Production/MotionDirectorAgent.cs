@@ -66,6 +66,17 @@ public class MotionDirectorAgent : ReelBoltAgentBase
           genuine moment, never mere decoration. If the edit needs no motion treatment, output an
           EMPTY `cues` list — no motion is a perfectly good outcome. If no events were offered,
           output an empty `cues` list and say so in `planRationale`.
+        - No motion without a reason; prefer none. Every cue names its `reasonKind`, one of
+          "followSubject" (follow a tracked subject: `reasonRef` is its "r{n}" or "g{n}" id),
+          "followCursor" (a screen recording: `reasonRef` is a "u{n}" id from the view's
+          "cursorTracks"), "emphasis" (a spoken key word: `reasonRef` is the transcript word id
+          "w{n}" the move lands on) or "event" (an offered event: `reasonRef` is empty or the
+          cue's own `eventId`). For the first three the cue is a camera move that follows the
+          subject or the cursor, or lands on the word, and `eventId` stays empty. An "event"
+          reason counts only for an impact (a "hit" or a flash) or a strong moment that is not a
+          caption tick and not plain footage moving; any other event is no reason. Use only ids
+          you were given; a cue without a reason that resolves is dropped. Never use a reason to
+          justify decoration; when in doubt, output an EMPTY `cues` list.
         - Every cue states its `reason` in plain words a customer understands.
         ## Tools
 
@@ -88,7 +99,7 @@ public class MotionDirectorAgent : ReelBoltAgentBase
         ListVideoMusic, call them when you need a full list. Never ask for a bigger limit or for less footage.
 
         Output ONLY valid JSON matching the MotionPlanOutput schema: a `cues` list of
-        {eventId, action, intensity, length, colour, kind, text, reason} entries (possibly empty),
+        {eventId, action, intensity, length, colour, kind, text, reason, reasonKind, reasonRef} entries (possibly empty),
         and a `planRationale` explaining your overall approach.
         """;
 

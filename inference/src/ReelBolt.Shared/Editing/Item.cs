@@ -48,11 +48,124 @@ public abstract record Item(
     /// How this item was created (agent decision, import, manual edit), or null when unknown.
     /// </summary>
     public Provenance? Provenance { get; } = Provenance;
+
+    /// <summary>C2: a non-rendered intent anchored to an offered id. <c>null</c> is none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ItemIntent? Intent { get; init; }
 }
 
 /// <summary>
 /// A media clip referencing external source content.
 /// </summary>
+/// <summary>
+/// A duration-neutral whip at one edge of a clip: over <see cref="Frames"/> frames the picture slides
+/// horizontally from <see cref="FromOffset"/> to <see cref="ToOffset"/>, each a fraction of the canvas width, while a
+/// horizontal Gaussian blur of <see cref="BlurSigma"/> pixels follows the same frames. The cut and the clip's length do
+/// not move. <see cref="Side"/> is <see cref="SideIn"/> (the clip's first frames) or <see cref="SideOut"/> (its last).
+/// </summary>
+public sealed record ClipWhip(
+    string Side,
+    int Frames,
+    double FromOffset,
+    double ToOffset,
+    double BlurSigma,
+    string Easing)
+{
+    /// <summary>The whip covers the clip's first frames.</summary>
+    public const string SideIn = "in";
+
+    /// <summary>The whip covers the clip's last frames.</summary>
+    public const string SideOut = "out";
+
+    /// <summary>The compile's own easing word for a whip (the slide is a straight line).</summary>
+    public const string EasingLinear = "linear";
+}
+
+/// <summary>
+/// One key of a compile reframe kept for its render: seconds after <see cref="ReframeZoompanTrack.StartSec"/>, the zoom and the centre in source fractions, and the compile's easing word.</summary>
+public sealed record ReframeZoompanKey(double AtSec, double Zoom, double CenterX, double CenterY, string Easing);
+
+/// <summary>
+/// A compile reframe as the compile resolved it, on the clip's source clock (seconds from its first source frame), so the renderer lays
+/// the compile's own <c>fps,zoompan</c> crop with the compile's exact key times. First-party values only.
+/// </summary>
+public sealed record ReframeZoompanTrack(double StartSec, double EndSec, IReadOnlyList<ReframeZoompanKey> Keys)
+{
+    /// <summary>
+    /// This track cut to a piece of the source that starts at <paramref name="pieceStartSec"/> and ends at <paramref name="pieceEndSec"/>
+    /// (both seconds from the same origin as <see cref="StartSec"/>): the window is intersected with the piece and rebased so
+    /// <see cref="StartSec"/> is never negative; when the window began before the piece, a key at the piece's first frame holds the
+    /// value the compile's own easing gives there. Null when the piece holds no part of the window.
+    /// </summary>
+    public ReframeZoompanTrack? Slice(double pieceStartSec, double pieceEndSec)
+    {
+        if (Keys is not { Count: > 0 }) return null;
+        double overlapStart = Math.Max(StartSec, pieceStartSec);
+        double overlapEnd = Math.Min(EndSec, pieceEndSec);
+        if (overlapEnd <= overlapStart) return null;
+
+        double newStart = StartSec >= pieceStartSec ? StartSec - pieceStartSec : 0;
+        double pieceLength = overlapEnd - pieceStartSec;
+        List<ReframeZoompanKey> kept = [];
+        if (StartSec < pieceStartSec)
+        {
+            double at = pieceStartSec - StartSec;
+            (double zoom, double centerX, double centerY) = ValueAt(at);
+            kept.Add(new ReframeZoompanKey(0, zoom, centerX, centerY, SegmentEasingAt(at)));
+        }
+
+        foreach (ReframeZoompanKey key in Keys)
+        {
+            double frame = StartSec + key.AtSec - pieceStartSec - newStart;
+            if (frame < -1e-9 || frame > pieceLength - newStart + 1e-9) continue;
+            double at = Math.Max(0, frame);
+            if (kept.Count > 0 && Math.Abs(kept[^1].AtSec - at) < 1e-9) kept[^1] = new ReframeZoompanKey(at, key.Zoom, key.CenterX, key.CenterY, key.Easing);
+            else kept.Add(new ReframeZoompanKey(at, key.Zoom, key.CenterX, key.CenterY, key.Easing));
+        }
+
+        if (kept.Count == 1)
+        {
+            double end = pieceLength - newStart;
+            if (end <= kept[0].AtSec) return null;
+            kept.Add(new ReframeZoompanKey(end, kept[0].Zoom, kept[0].CenterX, kept[0].CenterY, nameof(Workflows.ReframeEasing.Linear)));
+        }
+
+        return kept.Count < 2 ? null : new ReframeZoompanTrack(newStart, pieceLength, kept);
+    }
+
+    private (double Zoom, double CenterX, double CenterY) ValueAt(double at)
+    {
+        if (at <= Keys[0].AtSec) return (Keys[0].Zoom, Keys[0].CenterX, Keys[0].CenterY);
+        for (int i = 0; i < Keys.Count - 1; i++)
+        {
+            ReframeZoompanKey from = Keys[i], to = Keys[i + 1];
+            if (at > to.AtSec) continue;
+            double u = Math.Clamp((at - from.AtSec) / (to.AtSec - from.AtSec), 0, 1);
+            double e = Ease(from.Easing, u);
+            return (from.Zoom + (to.Zoom - from.Zoom) * e, from.CenterX + (to.CenterX - from.CenterX) * e, from.CenterY + (to.CenterY - from.CenterY) * e);
+        }
+
+        ReframeZoompanKey last = Keys[^1];
+        return (last.Zoom, last.CenterX, last.CenterY);
+    }
+
+    private string SegmentEasingAt(double at)
+    {
+        for (int i = 0; i < Keys.Count - 1; i++)
+            if (at <= Keys[i + 1].AtSec) return Keys[i].Easing;
+        return Keys[^1].Easing;
+    }
+
+    private static double Ease(string easing, double u) => easing switch
+    {
+        nameof(Workflows.ReframeEasing.EaseIn) => u * u,
+        nameof(Workflows.ReframeEasing.EaseOut) => u * (2 - u),
+        nameof(Workflows.ReframeEasing.EaseInOut) => u * u * (3 - 2 * u),
+        nameof(Workflows.ReframeEasing.Hold) => 0,
+        _ => u
+    };
+}
+
 public record MediaClip(
     Guid Id,
     string Name,
@@ -83,7 +196,15 @@ public record MediaClip(
     IReadOnlyList<RegionClipEffect>? RegionEffects = null,
     string? InputProfile = null,
     int? SourceRotation = null,
-    string? BlendMode = null
+    string? BlendMode = null,
+    SpeedRamp? SpeedRamp = null,
+    ClipBorder? Border = null,
+    string? Purpose = null,
+    MediaOverlay? Overlay = null,
+    double? FadeOutSec = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    ReframeZoompanTrack? ReframeZoompan = null,
+    IReadOnlyList<ClipWhip>? Whips = null
 ) : Item(Id, Name, RecordIn, RecordOut, Provenance)
 {
     /// <summary>
@@ -202,6 +323,30 @@ public record MediaClip(
     /// byte-identical to a clip without the field. Video tracks only; on the bottom-most picture it blends over black.
     /// </summary>
     public string? BlendMode { get; } = BlendMode;
+
+    /// <summary>C2: variable speed across the clip. <c>null</c> is constant <c>playbackRate</c>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SpeedRamp? SpeedRamp { get; } = SpeedRamp;
+
+    /// <summary>C2: a border around the picture (overlay clips). <c>null</c> is none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ClipBorder? Border { get; } = Border;
+
+    /// <summary>C2: why the clip is there (<see cref="EditTimelineValidator.PurposeWords"/>). <c>null</c> is none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Purpose { get; } = Purpose;
+
+    /// <summary>C2: the clip is an overlay on the picture below. <c>null</c> is a full-frame clip.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MediaOverlay? Overlay { get; } = Overlay;
+
+    /// <summary>N16: the compile's exact fade-out length in seconds, used for the sound mix instead of the whole-frame <see cref="FadeOutFrames"/>. <c>null</c> is the frame length.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? FadeOutSec { get; } = FadeOutSec;
+
+    /// <summary>duration-neutral whips at the clip's own edges — a horizontal slide and a horizontal Gaussian blur over its first or last frames, from the compile's whip seams. <c>null</c> is none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ClipWhip>? Whips { get; } = Whips;
 }
 
 /// <summary>
@@ -268,9 +413,43 @@ public record TitleClip(
     Provenance? Provenance = null,
     string? Template = null,
     string? Position = null,
-    ClipTransform? Transform = null
+    ClipTransform? Transform = null,
+    TitleBox? Box = null,
+    string? SizePolicy = null,
+    double? LegibilityFloor = null,
+    TitleBand? Band = null,
+    string? Subtext = null,
+    int? FadeMs = null
 ) : Item(Id, Name, RecordIn, RecordOut, Provenance)
 {
+    /// <summary>
+    /// N2: the band a compile-drawn title sits in and its text height. Set, the title is drawn as VideoCompile draws a graphic:
+    /// the accent box (<see cref="Box"/>, its width and height percentages) inside the band, the text centred in it, the
+    /// subtext under it. <c>null</c> keeps every other title field's own rendering.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TitleBand? Band { get; } = Band;
+
+    /// <summary>N2: the second, smaller line under the text (a band title only). <c>null</c> is none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Subtext { get; } = Subtext;
+
+    /// <summary>N2: the text fades in and out over this many milliseconds, 0..5000 (a band title only). <c>null</c> is no fade.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? FadeMs { get; } = FadeMs;
+
+    /// <summary>C2: the box behind the text. <c>null</c> is none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TitleBox? Box { get; } = Box;
+
+    /// <summary>C2: how the text size is chosen (<see cref="EditTimelineValidator.TitleSizePolicies"/>). <c>null</c> is <c>fixed</c>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SizePolicy { get; } = SizePolicy;
+
+    /// <summary>C2: the smallest legible text height as a fraction of the canvas height, 0..0.2. <c>null</c> is no floor.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? LegibilityFloor { get; } = LegibilityFloor;
+
     /// <summary>Free move/scale/rotate/opacity around the title's own anchor; <c>null</c> keeps today's drawtext line.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ClipTransform? Transform { get; } = Transform;
@@ -318,9 +497,19 @@ public record GeneratorClip(
     string GeneratorType,
     Dictionary<string, object>? GeneratorConfig = null,
     bool Enabled = true,
-    Provenance? Provenance = null
+    Provenance? Provenance = null,
+    Keyframed<double>? Opacity = null,
+    string? Purpose = null
 ) : Item(Id, Name, RecordIn, RecordOut, Provenance)
 {
+    /// <summary>C2: why the clip is there (<see cref="EditTimelineValidator.PurposeWords"/>). <c>null</c> is none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Purpose { get; } = Purpose;
+
+    /// <summary>C2: opacity 0..1 over the clip's frames (a flash or tint fades with it). <c>null</c> is opaque.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Keyframed<double>? Opacity { get; } = Opacity;
+
     /// <summary>
     /// Type of generated content (e.g., "bars", "noise", "color").
     /// </summary>
@@ -349,9 +538,46 @@ public record InsertClip(
     Keyframed<QuadCorners>? Quad = null,
     bool Enabled = true,
     Provenance? Provenance = null,
-    ChromaKeyer? Matte = null
+    ChromaKeyer? Matte = null,
+    InsertSurface? Surface = null,
+    InsertReflections? Reflections = null,
+    IReadOnlyList<InsertPlate>? Plates = null,
+    InsertContentFitShape? ContentFit = null,
+    string? ContentDips = null,
+    InsertIntent? InsertIntent = null
 ) : Item(Id, Name, RecordIn, RecordOut, Provenance)
 {
+    /// <summary>
+    /// The insert as intent (which analysed screen takes which content), resolved to geometry at render time.
+    /// An alternative to explicit geometry — never both. <c>null</c> (the only value on every document written
+    /// before this field existed) is byte-identical.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InsertIntent? InsertIntent { get; } = InsertIntent;
+    /// <summary>C2: the surface the insert is pinned to. <c>null</c> is the flat quad.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InsertSurface? Surface { get; } = Surface;
+
+    /// <summary>C2: how the content is shaped to the plate before the warp. <c>null</c> warps the content's whole frame.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InsertContentFitShape? ContentFit { get; } = ContentFit;
+
+    /// <summary>
+    /// The compile's treatment of near-black stretches in this insert's video content: <c>Freeze</c> holds the
+    /// last good frame across each dip, <c>Cut</c> removes them. The render derives the same video-only copy
+    /// with the compile's own thresholds before compositing. <c>null</c> composites the content as it is.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ContentDips { get; } = ContentDips;
+
+    /// <summary>C2: reflections on the insert. <c>null</c> is none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InsertReflections? Reflections { get; } = Reflections;
+
+    /// <summary>C2: extra plates composited with the main one (at most <see cref="EditTimelineValidator.MaxInsertPlates"/>). <c>null</c>/empty is none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<InsertPlate>? Plates { get; } = Plates;
+
     /// <summary>
     /// Reference to an inserted asset.
     /// </summary>
@@ -384,7 +610,19 @@ public record Caption(
     bool Enabled = true,
     Provenance? Provenance = null,
     string? Look = null,
-    string? Position = null
+    string? Position = null,
+    string? Style = null,
+    int? FontSizePx = null,
+    string? FontColor = null,
+    string? BoxColor = null,
+    int? BoxX = null,
+    int? BoxY = null,
+    int? BoxW = null,
+    int? BoxH = null,
+    int? TextPadX = null,
+    string? Highlight = null,
+    string? HighlightColor = null,
+    string? Font = null
 ) : Item(Id, Name, RecordIn, RecordOut, Provenance)
 {
     /// <summary>R09.6: the burn-in look (<see cref="EditTimelineValidator.CaptionLooks"/>); <c>null</c> is the clean look.</summary>
@@ -392,6 +630,54 @@ public record Caption(
 
     /// <summary>R09.6: where the caption sits on a 3x3 pad (<see cref="EditTimelineValidator.TextPositions"/>); <c>null</c> is bottom centre.</summary>
     public string? Position { get; } = Position;
+
+    /// <summary>N16: the compile's caption style word; set together with the drawn geometry, it is laid exactly as the compile drew it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Style { get; } = Style;
+
+    /// <summary>N16: the compile's resolved font size in pixels.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? FontSizePx { get; } = FontSizePx;
+
+    /// <summary>N16: the compile's resolved text colour.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FontColor { get; } = FontColor;
+
+    /// <summary>N16: the compile's resolved box colour, or <c>none</c>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BoxColor { get; } = BoxColor;
+
+    /// <summary>N16: the compile's resolved band rectangle, in canvas pixels.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? BoxX { get; } = BoxX;
+
+    /// <summary>N16: the band's top edge, in canvas pixels.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? BoxY { get; } = BoxY;
+
+    /// <summary>N16: the band's width, in canvas pixels.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? BoxW { get; } = BoxW;
+
+    /// <summary>N16: the band's height, in canvas pixels.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? BoxH { get; } = BoxH;
+
+    /// <summary>N16: the compile's text inset from the band's left edge for a karaoke cue, in canvas pixels.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TextPadX { get; } = TextPadX;
+
+    /// <summary>the spoken prefix a karaoke cue highlights over its text, as the compile drew it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Highlight { get; } = Highlight;
+
+    /// <summary>the compile's resolved karaoke highlight colour, or <c>null</c> when the compile had no highlight.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HighlightColor { get; } = HighlightColor;
+
+    /// <summary>the caption font the compile resolved, as a <c>CaptionFont</c> word; <c>null</c> keeps the render's own font.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Font { get; } = Font;
 
     /// <summary>
     /// Caption text content.
@@ -420,9 +706,14 @@ public record Transition(
     string TransitionType,
     string Easing = "linear",
     bool Enabled = true,
-    Provenance? Provenance = null
+    Provenance? Provenance = null,
+    string? AudioRamp = null
 ) : Item(Id, Name, RecordIn, RecordOut, Provenance)
 {
+    /// <summary>C2: the audio ramp across the seam (<see cref="EditTimelineValidator.SeamAudioWords"/>). <c>null</c> is none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AudioRamp { get; } = AudioRamp;
+
     /// <summary>
     /// Type of transition (e.g., "dissolve", "fade", "wipe").
     /// </summary>

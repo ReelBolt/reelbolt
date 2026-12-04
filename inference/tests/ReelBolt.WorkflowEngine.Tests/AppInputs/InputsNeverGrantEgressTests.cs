@@ -109,7 +109,8 @@ public class InputsNeverGrantEgressTests
             db, user, TestTenancy.Access(db, user), Mock.Of<IPublishEndpoint>(),
             new WorkflowTemplateProvisioningService(db, NullLogger<WorkflowTemplateProvisioningService>.Instance, new ConfigurationBuilder().Build()),
             new WorkflowExecutionService(db, Mock.Of<IPublishEndpoint>(), NullLogger<WorkflowExecutionService>.Instance),
-            NullLogger<WorkflowsController>.Instance, costEstimator: Estimator(db));
+            NullLogger<WorkflowsController>.Instance, costEstimator: Estimator(db),
+            planGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate());
     }
 
     private static WorkflowAssistantController WorkflowAssistant(InferenceApiDbContext db, Guid owner)
@@ -120,6 +121,7 @@ public class InputsNeverGrantEgressTests
         return new WorkflowAssistantController(
             db, user, TestTenancy.Access(db, user), new WorkflowEditDiffService(db), new AssistantExecutionGuard(db, config),
             new WorkflowExecutionService(db, Mock.Of<IPublishEndpoint>(), NullLogger<WorkflowExecutionService>.Instance),
+            planGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
             costEstimator: Estimator(db));
     }
 

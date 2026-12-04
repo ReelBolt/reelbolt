@@ -618,7 +618,9 @@ public class ToolScopingDriftGuardTests
         return names.ToHashSet();
     }
 
-    private static AgentToolProvider CreateAgentToolProvider()
+    internal static AgentToolProvider CreateAgentToolProviderWithTeam() => CreateAgentToolProvider(withTeam: true);
+
+    private static AgentToolProvider CreateAgentToolProvider(bool withTeam = false)
     {
         IConfiguration configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>())
@@ -652,6 +654,8 @@ public class ToolScopingDriftGuardTests
             projectFileTools, sandboxTools, workflowControlTools, designSystemTools, WebSearchAgentToolsTests.CreateInert(),
             BlockAgentToolsTests.CreateInert(),
             new VideoEventsAgentTools(Mock.Of<IWorkflowExecutionContextAccessor>(), Mock.Of<IServiceScopeFactory>(), Mock.Of<IProjectFileWorkspace>()),
-            MomentLookAgentToolsTests.CreateInert());
+            MomentLookAgentToolsTests.CreateInert(),
+            timelineTools: withTeam ? new ReelBolt.Shared.Workflows.RunTimeline.Tools.TimelineAgentTools() : null,
+            teamTools: withTeam ? new TeamAgentTools() : null);
     }
 }

@@ -267,7 +267,7 @@ public class AccountExportServiceTests
             CreatedAt = DateTime.UtcNow.AddDays(-9),
             UpdatedAt = DateTime.UtcNow.AddDays(-9)
         });
-        db.WorkflowSteps.Add(new WorkflowStep
+        WorkflowStep seededStep = new()
         {
             Id = stepId,
             WorkflowDefinitionId = workflowId,
@@ -276,7 +276,12 @@ public class AccountExportServiceTests
             StepType = StepType.Agent,
             ContinueCompositionJson = "{\"executionId\":\"0e5a1c2d-0000-4000-8000-00000000c0de\"}",
             RegisterOutputAsProjectFile = true
-        });
+        };
+        // Every step config column carries a marker, so the export test can check that none is dropped (drift guard).
+        foreach (System.Reflection.PropertyInfo column in typeof(WorkflowStep).GetProperties()
+                     .Where(p => p.Name.EndsWith("ConfigJson", StringComparison.Ordinal) && p.PropertyType == typeof(string)))
+            column.SetValue(seededStep, "{\"marker\":\"" + column.Name + "\"}");
+        db.WorkflowSteps.Add(seededStep);
         db.WorkflowExecutions.Add(new WorkflowExecution
         {
             Id = executionId,
@@ -634,6 +639,12 @@ public class AccountExportServiceTests
             JsonElement step = steps.RootElement.EnumerateArray().Single();
             step.GetProperty("continueCompositionJson").GetString().Should().Contain("0e5a1c2d-0000-4000-8000-00000000c0de");
             step.GetProperty("registerOutputAsProjectFile").GetBoolean().Should().BeTrue();
+            // Drift guard: every WorkflowStep.*ConfigJson column is in the export, unless it is listed as deliberately left out.
+            string[] missing = [.. typeof(WorkflowStep).GetProperties()
+                .Where(p => p.Name.EndsWith("ConfigJson", StringComparison.Ordinal) && p.PropertyType == typeof(string)).Select(p => p.Name)
+                .Where(c => !AccountExportService.StepConfigColumnsNotExported.ContainsKey(c))
+                .Where(c => !step.TryGetProperty(char.ToLowerInvariant(c[0]) + c[1..], out JsonElement v) || !(v.GetString() ?? "").Contains(c))];
+            missing.Should().BeEmpty("every step config column is exported (or listed in StepConfigColumnsNotExported with a reason)");
         }
 
         entries["data/assistant-messages.json"].Should().Contain("how do I render?");

@@ -169,6 +169,8 @@ public static class InferenceApiServiceCollectionExtensions
 
     public static IServiceCollection AddInferenceApiServices(this IServiceCollection services, IConfiguration configuration)
     {
+        ReelBolt.Shared.Workflows.Apps.NewEngine.Configure(configuration);
+        StepCatalog.UseCompileRetiredSwitch(() => StepCatalog.IsCompileRetired(configuration));
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
@@ -394,9 +396,21 @@ public static class InferenceApiServiceCollectionExtensions
         // Analysis at upload: the project's choice plus the operator's switch, read in one place for every upload path.
         services.Configure<ReelBolt.Inference.Api.Services.Uploads.UploadAnalysisOptions>(configuration.GetSection(ReelBolt.Inference.Api.Services.Uploads.UploadAnalysisOptions.SectionName));
         services.AddScoped<ReelBolt.Inference.Api.Services.Uploads.IUploadAnalysisSetting, ReelBolt.Inference.Api.Services.Uploads.UploadAnalysisSetting>();
+        services.AddScoped<ReelBolt.Inference.Api.Services.Uploads.UploadTranscriptDecision>();
+        services.AddScoped<ReelBolt.Inference.Api.Services.Uploads.IUploadAutoAnalysis, ReelBolt.Inference.Api.Services.Uploads.UploadAutoAnalysis>();
+        services.AddSingleton<ReelBolt.Inference.Api.Services.Uploads.DeferredUploadTranscriptService>();
+        services.AddHostedService(sp => sp.GetRequiredService<ReelBolt.Inference.Api.Services.Uploads.DeferredUploadTranscriptService>());
         services.Configure<ReelBolt.Inference.Api.Services.Uploads.UrlImportOptions>(configuration.GetSection(ReelBolt.Inference.Api.Services.Uploads.UrlImportOptions.SectionName));
         services.AddScoped<ReelBolt.Inference.Api.Services.Uploads.IUrlImportService, ReelBolt.Inference.Api.Services.Uploads.UrlImportService>();
 
+        // --- The customer in the room: off unless TeamSteering:Enabled (docs/design/shared-project-engine.md) ---
+        services.Configure<ReelBolt.Inference.Api.Services.TeamSteering.TeamSteeringOptions>(
+            configuration.GetSection(ReelBolt.Inference.Api.Services.TeamSteering.TeamSteeringOptions.SectionName));
+        services.AddScoped<ReelBolt.Inference.Api.Services.TeamSteering.ITeamSteeringService,
+            ReelBolt.Inference.Api.Services.TeamSteering.TeamSteeringService>();
+        // The price of one extension: the team's extension turns at the dearest seat's own hold (the same plan the run's hold comes from).
+        services.AddScoped<ReelBolt.Inference.Api.Services.TeamSteering.ITeamExtensionQuote,
+            ReelBolt.Inference.Api.Services.TeamSteering.TeamExtensionQuote>();
         // --- Recipe marketplace: off unless Marketplace:Enabled (docs/design/recipe-marketplace.md) ---
         services.Configure<ReelBolt.Inference.Api.Services.Marketplace.MarketplaceOptions>(
             configuration.GetSection(ReelBolt.Inference.Api.Services.Marketplace.MarketplaceOptions.SectionName));
@@ -622,13 +636,35 @@ public static class InferenceApiServiceCollectionExtensions
         services.AddOptions<ReelBolt.Inference.Api.Services.Editing.EditProposalOptions>()
             .BindConfiguration(ReelBolt.Inference.Api.Services.Editing.EditProposalOptions.SectionName);
         services.AddSingleton<ReelBolt.Inference.Api.Services.Editing.EditProposalRateLimiter>();
-        services.AddSingleton<ReelBolt.Inference.Api.Services.Editing.EditProposalJobStore>();
+        services.AddSingleton(sp => new ReelBolt.Inference.Api.Services.Editing.EditProposalJobStore(
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<ReelBolt.Inference.Api.Services.Editing.EditProposalOptions>>(),
+            sp.GetService<TimeProvider>(),
+            sp.GetService<IHostApplicationLifetime>())
+        {
+            // Polls answered by any replica are recorded on the change-set row; the owner cancels a job only when nobody polled anywhere.
+            ExternalLastPolled = async id =>
+            {
+                using IServiceScope scope = sp.CreateScope();
+                ReelBolt.Inference.Api.Data.InferenceApiDbContext db = scope.ServiceProvider.GetRequiredService<ReelBolt.Inference.Api.Data.InferenceApiDbContext>();
+                using IDisposable system = ReelBolt.Inference.Api.Services.Tenancy.TenantScopes.System(scope.ServiceProvider.GetService<ReelBolt.Shared.Tenancy.ITenantContext>());
+                ReelBolt.Shared.Data.Models.EditTimelineChangeSet? row = await ReelBolt.Inference.Api.Services.Editing.EditChangeSets.FindByIdAsync(db, id, CancellationToken.None);
+                return row?.LastPolledAt is { } at ? new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc)) : null;
+            }
+        });
         // R11.2: the grounded part of a proposal's prompt (Editing:Proposals:MaxTranscriptChars).
         services.AddOptions<ReelBolt.Inference.Api.Services.Editing.EditProposalGroundingOptions>()
             .BindConfiguration(ReelBolt.Inference.Api.Services.Editing.EditProposalGroundingOptions.SectionName);
         // R12.2 hand-off package: size/file caps and the per-user concurrent stream cap (Editing:HandOff:*).
         services.AddOptions<ReelBolt.Inference.Api.Services.Editing.HandOffOptions>()
             .BindConfiguration(ReelBolt.Inference.Api.Services.Editing.HandOffOptions.SectionName);
+        // Shared project engine: "Open in editor" from a run (SharedProjectEngine:OpenRunInEditor, off by default).
+        services.AddOptions<ReelBolt.Inference.Api.Services.Editing.OpenRunInEditorOptions>()
+            .BindConfiguration(ReelBolt.Inference.Api.Services.Editing.OpenRunInEditorOptions.SectionName);
+        // Run timeline reads for "Open in editor"; the controller itself answers 404 while the flag is off.
+        if (configuration.GetValue<bool>(ReelBolt.Inference.Api.Services.Editing.OpenRunInEditorOptions.SectionName + ":OpenRunInEditor"))
+        {
+            services.TryAddScoped<ReelBolt.Shared.Workflows.RunTimeline.IRunTimelineStore, ReelBolt.Inference.Api.Services.Editing.ApiRunTimelineStore>();
+        }
         services.AddSingleton<ReelBolt.Inference.Api.Services.Editing.HandOffLimiter>();
         services.AddScoped<IWorkflowEditDiffService, WorkflowEditDiffService>();
         // A10: the save-time check that every step's inference-provider reference names a row this
@@ -832,7 +868,18 @@ public static class InferenceApiServiceCollectionExtensions
         services.AddScoped<IDecisionCalibrationClient, DecisionCalibrationClient>();
 
         // --- Editor v2 (P8): AI-assist proposals run through the matching built-in agent's chat provider ---
-        services.AddSingleton<ReelBolt.Inference.Api.Services.Editing.IEditProposalModel, ReelBolt.Inference.Api.Services.Editing.AgentEditProposalModel>();
+        services.AddOptions<ReelBolt.Inference.Api.Services.Editing.EditorAgentsOptions>()
+            .BindConfiguration(ReelBolt.Inference.Api.Services.Editing.EditorAgentsOptions.SectionName);
+        services.AddSingleton<ReelBolt.Inference.Api.Services.Editing.AgentEditProposalModel>();
+        services.AddSingleton<ReelBolt.Inference.Api.Services.Editing.IEditorAgentLoop, ReelBolt.Inference.Api.Services.Editing.EditorAgentLoop>();
+        services.AddSingleton<ReelBolt.Inference.Api.Services.Editing.IEditProposalModel>(sp =>
+            new ReelBolt.Inference.Api.Services.Editing.EditorAgentProposalModel(
+                sp.GetRequiredService<ReelBolt.Inference.Api.Services.Editing.AgentEditProposalModel>(),
+                sp.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<ReelBolt.Inference.Api.Services.Editing.EditorAgentsOptions>>(),
+                sp.GetService<ReelBolt.Inference.Api.Services.Editing.IEditorAgentLoop>()));
+
+        services.AddSingleton<ReelBolt.Inference.Api.Services.Assistant.McpTimelineSessions>();
+        services.AddScoped<ReelBolt.Inference.Api.Services.Assistant.McpTimelineToolFactory>();
 
         // --- File Summarizer Agent ---
         services.AddSingleton<IReelBoltAgent, FileSummarizerAgentImpl>();
@@ -1192,6 +1239,7 @@ public static class InferenceApiServiceCollectionExtensions
         services.AddSingleton<ReelBolt.Shared.Drain.IDrainWorkSource>(sp => sp.GetRequiredService<ReelBolt.Inference.Api.Middleware.InFlightRequestCounter>());
         services.AddSingleton<ReelBolt.Shared.Drain.IDrainWorkSource, ReelBolt.Inference.Api.Middleware.WakeTurnDrainWork>();
         services.AddHostedService<ReelBolt.Inference.Api.Services.Background.TimelineSnapshotPruneService>();
+        services.AddHostedService<ReelBolt.Inference.Api.Services.Background.EditChangeSetSweepService>();
         // "Find this object" for every entry (the editor panel and the assistant), the server-side timeline writer, and the
         // finalizer that writes a finished analysis's regionEffects onto the clips the assistant named.
         services.AddScoped<ReelBolt.Inference.Api.Services.ObjectAnalysis.IObjectAnalysisService, ReelBolt.Inference.Api.Services.ObjectAnalysis.ObjectAnalysisService>();

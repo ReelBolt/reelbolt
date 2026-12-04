@@ -8,10 +8,10 @@ import (
 	goruntime "runtime"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/caps"
-	"github.com/vecchiotom/reelbolt/runner/internal/config"
-	"github.com/vecchiotom/reelbolt/runner/internal/deviceapi"
-	"github.com/vecchiotom/reelbolt/runner/internal/telemetry"
+	"github.com/ReelBolt/reelbolt/runner/internal/caps"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/deviceapi"
+	"github.com/ReelBolt/reelbolt/runner/internal/telemetry"
 )
 
 // ---- the workspace's name ----

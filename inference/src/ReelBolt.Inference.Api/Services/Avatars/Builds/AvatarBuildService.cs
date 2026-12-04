@@ -572,7 +572,7 @@ public sealed partial class AvatarBuildService : IAvatarBuildService
         double balance = Math.Max(0, NonWorkflowChargeResults.ToCredits(hold.BalanceMillis));
         return new AvatarRefusal(StatusCodes.Status402PaymentRequired, NonWorkflowChargeCodes.InsufficientCredits,
             $"This {action} needs about {required:0.##} credits and the workspace has {balance:0.##} available. " +
-            "Add credits on the Plan & billing page to keep going.",
+            NonWorkflowChargeResults.PurchaseSentence,
             new Dictionary<string, object?> { ["required"] = required, ["balance"] = balance, ["missing"] = Math.Max(0, required - balance) });
     }
 

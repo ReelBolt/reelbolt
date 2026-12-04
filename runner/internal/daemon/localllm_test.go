@@ -3,10 +3,10 @@ package daemon
 import (
 	"testing"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/config"
-	"github.com/vecchiotom/reelbolt/runner/internal/llmrelay"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/llmrelay"
 )
 
 func TestHelloCapabilitiesCarryLocalLLMOnlyWhenEnabled(t *testing.T) {

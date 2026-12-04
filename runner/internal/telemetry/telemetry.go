@@ -493,7 +493,7 @@ func (r *Reporter) Preview() Preview {
 	crash := NewCrash(env, PlaceholderID, at, "run", nil, nil)
 	crash.PanicType = PlaceholderPanicType
 	crash.Frames = []Frame{
-		{Func: "github.com/vecchiotom/reelbolt/runner/internal/ui.(*Shell).startRunner.func1", File: "shell.go", Line: 271},
+		{Func: "github.com/ReelBolt/reelbolt/runner/internal/ui.(*Shell).startRunner.func1", File: "shell.go", Line: 271},
 		{Func: "runtime.gopanic", File: "panic.go", Line: 720},
 	}
 	job := NewJobFailure(env, PlaceholderID, at, "", "", "")

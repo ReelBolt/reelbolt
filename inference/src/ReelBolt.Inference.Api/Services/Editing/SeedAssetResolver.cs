@@ -133,4 +133,18 @@ public sealed class SeedAssetResolver
 
         return null;
     }
+
+    /// <summary>
+    /// An item's own project-file identity, only when this project owns that row; else <c>null</c>
+    /// so the caller falls back to the item's storage key and then its name.
+    /// </summary>
+    public AssetRef? ResolveItemIdentity(TimelineItem item)
+    {
+        if (item.ProjectFileId is { } fileId && _fileIds.Contains(fileId))
+        {
+            return new AssetRef(AssetRefKind.ProjectFile, ProjectFileId: fileId);
+        }
+
+        return null;
+    }
 }

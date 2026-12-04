@@ -28,6 +28,56 @@ public static class VideoAppTemplates
     /// <summary>The keys of the three apps, in listing order.</summary>
     public static readonly IReadOnlyList<string> Keys = [EditMyVideoKey, LanguagesKey, EffectsOnAClipKey];
 
+    /// <summary>"edit-my-video" whose Lite cut is a render of the run timeline (hidden edition).</summary>
+    public const string EditMyVideoTimelineKey = EditMyVideoKey + "-timeline";
+
+    /// <summary>"languages" whose subtitle branches are a render of the run timeline (hidden edition).</summary>
+    public const string LanguagesTimelineKey = LanguagesKey + "-timeline";
+
+    /// <summary>"effects-on-a-clip" whose three compile branches are each a render of the run timeline (hidden edition).</summary>
+    public const string EffectsOnAClipTimelineKey = EffectsOnAClipKey + "-timeline";
+
+    /// <summary>The timeline editions of the apps (<see cref="TimelineRenderEditions"/> lists them).</summary>
+    internal static IReadOnlyList<WorkflowTemplateDefinition> BuildTimelineEditions() =>
+    [
+        Hide(EditMyVideo(timeline: true), "the Lite cut is a render of the run timeline"),
+        Hide(Languages(timeline: true), "the subtitle branches and the dub are a render of the run timeline"),
+        Hide(EffectsOnAClip(timeline: true), "each of the three compile branches is a render of the run timeline")
+    ];
+
+    private static WorkflowTemplateDefinition Hide(WorkflowTemplateDefinition edition, string how) => edition with
+    {
+        Name = edition.Name + " (timeline render)",
+        Description = edition.Description + " Timeline edition: " + how + ". Not listed.",
+        Hidden = true,
+        SupersededBy = null,
+        AutoCreateOnProject = false
+    };
+
+    /// <summary>
+    /// Switches each named compile to shadow-only (the run timeline gets its decisions, nothing is encoded) and puts a render of
+    /// the run timeline right after it, so the film is made once, by the timeline renderer. Branch orders resolve by name.
+    /// </summary>
+    private static List<Named> RenderFromRunTimeline(List<Named> steps, string[] compileKeys, string outputFileName, bool captionsBoth = false, string[]? withoutCaptionFiles = null)
+    {
+        List<Named> result = [];
+        foreach (Named n in steps)
+        {
+            if (!compileKeys.Contains(n.Key, StringComparer.Ordinal))
+            {
+                result.Add(n);
+                continue;
+            }
+
+            string json = n.Step.VideoCompileConfigJson!;
+            result.Add(n with { Step = n.Step with { VideoCompileConfigJson = "{\"shadowTimeline\":true,\"shadowOnly\":true," + json.TrimStart()[1..] } });
+            string render = "{\"version\":1,\"" + ReelBolt.Shared.Workflows.RunTimeline.RunTimelineConfigKeys.UseRunTimeline + "\":true,\"outputFileName\":\"" + outputFileName + "\"" + (captionsBoth && withoutCaptionFiles?.Contains(n.Key, StringComparer.Ordinal) != true ? ",\"captions\":\"Both\"" : "") + "}";
+            result.Add(new Named(n.Key + "Render", new(AgentType.VideoTransform, "Render the film from the run timeline", StepType.TimelineRender, TimelineRenderConfigJson: render)));
+        }
+
+        return result;
+    }
+
     /// <summary>The three apps.</summary>
     internal static IReadOnlyList<WorkflowTemplateDefinition> Build() => [EditMyVideo(), Languages(), EffectsOnAClip()];
 
@@ -114,12 +164,12 @@ public static class VideoAppTemplates
     // ---- 1. Edit my video ----
 
     private const string AnalyzeJson = """
-        {"version":1,"subShotMode":"Content","minSubShotSec":1.2,"maxSubShotSec":4,"maxSubShotsPerShot":8,"source":{"kind":"ProjectFile"},"offerMusicTracks":false,"offerSfxClips":false,"emitOverlayPlacements":false,"analyzeEvents":true,"outline":true,"appInputs":{"offerMusicTracks":{"input":"music","values":{"off":false,"on":true,"onBeat":true}},"offerSfxClips":{"input":"soundEffects","values":{"off":false,"subtle":true,"strong":true}},"emitOverlayPlacements":{"input":"graphics","values":{"off":false,"titles":true,"callouts":true}},"transcription":{"input":"captionsStyle","values":{"off":"Optional","subtitle":"Required","karaoke":"Required","punch":"Required","bold":"Required"}},"sceneDetection":{"input":"whatIsIt","values":{"footage":"Sensitive","animation":"Standard","screen":"Standard"}}}}
+        {"version":1,"subShotMode":"Content","minSubShotSec":1.2,"maxSubShotSec":4,"maxSubShotsPerShot":8,"source":{"kind":"ProjectFile"},"offerMusicTracks":false,"offerSfxClips":false,"emitOverlayPlacements":false,"analyzeEvents":true,"outline":true,"appInputs":{"deriveCursorTracks":{"input":"whatIsIt","values":{"footage":false,"animation":false,"screen":true}},"offerMusicTracks":{"input":"music","values":{"off":false,"on":true,"onBeat":true}},"offerSfxClips":{"input":"soundEffects","values":{"off":false,"subtle":true,"strong":true}},"emitOverlayPlacements":{"input":"graphics","values":{"off":false,"titles":true,"callouts":true}},"transcription":{"input":"captionsStyle","values":{"off":"Optional","subtitle":"Required","karaoke":"Required","punch":"Required","bold":"Required"}},"sceneDetection":{"input":"whatIsIt","values":{"footage":"Sensitive","animation":"Standard","screen":"Standard"}}}}
         """;
 
     /// <summary>The settings both compiles share: the cut, the captions and the transitions.</summary>
     private const string CompileBase = """
-        "version":1,"decision":{"from":"Step","stepOrder":@@story@@},"analysisStepOrder":@@analyze@@,"mode":"Reencode","captionStyle":"Subtitle","transitionPolicy":"Auto","programFadeInMs":500,"programFadeOutMs":800,"programAudioFadeInMs":300,"programAudioFadeOutMs":900,"minSegmentMs":800
+        "version":1,"decision":{"from":"Step","stepOrder":@@story@@},"analysisStepOrder":@@analyze@@,"mode":"Reencode","captionStyle":"Subtitle","transitionPolicy":"Auto","programFadeInMs":500,"programFadeOutMs":800,"programAudioFadeInMs":300,"programAudioFadeOutMs":900,"minSegmentMs":800,"allowEditorOrder":true
         """;
 
     private const string CaptionBindings = """
@@ -138,7 +188,7 @@ public static class VideoAppTemplates
 
     private static string LiteCompileJson() => "{" + CompileBase + ",\"appInputs\":{" + CaptionBindings + "}}";
 
-    private static WorkflowTemplateDefinition EditMyVideo()
+    private static WorkflowTemplateDefinition EditMyVideo(bool timeline = false)
     {
         List<Named> steps =
         [
@@ -176,6 +226,8 @@ public static class VideoAppTemplates
                 VoiceoverConfigJson: """{"source":{"kind":"PickupPlan","pickupPlannerStepOrder":@@pickup@@}}""")),
             new("compile", new(AgentType.VideoTransform, "Compile the edited video", StepType.VideoCompile, VideoCompileConfigJson: FullCompileJson())),
         ];
+        if (timeline)
+            steps = RenderFromRunTimeline(steps, ["liteCompile", "compile"], "film.mp4");
         // The review loop follows the compile directly and goes back to the story editor (explicit orders, never "Previous").
         int storyOrder = steps.FindIndex(n => n.Key == "story") + 1;
         steps.Add(new("review", new(AgentType.VideoReviewAgent, "Review edit quality", StepType.ReviewLoop,
@@ -184,7 +236,7 @@ public static class VideoAppTemplates
             AgentInputContextMode: AgentInputContextMode.FullWorkflow, CacheMode: StepCacheMode.Never)));
 
         return new WorkflowTemplateDefinition(
-            Key: EditMyVideoKey,
+            Key: timeline ? EditMyVideoTimelineKey : EditMyVideoKey,
             Name: "Edit my video",
             Description: "Upload raw footage, a screen recording or a finished animation and get a tight edit. Switch on what you want added: sound effects, music, zooms and camera moves, titles, a colour look, extra AI shots, a voice-over or captions. Uses credits, but only for what you switch on.",
             Version: 1,
@@ -226,12 +278,12 @@ public static class VideoAppTemplates
                 help: "Off by default. On mixes a track from this project's music files under the voices, lowered while people speak.",
                 options: [Option("off", "off", "Off"), Option("on", "on", "On"), Option("onBeat", "onBeat", "On, cutting to the beat")]),
             Files("music", "Your music track", 0, 1, more: true),
-            Input("motion", "choice", "Zooms and camera moves", def: "\"subtle\"", more: true,
-                help: "On by default, subtle: pushes, pulls and shakes placed on the action in the picture. Choose Off for none.", options: Levels("off", "subtle", "dynamic")),
-            Input("speedRamps", "toggle", "Speed ramps", def: "true", more: true,
-                help: "On by default: slow motion and speed-ups on the action. Works with zooms and camera moves."),
-            Input("flashes", "toggle", "Flashes", def: "true", more: true,
-                help: "On by default: a short flash on the hits. Works with zooms and camera moves."),
+            Input("motion", "choice", "Zooms and camera moves", def: "\"off\"", more: true,
+                help: "Off by default: motion only when there is a reason (following the cursor or the speaker, or a key word). Choose Subtle or Dynamic to allow it.", options: Levels("off", "subtle", "dynamic")),
+            Input("speedRamps", "toggle", "Speed ramps", def: "false", more: true,
+                help: "Off by default: slow motion and speed-ups on the action. Works with zooms and camera moves."),
+            Input("flashes", "toggle", "Flashes", def: "false", more: true,
+                help: "Off by default: a short flash on the hits. Works with zooms and camera moves."),
             Input("graphics", "choice", "Graphics", def: "\"off\"", more: true,
                 help: "Words and shapes drawn over the picture where it has room.",
                 options: [Option("off", "off", "Off"), Option("titles", "titles", "Titles"), Option("callouts", "callouts", "Callouts")]),
@@ -281,7 +333,7 @@ public static class VideoAppTemplates
         "appInputs":{"enableCaptions":{"input":"subtitles","values":{"off":false,"burned":true}},"captionSource":{"input":"subtitles","values":{"off":"Voiceover","burned":"Transcript"}}}
         """;
 
-    private static WorkflowTemplateDefinition Languages()
+    private static WorkflowTemplateDefinition Languages(bool timeline = false)
     {
         List<Named> steps =
         [
@@ -306,6 +358,9 @@ public static class VideoAppTemplates
             new("dubCompile", new(AgentType.VideoTransform, "Compile the dubbed video", StepType.VideoCompile, VideoCompileConfigJson:
                 "{\"version\":1,\"decision\":{\"from\":\"Step\",\"stepOrder\":@@dubStory@@},\"analysisStepOrder\":@@analyze@@,\"enableVoiceover\":true,\"voiceoverStepOrder\":@@dubVoice@@,\"voiceoverMode\":\"ReplaceDialogue\",\"enableCaptions\":false,\"captionStyle\":\"Subtitle\",\"transitionPolicy\":\"Auto\",\"programFadeInMs\":500,\"programFadeOutMs\":800,\"programAudioFadeInMs\":300,\"programAudioFadeOutMs\":900,\"minSegmentMs\":800,\"appInputs\":{\"enableCaptions\":{\"input\":\"subtitles\",\"values\":{\"off\":false,\"burned\":true}}}}")),
         ];
+        // Timeline edition: the two subtitle branches and the dub render from the run timeline (the dub has no subtitle files).
+        if (timeline)
+            steps = RenderFromRunTimeline(steps, ["plain", "translated", "dubCompile"], "film.mp4", captionsBoth: true, withoutCaptionFiles: ["dubCompile"]);
         int storyOrder = steps.FindIndex(n => n.Key == "dubStory") + 1;
         steps.Add(new("review", new(AgentType.VideoReviewAgent, "Review edit quality", StepType.ReviewLoop,
             ReviewLoopConfigJson: WorkflowTemplateCatalog.ShippedReviewLoopConfigJson,
@@ -313,7 +368,7 @@ public static class VideoAppTemplates
             AgentInputContextMode: AgentInputContextMode.FullWorkflow, CacheMode: StepCacheMode.Never)));
 
         return new WorkflowTemplateDefinition(
-            Key: LanguagesKey,
+            Key: timeline ? LanguagesTimelineKey : LanguagesKey,
             Name: "Languages",
             Description: "Add subtitles to a video, translate them into another language, or dub the video into that language. Subtitles are burned in and come as SRT and VTT files. Uses credits for the speech-to-text, the translation and, for a dub, the voice.",
             Version: 1,
@@ -345,7 +400,7 @@ public static class VideoAppTemplates
 
     // ---- 3. Effects on a clip ----
 
-    private static WorkflowTemplateDefinition EffectsOnAClip()
+    private static WorkflowTemplateDefinition EffectsOnAClip(bool timeline = false)
     {
         List<Named> steps =
         [
@@ -372,9 +427,11 @@ public static class VideoAppTemplates
                 {"version":1,"decision":{"from":"Step","stepOrder":@@screenAnalyze@@},"analysisStepOrder":@@screenAnalyze@@,"keepWholeSources":true,"mode":"Reencode","enableInserts":true}
                 """)),
         ];
+        if (timeline)
+            steps = RenderFromRunTimeline(steps, ["blurCompile", "followCompile", "screenCompile"], "film.mp4");
 
         return new WorkflowTemplateDefinition(
-            Key: EffectsOnAClipKey,
+            Key: timeline ? EffectsOnAClipTimelineKey : EffectsOnAClipKey,
             Name: "Effects on a clip",
             Description: "Blur or pixelate one object through a whole clip, put a picture or video on a screen in your clip, or have the camera follow a subject. Needs permission to send the clip to the tracking service, which stays off until you allow it in the first step. Uses credits for tracking an object; a screen insert uses only processing time.",
             Version: 1,

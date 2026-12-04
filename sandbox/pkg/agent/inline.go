@@ -3,7 +3,7 @@ package agent
 import (
 	"encoding/json"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // inlineEnvelopeHeadroom is left unused in a payload for the fields wrapped

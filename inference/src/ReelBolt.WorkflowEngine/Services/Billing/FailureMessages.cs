@@ -99,6 +99,9 @@ public static class FailureMessages
             if (stepCode == RenderFailedCode)
                 return NormalizeUserMessage(stepUserMessage) ?? UserMessage(RenderFailedCode);
 
+            if (stepCode is ReelBolt.Shared.Workflows.Apps.NewEngine.RefusalCode or ReelBolt.Shared.Workflows.Apps.NewEngine.OffCode)
+                return NormalizeUserMessage(stepUserMessage) ?? UserMessage(stepCode);
+
             return stepCode == "NARRATION_DOES_NOT_FIT" && exception is not (CreditRefusalException or Execution.RunClassChangedException)
                 ? UserMessage(stepCode)
                 : RunMessage(exception);
@@ -113,7 +116,7 @@ public static class FailureMessages
             FailureClass.ByoProviderError =>
                 "The AI provider connected to your workspace returned an error. Check its API key and usage limits, then run it again.",
             FailureClass.InsufficientCredits =>
-                "There were not enough credits to finish this run. Add credits or lower the run's cost, then run it again.",
+                "There were not enough credits to finish this run. " + ReelBolt.Shared.Billing.PurchaseWording.AddCreditsOrLowerCost,
             FailureClass.UserInput or FailureClass.EntitlementDenied =>
                 string.IsNullOrWhiteSpace(stepCode) || stepCode == StepInternalErrorCode || !IsUserClass(FailureClassifier.ForCode(stepCode))
                     ? "A step could not run with the current settings or inputs. Check your inputs and settings, then run it again."
@@ -182,7 +185,7 @@ public static class FailureMessages
             "SCRIPTWRITER_OUTPUT_INVALID" => "The script writer returned a script we could not use. This was on our side; please run it again.",
             "SEGMENTATION_BAD_RESPONSE" => "The object-detection service returned an answer we could not read. This was on our side; please run it again.",
             "BUDGET_EXCEEDED" => "This run went over its budget limit, so it was stopped. Raise the budget or simplify the request and run it again.",
-            "PLAN_NOT_ENTITLED" => "Your current plan does not include this feature. Upgrade your plan or remove that step to continue.",
+            "PLAN_NOT_ENTITLED" => "Your current plan does not include this feature. " + ReelBolt.Shared.Billing.PurchaseWording.UpgradeOrRemoveStep,
             "NO_RENDER_PRODUCED" => "The run finished without producing a rendered video. This was on our side; please run it again.",
             "INSERT_CONTENT_MISSING" => "Nothing was chosen to put on the green screen. Pick a picture or a video for the screen, then run it again.",
             "INSERT_NOT_APPLIED" or "PIN_INSERT_NO_REGIONS" => "We could not find a screen we could follow in your clip, so nothing was changed. Screens that are small or hand-held, have a pattern or markers across them, or leave the frame are hard to follow. You can run it again with a clip where the screen is large, steady and stays in view, or put your video in a corner or full screen instead; the assistant can do that for you.",

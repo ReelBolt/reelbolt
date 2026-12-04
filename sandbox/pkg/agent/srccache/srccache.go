@@ -40,7 +40,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent"
 )
 
 // MinMaxBytes is the smallest cap that makes a cache worth having: below it a

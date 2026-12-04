@@ -59,7 +59,7 @@ public class VideoCompileRealFfmpegWorkspaceTests
 
         VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-        VideoCompileStepExecutor.ResetPerspectiveAvailabilityCacheForTests();
+        ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
 
         Guid executionId = Guid.NewGuid();
@@ -234,7 +234,7 @@ public class VideoCompileRealFfmpegWorkspaceTests
         {
             VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
             VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-            VideoCompileStepExecutor.ResetPerspectiveAvailabilityCacheForTests();
+            ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
             VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
             TryDelete(root);
         }
@@ -322,7 +322,7 @@ public class VideoCompileRealFfmpegWorkspaceTests
     {
         VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-        VideoCompileStepExecutor.ResetPerspectiveAvailabilityCacheForTests();
+        ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
 
         Guid executionId = Guid.NewGuid();
@@ -533,7 +533,7 @@ public class VideoCompileRealFfmpegWorkspaceTests
         {
             VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
             VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-            VideoCompileStepExecutor.ResetPerspectiveAvailabilityCacheForTests();
+            ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
             VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
             TryDelete(_root);
         }

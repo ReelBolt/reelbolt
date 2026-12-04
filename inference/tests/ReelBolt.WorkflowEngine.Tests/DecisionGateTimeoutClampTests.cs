@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -214,13 +213,12 @@ public sealed class DecisionGateTimeoutClampTests
         DecisionGateRequest request = GateHarness.CreateRequest(
             new DecisionGateConfig(Mode: DecisionGateMode.Gate, TimeoutSeconds: 0));
 
-        var sw = Stopwatch.StartNew();
-        DecisionGateOutcome outcome = await harness.Sut.DecideAsync(request, CancellationToken.None);
-        sw.Stop();
+        DecisionGateOutcome outcome = await harness.Sut
+            .DecideAsync(request, CancellationToken.None)
+            .WaitAsync(LoadBudget.For(30));
 
         // Clamped to DefaultSeconds = 5, so a budget that comfortably contains it and excludes
         // "never returns" is all this needs to prove the deadline is in force.
-        sw.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(30));
         outcome.HasDecision.Should().BeFalse();
         outcome.Result.Should().BeNull();
         ctx.DecisionObservations.Should().BeEmpty();
@@ -239,11 +237,10 @@ public sealed class DecisionGateTimeoutClampTests
         DecisionGateRequest request = GateHarness.CreateRequest(
             new DecisionGateConfig(Mode: DecisionGateMode.Gate, TimeoutSeconds: -30));
 
-        var sw = Stopwatch.StartNew();
-        DecisionGateOutcome outcome = await harness.Sut.DecideAsync(request, CancellationToken.None);
-        sw.Stop();
+        DecisionGateOutcome outcome = await harness.Sut
+            .DecideAsync(request, CancellationToken.None)
+            .WaitAsync(LoadBudget.For(30));
 
-        sw.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(30));
         outcome.HasDecision.Should().BeFalse();
     }
 
@@ -347,13 +344,11 @@ public sealed class DecisionGateTimeoutClampTests
         var gateConfig = new DecisionGateConfig(
             Mode: DecisionGateMode.Gate, ProviderId: null, TimeoutSeconds: fromConditional);
 
-        var sw = Stopwatch.StartNew();
-        DecisionGateOutcome outcome = await harness.Sut.DecideAsync(
-            GateHarness.CreateRequest(gateConfig), CancellationToken.None);
-        sw.Stop();
+        DecisionGateOutcome outcome = await harness.Sut
+            .DecideAsync(GateHarness.CreateRequest(gateConfig), CancellationToken.None)
+            .WaitAsync(LoadBudget.For(30));
 
         fromConditional.Should().Be(fromReviewLoop);
-        sw.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(30));
         outcome.HasDecision.Should().BeFalse();
     }
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { OverlayTextInput } from './OverlayTextInput';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Alert, Anchor, Button, Divider, Group, NumberInput, ScrollArea, SegmentedControl, Select, Stack, Switch, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
 import { useIsTouchSurface } from '@/lib/editing/use-device-class';
 import { IconArrowMerge, IconChevronLeft, IconChevronRight, IconPlus, IconScissors } from '@tabler/icons-react';
@@ -12,6 +12,8 @@ import { buildCues, CAPTION_LOOK_ORDER, compileAddCaptionAt, compileGenerateCapt
 import { readTranscript, sourceWindowToRecordSpans } from '@/lib/editing/transcript/transcript';
 import { editTimelineExportUrl } from '@/lib/editing/sync/api';
 import { sourceMatcher, useTimelineAnalysis } from '@/lib/editing/api/analysis';
+import { documentMediaRefs, useKindNotApplicable } from '@/lib/editing/api/media-analysis';
+import { reasonMsg } from '@/lib/editing/reason-msg';
 import { AnalysisHelpLink } from './AnalysisHelpLink';
 import { CaptionLookPicker } from './CaptionLookPicker';
 import { SubtitleImportDialog } from './SubtitleImportDialog';
@@ -48,6 +50,8 @@ export function SubtitlesPanel({ doc, projectId, timelineId, seedStepResultId, r
   const fps = doc.settings.rate.den === 0 ? 30 : doc.settings.rate.num / doc.settings.rate.den;
   const transcript = readTranscript(analysis?.artifact);
   const matches = sourceMatcher(analysis, doc);
+  const refs = useMemo(() => documentMediaRefs(doc), [doc]);
+  const transcriptNotApplicable = useKindNotApplicable(projectId, refs, 'transcript');
   const existingCaptionTrack = findCaptionTrack(doc);
 
   const mediaTracks = doc.tracks.filter((t) => t.items.some((i) => i.type === 'mediaClip'));
@@ -130,12 +134,17 @@ export function SubtitlesPanel({ doc, projectId, timelineId, seedStepResultId, r
         {tx('subtitles')}
       </Text>
 
-      {!isLoading && !error && transcript.words.length === 0 && (
+      {transcriptNotApplicable !== null && (
+        <Text size="xs" c="dimmed" role="status" data-testid="subtitles-not-applicable">
+          {transcriptNotApplicable.length > 0 ? tx.msg(reasonMsg('mediaAnalysis', transcriptNotApplicable)) : tx('notApplicable')}
+        </Text>
+      )}
+      {!isLoading && !error && transcriptNotApplicable === null && transcript.words.length === 0 && (
         <Alert color="yellow" p="xs" title={tx('noTranscriptToGenerate')} data-testid="subtitles-no-transcript">
           {tx('openTheAnalyseTab')}
         </Alert>
       )}
-      {seedStepResultId === null && !analysis && !isLoading && <AnalysisHelpLink projectId={projectId} />}
+      {seedStepResultId === null && !analysis && !isLoading && transcriptNotApplicable === null && <AnalysisHelpLink projectId={projectId} />}
       {error && <Alert color="red" p="xs" title={tx('theAnalysisCouldNot')}>{humanizeErrorT(tx, error, tx('tryAgainInA'))}</Alert>}
 
       <Group grow align="flex-end">

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { enT } from '@/lib/i18n-default';
 import type { WorkflowStepResult } from '../types/workflow';
 import {
   collectRunWarnings, estimateRemainingMs, formatFrameSize, formatTimeLeft, formatVideoLength, readWarnings, renderDownloadName,
-  renderStage, renderTitle, runName, runOrdinal, warningTitle,
+  renderStage, renderTitle, runName, runOrdinal, warningMessage, warningTitle,
 } from './run-summary';
 
 const r = (stepId: string, status: WorkflowStepResult['status'], durationMs: number, executedAt = '2026-10-04T12:00:00Z', extra: Partial<WorkflowStepResult> = {}): WorkflowStepResult => ({
@@ -23,6 +24,52 @@ describe('warnings (contract C1)', () => {
     expect(warningTitle('narration_mostly_dropped')).toBe('Most of the narration is missing');
     expect(warningTitle('target_length_missed')).toMatch(/length/);
     expect(warningTitle('something_new')).toBe('Something needs your attention');
+  });
+
+  it('says the inverted-span warning in plain words, with no ids or internals', () => {
+    const w = JSON.stringify({ warnings: [{ code: 'inverted_span_normalized', message: "The Keep span from 's7' to 't130' ended before it started." }] });
+    const [warning] = readWarnings(w);
+    expect(warningTitle('inverted_span_normalized')).toBe('Part of the edit was fitted to the footage');
+    const text = warningMessage(warning);
+    expect(text).toContain('Nothing was removed');
+    expect(text).not.toMatch(/s7|t130|span|Keep|_/);
+  });
+
+  it('reads the lengths of the longer-than-asked warning and says it with them in plain words', () => {
+    const w = JSON.stringify({ warnings: [{ code: 'film_longer_than_asked', message: 'English text.', actualSec: 36.5, targetSec: 30 }] });
+    const [warning] = readWarnings(w);
+    expect(warning.values).toEqual({ actualSec: 36.5, targetSec: 30 });
+    expect(warningTitle('film_longer_than_asked')).toBe('The video is longer than you asked for');
+    const text = warningMessage(warning);
+    expect(text).toContain('30 seconds');
+    expect(text).toContain('36.5 seconds');
+    expect(text).not.toMatch(/cap|unit|fit|_/);
+    // Numbers follow the locale: a comma in Italian.
+    expect(warningMessage(warning, enT, 'it')).toContain('36,5');
+    expect(warningMessage(warning, enT, 'en')).toContain('36.5');
+    // Without the numbers it falls back to the engine's text.
+    expect(warningMessage({ code: 'film_longer_than_asked', message: 'English text.' })).toBe('English text.');
+  });
+
+  it('names the shortened narration line by its text, or by its id when the output has none', () => {
+    const output = JSON.stringify({
+      view: { lines: [{ id: 'vo1', text: 'A quiet street at dawn.' }] },
+      warnings: [{ code: 'narration_line_shortened', message: 'Line vo1 did not fit its slot and was shortened and synthesized again, so the charge may exceed the exact hold.' }],
+    });
+    const [warning] = readWarnings(output);
+    expect(warning.lineId).toBe('vo1');
+    expect(warning.lineText).toBe('A quiet street at dawn.');
+    expect(warningTitle('narration_line_shortened')).toBe('A narration line was shortened');
+    expect(warningMessage(warning)).toContain('“A quiet street at dawn.”');
+    expect(warningMessage(warning)).not.toContain('vo1');
+
+    const [withoutText] = readWarnings(JSON.stringify({
+      view: { lines: [] },
+      warnings: [{ code: 'narration_line_shortened', message: 'Line vo2 did not fit its slot.' }],
+    }));
+    expect(withoutText.lineId).toBe('vo2');
+    expect(withoutText.lineText).toBeUndefined();
+    expect(warningMessage(withoutText)).toContain('vo2');
   });
 });
 

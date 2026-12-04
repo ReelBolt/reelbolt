@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { Button, Slider, Text } from '@mantine/core';
-import { IconHeadphones, IconVolume, IconVolumeOff } from '@tabler/icons-react';
+import { IconHeadphones, IconVolume, IconVolumeOff, IconWaveSine } from '@tabler/icons-react';
 import type { EditOp } from '@/lib/editing/engine';
 import type { EditTimeline, Track } from '@/lib/editing/types';
 import { FADER_MAX_DB, FADER_MIN_DB, FADER_RESET_DB, FADER_STEP_DB, formatFaderDb } from '@/lib/editing/audio/fader';
@@ -30,6 +30,8 @@ export interface AudioSheetProps {
   selection?: readonly string[];
   /** The voiceover recorder (the desktop panel in its phone variant). */
   voiceover: React.ReactNode;
+  /** Opens the silence-trim dialog from this panel (the Simple shell's entry to it). */
+  onSilenceTrim?: () => void;
 }
 
 function TrackRow({ track, readOnly, flags, onToggle, onGain }: { track: Track; readOnly: boolean; flags: { mute: boolean; solo: boolean }; onToggle: AudioSheetProps['onToggle']; onGain: AudioSheetProps['onGain'] }) {
@@ -85,7 +87,7 @@ function TrackRow({ track, readOnly, flags, onToggle, onGain }: { track: Track; 
  * selected clip's volume; one-tap Duck music and Clean voice (one undo step each); and the voiceover recorder.
  * No buses, no DSP numbers, no automation lanes: those stay on a larger screen.
  */
-export function AudioSheet({ doc, readOnly, actions, flags, onToggle, onApply, onGain, voiceover, projectId, selection = [] }: AudioSheetProps) {
+export function AudioSheet({ doc, readOnly, actions, flags, onToggle, onApply, onGain, voiceover, projectId, selection = [], onSilenceTrim }: AudioSheetProps) {
   const tx = useT('editor.phone.audioSheet');
   const show = useHelperText();
   const audioTracks = doc.tracks.filter((t) => t.kind === 'audio');
@@ -140,6 +142,11 @@ export function AudioSheet({ doc, readOnly, actions, flags, onToggle, onApply, o
         <Text size="xs" c="dimmed" data-testid="phone-audio-clean-note">
           {targets.length === 0 ? tx('putAVoiceClip') : tx('removesBackgroundNoiseAnd', { v1: targets.map((t) => t.name).join(', ') })}
         </Text>
+        {onSilenceTrim && (
+          <Button h={44} variant="default" leftSection={<IconWaveSine size={18} aria-hidden />} disabled={readOnly} onClick={onSilenceTrim} data-testid="phone-audio-silence-trim">
+            {tx('trimSilence')}
+          </Button>
+        )}
       </section>
 
       {projectId && (

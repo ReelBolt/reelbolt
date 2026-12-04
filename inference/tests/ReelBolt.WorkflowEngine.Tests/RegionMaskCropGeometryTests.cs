@@ -59,7 +59,7 @@ public sealed class RegionMaskCropGeometryTests : IDisposable
         var canvas = new VideoAnalysisMedia(10.28, 25, 1, 1080, 1920);
 
         // Cover: scale 1920/720 = 2.6667 -> 3413.3 x 1920, centred crop: 1166.7 px cut on the left.
-        VideoCompileStepExecutor.SourceCanvasFit fit = VideoCompileStepExecutor.SourceCanvasFit.For(source, canvas, cover: true);
+        SourceCanvasFit fit = SourceCanvasFit.For(source, canvas, cover: true);
         fit.Width.Should().BeApproximately(3413.33, 0.5);
         fit.Height.Should().BeApproximately(1920, 0.5);
         fit.OffsetX.Should().BeApproximately(-1166.67, 0.5);

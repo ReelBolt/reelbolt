@@ -2,7 +2,10 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using ReelBolt.Inference.Api.Data;
+using ReelBolt.Inference.Api.Services.Outputs;
 using ReelBolt.Inference.Api.Services.Storage;
+using ReelBolt.Shared.Analysis;
+using ReelBolt.Shared.Storage;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Editing.Proposals;
 using ReelBolt.Shared.IntegrationEvents;
@@ -150,6 +153,20 @@ public static class ProposalFactsLoader
             .ToList();
         if (rows.Count == 0) return;
 
+        // The gate at the store: the project's marker is read once, the hold once per media token. A row the gate does not
+        // serve contributes nothing, exactly as if it had never been analysed.
+        ProjectOutputHoldState marker = await OutputGate.ReadAsync(db, projectId, ct);
+        Dictionary<string, bool> held = [];
+        foreach (string mediaRef in rows.Select(r => r.MediaRef).Distinct(StringComparer.Ordinal))
+            held[mediaRef] = await MediaAnalysisAccess.IsHeldAsync(db, projectId, mediaRef, ct);
+        Guid[] allResultIds = rows.Select(r => r.ResultId!.Value).ToArray();
+        Dictionary<Guid, DateTime> resultStamps = (await db.MediaAnalysisResults.AsNoTracking()
+            .Where(r => allResultIds.Contains(r.Id)).Select(r => new { r.Id, r.CreatedAt }).ToListAsync(ct))
+            .ToDictionary(r => r.Id, r => r.CreatedAt);
+        rows = rows.Where(r => MediaAnalysisAccess.MayServe(
+            held[r.MediaRef], marker, r, resultStamps.TryGetValue(r.ResultId!.Value, out DateTime made) ? made : null)).ToList();
+        if (rows.Count == 0) return;
+
         Guid[] resultIds = rows.Select(r => r.ResultId!.Value).ToArray();
         Dictionary<Guid, (Guid Org, string Json)> results = (await db.MediaAnalysisResults.AsNoTracking()
             .Where(r => resultIds.Contains(r.Id)).Select(r => new { r.Id, r.OrganizationId, r.ResultJson }).ToListAsync(ct))
@@ -157,6 +174,9 @@ public static class ProposalFactsLoader
 
         Dictionary<Guid, List<AnalysisMotionWindow>> motion = [];
         Dictionary<Guid, List<AnalysisRange>> shotRanges = [];
+        Dictionary<Guid, List<AnalysisShotLook>> looks = [];
+        Dictionary<Guid, List<AnalysisShotCaption>> shotCaptions = [];
+        Dictionary<Guid, List<AnalysisCaptionLine>> captions = [];
         foreach (MediaAnalysisRequest row in rows)
         {
             if (!Guid.TryParse(row.MediaRef.AsSpan(row.MediaRef.StartsWith("step_result:", StringComparison.Ordinal) ? 12 : 5), out Guid fileId) || !perFile.TryGetValue(fileId, out var bucket)) continue;
@@ -188,6 +208,15 @@ public static class ProposalFactsLoader
                         AnalysisEventsResult? ev = JsonSerializer.Deserialize<AnalysisEventsResult>(stored.Json, MediaAnalysisJson.Options);
                         if (ev is not null && ev.Version == MediaAnalysisJson.EventsVersion) bucket.Moments.AddRange(ProposalMoments.FromStored(ev));
                         break;
+                    case MediaAnalysisKinds.ShotLook:
+                        looks[fileId] = [.. JsonSerializer.Deserialize<AnalysisShotLookResult>(stored.Json, MediaAnalysisJson.Options)?.Shots ?? []];
+                        break;
+                    case MediaAnalysisKinds.SubtitleTrack:
+                        captions[fileId] = [.. JsonSerializer.Deserialize<AnalysisSubtitleTrackResult>(stored.Json, MediaAnalysisJson.Options)?.Lines ?? []];
+                        break;
+                    case MediaAnalysisKinds.ShotCaptions:
+                        shotCaptions[fileId] = [.. JsonSerializer.Deserialize<AnalysisShotCaptionsResult>(stored.Json, MediaAnalysisJson.Options)?.Shots ?? []];
+                        break;
                     case MediaAnalysisKinds.Motion:
                         motion[fileId] = [.. JsonSerializer.Deserialize<AnalysisMotionResult>(stored.Json, MediaAnalysisJson.Options)?.Windows ?? []];
                         break;
@@ -199,14 +228,33 @@ public static class ProposalFactsLoader
             }
         }
 
+        // The on-demand look words ground Grade and Review without a workflow run: they join the detected shots when both
+        // exist, and stand as the shots when only the look was analysed. The caption track fills in lines only when no
+        // transcript gave any.
+        foreach ((Guid fileId, List<AnalysisShotLook> found) in looks)
+        {
+            if (!shotRanges.ContainsKey(fileId))
+                shotRanges[fileId] = [.. found.Select(l => new AnalysisRange(l.StartSec, l.EndSec))];
+        }
+
+        foreach ((Guid fileId, List<AnalysisCaptionLine> lines) in captions)
+        {
+            if (perFile.TryGetValue(fileId, out var cb) && cb.Lines.Count == 0)
+                cb.Lines.AddRange(lines.Select(l => new FactLine(l.StartSec, l.EndSec, l.Text)));
+        }
+
         foreach ((Guid fileId, List<AnalysisRange> ranges) in shotRanges)
         {
+            looks.TryGetValue(fileId, out List<AnalysisShotLook>? lookList);
+            shotCaptions.TryGetValue(fileId, out List<AnalysisShotCaption>? captionList);
             motion.TryGetValue(fileId, out List<AnalysisMotionWindow>? windows);
             foreach (AnalysisRange r in ranges)
             {
                 string? word = windows?.Where(w => w.EndSec > r.StartSec && w.StartSec < r.EndSec)
                     .GroupBy(w => w.MotionClass).OrderByDescending(g => g.Sum(w => w.EndSec - w.StartSec)).Select(g => MotionWord(g.Key)).FirstOrDefault();
-                perFile[fileId].Shots.Add(new FactShot(r.StartSec, r.EndSec, word, null, null, null));
+                AnalysisShotLook? look = lookList?.FirstOrDefault(l => Math.Abs(l.StartSec - r.StartSec) < 0.05 && Math.Abs(l.EndSec - r.EndSec) < 0.05);
+                perFile[fileId].Shots.Add(new FactShot(r.StartSec, r.EndSec, word, look?.Brightness, look?.Colour,
+                    captionList?.FirstOrDefault(c => Math.Abs(c.StartSec - r.StartSec) < 0.05 && Math.Abs(c.EndSec - r.EndSec) < 0.05)?.Summary));
             }
         }
     }
@@ -283,18 +331,9 @@ public static class ProposalFactsLoader
     {
         VideoAnalysisShotVisual? v = shot.Visual;
         string? motion = v is null ? null : MotionWord(v.MotionClass);
-        string? brightness = null;
-        List<string> colour = [];
-        if (v is not null)
-        {
-            bool graded = v.ColorTemperatureClass is not null || v.ToneClass is not null || v.SaturationClass is not null;
-            if (v.BrightnessMean > 0 || graded) brightness = ProposalFactText.BrightnessWord(v.BrightnessMean);
-            if (v.ColorTemperatureClass is { Length: > 0 } temp) colour.Add(temp.ToLowerInvariant() + " tones");
-            if (v.ToneClass is { Length: > 0 } tone) colour.Add(ToneWord(tone));
-            if (v.SaturationClass is { Length: > 0 } sat) colour.Add(sat.ToLowerInvariant() + " colour");
-        }
+        (string? brightness, string? colour) = ReelBolt.Shared.Analysis.ShotLookWords.From(v);
 
-        return new FactShot(shot.StartSec + offset, shot.EndSec + offset, motion, brightness, colour.Count > 0 ? string.Join(", ", colour) : null, shot.Caption?.Summary);
+        return new FactShot(shot.StartSec + offset, shot.EndSec + offset, motion, brightness, colour, shot.Caption?.Summary);
     }
 
     private static string? MotionWord(string? cls) => cls?.ToLowerInvariant() switch
@@ -307,12 +346,4 @@ public static class ProposalFactsLoader
         var other => other.Length <= 20 && other.All(char.IsLetter) ? other : null
     };
 
-    private static string ToneWord(string tone) => tone switch
-    {
-        "Blown" => "blown highlights",
-        "Crushed" => "crushed shadows",
-        "Flat" => "flat contrast",
-        "Contrasty" => "strong contrast",
-        _ => "normal contrast"
-    };
 }

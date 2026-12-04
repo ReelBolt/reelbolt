@@ -57,16 +57,18 @@ export const COURTS_JURISDICTION = 'the courts of Novara, Italy';
 // the workspace avatar library: Terms 9.1 and 11, the providers table and the avatar paragraphs of the
 // Privacy Policy). They match the legal_documents versions 2026-11-17; a Terms bump asks every user to
 // re-accept, and the Privacy Policy moves with it.
-export const LAST_UPDATED = 'November 17th, 2026';
-// The Terms page then gained one non-material AGPL clarification (open-source release, 12.1):
-// only this visible date moves; the legal_documents Terms version stays 2026-11-17 and nobody
-// re-accepts.
-export const TERMS_LAST_UPDATED = 'November 24th, 2026';
+// Both documents moved again on November 27th, 2026: the Data Processing Agreement is Section 15 of the
+// Privacy Policy and part of the Terms (Terms Section 10). Terms and Privacy match the legal_documents
+// versions 2026-11-27; a Terms bump asks every user to re-accept. Before that both were at 2026-11-17,
+// and on November 24th, 2026 the Terms page gained one non-material AGPL clarification (12.1, visible
+// date only); the 2026-11-27 Terms version includes it.
+export const LAST_UPDATED = 'November 30th, 2026';
+export const TERMS_LAST_UPDATED = 'November 27th, 2026';
 export const PHONE_NUMBER = '';
 
 // Sub-processors. Disclosed only as far as the privacy policy needs.
 // The Service (the app, the APIs, the database) runs on our servers at Hetzner.
-export const HOSTING_PROVIDER = 'Hetzner (Falkenstein, Germany)';
+export const HOSTING_PROVIDER = 'Hetzner (Falkenstein and Nuremberg, Germany)';
 // The marketing website and its short links (`/l/<code>`) are served by Cloudflare Pages, and
 // Cloudflare passes requests for the app on to the servers above (docs/tls.md, "Serving reelbolt.ai
 // from the two boxes"). It sees the IP address and user agent of every request and applies the

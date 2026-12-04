@@ -24,10 +24,11 @@ vi.mock('@/lib/editing/engine', async (importOriginal) => {
 });
 // The sync client only sends while a signed-in session is known (the account cookie), so the route test signs one in.
 vi.mock('@/lib/hooks/use-auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/hooks/use-auth')>()), getUserFromCookie: () => ({ email: 'me@x.test' }) }));
-const mounted = { store: null as EditorStore | null };
+const mounted = { store: null as EditorStore | null, seedWarning: null as string | null };
 vi.mock('@/components/editor/EditorWorkspace', () => ({
-  EditorWorkspace: ({ store }: { store: EditorStore }) => {
+  EditorWorkspace: ({ store, seedWarning }: { store: EditorStore; seedWarning: string | null }) => {
     mounted.store = store;
+    mounted.seedWarning = seedWarning;
     return <div data-testid="workspace" />;
   },
 }));
@@ -36,8 +37,10 @@ import TimelineEditorPage from './page';
 
 const resolved = <T,>(value: T) => Object.assign(Promise.resolve(value), { status: 'fulfilled' as const, value });
 
+const getSeedWarning = { value: null as string | null };
+
 const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
-  const body = init?.method === 'PATCH' ? { revision: 4 } : { revision: 3, document: standardDoc(), seedStepResultId: null };
+  const body = init?.method === 'PATCH' ? { revision: 4 } : { revision: 3, document: standardDoc(), seedStepResultId: null, seedWarning: getSeedWarning.value };
   return new Response(JSON.stringify({ id: 't', projectId: 'p', name: 'n', createdAt: '', updatedAt: '', ...body }), { status: 200 });
 });
 
@@ -46,6 +49,9 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
   fetchMock.mockClear();
   mounted.store = null;
+  mounted.seedWarning = null;
+  getSeedWarning.value = null;
+  window.history.replaceState(null, '', '/');
 });
 afterEach(() => {
   cleanup();
@@ -74,5 +80,31 @@ describe('the timeline route', () => {
     const patches = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH');
     expect(patches).toHaveLength(1);
     expect(String(patches[0][1]?.body)).toContain('"renamed"');
+  });
+
+  it('shows the persisted seed warning on re-open, with no link parameter', async () => {
+    getSeedWarning.value = 'TimelineGone';
+    render(
+      <MantineProvider>
+        <Suspense fallback={null}>
+          <TimelineEditorPage params={resolved({ id: 'p', timelineId: 't' })} />
+        </Suspense>
+      </MantineProvider>,
+    );
+    await screen.findByTestId('workspace');
+    expect(mounted.seedWarning).toBe('TimelineGone');
+  });
+
+  it('still honours the one-shot seedWarning link parameter when the GET carries none', async () => {
+    window.history.replaceState(null, '', '/?seedWarning=NoTimeline');
+    render(
+      <MantineProvider>
+        <Suspense fallback={null}>
+          <TimelineEditorPage params={resolved({ id: 'p', timelineId: 't' })} />
+        </Suspense>
+      </MantineProvider>,
+    );
+    await screen.findByTestId('workspace');
+    expect(mounted.seedWarning).toBe('NoTimeline');
   });
 });

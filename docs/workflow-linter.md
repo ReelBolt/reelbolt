@@ -8,7 +8,7 @@ Every finding has the same shape:
 
 | Field | Meaning |
 |---|---|
-| `ruleId` | `WL001` to `WL034`. Stable. `WL000` is the save check below. |
+| `ruleId` | `WL001` to `WL040`. Stable. `WL000` is the save check below. |
 | `severity` | `error` (the run would fail or come out broken today), `warning` (probably not what you want), `info` (worth knowing). |
 | `stepOrder` | The step it is about, when it is about one step. |
 | `message` | The English sentence: what is wrong, in plain language, with step numbers and names, never ids. The assistant, MCP and the run gate read this. |
@@ -135,6 +135,17 @@ These are the tokens of `args`; the catalogue entry's ICU arguments are the phra
 | `WL033` | `input`, `stepOrder`, `stepLabel?`, `credits`, `cap` | `input`, `actor`, `credits`, `cap` |
 | `WL034.useSibling` | `stepOrder`, `stepLabel?`, `model`, `sibling` (the image-capable model of the same family) | `actor`, `model`, `sibling` |
 | `WL034.noSibling` | `stepOrder`, `stepLabel?`, `model` | `actor`, `model` |
+| `WL035.overlap` | `stepOrder`, `stepLabel?`, `lane` (a lane word, lower case) | `actor`, `lane` |
+| `WL035.cutClass` | `stepOrder`, `stepLabel?` | `actor` |
+| `WL035.members` | `stepOrder`, `stepLabel?` | `actor` |
+| `WL035.undeclared` | `stepOrder`, `stepLabel?` | `actor` |
+| `WL036` | `stepOrder`, `stepLabel?` | `actor` |
+| `WL038` | `stepOrder`, `stepLabel?` | `actor` |
+| `WL037` | `stepOrder`, `stepLabel?`, `lane` | `actor`, `lane` |
+| `WL039` | `stepOrder`, `stepLabel?` | `step`, `member`, `problem` |
+| `WL039.retargetMember` | `stepOrder`, `stepLabel?` | `step`, `member`, `problem` |
+| `WL040` | `stepOrder`, `stepLabel?` | `step`, `problem` |
+| `WL040.changeSetting` | `stepOrder`, `stepLabel?` | `step`, `problem` |
 
 A `labelId` names one button sentence: two findings that offer different words (the same rule can suggest two
 different fixes) carry two ids, never one id reused with different English.
@@ -518,6 +529,49 @@ model that takes pictures." instead. Why: the engine refuses such a step
 before anything is charged (`AVATAR_NOT_SUPPORTED_BY_MODEL`) and never changes the model itself. Severity: error.
 How to fix: choose a model that takes pictures (label `WL034.chooseModel`): a model with its own reference mode, or any
 image-to-video model, which is shown the avatar through one composed first frame.
+
+## Timeline lanes: WL035 to WL037
+
+A step declares the timeline lanes it reads and writes in a top-level `lanes` member of its input mapping:
+`{"lanes":{"reads":["cut"],"writes":["grade"]}}` (lane words: cut, sound, music, voice, captions, graphics, motion, grade,
+effects, notes, script, direction, plates, composition). A `Parallel` step lists its members in `lanes.members`
+(`[{"reads":[..],"writes":[..]}, ..]`). A step with no `lanes` member is undeclared: it reads and writes every lane, and none
+of these rules looks at it (docs/design/shared-project-engine.md "Lanes and the dependency graph").
+
+## WL035 parallel-lanes-conflict
+When it fires: a declared `Parallel` step has two members that write the same lane (message key `WL035.overlap`, naming the
+lane), or a member that writes the `cut` lane, which changes program time (`WL035.cutClass`). Why: only disjoint lanes
+commute when time is fixed. Severity: error. Fix: none beyond the message (give each member its own lane, or move the cut out).
+
+Two more variants: `WL035.members` (a declared Parallel whose `lanes.members` count differs from its agent count) and
+`WL035.undeclared` (a Parallel with no declaration while another step declares lanes).
+
+## WL038 timeline-lane-unknown
+When it fires: a declared Agent or Parallel step names a lane that is not one of the closed names (matched exactly,
+case-insensitively; numbers and comma lists are not lanes). Severity: error.
+
+## WL036 timeline-writer-without-analysis
+When it fires: a declared step writes at least one lane and no `VideoAnalyze` step comes before it. Why: the timeline tools
+read the analysis, so the writer has nothing to look at. Severity: warning.
+
+## WL037 timeline-lane-never-written
+When it fires: a declared step names a lane in `reads` (the implicit `cut` read does not count, and `cut` itself is the film)
+and no earlier step writes it; an undeclared agent step counts as writing every lane. Why: the lane is always empty.
+Severity: warning.
+
+## WL039 team-roster-invalid
+
+When it fires: a `Team` step names a seat (member, adviser or reviewer) that does not exist, is the team itself or another team,
+is not an agent step, or already belongs to another team; or the seats are not placed directly after the team step.
+Why: the team would not start. Severity: error. Fix: `WL039.retargetMember` (point the seat at an agent step, or move the
+seats after the team step). The rule applies to `Team` steps only. (WL038 is `timeline-lane-unknown`.)
+
+## WL040 team-workflow-invalid
+
+When it fires: a whole-workflow `Team` (shape two) has no agent node to seat, more agent nodes than a team may hold, asks for a
+station that does not exist, has a lane that is read but no node writes it, is not the first step, or has no session credit
+ceiling. Why: the team would not start. Severity: error. Fix: `WL040.changeSetting` (fix the team's setting). The rule applies
+to `Team` steps only.
 
 ## App inputs: WL028 to WL033
 

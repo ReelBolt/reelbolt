@@ -131,7 +131,8 @@ internal sealed class EvalStubWorld : IDisposable
             null,
             null,
             new WorkflowExecutionPreflight(db, null),
-            designBuildGate: null,
+            designBuildGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllDesignBuildGate(),
+            sourceGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.SourceGate(db),
             providerResolver: null,
             briefFiles: null);
     }

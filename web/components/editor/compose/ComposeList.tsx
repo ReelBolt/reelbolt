@@ -52,6 +52,9 @@ export function entryName(t: ComposeT, id: ComposeEntryId): string {
     case 'chain': return t('entry.chain');
     case 'grade': return t('entry.grade');
     case 'matte': return t('entry.matte');
+    case 'surface': return t('entry.surface');
+    case 'reflections': return t('entry.reflections');
+    case 'plates': return t('entry.plates');
     case 'quad': return t('entry.quad');
   }
 }

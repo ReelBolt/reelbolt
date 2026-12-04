@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ReelBolt/reelbolt/config"
+	"github.com/ReelBolt/reelbolt/models"
+	"github.com/ReelBolt/reelbolt/services"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/config"
-	"github.com/vecchiotom/reelbolt/models"
-	"github.com/vecchiotom/reelbolt/services"
 )
 
 func (f *fakeStore) CountRecentTokens(userID uuid.UUID, since time.Time) (int, error) {

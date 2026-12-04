@@ -154,6 +154,12 @@ public class WorkflowStep
     public string? ImageGenerateConfigJson { get; set; }
 
     /// <summary>
+    /// JSON configuration for StepType.Team (jsonb column <c>team_config_json</c>). Deserialised to
+    /// <c>ReelBolt.Shared.Workflows.Team.TeamStepConfig</c>. Null for every other step type.
+    /// </summary>
+    public string? TeamConfigJson { get; set; }
+
+    /// <summary>
     /// Step option: continue from an earlier run's composition. JSON-serialized
     /// <c>ReelBolt.Shared.Workflows.ContinueCompositionConfig</c> (jsonb column
     /// <c>continue_composition_json</c>, <c>{"executionId"}</c> or <c>{"versionId"}</c>). Only an Agent

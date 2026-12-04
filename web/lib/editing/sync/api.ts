@@ -41,12 +41,33 @@ export interface EditTimelineSummary {
   purgesAt?: string;
 }
 
+/**
+ * An item attached to a catalogue anchor no enabled clip plays at read time. Derived by the server
+ * on GET/PATCH and never stored: the item stays at the frame the person left it on.
+ */
+export interface UnplacedAnchor {
+  itemId: string;
+  /** The canonical namespaced catalogue id (`word:{mediaKey}:{localId}`, `marker:{guid}`, ...). */
+  anchorId: string;
+  /** `anchor_cut_away` | `unknown_anchor` | `ambiguous_anchor`. */
+  reason: 'anchor_cut_away' | 'unknown_anchor' | 'ambiguous_anchor';
+}
+
 /** A manifest item the seeder could not place when a timeline was created from a run. */
 export interface UnplacedItem {
   track: 'V1' | 'V2' | 'V3' | 'A2' | 'A3' | 'censor';
   itemId: string;
   label: string | null;
   reason: 'source_unresolved' | 'asset_unresolved' | 'seam_overlap_dropped' | 'censored_stretch_withheld';
+}
+
+/** Why a seed opened a timeline without the film's effects: the film's timeline document was absent. */
+export type EditTimelineSeedWarning = 'NoTimeline' | 'TimelineGone' | 'NotAvailable';
+
+export const EDIT_TIMELINE_SEED_WARNINGS: readonly EditTimelineSeedWarning[] = ['NoTimeline', 'TimelineGone', 'NotAvailable'];
+
+export function isEditTimelineSeedWarning(value: unknown): value is EditTimelineSeedWarning {
+  return typeof value === 'string' && (EDIT_TIMELINE_SEED_WARNINGS as readonly string[]).includes(value);
 }
 
 export interface EditTimelineResponse {
@@ -61,6 +82,11 @@ export interface EditTimelineResponse {
   /** Present only on create (empty when everything fit); absent on GET/PATCH and from older servers. */
   unplacedItems?: UnplacedItem[];
   /**
+   * GET/PATCH only, derived on read: attached items whose anchor no enabled clip plays right now.
+   * Absent from older servers; `[]` when every attachment is placed.
+   */
+  unplacedAnchors?: UnplacedAnchor[];
+  /**
    * R02.5: whether the caller may change this timeline (project Edit permission). Only `GET {id}` carries it;
    * an older server omits it — `undefined` means "can edit", a `false` opens the editor view-only.
    */
@@ -71,6 +97,15 @@ export interface EditTimelineResponse {
   matched?: ImportMatchedMedia[];
   /** Import only (R12.3): names several project files share and nothing tells apart. */
   ambiguous?: ImportAmbiguousMedia[];
+  /** From-run copy only: the run-timeline revision copied, and `rendered` (the film's render) or `latest`. */
+  sourceRevision?: number;
+  sourceVersion?: 'rendered' | 'latest';
+  /**
+   * Set when the seed opened the timeline anyway because the film's timeline document was absent, so
+   * the effects were not carried over. Persisted on the seed: returned by GET and kept by PATCH.
+   * Absent from older servers.
+   */
+  seedWarning?: EditTimelineSeedWarning | null;
 }
 
 export interface OfflineClip {
@@ -121,6 +156,10 @@ export interface PatchEditTimelineRequest {
   baseRevision: number;
   ops: WireOp[];
   document: EditTimeline;
+  /** A staged change set this save applies: the server marks it accepted in the same transaction, on its own base revision only. */
+  changeSetId?: string;
+  /** With changeSetId, for a set an assistant staged over MCP: how many actions it held when the person loaded it. */
+  changeSetSeen?: number;
 }
 
 export interface EditTimelineHistoryEntry {
@@ -171,6 +210,91 @@ export const editTimelineHistoryKey = (projectId: string, timelineId: string, li
 export const editTimelineRevisionKey = (projectId: string, timelineId: string, revision: number): string =>
   `${editTimelineKey(projectId, timelineId)}/revisions/${revision}`;
 
+/** One anchor the published catalogue offers: a stable namespaced id, its kind and where it sits. */
+export interface TimelineAnchorSource {
+  mediaRef: string;
+  startSec: number;
+  endSec: number;
+  frame?: number | null;
+}
+
+export interface TimelineAnchorOutput {
+  startSec: number;
+  endSec: number;
+}
+
+export interface TimelineAnchorNotAnalysed {
+  reason: string;
+  whatToDo: string;
+}
+
+export interface TimelineAnchor {
+  id: string;
+  kind: string;
+  label: string;
+  source: TimelineAnchorSource;
+  output: TimelineAnchorOutput | null;
+  confidence?: number | null;
+  strength?: number | null;
+  degraded?: boolean;
+  notAnalysed?: TimelineAnchorNotAnalysed | null;
+  placements?: TimelineAnchorOutput[] | null;
+}
+
+export interface TimelineAnchorKindState {
+  kind: string;
+  state: string;
+  hint?: string | null;
+  degraded?: boolean;
+}
+
+export interface TimelineAnchorMediaReport {
+  mediaRef: string;
+  kinds: Record<string, TimelineAnchorKindState>;
+}
+
+export interface TimelineAnchorsResponse {
+  anchors: TimelineAnchor[];
+  media: TimelineAnchorMediaReport[];
+  nextCursor?: string;
+}
+
+export interface TimelineAnchorQuery {
+  kind?: readonly string[];
+  fromSec?: number;
+  toSec?: number;
+  clock?: 'source' | 'output';
+  minConfidence?: number;
+  q?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+export const editTimelineAnchorsKey = (
+  projectId: string,
+  timelineId: string,
+  query: TimelineAnchorQuery = {},
+): string => {
+  const params = new URLSearchParams();
+  for (const kind of query.kind ?? []) params.append('kind', kind);
+  if (query.fromSec !== undefined) params.set('fromSec', String(query.fromSec));
+  if (query.toSec !== undefined) params.set('toSec', String(query.toSec));
+  if (query.clock !== undefined) params.set('clock', query.clock);
+  if (query.minConfidence !== undefined) params.set('minConfidence', String(query.minConfidence));
+  if (query.q !== undefined) params.set('q', query.q);
+  if (query.cursor !== undefined) params.set('cursor', query.cursor);
+  if (query.limit !== undefined) params.set('limit', String(query.limit));
+  const encoded = params.toString();
+  return `${editTimelineKey(projectId, timelineId)}/anchors${encoded ? `?${encoded}` : ''}`;
+};
+
+export const listTimelineAnchors = (
+  projectId: string,
+  timelineId: string,
+  query: TimelineAnchorQuery = {},
+): Promise<TimelineAnchorsResponse> =>
+  apiFetch<TimelineAnchorsResponse>(editTimelineAnchorsKey(projectId, timelineId, query));
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Calls
 // ─────────────────────────────────────────────────────────────────────────────
@@ -199,6 +323,21 @@ export const createEditTimeline = (
       seedStepResultId: request.seedStepResultId ?? null,
       ...(request.settings ? { settings: request.settings } : {}),
     }),
+  });
+
+/** `…/edit-timelines/from-run/{executionId}`: "Open in editor" for a finished run (flag `openRunInEditor`; 404 when off). */
+export const runEditorCopyKey = (projectId: string, executionId: string): string =>
+  `${editTimelinesKey(projectId)}/from-run/${executionId}`;
+
+/** `GET`: resolves when the run can be opened in the editor; rejects (404) when the flag is off or it cannot. */
+export const getRunEditorCopyAvailable = (projectId: string, executionId: string): Promise<{ available: boolean }> =>
+  apiFetch<{ available: boolean }>(runEditorCopyKey(projectId, executionId));
+
+/** `POST`: copies the run's final timeline into a new editor timeline of the person's own. */
+export const openRunInEditor = (projectId: string, executionId: string, name?: string): Promise<EditTimelineResponse> =>
+  apiFetch<EditTimelineResponse>(runEditorCopyKey(projectId, executionId), {
+    method: 'POST',
+    body: JSON.stringify(name ? { name } : {}),
   });
 
 export const getEditTimeline = (projectId: string, timelineId: string): Promise<EditTimelineResponse> =>
@@ -588,6 +727,8 @@ export interface EditProposalRequest {
   agent: ProposalAgent;
   range?: { inFrame: number; outFrame: number } | null;
   brief?: string | null;
+  /** Where the touched clips sat at launch (stored with the saved proposal so a later Review checks it against its own placements). */
+  launch?: { placements: Record<string, unknown>; surroundings: unknown } | null;
 }
 
 export interface EditProposalGroupResponse {
@@ -634,6 +775,10 @@ export interface ProposalNeedsAnalysis {
 }
 
 export interface EditProposalResponse {
+  /** Set by the client from the background job id (the staged change set's id); not part of the server's body. */
+  changeSetId?: string | null;
+  /** Only on a set an assistant staged over MCP: how many actions it held when loaded; sent back on accept. */
+  mcpRevision?: number;
   proposalId: string;
   agent: ProposalAgent;
   summary: string;
@@ -708,6 +853,39 @@ export const estimateEditProposal = (projectId: string, timelineId: string, requ
     body: JSON.stringify(request),
   });
 
+/** A staged AI-assist proposal waiting for a decision (`GET …/proposals/change-sets`). Nothing is applied until the client does so through `applyProposal`. */
+export interface ProposalChangeSet {
+  id: string;
+  agent: ProposalAgent;
+  baseRevision: number;
+  state: 'running' | 'pending' | 'accepted' | 'rejected' | 'failed' | 'expired';
+  createdAt: string;
+  expiresAt: string | null;
+  /** The exact proposal the proposal route answered; present while pending. */
+  proposal: EditProposalResponse | null;
+  /** True when the timeline moved on since `baseRevision`: review it again, never apply in one click. */
+  stale?: boolean;
+  /** The connected assistant's own name for a set staged over MCP (display only); absent on older rows. */
+  clientLabel?: string | null;
+  /** Where the touched clips sat when it was asked for: Review checks the saved proposal against these. Null when asked before they were kept. */
+  launch?: { placements?: Record<string, unknown>; surroundings?: unknown } | null;
+}
+
+export const fetchPendingChangeSets = (projectId: string, timelineId: string): Promise<ProposalChangeSet[]> =>
+  apiFetch<ProposalChangeSet[]>(`${editTimelineKey(projectId, timelineId)}/proposals/change-sets`);
+
+/** One saved change set for review: the list's fields plus its launch placements (kept out of the list) and a fresh stale flag. */
+export const fetchChangeSet = (projectId: string, timelineId: string, changeSetId: string): Promise<ProposalChangeSet> =>
+  apiFetch<ProposalChangeSet>(`${editTimelineKey(projectId, timelineId)}/proposals/change-sets/${encodeURIComponent(changeSetId)}`);
+
+/** Direct accept of a still-current change set. The editor normally records an apply by riding the id on the document save (`changeSetId`). 409 when stale or no longer pending. */
+export const acceptChangeSet = (projectId: string, timelineId: string, changeSetId: string): Promise<ProposalChangeSet> =>
+  apiFetch<ProposalChangeSet>(`${editTimelineKey(projectId, timelineId)}/proposals/change-sets/${encodeURIComponent(changeSetId)}/accept`, { method: 'POST' });
+
+/** Records that the person turned the proposal down. 409 when it is no longer pending. */
+export const rejectChangeSet = (projectId: string, timelineId: string, changeSetId: string): Promise<ProposalChangeSet> =>
+  apiFetch<ProposalChangeSet>(`${editTimelineKey(projectId, timelineId)}/proposals/change-sets/${encodeURIComponent(changeSetId)}/reject`, { method: 'POST' });
+
 const PROPOSAL_POLL_MS = 2000;
 const PROPOSAL_GIVE_UP_MS = 6 * 60 * 1000;
 const PROPOSAL_MAX_POLL_FAILURES = 3;
@@ -749,7 +927,7 @@ export const requestEditProposal = async (projectId: string, timelineId: string,
     try {
       const next = await apiFetch<EditProposalResponse | ProposalJobTicket>(`${base}/jobs/${encodeURIComponent(first.jobId)}`, { signal });
       failures = 0;
-      if (!isRunningTicket(next)) return next;
+      if (!isRunningTicket(next)) return { ...next, changeSetId: first.jobId };
     } catch (e) {
       if (signal?.aborted) throw e;
       if (e instanceof ApiError && e.status < 500) throw e;

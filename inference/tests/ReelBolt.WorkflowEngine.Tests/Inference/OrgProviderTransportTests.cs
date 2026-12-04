@@ -19,6 +19,7 @@ using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.Moderation;
 using ReelBolt.WorkflowEngine.Services.Video.Tracking;
+using ReelBolt.WorkflowEngine.Tests.TestSupport;
 using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests.Inference;
@@ -34,27 +35,10 @@ public class OrgProviderTransportTests
     private const InferenceProviderKind Azure = InferenceProviderKind.AzureOpenAI;
     private const InferenceProviderKind OpenAi = InferenceProviderKind.OpenAICompatible;
 
-    private static (HttpListener Listener, ConcurrentQueue<string> Paths, Task Loop, string Url) Server()
+    private static (LoopbackHttpListener Bound, ConcurrentQueue<string> Paths, Task Loop, string Url) Server()
     {
-        // HttpListener cannot pick its own port, so bind a random one and retry on a clash: no probe-then-close
-        // window in which another process can take the port.
-        HttpListener listener = null!;
-        int port;
-        for (int attempt = 0; ; attempt++)
-        {
-            port = Random.Shared.Next(20000, 60000);
-            listener = new HttpListener();
-            listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-            try
-            {
-                listener.Start();
-                break;
-            }
-            catch (HttpListenerException) when (attempt < 50)
-            {
-                listener.Close();
-            }
-        }
+        LoopbackHttpListener bound = LoopbackHttpListener.Start();
+        HttpListener listener = bound.Listener;
 
         ConcurrentQueue<string> paths = new();
         Task loop = Task.Run(async () =>
@@ -85,7 +69,7 @@ public class OrgProviderTransportTests
                 }
             }
         });
-        return (listener, paths, loop, $"http://127.0.0.1:{port}");
+        return (bound, paths, loop, bound.BaseUrl);
     }
 
     private static readonly DecisionQuestion[] Questions = [new("q", DecisionKind.Noul, "Is it?", [])];
@@ -177,7 +161,7 @@ public class OrgProviderTransportTests
     /// <summary>Runs the call; its outcome is irrelevant here (only what reached the server matters).</summary>
     private static async Task<ConcurrentQueue<string>> RunAsync(string name, Guid? org)
     {
-        (HttpListener listener, ConcurrentQueue<string> paths, Task loop, string url) = Server();
+        (LoopbackHttpListener bound, ConcurrentQueue<string> paths, Task loop, string url) = Server();
         using CancellationTokenSource cts = new(TimeSpan.FromSeconds(4));
         try
         {
@@ -189,8 +173,15 @@ public class OrgProviderTransportTests
         }
         finally
         {
-            listener.Stop();
-            await loop;
+            bound.Stop();
+            try
+            {
+                await loop;
+            }
+            finally
+            {
+                bound.Dispose();
+            }
         }
 
         return paths;

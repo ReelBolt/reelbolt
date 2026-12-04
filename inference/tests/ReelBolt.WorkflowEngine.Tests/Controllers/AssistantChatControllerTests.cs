@@ -174,6 +174,17 @@ public class AssistantChatControllerTests
         serviceCollection.AddScoped(_ => AssistantToolTestFactory.P2Tools(db, new FakeCurrentUser(userId), ConfirmationTokenService.CreateEphemeral()).Patch);
         serviceCollection.AddScoped(_ => AssistantToolTestFactory.P2Tools(db, new FakeCurrentUser(userId), ConfirmationTokenService.CreateEphemeral()).PictureDocuments);
         serviceCollection.AddScoped(_ => AssistantToolTestFactory.P2Tools(db, new FakeCurrentUser(userId), ConfirmationTokenService.CreateEphemeral()).GreenScreen);
+        // The factory requires the real plan gate; an unlimited plan here keeps these tests about their own subject.
+        serviceCollection.AddScoped<IPlanGateService>(_ =>
+        {
+            Mock<ReelBolt.Shared.Tenancy.IOrganizationEntitlements> unlimited = new();
+            unlimited.Setup(e => e.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .Returns(new ValueTask<ReelBolt.Shared.Tenancy.OrganizationEntitlementSet>(new ReelBolt.Shared.Tenancy.OrganizationEntitlementSet()));
+            return new PlanGateService(db, unlimited.Object);
+        });
+        serviceCollection.AddScoped<ReelBolt.Inference.Api.Services.DesignSystems.IDesignBuildEstimateGate>(
+            _ => ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllDesignBuildGate());
+        serviceCollection.AddScoped(_ => ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.SourceGate(db));
         serviceCollection.AddScoped(_ => new AssistantMediaOverlayTools(
             db, TestTenancy.Access(db, new FakeCurrentUser(userId)), new WorkflowEditDiffService(db), ConfirmationTokenService.CreateEphemeral(), new FakeCurrentUser(userId)));
         serviceCollection.AddScoped(_ => AssistantToolTestFactory.RecipeTools(db, new FakeCurrentUser(userId), ConfirmationTokenService.CreateEphemeral()));

@@ -9,6 +9,7 @@ using System.Text.Json.Serialization;
 using AwesomeAssertions;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Data.OutputSchemas;
+using ReelBolt.Shared.Editing;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.WorkflowEngine.Execution.StepExecutors;
 using ReelBolt.WorkflowEngine.Services.Video;
@@ -928,4 +929,96 @@ public class TimelineManifestBuilderTests
         musicItem.BedDbfs.Should().Be(0.0);
         musicItem.DuckedDbfs.Should().Be(-12.0);
     }
+
+    [Fact]
+    public void Build_CarriesTheCompiledMeshMatteAndReflectionsOnTheInsertItem()
+    {
+        var artifact = CreateMinimalArtifact();
+        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>();
+        InsertMeshPlan mesh = new(2, 2,
+        [
+            new InsertMeshFrame(0, PixelGrid(0)),
+            new InsertMeshFrame(15, PixelGrid(10)),
+        ]);
+        var insert = new ResolvedScreenInsert(
+            "r0", "/tmp/content.mp4", 0.5, 1.5, Array.Empty<InsertQuadFrame>(), 30, 1,
+            Mesh: mesh,
+            Matte: new VideoInsertChromaKey(0, 255, 0, 0.3, 0.1, 0.9, PlateDominance: 210),
+            AssetStorageKey: "projects/p/content.mp4",
+            TransferReflections: true);
+
+        var manifest = TimelineManifestBuilder.Build(
+            Guid.NewGuid(), Guid.NewGuid(), artifact, spans,
+            OutputTimeline.Build(spans, Array.Empty<SeamPlan>()),
+            "out.mp4", 320, 180, 30.0, inserts: [insert]);
+
+        TimelineItem item = manifest.Tracks.Single(t => t.Type == "inserts").Items.Single();
+        item.Surface.Should().Be("mesh");
+        item.Matted.Should().BeTrue();
+
+        InsertSurface surface = item.SurfaceMesh!;
+        item.SurfaceMesh.Should().NotBeNull();
+        surface.Kind.Should().Be("mesh");
+        surface.Columns.Should().Be(3);
+        surface.Rows.Should().Be(3);
+        surface.Points.Should().HaveCount(9);
+        surface.Points![0].Should().Be(new QuadPoint(60 / 320.0, 30 / 180.0));
+        surface.Frames.Should().NotBeNull().And.HaveCount(2);
+        surface.Frames![1].Frame.Should().Be(15);
+        surface.Frames[1].Points[1].Should().Be(new QuadPoint(170 / 320.0, 22 / 180.0));
+
+        item.Matte.Should().NotBeNull();
+        item.Matte!.Color.Should().Be("#00FF00");
+        item.Matte.Similarity.Should().Be(0.3);
+        item.Matte.Blend.Should().Be(0.1);
+        item.Matte.PlateDominance.Should().Be(210);
+
+        item.Reflections.Should().NotBeNull();
+        item.Reflections!.Strength.Should().Be(1);
+        item.Reflections.Blur.Should().Be(0);
+    }
+
+    [Fact]
+    public void Build_WithNoInserts_AddsNoInsertsTrack()
+    {
+        var artifact = CreateMinimalArtifact();
+        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        {
+            new(0.0, 10.0, 0.0, 10.0, 0, 300, 0),
+        };
+
+        var manifest = TimelineManifestBuilder.Build(
+            Guid.NewGuid(), Guid.NewGuid(), artifact, spans,
+            OutputTimeline.Build(spans, Array.Empty<SeamPlan>()),
+            "out.mp4", 320, 180, 30.0, inserts: []);
+
+        manifest.Tracks.Should().NotContain(t => t.Type == "inserts");
+    }
+
+    [Fact]
+    public void Build_WithOnlyPlateGuards_AddsNoInsertsTrack()
+    {
+        var artifact = CreateMinimalArtifact();
+        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        {
+            new(0.0, 10.0, 0.0, 10.0, 0, 300, 0),
+        };
+        var plateGuard = new ResolvedScreenInsert(
+            "r0", string.Empty, 0.5, 1.5, Array.Empty<InsertQuadFrame>(), 30, 1,
+            GuardFillColor: "0x101010");
+
+        var manifest = TimelineManifestBuilder.Build(
+            Guid.NewGuid(), Guid.NewGuid(), artifact, spans,
+            OutputTimeline.Build(spans, Array.Empty<SeamPlan>()),
+            "out.mp4", 320, 180, 30.0, inserts: [plateGuard]);
+
+        manifest.Tracks.Should().NotContain(t => t.Type == "inserts");
+    }
+
+    private static (double X, double Y)[][] PixelGrid(int dx) =>
+    [
+        [(60 + dx, 30), (160 + dx, 22), (260 + dx, 30)],
+        [(60 + dx, 90), (160 + dx, 90), (260 + dx, 90)],
+        [(60 + dx, 150), (160 + dx, 158), (260 + dx, 150)],
+    ];
 }

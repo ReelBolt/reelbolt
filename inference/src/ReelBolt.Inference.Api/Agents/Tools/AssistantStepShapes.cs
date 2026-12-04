@@ -12,6 +12,9 @@ namespace ReelBolt.Inference.Api.Agents.Tools;
 /// </summary>
 internal static class AssistantStepShapes
 {
+    /// <summary>The <c>WorkflowStep.*ConfigJson</c> columns <see cref="FromStep"/> does not carry, with the reason. Empty: a step the assistant re-saves keeps every config.</summary>
+    internal static readonly IReadOnlyDictionary<string, string> ConfigColumnsNotCarried = new Dictionary<string, string>();
+
     internal static CreateWorkflowStepRequest FromStep(WorkflowStep s) => new(
         s.AgentDefinitionId,
         s.StepOrder,
@@ -50,7 +53,8 @@ internal static class AssistantStepShapes
         PinInsertConfigJson: s.PinInsertConfigJson,
         AudioCleanupConfigJson: s.AudioCleanupConfigJson,
         VideoEnhanceConfigJson: s.VideoEnhanceConfigJson,
-        ImageGenerateConfigJson: s.ImageGenerateConfigJson);
+        ImageGenerateConfigJson: s.ImageGenerateConfigJson,
+        TeamConfigJson: s.TeamConfigJson);
 
     /// <summary>
     /// A template step with its agent TYPE resolved to the built-in agent row's id, exactly as
@@ -105,7 +109,8 @@ internal static class AssistantStepShapes
             PinInsertConfigJson: s.PinInsertConfigJson,
             AudioCleanupConfigJson: s.AudioCleanupConfigJson,
             VideoEnhanceConfigJson: s.VideoEnhanceConfigJson,
-            ImageGenerateConfigJson: s.ImageGenerateConfigJson);
+            ImageGenerateConfigJson: s.ImageGenerateConfigJson,
+            TeamConfigJson: s.TeamConfigJson);
     }
 
     /// <summary>Bounds a free-text field echoed to the model, with a visible marker when cut.</summary>

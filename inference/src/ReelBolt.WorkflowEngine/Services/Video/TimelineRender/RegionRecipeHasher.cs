@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using ReelBolt.Shared.Editing;
@@ -31,8 +32,66 @@ public static class RegionRecipeHasher
     /// v7: magic blur — a clip's enabled <c>regionEffects</c> render through their segmentation masks (the recipe
     /// carries each entry's effect word, strength, invert, featherPx, analysis and each track's mask content
     /// hash); a timeline without one hashes as before apart from this version token.
+    /// v8: title box, border and grade words — title box/size policy/legibility floor, media-overlay border, program grade words. A document without
+    /// those fields hashes as before apart from this version token.
+    /// v9: S13 (shared-project-engine: ramps, event moves, glow, flash) - a media clip with a speedRamp is bladed into constant-rate pieces before planning
+    /// (SpeedRampExpander); a generator's opacity channel (<c>gop</c>, a flash) and a region effect's window (<c>window:from:to</c>, frames
+    /// relative to the region start, <c>never</c> for an unplaceable id) are the new hash tokens, each written only when present; a document
+    /// without a ramp, an opacity or a window hashes as before apart from this version token.
+    /// v10: S14 (shared-project-engine) audio parity work (track duck keys, program loudness word, seam audio words); no region recipe
+    /// changes, bumped so cached regions are never shared across slices (merge order S06, S12, S13, S14, S15).
+    /// v11: (inserts, plates, reflections, overlays, audio words) — an insert pinned to a mesh surface renders as warped
+    /// cells, extra plates and reflections are composited over it, and media overlays are scaled and anchored (the recipe
+    /// carries the mesh points, plates, reflection strength/blur and overlay form/anchor/size/opacity); a timeline without
+    /// any of them hashes as before apart from this version token.
+    /// v12: a clip between two audio transitions keeps the fade-in of the first and fades out over the second (the second transition used to drop the
+    /// first's fade-in); no region recipe changes, bumped so cached regions are never shared with a render made with the old sound plan.
+    /// v13: a held still or freeze frame keeps its record-span length and its colour (the one frame is retimed to the project rate, then cut by frame count).
+    /// v14: the merge of the fade-in fix (v12) and the held-still fixes (v13).
+    /// v15: a clip's fades are afade (a per-sample ramp) instead of a <c>volume</c> expression evaluated once per frame, so a music bed's edge
+    /// matches the compile's afade; keyed gain stays a <c>volume</c> expression evaluated once per audio frame. A render made with the old per-frame
+    /// fade plan cannot share a mezzanine.
+    /// v16: a region effect's mask opacity (the compile's <c>opacity</c>) is laid on the mask (a new <c>reopacity</c> token, written only when
+    /// it is not 1); an insert matte measured by the plate's dominant chroma carries that level (a <c>dominance</c> token, written only when it is set).
+    /// A document without either hashes as before apart from this version token.
+    /// v17: the merge of region-effect mask opacity, insert matte dominance and reframe motion: a region effect's mask opacity keeps its
+    /// <c>reopacity</c> token, an insert matte keeps its <c>dominance</c> token, and a clip carrying a compile reframe adds its exact reframe
+    /// track (<c>rzp:start:end</c> and <c>rzp:at:zoom:centerX:centerY:easing</c> per key), rendered with the compile's own <c>fps,zoompan</c>
+    /// crop on the source window before the fit; a region made before any of these carries cannot be shared.
+    /// v18: a caption's kept look (its bundled font file, highlight colour and the brand colours/fonts substituted into it) is part of
+    /// the caption recipe token the region carries; no other region recipe changes.
+    /// v19: the merge of the caption kept-look token, the whip carry and the insert carries: a clip carrying a whip adds its own token
+    /// (<c>whip:side:frames:from:to:sigma:easing</c>) and renders the compile's <c>scroll</c> and sideways <c>gblur</c> over the whip's frames;
+    /// an insert's moving mesh surface adds a single <c>meshframes:at:x;y,...|at:x;y,...</c> token listing every tracked frame, and its
+    /// resolved content fit adds a <c>fit:mode:w:h[:overscan]</c> token, each written only when present; a document without them hashes as
+    /// before apart from the version token.
+    /// v20: a caption's kept font hashes the resolved font FILE's identity (path, size, mtime) rather than its name, so a font swapped
+    /// under the same name is a cache miss; a clip's playback rate and effect amount hash their post-clamp value, so two recipes that
+    /// render the same mezzanine hash the same; no other region recipe changes.
     /// </summary>
-    public const string RendererVersion = "timeline-render-region-v7";
+    public const string RendererVersion = "timeline-render-region-v20";
+
+    /// <summary>
+    /// The identity of a font FILE: its path (when asked), byte size and mtime. A swap under the same name changes it, so two
+    /// hosts serving different bytes cannot share a mezzanine; a missing or unreadable file never throws.
+    /// </summary>
+    public static string FontFileIdentity(string path, bool includePath)
+    {
+        try
+        {
+            FileInfo info = new(path);
+            if (!info.Exists) return "missing";
+            return includePath ? $"{path}:{info.Length}:{info.LastWriteTimeUtc.Ticks}" : $"{info.Length}:{info.LastWriteTimeUtc.Ticks}";
+        }
+        catch
+        {
+            return "unknown";
+        }
+    }
+
+    /// <summary>A caption's font token: the resolved bundled file's identity when the render opens one, else the font's own name.</summary>
+    private static string CaptionFontToken(string font, string? fontsDir) =>
+        RegionFilterGraphBuilder.CaptionFontFile(font, fontsDir) is { } file ? "file=" + FontFileIdentity(file, includePath: true) : font;
 
     public static string Hash(
         RenderRegion region,
@@ -41,7 +100,10 @@ public static class RegionRecipeHasher
         string fontFingerprint,
         IReadOnlyDictionary<AssetRef, string>? hdrToneMaps = null,
         IReadOnlyDictionary<SegmentationMaskRef, LocalSegmentationMask>? segmentationMasks = null,
-        bool cameraProfileZscale = true)
+        bool cameraProfileZscale = true,
+        IReadOnlyDictionary<InsertContentDipStage.ContentDipsRef, LocalAsset>? insertContentAssets = null,
+        IReadOnlyDictionary<Guid, string>? insertIntentFingerprints = null,
+        string? captionFontsDir = null)
     {
         ArgumentNullException.ThrowIfNull(region);
         ArgumentNullException.ThrowIfNull(target);
@@ -75,6 +137,8 @@ public static class RegionRecipeHasher
             switch (item)
             {
                 case MediaClip clip:
+                    // a media overlay changes size, place and fade; absent, nothing is appended.
+                    if (clip.Overlay is { } mo) Append(sb, $"overlay:{mo.Form}:{mo.Anchor}:{Num(mo.Size)}:{Num(mo.Opacity)}{(mo.SafeMargin is { } margin ? $":m{Num(margin)}" : string.Empty)}");
                     AppendClip(sb, clip, region, assets, layer.GroupGrade, hdrToneMaps, segmentationMasks, cameraProfileZscale);
                     // Tone-map after the downscale changes the bytes of exactly these clips (v8 token).
                     if (RegionFilterGraphBuilder.ToneMapAfterScale(clip, layer.GroupGrade, target, assets, hdrToneMaps))
@@ -87,6 +151,19 @@ public static class RegionRecipeHasher
                     Append(sb, title.Color);
                     if (title.Template is not null) Append(sb, "template:" + title.Template);
                     if (title.Position is not null) Append(sb, "pos:" + title.Position);
+                    // only a title with a box, size policy or floor adds a token; every other title hashes as before.
+                    if (title.Box is { } tbox) Append(sb, $"tbox:{tbox.Color}:{Num(tbox.Opacity)}:{Num(tbox.Padding)}");
+                    if (title.SizePolicy is not null) Append(sb, "tsize:" + title.SizePolicy);
+                    if (title.LegibilityFloor is { } tfloor) Append(sb, "tfloor:" + Num(tfloor));
+                    // N2: only a band title adds these; its times are on the region's clock, so the title's own frames relative to it hash too.
+                    if (title.Box is { } tpct && (tpct.WidthPct is not null || tpct.HeightPct is not null)) Append(sb, $"tboxpct:{tpct.WidthPct}:{tpct.HeightPct}");
+                    if (title.Band is { } tband)
+                    {
+                        Append(sb, $"tband:{Num(tband.X)}:{Num(tband.Y)}:{Num(tband.W)}:{Num(tband.H)}:{tband.Edge}:{Num(tband.TextHeight)}");
+                        Append(sb, $"tbandspan:{title.RecordIn - region.StartFrame}:{title.RecordOut - region.StartFrame}");
+                        if (title.Subtext is not null) Append(sb, "tsub:" + title.Subtext);
+                        if (title.FadeMs is { } tfade) Append(sb, "tfade:" + tfade);
+                    }
                     if (title.Transform is { } tt)
                     {
                         AppendChannel(sb, "tpx", tt.PositionX, region.StartFrame);
@@ -105,16 +182,43 @@ public static class RegionRecipeHasher
                     Append(sb, caption.Text);
                     Append(sb, caption.Language);
                     if (CaptionBurnIn.HashKey(caption.Look, caption.Position) is { Length: > 0 } captionStyle) Append(sb, captionStyle);
+                    if (caption.Style is not null || caption.FontSizePx is not null)
+                        Append(sb, $"cstyle:{caption.Style}:{caption.FontSizePx}:{caption.FontColor}:{caption.BoxColor}:{caption.BoxX}:{caption.BoxY}:{caption.BoxW}:{caption.BoxH}:{caption.TextPadX}");
+                    if (caption.Font is not null) Append(sb, "cfont:" + CaptionFontToken(caption.Font, captionFontsDir));
+                    if (caption.Highlight is not null) Append(sb, $"chighlight:{caption.HighlightColor}:{caption.Highlight}");
                     break;
-                case InsertClip insert when insert.AssetRef is not null && insert.Quad is not null && assets.TryGetValue(insert.AssetRef, out LocalAsset? insertAsset):
+                case InsertClip insert when insert.AssetRef is not null && insert.Quad is not null:
+                    LocalAsset insertAsset = RegionFilterGraphBuilder.InsertAsset(insert, assets, insertContentAssets);
                     Append(sb, insertAsset.Fingerprint);
+                    if (insertIntentFingerprints is not null && insertIntentFingerprints.TryGetValue(insert.Id, out string? intentFingerprint))
+                        Append(sb, "intent:" + intentFingerprint);
                     Append(sb, Num(offsetInRegion));
-                    AppendQuad(sb, insert.Quad, region.StartFrame);
-                    if (insert.Matte is { } matte) Append(sb, $"matte:{matte.Color}:{Num(matte.Similarity)}:{Num(matte.Blend)}:{Num(matte.Spill)}");
+                    AppendQuad(sb, insert.Quad, region.StartFrame, region.EndFrame);
+                    if (insert.Matte is { } matte) Append(sb, $"matte:{matte.Color}:{Num(matte.Similarity)}:{Num(matte.Blend)}:{Num(matte.Spill)}"
+                        + (matte.PlateDominance is { } dominance ? $":dominance={dominance}" : string.Empty));
+                    // the mesh surface and reflections change the pixels; absent, the recipe is what it was (apart from the version token).
+                    if (InsertLayerBuilder.IsMesh(insert))
+                    {
+                        Append(sb, $"mesh:{insert.Surface!.Columns}x{insert.Surface.Rows}:{string.Join(',', insert.Surface.Points!.Select(pt => $"{Num(pt.X)};{Num(pt.Y)}"))}");
+                        if (insert.Surface.Frames is { Count: > 0 } meshFrames)
+                            Append(sb, "meshframes:" + string.Join('|', meshFrames.Select(f => $"{f.Frame}:" + string.Join(',', f.Points.Select(pt => $"{Num(pt.X)};{Num(pt.Y)}")))));
+                    }
+
+                    if (insert.ContentFit is { } contentFit)
+                        Append(sb, $"fit:{contentFit.Mode}:{contentFit.TargetWidth}:{contentFit.TargetHeight}" + (contentFit.Overscan > 0 ? $":{Num(contentFit.Overscan)}" : string.Empty));
+                    foreach (InsertClip plate in InsertLayerBuilder.PlateInserts(insert))
+                    {
+                        if (plate.AssetRef is not null)
+                            Append(sb, "plate:" + RegionFilterGraphBuilder.InsertAsset(plate, assets, insertContentAssets).Fingerprint);
+                        AppendQuad(sb, plate.Quad!, region.StartFrame, region.EndFrame);
+                    }
+
+                    if (insert.Reflections is { } reflections) Append(sb, $"reflect:{Num(reflections.Strength)}:{Num(reflections.Blur)}");
                     break;
                 case GeneratorClip generator:
                     Append(sb, generator.GeneratorType);
                     Append(sb, GeneratorColour(generator));
+                    if (generator.Opacity is not null) AppendChannel(sb, "gop", generator.Opacity, region.StartFrame);
                     break;
                 case Transition transition when layer.Transition is { } neighbours:
                     Append(sb, transition.TransitionType);
@@ -143,7 +247,7 @@ public static class RegionRecipeHasher
     private static void AppendClip(StringBuilder sb, MediaClip clip, RenderRegion region, IReadOnlyDictionary<AssetRef, LocalAsset> assets, GradeStack? groupGrade, IReadOnlyDictionary<AssetRef, string>? hdrToneMaps = null, IReadOnlyDictionary<SegmentationMaskRef, LocalSegmentationMask>? segmentationMasks = null, bool cameraProfileZscale = true)
     {
         LocalAsset asset = assets[clip.AssetRef];
-        double rate = clip.PlaybackRate > 0 ? clip.PlaybackRate : 1.0;
+        double rate = SegmentPlanner.EffectiveRate(clip);
         Append(sb, asset.Fingerprint);
         Append(sb, Num(SegmentPlanner.SourceFrameAt(clip, region.StartFrame)));
         Append(sb, Num(rate));
@@ -156,7 +260,7 @@ public static class RegionRecipeHasher
         }
         else if (clip.InputProfile is { } profile && HdrToneMap.KindOf(asset.Probe) is null)
         {
-            // T-011: only a region with a profile clip adds the stage token (profile + the decode
+            // only a region with a profile clip adds the stage token (profile + the decode
             // range/matrix it selects). Every profile-less region hashes exactly as before, and an
             // HDR source ignored its profile, so it gets no token here either.
             // The zscale-vs-swscale choice changes the pixels slightly, so a host without zscale must not share this
@@ -167,8 +271,19 @@ public static class RegionRecipeHasher
         // L5: only a blending clip adds a token, so every normal-mode region keeps its hash (and cache).
         if (BlendModes.IsBlending(clip.BlendMode)) Append(sb, "blend:" + clip.BlendMode);
 
+        // only a bordered clip adds a token.
+        if (clip.Border is { } border) Append(sb, $"border:{border.Color}:{Num(border.Width)}:{Num(border.Radius)}");
+
+        if (clip.Whips is { Count: > 0 } whips)
+        {
+            foreach (ClipWhip whip in whips)
+            {
+                Append(sb, $"whip:{whip.Side}:{whip.Frames}:{Num(whip.FromOffset)}:{Num(whip.ToOffset)}:{Num(whip.BlurSigma)}:{whip.Easing}");
+            }
+        }
+
         bool pictureDepth = RegionFilterGraphBuilder.HasPictureDepth(clip, groupGrade);
-        if (TransformFilterBuilder.IsIdentity(clip) && !clip.Reverse && !clip.Hold && !pictureDepth)
+        if (TransformFilterBuilder.IsIdentity(clip) && !clip.Reverse && !clip.Hold && !pictureDepth && clip.Whips is not { Count: > 0 })
         {
             return; // the P4 recipe, extended by nothing
         }
@@ -196,6 +311,8 @@ public static class RegionRecipeHasher
             {
                 // Same token shape as the clip mask: the CONTENT hash of every track, in document order.
                 Append(sb, $"regeffect:{re.Effect}:{Num(re.Strength)}:{(re.Mask.Invert ? 1 : 0)}:{Num(re.Mask.FeatherPx)}:{re.Mask.AnalysisStepResultId}");
+                if (re.Opacity != 1.0) Append(sb, "reopacity:" + Num(re.Opacity));
+                if (RegionEffectWindowResolver.HashToken(re, region.StartFrame) is { Length: > 0 } windowToken) Append(sb, windowToken);
                 foreach (string trackId in re.Mask.TrackIds ?? [])
                 {
                     string contentHash = re.Mask.AnalysisStepResultId is { } analysis && segmentationMasks is not null
@@ -222,6 +339,12 @@ public static class RegionRecipeHasher
         Append(sb, Num(clip.FadeOutFrames));
 
         if (TransformFilterBuilder.SourceRotationFilter(clip).Length > 0) Append(sb, $"srot:{clip.SourceRotation}");
+        if (clip.ReframeZoompan is { } reframeTrack)
+        {
+            Append(sb, $"rzp:{Num(reframeTrack.StartSec)}:{Num(reframeTrack.EndSec)}");
+            foreach (ReframeZoompanKey key in reframeTrack.Keys)
+                Append(sb, $"rzp:{Num(key.AtSec)}:{Num(key.Zoom)}:{Num(key.CenterX)}:{Num(key.CenterY)}:{key.Easing}");
+        }
 
         if (clip.Crop is { } crop)
         {
@@ -249,6 +372,8 @@ public static class RegionRecipeHasher
         {
             if (!node.Enabled) continue;
             g.Append("|n");
+            // a program-grade marker node hashes by its four words (look, strength, shadow, highlight).
+            if (GradeFilterBuilder.IsProgramNode(node)) g.Append(node.Name);
             if (node.Primaries is { } p && !p.IsIdentity())
             {
                 void W(string tag, GradeWheel? w)
@@ -312,8 +437,10 @@ public static class RegionRecipeHasher
         StringBuilder e = new("fx");
         foreach (ClipEffect effect in effects)
         {
-            if (!effect.Enabled || effect.Amount <= 0) continue;
-            e.Append('|').Append(effect.Type).Append('=').Append(Num(effect.Amount));
+            if (!effect.Enabled) continue;
+            double amount = RegionFilterGraphBuilder.ClampEffectAmount(effect);
+            if (amount <= 0) continue;
+            e.Append('|').Append(effect.Type).Append('=').Append(Num(amount));
         }
 
         Append(sb, e.ToString());
@@ -324,7 +451,7 @@ public static class RegionRecipeHasher
         LocalAsset asset = assets[clip.AssetRef];
         Append(sb, asset.Fingerprint);
         Append(sb, Num(SegmentPlanner.SourceFrameAt(clip, atFrame)));
-        Append(sb, Num(clip.PlaybackRate > 0 ? clip.PlaybackRate : 1.0));
+        Append(sb, Num(SegmentPlanner.EffectiveRate(clip)));
         Append(sb, clip.Reverse ? "reverse" : clip.Hold ? "hold" : "forward");
     }
 
@@ -346,17 +473,18 @@ public static class RegionRecipeHasher
     }
 
     /// <summary>An insert's quad: the base corners and every keyframe (frames relative to the region start).</summary>
-    private static void AppendQuad(StringBuilder sb, Keyframed<QuadCorners> quad, long regionStart)
+    private static void AppendQuad(StringBuilder sb, Keyframed<QuadCorners> quad, long regionStart, long regionEnd)
     {
         static string Q(QuadCorners q) =>
             $"{Num(q.TopLeft.X)},{Num(q.TopLeft.Y)},{Num(q.TopRight.X)},{Num(q.TopRight.Y)},{Num(q.BottomRight.X)},{Num(q.BottomRight.Y)},{Num(q.BottomLeft.X)},{Num(q.BottomLeft.Y)}";
         StringBuilder c = new("quad:");
         if (quad.Value is { } v) c.Append(Q(v));
-        foreach (Keyframe<QuadCorners> key in quad.Keys ?? [])
+        foreach (Keyframe<QuadCorners> key in quad.Keys is { Count: > 0 } all ? InsertLayerBuilder.WindowKeys(all, regionStart, regionEnd) : [])
         {
             c.Append('|').Append(Num(key.Frame - regionStart)).Append('=').Append(Q(key.Value)).Append('/').Append(key.Interp);
         }
 
+        c.Append("|units=").Append(InsertLayerBuilder.UsesFractions(quad) ? "frac" : "px");
         Append(sb, c.ToString());
     }
 

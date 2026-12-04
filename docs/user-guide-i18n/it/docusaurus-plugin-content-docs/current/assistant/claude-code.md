@@ -2,7 +2,7 @@
 title: Usare ReelBolt da Claude Code
 sidebar_position: 2
 description: Collegare lo strumento da riga di comando Claude Code a ReelBolt perché possa lavorare con i tuoi progetti, flussi di lavoro e immagini - accesso, cosa può fare, l'impostazione facoltativa degli strumenti da amministratore, quanto costa e come scollegarlo.
-i18n_source_sha: ad6db9749455a76fc16a465be1fc243e55f2f567
+i18n_source_sha: 1b7f27b03588b2ad1a880ae6c4c9a65c4c17792f
 ---
 
 # Usare ReelBolt da Claude Code {#using-reelbolt-from-claude-code}
@@ -79,10 +79,78 @@ Una volta collegato, Claude Code riceve un insieme di strumenti ReelBolt. In gen
 - **Lavorare con l'immagine aperta nell'editor di immagini.** Leggere di cosa è fatta un'immagine,
   guardare cosa mostra davvero e fare modifiche come aggiungere testo, spostare o eliminare
   livelli, cambiare il canvas o usare uno strumento a pagamento per le immagini.
+- **Modificare una timeline da capo a fondo.** Claude Code può creare una timeline vuota o una dal
+  risultato di un passaggio di un'esecuzione; leggere l'analisi del girato (battute parlate,
+  inquadrature, pause, momenti, battute musicali) e la trascrizione con i tempi; tenere le battute
+  che vale la pena tenere; tagliare con le stesse operazioni di taglio, rifilo e chiusura spazi
+  dell'editor; ritagliare il silenzio con una politica (rimuoverlo, limitare una pausa lunga,
+  lasciare aria attorno al parlato o silenziarlo sul posto);
+  aggiungere titoli, suoni, musica, movimenti, ramp, flash, risorse grafiche, effetti di
+  regione e pin dello schermo; agganciare un elemento a una parola, a una battuta o a un taglio
+  perché un nuovo montaggio lo porti con sé; accettare o rifiutare l'insieme di modifiche; e
+  annullare un insieme accettato con il suo annullamento salvato. Può anche rendere la revisione che
+  hai letto e darti il link di breve durata del film finito.
+- **Lavorare con voci e suono.** Elencare le voci di un progetto e la libreria, aggiungere una voce
+  della libreria, salvare pronunce, collocare un effetto sonoro della libreria e impostare un
+  doppiaggio o un sound design tramite una ricetta. Le voci clonate e la pulizia audio ospitata
+  restano nell'app.
+- **Creare oggetti e clip con avatar.** Creare un avatar oggetto da file o da un video, una variante,
+  o importarne uno dalla libreria dell'area di lavoro, e generare una clip che mostra fino a tre
+  soggetti. Creare o modificare l'avatar di una persona resta nell'app.
 
 Il tuo client Claude Code ti chiede conferma prima di chiamare uno strumento che scrive o spende
 denaro: non viene scritto nulla finché non acconsenti. Avviare un'esecuzione, eliminare qualcosa e qualsiasi
 cosa che costi denaro tornano sempre prima da te.
+
+## Cosa coprono le competenze del plugin {#what-the-plugins-skills-cover}
+
+Il plugin include una competenza per ogni lavoro, così Claude Code conosce gli strumenti giusti e
+l'ordine giusto:
+
+- **Inizia da qui** — cosa sono un progetto, una timeline, un'esecuzione e un output, e le tue prime
+  chiamate.
+- **Modificare una timeline** e **tagliare dal girato** — leggere l'analisi, tenere le battute,
+  tagliare con le operazioni dell'editor, titoli, look, suono e note.
+- **Punti di aggancio** e **fissare uno schermo** — agganciare un elemento a una parola, a una
+  battuta o a un taglio perché un nuovo montaggio lo porti con sé; mettere contenuto in uno schermo
+  tracciato, curvo o no.
+- **Rendere e recuperare** — avviare la resa alla revisione che hai letto e ottenere il link di
+  breve durata.
+- **Didascalie e sottotitoli**, **voce narrante e doppiaggio**, **musica e suono** — le ricette di
+  lingua, voce e suono, e rifare una battuta parlata.
+- **Movimento, grafiche, sovrapposizioni e inserti**, **avatar e oggetti**, **immagini** — gli
+  strumenti visivi.
+- **Eseguire un flusso di lavoro o una ricetta**, **ispezionare un'esecuzione**, **marca e design
+  system**, **output e pubblicazione**.
+- **Quanto costa** e **quando qualcosa viene rifiutato** — il prezzo di un'azione prima che spenda,
+  e cosa significa un rifiuto.
+
+## Modificare una timeline via MCP {#editing-a-timeline-over-mcp}
+
+Tutta la timeline funziona via MCP. Claude Code crea una timeline vuota o una dal risultato di un
+passaggio di un'esecuzione, la legge con l'analisi e prepara le modifiche. Le modifiche aspettano in
+un solo insieme: può mostrarti esattamente cosa è cambiato, poi accettare l'insieme (con lo stesso
+validatore e lo stesso controllo di revisione del tuo salvataggio) o rifiutarlo. Può anche applicare
+un lotto delle operazioni di montaggio dell'editor e, dopo che l'hai accettato, annullare quel lotto
+con il suo annullamento salvato. Il silenzio si ritaglia con lo stesso pianificatore del controllo
+silenzio dell'editor: rimuoverlo, limitare una pausa lunga, lasciare aria attorno al parlato o
+silenziarlo sul posto senza spostare l'immagine.
+
+Un elemento agganciato a un **punto del girato** — una parola, una pausa, un'inquadratura, un
+evento, una battuta, uno spazio — segue quel punto: se un taglio successivo lo sposta, l'elemento si
+sposta con lui, e se il punto viene tagliato via l'elemento è segnalato come non collocato, non
+perso in silenzio. Un elemento messo su un tempo nudo resta dov'era.
+
+Per uno schermo di un telefono, di un portatile o di una TV, Claude Code fissa un'immagine o un video
+nello schermo tracciato. Il pin è salvato come intento; ReelBolt risolve angoli e curva dello
+schermo quando rende, così uno schermo curvo resta curvo.
+
+Quando il montaggio è pronto, Claude Code rende la revisione che hai letto e restituisce il film
+finito come link di scaricamento di breve durata; nessuna chiave di archiviazione viene mai
+consegnata.
+
+La collaborazione dal vivo, la guida del team e l'esportazione di una timeline in un altro formato
+di montaggio restano nell'editor.
 
 ## Seguire un'esecuzione {#watching-a-run}
 
@@ -257,3 +325,12 @@ piattaforma.
   massima che un'esecuzione può usare (720p in prova, 1080p con Creator, 4K con Pro e Team). Chiedi
   quella risoluzione o una inferiore, oppure lasciala su Auto; vedi
   [Risoluzione di esportazione in ogni piano ReelBolt](../account/plans-and-credits.md#export-resolution-on-each-reelbolt-plan).
+- **Un'esecuzione si è fermata su una battuta narrata.** Il messaggio dice che è una lacuna da parte
+  di ReelBolt: nulla di ciò che hai cambiato va sistemato, il passaggio è rimborsato e il film sarà
+  prodotto da quella battuta quando la lacuna sarà chiusa. Chiedi a Claude Code di rieseguire; non
+  rimuovere o cambiare una parte del montaggio.
+- **Un'esecuzione dice di aver usato il renderer precedente.** La pagina dell'esecuzione dice in
+  parole semplici perché (per esempio, i passaggi si diramano in un modo che il nuovo renderer non sa
+  seguire, o la ricetta ha una forma che il nuovo renderer non copre ancora). Nulla è sbagliato nel
+  tuo montaggio; Riprova e Riprendi mantengono lo stesso renderer per quell'esecuzione, e una nuova
+  esecuzione può usare quello nuovo.

@@ -7,6 +7,7 @@ using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.Skills;
 using ReelBolt.WorkflowEngine.Agents.Tools;
+using ReelBolt.WorkflowEngine.Execution;
 using ReelBolt.WorkflowEngine.Execution.Context;
 using ReelBolt.WorkflowEngine.Services.DesignSystems;
 using ReelBolt.WorkflowEngine.Services.Skills;
@@ -237,6 +238,8 @@ public abstract class ReelBoltAgentBase : IReelBoltAgent
             ModelCalls = loopStats.ModelCalls,
             PeakContextChars = loopStats.PeakContextChars,
             CharsCompacted = loopStats.MaxCharsCompacted,
+            CompactedCalls = loopStats.CompactedCalls,
+            CachedInputTokens = loopStats.CachedInputTokens,
             ToolLoopCapReached = loopStats.IterationCapReached
         };
     }
@@ -490,16 +493,22 @@ public abstract class ReelBoltAgentBase : IReelBoltAgent
         // The run brief (docs/run-brief.md) comes first of the run blocks: prompt, output contract,
         // [RUN BRIEF], [STYLE INSTRUCTIONS], [DESIGN SYSTEM], [PRODUCT PROFILE], then [PROJECT SUBJECTS]
         // (docs/design/avatar-objects.md: the shot planner's subjects, or the subjects the takes a judge sees show).
-        string systemPrompt = Services.Avatars.ProjectSubjectsAmbient.Decorate(
+        // A run whose analysis is a receipt (view mode Receipt) adds one block and the analysis read tools; any other run: unchanged.
+        string plainPrompt = Services.Avatars.ProjectSubjectsAmbient.Decorate(
             DesignSystemAmbient.Decorate(
                 RunStyleAmbient.Decorate(RunBriefAmbient.Decorate(SystemPrompt, AgentType), AgentType),
                 AgentType),
             AgentType);
+        string systemPrompt = TimelineWriteAmbient.Decorate(StepOutputReadAmbient.Decorate(AnalysisReadAmbient.Decorate(plainPrompt, AgentType)), AgentType);
+        IReadOnlyList<AIFunction> runTools = MemberToolGrants.Augment(TimelineWriteAmbient.Augment(StepOutputReadAmbient.Augment(AnalysisReadAmbient.Augment(_tools, AgentType)), AgentType));
+        // A reviewer of a timeline edition (the review loop entered a timeline host for it): the timeline readers and AddNote, nothing else.
+        if (AgentType is AgentType.ReviewAgent or AgentType.VideoReviewAgent)
+            runTools = TimelineToolGrant.ForReviewer(runTools, AnalysisReadAmbient.Tools);
 
         if (!withTools)
         {
             // Repair turn: no tools at all, and no skills advertisement (it would promise tools).
-            return chatClient.AsAIAgent(instructions: systemPrompt, name: Name, tools: new List<AITool>());
+            return chatClient.AsAIAgent(instructions: plainPrompt, name: Name, tools: new List<AITool>());
         }
 
         if (skills.Count == 0)
@@ -507,11 +516,11 @@ public abstract class ReelBoltAgentBase : IReelBoltAgent
             return chatClient.AsAIAgent(
                 instructions: systemPrompt,
                 name: Name,
-                tools: _tools.Cast<AITool>().ToList());
+                tools: runTools.Cast<AITool>().ToList());
         }
 
         string instructions = systemPrompt + SkillPromptBuilder.BuildAdvertisement(skills);
-        List<AITool> tools = [.. _tools, .. _skillAgentToolsFactory.CreateBoundTools(skills)];
+        List<AITool> tools = [.. runTools, .. _skillAgentToolsFactory.CreateBoundTools(skills)];
         return chatClient.AsAIAgent(instructions: instructions, name: Name, tools: tools);
     }
 

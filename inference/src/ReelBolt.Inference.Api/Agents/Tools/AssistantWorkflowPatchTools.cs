@@ -715,6 +715,7 @@ public sealed partial class AssistantWorkflowPatchTools
         StepType.AudioCleanup => (s.AudioCleanupConfigJson, nameof(s.AudioCleanupConfigJson)),
         StepType.VideoEnhance => (s.VideoEnhanceConfigJson, nameof(s.VideoEnhanceConfigJson)),
         StepType.ImageGenerate => (s.ImageGenerateConfigJson, nameof(s.ImageGenerateConfigJson)),
+        StepType.Team => (s.TeamConfigJson, nameof(s.TeamConfigJson)),
         _ => null
     };
 
@@ -740,6 +741,7 @@ public sealed partial class AssistantWorkflowPatchTools
         StepType.AudioCleanup => s with { AudioCleanupConfigJson = json },
         StepType.VideoEnhance => s with { VideoEnhanceConfigJson = json },
         StepType.ImageGenerate => s with { ImageGenerateConfigJson = json },
+        StepType.Team => s with { TeamConfigJson = json },
         _ => s
     };
 

@@ -16,7 +16,8 @@ export type AgentInputContextMode =
   | 'FullWorkflow'
   | 'PreviousStepOnly'
   | 'SelectedPriorSteps'
-  | 'CustomMappedSubset';
+  | 'CustomMappedSubset'
+  | 'SelectedPriorStepsReceipts';
 /** Per-step override for cross-execution step-result caching. `Default` defers to the built-in StepType/AgentType-driven policy. */
 export type CacheMode = 'Default' | 'Always' | 'Never';
 
@@ -219,6 +220,10 @@ export interface WorkflowExecution {
   designSystemWarnings?: string[] | null;
   /** The run's chosen output resolution (`720p`, `1080p`, `2160p`), or null for Auto. */
   outputResolution?: string | null;
+  /** Which renderer made the film (`run_timeline` | `video_compile`), recorded by the engine at the snapshot; null when none was recorded. */
+  renderer?: string | null;
+  /** For a `video_compile` run, the stable code naming why the previous renderer was used; never shown as is. */
+  rendererReason?: string | null;
 }
 
 export interface WorkflowTemplateSummary {

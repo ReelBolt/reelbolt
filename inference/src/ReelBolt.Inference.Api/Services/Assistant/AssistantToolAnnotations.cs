@@ -132,6 +132,8 @@ public static class AssistantToolAnnotations
     public static AssistantToolAnnotation For(string toolName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(toolName);
+        if (McpTimelineCatalog.Annotation(toolName) is { } timelineTool)
+            return timelineTool;
         bool destructive = AssistantApprovalCatalog.IsGated(toolName) || DestructiveNonGated.Contains(toolName);
         bool readOnly = !destructive
             && (AssistantApprovalCatalog.IsProposal(toolName) || ReadOnlyTools.Contains(toolName));

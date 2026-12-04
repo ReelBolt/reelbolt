@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using ReelBolt.Shared.Workflows.RunTimeline;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -100,7 +101,8 @@ public sealed class TimelineRenderSeamAdapter : ITimelineRenderSeam
             Timeout: _timeout,
             Threads: 2,
             Cache: NullRegionCache.Instance,
-            ProjectId: document.ProjectId);
+            ProjectId: document.ProjectId)
+        { Clearance = ReelBolt.WorkflowEngine.Tests.StoredClearance.For(document) };
 
         TimelineRenderResult result = await new TimelineRenderer(NullLogger.Instance)
             .RenderAsync(document, ParityConfig(document.Id), assets, outputPath, env, cancellationToken)

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ReelBolt/reelbolt/models"
+	"github.com/ReelBolt/reelbolt/services"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/models"
-	"github.com/vecchiotom/reelbolt/services"
 )
 
 // F-7. Before this, signup and POST /api/v1/auth/accept-terms took the accepted

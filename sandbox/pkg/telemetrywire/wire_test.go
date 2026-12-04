@@ -10,7 +10,7 @@ import (
 const crash = `{"schema":"reelbolt.telemetry/1","kind":"crash","id":"0123456789abcdef0123456789abcdef","at":"2026-10-11T09:00:00Z",
 "runnerVersion":"1.4.2","os":"linux","arch":"amd64","go":"go1.27.0","runtime":"docker","runtimeMode":"rootless",
 "stage":"run","panicType":"runtime.boundsError",
-"frames":[{"func":"github.com/vecchiotom/reelbolt/runner/internal/daemon.(*Daemon).Run","file":"daemon.go","line":42}],"framesDropped":2}`
+"frames":[{"func":"github.com/ReelBolt/reelbolt/runner/internal/daemon.(*Daemon).Run","file":"daemon.go","line":42}],"framesDropped":2}`
 
 const jobFailure = `{"schema":"reelbolt.telemetry/1","kind":"job_failure","id":"0123456789abcdef","at":"2026-10-11T09:00:00Z",
 "runnerVersion":"1.4.2","os":"windows","arch":"amd64","go":"go1.27.0",
@@ -59,7 +59,7 @@ func TestAStackLongerThanTheRunnersCapIsRefused(t *testing.T) {
 		frames[i] = fmt.Sprintf(`{"func":"main.f%d"}`, i)
 	}
 	doc := strings.Replace(crash,
-		`[{"func":"github.com/vecchiotom/reelbolt/runner/internal/daemon.(*Daemon).Run","file":"daemon.go","line":42}]`,
+		`[{"func":"github.com/ReelBolt/reelbolt/runner/internal/daemon.(*Daemon).Run","file":"daemon.go","line":42}]`,
 		"["+strings.Join(frames, ",")+"]", 1)
 	if _, err := Decode([]byte(doc)); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a %d-frame stack was accepted: %v", MaxFrames+1, err)

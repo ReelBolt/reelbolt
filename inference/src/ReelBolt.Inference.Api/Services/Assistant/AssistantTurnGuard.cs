@@ -367,6 +367,8 @@ public sealed class AssistantTurnGuard
             return null;
         }
 
+        // No vision model resolved: not quotable. The look is then claimed at the unpriced default, so the claim always covers
+        // whatever the tool itself resolves (it resolves vision separately). A look that makes no model call meters nothing.
         if (vision is null) return null;
 
         LookOutputSizing? sizing;

@@ -54,7 +54,11 @@ public sealed class VideoSourceGateTests
             designBuild
                 .Setup(g => g.CheckAsync(It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<double?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(DesignBuildGateResult.NotApplicable);
-            Gate = new RunStartGate(Db, new FakeUser(userId, orgId), null, null, designBuild.Object);
+            Gate = new RunStartGate(Db, new FakeUser(userId, orgId),
+                ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
+                ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.BillingOffEstimator(),
+                designBuild.Object,
+                ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.SourceGate(Db));
         }
 
         public Guid AddFile(string name, long size, double? durationSec = null)
@@ -91,7 +95,7 @@ public sealed class VideoSourceGateTests
         public async Task<ActionResult?> RefuseAsync(RunStartPricing pricing, RunBrief? brief = null)
         {
             await Db.SaveChangesAsync();
-            return await Gate.RefuseAsync(Project, WorkflowId, null, pricing, null, CancellationToken.None, brief: brief);
+            return (await Gate.RefuseAsync(Project, WorkflowId, null, pricing, null, CancellationToken.None, brief: brief)).Refusal;
         }
     }
 
@@ -115,7 +119,7 @@ public sealed class VideoSourceGateTests
         status.Should().Be(422);
         json.Should().Contain("huge.mp4");
 
-        (await f.Gate.RefuseAsync(f.Project, f.WorkflowId, null, RunStartPricing.SavedWorkflow, null, CancellationToken.None, brief: null))
+        (await f.Gate.RefuseAsync(f.Project, f.WorkflowId, null, RunStartPricing.SavedWorkflow, null, CancellationToken.None, brief: null)).Refusal
             .Should().BeNull("with no brief the open slot names no file yet");
 
         var gate = new VideoSourceGate(f.Db, VideoSourceLimits.Default);

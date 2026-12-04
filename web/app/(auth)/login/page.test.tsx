@@ -105,7 +105,7 @@ describe('login page carries the alpha notice (through the auth layout)', () => 
   it('shows the pinned notice on the sign-in page', async () => {
     await renderLoginInLayout({});
     expect(screen.getByTestId('alpha-banner').textContent).toContain(
-      'ReelBolt 0.4.0-alpha — public alpha. Expect rough edges; things may change.',
+      'ReelBolt 0.5.0 — public alpha. Expect rough edges; things may change.',
     );
   });
 });

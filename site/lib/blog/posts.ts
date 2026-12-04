@@ -54,6 +54,8 @@ import { meta as veedMeta } from '@/content/blog/reelbolt-vs-veed';
 import ReelboltVsVeed from '@/content/blog/reelbolt-vs-veed';
 import { meta as canvaMeta } from '@/content/blog/reelbolt-vs-canva';
 import ReelboltVsCanva from '@/content/blog/reelbolt-vs-canva';
+import { meta as oneTimelineMeta } from '@/content/blog/reelbolt-0-5-one-timeline';
+import ReelBolt05OneTimeline from '@/content/blog/reelbolt-0-5-one-timeline';
 
 // Each content module exports `meta` (everything except Body) and its component as the default
 // export. Add a post here, nowhere else. `validatePosts` runs at import time, so a bad entry fails
@@ -86,6 +88,7 @@ const entries: { meta: PostMeta; Body: BlogPost['Body'] }[] = [
   { meta: opusclipMeta, Body: ReelboltVsOpusclip },
   { meta: veedMeta, Body: ReelboltVsVeed },
   { meta: canvaMeta, Body: ReelboltVsCanva },
+  { meta: oneTimelineMeta, Body: ReelBolt05OneTimeline },
 ];
 
 validatePosts(entries.map((entry) => entry.meta));

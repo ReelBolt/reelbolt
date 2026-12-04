@@ -5,8 +5,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/poolwaker"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/poolwaker/hetzner"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/poolwaker"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/poolwaker/hetzner"
 )
 
 func init() { providerFactories["hetzner"] = hetznerFactory }

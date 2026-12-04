@@ -9,9 +9,9 @@
     {
       "name": "reelbolt",
       "source": "./",
-      "version": "0.5.0",
+      "version": "0.9.1",
       "license": "MIT",
-      "description": "ReelBolt for Claude Code: the platform assistant's tools over MCP, plus skills for building from recipes, running and watching runs without blocking, inspecting results, the consent and budget rules, and the design system. Point it at your ReelBolt address after install, then sign in through the browser."
+      "description": "ReelBolt for Claude Code: the platform's tools over MCP for projects, edit timelines with accept, reject, undo, silence trim, render and fetch, the analysis anchors, screen pins, workflows and recipes, runs, outputs, pictures, avatars and objects, voices, sound and the design system, plus task-shaped skills for cutting, editing, trimming silence, snapping to anchors, pinning a screen, rendering, captions, voice-over, music, graphics, pictures, recipes, publishing, refusals and costs. Point it at your ReelBolt address after install, then sign in through the browser."
     }
   ]
 }

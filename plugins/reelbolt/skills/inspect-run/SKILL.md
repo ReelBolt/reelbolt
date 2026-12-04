@@ -18,14 +18,17 @@ input schema:
 "context": {
   "projectId": "<uuid>",
   "workflowId": "<uuid>",
-  "imageDocumentId": "<uuid>"
+  "imageDocumentId": "<uuid>",
+  "editTimelineId": "<uuid>"
 }
 ```
 
-All three properties are optional. The server removes `context` from the call's `arguments` and
+All four properties are optional. The server removes `context` from the call's `arguments` and
 sends it as the separate `context` field of the tool call, so it never collides with a tool's own
 arguments. A tool's real arguments — `workflowId`, `limit`, `executionId` — stay in `arguments` as
-normal.
+normal. The edit timeline can also be given in `context.editTimelineId` (the timeline tools default
+to it, checked against the project); they take `editTimelineId` as their own argument too
+(`ReadTimeline` uses the most recently changed timeline when both are omitted).
 
 ## Find the project
 
@@ -65,9 +68,18 @@ never assume the first project in a list is the one the user meant — ask if it
 8. **Look at what a run produced** - a step with `outputId` produced a playable output. `GetOutput`
    (`outputId`) returns its name, type, size, duration, a download link that expires in about 15
    minutes (hand it over, do not store it) and frame sheets. `LookAtOutput` (`outputId`, optional
-   `question` and `atSeconds`) sends up to 6 stills to a vision model and answers what is on screen;
-   it costs one small model call, so use it when the user asks about the picture itself.
-9. **Check credits** - `GetCreditBalance` (no arguments) returns `balance`, `reserved` and
+   `question`, `atSeconds`, `eventId`, `executionId`, `allowMediaEgress`) sends up to 6 stills to a
+   vision model and answers what is on screen; it costs one small model call, so use it when the
+   user asks about the picture itself. When the frame shows an avatar or an object and the project
+   has not recorded its media consent, the call needs `allowMediaEgress: true` and the account's MCP
+   media setting; see `outputs-and-publishing`.
+9. **Ask what happens in a video without watching it** - `ListVideoEvents` (by `section` such as
+   `c2`, by `types`, a `limit`, a `source`) lists the moments a video analysis found, strongest
+   first; `DescribeVideoWindow` (`fromEventId`, `toEventId`) gives every event between two ids, a
+   coarse motion curve in words, and the speech lines of that window. Both are free, read-only,
+   ids-and-words only, capped at 2,000 tokens a call and 6 reads a turn. They read the newest
+   analysis of the project, or the run named by `executionId`.
+10. **Check credits** - `GetCreditBalance` (no arguments) returns `balance`, `reserved` and
    `available` in whole credits, the plan and when it renews, or `billingEnabled: false`.
 
 ## Report
@@ -76,6 +88,16 @@ Use `GetExecutionStatus` for "is it done" and `GetWorkflowExecution` for "what w
 turn an error string into a diagnosis the error does not support. `ListWorkflowExecutions` already
 carries an `errorMessage` per run, so check there before drilling into the run. A previewed step
 output is truncated — say so rather than implying you read all of it.
+
+## Which renderer made the film
+
+A run's page shows **"This run used the previous renderer because …"** when the new renderer could
+not take it, with one of: its steps branch in a way the new renderer cannot follow; the promo is
+missing its scriptwriter or author; it has an editing room but no video compile; it cleans or
+enhances media beside the film, which the new renderer would drop; its recipe has a shape the new
+renderer does not cover yet; or the new renderer was not in use when it started. The MCP run detail
+does not carry the renderer today: if the person quotes that sentence, relay it and do not invent a
+renderer or a reason.
 
 ## Two things that surprise people
 
@@ -86,5 +108,9 @@ output is truncated — say so rather than implying you read all of it.
   (each `applied` or `refused`, with why; `kind: "change"` re-made an item such as a narration
   line), and the next review's `previousAdjustmentRerun` says what that redo cost. The saved
   workflow is never changed; report the changes as this run's.
+- **A narration gap is our side.** `NARRATION_LINE_NOT_PLACED` and `NARRATION_LINE_HAS_NO_FILE`
+  both say nothing the customer changed needs fixing: the step is refunded, and the right answer is
+  to run it again — never to tell them to remove or change a part of their edit. See
+  `voice-and-dubbing`.
 - **Stay read-only while investigating.** The tools above write nothing (`LookAtOutput` costs a small model call but changes no data). Writing is a separate,
   explicitly confirmed flow — see the `author-workflow` skill.

@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using ReelBolt.Shared.Workflows.RunTimeline;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -64,6 +65,23 @@ public sealed class TimelineRenderCaptionTests : IDisposable
     }
 
     private static string Graph(IReadOnlyList<string> args) => args[args.ToList().IndexOf("-filter_complex") + 1];
+
+    [Fact]
+    public void A_karaoke_cue_draws_its_spoken_prefix_in_the_highlight_colour_and_the_compiles_font()
+    {
+        string fontsDir = AssSubtitleBuilderTests.RepoFontsDir();
+        Caption karaoke = new(
+            Guid.NewGuid(), "cap", 0, 30, "hello world", "en", true, null, "Karaoke", "bottomCenter", "Karaoke",
+            12, "white", "black@0.6", 30, 120, 260, 20, 6, Highlight: "hello", HighlightColor: "#00FF00", Font: "Montserrat");
+        EditTimeline doc = Doc(320, 180, VideoTrack(Clip()), VideoTrack(karaoke));
+        RenderRegion region = SegmentPlanner.Plan(doc, null).Regions[0];
+        RegionFilterGraphBuilder.RegionArgv argv = RegionFilterGraphBuilder.Build(
+            region, Target(320, 180), Assets, "/scratch/r.mp4", DejaVu, n => $"/scratch/text-{n}.txt", 2, captionFontsDir: fontsDir);
+        string graph = Graph(argv.Args);
+        graph.Should().Contain("fontfile='" + Path.Combine(fontsDir, "Montserrat-Bold.ttf") + "'");
+        graph.Should().Contain("fontcolor=#00FF00");
+        argv.TextFiles.Select(t => t.Contents).Should().Contain(["hello world", "hello"]);
+    }
 
     [Fact]
     public void A_caption_without_look_or_position_keeps_the_legacy_drawtext_bytes()
@@ -205,7 +223,7 @@ public sealed class TimelineRenderCaptionTests : IDisposable
     {
         FfmpegVideoToolRunner runner = new(Options.Create(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }), NullLogger<FfmpegVideoToolRunner>.Instance);
         string output = Path.Combine(_work, "out-" + Guid.NewGuid().ToString("N") + ".mp4");
-        TimelineRenderEnvironment env = new(runner, Path.Combine(_work, "s-" + Guid.NewGuid().ToString("N")), DejaVu, TimeSpan.FromMinutes(2), 2, NullRegionCache.Instance, ProjectId);
+        TimelineRenderEnvironment env = new(runner, Path.Combine(_work, "s-" + Guid.NewGuid().ToString("N")), DejaVu, TimeSpan.FromMinutes(2), 2, NullRegionCache.Instance, ProjectId) { Clearance = ReelBolt.WorkflowEngine.Tests.StoredClearance.For(doc) };
         TimelineRenderStepConfig config = new(doc.Id, Preset: TimelineRenderPreset.Master, Captions: mode);
         await new TimelineRenderer(NullLogger.Instance).RenderAsync(doc, config, assets, output, env, CancellationToken.None);
         return output;

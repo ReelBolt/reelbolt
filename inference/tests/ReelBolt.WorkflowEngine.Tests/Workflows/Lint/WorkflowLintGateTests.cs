@@ -145,19 +145,23 @@ public sealed class WorkflowLintGateTests : IDisposable
         using InferenceApiDbContext db = NewContext();
         Harness h = await HarnessAsync(db, enforce: true, broken: true);
         List<WorkflowStep> steps = [.. h.Workflow.Steps];
-        RunStartGate gate = new(db, h.User, null, null, new DesignBuildEstimateGate(db, null, null), lintGate: h.LintGate);
+        RunStartGate gate = new(db, h.User,
+            ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
+            ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.BillingOffEstimator(),
+            new DesignBuildEstimateGate(db, null, null),
+            ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.SourceGate(db), lintGate: h.LintGate);
         RunStartRun run = new(Guid.NewGuid(), null);
 
         // Retry: the run's own steps are judged.
-        ActionResult? retry = await gate.RefuseAsync(h.Project, h.Workflow.Id, null, RunStartPricing.AllOf(steps), null, default, run);
+        ActionResult? retry = (await gate.RefuseAsync(h.Project, h.Workflow.Id, null, RunStartPricing.AllOf(steps), null, default, run)).Refusal;
         retry.Should().BeOfType<ConflictObjectResult>();
 
         // Resume from the frontier: the broken review loop (step 2) will run, so it is judged ...
-        (await gate.RefuseAsync(h.Project, h.Workflow.Id, null, RunStartPricing.Charged(steps, [2]), null, default, run))
+        (await gate.RefuseAsync(h.Project, h.Workflow.Id, null, RunStartPricing.Charged(steps, [2]), null, default, run)).Refusal
             .Should().BeOfType<ConflictObjectResult>();
         // ... but when only step 1 is left to run, a problem on step 2 is not this run's problem.
-        (await gate.RefuseAsync(h.Project, h.Workflow.Id, null, RunStartPricing.Charged(steps, [1]), null, default, run))
-            .Should().BeNull();
+        (await gate.RefuseAsync(h.Project, h.Workflow.Id, null, RunStartPricing.Charged(steps, [1]), null, default, run)).Outcome.IsAllowed
+            .Should().BeTrue();
     }
 
     [Fact]
@@ -217,7 +221,10 @@ public sealed class WorkflowLintGateTests : IDisposable
             db, h.User, TestTenancy.Access(db, h.User), h.Publish.Object,
             new WorkflowTemplateProvisioningService(db, NullLogger<WorkflowTemplateProvisioningService>.Instance, new ConfigurationBuilder().Build()),
             new WorkflowExecutionService(db, h.Publish.Object, NullLogger<WorkflowExecutionService>.Instance, null),
-            NullLogger<WorkflowsController>.Instance, lintGate: gate);
+            NullLogger<WorkflowsController>.Instance,
+            planGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
+            costEstimator: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.BillingOffEstimator(),
+            lintGate: gate);
         WorkflowExecution run = new()
         {
             Id = Guid.NewGuid(),

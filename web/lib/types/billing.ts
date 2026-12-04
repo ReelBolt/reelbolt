@@ -362,7 +362,8 @@ export type CreditEstimateBasis =
   | 'NotCharged'
   | 'AgentTypeHistory'
   | 'OwnProvider'
-  | 'AudioGeneration';
+  | 'AudioGeneration'
+  | 'VideoGeneration';
 
 /**
  * What the run-level usual range was built from:

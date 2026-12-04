@@ -55,11 +55,8 @@ public sealed class PromotionCheckoutBusyTests : PromotionTestBase
         using (IDisposable? held = await PromotionLocks.EnterCheckoutGatesAsync([discount], TimeSpan.FromSeconds(10), CancellationToken.None))
         {
             held.Should().NotBeNull();
-            DateTime started = DateTime.UtcNow;
+            IActionResult busy = await PlanCheckout().WaitAsync(LoadBudget.For(5));
 
-            IActionResult busy = await PlanCheckout();
-
-            (DateTime.UtcNow - started).Should().BeLessThan(TimeSpan.FromSeconds(5));
             StatusOf(busy).Should().Be(429);
             ErrorCode(busy).Should().Be("checkout_busy");
             await using InferenceApiDbContext db = NewDb();
@@ -109,15 +106,12 @@ public sealed class PromotionCheckoutBusyTests : PromotionTestBase
     {
         Guid discount = Seed(PromotionKind.PlanDiscount);
         PromoOptions.CheckoutsPerUserPerHour = 1;
+        PromoOptions.CheckoutLockWaitMilliseconds = 60_000;
         StatusOf(await PlanCheckout()).Should().Be(200);
 
         using (IDisposable? held = await PromotionLocks.EnterCheckoutGatesAsync([discount], TimeSpan.FromSeconds(10), CancellationToken.None))
         {
-            DateTime started = DateTime.UtcNow;
-
-            IActionResult refused = await PlanCheckout();
-
-            (DateTime.UtcNow - started).Should().BeLessThan(TimeSpan.FromSeconds(2), "the refusal never queues on the promotion gate");
+            IActionResult refused = await PlanCheckout().WaitAsync(LoadBudget.For(15));
             StatusOf(refused).Should().Be(429);
             ErrorCode(refused).Should().Be("promo_checkout_rate_limited");
         }

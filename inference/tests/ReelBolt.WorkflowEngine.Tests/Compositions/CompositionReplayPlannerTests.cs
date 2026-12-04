@@ -272,6 +272,18 @@ public class CompositionReplayPlannerTests
     }
 
     [Fact]
+    public void A_team_steps_config_survives_the_clone_a_run_snapshot_and_a_replay_use()
+    {
+        const string cfg = """{"memberStepOrders":[2,3],"adviserStepOrders":[],"reviewerStepOrder":4}""";
+        WorkflowStep team = new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.Team, TeamConfigJson = cfg };
+
+        WorkflowStep copy = WorkflowStepCloner.Clone(team, Guid.NewGuid());
+
+        copy.StepType.Should().Be(StepType.Team);
+        copy.TeamConfigJson.Should().Be(cfg, "the snapshotter and the replay planner both clone through WorkflowStepCloner");
+    }
+
+    [Fact]
     public void The_step_cloner_copies_every_scalar_column_of_a_step()
     {
         // A config column added to WorkflowStep must reach the replay snapshot; this list is the
@@ -284,7 +296,7 @@ public class CompositionReplayPlannerTests
             "ExtractConfigJson", "ExtractFrameConfigJson", "FalseBranchStepOrder", "GraphicsRoomConfigJson", "ImageGenerateConfigJson", "InputMappingJson", "Label",
             "LoopSourceExpression", "LoopTargetStepOrder", "MaxIterations", "MinScore", "ParallelAgentIdsJson", "PinInsertConfigJson", "VideoEnhanceConfigJson",
             "RegisterOutputAsProjectFile", "ReviewLoopConfigJson", "SelectedPriorStepOrdersJson", "StepOrder", "StepType",
-            "ThumbnailGenerateConfigJson", "TimelineRenderConfigJson", "TrueBranchStepOrder", "VideoAnalyzeConfigJson",
+            "TeamConfigJson", "ThumbnailGenerateConfigJson", "TimelineRenderConfigJson", "TrueBranchStepOrder", "VideoAnalyzeConfigJson",
             "VideoCompileConfigJson", "VideoGenerateConfigJson", "VoiceoverConfigJson"
         ]);
 

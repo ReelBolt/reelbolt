@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ReelBolt.Inference.Api.Data;
+using ReelBolt.Inference.Api.Services.Editing;
 using ReelBolt.Shared.Auth;
 using ReelBolt.Shared.Data.Models;
 using System.Net;
@@ -48,6 +49,27 @@ public class StepResultArtifactsController : ControllerBase
         _projectAccess = projectAccess;
         _s3Client = s3Client;
         _bucketName = configuration["MinIO:BucketName"] ?? "reelforge";
+    }
+
+    /// <summary>
+    /// The editor timeline this step result's film came from, when the producing step rendered one and it still exists
+    /// in the project. A film made from an editor timeline opens that timeline, not a new seed of the film. A film whose
+    /// timeline is gone returns null and the order of the step that produced the censored film; a film that is not an
+    /// editor render returns null with no step.
+    /// </summary>
+    [HttpGet("source-timeline")]
+    public async Task<ActionResult<StepResultSourceTimelineResponse>> GetSourceTimeline(Guid projectId, Guid stepResultId, CancellationToken ct)
+    {
+        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.View, ct);
+        if (access.Failure is { } denied) return denied;
+
+        WorkflowStepResult? stepResult = await _db.WorkflowStepResults.AsNoTracking()
+            .Include(r => r.WorkflowExecution)
+            .FirstOrDefaultAsync(r => r.Id == stepResultId && r.WorkflowExecution.ProjectId == projectId, ct);
+        if (stepResult == null) return NotFound();
+
+        SourceTimelineResolver.Resolution resolution = await SourceTimelineResolver.ResolveAsync(_db, projectId, stepResult, ct);
+        return Ok(new StepResultSourceTimelineResponse(resolution.SourceTimelineId, resolution.CensoringStepOrder, resolution.PreviousStepResultId));
     }
 
     [HttpGet("artifact")]
@@ -252,3 +274,12 @@ public class StepResultArtifactsController : ControllerBase
                string.Equals(ex.ErrorCode, "NotFound", StringComparison.Ordinal);
     }
 }
+
+/// <summary>
+/// The timeline an editor entry should open for a step result's film. <see cref="SourceTimelineId"/> is set when the
+/// producing step rendered an existing timeline; otherwise it is null and <see cref="CensoringStepOrder"/> names the
+/// step that produced the censored film (null when the film is not an editor render).
+/// <see cref="PreviousStepResultId"/> is the result of the nearest earlier step the same run executed, when there is a
+/// censoring step to fall back from; null otherwise.
+/// </summary>
+public sealed record StepResultSourceTimelineResponse(Guid? SourceTimelineId, int? CensoringStepOrder, Guid? PreviousStepResultId);

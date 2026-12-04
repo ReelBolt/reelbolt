@@ -4,6 +4,13 @@ using ReelBolt.Shared.Data.Models;
 
 namespace ReelBolt.Shared.IntegrationEvents;
 
+/// <summary>The plain, user-facing sentences an analysis kind that cannot apply to a file is answered with.</summary>
+public static class MediaAnalysisMessages
+{
+    public const string NoAudio = "This file has no audio track.";
+    public const string NoVideo = "This file has no picture, so there are no shots or motion to find.";
+}
+
 /// <summary>
 /// API to engine (R09.1): analyse one media file. The engine downloads it, computes its digest, reuses a cached result
 /// for the same bytes when the organization has one, and otherwise runs the deterministic detectors (and the
@@ -18,12 +25,25 @@ public record MediaAnalysisRequested(
     IReadOnlyList<string> Kinds,
     string? Language,
     Guid? UserId = null,
-    double? HeldSeconds = null);
+    double? HeldSeconds = null,
+    int? HeldCalls = null,
+    ShotCaptionPricing? CaptionPricing = null);
+
+/// <summary>
+/// What the API priced for the shot captions, carried to the run so it can prove it is about to spend what was priced: whether
+/// billing was on, whether a credit hold was taken, and which Vision model was priced and whether the platform pays for it.
+/// A run with none of this makes no Vision call.
+/// </summary>
+public record ShotCaptionPricing(bool BillingEnabled, bool HoldTaken, Guid? ProviderId, string? ModelName, bool PlatformManaged);
 
 /// <summary>Engine to API: the run began (the requested kinds move from queued to running).</summary>
 public record MediaAnalysisStarted(Guid RequestId, Guid ProjectId);
 
-/// <summary>One kind's outcome. <see cref="FromCache"/> true: the result came from the digest cache and nothing was run or billed.</summary>
+/// <summary>
+/// One kind's outcome. <see cref="FromCache"/> true: the result came from the digest cache and nothing was run or billed.
+/// <see cref="NotApplicable"/> true: the kind cannot apply to this file (no audio, no picture); <see cref="Reason"/> carries
+/// the plain sentence, nothing was run or billed, and it is not a failure.
+/// </summary>
 public record MediaAnalysisKindOutcome(
     string Kind,
     bool Ok,
@@ -33,7 +53,8 @@ public record MediaAnalysisKindOutcome(
     double? MeasuredSeconds,
     bool FromCache,
     long? ActualMillis = null,
-    bool UnpricedUsage = false);
+    bool UnpricedUsage = false,
+    bool NotApplicable = false);
 
 /// <summary>Engine to API: the run is over; every requested kind has an outcome.</summary>
 public record MediaAnalysisFinished(
@@ -165,6 +186,27 @@ public sealed record AnalysisBeatsResult(
     double DoubleTempoScore,
     bool Truncated);
 
-public sealed record AnalysisWord(string Text, double StartSec, double EndSec, bool Estimated);
+public sealed record AnalysisWord(
+    string Text, double StartSec, double EndSec, bool Estimated,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? Confidence = null);
 
-public sealed record AnalysisTranscriptResult(string? Language, IReadOnlyList<AnalysisWord> Words, bool Truncated);
+/// <summary>
+/// A silence the recogniser measured between spoken words, in absolute seconds. Only a reported silence is ever stored:
+/// a gap is never inferred from the distance between two words. <c>DurationSec</c> is derived from the two bounds and
+/// written beside them in the stored JSON.
+/// </summary>
+public sealed record AnalysisGap(double StartSec, double EndSec)
+{
+    public double DurationSec => EndSec - StartSec;
+}
+
+/// <summary>
+/// The stored transcript of one media file. <c>Gaps</c> is <c>null</c> when the recogniser reported no measured silences
+/// (an older row, or a provider that does not measure them), and a (possibly empty) list when it did: an empty list means
+/// the recogniser looked and found none, which is not the same as not reporting gaps at all.
+/// </summary>
+public sealed record AnalysisTranscriptResult(
+    string? Language,
+    IReadOnlyList<AnalysisWord> Words,
+    bool Truncated,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<AnalysisGap>? Gaps = null);

@@ -14,6 +14,13 @@
     "markers"
   ],
   "properties": {
+    "annotations": {
+      "anyOf": [
+        { "type": "array", "items": { "$ref": "#/$defs/EditAnnotation" }, "maxItems": 2000 },
+        { "type": "null" }
+      ],
+      "description": "C2: source-anchored, non-rendered annotations (removed spans and why, intents, notes, to-dos)"
+    },
     "schemaVersion": {
       "type": "integer",
       "description": "Schema version for this timeline (currently 2)",
@@ -119,6 +126,202 @@
     }
   },
   "$defs": {
+    "InsertPlate": {
+      "type": "object",
+      "properties": {
+        "assetRef": { "anyOf": [{ "$ref": "#/$defs/AssetRef" }, { "type": "null" }] },
+        "quad": { "$ref": "#/$defs/Keyframed", "description": "Tracked quad: 1 to 4096 keys, increasing frames, corners in [-1, 2]" }
+      }
+    },
+    "MediaOverlay": {
+      "type": "object",
+      "required": ["form"],
+      "properties": {
+        "form": { "type": "string", "enum": ["card", "pictureInPicture"] },
+        "anchor": { "type": "string", "enum": ["topLeft", "topCenter", "topRight", "middleLeft", "center", "middleRight", "bottomLeft", "bottomCenter", "bottomRight"] },
+        "size": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "audio": { "type": "string", "enum": ["keep", "mute", "duck"] },
+        "safeMargin": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 0.15 }, { "type": "null" }] }
+      }
+    },
+    "ItemIntent": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["duck", "sfx", "title", "ramp", "transition", "flash", "note"] },
+        "anchorId": { "anyOf": [{ "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" }, { "type": "null" }] },
+        "text": { "anyOf": [{ "type": "string", "maxLength": 500 }, { "type": "null" }] }
+      }
+    },
+    "AnnotationAnchor": {
+      "type": "object",
+      "properties": {
+        "offeredId": { "anyOf": [{ "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" }, { "type": "null" }] },
+        "sourceIndex": { "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }] },
+        "sourceInFrame": { "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }] },
+        "sourceOutFrame": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] }
+      }
+    },
+    "EditAnnotation": {
+      "type": "object",
+      "required": ["id", "kind", "anchor", "text"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "kind": { "type": "string", "enum": ["removed", "intent", "note", "todo"] },
+        "anchor": { "$ref": "#/$defs/AnnotationAnchor" },
+        "text": { "type": "string", "maxLength": 500 },
+        "byRole": { "anyOf": [{ "type": "string", "maxLength": 64 }, { "type": "null" }] }
+      }
+    },
+    "SpeedRamp": {
+      "type": "object",
+      "required": ["fromRate", "toRate"],
+      "properties": {
+        "fromRate": { "type": "number", "minimum": 0.1, "maximum": 16 },
+        "toRate": { "type": "number", "minimum": 0.1, "maximum": 16 },
+        "easing": { "type": "string", "enum": ["linear", "easeIn", "easeOut", "easeInOut"] }
+      }
+    },
+    "ClipWhip": {
+      "type": "object",
+      "required": ["side", "frames", "fromOffset", "toOffset", "blurSigma", "easing"],
+      "properties": {
+        "side": { "type": "string", "enum": ["in", "out"] },
+        "frames": { "type": "integer", "minimum": 1, "maximum": 120 },
+        "fromOffset": { "type": "number", "minimum": -4, "maximum": 4 },
+        "toOffset": { "type": "number", "minimum": -4, "maximum": 4 },
+        "blurSigma": { "type": "number", "minimum": 0, "maximum": 128 },
+        "easing": { "type": "string", "enum": ["linear"] }
+      }
+    },
+    "ClipBorder": {
+      "type": "object",
+      "required": ["width"],
+      "properties": {
+        "width": { "type": "number", "minimum": 0, "maximum": 0.1 },
+        "color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "radius": { "type": "number", "minimum": 0, "maximum": 0.5 }
+      }
+    },
+    "TitleBox": {
+      "type": "object",
+      "properties": {
+        "color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "padding": { "type": "number", "minimum": 0, "maximum": 0.2 },
+        "widthPct": { "anyOf": [{ "type": "integer", "minimum": 30, "maximum": 100 }, { "type": "null" }], "description": "N2: accent box width in percent of the band width" },
+        "heightPct": { "anyOf": [{ "type": "integer", "minimum": 6, "maximum": 40 }, { "type": "null" }], "description": "N2: accent box height in percent of the canvas height" }
+      }
+    },
+    "TitleBand": {
+      "type": "object",
+      "required": ["x", "y", "w", "h"],
+      "properties": {
+        "x": { "type": "number", "minimum": 0, "maximum": 1 },
+        "y": { "type": "number", "minimum": 0, "maximum": 1 },
+        "w": { "type": "number", "minimum": 0.01, "maximum": 1 },
+        "h": { "type": "number", "minimum": 0.01, "maximum": 1 },
+        "edge": { "type": "string", "enum": ["top", "center", "bottom"] },
+        "textHeight": { "type": "number", "minimum": 0.005, "maximum": 0.5 }
+      }
+    },
+    "InsertSurface": {
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["flat", "mesh"] },
+        "columns": { "type": "integer", "minimum": 0, "maximum": 16 },
+        "rows": { "type": "integer", "minimum": 0, "maximum": 16 },
+        "points": { "anyOf": [{ "type": "array", "items": { "$ref": "#/$defs/QuadPoint" }, "maxItems": 256 }, { "type": "null" }], "description": "columns x rows points in canvas fractions, row-major" },
+        "frames": { "anyOf": [{ "type": "array", "items": { "$ref": "#/$defs/InsertSurfaceFrame" }, "maxItems": 5000 }, { "type": "null" }], "description": "every tracked frame's grid when the surface moves; null uses points for the whole window" }
+      }
+    },
+    "InsertSurfaceFrame": {
+      "type": "object",
+      "properties": {
+        "frame": { "type": "integer", "minimum": 0 },
+        "points": { "anyOf": [{ "type": "array", "items": { "$ref": "#/$defs/QuadPoint" }, "maxItems": 256 }, { "type": "null" }], "description": "columns x rows points in canvas fractions, row-major" }
+      }
+    },
+    "InsertContentFitShape": {
+      "type": "object",
+      "properties": {
+        "targetWidth": { "type": "integer", "minimum": 0, "maximum": 32768 },
+        "targetHeight": { "type": "integer", "minimum": 0, "maximum": 32768 },
+        "mode": { "type": "string", "enum": ["contain", "cover", "stretch"] },
+        "overscan": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "InsertReflections": {
+      "type": "object",
+      "properties": {
+        "strength": { "type": "number", "minimum": 0, "maximum": 1 },
+        "blur": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "InsertIntent": {
+      "type": "object",
+      "required": ["mediaRef", "regionId", "content"],
+      "properties": {
+        "mediaRef": { "type": "string", "minLength": 1, "maxLength": 512, "description": "the analysed media the region belongs to (<guid>, ProjectFile:<guid> or StepResult:<guid>)" },
+        "regionId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "the tracked region id (r{n}) on that media" },
+        "content": {
+          "type": "object",
+          "required": ["from"],
+          "properties": {
+            "from": { "type": "string", "enum": ["ProjectFile", "Step", "StepResult"] },
+            "projectFileId": { "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }] },
+            "stepOrder": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
+            "stepResultId": { "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }] }
+          },
+          "description": "the existing InsertContentRef shape; exactly the field its from kind names"
+        },
+        "surface": { "type": "string", "enum": ["auto", "flat", "mesh"] },
+        "matte": { "type": "string", "enum": ["inherit", "none"] },
+        "reflections": { "type": "string", "enum": ["inherit", "none"] },
+        "fit": { "anyOf": [{ "type": "string", "enum": ["auto", "contain", "cover", "stretch"] }, { "type": "null" }] },
+        "overscan": { "type": "number", "minimum": 0, "maximum": 0.1 },
+        "sourceIndex": { "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }] },
+        "minConfidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "maxMeshCells": { "type": "integer", "minimum": 1, "maximum": 64 },
+        "meshTolerancePx": { "type": "number", "minimum": 0.05, "maximum": 8 },
+        "minCurvature": { "type": "number", "minimum": 0 }
+      }
+    },
+    "ProgramGrade": {
+      "type": "object",
+      "properties": {
+        "look": { "type": "string", "enum": ["none", "warm", "cool", "filmic", "vibrant", "muted", "mono"] },
+        "strength": { "type": "string", "enum": ["subtle", "normal", "strong"] },
+        "shadowTone": { "type": "string", "enum": ["neutral", "lifted", "deepened"] },
+        "highlightTone": { "type": "string", "enum": ["neutral", "softened", "brightened"] }
+      }
+    },
+    "ProgramFades": {
+      "type": "object",
+      "properties": {
+        "videoInMs": { "type": "number", "minimum": 0, "maximum": 600000 },
+        "videoOutMs": { "type": "number", "minimum": 0, "maximum": 600000 },
+        "audioInMs": { "type": "number", "minimum": 0, "maximum": 600000 },
+        "audioOutMs": { "type": "number", "minimum": 0, "maximum": 600000 },
+        "color": { "type": "string", "enum": ["black", "white"] }
+      }
+    },
+    "ProgramIntent": {
+      "type": "object",
+      "properties": {
+        "fades": { "anyOf": [{ "$ref": "#/$defs/ProgramFades" }, { "type": "null" }], "description": "Fades at the start and end of the whole program, picture and sound apart; null is none" },
+        "grade": { "anyOf": [{ "$ref": "#/$defs/ProgramGrade" }, { "type": "null" }], "description": "A whole-program grade in words; null is none" },
+        "voiceOverMode": { "anyOf": [{ "type": "string", "enum": ["overMusic", "duckDialogue", "replaceDialogue"] }, { "type": "null" }] },
+        "duckDepth": { "anyOf": [{ "type": "string", "enum": ["light", "medium", "deep"] }, { "type": "null" }] },
+        "duckRamp": { "anyOf": [{ "type": "string", "enum": ["fast", "medium", "slow"] }, { "type": "null" }] },
+        "transitionFrames": { "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 120 }, { "type": "null" }] },
+        "seamAudio": { "anyOf": [{ "type": "string", "enum": ["none", "crossfade", "dipToSilence"] }, { "type": "null" }] },
+        "loudness": { "anyOf": [{ "type": "string", "enum": ["off", "streaming", "broadcast", "social"] }, { "type": "null" }] },
+        "audioLayout": { "anyOf": [{ "type": "string", "enum": ["mono", "stereo", "5.1"] }, { "type": "null" }] },
+        "transition": { "anyOf": [{ "type": "string" }, { "type": "null" }], "description": "cut or a transition word from the xfade catalogue" }
+      }
+    },
     "Rational": {
       "type": "object",
       "required": ["num", "den"],
@@ -146,6 +349,7 @@
         "startTimecodeFrames"
       ],
       "properties": {
+        "program": { "anyOf": [{ "$ref": "#/$defs/ProgramIntent" }, { "type": "null" }], "description": "C2: program-level loudness and seam-transition intent" },
         "width": {
           "type": "integer",
           "description": "Video width in pixels"
@@ -190,6 +394,18 @@
         "items"
       ],
       "properties": {
+        "duck": { "anyOf": [{ "$ref": "#/$defs/Keyframed" }, { "type": "null" }], "description": "C2: voice-duck keys in dB, up to 4096, apart from the fader" },
+        "mutedSpans": {
+          "anyOf": [
+            {
+              "type": "array",
+              "maxItems": 4096,
+              "items": { "$ref": "#/$defs/MutedSpan" }
+            },
+            { "type": "null" }
+          ],
+          "description": "Program-time spans, in whole frames, the mix silences on this track (a SilenceTrim Mute gap)"
+        },
         "id": {
           "type": "string",
           "format": "uuid",
@@ -301,6 +517,7 @@
       },
       "required": ["id", "name", "recordIn", "recordOut"],
       "properties": {
+        "intent": { "anyOf": [{ "$ref": "#/$defs/ItemIntent" }, { "type": "null" }], "description": "C2: a non-rendered intent anchored to an offered id; null or absent is none" },
         "id": {
           "type": "string",
           "format": "uuid",
@@ -371,6 +588,11 @@
         "assetRef"
       ],
       "properties": {
+        "purpose": { "anyOf": [{ "type": "string", "enum": ["cutaway", "coldOpen", "endCard", "seamBridge"] }, { "type": "null" }], "description": "C2: why the clip is there" },
+        "overlay": { "anyOf": [{ "$ref": "#/$defs/MediaOverlay" }, { "type": "null" }], "description": "C2: the clip is an overlay on the picture below" },
+        "speedRamp": { "anyOf": [{ "$ref": "#/$defs/SpeedRamp" }, { "type": "null" }], "description": "C2: variable speed across the clip; null or absent is constant playbackRate" },
+        "border": { "anyOf": [{ "$ref": "#/$defs/ClipBorder" }, { "type": "null" }], "description": "C2: a border around the picture; null or absent is none" },
+        "intent": { "anyOf": [{ "$ref": "#/$defs/ItemIntent" }, { "type": "null" }], "description": "C2: a non-rendered intent anchored to an offered id; null or absent is none" },
         "id": {
           "type": "string",
           "format": "uuid"
@@ -470,6 +692,14 @@
           "minimum": 0,
           "description": "P5: picture and sound fade out over this many frames before recordOut"
         },
+        "fadeOutSec": {
+          "anyOf": [{ "type": "number" }, { "type": "null" }],
+          "description": "N16: the compile's exact fade-out length in seconds for the sound mix; null is the whole-frame fadeOutFrames"
+        },
+        "whips": {
+          "anyOf": [{ "type": "array", "items": { "$ref": "#/$defs/ClipWhip" }, "maxItems": 2 }, { "type": "null" }],
+          "description": "duration-neutral whips at the clip's own edges (a horizontal slide and a sideways Gaussian blur over its first or last frames); null or absent is none"
+        },
         "grade": {
           "anyOf": [
             {
@@ -548,6 +778,17 @@
           ],
           "description": "P7: crop the source to the canvas aspect around a subject point; null keeps the aspect policy's fit"
         },
+        "reframeZoompan": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReframeZoompanTrack"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "a compile reframe's exact keys on the clip's source clock; the render lays the compile's own zoompan crop before the fit; null is none"
+        },
         "retimeQuality": {
           "type": "string",
           "enum": ["frame", "opticalFlow"],
@@ -623,6 +864,13 @@
         "text"
       ],
       "properties": {
+        "box": { "anyOf": [{ "$ref": "#/$defs/TitleBox" }, { "type": "null" }], "description": "C2: the box behind the text" },
+        "sizePolicy": { "anyOf": [{ "type": "string", "enum": ["fixed", "fitWidth", "autoShrink"] }, { "type": "null" }], "description": "C2: how the text size is chosen" },
+        "legibilityFloor": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 0.2 }, { "type": "null" }], "description": "C2: smallest legible text height as a fraction of the canvas height" },
+        "band": { "anyOf": [{ "$ref": "#/$defs/TitleBand" }, { "type": "null" }], "description": "N2: the band a compile-drawn title sits in, and its text height" },
+        "subtext": { "anyOf": [{ "type": "string", "maxLength": 500 }, { "type": "null" }], "description": "N2: the smaller second line of a band title" },
+        "fadeMs": { "anyOf": [{ "type": "integer", "minimum": 0, "maximum": 5000 }, { "type": "null" }], "description": "N2: the text fade in and out of a band title, in milliseconds" },
+        "intent": { "anyOf": [{ "$ref": "#/$defs/ItemIntent" }, { "type": "null" }], "description": "C2: a non-rendered intent anchored to an offered id; null or absent is none" },
         "id": {
           "type": "string",
           "format": "uuid"
@@ -699,6 +947,9 @@
         "generatorType"
       ],
       "properties": {
+        "purpose": { "anyOf": [{ "type": "string", "enum": ["cutaway", "coldOpen", "endCard", "seamBridge"] }, { "type": "null" }], "description": "C2: why the clip is there" },
+        "opacity": { "anyOf": [{ "$ref": "#/$defs/Keyframed" }, { "type": "null" }], "description": "C2: opacity 0..1 over the clip (a flash or tint)" },
+        "intent": { "anyOf": [{ "$ref": "#/$defs/ItemIntent" }, { "type": "null" }], "description": "C2: a non-rendered intent anchored to an offered id; null or absent is none" },
         "id": {
           "type": "string",
           "format": "uuid"
@@ -756,6 +1007,13 @@
         "recordOut"
       ],
       "properties": {
+        "plates": { "anyOf": [{ "type": "array", "items": { "$ref": "#/$defs/InsertPlate" }, "maxItems": 8 }, { "type": "null" }], "description": "C2: extra plates composited with the main one" },
+        "surface": { "anyOf": [{ "$ref": "#/$defs/InsertSurface" }, { "type": "null" }], "description": "C2: the surface the insert is pinned to; null is the flat quad" },
+        "reflections": { "anyOf": [{ "$ref": "#/$defs/InsertReflections" }, { "type": "null" }], "description": "C2: reflections on the insert" },
+        "contentFit": { "anyOf": [{ "$ref": "#/$defs/InsertContentFitShape" }, { "type": "null" }], "description": "C2: how the content is shaped to the plate before the warp; null warps the whole frame" },
+        "contentDips": { "anyOf": [{ "type": "string", "enum": ["Freeze", "Cut"] }, { "type": "null" }], "description": "the compile's treatment of near-black stretches in this insert's video content; null leaves it as it is" },
+        "intent": { "anyOf": [{ "$ref": "#/$defs/ItemIntent" }, { "type": "null" }], "description": "C2: a non-rendered intent anchored to an offered id; null or absent is none" },
+        "insertIntent": { "anyOf": [{ "$ref": "#/$defs/InsertIntent" }, { "type": "null" }], "description": "N41: the insert as intent (analysed screen + content), resolved to geometry at render time; null or absent is explicit geometry only" },
         "id": {
           "type": "string",
           "format": "uuid"
@@ -831,6 +1089,7 @@
         "text"
       ],
       "properties": {
+        "intent": { "anyOf": [{ "$ref": "#/$defs/ItemIntent" }, { "type": "null" }], "description": "C2: a non-rendered intent anchored to an offered id; null or absent is none" },
         "id": {
           "type": "string",
           "format": "uuid"
@@ -875,6 +1134,54 @@
         "position": {
           "anyOf": [{ "type": "string", "enum": ["topLeft", "topCenter", "topRight", "middleLeft", "center", "middleRight", "bottomLeft", "bottomCenter", "bottomRight"] }, { "type": "null" }],
           "description": "R09.6/R10.5: where the text sits on a 3x3 pad; null is the default placement (caption bottom centre, title centred)"
+        },
+        "style": {
+          "anyOf": [{ "type": "string" }, { "type": "null" }],
+          "description": "N16: the compile's caption style word; set with the drawn geometry it is laid exactly as the compile drew it"
+        },
+        "fontSizePx": {
+          "anyOf": [{ "type": "integer" }, { "type": "null" }],
+          "description": "N16: the compile's resolved font size in pixels"
+        },
+        "fontColor": {
+          "anyOf": [{ "type": "string" }, { "type": "null" }],
+          "description": "N16: the compile's resolved text colour"
+        },
+        "boxColor": {
+          "anyOf": [{ "type": "string" }, { "type": "null" }],
+          "description": "N16: the compile's resolved box colour, or none"
+        },
+        "boxX": {
+          "anyOf": [{ "type": "integer" }, { "type": "null" }],
+          "description": "N16: the band's left edge, in canvas pixels"
+        },
+        "boxY": {
+          "anyOf": [{ "type": "integer" }, { "type": "null" }],
+          "description": "N16: the band's top edge, in canvas pixels"
+        },
+        "boxW": {
+          "anyOf": [{ "type": "integer" }, { "type": "null" }],
+          "description": "N16: the band's width, in canvas pixels"
+        },
+        "boxH": {
+          "anyOf": [{ "type": "integer" }, { "type": "null" }],
+          "description": "N16: the band's height, in canvas pixels"
+        },
+        "textPadX": {
+          "anyOf": [{ "type": "integer" }, { "type": "null" }],
+          "description": "N16: the compile's text inset from the band's left edge, in canvas pixels"
+        },
+        "highlight": {
+          "anyOf": [{ "type": "string" }, { "type": "null" }],
+          "description": "The spoken prefix a karaoke cue highlights over its text, as the compile drew it"
+        },
+        "highlightColor": {
+          "anyOf": [{ "type": "string", "pattern": "^(white|black|yellow|#[0-9A-Fa-f]{6})(@(0(\\.[0-9]{1,3})?|1(\\.0{1,3})?))?$" }, { "type": "null" }],
+          "description": "The compile's resolved karaoke highlight colour from the caption colour vocabulary, or null when the compile had no highlight"
+        },
+        "font": {
+          "anyOf": [{ "type": "string", "enum": ["Auto", "Inter", "Montserrat", "Poppins", "BebasNeue", "Anton", "DejaVuSans"] }, { "type": "null" }],
+          "description": "The caption font the compile resolved, from the closed caption-font catalogue; null keeps the render's own font"
         }
       }
     },
@@ -889,6 +1196,8 @@
         "transitionType"
       ],
       "properties": {
+        "audioRamp": { "anyOf": [{ "type": "string", "enum": ["none", "crossfade", "dipToSilence"] }, { "type": "null" }], "description": "C2: the audio ramp across the seam" },
+        "intent": { "anyOf": [{ "$ref": "#/$defs/ItemIntent" }, { "type": "null" }], "description": "C2: a non-rendered intent anchored to an offered id; null or absent is none" },
         "id": {
           "type": "string",
           "format": "uuid"
@@ -932,6 +1241,7 @@
       "type": "object",
       "required": ["id", "type", "name", "recordIn", "recordOut", "sequenceId"],
       "properties": {
+        "intent": { "anyOf": [{ "$ref": "#/$defs/ItemIntent" }, { "type": "null" }], "description": "C2: a non-rendered intent anchored to an offered id; null or absent is none" },
         "id": { "type": "string", "format": "uuid" },
         "type": { "const": "compoundClip" },
         "name": { "type": "string" },
@@ -948,6 +1258,7 @@
       "type": "object",
       "required": ["id", "type", "name", "recordIn", "recordOut", "angles", "activeAngleId"],
       "properties": {
+        "intent": { "anyOf": [{ "$ref": "#/$defs/ItemIntent" }, { "type": "null" }], "description": "C2: a non-rendered intent anchored to an offered id; null or absent is none" },
         "id": { "type": "string", "format": "uuid" },
         "type": { "const": "multicamClip" },
         "name": { "type": "string" },
@@ -968,6 +1279,7 @@
       "type": "object",
       "required": ["id", "type"],
       "properties": {
+        "intent": { "anyOf": [{ "$ref": "#/$defs/ItemIntent" }, { "type": "null" }], "description": "C2: a non-rendered intent anchored to an offered id; null or absent is none" },
         "id": {
           "type": "string",
           "format": "uuid"
@@ -1103,6 +1415,10 @@
         "version": {
           "type": "integer",
           "description": "The version of the timeline manifest"
+        },
+        "warning": {
+          "anyOf": [{ "type": "string" }, { "type": "null" }],
+          "description": "Set when the timeline was opened although the film's effects could not be carried over: NoTimeline, TimelineGone or NotAvailable"
         }
       },
       "description": "Seed data for timeline generation"
@@ -1178,6 +1494,14 @@
         "q": { "type": "number", "exclusiveMinimum": 0, "maximum": 10 }
       }
     },
+    "MutedSpan": {
+      "type": "object",
+      "required": ["startFrame", "endFrame"],
+      "properties": {
+        "startFrame": { "type": "integer", "minimum": 0, "description": "First frame the mix silences (inclusive)" },
+        "endFrame": { "type": "integer", "minimum": 1, "description": "First frame after the muted span (exclusive)" }
+      }
+    },
     "Keyframed": {
       "type": "object",
       "properties": {
@@ -1213,7 +1537,7 @@
           "description": "Value at this keyframe"
         },
         "interp": {
-          "enum": ["linear", "easeInQuad", "easeOutQuad", "easeInOutQuad", "easeInCubic", "easeOutCubic", "easeInOutCubic", "step"],
+          "enum": ["linear", "easeInQuad", "easeOutQuad", "easeInOutQuad", "easeInCubic", "easeOutCubic", "easeInOutCubic", "step", "smoothstep"],
           "description": "Interpolation method to the next keyframe"
         }
       }
@@ -1500,7 +1824,7 @@
       "properties": {
         "kind": { "type": "string", "enum": ["rect", "ellipse", "segmentation"] },
         "analysisStepResultId": { "type": "string", "format": "uuid", "description": "segmentation: the VideoAnalyze step result (same project) whose SegmentationTracks are named" },
-        "trackIds": { "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": { "type": "string", "pattern": "^g[0-9]{1,6}$" }, "description": "segmentation: the track ids (g{n}) whose union is the matte" },
+        "trackIds": { "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "pattern": "^g[0-9]{1,6}$" }, "description": "segmentation: the track ids (g{n}) whose union is the matte" },
         "featherPx": { "type": "number", "minimum": 0, "maximum": 64, "description": "segmentation: the edge feather in pixels" },
         "x": { "type": "number", "minimum": 0, "maximum": 1 },
         "y": { "type": "number", "minimum": 0, "maximum": 1 },
@@ -1517,7 +1841,8 @@
         "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
         "similarity": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
         "blend": { "type": "number", "minimum": 0, "maximum": 1 },
-        "spill": { "type": "number", "minimum": 0, "maximum": 1 }
+        "spill": { "type": "number", "minimum": 0, "maximum": 1 },
+        "plateDominance": { "type": "integer", "minimum": 0, "maximum": 255, "description": "An insert matte measured by the plate's own chroma dominance (0..255); absent keys by colour distance" }
       }
     },
     "ClipEffect": {
@@ -1535,12 +1860,40 @@
     "RegionClipEffect": {
       "type": "object",
       "required": ["effect", "strength", "mask"],
-      "description": "One region effect of a clip: applied inside (or, with the mask invert flag, outside) the object a segmentation mask follows; strength in [0, 1]",
+      "description": "One region effect of a clip: applied inside (or, with the mask invert flag, outside) the object a segmentation mask follows; strength in [0, 2], opacity in [0, 1]",
       "properties": {
-        "effect": { "type": "string", "enum": ["blur", "pixelate", "highlight", "spotlight", "colorpop", "outline"] },
-        "strength": { "type": "number", "minimum": 0, "maximum": 1 },
+        "effect": { "type": "string", "enum": ["blur", "pixelate", "highlight", "spotlight", "colorpop", "outline", "flash", "glow"] },
+        "strength": { "type": "number", "minimum": 0, "maximum": 2 },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1, "description": "The mask's alpha multiplier; absent is 1" },
         "mask": { "$ref": "#/$defs/ShapeMask", "description": "Must be kind 'segmentation' (validated), with invert and featherPx" },
-        "enabled": { "type": "boolean" }
+        "enabled": { "type": "boolean" },
+        "fromId": { "anyOf": [{ "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" }, { "type": "null" }], "description": "C2: the offered item or event id the effect starts at; absent is the whole clip" },
+        "toId": { "anyOf": [{ "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" }, { "type": "null" }], "description": "C2: the offered item or event id the effect ends at" }
+      }
+    },
+    "ReframeZoompanTrack": {
+      "type": "object",
+      "required": ["startSec", "endSec", "keys"],
+      "properties": {
+        "startSec": { "type": "number", "description": "Where the reframe window starts, seconds from the clip's first source frame" },
+        "endSec": { "type": "number", "description": "Where the reframe window ends, seconds from the clip's first source frame" },
+        "keys": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/ReframeZoompanKey" }
+        }
+      }
+    },
+    "ReframeZoompanKey": {
+      "type": "object",
+      "required": ["atSec", "zoom", "centerX", "centerY", "easing"],
+      "properties": {
+        "atSec": { "type": "number", "description": "Seconds after startSec" },
+        "zoom": { "type": "number", "minimum": 1 },
+        "centerX": { "type": "number", "minimum": 0, "maximum": 1 },
+        "centerY": { "type": "number", "minimum": 0, "maximum": 1 },
+        "easing": { "type": "string", "enum": ["Linear", "EaseIn", "EaseOut", "EaseInOut", "Hold"] }
       }
     },
     "ReframeTarget": {

@@ -17,7 +17,7 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
-	"github.com/vecchiotom/reelbolt/database"
+	"github.com/ReelBolt/reelbolt/database"
 )
 
 // Handler answers one statement. Returning nil columns means "no rows" for a query.

@@ -15,7 +15,7 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
-	"github.com/vecchiotom/reelbolt/database"
+	"github.com/ReelBolt/reelbolt/database"
 )
 
 // lockDriver answers the lock-check count with a configured value (or an error) and

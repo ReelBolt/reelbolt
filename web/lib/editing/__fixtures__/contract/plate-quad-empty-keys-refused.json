@@ -1,0 +1,89 @@
+{
+  "name": "plate-quad-empty-keys-refused",
+  "description": "A plate quad with no keys is refused.",
+  "document": {
+    "schemaVersion": 2,
+    "id": "3c9a1e7b-0000-4000-8000-000000000011",
+    "projectId": "3c9a1e7b-0000-4000-8000-000000000012",
+    "name": "Parity fields",
+    "settings": {
+      "width": 1920,
+      "height": 1080,
+      "rate": {
+        "num": 30,
+        "den": 1
+      },
+      "sampleRate": 48000,
+      "pixelAspect": {
+        "num": 1,
+        "den": 1
+      },
+      "aspectPolicy": "fit",
+      "startTimecodeFrames": 0
+    },
+    "tracks": [
+      {
+        "id": "3c9a1e7b-0000-4000-8000-0000000000a1",
+        "kind": "video",
+        "name": "Video",
+        "color": null,
+        "height": 100,
+        "locked": false,
+        "enabled": true,
+        "mute": false,
+        "solo": false,
+        "busId": null,
+        "items": [
+          {
+            "id": "3c9a1e7b-0000-4000-8000-0000000000d3",
+            "type": "insertClip",
+            "name": "Insert",
+            "recordIn": 0,
+            "recordOut": 1000,
+            "assetRef": {
+              "kind": "projectFile",
+              "projectFileId": "3c9a1e7b-0000-4000-8000-0000000000c1"
+            },
+            "quad": null,
+            "enabled": true,
+            "provenance": null,
+            "plates": [
+              {
+                "assetRef": {
+                  "kind": "projectFile",
+                  "projectFileId": "3c9a1e7b-0000-4000-8000-0000000000c1"
+                },
+                "quad": {
+                  "value": {
+                    "topLeft": {
+                      "x": 0.1,
+                      "y": 0.1
+                    },
+                    "topRight": {
+                      "x": 0.9,
+                      "y": 0.1
+                    },
+                    "bottomRight": {
+                      "x": 0.9,
+                      "y": 0.9
+                    },
+                    "bottomLeft": {
+                      "x": 0.1,
+                      "y": 0.9
+                    }
+                  },
+                  "keys": []
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "markers": []
+  },
+  "expected": {
+    "valid": false,
+    "errorPath": "tracks[0].items[0].plates[0].quad.keys"
+  }
+}

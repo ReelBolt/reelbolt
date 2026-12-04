@@ -24,6 +24,7 @@ using ReelBolt.Inference.Api.Services.Workflows;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.Metering;
+using ReelBolt.WorkflowEngine.Tests.TestSupport;
 using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests;
@@ -48,7 +49,8 @@ public class LocalRunnerWireTests
 
     private sealed class FakeGateway : IDisposable
     {
-        private readonly HttpListener _listener = new();
+        private readonly LoopbackHttpListener _bound;
+        private readonly HttpListener _listener;
         private readonly Func<HttpListenerContext, Task> _respond;
         public ConcurrentQueue<Seen> Requests { get; } = new();
         public string BaseUrl { get; }
@@ -56,10 +58,9 @@ public class LocalRunnerWireTests
         public FakeGateway(Func<HttpListenerContext, Task> respond)
         {
             _respond = respond;
-            int port = FreePort();
-            BaseUrl = $"http://127.0.0.1:{port}/";
-            _listener.Prefixes.Add(BaseUrl);
-            _listener.Start();
+            _bound = LoopbackHttpListener.Start();
+            _listener = _bound.Listener;
+            BaseUrl = _bound.Prefix;
             _ = Task.Run(Loop);
         }
 
@@ -82,7 +83,7 @@ public class LocalRunnerWireTests
             }
         }
 
-        public void Dispose() { try { _listener.Close(); } catch { /* already closed */ } }
+        public void Dispose() => _bound.Dispose();
     }
 
     private static int FreePort()

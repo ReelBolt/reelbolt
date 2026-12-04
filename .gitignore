@@ -126,3 +126,10 @@ inference/**/TestResults/
 
 # Local git worktrees
 .worktrees/
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Local test scratch (TRX, gate clips, temp media)
+/tmp/

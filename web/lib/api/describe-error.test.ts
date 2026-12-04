@@ -38,6 +38,9 @@ describe('describeError', () => {
 describe('describeFailure', () => {
   it('maps codes and falls back', () => {
     expect(describeFailure(enT, 'delivery_failed')).toBe('The finished video could not be saved.');
+    expect(describeFailure(enT, 'INVERTED_SPAN')).toContain('You were not charged');
+    expect(describeFailure(enT, 'INVERTED_SPAN')).not.toMatch(/run it|rerun|run again|try again/i);
+    expect(describeFailure(enT, 'INVERTED_SPAN')).not.toMatch(/span|\d/);
     expect(describeFailure(enT, 'WHAT', 'Short server text')).toBe('Short server text');
     expect(describeFailure(enT, null)).toBe('Something went wrong while making your video.');
   });

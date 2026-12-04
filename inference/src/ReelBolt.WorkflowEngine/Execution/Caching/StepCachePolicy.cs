@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using ReelBolt.Shared.Agents;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.Workflows.RunTimeline;
 using ReelBolt.WorkflowEngine.Execution.Decision;
 
 namespace ReelBolt.WorkflowEngine.Execution.Caching;
@@ -41,11 +42,24 @@ public sealed class StepCachePolicy : IStepCachePolicy
         _logger = logger;
     }
 
+    /// <summary>
+    /// A stored timeline batch is a hit only when compiling it onto the current document refuses nothing and drops
+    /// nothing (docs/design/shared-project-engine.md "Cache hit"); anything else is a miss, never a partial apply.
+    /// </summary>
+    public static bool IsTimelineBatchHit(TimelineCommitResult result) =>
+        result.Ok && result.Refusal is null && result.Dropped.Count == 0;
+
     public bool IsCacheable(WorkflowStep step)
     {
         // Encode-once: a Plan-stage compile's result is a plan with no file. It is neither stored nor served - ahead of
         // the per-step override, which cannot make a plan stand in for an encoded result.
         if (CompileEncodeStages.IsPlanStage(step))
+            return false;
+
+        // A step that declares timeline lanes is never served from the cache until a hit replays its stored batch onto
+        // the current document (IsTimelineBatchHit has no caller yet): ahead of CacheMode, which cannot make a serve
+        // safe that would skip the step's writes.
+        if (StepLaneDeclaration.Read(step).Declared)
             return false;
 
         // A per-step override always wins, in either direction, over the built-in table below —
@@ -158,6 +172,10 @@ public sealed class StepCachePolicy : IStepCachePolicy
             // rather than falling through to the Agent-step tool-scope check below, since
             // GraphicsRoom is never a StepType.Agent step in the first place.
             StepType.GraphicsRoom => false,
+
+            // Team is never step-cached as a whole: a session is many committed turns on the run timeline, resumed from the last
+            // committed turn record, and a replayed output would skip batches this run never wrote.
+            StepType.Team => false,
 
             // Revise restores a workspace, edits it in a sandbox and renders + uploads a new film:
             // every side effect the Agent arm below excludes, and its whole point is a NEW version.

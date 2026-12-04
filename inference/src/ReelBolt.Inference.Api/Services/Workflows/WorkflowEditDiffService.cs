@@ -174,6 +174,7 @@ public class WorkflowEditDiffService : IWorkflowEditDiffService
             || ConfigJsonDiffers(current.AudioCleanupConfigJson, proposed.AudioCleanupConfigJson)
             || ConfigJsonDiffers(current.VideoEnhanceConfigJson, proposed.VideoEnhanceConfigJson)
             || ConfigJsonDiffers(current.ImageGenerateConfigJson, proposed.ImageGenerateConfigJson)
+            || ConfigJsonDiffers(current.TeamConfigJson, proposed.TeamConfigJson)
             || current.RegisterOutputAsProjectFile != proposed.RegisterOutputAsProjectFile)
             return true;
 
@@ -325,6 +326,7 @@ public class WorkflowEditDiffService : IWorkflowEditDiffService
                 StepType.AudioCleanup => step.AudioCleanupConfigJson,
                 StepType.VideoEnhance => step.VideoEnhanceConfigJson,
                 StepType.ImageGenerate => step.ImageGenerateConfigJson,
+                StepType.Team => step.TeamConfigJson,
                 _ => null
             };
 
@@ -395,7 +397,8 @@ public class WorkflowEditDiffService : IWorkflowEditDiffService
             PinInsertConfigJson = req.PinInsertConfigJson,
             AudioCleanupConfigJson = req.AudioCleanupConfigJson,
             VideoEnhanceConfigJson = req.VideoEnhanceConfigJson,
-            ImageGenerateConfigJson = req.ImageGenerateConfigJson
+            ImageGenerateConfigJson = req.ImageGenerateConfigJson,
+            TeamConfigJson = req.TeamConfigJson
         };
 
         if (req.StepType != null && Enum.TryParse<StepType>(req.StepType, out var stepType))
@@ -632,6 +635,7 @@ public static class WorkflowStepNormalizer
             AudioCleanupConfigJson = Json(step.AudioCleanupConfigJson),
             VideoEnhanceConfigJson = Json(step.VideoEnhanceConfigJson),
             ImageGenerateConfigJson = Json(step.ImageGenerateConfigJson),
+            TeamConfigJson = Json(step.TeamConfigJson),
         };
     }
 }

@@ -350,7 +350,7 @@ public sealed class VideoEnhanceEngineWiringTests
     {
         typeof(WorkflowStep).GetProperty(nameof(WorkflowStep.VideoEnhanceConfigJson)).Should().NotBeNull();
         typeof(VideoEnhanceStepExecutor).GetProperty(nameof(VideoEnhanceStepExecutor.StepType)).Should().NotBeNull();
-        Enum.GetValues<StepType>().Last().Should().Be(StepType.ImageGenerate, "appended at the end (ImageGenerate follows VideoEnhance)");
+        Enum.GetValues<StepType>().Last().Should().Be(StepType.ResolveRunTimeline, "appended at the end (ResolveRunTimeline follows Team, which follows ImageGenerate)");
         ((int)StepType.VideoEnhance).Should().Be(23, "the integer is the order (AudioCleanup is 22); the enum is persisted by name but never renumbered");
     }
 }

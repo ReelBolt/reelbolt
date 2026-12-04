@@ -400,9 +400,11 @@ public class EditProposalGroundingTests
         string body = JsonSerializer.Serialize(refused.Value);
         body.Should().Contain("PROPOSAL_NEEDS_ANALYSIS").And.Contain("You were not charged.");
         body.Should().NotContain("—");
+        // The 409 is the host's mapping of a no_analysis answer: the free kinds to analyse, none that needs consent.
+        body.Should().Contain("\"kinds\":[\"shot_look\"").And.NotContain("shot_captions").And.Contain("\"needsConsent\":[]");
         model.Calls.Should().Be(0);
         charges.Holds.Should().BeEmpty();
-        limiter.Peek(rig.Db.Projects.First().OwnerId, rig.Project.Id).Used.Should().Be(0, "a refusal never uses a slot of the hourly cap");
+        (await limiter.PeekAsync(rig.Db, rig.Db.Projects.First().OwnerId, rig.Project.Id, CancellationToken.None)).Used.Should().Be(0, "a refusal never uses a slot of the hourly cap");
         rig.Db.EditTimelines.Single().Revision.Should().Be(1);
         rig.Db.EditTimelineOps.Should().BeEmpty();
 
@@ -591,7 +593,7 @@ public class EditProposalGroundingTests
         body.Should().Contain("PROPOSAL_NEEDS_ANALYSIS").And.Contain("\"kinds\":[\"transcript\"]").And.Contain($"file:{FileA}");
         model.Calls.Should().Be(0);
         charges.Holds.Should().BeEmpty();
-        limiter.Peek(rig.Db.Projects.First().OwnerId, rig.Project.Id).Used.Should().Be(0);
+        (await limiter.PeekAsync(rig.Db, rig.Db.Projects.First().OwnerId, rig.Project.Id, CancellationToken.None)).Used.Should().Be(0);
 
         // Silence needs neither a silence analysis nor a transcript; fillers need word timings.
         ((ObjectResult)(await rig.Controller.ProposeEdit(rig.Project.Id, rig.TimelineId, new EditProposalRequest("recut", null, "remove the silences"), model, CancellationToken.None)).Result!)

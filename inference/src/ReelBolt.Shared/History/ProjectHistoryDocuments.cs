@@ -50,8 +50,13 @@ public static class ProjectHistoryDocuments
         {
             ["name"] = timeline.Name,
             ["revision"] = timeline.Revision,
-            ["document"] = Parse(timeline.DocumentJson)
+            ["document"] = Parse(timeline.DocumentJson),
+            // The server-recorded provenance: a snapshot taken from now on says it tracked the seed (so "not seeded" is knowable), and carries the
+            // step result the timeline was seeded from when there is one. A restore of a hard-deleted timeline puts it back on the re-created row.
+            ["seedTracked"] = true
         };
+        if (timeline.SeedStepResultId is { } seed)
+            root["seedStepResultId"] = seed.ToString("D");
 
         return CanonicalJson.Serialize(root);
     }

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Button, Text, TextInput } from '@mantine/core';
+import { Button, Group, Select, Text, TextInput } from '@mantine/core';
 import { FIX_KEYS, FIX_SPEC, GALLERY_LOOKS, MAX_STRENGTH, type GalleryLook } from '@/lib/editing/color/look-gallery';
 import { TITLE_TEMPLATE_CHOICES } from '@/lib/editing/structure/graphics';
 import { hasRemovedCharacters, REMOVED_CHARACTERS_NOTE } from '@/lib/editing/title-text';
@@ -119,6 +119,107 @@ export function TitlesSection({ actions }: { actions: PhoneActions }) {
           />
           {hasRemovedCharacters(editText) && <p className={classes.sheetHint}>{REMOVED_CHARACTERS_NOTE}</p>}
           <TemplateChips value={a.title.template ?? 'plain'} disabled={ro} onPick={(t) => setEditProblem(a.setTitleTemplate(t))} prefix="look-title-edit-style" />
+          {a.title.band && (
+            <>
+              <TextInput
+                label={tx('subtext')}
+                size="md"
+                styles={{ input: { height: 44 } }}
+                defaultValue={a.title.subtext ?? ''}
+                key={`${a.title.id}-subtext-${a.title.subtext ?? ''}`}
+                disabled={ro}
+                onBlur={(e) => {
+                  const value = e.currentTarget.value.trim();
+                  if (value.length > 0 && value !== (a.title?.subtext ?? '')) setEditProblem(a.setTitleProperty('subtext', value, tx('subtext')));
+                }}
+                onKeyDown={(e) => e.stopPropagation()}
+                data-testid="look-title-edit-subtext"
+              />
+              <Select
+                label={tx('bandEdge')}
+                size="md"
+                allowDeselect={false}
+                data={(['top', 'center', 'bottom'] as const).map((edge) => ({ value: edge, label: tx(`bandEdges.${edge}`) }))}
+                value={a.title.band.edge ?? 'center'}
+                disabled={ro}
+                onChange={(v) => v && setEditProblem(a.setTitleProperty('band', { ...a.title!.band!, edge: v as 'top' | 'center' | 'bottom' }, tx('bandEdge')))}
+                comboboxProps={{ withinPortal: true }}
+                data-testid="look-title-edit-band-edge"
+              />
+              <TextInput
+                label={tx('fadeMs')}
+                size="md"
+                inputMode="numeric"
+                styles={{ input: { height: 44 } }}
+                defaultValue={String(a.title.fadeMs ?? 0)}
+                key={`${a.title.id}-fade-${a.title.fadeMs ?? 0}`}
+                disabled={ro}
+                onBlur={(e) => {
+                  const n = Number.parseInt(e.currentTarget.value, 10);
+                  if (Number.isFinite(n) && n !== (a.title?.fadeMs ?? 0)) setEditProblem(a.setTitleProperty('fadeMs', n > 0 ? Math.min(n, 5000) : null, tx('fadeMs')));
+                }}
+                onKeyDown={(e) => e.stopPropagation()}
+                data-testid="look-title-edit-fade"
+              />
+            </>
+          )}
+          <Select
+            label={tx('sizePolicy')}
+            size="md"
+            allowDeselect={false}
+            data={(['fixed', 'fitWidth', 'autoShrink'] as const).map((policy) => ({ value: policy, label: tx(`sizePolicies.${policy}`) }))}
+            value={a.title.sizePolicy ?? 'fixed'}
+            disabled={ro}
+            onChange={(v) => v && setEditProblem(a.setTitleProperty('sizePolicy', v === 'fixed' ? null : v, tx('sizePolicy')))}
+            comboboxProps={{ withinPortal: true }}
+            data-testid="look-title-edit-size-policy"
+          />
+          <TextInput
+            label={tx('legibilityFloor')}
+            size="md"
+            inputMode="numeric"
+            styles={{ input: { height: 44 } }}
+            defaultValue={String(Math.round((a.title.legibilityFloor ?? 0) * 100))}
+            key={`${a.title.id}-legibility-${a.title.legibilityFloor ?? 0}`}
+            disabled={ro}
+            onBlur={(e) => {
+              const n = Number.parseInt(e.currentTarget.value, 10);
+              if (Number.isFinite(n) && n !== Math.round((a.title?.legibilityFloor ?? 0) * 100)) setEditProblem(a.setTitleProperty('legibilityFloor', n > 0 ? Math.min(n, 20) / 100 : null, tx('legibilityFloor')));
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+            data-testid="look-title-edit-legibility"
+          />
+          <Group grow>
+            <TextInput
+              label={tx('boxColour')}
+              size="md"
+              styles={{ input: { height: 44 } }}
+              defaultValue={a.title.box?.color ?? '#000000'}
+              key={`${a.title.id}-boxcolor-${a.title.box?.color ?? ''}`}
+              disabled={ro}
+              onBlur={(e) => {
+                const value = e.currentTarget.value.trim();
+                if (/^#[0-9a-fA-F]{6}$/.test(value) && value !== a.title?.box?.color) setEditProblem(a.setTitleProperty('box', { ...(a.title?.box ?? {}), color: value }, tx('boxColour')));
+              }}
+              onKeyDown={(e) => e.stopPropagation()}
+              data-testid="look-title-edit-box-color"
+            />
+            <TextInput
+              label={tx('boxOpacity')}
+              size="md"
+              inputMode="numeric"
+              styles={{ input: { height: 44 } }}
+              defaultValue={String(Math.round((a.title.box?.opacity ?? 1) * 100))}
+              key={`${a.title.id}-boxopacity-${a.title.box?.opacity ?? 1}`}
+              disabled={ro}
+              onBlur={(e) => {
+                const n = Number.parseInt(e.currentTarget.value, 10);
+                if (Number.isFinite(n) && n !== Math.round((a.title?.box?.opacity ?? 1) * 100)) setEditProblem(a.setTitleProperty('box', { ...(a.title?.box ?? {}), opacity: Math.min(Math.max(n, 0), 100) / 100 }, tx('boxOpacity')));
+              }}
+              onKeyDown={(e) => e.stopPropagation()}
+              data-testid="look-title-edit-box-opacity"
+            />
+          </Group>
           <Refusal text={editProblem} testId="look-title-edit-problem" />
         </div>
       )}

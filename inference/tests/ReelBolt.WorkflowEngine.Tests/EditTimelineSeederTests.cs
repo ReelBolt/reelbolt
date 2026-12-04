@@ -119,6 +119,21 @@ public class EditTimelineSeederTests
         timeline.Seed.Should().Be(new EditTimelineSeed(Fixture.ExecutionId, Fixture.Version));
     }
 
+    [Theory]
+    [InlineData("Voice", "voice")]
+    [InlineData("Voice 2", "voice")]
+    [InlineData("Voice 8", "voice")]
+    [InlineData("Music", "music")]
+    [InlineData("Sfx", "sfx")]
+    [InlineData("Media Overlay Sound", "sfx")]
+    [InlineData("Generated Audio", "sfx")]
+    [InlineData("Insert Sound", "sfx")]
+    [InlineData("Something Else", "sfx")]
+    public void Every_producer_audio_track_name_maps_to_its_lane_and_an_unknown_name_falls_to_sfx(string name, string lane)
+    {
+        EditTimelineSeeder.LaneOf(new TimelineTrack("track", "music", name, 0, [])).Should().Be(lane);
+    }
+
     [Fact]
     public void Track_labels_are_fixed_and_their_ids_are_deterministic()
     {
@@ -262,6 +277,29 @@ public class EditTimelineSeederTests
 
         var insert = Track(timeline, "V2").Items[0].Should().BeOfType<InsertClip>().Subject;
         insert.Quad.Should().BeNull();
+    }
+
+    [Fact]
+    public void Inserts_carry_the_manifest_surface_matte_and_reflections_unchanged()
+    {
+        var fixture = new Fixture();
+        InsertSurface surface = new("mesh", 3, 3,
+            [new QuadPoint(0.1, 0.1), new QuadPoint(0.5, 0.1), new QuadPoint(0.9, 0.1),
+             new QuadPoint(0.1, 0.5), new QuadPoint(0.5, 0.5), new QuadPoint(0.9, 0.5),
+             new QuadPoint(0.1, 0.9), new QuadPoint(0.5, 0.9), new QuadPoint(0.9, 0.9)],
+            [new InsertSurfaceFrame(0, [new QuadPoint(0.1, 0.1)]), new InsertSurfaceFrame(4, [new QuadPoint(0.2, 0.1)])]);
+        var matte = new ChromaKeyer("#00FF00", 0.3, 0.1, 0, 210);
+        var reflections = new InsertReflections(1, 0);
+
+        EditTimeline timeline = EditTimelineSeeder.Seed(
+            fixture.Manifest(insertSurface: surface, insertMatte: matte, insertReflections: reflections),
+            Guid.NewGuid(),
+            fixture.Resolve);
+
+        var insert = Track(timeline, "V2").Items[0].Should().BeOfType<InsertClip>().Subject;
+        insert.Surface.Should().BeSameAs(surface);
+        insert.Matte.Should().BeSameAs(matte);
+        insert.Reflections.Should().BeSameAs(reflections);
     }
 
     [Fact]
@@ -895,6 +933,9 @@ public class EditTimelineSeederTests
             bool buttCut = false,
             bool includeUnknownTrack = false,
             bool insertHasQuadKeyframes = true,
+            InsertSurface? insertSurface = null,
+            ChromaKeyer? insertMatte = null,
+            InsertReflections? insertReflections = null,
             string? sfxClipName = "whoosh.wav",
             double? sfxGainDb = -6.0,
             double? musicBedDbfs = -18.0,
@@ -942,7 +983,10 @@ public class EditTimelineSeederTests
                         AssetStorageKey: "renders/insert.png",
                         TimelineStartSec: 8,
                         TimelineEndSec: 10,
-                        QuadKeyframes: insertHasQuadKeyframes ? DefaultQuadKeyframes() : null),
+                        QuadKeyframes: insertHasQuadKeyframes ? DefaultQuadKeyframes() : null,
+                        SurfaceMesh: insertSurface,
+                        Matte: insertMatte,
+                        Reflections: insertReflections),
                     // Skipped: the asset does not resolve.
                     new(
                         Id: "insert-r2",

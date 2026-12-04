@@ -34,7 +34,6 @@ public static class ResumeEstimateFrontier
             .ThenBy(r => r.CompletedAt ?? DateTime.MaxValue)
             .ThenBy(r => r.Id)
             .ToList();
-
         int frontier = int.MinValue;
         int? lastCompleted = null;
         bool found = false;
@@ -64,4 +63,16 @@ public static class ResumeEstimateFrontier
     }
 
     private static HashSet<int> AllOrders(IReadOnlyList<WorkflowStep> steps) => steps.Select(s => s.StepOrder).ToHashSet();
+
+    /// <summary>The charged orders of a resume that converts the run first: results at or after <paramref name="reRanFromStepOrder"/>
+    /// are what the conversion re-runs, so they are read as not recorded and their steps are charged.</summary>
+    public static IReadOnlyCollection<int> ChargedStepOrders(
+        IReadOnlyList<WorkflowStep> steps, IEnumerable<WorkflowStepResult> results, int? reRanFromStepOrder)
+    {
+        if (reRanFromStepOrder is not { } from)
+            return ChargedStepOrders(steps, results);
+        Dictionary<Guid, int> orderOf = steps.ToDictionary(s => s.Id, s => s.StepOrder);
+        IEnumerable<WorkflowStepResult> kept = results.Where(r => !orderOf.TryGetValue(r.WorkflowStepId, out int order) || order < from);
+        return ChargedStepOrders(steps, kept);
+    }
 }

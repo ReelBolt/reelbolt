@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ReelBolt.Shared.Agents;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Shared.Workflows.Replay;
 
@@ -202,6 +203,7 @@ public sealed class WorkflowStepDependencyGraph
                 case StepType.Agent:
                 case StepType.Parallel:
                     AddPromptContext(deps, step);
+                    AddLaneEdges(deps, step);
                     AddSandbox(deps, step);
                     break;
 
@@ -213,6 +215,7 @@ public sealed class WorkflowStepDependencyGraph
 
                 case StepType.ForEach:
                     AddPrevious(deps, order, "iterates the previous step's output");
+                    AddLaneEdges(deps, step);
                     AddSandbox(deps, step);
                     break;
 
@@ -231,6 +234,10 @@ public sealed class WorkflowStepDependencyGraph
                     break;
 
                 case StepType.VideoCompile:
+                    AddCompileInputs(deps, step);
+                    break;
+
+                case StepType.ResolveRunTimeline:
                     AddCompileInputs(deps, step);
                     break;
 
@@ -300,7 +307,7 @@ public sealed class WorkflowStepDependencyGraph
 
                 case StepType.PinInsert:
                     {
-                        // T-206: the analysis whose offered screens it pins, and every earlier step a pin's
+                        // the analysis whose offered screens it pins, and every earlier step a pin's
                         // content names (a re-render there must change this plan's cache key).
                         JsonObject? config = Parse(step.PinInsertConfigJson);
                         if (config is null)
@@ -320,7 +327,7 @@ public sealed class WorkflowStepDependencyGraph
                     }
 
                 case StepType.AudioGenerate:
-                    // T-108: an operator-written prompt (or composition plan) and a provider row: it reads nothing
+                    // an operator-written prompt (or composition plan) and a provider row: it reads nothing
                     // from the run. Later steps find its takes as project files, not through its output.
                     break;
 
@@ -332,6 +339,10 @@ public sealed class WorkflowStepDependencyGraph
                 case StepType.TimelineRender:
                     // Renders a stored editor timeline (edit_timelines, named by its config) — a document the
                     // editor wrote, never an earlier step's output — so it depends on no step above it.
+                    // Except a render of the RUN timeline (useRunTimeline): that document is folded from the batches of the
+                    // steps above it, so a change to any of them changes the film.
+                    if (UsesRunTimeline(step.TimelineRenderConfigJson))
+                        AddAllEarlier(deps, order, "renders the run timeline, which every earlier step writes to");
                     break;
 
                 case StepType.DesignSystem:
@@ -390,6 +401,7 @@ public sealed class WorkflowStepDependencyGraph
                     break;
 
                 case AgentInputContextMode.SelectedPriorSteps:
+                case AgentInputContextMode.SelectedPriorStepsReceipts:
                     {
                         List<int>? selected = null;
                         try
@@ -415,7 +427,8 @@ public sealed class WorkflowStepDependencyGraph
                     }
 
                 case AgentInputContextMode.CustomMappedSubset:
-                    // A mapping that resolves empty falls back to the whole workflow.
+                    // A mapping that resolves empty falls back to the whole workflow. Declaring lanes does not narrow
+                    // what the prompt reads, so the edges stay (the lane edges are added on top).
                     AddAllEarlier(deps, order, "a custom input mapping");
                     break;
 
@@ -424,6 +437,35 @@ public sealed class WorkflowStepDependencyGraph
                     break;
             }
         }
+
+        /// <summary>
+        /// A step that declares its lanes depends on every earlier step that writes a lane it reads (an undeclared
+        /// agent step writes every lane), and on every earlier analysis (the timeline tools read it). A step that
+        /// declares nothing gets no lane edge: its edges are exactly what they were before lanes existed.
+        /// </summary>
+        private void AddLaneEdges(Dictionary<int, string> deps, WorkflowStep step)
+        {
+            StepLaneDeclaration mine = StepLaneDeclaration.Read(step);
+            if (!mine.Declared)
+                return;
+
+            foreach (WorkflowStep earlier in steps.Where(s => s.StepOrder < step.StepOrder))
+            {
+                if (earlier.StepType == StepType.VideoAnalyze)
+                {
+                    Add(deps, earlier.StepOrder, "the analysis its timeline tools read");
+                    continue;
+                }
+
+                if (!IsLaneWriterType(earlier.StepType))
+                    continue;
+                StepLaneDeclaration theirs = StepLaneDeclaration.Read(earlier);
+                if (theirs.Writes.Overlaps(mine.Reads))
+                    Add(deps, earlier.StepOrder, "writes a lane this step reads");
+            }
+        }
+
+        private static bool IsLaneWriterType(StepType type) => LaneWriters.IsWriterType(type);
 
         private void AddSandbox(Dictionary<int, string> deps, WorkflowStep step)
         {
@@ -476,7 +518,7 @@ public sealed class WorkflowStepDependencyGraph
             if (Int(config, "captionTranslationStepOrder") is { } translation && translation > 0 && translation < order)
                 Add(deps, translation, "the caption translation");
 
-            // T-106: an insert named by reference to an earlier step of this run (the fallback and each per-plate
+            // an insert named by reference to an earlier step of this run (the fallback and each per-plate
             // entry) is read from that step's output, so re-rendering it must change this compile's cache key.
             AddInsertContentStep(deps, order, Child(config, "insertContentRef"));
             if (Child(config, "insertContents") is JsonArray assignments)
@@ -578,7 +620,7 @@ public sealed class WorkflowStepDependencyGraph
         }
 
         /// <summary>
-        /// T-110: an analysis that offers SFX clips also offers the events of the render a downstream
+        /// an analysis that offers SFX clips also offers the events of the render a downstream
         /// SFX+inserts compile of it pins by <c>{"from":"Step"}</c> reference — so it reads that earlier step.
         /// </summary>
         private void AddPinnedInsertEventSources(Dictionary<int, string> deps, WorkflowStep analyze)
@@ -768,6 +810,11 @@ public sealed class WorkflowStepDependencyGraph
     // Tolerant JSON reading: configs are camelCase in practice, but the engine deserializes them
     // case-insensitively and accepts enum names or numbers, so this reads them the same way.
     // ------------------------------------------------------------------
+
+    /// <summary>True when a TimelineRender config names the run timeline (<c>useRunTimeline: true</c>).</summary>
+    private static bool UsesRunTimeline(string? configJson) =>
+        Parse(configJson) is { } o && o.TryGetPropertyValue(RunTimelineConfigKeys.UseRunTimeline, out JsonNode? v)
+        && v is JsonValue value && value.TryGetValue(out bool on) && on;
 
     private static JsonObject? Parse(string? json)
     {

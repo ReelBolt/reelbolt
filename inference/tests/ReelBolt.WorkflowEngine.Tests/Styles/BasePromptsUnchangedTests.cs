@@ -19,8 +19,10 @@ namespace ReelBolt.WorkflowEngine.Tests.Styles;
 /// </summary>
 public class BasePromptsUnchangedTests
 {
-    private const string StoryEditorMasterSha256 = "c1bbdb79e8a1fec33cf52c77258287598f32ef38b3bc3a1748dd7666ab346beb";
-    private const string EditDirectorMasterSha256 = "f989a408db770f33e50db6b617e8f42809a7da72a7025a7247f377ddde7bfcb9";
+    // S46 (second commit) adds the "order" field to both prompts (story editor and edit director, both copies each); the two hashes below are the new baseline.
+    // S46 fourth commit: the edit director's "keep view order" rule now yields to the editor's "order" word; new director hash.
+    private const string StoryEditorMasterSha256 = "2409017a83fa59c22da603491f85615a512620feadd5c4bb0a4af649bfe83ef9";
+    private const string EditDirectorMasterSha256 = "c1ea5beb6fd2bf508b940f67a2cd3891efe63e2e90adb78b94074a2d12b9dc0c";
 
     private const string EditRoomCharterMasterSha256 = "4387290092425645dad41dca0cd12d5586ee240518d201c936fefa13563912cf";
 

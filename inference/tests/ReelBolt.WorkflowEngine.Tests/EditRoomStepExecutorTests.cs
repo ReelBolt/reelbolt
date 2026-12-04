@@ -6,10 +6,13 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using MassTransit;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.IntegrationEvents;
 using ReelBolt.Shared.Data.OutputSchemas;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.Metering;
@@ -69,7 +72,8 @@ public class EditRoomStepExecutorTests
     private static StepExecutionContext CreateContext(
         string? editRoomConfigJson,
         IReadOnlyList<StepOutputHistoryEntry>? history = null,
-        string? userRequest = null)
+        string? userRequest = null,
+        WorkflowStep? render = null)
     {
         var step = new WorkflowStep
         {
@@ -83,7 +87,7 @@ public class EditRoomStepExecutorTests
         {
             Execution = new WorkflowExecution { Id = Guid.NewGuid(), ProjectId = ProjectId },
             Step = step,
-            AllSteps = [step],
+            AllSteps = render is null ? [step] : [step, render],
             AccumulatedOutput = string.Empty,
             StepOutputHistory = history ?? [],
             CurrentStepIndex = 1,
@@ -133,6 +137,26 @@ public class EditRoomStepExecutorTests
     }
 
     private static readonly Guid RoomProviderId = Guid.NewGuid();
+
+    [Fact]
+    public async Task A_room_on_a_run_of_the_new_engine_proceeds_past_the_guard_to_its_own_input_checks()
+    {
+        EditRoomStepExecutor executor = CreateExecutor(out Mock<IAgentChatClientProvider> chatClients, out _, out Mock<IAgentRegistry> registry, out _);
+        StepExecutionContext context = CreateContext(editRoomConfigJson: "{}", render: new WorkflowStep
+        {
+            Id = Guid.NewGuid(),
+            StepOrder = 3,
+            StepType = StepType.TimelineRender,
+            TimelineRenderConfigJson = """{"version":1,"useRunTimeline":true}"""
+        });
+
+        StepExecutionResult result = await executor.ExecuteAsync(context);
+
+        result.Status.Should().Be(StepStatus.Failed);
+        ErrorCode(result).Should().Be("VIEW_UNRESOLVED", "the guard is gone and the genuine missing-view refusal still fires");
+        chatClients.VerifyNoOtherCalls();
+        registry.VerifyNoOtherCalls();
+    }
 
     [Fact]
     public async Task Missing_config_json_fails_cleanly_with_EDIT_ROOM_CONFIG_INVALID()
@@ -517,6 +541,58 @@ public class EditRoomStepExecutorTests
     }
 
     [Fact]
+    public async Task A_room_step_records_the_loop_facts_of_its_model_runs_on_the_context()
+    {
+        EditRoomStepExecutor executor = CreateExecutor(
+            out Mock<IAgentChatClientProvider> chatClients, out _, out Mock<IAgentRegistry> agentRegistry, out _);
+        chatClients
+            .Setup(c => c.GetAsync(It.IsAny<AgentType>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("no provider"));
+
+        string decisionJson = JsonSerializer.Serialize(new
+        {
+            keep = new[] { new { fromId = "s0", toId = "s1", reason = "r" } },
+            editRationale = "solo",
+            suggestedTitle = "T"
+        });
+        var soloAgent = new Mock<IReelBoltAgent>();
+        soloAgent
+            .Setup(a => a.RunAsync(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgentRunResult
+            {
+                Output = decisionJson,
+                Success = true,
+                InputTokens = 120,
+                OutputTokens = 30,
+                ModelCalls = 4,
+                ToolCalls = [new AgentToolCallTrace { ToolName = "a" }, new AgentToolCallTrace { ToolName = "b" }],
+                CachedInputTokens = 50,
+                PeakContextChars = 9_000,
+                CharsCompacted = 700,
+                CompactedCalls = 2
+            });
+        agentRegistry.Setup(r => r.GetByType(AgentType.VideoStoryEditor, null)).Returns(soloAgent.Object);
+
+        string config = JsonSerializer.Serialize(
+            new EditRoomStepConfig(View: new ExtractInputRef(ExtractInputSource.Previous), FallbackToSoloEditor: true),
+            ConfigOptions);
+        string view = BuildViewJson("s0", "s1");
+        StepExecutionContext context = CreateContext(config, history: [new StepOutputHistoryEntry(1, "Analyze", view)]);
+
+        StepExecutionResult result = await executor.ExecuteAsync(context);
+
+        result.Status.Should().Be(StepStatus.Completed);
+        context.LoopFacts.ModelCalls.Should().Be(4);
+        context.LoopFacts.ToolCallCount.Should().Be(2);
+        context.LoopFacts.CachedInputTokens.Should().Be(50);
+        context.LoopFacts.PeakContextChars.Should().Be(9_000);
+        context.LoopFacts.CharsCompacted.Should().Be(700);
+        context.LoopFacts.CompactedCalls.Should().Be(2);
+        context.LoopFacts.InputChars.Should().Be(view.Length);
+        context.LoopFacts.IterationCapReached.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Every_synthesis_attempt_usage_is_summed_into_the_step_token_count()
     {
         EditRoomStepExecutor executor = CreateExecutor(
@@ -849,6 +925,138 @@ public class EditRoomStepExecutorTests
         decision.Dynamics[0].Effect.Should().Be("PunchIn");
         decision.Dynamics[0].AnchorId.Should().Be("s1");
         decision.Dynamics[0].Moment.Should().Be("OnBeat");
+    }
+
+    /// <summary>Golden: the full prompts (charters, opening, every turn), the synthesis prompt and the step output of an ordinary room, captured from the group-chat path.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TeamMode_off_room_is_byte_identical_to_the_golden_capture(bool explicitFalse)
+    {
+        EditRoomStepExecutor executor = CreateExecutor(
+            out Mock<IAgentChatClientProvider> chatClients, out _, out Mock<IAgentRegistry> agentRegistry, out _);
+        var roomClient = new ReelBolt.WorkflowEngine.Tests.Team.GoldenCapturingChatClient("Let's keep s1 through the intro.");
+        chatClients
+            .Setup(c => c.GetAsync(It.IsAny<AgentType>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(roomClient);
+        string? synthesisPrompt = null;
+        var director = new Mock<IReelBoltAgent>();
+        director
+            .Setup(a => a.RunAsync(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .Callback<string, Guid?, CancellationToken>((prompt, _, _) => synthesisPrompt = prompt)
+            .ReturnsAsync(new AgentRunResult { Output = SimpleDecisionJson("s1"), Success = true });
+        agentRegistry.Setup(r => r.GetByType(AgentType.VideoEditDirector, It.IsAny<Guid?>())).Returns(director.Object);
+        EditRoomStepConfig cfg = new(View: new ExtractInputRef(ExtractInputSource.Previous), Rounds: 1, MaxTurns: 2);
+        if (explicitFalse)
+            cfg = cfg with { TeamMode = false };
+        StepExecutionContext context = CreateContext(
+            JsonSerializer.Serialize(cfg, ConfigOptions), history: [new StepOutputHistoryEntry(1, "Analyze", BuildViewJson("s0", "s1"))]);
+
+        StepExecutionResult result = await executor.ExecuteAsync(context);
+
+        result.Status.Should().Be(StepStatus.Completed);
+        string captured = string.Join("\n=====\n", roomClient.Prompts.Concat(["SYNTHESIS", synthesisPrompt ?? "", "OUTPUT", result.Output]));
+        (bool ok, string message) = ReelBolt.WorkflowEngine.Tests.Team.RoomGolden.Compare("editroom-off.txt", captured);
+        ok.Should().BeTrue(message);
+    }
+
+    /// <summary>TeamMode on runs the same room through the team path: every seat is asked, the synthesis still yields the decision, a chat turn is published per turn, and each published team event is scrubbed and published once.</summary>
+    [Fact]
+    public async Task TeamMode_on_asks_every_seat_and_publishes_one_scrubbed_event_per_turn()
+    {
+        List<WorkflowTeamEvent> published = [];
+        var bus = new Mock<IBus>();
+        bus
+            .Setup(b => b.Publish(It.IsAny<WorkflowTeamEvent>(), It.IsAny<CancellationToken>()))
+            .Callback<WorkflowTeamEvent, CancellationToken>((evt, _) => published.Add(evt))
+            .Returns(Task.CompletedTask);
+        var services = new ServiceCollection();
+        services.AddSingleton(bus.Object);
+        using ServiceProvider provider = services.BuildServiceProvider();
+        var teamEvents = new RoomTeamEventPublisher(provider);
+
+        var chatClients = new Mock<IAgentChatClientProvider>();
+        var toolProvider = new Mock<IAgentToolProvider>();
+        toolProvider.Setup(t => t.GetTools(It.IsAny<AgentType>())).Returns(Array.Empty<AIFunction>());
+        var agentRegistry = new Mock<IAgentRegistry>();
+        var workspace = new Mock<IProjectFileWorkspace>();
+        var executor = new EditRoomStepExecutor(
+            chatClients.Object, toolProvider.Object, agentRegistry.Object, workspace.Object,
+            new WorkflowExecutionContextAccessor(), NullLogger<EditRoomStepExecutor>.Instance,
+            null!, null, null, null, teamEvents);
+
+        var roomClient = new UsageChatClient("Let's keep s1 through the intro.");
+        chatClients
+            .Setup(c => c.GetAsync(It.IsAny<AgentType>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(roomClient);
+        var director = new Mock<IReelBoltAgent>();
+        director
+            .Setup(a => a.RunAsync(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgentRunResult { Output = SimpleDecisionJson("s1"), Success = true });
+        agentRegistry.Setup(r => r.GetByType(AgentType.VideoEditDirector, It.IsAny<Guid?>())).Returns(director.Object);
+
+        string config = JsonSerializer.Serialize(
+            new EditRoomStepConfig(View: new ExtractInputRef(ExtractInputSource.Previous), Rounds: 1, MaxTurns: 8) with { TeamMode = true },
+            ConfigOptions);
+        StepExecutionContext context = CreateContext(
+            config, history: [new StepOutputHistoryEntry(1, "Analyze", BuildViewJson("s0", "s1"))]);
+        List<(string Speaker, string Text)> chatTurns = [];
+        List<(string Stage, int? Tokens)> progress = [];
+        context.ChatTurnReporter = (index, total, speaker, role, text, ids, ct) =>
+        {
+            chatTurns.Add((speaker, text));
+            return Task.CompletedTask;
+        };
+        context.ProgressReporter = (stage, percent, tokens, input, output, ct) =>
+        {
+            progress.Add((stage, tokens));
+            return Task.CompletedTask;
+        };
+
+        StepExecutionResult result = await executor.ExecuteAsync(context);
+
+        result.Status.Should().Be(StepStatus.Completed);
+        VideoEditDecisionOutput? decision = JsonSerializer.Deserialize<VideoEditDecisionOutput>(
+            result.Output, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        decision!.Keep.Should().ContainSingle().Which.FromId.Should().Be("s1");
+
+        chatTurns.Should().Contain(t => t.Speaker == "Director");
+        chatTurns.Should().Contain(t => t.Speaker == "PacingEditor");
+        chatTurns.Should().HaveCount(5);
+        published.Should().HaveCount(chatTurns.Count);
+        published.Should().AllSatisfy(e => e.Text.Should().NotContain("s1").And.NotContain("s0"));
+        published.Should().Contain(e => e.Text.Contains("keep", StringComparison.Ordinal));
+
+        progress.Where(p => p.Tokens is not null).Should().HaveCount(chatTurns.Count);
+        progress.Last(p => p.Tokens is not null).Tokens.Should().Be(15 * chatTurns.Count);
+    }
+
+    private sealed class UsageChatClient : IChatClient
+    {
+        private readonly string _text;
+
+        public UsageChatClient(string text) => _text = text;
+
+        public Task<ChatResponse> GetResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, _text))
+            {
+                Usage = new UsageDetails { InputTokenCount = 10, OutputTokenCount = 5 }
+            });
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            yield return new ChatResponseUpdate(ChatRole.Assistant, _text);
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
     }
 
     private static string SimpleDecisionJson(string shotId) => JsonSerializer.Serialize(new

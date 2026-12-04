@@ -444,6 +444,10 @@
     "SOURCE_TOO_LARGE": "A video you chose is larger than we can edit. Trim it or export a smaller copy, then run again.",
     "SOURCE_TOO_LONG": "A video you chose is longer than we can edit. Trim it or export a shorter copy, then run again.",
     "SOURCE_TOO_DEMANDING": "This video is too demanding for us to analyse in the time we allow. Try a shorter clip or a smaller export, for example 1080p, then run again. You were not charged.",
+    "RENDER_NOT_SUPPORTED_YET": "This app cannot run yet because of a step it contains. Pick another app, or remove that step from your copy of it.",
+    "RENDER_SETTING_UNAVAILABLE": "This app uses a setting that is not available.",
+    "RENDER_PART_UNSUPPORTED": "Part of this edit cannot be turned into video yet, so the video was not made. This step was not charged.",
+    "RENDER_NOT_WRITTEN": "The edit could not be prepared for making the video. This was on our side; please run it again.",
     "SCRATCH_BUSY": "Our servers were busy with other large videos and had no room to work on yours. Nothing was lost. Try again in a few minutes.",
     "SOURCE_UNRESOLVED": "A clip or file this app needs could not be found in the project.",
     "SOURCE_NOT_FOUND": "A clip or file this app needs could not be found in the project.",
@@ -466,6 +470,7 @@
     "UNEXPECTED_ERROR": "Something unexpected went wrong while making your video.",
     "INSERT_NOT_APPLIED": "We could not find a screen we could follow in your clip, so nothing was changed. Screens that are small or hand-held, have a pattern or markers across them, or leave the frame are hard to follow. You can run it again with a clip where the screen is large, steady and stays in view, or put your video in a corner or full screen instead; the assistant can do that for you.",
     "INSERT_TRACKING_FAILED": "Scanning your clip for the screen did not finish. This was on our side, and nothing was changed. Run it again.",
+    "INVERTED_SPAN": "The editor chose a clip that ends before it starts, so this video could not be made. You were not charged. Changing the brief or the length lets the editor choose again.",
     "INSERT_CONTENT_UNUSABLE": "The picture or video you chose for the screen could not be used, so nothing was changed. Choose a different picture or video (a common format such as PNG, JPG or MP4) and run it again.",
     "INSERT_CONTENT_MISSING": "Nothing was chosen to put on the screen. Choose a picture or video for the screen, then run it again.",
     "INSERT_FILTER_UNAVAILABLE": "Our video tools are missing a feature needed to put content on a screen. This was on our side. Try again later or ask the assistant.",
@@ -742,6 +747,17 @@
       "useSibling": "{actor} shows an avatar or an object, but its model “{model}” takes no pictures. Use “{sibling}” instead. The step would be refused before anything is charged.",
       "noSibling": "{actor} shows an avatar or an object, but its model “{model}” takes no pictures. Choose a model that takes pictures. The step would be refused before anything is charged."
     },
+    "WL035": {
+      "overlap": "{actor} lets its members write the same “{lane}” lane. Give each member a lane of its own, or run them one after the other.",
+      "members": "{actor} declares lanes for a different number of members than it has agents. Declare one entry per agent.",
+      "undeclared": "{actor} declares no lanes, but other steps do. Declare the lanes of each member so overlaps can be checked.",
+      "cutClass": "{actor} lets a member change the cut, which moves everything after it. Move the cut out of the parallel step."
+    },
+    "WL036": "{actor} writes timeline lanes, but no video analysis comes before it, so it has nothing to look at.",
+    "WL037": "{actor} reads the “{lane}” lane, but no earlier step writes it, so it will always be empty.",
+    "WL038": "{actor} names a timeline lane that does not exist, so its lanes cannot be trusted.",
+    "WL039": "The {step} names {member} as a team seat, but {problem}.",
+    "WL040": "The whole-workflow {step} cannot start: {problem}.",
     "inputValue": {
       "on": "on",
       "off": "off"
@@ -842,6 +858,12 @@
       },
       "WL034": {
         "chooseModel": "Choose a model that takes pictures"
+      },
+      "WL039": {
+        "retargetMember": "Point the seat at an agent step"
+      },
+      "WL040": {
+        "changeSetting": "Fix the team's setting"
       }
     }
   },

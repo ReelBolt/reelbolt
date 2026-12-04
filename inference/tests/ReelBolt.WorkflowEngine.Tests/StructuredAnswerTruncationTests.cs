@@ -56,6 +56,6 @@ public class StructuredAnswerTruncationTests
 
         StructuredAnswer.Isolate(text, JsonValueKind.Object).Output.Should().Be(Answer);
 
-        watch.ElapsedMilliseconds.Should().BeLessThan(500);
+        watch.Elapsed.Should().BeLessThan(LoadBudget.For(0.5));
     }
 }

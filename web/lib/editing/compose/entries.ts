@@ -7,7 +7,7 @@
 import type { AdjustmentClip, EditTimeline, InsertClip, Item, MediaClip } from '../types';
 import type { ViewerTool } from '../store/editor-store';
 
-export type ComposeEntryId = 'mask' | 'reframe' | 'keyer' | 'pin' | 'effects' | 'motion' | 'chain' | 'grade' | 'matte' | 'quad';
+export type ComposeEntryId = 'mask' | 'reframe' | 'keyer' | 'pin' | 'effects' | 'motion' | 'chain' | 'grade' | 'matte' | 'quad' | 'surface' | 'reflections' | 'plates';
 
 /** How an entry is doing, as data; the list turns it into words ("Mask, ellipse", "Effects (3)", "Keyer, off"). */
 export type ComposeEntryState =
@@ -65,8 +65,18 @@ function adjustmentEntries(clip: AdjustmentClip): ComposeEntry[] {
 
 function insertEntries(clip: InsertClip): ComposeEntry[] {
   const keys = clip.quad?.keys?.length ?? 0;
+  const plates = clip.plates?.length ?? 0;
+  if (clip.insertIntent) {
+    return [
+      { id: 'matte', state: clip.matte ? { kind: 'on' } : { kind: 'off' }, on: !!clip.matte },
+      { id: 'quad', state: { kind: 'count', count: keys }, on: false },
+    ];
+  }
   return [
     { id: 'matte', state: clip.matte ? { kind: 'on' } : { kind: 'off' }, on: !!clip.matte },
+    { id: 'surface', state: clip.surface ? { kind: 'on' } : { kind: 'off' }, on: !!clip.surface },
+    { id: 'reflections', state: clip.reflections ? { kind: 'on' } : { kind: 'off' }, on: !!clip.reflections },
+    { id: 'plates', state: { kind: 'count', count: plates }, on: plates > 0 },
     { id: 'quad', state: { kind: 'count', count: keys }, on: keys > 0 },
   ];
 }

@@ -383,6 +383,28 @@ public sealed class CreditGateExecutionWiringTests : IDisposable
         run.Ledger.Single(e => e.Kind == CreditLedgerEntryKind.Release).Note.Should().Be(nameof(FailureClass.PlatformInternal));
     }
 
+    [Theory]
+    [InlineData(StepType.VideoCompile, ReelBolt.Shared.Workflows.Apps.NewEngine.RefusalCode)]
+    [InlineData(StepType.TimelineRender, ReelBolt.Shared.Workflows.Apps.NewEngine.OffCode)]
+    public async Task A_new_engine_refusal_after_the_hold_releases_the_hold_in_full(StepType stepType, string code)
+    {
+        await GrantAsync(100_000);
+        var executor = new ScriptedExecutor(stepType, async (context, _) =>
+        {
+            await RecordUsageAsync(6_000);
+            return Failed(context, code);
+        });
+
+        Run run = await RunAsync(executor, stepType, Gate());
+
+        run.StepResult!.FailureClass.Should().Be(FailureClass.PlatformInternal);
+        run.StepResult.CreditsChargedMillis.Should().Be(0);
+        run.Balance.BalanceMillis.Should().Be(100_000);
+        run.Balance.ReservedMillis.Should().Be(0);
+        run.Ledger.Select(e => e.Kind).Should().BeEquivalentTo(
+            [CreditLedgerEntryKind.PlanRefill, CreditLedgerEntryKind.Reserve, CreditLedgerEntryKind.Release]);
+    }
+
     [Fact]
     public async Task A_user_caused_failure_charges_what_the_step_actually_consumed()
     {
@@ -817,7 +839,7 @@ public sealed class CreditGateExecutionWiringTests : IDisposable
         // Parse/Compose/Require ops make no provider call of their own.
         // ExtractFrame (T-105) is one local ffmpeg frame grab: no provider call, so no hold either.
         // PinInsert (T-206) resolves references and writes a plan: no provider call, no hold.
-        StepType[] free = [StepType.Conditional, StepType.Extract, StepType.DesignSystem, StepType.ExtractFrame, StepType.PinInsert];
+        StepType[] free = [StepType.Conditional, StepType.Extract, StepType.DesignSystem, StepType.ExtractFrame, StepType.PinInsert, StepType.ResolveRunTimeline];
 
         foreach (StepType type in Enum.GetValues<StepType>().Except(free))
         {

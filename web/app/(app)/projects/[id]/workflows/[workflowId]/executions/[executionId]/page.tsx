@@ -41,6 +41,7 @@ import { stepProgressPhrase, stepRoleLabel } from '@/lib/utils/agent-labels';
 import { collectRunWarnings, estimateRemainingMs, formatRunDate, formatTimeLeft, runName, runOrdinal } from '@/lib/utils/run-summary';
 import type { WorkflowExecution, WorkflowDefinition, WorkflowStepResult } from '@/lib/types/workflow';
 import { formatDurationLong } from '@/lib/utils/format';
+import { OpenRunInEditorButton } from '@/components/workflows/OpenRunInEditorButton';
 import { RunStepList, stepStateFor, type RunStepListItem } from '@/components/workflows/RunStepList';
 import { runFailureText } from '@/lib/utils/run-failure';
 import { failedRunPlanRefusal } from '@/lib/utils/plan-refusal';
@@ -71,6 +72,7 @@ import {
   isTechnicalEvent,
 } from '@/components/workflows/ExecutionEventCard';
 import { useExecutionStream } from '@/lib/hooks/use-execution-stream';
+import { TeamSteeringPanel } from '@/components/workflows/TeamSteeringPanel';
 import { resyncDelay } from '@/lib/utils/resync-delay';
 import { useResyncTick } from '@/lib/hooks/use-resync-tick';
 import { hydrateHistoricalStepEvents, mergeStepEvents } from '@/lib/utils/execution-event-hydration';
@@ -86,6 +88,7 @@ import { PostTextButton } from '@/components/outputs/PostTextDialog';
 import { PublishButton } from '@/components/publishing/PublishDialog';
 import { useDownloadGuard } from '@/lib/outputs/output-check';
 import { useVideoEditorEnabled } from '@/components/shell/VideoEditorFlag';
+import { filmEditorEntryHref } from '@/lib/editing/open-timeline';
 import { RunAppInputsList } from '@/components/workflow-apps/RunAppInputsList';
 import { FirstResultMoment } from '@/components/workflow-apps/FirstResultMoment';
 import { FirstRunFailedLead, FirstRunFailedNext, FailedRunCredits } from '@/components/workflow-apps/FirstRunFailed';
@@ -106,6 +109,14 @@ interface StepProgressInfo {
 
 const RUN_STATUS_COLOR: Record<WorkflowExecution['status'], string> = {
   Queued: 'gray', Running: 'blue', Passed: 'green', Failed: 'red', Cancelled: 'orange', Stopped: 'orange',
+};
+
+const PREVIOUS_RENDERER_REASONS: Record<string, string> = {
+  branch_shape: 'previousRendererReasons.branch_shape',
+  promo_missing_agents: 'previousRendererReasons.promo_missing_agents',
+  room_without_compile: 'previousRendererReasons.room_without_compile',
+  media_beside_film: 'previousRendererReasons.media_beside_film',
+  uncovered: 'previousRendererReasons.uncovered',
 };
 
 /** The activity kit's state for a run status, so the run page badge reads like the tray. */
@@ -160,6 +171,8 @@ function ExecutionDetailPageInner({ params }: { params: Promise<{ id: string; wo
   const isDesktop = useMediaQuery('(min-width: 48em)');
   // Telemetry (token counts, stream state, raw payloads, engine ids) lives behind this disclosure.
   const [detailsOpen, { toggle: toggleDetails }] = useDisclosure(false);
+  // The moment the customer pointed at for a team direction (an offered item id the page was given, never typed); null = none.
+  const [teamAnchor, setTeamAnchor] = useState<{ itemId: string; revision?: number; label: string } | null>(null);
   const { data: agents } = useAgents();
   const { data: siblingExecutions, mutate: revalidateSiblings } = useExecutions(projectId, workflowId);
   const { data: project } = useProject(projectId);
@@ -723,7 +736,7 @@ function ExecutionDetailPageInner({ params }: { params: Promise<{ id: string; wo
         : connectionState === 'connecting' ? 'blue'
           : 'gray';
 
-  const feed = detailsOpen ? events : events.filter((event) => !isTechnicalEvent(event));
+  const feed = (detailsOpen ? events : events.filter((event) => !isTechnicalEvent(event))).filter((event) => event.type !== 'team.event');
 
   const selectedChangeCapability = selectedStepResult
     ? changeCaps?.steps.find((c) => c.stepResultId === selectedStepResult.id)
@@ -840,7 +853,9 @@ function ExecutionDetailPageInner({ params }: { params: Promise<{ id: string; wo
           { label: workflow.name, href: `/projects/${projectId}/workflows/${workflowId}` },
           { label: runTitle },
         ]}
-      />
+      >
+        {runFinished && execution.status === 'Passed' && <OpenRunInEditorButton projectId={projectId} executionId={execution.id} />}
+      </PageHeader>
 
       <Stack gap="lg">
         {attention && execution.needsAttention && execution.status !== 'Failed' && (
@@ -849,6 +864,13 @@ function ExecutionDetailPageInner({ params }: { params: Promise<{ id: string; wo
           </Alert>
         )}
         {warnings.length > 0 && execution.status !== 'Failed' && <RunWarningsAlert warnings={warnings} />}
+        {execution.renderer === 'video_compile' && (
+          <Text size="sm" c="dimmed" data-testid="run-previous-renderer">
+            {t('previousRenderer', {
+              reason: t(execution.rendererReason ? PREVIOUS_RENDERER_REASONS[execution.rendererReason] ?? 'previousRendererReasons.uncovered' : 'previousRendererReasons.off'),
+            })}
+          </Text>
+        )}
 
         {galleryPictures.length > 0 && (
           <Card withBorder shadow="sm" radius="lg" padding="lg" data-testid="run-result-gallery">
@@ -894,7 +916,7 @@ function ExecutionDetailPageInner({ params }: { params: Promise<{ id: string; wo
                 {editorOn && (
                   <Button
                     component={Link}
-                    href={`/projects/${projectId}/editor/${finishedOutput.stepResultId}`}
+                    href={filmEditorEntryHref(projectId, finishedOutput.stepResultId)}
                     variant="default"
                     leftSection={<IconPencil size={16} />}
                     style={{ minHeight: 44 }}
@@ -1240,6 +1262,14 @@ function ExecutionDetailPageInner({ params }: { params: Promise<{ id: string; wo
             maxTargets={maxTargets}
           />
         )}
+        <TeamSteeringPanel
+          projectId={projectId}
+          executionId={executionId}
+          running={execution.status === 'Running'}
+          events={events}
+          anchor={teamAnchor}
+          onClearAnchor={() => setTeamAnchor(null)}
+        />
         <Card withBorder shadow="sm" radius="lg" padding="lg">
           <Text fw={600} mb="md">{t('activity')}</Text>
           {feed.length === 0 ? (

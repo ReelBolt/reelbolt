@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // CommandRunner runs one probe command and returns its combined output. Tests

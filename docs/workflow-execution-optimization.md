@@ -166,6 +166,21 @@ This is the part that matters, and it mirrors the contract already documented on
 - The most recent N entries in `FullWorkflow`/`SelectedPriorSteps` mode are protected for
   the same reason.
 - `CustomMappedSubset` is never digested; the mapping already narrowed it deliberately.
+- **`AgentInputContextMode.SelectedPriorStepsReceipts`** (opt-in, appended last; design
+  `docs/design/shared-project-engine.md`, phase 1): the same selected prior steps as
+  `SelectedPriorSteps`, handed as receipts instead of content: per step its order, label,
+  agent type, a size word (tiny/small/medium/large) and, for each top-level member of a JSON
+  output, its name, kind word and count (array length or object member count). Member names that
+  are not plain words are only counted. Like `PreviousStepOnly` it is exempt from the budget (a
+  receipt is small however big the output). The step reads what it needs with
+  `ReadAnalysisSection(stepOrder, path?, cursor?)` (`ToolGroup.StepOutputRead`, granted per
+  running step by `StepOutputReadAmbient`, never statically): a dotted member path only (names
+  and array indexes, no expressions), 2,000 tokens a page with a `next` cursor, content fenced as
+  untrusted, scoped to the step's own selected list in the same execution (completed, not
+  superseded), one token budget per step (`Workflows:StepOutputRead:MaxTokensPerStep`, default
+  40,000). One first-party prompt block is added in this mode only. Every other mode is
+  byte-identical. The hidden `lean-context-promo-receipt` edition moves the later agents of
+  `lean-context-promo` to it with the same step lists.
 - **When the input already fits, the result is byte-identical to the previous behaviour.**
   There is a regression test that builds the legacy concatenation by hand and asserts
   equality, rather than calling the production helper.

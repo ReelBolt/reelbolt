@@ -128,6 +128,7 @@ public class InferenceApiDbContext : DbContext
     public DbSet<EditTimelineEntity> EditTimelines => Set<EditTimelineEntity>();
     public DbSet<EditTimelineOp> EditTimelineOps => Set<EditTimelineOp>();
     public DbSet<EditTimelineSnapshot> EditTimelineSnapshots => Set<EditTimelineSnapshot>();
+    public DbSet<EditTimelineChangeSet> EditTimelineChangeSets => Set<EditTimelineChangeSet>();
     public DbSet<MediaDerivative> MediaDerivatives => Set<MediaDerivative>();
     public DbSet<EditImageDocument> EditImageDocuments => Set<EditImageDocument>();
     public DbSet<EditImageLayer> EditImageLayers => Set<EditImageLayer>();
@@ -169,7 +170,12 @@ public class InferenceApiDbContext : DbContext
     public DbSet<CompositionWorkspace> CompositionWorkspaces => Set<CompositionWorkspace>();
     public DbSet<CompositionWorkspaceVersion> CompositionWorkspaceVersions => Set<CompositionWorkspaceVersion>();
     public DbSet<CompositionRevision> CompositionRevisions => Set<CompositionRevision>();
+    // Engine-owned run timeline (ExcludeFromMigrations): read only here, see ApiRunTimelineStore.
+    public DbSet<Data.RunTimelines.ApiRunTimelineRow> RunTimelines => Set<Data.RunTimelines.ApiRunTimelineRow>();
+    public DbSet<Data.RunTimelines.ApiRunTimelineSnapshotRow> RunTimelineSnapshots => Set<Data.RunTimelines.ApiRunTimelineSnapshotRow>();
+    public DbSet<Data.RunTimelines.ApiRunTimelineBatchRow> RunTimelineBatches => Set<Data.RunTimelines.ApiRunTimelineBatchRow>();
     public DbSet<StepChangeRequest> StepChangeRequests => Set<StepChangeRequest>();
+    public DbSet<TeamMessage> TeamMessages => Set<TeamMessage>();
     public DbSet<ObjectEffectRequest> ObjectEffectRequests => Set<ObjectEffectRequest>();
     public DbSet<ProjectArchiveUnpack> ProjectArchiveUnpacks => Set<ProjectArchiveUnpack>();
     public DbSet<EditImageGraphicRequest> EditImageGraphicRequests => Set<EditImageGraphicRequest>();
@@ -311,6 +317,8 @@ public class InferenceApiDbContext : DbContext
             entity.Property(e => e.McpAdminToolsEnabled).HasDefaultValue(false);
             // Off for every existing and new account; set only from the app's settings page.
             entity.Property(e => e.McpMediaEgressEnabled).HasDefaultValue(false);
+            // Off for every account; the user turns it on to let connected tools start paid specialist runs.
+            entity.Property(e => e.McpPaidToolsEnabled).HasDefaultValue(false);
             // Off for every account until the user turns auto mode on in the assistant panel.
             entity.Property(e => e.AssistantAutoApprove).HasDefaultValue(false);
             // Saved UI language; nullable, no default, no list-dependent constraint (Go API validates).
@@ -1985,6 +1993,32 @@ public class InferenceApiDbContext : DbContext
             entity.HasIndex(e => e.ExpiresAt);
         });
 
+        // Staged AI-assist change sets: addressed by a caller-chosen id, so the named Tenant filter applies; also matched on project and
+        // caller by every route (TenantBoundaryInventoryTests).
+        modelBuilder.Entity<EditTimelineChangeSet>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            // Project child, NOT a timeline child: deleting a timeline must not give the user a fresh hourly cap.
+            entity.HasOne<Project>()
+                .WithMany()
+                .HasForeignKey(e => e.ProjectId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.TimelineId, e.UserId, e.Status, e.CreatedAt });
+            entity.HasIndex(e => new { e.UserId, e.ProjectId, e.CreatedAt });
+            entity.HasIndex(e => new { e.Status, e.ExpiresAt });
+            entity.Property(e => e.SettlementJson).HasColumnType("jsonb");
+            entity.Property(e => e.LaunchJson).HasColumnType("jsonb");
+            // Addressed by a caller-chosen id (the job id), so it carries the named Tenant filter (system scopes: the sweep, the job's own writes).
+            entity.HasQueryFilter(TenantFilterName,
+                e => TenantUnfiltered || (TenantOrgId != null && e.OrganizationId == TenantOrgId));
+            entity.Property(e => e.Agent).HasMaxLength(16);
+            entity.Property(e => e.ClientLabel).HasMaxLength(64);
+            entity.Property(e => e.Status).HasConversion<string>().HasMaxLength(16);
+            entity.Property(e => e.OutcomeJson).HasColumnType("jsonb");
+            entity.Property(e => e.OwnerInstance).HasMaxLength(64);
+            entity.ToTable("edit_timeline_change_sets");
+        });
+
         // The image/layer document (docs/thumbnails-and-image-editing.md section P3). Owned here and
         // NOT by the engine: unlike edit_timelines, nothing in a workflow run reads a layer document —
         // it is an interactive editor's state — so the engine has no reason to map it, and giving it
@@ -3256,6 +3290,28 @@ public class InferenceApiDbContext : DbContext
             entity.ToTable("composition_revisions");
         });
 
+        // Engine-owned run timeline tables (the WorkflowEngine migrates them): mapped here read only, so the API never
+        // creates, alters or writes them. No tenant filter: reached through an authorized execution.
+        modelBuilder.Entity<Data.RunTimelines.ApiRunTimelineRow>(entity =>
+        {
+            entity.HasKey(e => e.ExecutionId);
+            entity.Property(e => e.DocumentJson).HasColumnType("jsonb");
+            entity.ToTable("run_timelines", t => t.ExcludeFromMigrations());
+        });
+        modelBuilder.Entity<Data.RunTimelines.ApiRunTimelineSnapshotRow>(entity =>
+        {
+            entity.HasKey(e => new { e.ExecutionId, e.Revision });
+            entity.Property(e => e.DocumentJson).HasColumnType("jsonb");
+            entity.ToTable("run_timeline_snapshots", t => t.ExcludeFromMigrations());
+        });
+        modelBuilder.Entity<Data.RunTimelines.ApiRunTimelineBatchRow>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Mode).HasMaxLength(16);
+            entity.Property(e => e.ActionsJson).HasColumnType("jsonb");
+            entity.ToTable("run_timeline_batches", t => t.ExcludeFromMigrations());
+        });
+
         modelBuilder.Entity<StepChangeRequest>(entity =>
         {
             entity.HasKey(e => e.Id);
@@ -3273,6 +3329,27 @@ public class InferenceApiDbContext : DbContext
             entity.Property(e => e.OverridesJson).HasColumnType("jsonb");
             entity.Property(e => e.ReplayPlanJson).HasColumnType("jsonb");
             entity.ToTable("step_change_requests");
+        });
+
+        // The customer in the room (docs/design/shared-project-engine.md): messages and controls for a running team.
+        // API-owned; the engine reads it at turn boundaries by (org, project, execution) and consumes by Sequence. No
+        // tenant filter: a project child reached only through the project-authorized team routes. No FK to
+        // workflow_executions (engine-owned, absent when this context migrates).
+        modelBuilder.Entity<TeamMessage>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.ExecutionId, e.Sequence }).IsUnique();
+            entity.HasIndex(e => new { e.OrganizationId, e.CreatedAt });
+            entity.HasIndex(e => new { e.UserId, e.CreatedAt });
+            entity.HasOne<Project>()
+                .WithMany()
+                .HasForeignKey(e => e.ProjectId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.Property(e => e.Kind).HasMaxLength(16);
+            entity.Property(e => e.Status).HasMaxLength(16);
+            entity.Property(e => e.Text).HasMaxLength(TeamMessage.MaxTextLength);
+            entity.Property(e => e.AnchorItemId).HasMaxLength(64);
+            entity.ToTable("team_messages");
         });
 
         // Designed-graphic requests for the picture editor (docs/editor.md "Designed graphics"). Owned
@@ -3402,6 +3479,8 @@ public class InferenceApiDbContext : DbContext
                 .HasColumnType("jsonb");
             entity.Property(e => e.ImageGenerateConfigJson)
                 .HasColumnType("jsonb");
+            entity.Property(e => e.TeamConfigJson)
+                .HasColumnType("jsonb");
             entity.Property(e => e.ContinueCompositionJson)
                 .HasColumnType("jsonb");
             // Non-null, false for every existing row (the migration's column default).
@@ -3505,6 +3584,17 @@ public class InferenceApiDbContext : DbContext
                 .HasDefaultValue(FailureClass.None);
             entity.Property(e => e.FailureCode)
                 .HasMaxLength(64);
+            // The per-step loop facts are the engine's measurement columns (AddStepLoopFacts). The API starts
+            // before the engine migrates (CLAUDE.md "Startup order"), so it must not map them: an API read of
+            // this table would otherwise fail on a database the engine has not migrated yet.
+            entity.Ignore(e => e.CachedInputTokens);
+            entity.Ignore(e => e.ModelCalls);
+            entity.Ignore(e => e.ToolCallCount);
+            entity.Ignore(e => e.InputChars);
+            entity.Ignore(e => e.PeakContextChars);
+            entity.Ignore(e => e.CharsCompacted);
+            entity.Ignore(e => e.CompactedCalls);
+            entity.Ignore(e => e.IterationCapReached);
             entity.ToTable("workflow_step_results", t => t.ExcludeFromMigrations());
         });
 

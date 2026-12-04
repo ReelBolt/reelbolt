@@ -85,7 +85,6 @@ public abstract class RoomGroupChatManager : GroupChatManager
 
     private readonly List<HashSet<string>> _roundMentionHistory = [];
     private HashSet<string> _currentRoundMentions = new(StringComparer.Ordinal);
-    private int _lastRoundIndexObserved = -1;
 
     /// <summary>
     /// Every message this manager has observed via <see cref="UpdateHistoryAsync"/>, in arrival
@@ -619,7 +618,6 @@ public abstract class RoomGroupChatManager : GroupChatManager
         _observedTurnSet.Clear();
         _roundMentionHistory.Clear();
         _currentRoundMentions = new HashSet<string>(StringComparer.Ordinal);
-        _lastRoundIndexObserved = -1;
         _decisionRecords.Clear();
         LastNextSpeaker = null;
         TerminationReason = null;
@@ -639,9 +637,8 @@ public abstract class RoomGroupChatManager : GroupChatManager
         // IterationCount is the number of turns ALREADY COMPLETED when this callback fires (see
         // the class's "called BEFORE any agent has spoken" contract for iteration 0) — walk only
         // the seat-authored messages in history that arrived since the last call.
-        for (int i = 0; i < history.Count; i++)
+        foreach (ChatMessage msg in history)
         {
-            ChatMessage msg = history[i];
             if (string.Equals(msg.AuthorName, _directorSeatName, StringComparison.Ordinal))
                 continue;
 
@@ -661,17 +658,11 @@ public abstract class RoomGroupChatManager : GroupChatManager
             if (!isEditorSeat)
                 continue;
 
-            int globalTurnIndex = i; // 0-based position among ALL messages including the opening one
-            if (globalTurnIndex <= _lastRoundIndexObserved)
-                continue;
-
             foreach (Match m in _idMentionPattern.Matches(msg.Text ?? string.Empty))
             {
                 if (_offeredIds.Contains(m.Groups[1].Value))
                     _currentRoundMentions.Add(m.Groups[1].Value);
             }
-
-            _lastRoundIndexObserved = globalTurnIndex;
         }
 
         // A round is complete once IterationCount is a positive multiple of _editorCount (i.e.

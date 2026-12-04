@@ -193,6 +193,13 @@ export function CreateApiKeyModal({ opened, onClose, onCreated, defaultDailyCap 
       ],
     },
     {
+      label: t('scope.timelinesGroup'),
+      scopes: [
+        { value: 'timelines.read', label: t('scope.timelinesRead'), description: t('scope.timelinesReadDescription') },
+        { value: 'timelines.write', label: t('scope.timelinesWrite'), description: t('scope.timelinesWriteDescription') },
+      ],
+    },
+    {
       label: t('scope.webhooksGroup'),
       scopes: [
         {

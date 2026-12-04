@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using ReelBolt.Shared.Workflows.RunTimeline;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -15,6 +16,7 @@ using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Editing;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.WorkflowEngine.Services.Video;
+using ReelBolt.WorkflowEngine.Services.Video.Timeline;
 using ReelBolt.WorkflowEngine.Services.Video.TimelineRender;
 using Xunit;
 
@@ -59,6 +61,46 @@ public sealed class TimelineRenderRegionEffectRealFfmpegTests : IDisposable
         AssertDeliveryFacts(fx, 1.0);
         Inside(plain, fx).Should().BeGreaterThan(8, "the box is blurred");
         Outside(plain, fx).Should().BeLessThan(3, "the rest of the frame is untouched");
+    }
+
+    [FfmpegFact]
+    public async Task The_compile_carried_blur_renders_on_the_new_engine_only_inside_the_box_and_matches_the_compile()
+    {
+        (AssetRef asset, Dictionary<SegmentationMaskRef, LocalSegmentationMask> masks, Dictionary<AssetRef, LocalAsset> assets) = Stage(1);
+        ShapeMask mask = new(ShapeMask.SegmentationKind, Invert: false, AnalysisStepResultId: Analysis, TrackIds: ["g1"], FeatherPx: 6);
+        AnchorRegionEffect carried = new("re0", "blur", false, 1.0, 6, 0.75, Analysis.ToString(),
+            [new AnchorRegionTrack(0, ["g1"], [new AnchorWindow(0, 1)])]);
+        EditTimeline seed = Doc(Clip(asset, null)) with
+        {
+            Tracks = [new Track(new Guid(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes("track:V1"))),
+                TrackKind.Video, "V1", null, 64, false, true, false, false, null, [Clip(asset, null)])]
+        };
+        TimelineAction action = new(TimelineActionKind.ApplyRegionEffect, TimelineLane.Effects, ["re0"],
+            new Dictionary<string, string> { ["effect"] = "blur" }, "", "", "VideoCompile", Guid.NewGuid());
+        TimelineBatch batch = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, null, null, null, null,
+            TimelineBatchMode.Replace, 0, 1, 1, 0, [action]);
+        TimelineFoldResult folded = new TimelineFold(new TimelinePrimitives(), new CarryAnchors(asset, [carried])).Fold(seed, [batch]);
+        folded.Dropped.Should().BeEmpty("the compile's carry folds onto the clip");
+
+        string plain = await RenderOk(Doc(Clip(asset, null)), assets, masks);
+        string rendered = await RenderOk(folded.Document, assets, masks);
+        string compileStyle = await RenderOk(Doc(Clip(asset, [new RegionClipEffect("blur", 1.0, mask, true, null, null, 0.75)])), assets, masks);
+
+        AssertDeliveryFacts(rendered, 1.0);
+        Inside(plain, rendered).Should().BeGreaterThan(5, "the carried effect reaches the box");
+        Outside(plain, rendered).Should().BeLessThan(3, "the rest of the frame is untouched");
+        MeanDiff(rendered, compileStyle, new Rect(0, 0, W, H)).Should().BeLessThan(0.5, "the carried effect renders as the compile's own effect does");
+    }
+
+    private sealed class CarryAnchors(AssetRef asset, IReadOnlyList<AnchorRegionEffect> effects) : ITimelineAnchors
+    {
+        public EditTimelineSettings? Settings => null;
+        public AnchorSpan? Resolve(string id) => null;
+        public AnchorAsset? SourceAsset(int sourceIndex) => new(asset, 10);
+        public AnchorAsset? Asset(string id) => null;
+        public IReadOnlyList<AnchorAsset> KnownAssets => [];
+        public IReadOnlyList<AnchorRegionEffect>? RegionEffects => effects;
+        public bool RegionEffectsTrusted => true;
     }
 
     [FfmpegFact]
@@ -291,7 +333,8 @@ public sealed class TimelineRenderRegionEffectRealFfmpegTests : IDisposable
         string scratch = Path.Combine(_work, "scratch-" + Guid.NewGuid().ToString("N"));
         string output = Path.Combine(_work, "out-" + Guid.NewGuid().ToString("N") + ".mp4");
         TimelineRenderEnvironment env = new(RealRunner(), scratch, "/fonts/missing.ttf", TimeSpan.FromMinutes(2), 2, NullRegionCache.Instance, ProjectId,
-            SegmentationMasks: masks);
+            SegmentationMasks: masks)
+        { Clearance = ReelBolt.WorkflowEngine.Tests.StoredClearance.For(doc) };
         TimelineRenderStepConfig config = new(doc.Id, Preset: TimelineRenderPreset.Master);
         await new TimelineRenderer(NullLogger.Instance).RenderAsync(doc, config, assets, output, env, CancellationToken.None);
         return output;

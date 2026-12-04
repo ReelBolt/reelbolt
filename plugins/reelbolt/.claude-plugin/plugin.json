@@ -1,8 +1,8 @@
 {
   "name": "reelbolt",
   "displayName": "ReelBolt",
-  "version": "0.7.0",
-  "description": "Connect Claude Code to ReelBolt: the platform assistant's own tools over MCP (projects, files, agents, recipes, workflow authoring and execution, outputs, design system), plus skills for building from recipes, running and watching runs, inspecting results, consent and budget, and the design system. You sign in through your browser; there is no token to paste.",
+  "version": "0.9.1",
+  "description": "Connect Claude Code to ReelBolt and edit video with it: the platform's own tools over MCP (projects, files, edit timelines with accept, reject, undo, silence trim, render and fetch, the analysis anchors, screen pins, workflows and recipes, runs, outputs, pictures, avatars and objects, voices, sound, the design system), plus task-shaped skills for cutting from footage, editing a timeline, trimming silence, snapping items to words and beats, pinning a screen, rendering and fetching, captions, voice-over and dubbing, music and sound, graphics and overlays, avatars, pictures, recipes and runs, publishing, refusals and costs. You sign in through your browser; there is no token to paste.",
   "author": {
     "name": "Tommaso Celano",
     "url": "https://github.com/vecchiotom"
@@ -15,7 +15,11 @@
     "reelbolt",
     "mcp",
     "video",
-    "workflows"
+    "video-editing",
+    "timeline",
+    "workflows",
+    "captions",
+    "avatars"
   ],
   "userConfig": {
     "server_url": {

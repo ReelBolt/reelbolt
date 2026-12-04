@@ -195,6 +195,137 @@ export type ItemBase = {
   recordOut: number;
   /** How this item was created (agent decision, import, manual edit), or null when unknown. */
   provenance?: Provenance | null;
+  /** C2: a non-rendered intent anchored to an offered id; null/absent is none. */
+  intent?: ItemIntent | null;
+};
+
+/** C2: the intent kinds an item may carry (non-rendered). */
+export const INTENT_KINDS = ['duck', 'sfx', 'title', 'ramp', 'transition', 'flash', 'note'] as const;
+export type IntentKind = (typeof INTENT_KINDS)[number];
+/** C2: a non-rendered intent on an item, anchored to an offered id so a re-cut can re-solve or drop it. */
+export type ItemIntent = { kind: IntentKind; anchorId?: string | null; text?: string | null };
+
+export const ANNOTATION_KINDS = ['removed', 'intent', 'note', 'todo'] as const;
+export type AnnotationKind = (typeof ANNOTATION_KINDS)[number];
+/** C2: where in the SOURCE an annotation points; survives re-cuts. Names an offeredId or a sourceIndex; a range needs both frames. */
+export type AnnotationAnchor = { offeredId?: string | null; sourceIndex?: number | null; sourceInFrame?: number | null; sourceOutFrame?: number | null };
+/** C2: a source-anchored, non-rendered note on the timeline. */
+export type EditAnnotation = { id: string; kind: AnnotationKind; anchor: AnnotationAnchor; text: string; byRole?: string | null };
+
+export const RAMP_EASINGS = ['linear', 'easeIn', 'easeOut', 'easeInOut'] as const;
+/** C2: variable speed across a clip, rates in [0.1, 16]; `playbackRate` stays the average the source-extent check uses. */
+export type SpeedRamp = { fromRate: number; toRate: number; easing?: (typeof RAMP_EASINGS)[number] };
+/** C2: a border around a clip's picture; width/radius are fractions of the canvas width, colour `#RRGGBB`. */
+export type ClipBorder = { width: number; color?: string; radius?: number };
+/** a duration-neutral whip at one clip edge: a horizontal slide of fromOffset→toOffset (canvas-width fractions) over `frames`, with a sideways Gaussian blur of `blurSigma` pixels. */
+export type ClipWhip = {
+  side: 'in' | 'out';
+  frames: number;
+  fromOffset: number;
+  toOffset: number;
+  blurSigma: number;
+  easing: 'linear';
+};
+/** C2: the box behind a title's text. */
+/** C2: the box behind a title. N2: on a band title it is the compile's accent box, `widthPct` of the band (30..100, absent 82) by `heightPct` of the canvas (6..40, absent 16). */
+export type TitleBox = { color?: string; opacity?: number; padding?: number; widthPct?: number | null; heightPct?: number | null };
+export const TITLE_BAND_EDGES = ['top', 'center', 'bottom'] as const;
+/** N2: where a compile-drawn title sits: the band (canvas fractions), the edge its box hugs, and the text height (fraction of the canvas height). */
+export type TitleBand = { x: number; y: number; w: number; h: number; edge?: (typeof TITLE_BAND_EDGES)[number]; textHeight?: number };
+export const MAX_BAND_TEXT_CHARS = 500;
+export const TITLE_SIZE_POLICIES = ['fixed', 'fitWidth', 'autoShrink'] as const;
+export const SURFACE_KINDS = ['flat', 'mesh'] as const;
+/** One tracked frame of a mesh surface: the columns x rows grid in canvas fractions, row-major, relative to the insert's first frame. */
+export type InsertSurfaceFrame = { frame?: number; points?: { x: number; y: number }[] | null };
+/** C2: the surface an insert is pinned to; a mesh carries columns x rows points in canvas fractions, row-major, and every frame's grid when it moves. */
+export type InsertSurface = {
+  kind?: (typeof SURFACE_KINDS)[number];
+  columns?: number;
+  rows?: number;
+  points?: { x: number; y: number }[] | null;
+  frames?: InsertSurfaceFrame[] | null;
+};
+/** C2: reflections on an insert, each in [0, 1]. */
+export type InsertReflections = { strength?: number; blur?: number };
+export const INSERT_CONTENT_FIT_MODES = ['contain', 'cover', 'stretch'] as const;
+/** How insert content is shaped to its plate before the warp: pad (contain) or crop (cover) to the target box, then the matted overscan pad. */
+export type InsertContentFitShape = {
+  targetWidth?: number;
+  targetHeight?: number;
+  mode?: (typeof INSERT_CONTENT_FIT_MODES)[number];
+  overscan?: number;
+};
+export const LOUDNESS_WORDS = ['off', 'streaming', 'broadcast', 'social'] as const;
+/** The fade at the start and end of the whole program, picture and sound apart (milliseconds, 0 is none) and the colour the picture fades from and to. */
+export type ProgramFades = { videoInMs?: number; videoOutMs?: number; audioInMs?: number; audioOutMs?: number; color?: 'black' | 'white' };
+/** C2: program-level loudness target word and default seam transition word (`cut` or an xfade word), the whole-program fades and the voice-over and grade words. */
+export type ProgramIntent = {
+  /** Fades at the start and end of the whole program; absent is none. */
+  fades?: ProgramFades | null;
+  loudness?: (typeof LOUDNESS_WORDS)[number] | null;
+  /** The channel layout of the delivered sound. Absent is stereo. */
+  audioLayout?: (typeof AUDIO_LAYOUTS)[number] | null;
+  transition?: string | null;
+  /** Voice-over mode word. */
+  voiceOverMode?: (typeof VOICE_OVER_MODES)[number] | null;
+  /** How deep a duck goes. */
+  duckDepth?: (typeof DUCK_DEPTHS)[number] | null;
+  /** How fast a duck ramps. */
+  duckRamp?: (typeof DUCK_RAMPS)[number] | null;
+  /** Default seam transition length in frames, 1..120. */
+  transitionFrames?: number | null;
+  /** Audio at a seam. */
+  seamAudio?: (typeof SEAM_AUDIO_WORDS)[number] | null;
+  /** A whole-program grade in words (the colour-grade plan's vocabulary); absent is none. */
+  grade?: ProgramGrade | null;
+};
+export const GRADE_LOOKS = ['none', 'warm', 'cool', 'filmic', 'vibrant', 'muted', 'mono'] as const;
+export const GRADE_STRENGTHS = ['subtle', 'normal', 'strong'] as const;
+export const GRADE_SHADOW_TONES = ['neutral', 'lifted', 'deepened'] as const;
+export const GRADE_HIGHLIGHT_TONES = ['neutral', 'softened', 'brightened'] as const;
+export type ProgramGrade = { look?: (typeof GRADE_LOOKS)[number]; strength?: (typeof GRADE_STRENGTHS)[number]; shadowTone?: (typeof GRADE_SHADOW_TONES)[number]; highlightTone?: (typeof GRADE_HIGHLIGHT_TONES)[number] };
+export const VOICE_OVER_MODES = ['overMusic', 'duckDialogue', 'replaceDialogue'] as const;
+export const AUDIO_LAYOUTS = ['mono', 'stereo', '5.1'] as const;
+export const DUCK_DEPTHS = ['light', 'medium', 'deep'] as const;
+export const DUCK_RAMPS = ['fast', 'medium', 'slow'] as const;
+export const SEAM_AUDIO_WORDS = ['none', 'crossfade', 'dipToSilence'] as const;
+export const PURPOSE_WORDS = ['cutaway', 'coldOpen', 'endCard', 'seamBridge'] as const;
+export const OVERLAY_FORMS = ['card', 'pictureInPicture'] as const;
+export const OVERLAY_AUDIO_WORDS = ['keep', 'mute', 'duck'] as const;
+export const MAX_INSERT_PLATES = 8;
+/** C2: a media clip shown as an overlay: form, pad anchor, size (fraction of the canvas width, (0, 1]), opacity and an audio word. `safeMargin` (0..0.15, absent = 0.04) is the fraction of the canvas kept clear around an inset; set, the inset is placed as the compile places one (box fitted, border outside the picture). */
+export type MediaOverlay = { form: (typeof OVERLAY_FORMS)[number]; anchor?: string; size?: number; opacity?: number; audio?: (typeof OVERLAY_AUDIO_WORDS)[number]; safeMargin?: number | null };
+/** C2: one extra plate on an insert. */
+export type InsertPlate = { assetRef?: AssetRef | null; quad?: Keyframed<QuadCorners> | null };
+/** C2: the per-kind exception to the 256-key cap: an insert quad and a track's duck keys. */
+export const MAX_DENSE_KEYFRAMES = 4096;
+export const INSERT_CONTENT_REF_FROM = ['ProjectFile', 'Step', 'StepResult'] as const;
+/** A reference to insert content that is not (yet) a project file: exactly the field its `from` kind names. */
+export type InsertContentRef = {
+  from: (typeof INSERT_CONTENT_REF_FROM)[number];
+  projectFileId?: string | null;
+  stepOrder?: number | null;
+  stepResultId?: string | null;
+};
+export const INSERT_INTENT_SURFACES = ['auto', 'flat', 'mesh'] as const;
+export const INSERT_INTENT_MATTES = ['inherit', 'none'] as const;
+export const INSERT_INTENT_REFLECTIONS = ['inherit', 'none'] as const;
+export const INSERT_INTENT_FITS = ['auto', 'contain', 'cover', 'stretch'] as const;
+/** N41: an insert expressed as intent — which analysed media's tracked region receives which content — resolved to geometry at render time. */
+export type InsertIntent = {
+  mediaRef: string;
+  regionId: string;
+  content: InsertContentRef;
+  surface?: (typeof INSERT_INTENT_SURFACES)[number];
+  matte?: (typeof INSERT_INTENT_MATTES)[number];
+  reflections?: (typeof INSERT_INTENT_REFLECTIONS)[number];
+  fit?: (typeof INSERT_INTENT_FITS)[number] | null;
+  overscan?: number;
+  sourceIndex?: number | null;
+  minConfidence?: number;
+  maxMeshCells?: number;
+  meshTolerancePx?: number;
+  minCurvature?: number;
 };
 
 /** A media clip referencing external source content. */
@@ -264,6 +395,16 @@ export type MediaClip = ItemBase & {
   inputProfile?: CameraProfileId | null;
   /** T-012: blend mode against the pictures below (video tracks only); absent = `normal`. */
   blendMode?: BlendMode;
+  /** C2: variable speed across the clip; null/absent is constant `playbackRate`. */
+  speedRamp?: SpeedRamp | null;
+  /** C2: a border around the picture; null/absent is none. */
+  border?: ClipBorder | null;
+  /** duration-neutral whips at the clip's own edges; null/absent is none. */
+  whips?: ClipWhip[] | null;
+  /** C2: why the clip is there; absent is none. */
+  purpose?: (typeof PURPOSE_WORDS)[number] | null;
+  /** C2: the clip is an overlay on the picture below; absent is a full-frame clip. */
+  overlay?: MediaOverlay | null;
 };
 
 /**
@@ -397,17 +538,28 @@ export type SegmentationMask = {
 /** A clip mask: a shape (kind absent, rect or ellipse) or a segmentation mask. */
 export type ClipMask = ShapeMask | SegmentationMask;
 
-/** P7: a chroma keyer — key colour `#RRGGBB`, similarity (0, 1], blend [0, 1], spill [0, 1]. */
-export type ChromaKeyer = { color?: string; similarity?: number; blend?: number; spill?: number };
+/** P7: a chroma keyer — key colour `#RRGGBB`, similarity (0, 1], blend [0, 1], spill [0, 1], and an insert plate's measured dominance (0..255). */
+export type ChromaKeyer = { color?: string; similarity?: number; blend?: number; spill?: number; plateDominance?: number };
 
 /** P7: one effect of the closed catalogue with an amount in [0, 1]. */
 export type ClipEffect = { type: EffectType; amount?: number; enabled?: boolean };
 
 /** The closed region-effect words. */
-export type RegionEffectType = 'blur' | 'pixelate' | 'highlight' | 'spotlight' | 'colorpop' | 'outline';
+export type RegionEffectType = 'blur' | 'pixelate' | 'highlight' | 'spotlight' | 'colorpop' | 'outline' | 'flash' | 'glow';
 
-/** One prompted region effect: a word, a strength in [0, 1] and the segmentation mask it follows. */
-export type RegionClipEffect = { effect: RegionEffectType; strength: number; mask: SegmentationMask; enabled: boolean };
+/** One prompted region effect: a word, a strength in [0, 2] and the segmentation mask it follows. */
+export type RegionClipEffect = {
+  effect: RegionEffectType;
+  strength: number;
+  mask: SegmentationMask;
+  enabled: boolean;
+  /** C2: the offered item or event id the effect starts at (ids only); absent is the whole clip. */
+  fromId?: string | null;
+  /** C2: the offered item or event id the effect ends at; absent runs to the end of the clip. */
+  toId?: string | null;
+  /** The mask's alpha multiplier in [0, 1]; absent is 1. */
+  opacity?: number | null;
+};
 
 /** P7: the subject point (canvas fractions) a reframe crops around. */
 export type ReframeTarget = { x?: number; y?: number };
@@ -431,6 +583,18 @@ export type TitleClip = ItemBase & {
   position?: TextPosition | null;
   /** T-014: free move/scale/rotate/opacity of the title around its own anchor (where `template`/`position` place it); absent is today's render. */
   transform?: ClipTransform | null;
+  /** C2: the box behind the text. */
+  box?: TitleBox | null;
+  /** C2: how the text size is chosen; absent is `fixed`. */
+  sizePolicy?: (typeof TITLE_SIZE_POLICIES)[number] | null;
+  /** C2: smallest legible text height as a fraction of the canvas height, [0, 0.2]. */
+  legibilityFloor?: number | null;
+  /** N2: drawn as the compile draws a graphic: the accent box inside this band, the text centred in it. */
+  band?: TitleBand | null;
+  /** N2: the smaller second line of a band title. */
+  subtext?: string | null;
+  /** N2: the text fade in and out of a band title, 0..5000 ms. */
+  fadeMs?: number | null;
 };
 
 /** A generated clip (bars, noise, color, …). */
@@ -440,6 +604,10 @@ export type GeneratorClip = ItemBase & {
   generatorType: string;
   /** Configuration specific to the generator type. */
   generatorConfig?: Record<string, unknown> | null;
+  /** C2: opacity [0, 1] over the clip's frames (a `flash` or `tint` fades with it); absent is opaque. */
+  opacity?: Keyframed<number> | null;
+  /** C2: why the clip is there; absent is none. */
+  purpose?: (typeof PURPOSE_WORDS)[number] | null;
   /** Whether this clip is enabled in the output. */
   enabled?: boolean;
 };
@@ -455,6 +623,18 @@ export type InsertClip = ItemBase & {
   enabled?: boolean;
   /** P7: the matte parameters the insert is keyed with before it is pinned; null is an opaque insert. */
   matte?: ChromaKeyer | null;
+  /** C2: the surface the insert is pinned to; absent is the flat quad. */
+  surface?: InsertSurface | null;
+  /** C2: reflections on the insert. */
+  reflections?: InsertReflections | null;
+  /** C2: how the content is shaped to the plate before the warp; absent warps the whole frame. */
+  contentFit?: InsertContentFitShape | null;
+  /** The compile's treatment of near-black stretches in this insert's video content; absent leaves it as it is. */
+  contentDips?: 'Freeze' | 'Cut' | null;
+  /** C2: extra plates composited with the main one, at most `MAX_INSERT_PLATES`. */
+  plates?: InsertPlate[] | null;
+  /** N41: the insert as intent (analysed screen plus content), resolved to geometry at render time; an alternative to explicit geometry, never both. */
+  insertIntent?: InsertIntent | null;
 };
 
 /** A caption/subtitle clip with language support. */
@@ -481,6 +661,8 @@ export type Transition = ItemBase & {
   easing?: string;
   /** Whether this transition is enabled. */
   enabled?: boolean;
+  /** C2: the audio ramp across the seam; absent is inherit (the program's seam audio). */
+  audioRamp?: (typeof SEAM_AUDIO_WORDS)[number] | null;
 };
 
 /**
@@ -589,6 +771,8 @@ export type EditTimelineSettings = {
   aspectPolicy: AspectPolicy;
   /** Starting timecode offset, in frames. */
   startTimecodeFrames: number;
+  /** C2: program-level loudness and seam-transition intent; absent is none. */
+  program?: ProgramIntent | null;
 };
 
 /** A track in an editing timeline, containing clips and other items. */
@@ -627,6 +811,8 @@ export type Track = {
   denoise?: AudioDenoise | null;
   /** P8: the track's leveler; null/absent is none. */
   leveler?: AudioLeveler | null;
+  /** C2: voice-duck keys in dB [-60, 0] (up to `MAX_DENSE_KEYFRAMES`), kept apart from the fader. */
+  duck?: Keyframed<number> | null;
 };
 
 /** P8: a compressor — threshold dBFS [-60, 0], ratio [1, 20], attack/release ms [1, 2000], make-up dB [0, 24]. */
@@ -737,6 +923,8 @@ export type EditTimeline = {
   sequences?: EditSequence[] | null;
   /** P8: the submix buses tracks route to; null/absent is none (every track feeds the master). */
   buses?: AudioBus[] | null;
+  /** C2: source-anchored, non-rendered annotations; null/absent is none. */
+  annotations?: EditAnnotation[] | null;
 };
 
 /** The clockwise source orientations a media clip may carry. */

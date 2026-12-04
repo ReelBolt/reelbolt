@@ -18,6 +18,7 @@ using ReelBolt.Inference.Api.Controllers.Dto;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.Billing;
 using ReelBolt.Shared.Auth;
+using ReelBolt.Shared.Analysis;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.IntegrationEvents;
@@ -196,6 +197,26 @@ public class MediaAnalysisApiTests
         await finish.Should().ThrowAsync<DbUpdateException>();
         h.Charges.Settled.Should().BeEmpty();
         h.Charges.Released.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_not_applicable_transcript_is_not_a_failure_and_is_never_charged()
+    {
+        using Harness h = await Harness.CreateAsync(availableMillis: 10_000, estimateMillis: 4_000);
+        Accepted(await h.Controller(billing: true).Start(h.ProjectId, h.MediaRef, new(["transcript"], null), default));
+        Guid requestId = h.Published.Single().RequestId;
+
+        await h.FinishAsync(requestId, "abc", new MediaAnalysisKindOutcome(
+            "transcript", false, null, null, "This file has no audio track.", null, false, NotApplicable: true));
+
+        h.Charges.Settled.Should().BeEmpty("a not-applicable kind is never charged");
+        h.Charges.Released.Should().ContainSingle();
+        h.Db.MediaAnalysisResults.Should().BeEmpty("a not-applicable kind is not cached as a result");
+        MediaAnalysisKindState state = States(await h.Controller().GetStates(h.ProjectId, h.MediaRef, default)).Kinds["transcript"];
+        state.State.Should().Be("not_applicable");
+        state.Reason.Should().Be("This file has no audio track.");
+        OkObjectResult data = (await h.Controller().GetData(h.ProjectId, h.MediaRef, "transcript", default)).Should().BeOfType<OkObjectResult>().Subject;
+        JsonSerializer.Serialize(data.Value).Should().Contain("not_applicable").And.Contain("This file has no audio track.");
     }
 
     [Fact]
@@ -466,6 +487,193 @@ public class MediaAnalysisApiTests
     private static MediaAnalysisStatesResponse States(IActionResult result) =>
         result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<MediaAnalysisStatesResponse>().Subject;
 
+    // ---- shot captions: priced, consented, held, settled ----
+
+    private const string ShotCaptionsJson = """{"shots":[{"startSec":0,"endSec":5,"summary":"A person talks.","subjects":["person"],"mood":"calm"}],"truncated":false}""";
+
+    [Fact]
+    public async Task Shot_captions_without_consent_are_refused_before_anything_is_priced_held_or_queued()
+    {
+        using Harness h = await Harness.CreateAsync();
+        ObjectResult refused = (await h.Controller(billing: true).Start(
+            h.ProjectId, h.MediaRef, new(["shot_look", "shot_captions"], null), default)).Should().BeAssignableTo<ObjectResult>().Subject;
+
+        refused.StatusCode.Should().Be(409);
+        JsonSerializer.Serialize(refused.Value).Should().Contain("CONSENT_REQUIRED").And.Contain("needsConsent");
+        h.Published.Should().BeEmpty();
+        h.Charges.Estimates.Should().BeEmpty();
+        h.Charges.Holds.Should().BeEmpty();
+        (await h.Db.MediaAnalysisRequests.CountAsync()).Should().Be(0, "not even the free kind is queued");
+    }
+
+    [Fact]
+    public async Task Shot_captions_need_a_verified_email_like_the_transcript()
+    {
+        using Harness h = await Harness.CreateAsync();
+        ObjectResult refused = (await h.Controller(billing: true, emailVerified: false).Start(
+            h.ProjectId, h.MediaRef, new(["shot_captions"], null, true), default)).Should().BeAssignableTo<ObjectResult>().Subject;
+
+        refused.StatusCode.Should().Be(403);
+        JsonSerializer.Serialize(refused.Value).Should().Contain("EMAIL_NOT_VERIFIED");
+        h.Published.Should().BeEmpty();
+        h.Charges.Estimates.Should().BeEmpty();
+        h.Charges.Holds.Should().BeEmpty();
+        (await h.Db.MediaAnalysisRequests.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task The_estimate_prices_the_capped_call_count_at_the_vision_models_input_and_output_price()
+    {
+        using Harness h = await Harness.CreateAsync(availableMillis: 10_000, estimateMillis: 1_000);
+        MediaAnalysisEstimateResponse estimate = Estimate(await h.Controller(billing: true).Estimate(h.ProjectId, h.MediaRef, new(["shot_captions"], null), default));
+
+        // 90 s of video is capped at 50 shots, so 50 calls; the two prices are 1 credit each in the fake.
+        estimate.Credits.Should().Be(2);
+        estimate.Affordable.Should().BeTrue();
+        h.Charges.Estimates.Select(e => (e.Unit, e.Quantity)).Should().Equal(
+            (UsageKind.LlmInputTokens, 50m * ShotCaptionLimits.InputTokensPerCall),
+            (UsageKind.LlmOutputTokens, 50m * ShotCaptionLimits.OutputTokensPerCall));
+    }
+
+    [Fact]
+    public async Task Shot_captions_without_the_credits_are_402_and_nothing_is_queued_or_held()
+    {
+        using Harness h = await Harness.CreateAsync(availableMillis: 500, estimateMillis: 1_000);
+        ObjectResult refused = (await h.Controller(billing: true).Start(
+            h.ProjectId, h.MediaRef, new(["shot_captions"], null, true), default)).Should().BeOfType<ObjectResult>().Subject;
+
+        refused.StatusCode.Should().Be(402);
+        JsonSerializer.Serialize(refused.Value).Should().Contain("INSUFFICIENT_CREDITS");
+        h.Published.Should().BeEmpty();
+        h.Charges.Holds.Should().BeEmpty();
+        (await h.Db.MediaAnalysisRequests.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Shot_captions_with_no_vision_model_fail_closed_without_a_run()
+    {
+        using Harness h = await Harness.CreateAsync();
+        h.VisionProvider = null;
+        ObjectResult refused = (await h.Controller(billing: true).Start(
+            h.ProjectId, h.MediaRef, new(["shot_captions"], null, true), default)).Should().BeAssignableTo<ObjectResult>().Subject;
+
+        refused.StatusCode.Should().Be(409);
+        JsonSerializer.Serialize(refused.Value).Should().Contain("SHOT_CAPTIONS_UNAVAILABLE");
+        h.Published.Should().BeEmpty();
+        h.Charges.Holds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_transcript_and_the_shot_captions_are_never_asked_in_one_request()
+    {
+        using Harness h = await Harness.CreateAsync();
+        BadRequestObjectResult bad = (await h.Controller(billing: true).Start(
+            h.ProjectId, h.MediaRef, new(["transcript", "shot_captions"], null, true), default)).Should().BeOfType<BadRequestObjectResult>().Subject;
+        JsonSerializer.Serialize(bad.Value).Should().Contain("ASK_METERED_KINDS_SEPARATELY");
+        h.Published.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Consented_affordable_shot_captions_take_one_hold_and_a_run_settles_it_at_what_was_metered()
+    {
+        using Harness h = await Harness.CreateAsync(availableMillis: 10_000, estimateMillis: 1_000);
+        Accepted(await h.Controller(billing: true).Start(h.ProjectId, h.MediaRef, new(["shot_captions"], null, true), default));
+        h.Charges.Holds.Should().ContainSingle().Which.EstimateMillis.Should().Be(2_000);
+        h.Published.Single().HeldCalls.Should().Be(ShotCaptionLimits.MaxCaptionedShots, "the run is told how many calls were held");
+        ShotCaptionPricing priced = h.Published.Single().CaptionPricing!;
+        (priced.BillingEnabled, priced.HoldTaken, priced.PlatformManaged).Should().Be((true, true, true));
+        (priced.ProviderId, priced.ModelName).Should().Be((h.VisionProvider!.ProviderId, h.VisionProvider.ModelName), "the run is told which model was priced");
+        Guid requestId = h.Published.Single().RequestId;
+
+        await h.FinishAsync(requestId, "abc", new MediaAnalysisKindOutcome(
+            "shot_captions", true, ShotCaptionsJson, """{"shotCount":1}""", null, null, false, 1_500));
+
+        h.Charges.Settled.Should().ContainSingle().Which.ActualMillis.Should().Be(1_500);
+        h.Charges.Released.Should().BeEmpty();
+        States(await h.Controller().GetStates(h.ProjectId, h.MediaRef, default)).Kinds["shot_captions"].State.Should().Be("ready");
+    }
+
+    [Fact]
+    public async Task A_shot_captions_run_that_metered_more_than_the_hold_is_settled_at_the_hold()
+    {
+        using Harness h = await Harness.CreateAsync(availableMillis: 10_000, estimateMillis: 1_000);
+        Accepted(await h.Controller(billing: true).Start(h.ProjectId, h.MediaRef, new(["shot_captions"], null, true), default));
+        Guid requestId = h.Published.Single().RequestId;
+
+        await h.FinishAsync(requestId, "abc", new MediaAnalysisKindOutcome(
+            "shot_captions", true, ShotCaptionsJson, """{"shotCount":1}""", null, null, false, 9_000));
+
+        h.Charges.Settled.Should().ContainSingle().Which.ActualMillis.Should().Be(2_000, "never more than the hold");
+    }
+
+    [Fact]
+    public async Task An_untrusted_length_holds_the_worst_case_call_count()
+    {
+        ProviderPricing pricing = new();
+        ShotCaptionsPrice? missing = await ShotCaptionsPriceEstimator.PriceAsync(pricing.Providers, pricing.Charges, null, Guid.NewGuid(), default);
+        ShotCaptionsPrice? zero = await ShotCaptionsPriceEstimator.PriceAsync(pricing.Providers, pricing.Charges, 0, Guid.NewGuid(), default);
+        ShotCaptionsPrice? bogus = await ShotCaptionsPriceEstimator.PriceAsync(pricing.Providers, pricing.Charges, double.NaN, Guid.NewGuid(), default);
+
+        new[] { missing, zero, bogus }.Should().OnlyContain(p => p != null && p.Calls == ShotCaptionLimits.MaxCaptionedShots);
+        pricing.Charges.Estimates.Select(e => e.Quantity).Distinct().Should().BeEquivalentTo(
+            [50m * ShotCaptionLimits.InputTokensPerCall, 50m * ShotCaptionLimits.OutputTokensPerCall]);
+        ShotCaptionLimits.MaxCalls(10).Should().Be(10);
+        ShotCaptionLimits.MaxCalls(0.2).Should().Be(1);
+        ShotCaptionLimits.CallsAllowed(null).Should().Be(0);
+        ShotCaptionLimits.CallsAllowed(0).Should().Be(0);
+        ShotCaptionLimits.CallsAllowed(7).Should().Be(7);
+        ShotCaptionLimits.CallsAllowed(900).Should().Be(ShotCaptionLimits.MaxCaptionedShots);
+    }
+
+    private sealed class ProviderPricing
+    {
+        public FakeNonWorkflowCharges Charges { get; } = new() { AvailableMillis = 10_000, EstimateMillis = 1_000 };
+
+        public IInferenceProviderResolver Providers { get; } = Make();
+
+        private static IInferenceProviderResolver Make()
+        {
+            Mock<IInferenceProviderResolver> m = new();
+            m.Setup(p => p.ResolveVisionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(
+                new ResolvedInferenceProvider(Guid.NewGuid(), "v", InferenceProviderKind.OpenAICompatible, "http://x", "m", "k", 60, Capability: InferenceProviderCapability.Vision));
+            return m.Object;
+        }
+    }
+
+    [Fact]
+    public async Task An_organizations_own_vision_model_prices_at_zero_takes_no_hold_and_still_caps_the_calls()
+    {
+        using Harness h = await Harness.CreateAsync(availableMillis: 10_000, estimateMillis: 1_000);
+        h.VisionProvider = new ResolvedInferenceProvider(
+            Guid.NewGuid(), "byo", InferenceProviderKind.OpenAICompatible, "http://x", "m", "k", 60,
+            OrganizationId: TestTenancy.OrgOf(h.OwnerId), IsPlatformManaged: false, Capability: InferenceProviderCapability.Vision);
+
+        MediaAnalysisEstimateResponse estimate = Estimate(await h.Controller(billing: true).Estimate(h.ProjectId, h.MediaRef, new(["shot_captions"], null), default));
+        estimate.Credits.Should().Be(0);
+        h.Charges.Estimates.Should().BeEmpty("a model the workspace pays for itself has no platform price");
+
+        Accepted(await h.Controller(billing: true).Start(h.ProjectId, h.MediaRef, new(["shot_captions"], null, true), default));
+        h.Charges.Holds.Should().BeEmpty();
+        h.Published.Single().HeldCalls.Should().Be(ShotCaptionLimits.MaxCaptionedShots);
+        h.Published.Single().OrganizationId.Should().Be(TestTenancy.OrgOf(h.OwnerId), "the run is told which organization to resolve in");
+        ShotCaptionPricing priced = h.Published.Single().CaptionPricing!;
+        (priced.BillingEnabled, priced.HoldTaken, priced.PlatformManaged).Should().Be((true, false, false));
+        priced.ProviderId.Should().Be(h.VisionProvider!.ProviderId);
+    }
+
+    [Fact]
+    public async Task A_failed_shot_captions_run_releases_its_hold()
+    {
+        using Harness h = await Harness.CreateAsync(availableMillis: 10_000, estimateMillis: 1_000);
+        Accepted(await h.Controller(billing: true).Start(h.ProjectId, h.MediaRef, new(["shot_captions"], null, true), default));
+        Guid requestId = h.Published.Single().RequestId;
+
+        await h.FinishAsync(requestId, "abc", new MediaAnalysisKindOutcome("shot_captions", false, null, null, "The analysis didn't finish.", null, false));
+
+        h.Charges.Released.Should().ContainSingle();
+        h.Charges.Settled.Should().BeEmpty();
+    }
+
     private sealed class FailOnceInterceptor : SaveChangesInterceptor
     {
         public bool FailNextSave { get; set; }
@@ -563,7 +771,7 @@ public class MediaAnalysisApiTests
             return (second.Id, $"file:{file.Id}");
         }
 
-        public MediaAnalysisController Controller(bool billing = false, Guid? userId = null)
+        public MediaAnalysisController Controller(bool billing = false, Guid? userId = null, bool emailVerified = true)
         {
             Guid user = userId ?? OwnerId;
             Mock<ICurrentUser> current = new();
@@ -572,7 +780,7 @@ public class MediaAnalysisApiTests
             current.SetupGet(u => u.IsAuthenticated).Returns(true);
             current.SetupGet(u => u.OrganizationId).Returns(TestTenancy.OrgOf(user));
             current.SetupGet(u => u.OrgRole).Returns(OrganizationRole.Member);
-            current.SetupGet(u => u.EmailVerified).Returns(true);
+            current.SetupGet(u => u.EmailVerified).Returns(emailVerified);
 
             Mock<IPublishEndpoint> publish = new();
             publish.Setup(p => p.Publish(It.IsAny<MediaAnalysisRequested>(), It.IsAny<CancellationToken>()))
@@ -583,6 +791,9 @@ public class MediaAnalysisApiTests
             providers.Setup(p => p.ResolveTranscriptionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ResolvedTranscriptionProvider(Guid.NewGuid(), "asr", InferenceProviderKind.OpenAICompatible, "http://x", "whisper-1", "k", 60));
 
+            providers.Setup(p => p.ResolveVisionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(VisionProvider);
+
             Mock<IWorkflowCostEstimator> estimator = new();
             estimator.SetupGet(e => e.BillingEnabled).Returns(billing);
 
@@ -590,6 +801,10 @@ public class MediaAnalysisApiTests
                 Db, TestTenancy.Access(Db, current.Object), publish.Object, current.Object, providers.Object,
                 NullLogger<MediaAnalysisController>.Instance, Charges, estimator.Object);
         }
+
+        public ResolvedInferenceProvider? VisionProvider { get; set; } = new(
+            Guid.NewGuid(), "vision", InferenceProviderKind.OpenAICompatible, "http://x", "gpt-vision", "k", 60,
+            Capability: InferenceProviderCapability.Vision);
 
         public async Task FinishAsync(Guid requestId, string digest, MediaAnalysisKindOutcome outcome, Guid? projectId = null)
         {

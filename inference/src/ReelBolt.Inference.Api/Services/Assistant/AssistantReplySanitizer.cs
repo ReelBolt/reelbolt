@@ -232,7 +232,7 @@ public sealed class AssistantReplySanitizer
     /// A name fit to print: single line, no curly quotes (they are the delimiters), bounded, and never an
     /// identifier itself — a name that holds a GUID would put that GUID straight back into the reply.
     /// </summary>
-    private static string? CleanName(string rawName)
+    internal static string? CleanName(string rawName)
     {
         var sb = new StringBuilder(Math.Min(rawName.Length, MaxNameLength + 1));
         bool lastWasSpace = true;

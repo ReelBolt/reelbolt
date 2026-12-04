@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Workflows.StepOutputs;
 using ReelBolt.WorkflowEngine.Agents;
 using ReelBolt.WorkflowEngine.Execution.Context;
 
@@ -61,6 +62,12 @@ public class StepExecutionContext
     public string? LastResolvedAgentInput { get; private set; }
 
     /// <summary>
+    /// What the step's model loop did (model calls, tool calls, cached tokens, context sizes),
+    /// recorded by the executors and persisted by <c>WorkflowExecutorService</c>. Measurement only.
+    /// </summary>
+    public StepLoopFacts LoopFacts { get; } = new();
+
+    /// <summary>
     /// Deterministic prompt-context budget applied to <c>FullWorkflow</c>/<c>SelectedPriorSteps</c>
     /// concatenation — see <see cref="AgentInputBudget"/>'s doc comment for the full safety
     /// contract (prompt-only; never touches <see cref="StepOutputHistory"/>, the persisted
@@ -102,6 +109,16 @@ public class StepExecutionContext
     /// call the hold cannot cover, rather than run past it.
     /// </summary>
     public long? CreditHoldMillis { get; set; }
+
+    /// <summary>
+    /// For a <c>StepType.Team</c> step: what each seat's turn can cost at most (its own hold), by StepOrder, set by
+    /// <see cref="WorkflowExecutorService"/> with the hold. The session refuses to start a turn that would pass its ceiling against it.
+    /// Null for every other step and when the seats could not be priced.
+    /// </summary>
+    public IReadOnlyDictionary<int, long>? TeamSeatHoldsMillis { get; set; }
+
+    /// <summary>For a Team step: takes and settles the holds an accepted extension needs (one per extend, at the quote). Null when billing is off.</summary>
+    public ReelBolt.WorkflowEngine.Execution.Team.ITeamExtensionHolds? TeamExtensionHolds { get; set; }
 
     /// <summary>
     /// Wired by <see cref="WorkflowExecutorService"/> to publish an ephemeral
@@ -325,15 +342,29 @@ public class StepExecutionContext
         return BuildAgentInputCore(relevance);
     }
 
+    /// <summary>
+    /// The mode the input is built in. <c>SelectedPriorStepsReceipts</c> hands receipts that are read with a tool, and only a step
+    /// run by <c>AgentStepExecutor</c> is given that tool (its ambient scope). Any other step type (a Parallel or ReviewLoop step,
+    /// whose agents run elsewhere) builds its input exactly as <c>SelectedPriorSteps</c> does: the full content, byte-identical.
+    /// </summary>
+    private AgentInputContextMode EffectiveInputMode()
+    {
+        AgentInputContextMode mode = AgentInputContextResolver.ResolveEffectiveMode(Step);
+        return mode == AgentInputContextMode.SelectedPriorStepsReceipts && Step.StepType != StepType.Agent
+            ? AgentInputContextMode.SelectedPriorSteps
+            : mode;
+    }
+
     private string BuildAgentInputCore(ContextRelevanceOrdering? relevance)
     {
-        AgentInputContextMode effectiveMode = AgentInputContextResolver.ResolveEffectiveMode(Step);
+        AgentInputContextMode effectiveMode = EffectiveInputMode();
         string baseInput = effectiveMode switch
         {
             AgentInputContextMode.FullWorkflow => ApplyBudget(FullWorkflowHistory(), relevance),
             AgentInputContextMode.PreviousStepOnly => BuildPreviousStepInput(),
             AgentInputContextMode.SelectedPriorSteps => ApplyBudget(SelectedPriorStepsHistory(), relevance),
             AgentInputContextMode.CustomMappedSubset => BuildCustomMappedSubsetInput(),
+            AgentInputContextMode.SelectedPriorStepsReceipts => BuildSelectedPriorStepsReceiptsInput(),
             _ => ApplyBudget(FullWorkflowHistory(), relevance)
         };
 
@@ -369,7 +400,7 @@ public class StepExecutionContext
         if (options is null || selector is null || !options.Enabled || options.MaxInputChars <= 0)
             return null;
 
-        AgentInputContextMode effectiveMode = AgentInputContextResolver.ResolveEffectiveMode(Step);
+        AgentInputContextMode effectiveMode = EffectiveInputMode();
         if (effectiveMode is not (AgentInputContextMode.FullWorkflow or AgentInputContextMode.SelectedPriorSteps))
             return null;
 
@@ -455,7 +486,16 @@ public class StepExecutionContext
     /// The prompt-facing output for <paramref name="entry"/> — its override if one was installed
     /// by <see cref="SetPromptOutputOverride"/>, otherwise its own output verbatim.
     /// </summary>
-    private StepOutputHistoryEntry ForPrompt(StepOutputHistoryEntry entry) =>
+    private StepOutputHistoryEntry ForPrompt(StepOutputHistoryEntry entry)
+    {
+        // A receipt step's meta.receipt (the offered ids, the sources' names and lengths) is for the code that checks ids, which reads
+        // the step output; the model is handed the receipt view alone. An output without it comes back as the same string.
+        StepOutputHistoryEntry core = ForPromptCore(entry);
+        string stripped = ReelBolt.Shared.Workflows.VideoEvents.ReceiptOffers.WithoutOffers(core.Output);
+        return ReferenceEquals(stripped, core.Output) ? core : core with { Output = stripped };
+    }
+
+    private StepOutputHistoryEntry ForPromptCore(StepOutputHistoryEntry entry) =>
         _promptOutputOverrides.TryGetValue(entry.StepOrder, out string? overridden)
             ? entry with { Output = overridden }
             : entry;
@@ -470,7 +510,7 @@ public class StepExecutionContext
     /// (e.g. <c>VideoCompileStepExecutor</c>) must keep reading the raw output instead — see
     /// <see cref="SetPromptOutputOverride"/>'s contract.
     /// </summary>
-    public string OutputForPrompt(StepOutputHistoryEntry entry) => ForPrompt(entry).Output;
+    public string OutputForPrompt(StepOutputHistoryEntry entry) => ForPromptCore(entry).Output;
 
     /// <summary>
     /// B6b: how the most recent failed attempt of THIS step was classified
@@ -621,16 +661,39 @@ public class StepExecutionContext
             .ToList();
     }
 
+    /// <summary>
+    /// The <c>SelectedPriorStepsReceipts</c> input: the selected prior steps (the very ones <c>SelectedPriorSteps</c> would
+    /// concatenate) as receipts, no content. Structurally exempt from the budget, like the other modes that do not concatenate
+    /// outputs: a receipt is a few hundred characters however large the output is.
+    /// </summary>
+    private string BuildSelectedPriorStepsReceiptsInput()
+    {
+        LastBudgetSummary = null;
+        List<StepOutputHistoryEntry> history = SelectedPriorStepsHistory();
+        if (history.Count == 0)
+            return "[\"Begin analysis of the project.\"]";
+
+        return StepOutputReceipts.Build(history.Select(h =>
+        {
+            WorkflowStep? source = AllSteps.FirstOrDefault(s => s.StepOrder == h.StepOrder);
+            string agent = source?.AgentDefinition?.AgentType.ToString() ?? source?.StepType.ToString() ?? "Unknown";
+            return new StepOutputReceiptSource(h.StepOrder, h.StepLabel, agent, h.Output);
+        }));
+    }
+
     private string BuildCustomMappedSubsetInput()
     {
         if (string.IsNullOrWhiteSpace(Step.InputMappingJson))
             return ApplyBudget(FullWorkflowHistory(), relevance: null);
 
-        string? mapped = ExpressionEvaluator.ApplyInputMapping(AccumulatedOutput, Step.InputMappingJson);
+        // A receipt step's meta.receipt is for the code that checks ids: the mapping runs over the output without it, and what it
+        // produced is cleaned once more in case the mapping assembled it from elsewhere.
+        string? mapped = ExpressionEvaluator.ApplyInputMapping(
+            ReelBolt.Shared.Workflows.VideoEvents.ReceiptOffers.WithoutOffers(AccumulatedOutput), Step.InputMappingJson);
         if (string.IsNullOrWhiteSpace(mapped))
             return ApplyBudget(FullWorkflowHistory(), relevance: null);
 
-        return mapped;
+        return ReelBolt.Shared.Workflows.VideoEvents.ReceiptOffers.WithoutOffers(mapped);
     }
 
     private IReadOnlyList<int> ParseSelectedStepOrders()

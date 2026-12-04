@@ -69,6 +69,9 @@ public sealed record AccountExportBuildResult(
 /// </summary>
 public sealed class AccountExportService : BackgroundService
 {
+    /// <summary>The <c>WorkflowStep.*ConfigJson</c> columns the export leaves out, with the reason. Empty: a person's own step configuration is exported whole.</summary>
+    internal static readonly IReadOnlyDictionary<string, string> StepConfigColumnsNotExported = new Dictionary<string, string>();
+
     /// <summary>A marker object (never a zip) recording when the user last asked.</summary>
     public const string MarkerFileName = "request.json";
 
@@ -650,7 +653,10 @@ public sealed class AccountExportService : BackgroundService
             s.PinInsertConfigJson,
             s.AudioCleanupConfigJson,
             s.VideoEnhanceConfigJson,
-            s.ImageGenerateConfigJson
+            s.ImageGenerateConfigJson,
+            s.TimelineRenderConfigJson,
+            s.DailiesRoomConfigJson,
+            s.TeamConfigJson
         }), steps.Count);
 
         bool RunUnavailable(WorkflowExecution e) =>

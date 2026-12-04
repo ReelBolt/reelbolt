@@ -19,7 +19,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/gorilla/mux"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // ── a device registry that is not Postgres ───────────────────────────────────

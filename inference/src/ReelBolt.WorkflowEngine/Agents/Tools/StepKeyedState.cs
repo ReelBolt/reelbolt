@@ -44,6 +44,24 @@ internal sealed class StepCallCounter
 
     public int Increment() => Interlocked.Increment(ref _calls);
 
+    private long _tokens;
+    private int _receipt; // 0 unknown, 1 receipt run, 2 full run
+
+    /// <summary>True once a read of this step found a receipt analysis, so later reads refuse over budget before loading anything.</summary>
+    public bool KnownReceipt => Volatile.Read(ref _receipt) == 1;
+
+    /// <summary>Notes whether the step's analysis is a receipt.</summary>
+    public void NoteReceipt(bool receipt) => Volatile.Write(ref _receipt, receipt ? 1 : 2);
+
+    /// <summary>Reads taken in this step so far.</summary>
+    public int Calls => Volatile.Read(ref _calls);
+
+    /// <summary>Read tokens answered in this step so far (a Receipt run's budget, in place of the call count).</summary>
+    public long Tokens => Interlocked.Read(ref _tokens);
+
+    /// <summary>Counts <paramref name="tokens"/> read tokens against the step.</summary>
+    public void AddTokens(long tokens) => Interlocked.Add(ref _tokens, tokens);
+
     /// <summary>What to do with a call: run it (with the cursor to use), or answer that it was already returned.</summary>
     public (bool Run, string? Cursor) Admit(string readKey, string? cursor)
     {

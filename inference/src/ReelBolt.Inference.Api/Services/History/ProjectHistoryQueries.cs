@@ -95,6 +95,9 @@ public static class ProjectHistoryRestoreReasons
 
     /// <summary>The stored timeline document no longer passes <c>EditTimelineValidator</c>.</summary>
     public const string TimelineInvalid = "TIMELINE_INVALID";
+
+    /// <summary>A hard-deleted timeline snapshotted before seeds were tracked, in a project that has used censoring (or whose check could not be read).</summary>
+    public const string CensorNotCarried = "CENSOR_NOT_CARRIED";
 }
 
 /// <summary>The <c>notices[].code</c> values of contract section 8 step 7.</summary>

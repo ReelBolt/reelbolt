@@ -6,6 +6,7 @@ using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Metering;
 using ReelBolt.Shared.IntegrationEvents;
 using ReelBolt.WorkflowEngine.Data;
+using ReelBolt.WorkflowEngine.Execution;
 using ReelBolt.WorkflowEngine.Services.Storage;
 using ReelBolt.WorkflowEngine.Services.Video;
 
@@ -23,6 +24,7 @@ public class MediaAnalysisConsumer : IConsumer<MediaAnalysisRequested>
     private readonly IDbContextFactory<WorkflowEngineDbContext> _dbFactory;
     private readonly IProjectFileWorkspace _workspace;
     private readonly IScratchDiskGuard? _scratchGuard;
+    private readonly IWorkflowExecutionContextAccessor? _executionContext;
     private readonly MediaAnalysisService _analysis;
     private readonly IMediaDerivativeProgressSink _progress;
     private readonly VideoEditingOptions _options;
@@ -36,8 +38,10 @@ public class MediaAnalysisConsumer : IConsumer<MediaAnalysisRequested>
         IOptions<VideoEditingOptions> options,
         ILogger<MediaAnalysisConsumer> logger,
         IScratchDiskGuard? scratchGuard = null,
-        MediaAnalysisInFlight? inFlight = null)
+        MediaAnalysisInFlight? inFlight = null,
+        IWorkflowExecutionContextAccessor? executionContext = null)
     {
+        _executionContext = executionContext;
         _scratchGuard = scratchGuard;
         _inFlight = inFlight;
         _dbFactory = dbFactory;
@@ -96,20 +100,27 @@ public class MediaAnalysisConsumer : IConsumer<MediaAnalysisRequested>
                 // The scope attributes the transcription's metered usage to the organization (source Editor) and
                 // totals its credits, which the API settles the up-front hold against. Free kinds meter nothing.
                 IReadOnlyList<MediaAnalysisKindOutcome> fresh;
+                // Provider resolution is organization-scoped through this ambient context (EngineInferenceTenantAccessor reads it).
+                // Without it a run sees only the platform's providers, while the API priced the organization's own: the model
+                // that runs must be the model that was priced, so the request's organization is opened for the whole analysis.
+                using IDisposable tenancy = _executionContext?.BeginScope(
+                    message.RequestId, message.ProjectId, message.RequestId.ToString("N"), message.OrganizationId)
+                    ?? MediaAnalysisNullScope.Instance;
                 using (UsageScope.Begin(message.OrganizationId, message.ProjectId, null, null, message.UserId, UsageSource.Editor))
                 {
                     UsageScopeState? scope = UsageScope.Current;
                     fresh = await _analysis.AnalyseAsync(
                         local, todo, language.Length == 0 ? null : language, message.HeldSeconds,
                         (kind, percent) => Report(message, MediaDerivativeProgressStage.Analysis, kind, percent),
-                        context.CancellationToken).ConfigureAwait(false);
+                        context.CancellationToken, message.HeldCalls,
+                        new ShotCaptionRun(message.OrganizationId, _executionContext?.Current?.OrganizationId, message.CaptionPricing)).ConfigureAwait(false);
                     long spent = scope?.RunningCreditsMillis ?? 0;
                     bool unpriced = scope?.SawUnpricedPlatformUsage == true;
-                    fresh = fresh.Select(o => o.Kind == MediaAnalysisKinds.Transcript && o.Ok ? o with { ActualMillis = spent, UnpricedUsage = unpriced } : o).ToList();
+                    fresh = fresh.Select(o => o.Kind is MediaAnalysisKinds.Transcript or MediaAnalysisKinds.ShotCaptions && o.Ok ? o with { ActualMillis = spent, UnpricedUsage = unpriced } : o).ToList();
                 }
 
                 outcomes.AddRange(fresh);
-                foreach (MediaAnalysisKindOutcome failed in fresh.Where(o => !o.Ok))
+                foreach (MediaAnalysisKindOutcome failed in fresh.Where(o => !o.Ok && !o.NotApplicable))
                     Report(message, MediaDerivativeProgressStage.AnalysisFailed, failed.Reason, null);
             }
         }
@@ -189,4 +200,14 @@ public sealed class MediaAnalysisInFlight : ReelBolt.Shared.Drain.IDrainWorkSour
     public void Enter() => Interlocked.Increment(ref _count);
 
     public void Exit() => Interlocked.Decrement(ref _count);
+}
+
+/// <summary>The scope of a run with no execution-context accessor registered: nothing to open, nothing to close.</summary>
+internal sealed class MediaAnalysisNullScope : IDisposable
+{
+    public static readonly MediaAnalysisNullScope Instance = new();
+
+    public void Dispose()
+    {
+    }
 }

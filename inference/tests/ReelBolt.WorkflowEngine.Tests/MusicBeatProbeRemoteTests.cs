@@ -13,6 +13,7 @@ using ReelBolt.WorkflowEngine.Services.Compute;
 using ReelBolt.WorkflowEngine.Tests.Compute;
 using ReelBolt.WorkflowEngine.Services.Storage;
 using ReelBolt.WorkflowEngine.Services.Video;
+using ReelBolt.WorkflowEngine.Tests.TestSupport;
 using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests;
@@ -155,20 +156,14 @@ public class MusicBeatProbeRemoteTests
     /// <summary>Serves one body on a loopback port, standing in for the presigned object-storage GET.</summary>
     private sealed class LoopbackObjectServer : IDisposable
     {
-        private readonly HttpListener _listener = new();
+        private readonly LoopbackHttpListener _bound;
+        private readonly HttpListener _listener;
 
         public LoopbackObjectServer(byte[] body)
         {
-            int port;
-            using (var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0))
-            {
-                probe.Start();
-                port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            }
-
-            Url = $"http://127.0.0.1:{port}/staging";
-            _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-            _listener.Start();
+            _bound = LoopbackHttpListener.Start();
+            _listener = _bound.Listener;
+            Url = $"{_bound.BaseUrl}/staging";
             _ = Task.Run(async () =>
             {
                 try
@@ -187,6 +182,6 @@ public class MusicBeatProbeRemoteTests
 
         public string Url { get; }
 
-        public void Dispose() => _listener.Close();
+        public void Dispose() => _bound.Dispose();
     }
 }

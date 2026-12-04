@@ -17,6 +17,27 @@
     "pickTracks": "Pick the music track and at least one voice track."
   },
   "loudness": {
+    "documentTarget": "Loudness target in the timeline",
+    "documentTargetHint": "Saved with the timeline and used by the render. The local target below is only a convenience.",
+    "documentTargetUnset": "Not set",
+    "documentTargetSaved": "Loudness target {target}",
+    "documentTargetCleared": "Loudness target cleared",
+    "documentDriven": "Using {target} from the timeline. Pick another word above to change it.",
+    "documentOff": "The timeline sets no loudness target, so Match target is unavailable.",
+    "summaryOff": "No loudness target in the timeline. Pick a word above to set one.",
+    "measuredNoTarget": "Measured {lufs} LUFS. No loudness target is set.",
+    "words": {
+      "off": "Off",
+      "streaming": "Streaming",
+      "broadcast": "Broadcast",
+      "social": "Social"
+    },
+    "wordHints": {
+      "off": "No loudness target",
+      "streaming": "Online streaming services",
+      "broadcast": "TV and radio",
+      "social": "Instagram, TikTok, YouTube"
+    },
     "targets": {
       "social": {
         "label": "Social",

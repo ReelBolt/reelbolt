@@ -299,7 +299,8 @@ public static class ProviderCapabilityUsage
                 InferenceProviderCapability.VideoOutpaint,
 
                 // Talking-head lip-sync: fal hosts the talking-head video models (FalAiVideoCatalog, Job == TalkingHead).
-                InferenceProviderCapability.LipSync
+                InferenceProviderCapability.LipSync,
+                InferenceProviderCapability.Transcription
             ],
             [InferenceProviderKind.OpenJev] = [InferenceProviderCapability.Decision],
             [InferenceProviderKind.FishAudio] =

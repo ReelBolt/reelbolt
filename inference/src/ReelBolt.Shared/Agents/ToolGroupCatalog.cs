@@ -152,8 +152,52 @@ public static class ToolGroupCatalog
         [
             "LookAtMoment"
         ],
+        ToolGroup.AnalysisRead =>
+        [
+            "GetVideoOutline", "ListVideoShots", "ListVideoPlacements", "ListInsertRegions", "ListTrackedObjects",
+            "ListOverlayWindows", "ListGeneratedClips"
+        ],
+        ToolGroup.StepOutputRead =>
+        [
+            "ReadAnalysisSection"
+        ],
+        // The shared project engine's write and read tools (never in a static grant; see TimelineStepAmbient). Slices that add a
+        // tool (team, workshop) append its name to the matching list below.
+        ToolGroup.TimelineWrite =>
+        [
+            "KeepSpans", "RemoveSpan", "PlaceMusic", "PlaceSound", "AddTitle", "AddGraphicAsset", "PinScreen", "SetLook", "AddMove",
+            "FollowSubject", "AddRamp", "AddFlash", "ApplyRegionEffect", "ReviseItem", "RemoveItem", "AddNote"
+        ],
+        ToolGroup.TimelineRead =>
+        [
+            "ReadTimeline", "DescribeTimelineItem", "ListTimelineChanges", "CheckTimeline"
+        ],
+        // The team session's tools (see TeamSessionAmbient): never in a static grant.
+        ToolGroup.Team =>
+        [
+            "ResolveNote", "HandOff", "AskTeammate", "PostToTeam", "ReadTeamBoard", "DeclareDone", "AskCustomer", "RequestStation"
+        ],
         _ => throw new ArgumentOutOfRangeException(nameof(group), group, "Unknown ToolGroup.")
     };
+
+    /// <summary>
+    /// The agent types that read the VideoAnalyze view today, and so are given the analysis read tools when the run's newest
+    /// analysis is a receipt (view mode Receipt). Room seats are these same types.
+    /// </summary>
+    public static readonly IReadOnlySet<AgentType> ReceiptReadAgents = new HashSet<AgentType>
+    {
+        AgentType.VideoStoryEditor, AgentType.VideoEditDirector, AgentType.MotionGraphicsPlanner, AgentType.MotionGraphicsDirector,
+        AgentType.SoundDesigner, AgentType.MusicSupervisor, AgentType.MotionDirector, AgentType.Colorist, AgentType.ColorGradeDirector,
+        AgentType.OverlayPlanner, AgentType.NarrationWriter, AgentType.NarrationTranslator, AgentType.ShotDirector,
+        AgentType.PickupPlanner, AgentType.VideoReviewAgent, AgentType.TakeSelector, AgentType.DailiesDirector
+    };
+
+    /// <summary>
+    /// The groups added to <paramref name="agentType"/> on top of <see cref="GroupsFor"/> in a run whose newest analysis is a
+    /// receipt: the analysis read tools plus the events and footage reads. Empty for every other type. A Full run never asks.
+    /// </summary>
+    public static IReadOnlyList<ToolGroup> ReceiptGroupsFor(AgentType agentType) =>
+        ReceiptReadAgents.Contains(agentType) ? [ToolGroup.AnalysisRead, ToolGroup.EventsRead, ToolGroup.FootageRead] : [];
 
     /// <summary>
     /// The scoping decision itself — which <see cref="ToolGroup"/>s a built-in

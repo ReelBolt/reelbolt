@@ -85,7 +85,7 @@ public class VideoGenerateOrphanAbandonTests
             StepOrder = 1,
             StepType = StepType.VideoGenerate
         });
-        DateTime earlier = DateTime.UtcNow.AddMinutes(-30);
+        DateTime earlier = Noon.UtcDateTime.AddMinutes(-30);
         db.WorkflowStepResults.Add(new WorkflowStepResult
         {
             Id = a.EarlierResultId,
@@ -93,7 +93,7 @@ public class VideoGenerateOrphanAbandonTests
             WorkflowStepId = a.StepId,
             Status = earlierStatus,
             ExecutedAt = earlier,
-            SupersededAt = earlierSuperseded ? DateTime.UtcNow.AddMinutes(-1) : null
+            SupersededAt = earlierSuperseded ? Noon.UtcDateTime.AddMinutes(-1) : null
         });
         db.WorkflowStepResults.Add(new WorkflowStepResult
         {
@@ -111,7 +111,7 @@ public class VideoGenerateOrphanAbandonTests
         ExternalGenerationJobStatus status = ExternalGenerationJobStatus.Reserved, string? requestHash = null)
     {
         Guid id = Guid.NewGuid();
-        DateTime createdAt = DateTime.UtcNow.AddMinutes(-20);
+        DateTime createdAt = Noon.UtcDateTime.AddMinutes(-20);
         await using var db = factory.CreateDbContext();
         db.ExternalGenerationJobs.Add(new ExternalGenerationJob
         {
@@ -131,14 +131,17 @@ public class VideoGenerateOrphanAbandonTests
         return id;
     }
 
+    private static readonly DateTimeOffset Noon = new(2026, 6, 15, 12, 0, 0, TimeSpan.Zero);
+
     private static VideoGenerationBudgetGate Gate(
-        IDbContextFactory<WorkflowEngineDbContext> factory, decimal daily = 1_000_000m, decimal global = 1_000_000m, int maxAbandons = 1) =>
+        IDbContextFactory<WorkflowEngineDbContext> factory, decimal daily = 1_000_000m, decimal global = 1_000_000m, int maxAbandons = 1,
+        DateTimeOffset? now = null) =>
         new(factory, Options.Create(new VideoGenerationOptions
         {
             DailyBudgetCredits = daily,
             GlobalDailyBudgetCredits = global,
             MaxAbandonsPerTake = maxAbandons
-        }));
+        }), null, new FixedTime { Now = now ?? Noon });
 
     private static VideoGenerationReservationRequest Request(Attempts a, decimal stepCap = 100_000m) =>
         new(a.ProjectId, a.ExecutionId, a.CurrentResultId, Guid.NewGuid(), stepCap,
@@ -250,6 +253,38 @@ public class VideoGenerateOrphanAbandonTests
         Jobs(factory).Should().ContainSingle();
     }
 
+    [Theory]
+    [InlineData(23, 59, 59)]
+    [InlineData(0, 0, 1)]
+    public async Task The_abandoned_amount_counts_toward_the_day_the_reservation_is_judged_on_either_side_of_midnight(int hour, int minute, int second)
+    {
+        var factory = new SharedInMemoryDbFactory();
+        DateTimeOffset now = new(2026, 6, 15, hour, minute, second, TimeSpan.Zero);
+        Attempts a = await SeedAttemptsAsync(factory, resumeCount: 1);
+        await using (var db = factory.CreateDbContext())
+        {
+            db.ExternalGenerationJobs.Add(new ExternalGenerationJob
+            {
+                Id = Guid.NewGuid(),
+                ExecutionId = a.ExecutionId,
+                StepResultId = a.EarlierResultId,
+                ProjectId = a.ProjectId,
+                ClipId = "clip-1",
+                RequestHash = Hash1,
+                Status = ExternalGenerationJobStatus.Reserved,
+                CostEstimate = TakeEstimate,
+                CreatedAt = now.UtcDateTime.AddSeconds(-1),
+                UpdatedAt = now.UtcDateTime.AddSeconds(-1)
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var reservation = await Gate(factory, now: now).ReserveAsync(Request(a), CancellationToken.None);
+
+        reservation.Allowed.Should().BeTrue(reservation.DenyReason);
+        reservation.ProjectSpentToday.Should().Be(TakeEstimate);
+    }
+
     [Fact]
     public async Task The_abandoned_amount_keeps_counting_toward_the_daily_and_global_caps()
     {
@@ -355,7 +390,7 @@ public class VideoGenerateOrphanAbandonTests
                 Status = ExternalGenerationJobStatus.Reserved,
                 CostEstimate = 60m,
                 CostUnit = ExternalGenerationJob.GpuSecondsUnit,
-                CreatedAt = DateTime.UtcNow.AddMinutes(-20)
+                CreatedAt = Noon.UtcDateTime.AddMinutes(-20)
             });
             await db.SaveChangesAsync();
         }
@@ -366,7 +401,7 @@ public class VideoGenerateOrphanAbandonTests
         {
             DailyGpuMinutes = dailyMinutes,
             GlobalDailyGpuMinutes = 1_000m
-        }));
+        }), null, new FixedTime { Now = Noon });
 
         // One minute of GPU fits the orphan only, not its re-buy.
         var denied = await GpuGate(1m).ReserveAsync(GpuRequest(), CancellationToken.None);

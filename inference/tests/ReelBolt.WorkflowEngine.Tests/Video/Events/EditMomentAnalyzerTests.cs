@@ -5,6 +5,7 @@ using AwesomeAssertions;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.VideoEvents;
 using ReelBolt.WorkflowEngine.Services.Video.Events;
+using ReelBolt.WorkflowEngine.Tests;
 using ReelBolt.WorkflowEngine.Tests.Quality;
 using Xunit;
 
@@ -567,16 +568,28 @@ public class EditMomentAnalyzerTests
     }
 
     [Fact]
-    public void Combining_a_large_pile_of_events_is_fast()
+    public void Combining_a_large_pile_of_events_is_linear_and_keeps_each_event_once_in_order()
     {
-        List<VideoEvent> classified = [.. Enumerable.Range(0, 200_000).Select(i => new VideoEvent(VideoEventType.Hit, i * 2, null, null, 0.5, VideoEventOrigin.Pixels, 0.6))];
-        List<VideoEvent> moments = [.. Enumerable.Range(0, 100_000).Select(i => new VideoEvent(VideoEventType.Transition, i * 4 + 1, null, null, 0.9, VideoEventOrigin.Pixels, 0.9))];
-        System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+        ComplexityGuard.AssertNearLinear(
+            n =>
+            {
+                List<VideoEvent> sizedClassified = [.. Enumerable.Range(0, n).Select(i => new VideoEvent(VideoEventType.Hit, i, null, null, 0.5, VideoEventOrigin.Pixels, 0.6))];
+                List<VideoEvent> sizedMoments = [.. Enumerable.Range(0, n).Select(i => new VideoEvent(VideoEventType.Transition, 1_000_000 + (i * 2), null, null, 0.9, VideoEventOrigin.Pixels, 0.9))];
+                MomentEvents.NearProbe probe = new();
+                return (() =>
+                {
+                    probe.Reset();
+                    MomentEvents.Combine(sizedClassified, sizedMoments, inFilmedShot: null, MomentEvents.ReferenceFps, probe);
+                }, () => probe.Comparisons);
+            },
+            2_000,
+            name: "combine-near-comparisons");
+
+        List<VideoEvent> classified = [.. Enumerable.Range(0, 200_000).Select(i => new VideoEvent(VideoEventType.Hit, i, null, null, 0.5, VideoEventOrigin.Pixels, 0.6))];
+        List<VideoEvent> moments = [.. Enumerable.Range(0, 100_000).Select(i => new VideoEvent(VideoEventType.Transition, 1_000_000 + (i * 2), null, null, 0.9, VideoEventOrigin.Pixels, 0.9))];
 
         List<VideoEvent> combined = MomentEvents.Combine(classified, moments);
 
-        watch.Stop();
-        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
-        combined.Should().Contain(e => e.Type == VideoEventType.Transition);
+        combined.Should().Equal([.. classified, .. moments]);
     }
 }

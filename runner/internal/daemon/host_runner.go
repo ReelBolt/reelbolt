@@ -7,9 +7,9 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent/media"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent/media"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/governor"
+	"github.com/ReelBolt/reelbolt/runner/internal/governor"
 )
 
 // hostRunner runs ffmpeg and ffprobe as host processes with this runner's

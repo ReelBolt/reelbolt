@@ -47,7 +47,8 @@ public static class KeyframeExpressionBuilder
         double fallback,
         long originFrame,
         double fps,
-        string timeVariable = "t")
+        string timeVariable = "t",
+        int? maxKeys = null)
     {
         if (fps <= 0) throw new ArgumentOutOfRangeException(nameof(fps), fps, "fps must be positive.");
 
@@ -56,10 +57,11 @@ public static class KeyframeExpressionBuilder
             return Num(fallback);
         }
 
-        if (keys.Count > EditTimelineValidator.MaxKeyframes)
+        int ceiling = maxKeys ?? EditTimelineValidator.MaxKeyframes;
+        if (keys.Count > ceiling)
         {
             throw new ArgumentOutOfRangeException(
-                nameof(keys), keys.Count, $"At most {EditTimelineValidator.MaxKeyframes} keyframes per parameter.");
+                nameof(keys), keys.Count, $"At most {ceiling} keyframes per parameter.");
         }
 
         // Keys must be strictly increasing in frame; the validator enforces this on the document,
@@ -148,6 +150,7 @@ public static class KeyframeExpressionBuilder
         InterpKind.EaseInCubic => $"pow({u},3)",
         InterpKind.EaseOutCubic => $"(1-pow(1-{u},3))",
         InterpKind.EaseInOutCubic => $"if(lt({u},0.5),4*pow({u},3),1-pow(-2*{u}+2,3)/2)",
+        InterpKind.Smoothstep => $"(({u})*({u})*(3-2*({u})))",
         InterpKind.Step => "0",
         _ => throw new ArgumentOutOfRangeException(nameof(interp), interp, "Unsupported interpolation kind.")
     };

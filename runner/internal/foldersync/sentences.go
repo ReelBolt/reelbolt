@@ -6,7 +6,7 @@ import (
 	"net"
 	"os"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/deviceapi"
+	"github.com/ReelBolt/reelbolt/runner/internal/deviceapi"
 )
 
 // The sentences a person reads about a folder. The Folders screen, the tray

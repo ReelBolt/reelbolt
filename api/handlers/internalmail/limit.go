@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/services"
+	"github.com/ReelBolt/reelbolt/services"
 	"gorm.io/gorm"
 )
 

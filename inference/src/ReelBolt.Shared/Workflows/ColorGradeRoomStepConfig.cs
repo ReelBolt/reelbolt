@@ -90,7 +90,9 @@ public sealed record ColorGradeRoomStepConfig(
         "turn and records the answers without changing the schedule or termination. Adaptive is " +
         "declared but NOT IMPLEMENTED: it currently behaves exactly like Questions, nothing acts " +
         "on the answers, and it is reserved for a later phase.")]
-    RoomDecisionMode DecisionScheduling = RoomDecisionMode.Off) : IRoomStepConfig
+    RoomDecisionMode DecisionScheduling = RoomDecisionMode.Off,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    bool TeamMode = false) : IRoomStepConfig
 {
     /// <summary>
     /// The three built-in seats used whenever <see cref="Seats"/> is null/empty, dividing the

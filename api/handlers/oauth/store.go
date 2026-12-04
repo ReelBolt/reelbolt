@@ -5,9 +5,9 @@ import (
 	"errors"
 	"time"
 
+	"github.com/ReelBolt/reelbolt/database"
+	"github.com/ReelBolt/reelbolt/models"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/database"
-	"github.com/vecchiotom/reelbolt/models"
 	"gorm.io/gorm"
 )
 

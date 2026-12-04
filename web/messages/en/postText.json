@@ -90,5 +90,11 @@
     "noFrames": "No frames were made.",
     "noWebSearch": "Web search is not set up, so the writer's own tags are used.",
     "searchUnusable": "This search provider is not usable here, so the writer's own tags are used."
+  },
+  "egress": {
+    "title": "Reading the video needs the project's media agreement",
+    "body": "Reading the video of this project needs the project's media agreement, given once on the Avatars tab. Until then you can write the text without reading the video.",
+    "open": "Open the Avatars tab",
+    "off": "Turn off \"Also read the video\""
   }
 }

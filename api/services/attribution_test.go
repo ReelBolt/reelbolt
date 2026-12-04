@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ReelBolt/reelbolt/models"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/models"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )

@@ -57,7 +57,7 @@ public class RegionEffectsContractTests
     {
         Paths(Clip(Enumerable.Range(0, 5).Select(_ => Effect()).ToList())).Should().Contain("tracks[0].items[0].regionEffects");
         Paths(Clip([Effect("sparkle")])).Should().Contain("tracks[0].items[0].regionEffects[0].effect");
-        Paths(Clip([Effect(strength: 1.1)])).Should().Contain("tracks[0].items[0].regionEffects[0].strength");
+        Paths(Clip([Effect(strength: 2.1)])).Should().Contain("tracks[0].items[0].regionEffects[0].strength");
         Paths(Clip([Effect(strength: double.NaN)])).Should().Contain("tracks[0].items[0].regionEffects[0].strength");
         Paths(Clip([new RegionClipEffect("blur", 0.5, new ShapeMask())])).Should().Contain("tracks[0].items[0].regionEffects[0].mask");
         Paths(Clip([Effect(step: StepB)])).Should().Contain("tracks[0].items[0].regionEffects[0].mask.analysisStepResultId");

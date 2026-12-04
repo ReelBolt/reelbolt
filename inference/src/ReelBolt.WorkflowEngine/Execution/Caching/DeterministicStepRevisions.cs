@@ -56,7 +56,8 @@ public static class DeterministicStepRevisions
         // once rather than replaying raw names to a downstream agent.
         // events-1 (video events analysis): view.events / meta.events / the artifact's merged Events (AnalyzeEvents). UNCONDITIONAL like the other tags: an analysis cached before the flag existed re-runs once.
         // outline-1 (progressive context): view.outline / view.sectionEvents / meta.outline (Outline); the events digest joins the outline digest. UNCONDITIONAL like events-1.
-        StepType.VideoAnalyze => "2026-10-17.insert-smoothing-content-sub-shots-6+prompted-region-effects-1+mask-gap-check-2+reacquire-slots-3+match-scope-4+mask-scope-key-5+source-identity-6+run-brief-source-1+display-rotation-7+display-upright-9+hdr-tonemap-2+analysis-copy-3+untrusted-view-names-1+events-1+outline-1+view-coverage-1+speech-outline-1+edit-moments-1+tap-seed-1",
+        // word-timings-1 (VideoAnalyze): word timings are also read from segment-nested words, so a cached analysis of the same audio may now carry words.
+        StepType.VideoAnalyze => "2026-10-17.insert-smoothing-content-sub-shots-6+prompted-region-effects-1+mask-gap-check-2+reacquire-slots-3+match-scope-4+mask-scope-key-5+source-identity-6+run-brief-source-1+display-rotation-7+display-upright-9+hdr-tonemap-2+analysis-copy-3+untrusted-view-names-1+events-1+outline-1+view-coverage-1+speech-outline-1+edit-moments-1+tap-seed-1+word-source-index-1+word-timings-1",
         // Project-file insert content, content fit, matted-content padding, plate keyframes,
         // censoring, whole-source compiles; dense (balanced-tree) insert keyframe expressions;
         // burned captions, voiceover.headroom / voiceover.wer facts, dialogue gating, pickups; seam
@@ -108,11 +109,21 @@ public static class DeterministicStepRevisions
         // overlay-geometry-1 (VideoCompile): graphics.appliedOverlays[] also records startSec/endSec and, for a plain-text overlay, the drawn box (x,y,w,h in output pixels) and its text/box colours; the picture is unchanged, the tag keeps earlier cache entries from standing in for the richer compile summary.
         // speed-ramps-1 (VideoCompile): a speedRamps entry retimes the finished program at the event; configs without it are unchanged.
         // event-moves-1 (VideoCompile): an eventMoves entry expands into reframes at the event's frame; configs without it are unchanged.
+        // sentence-cuts-1 (VideoCompile): a kept span that starts or ends inside a sentence or clause is widened to its boundaries (or dropped as cut_inside_sentence when widening would break the target length), so speech films' cuts move; SnapCutsToSpeech=false and films with no speech are unchanged.
         // speech-safe-cuts-1 (VideoCompile): a final cut that landed inside a spoken word moves to the word edge (preferring a pause) unless SnapCutsToSpeech is false; the EDL spans move with it.
         // film-quality-1 (VideoCompile): a beat-synced program keeps its snapped cuts (the speech-safe pass is skipped; beatSync.maxOffsetMs reports the rendered offset); a music mix with no LoudnessTarget is normalised to Web; the sole-soundtrack bed is -6 dB, not -1. film-quality-2: a beat-synced program keeps hard cuts whatever the transition policy (an overlapping seam shifted later cuts off the beat), and a failed loudness pass falls back to a true-peak limiter.
         // take-shot-numbering-1 (VideoCompile): the dailies take filter numbers a shot by its clip id (v{n}), not by the one-based manifest shotIndex read as zero-based, so an unselected take of the last selected shot is dropped instead of placed.
         // beat-lock-bounded-1 (VideoCompile): a beat-lock snap removes at most one bar (a drop further back is skipped), and the music bed spans the whole program including a generated cold open / end card (mixed after the concat).
-        StepType.VideoCompile => "2026-10-19.whole-shots-target-length-27+prompted-region-effects-1+reframe-knots-28+mask-gap-check-2+run-brief-length-1+transcript-captions-1+voiceover-speech-guard-1+display-rotation-8+hdr-tonemap-2+stream-copy-reencode-1+vfr-sync-1+media-overlays-1+untrusted-view-names-1+follow-subject-1+reframe-visible-anchor-1+reframe-owns-safe-area-1+region-mask-span-fit-1+explicit-output-fit-1+region-effect-object-radius-1+follow-keep-inside-1+canvas-overlays-1+region-mask-crop-geometry-1+event-moves-1+flash-glow-1+speed-ramps-1+event-cut-1+event-graphics-1+sfx-events-1+speech-safe-cuts-1+speech-coverage-1+overlay-geometry-1+film-quality-2+take-shot-numbering-1+beat-lock-bounded-1",
+        // motion-reason-1 (VideoCompile, S47): a motion-plan cue is applied only with a closed reason (followSubject/followCursor/emphasis/event) that resolves against the analysis; a cue without one is dropped (motion_without_reason), so a plan that used to render moves can now render fewer.
+        // sentence-end-snap-1 (VideoCompile): a last span that ends inside a speech unit moves to that unit's end plus the speech-safe tail, or back at most one unit (never more than 6 s); an end already in a pause is untouched. A beat-synced program keeps its bar-locked cut and the output reports endSnap at top level. SnapCutsToSpeech=false and films with no word timings are unchanged.
+        // speech-units-1 (VideoCompile): a source with segments but no word timings gets speech units from its one-token segments (used as words) or from segments split at pauses; the step output names each source's unit source.
+        // snap-cuts-1 (VideoCompile): the sentence pass snaps an edge to a unit boundary only within a small reach, never widens into footage the editor cut and never drops a kept span; edges out of reach are reported.
+        // length-at-units-2 (VideoCompile, S57): the target-length fit ends each shortened span on a speech-unit boundary, never past a span's last editor keep (a merged span over the cap is split at its keeps and each keep's tail is trimmed) (running over the target and reporting it, never cutting mid-unit); lengthFit.atUnits lists every shortened span with its reason.
+        // end-snap-reach-2 (VideoCompile, S57): the end-on-a-sentence snap moves the last end forward or back only within 0.30 s, never into footage another kept span of the same source covers and never past the source end; otherwise the end stays and the output names why (unsnapped).
+        // editor-list-order-1 (VideoCompile): when the author allows the editor's order (AllowEditorOrder) and the editor's list is out of source order with no order word, the list plays as written (keepOrder.reason = editor_list_out_of_order); a sort the compile still makes now carries spanNormalization.reorderReason.
+        // inverted-span-2 (VideoCompile): a Keep span whose end id comes before its start id by no more than the sentence pass's reach (0.30 s) plays the range covering both ids (spanNormalization.invertedSpans / invertedSpanIds with gapSec, warning inverted_span_normalized); a wider gap fails INVERTED_SPAN instead of INVALID_SPAN; the story editor's one in-step correction now also runs on a Full view.
+        StepType.VideoCompile => "2026-10-19.whole-shots-target-length-27+prompted-region-effects-1+reframe-knots-28+mask-gap-check-2+run-brief-length-1+transcript-captions-1+voiceover-speech-guard-1+display-rotation-8+hdr-tonemap-2+stream-copy-reencode-1+vfr-sync-1+media-overlays-1+untrusted-view-names-1+follow-subject-1+reframe-visible-anchor-1+reframe-owns-safe-area-1+region-mask-span-fit-1+explicit-output-fit-1+region-effect-object-radius-1+follow-keep-inside-1+canvas-overlays-1+region-mask-crop-geometry-1+event-moves-1+flash-glow-1+speed-ramps-1+event-cut-1+event-graphics-1+sfx-events-1+speech-safe-cuts-1+speech-coverage-1+overlay-geometry-1+film-quality-2+take-shot-numbering-1+beat-lock-bounded-1+sentence-cuts-1+speech-node-1+motion-reason-1+sentence-end-snap-1+speech-units-1+snap-cuts-1+length-at-units-2+end-snap-reach-2+editor-list-order-1+inverted-span-2+dipcut-windowed-1+length-fill-1+motion-timeline-carry-1",
+        // dipcut-windowed-1 (VideoCompile): a dip-cut seam on the single-pass cut now darkens only its own window; before, one dip blackened the whole program.
         // run-brief-language-voice-1: the brief fills Language / ProjectVoiceId and voice mode none skips the step.
         // run-brief-length-1 (VideoCompile) and run-brief-source-1 (VideoAnalyze): the brief fills TargetDurationSec / the ASR language hint.
         // Lines carry their sanitized spoken text and anchor id (what captions are cut from);
@@ -148,7 +159,7 @@ public static class DeterministicStepRevisions
         StepType.GraphicsRoom => "2026-11-10.outline-ids-1",
         StepType.ColorGradeRoom => "2026-11-10.outline-ids-2",
         // First revision: the loudness node carries checks[] (LoudnessAssessor findings, silence pass).
-        StepType.TimelineRender => "2026-11-10.loudness-checks-1",
+        StepType.TimelineRender => "2026-11-10.loudness-checks-1+motion-timeline-carry-1",
         _ => string.Empty
     };
 
@@ -176,6 +187,9 @@ public static class DeterministicStepRevisions
         // conditional and every other compile keeps its cache key.
         if (stepType == StepType.VideoCompile)
         {
+            // motion-reason-1: only a compile with EnableMotion on can change (a plan cue without a resolving reason is dropped).
+            if (TryReadBoolProperty(configJson, "enableMotion", IsTrue))
+                tag += "+motion-reason-1";
             if (UsesBeatSync(configJson))
                 tag += "+beat-sync-target-1";
             // cutaway-clip-start-1: a generated cutaway clip starts at its window (frame 0 on the window's first frame, whole-frame
@@ -219,8 +233,18 @@ public static class DeterministicStepRevisions
             return tag;
         }
 
+        // run-timeline-render-1: a render of the run timeline's head (not a stored editor timeline) renders what the run's batches
+        // folded to. Conditional, so every stored-timeline render keeps its key.
+        if (stepType == StepType.TimelineRender && TryReadBoolProperty(configJson, ReelBolt.Shared.Workflows.RunTimeline.RunTimelineConfigKeys.UseRunTimeline, IsTrue))
+            return tag + "+run-timeline-render-1";
+
         if (stepType != StepType.VideoAnalyze)
             return tag;
+
+        // cursor-tracks-1: an analysis that derives cursor tracks (opt-in DeriveCursorTracks) gains u{n} tracks in the artifact.
+        // Only such a config changes, so every other analysis keeps its cache key and its bytes.
+        if (TryReadBoolProperty(configJson, "deriveCursorTracks", IsTrue))
+            tag += "+cursor-tracks-1";
 
         if (UsesSensitiveSceneDetection(configJson))
             tag += "+sensitive-scenes-1";
@@ -277,8 +301,17 @@ public static class DeterministicStepRevisions
         if (TryReadBoolProperty(configJson, "analyzeMusicBeats", IsTrue))
             tag += "+music-beat-read-1";
 
+        // receipt-view-1 (shared-project-engine phase 1): a Receipt-mode analysis hands the agents a receipt in place of the
+        // bounded view, so the same config produces a different output. Conditional on viewMode being Receipt; a Full (or
+        // absent) mode keeps today's cache key and is never re-analysed for this.
+        if (UsesReceiptView(configJson))
+            tag += "+receipt-view-1";
+
         return tag;
     }
+
+    /// <summary>True when the VideoAnalyze config's view mode is Receipt, read as the step reads it.</summary>
+    private static bool UsesReceiptView(string? configJson) => ReelBolt.Shared.Workflows.VideoEvents.VideoViewModes.IsReceipt(configJson);
 
     /// <summary>True when the config JSON carries a <c>dynamics</c> object that is not explicitly disabled.</summary>
     private static bool UsesDynamics(string? configJson) =>

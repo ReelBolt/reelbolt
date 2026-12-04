@@ -20,8 +20,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/vecchiotom/reelbolt/config"
-	"github.com/vecchiotom/reelbolt/models"
+	"github.com/ReelBolt/reelbolt/config"
+	"github.com/ReelBolt/reelbolt/models"
 )
 
 //go:embed email_templates/*/*.html email_templates/*/*.txt email_templates/subjects.json
@@ -81,6 +81,9 @@ const (
 	// (MailData.Digest), is English only, and the relay sends it to nobody but the address configured
 	// in its own OPERATOR_DIGEST_EMAIL.
 	TemplateOperatorDigest TemplateName = "operator_digest"
+	// TemplateOperatorAlert is the operator-only backup missed-run alert (MailData.Alert). English
+	// only, sent to nobody but the address configured in the relay's own OPERATOR_DIGEST_EMAIL.
+	TemplateOperatorAlert TemplateName = "operator_alert"
 )
 
 // AllTemplates lists every template the mailer ships.
@@ -89,7 +92,7 @@ var AllTemplates = []TemplateName{
 	TemplateDeletionSchedule, TemplateExportReady, TemplateLowBalance, TemplateRunnerPaired,
 	TemplateJobSucceeded, TemplateJobFailed, TemplateFileCreated, TemplateGraphicsEdited,
 	TemplateReviewActivity, TemplateApiKeyExpiring, TemplateWebhookDisabled, TemplateAvatarRetention, TemplateSocialPublishing, TemplateMarketingConfirm, TemplateMarketplaceNotice,
-	TemplateEmailChangeConfirm, TemplateEmailChangeDone, TemplateOperatorDigest,
+	TemplateEmailChangeConfirm, TemplateEmailChangeDone, TemplateOperatorDigest, TemplateOperatorAlert,
 }
 
 // MailData is the single data bag every template renders from. Which fields a
@@ -143,6 +146,9 @@ type MailData struct {
 	// Digest is the structured body of an operator_digest mail; nil for every other template.
 	Digest *OperatorDigest
 
+	// Alert is the structured body of an operator_alert mail; nil for every other template.
+	Alert *OperatorAlert
+
 	// Subject is filled in by the mailer; templates may reference it in <title>.
 	Subject string
 
@@ -179,6 +185,7 @@ var templateSpecs = map[TemplateName]templateSpec{
 	TemplateEmailChangeConfirm: {[]string{"Link", "NewEmail", "ExpiresIn"}},
 	TemplateEmailChangeDone:    {[]string{"NewEmail"}},
 	TemplateOperatorDigest:     {nil},
+	TemplateOperatorAlert:      {nil},
 }
 
 // Mailer sends templated transactional email.
@@ -392,6 +399,13 @@ func (r renderer) Render(to string, tmpl TemplateName, data MailData) (RenderedM
 			return RenderedMail{}, fmt.Errorf("email template %q requires Digest", tmpl)
 		}
 		data.Digest = data.Digest.Sanitized()
+		data.Locale = DefaultLocale // English only
+	}
+	if tmpl == TemplateOperatorAlert {
+		if data.Alert == nil || !ValidAlertKind(data.Alert.Kind) {
+			return RenderedMail{}, fmt.Errorf("email template %q requires a valid Alert", tmpl)
+		}
+		data.Alert = data.Alert.Sanitized()
 		data.Locale = DefaultLocale // English only
 	}
 	// The locale is allowlisted before it selects anything; anything else is the default.

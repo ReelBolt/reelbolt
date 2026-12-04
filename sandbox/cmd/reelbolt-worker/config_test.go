@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/container"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/container"
 )
 
 // TestSlotsFor is the plan's rule — slots = floor(vCPU / SANDBOX_CPU_LIMIT) —

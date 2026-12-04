@@ -6,6 +6,7 @@ import { clipBadgePaints, type ClipBadgeKind, clipBadges, badgeParity } from '@/
 import { parityReasonMsg } from '@/lib/editing/preview/labels-msg';
 import { badgeMenuItems } from '../timeline/badgeMenu';
 import { useExternalJobMarks } from '@/lib/editing/background/job-marks';
+import { unplacedAnchorsByItem } from '@/lib/editing/unplaced-anchors';
 import { type PaintUi } from '../timeline/paint';
 import { useT } from '@/i18n';
 import type { PreviewSourcesCtx } from './usePreviewSources';
@@ -70,8 +71,10 @@ export function usePreviewParity(ctx: PreviewSourcesCtx) {
   const revealAdjustment = useCallback((itemId: string, kind: ClipBadgeKind) => revealRef.current(itemId, kind), []);
   const markerRows = useMemo(() => allMarkerRows(doc), [doc]);
   const rationaleFrames = useMemo(() => markerRows.filter((r) => r.kind === 'rationale').map((r) => r.frame), [markerRows]);
+  const unplacedByItem = useMemo(() => unplacedAnchorsByItem(ctx.save.unplacedAnchors), [ctx.save.unplacedAnchors]);
+  const unplacedOf = useCallback((itemId: string) => unplacedByItem.get(itemId), [unplacedByItem]);
 
-  return { flags, paintFlags, externalJobMarks, stabilizeFor, parityOf, badgesOf, badgeTitle, badgeMenu, setBadgeMenu, revealRef, revealAdjustment, markerRows, rationaleFrames };
+  return { flags, paintFlags, externalJobMarks, stabilizeFor, parityOf, badgesOf, badgeTitle, badgeMenu, setBadgeMenu, revealRef, revealAdjustment, markerRows, rationaleFrames, unplacedOf };
 }
 
 export type PreviewParityCtx = PreviewSourcesCtx & ReturnType<typeof usePreviewParity>;

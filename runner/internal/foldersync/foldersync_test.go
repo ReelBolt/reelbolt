@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/deviceapi"
+	"github.com/ReelBolt/reelbolt/runner/internal/deviceapi"
 )
 
 // ---- a fake device API ----

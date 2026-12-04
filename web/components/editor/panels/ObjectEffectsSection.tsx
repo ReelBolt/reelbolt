@@ -267,6 +267,8 @@ export function ObjectEffectsSection({ clip, projectId, readOnly, onSetProperty 
     spotlight: t('effects.spotlight'),
     colorpop: t('effects.colorpop'),
     outline: t('effects.outline'),
+    flash: t('effects.flash'),
+    glow: t('effects.glow'),
   };
   const effectLabel = (e: RegionEffectType) => effectLabels[e];
   const objectName = (r: RegionClipEffect, index: number) => names.get(r.mask.analysisStepResultId) ?? t('objectFallback', { n: index + 1 });

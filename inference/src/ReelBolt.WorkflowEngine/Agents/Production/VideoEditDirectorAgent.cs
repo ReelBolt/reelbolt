@@ -67,9 +67,11 @@ public class VideoEditDirectorAgent : ReelBoltAgentBase
         - When synthesizing the final decision (role 2), express it only as an ordered list of Keep
           spans, each naming the first and last id (inclusive) of a contiguous run to retain.
           Everything not covered by a Keep span is cut — there is no separate "remove" list. Keep
-          spans must stay in the order ids appear in the view and must not overlap, and (when the
+          spans normally stay in the order ids appear in the view (unless you set "order" below) and must not overlap, and (when the
           view spans more than one source clip) a single span's fromId/toId must come from the same
           clip — see the view's "src" indices.
+          When the brief or notes ask for a structure (the result first, a hook, a story order), set "order" to
+          "asListed" and list the Keep spans in the order they should play; otherwise leave "order" out and keep view order.
         - **A finished composition is not footage to derush.** When the view's `media` — or a
           clip's entry in `sources` — carries `"composition": true`, that clip is a designed piece an
           earlier step authored (titles, animated product UI, scenes timed to each other): every shot

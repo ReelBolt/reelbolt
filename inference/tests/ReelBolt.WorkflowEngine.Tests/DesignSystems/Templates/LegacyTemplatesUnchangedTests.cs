@@ -32,6 +32,8 @@ public class LegacyTemplatesUnchangedTests
     {
         ["quick-win-promo"] = "b5d53715ca57e4899645ee591fbef9081242be10f327e53f0d19e74d888ed7a6",
         ["quick-win-promo-plates"] = "bdabbfb37052d0a506d5a908920bddfb9eb5377822cdb8a52c9eb559a6143e23",
+        ["quick-win-promo-plates-ds"] = "0ce28038e531f0f247fab3705ef1b4ec8b2534148d9f450fb992f0fe2464bb2b",
+        ["quick-win-promo-ds"] = "f90d18fafa1a5857f19da6ca8190315fb626999881be29f885cd3750ccc50937",
         ["lean-context-promo"] = "005a1fb3575689d2f8fcd2ec71ac74c6aa49acc9117cc5d0d86f70b2c27f583c"
     };
 
@@ -48,6 +50,8 @@ public class LegacyTemplatesUnchangedTests
     [Theory]
     [InlineData("quick-win-promo")]
     [InlineData("quick-win-promo-plates")]
+    [InlineData("quick-win-promo-ds")]
+    [InlineData("quick-win-promo-plates-ds")]
     [InlineData("lean-context-promo")]
     public void Legacy_template_definition_is_byte_stable(string key)
     {
@@ -61,6 +65,7 @@ public class LegacyTemplatesUnchangedTests
         WorkflowTemplateCatalog.BaseByKey("quick-win-promo")!.Steps.Should().HaveCount(11);
         WorkflowTemplateCatalog.BaseByKey("quick-win-promo")!.AutoCreateOnProject.Should().BeTrue();
         WorkflowTemplateCatalog.BaseByKey("quick-win-promo-plates")!.Steps.Should().HaveCount(12);
+        WorkflowTemplateCatalog.BaseByKey("quick-win-promo-ds")!.AutoCreateOnProject.Should().BeFalse();
         WorkflowTemplateCatalog.BaseByKey("lean-context-promo")!.AutoCreateOnProject.Should().BeFalse();
     }
 }

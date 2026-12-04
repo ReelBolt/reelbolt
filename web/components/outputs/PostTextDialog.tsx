@@ -1,6 +1,7 @@
 'use client';
 
 import { describeError, readableServerMessage } from '@/lib/api/describe-error';
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Anchor, Button, Checkbox, Group, Loader, Modal, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
@@ -18,6 +19,7 @@ const MAX_PREPARE_ROUNDS = 12;
 const isHttpUrl = (u: string): boolean => {
   try { return ['http:', 'https:'].includes(new URL(u).protocol); } catch { return false; }
 };
+const isEgressRefusal = (e: unknown): boolean => (e as { code?: unknown } | null)?.code === 'media_egress_not_allowed';
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 type PlatformMeta = { hashtagsInBody: boolean };
@@ -54,6 +56,7 @@ export function PostTextDialog({ projectId, outputId, onClose }: { projectId: st
   const [answer, setAnswer] = useState<{ key: string; estimate: PostTextEstimate | null } | null>(null);
   const [phase, setPhase] = useState<'idle' | 'preparing' | 'writing'>('idle');
   const [error, setError] = useState<string | null>(null);
+  const [egressRefused, setEgressRefused] = useState(false);
   const [result, setResult] = useState<PostTextResult | null>(null);
   const [regenerating, setRegenerating] = useState<string | null>(null);
   const alive = useRef(true);
@@ -72,8 +75,8 @@ export function PostTextDialog({ projectId, outputId, onClose }: { projectId: st
     estimatePostText(projectId, outputId, {
       platforms, tone: null, language: language.trim() || null, about: null, readVideo, hashtagSource: webHashtags ? 'web' : 'model',
     })
-      .then((e) => { if (live) setAnswer({ key: estimateKey, estimate: e }); })
-      .catch(() => { if (live) setAnswer({ key: estimateKey, estimate: null }); });
+      .then((e) => { if (live) { setEgressRefused(false); setAnswer({ key: estimateKey, estimate: e }); } })
+      .catch((e: unknown) => { if (live) { setEgressRefused(isEgressRefusal(e)); setAnswer({ key: estimateKey, estimate: null }); } });
     return () => { live = false; };
   // estimateKey encodes every other dependency.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -83,6 +86,7 @@ export function PostTextDialog({ projectId, outputId, onClose }: { projectId: st
   const estimating = platforms.length > 0 && current === null;
   const estimateFailed = current !== null && current.estimate === null;
 
+  const egressBlocked = readVideo && egressRefused;
   const explain = (e: unknown): string => {
     const kind = refusalOf(e);
     if (kind === 'credits') return t('creditsRefused');
@@ -116,7 +120,7 @@ export function PostTextDialog({ projectId, outputId, onClose }: { projectId: st
       const r = await run(platforms);
       if (r && alive.current) setResult(r);
     } catch (e) {
-      if (alive.current) setError(explain(e));
+      if (alive.current) { if (isEgressRefusal(e)) setEgressRefused(true); else setError(explain(e)); }
     } finally {
       if (alive.current) setPhase('idle');
     }
@@ -131,7 +135,7 @@ export function PostTextDialog({ projectId, outputId, onClose }: { projectId: st
         setResult((prev) => prev ? { ...prev, ...r, drafts: prev.drafts.map((d) => (d.platform === id ? r.drafts.find((n) => n.platform === id) ?? d : d)) } : r);
       }
     } catch (e) {
-      if (alive.current) setError(explain(e));
+      if (alive.current) { if (isEgressRefusal(e)) setEgressRefused(true); else setError(explain(e)); }
     } finally {
       if (alive.current) { setRegenerating(null); setPhase('idle'); }
     }
@@ -239,7 +243,7 @@ export function PostTextDialog({ projectId, outputId, onClose }: { projectId: st
 
         <Stack gap={4} data-testid="post-text-estimate" aria-live="polite">
           {estimating && <Group gap="xs"><Loader size="xs" /><Text size="sm">{t('estimate.checking')}</Text></Group>}
-          {!estimating && estimateFailed && <Text size="sm" c="dimmed">{t('estimate.failed')}</Text>}
+          {!estimating && estimateFailed && !egressBlocked && <Text size="sm" c="dimmed">{t('estimate.failed')}</Text>}
           {!estimating && estimate && (
             <>
               {estimate.billingEnabled && total !== null && total > 0
@@ -265,11 +269,22 @@ export function PostTextDialog({ projectId, outputId, onClose }: { projectId: st
 
         {platforms.length === 0 && <Text size="sm" c="red">{t('pickPlatform')}</Text>}
         {phase === 'preparing' && <Group gap="xs" role="status"><Loader size="xs" /><Text size="sm">{t('preparing')}</Text></Group>}
+        {egressBlocked && (
+          <Alert color="yellow" icon={<IconAlertCircle size={16} />} title={t('egress.title')} data-testid="post-text-egress">
+            <Stack gap="xs">
+              <Text size="sm">{t('egress.body')}</Text>
+              <Group gap="md">
+                <Anchor component={Link} href={`/projects/${projectId}?tab=avatars`} size="sm" data-testid="post-text-egress-link">{t('egress.open')}</Anchor>
+                <Button variant="default" size="xs" fz="xs" onClick={() => setReadVideo(false)} data-testid="post-text-egress-off">{t('egress.off')}</Button>
+              </Group>
+            </Stack>
+          </Alert>
+        )}
         {error && <Alert color="red" icon={<IconAlertCircle size={16} />} title={t('failedTitle')} data-testid="post-text-error">{error}</Alert>}
         <Group>
           <Button
             style={{ minHeight: 44 }} leftSection={<IconWriting size={16} />} loading={phase !== 'idle'}
-            disabled={platforms.length === 0 || busy || estimate?.affordable === false} onClick={() => void write()} data-testid="post-text-write"
+            disabled={platforms.length === 0 || busy || egressBlocked || estimate?.affordable === false} onClick={() => void write()} data-testid="post-text-write"
           >
             {phase === 'idle' ? t('write') : t('writing')}
           </Button>

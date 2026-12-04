@@ -107,7 +107,10 @@ public static class StaticBranchResolver
     /// any other Conditional may take both; a branch target of <c>"end"</c> ends the run; a ReviewLoop may go back to its
     /// target. Unknown or missing targets fall through to the next step by order (the engine's rule).
     /// </summary>
-    public static IReadOnlySet<int> ReachableStepOrders(IReadOnlyList<AppBindingStep> steps, IReadOnlyDictionary<string, JsonElement>? values)
+    public static IReadOnlySet<int> ReachableStepOrders(IReadOnlyList<AppBindingStep> steps, IReadOnlyDictionary<string, JsonElement>? values) =>
+        ReachableFrom(steps, values, null);
+
+    private static IReadOnlySet<int> ReachableFrom(IReadOnlyList<AppBindingStep> steps, IReadOnlyDictionary<string, JsonElement>? values, IReadOnlySet<int>? extraStartOrders)
     {
         List<AppBindingStep> ordered = [.. steps.OrderBy(s => s.StepOrder)];
         HashSet<int> reached = [];
@@ -119,6 +122,15 @@ public static class StaticBranchResolver
         Stack<int> pending = new();
         pending.Push(0);
         seen[0] = true;
+        for (int i = 0; i < end && extraStartOrders is not null; i++)
+        {
+            if (extraStartOrders.Contains(ordered[i].StepOrder) && !seen[i])
+            {
+                seen[i] = true;
+                pending.Push(i);
+            }
+        }
+
         while (pending.Count > 0)
         {
             int at = pending.Pop();
@@ -139,6 +151,53 @@ public static class StaticBranchResolver
 
         return reached;
     }
+
+    /// <summary>
+    /// A superset of <see cref="ReachableStepOrders"/> for refusals and requirements: a Conditional counts as decided only
+    /// when the engine reads an EMPTY output for it (every step before it is itself a Conditional, which passes the output
+    /// through, no step branches or loops back to it, the workflow has no ReviewLoop, and it names no source step), or its
+    /// expression is blank (always true before any output is read). Past a step that produces output the engine also
+    /// substitutes that output's keys into the expression, so both sides stay reachable. A reached ReviewLoop may rerun from
+    /// any earlier step (the adjustments name it at run time), so every Conditional before it is undecided too.
+    /// </summary>
+    public static IReadOnlySet<int> StrictReachableStepOrders(IReadOnlyList<AppBindingStep> steps, IReadOnlyDictionary<string, JsonElement>? values)
+    {
+        List<AppBindingStep> ordered = [.. steps.OrderBy(s => s.StepOrder)];
+        bool hasReviewLoop = ordered.Any(s => s.StepType == StepType.ReviewLoop);
+        HashSet<int> seeds = [];
+        while (true)
+        {
+            bool emptyOutput = true;
+            List<AppBindingStep> strict = [];
+            foreach (AppBindingStep step in ordered)
+            {
+                bool trusted = step.StepType == StepType.Conditional
+                    && (string.IsNullOrWhiteSpace(step.ConditionExpression)
+                        || (!hasReviewLoop && !EnteredFromLater(ordered, step.StepOrder) && emptyOutput
+                            && !(step.ConfigJson?.Contains("sourceStepOrder", StringComparison.OrdinalIgnoreCase) ?? false)));
+                strict.Add(step.StepType == StepType.Conditional && !trusted ? step with { ConditionExpression = "$.undecided" } : step);
+                if (step.StepType != StepType.Conditional)
+                    emptyOutput = false;
+            }
+
+            IReadOnlySet<int> reach = ReachableFrom(strict, values, seeds);
+
+            // A reached ReviewLoop may rerun from any step before it (the adjustments name it at run time): each such
+            // step starts a path of its own, walked to a fixpoint.
+            int before = seeds.Count;
+            foreach (AppBindingStep loop in ordered.Where(s => s.StepType == StepType.ReviewLoop && reach.Contains(s.StepOrder)))
+                seeds.UnionWith(ordered.Where(s => s.StepOrder < loop.StepOrder).Select(s => s.StepOrder));
+            if (seeds.Count == before)
+                return reach;
+        }
+    }
+
+    /// <summary>True when a step at this order or later branches or loops back to this order or an earlier one (parsed as the engine parses it).</summary>
+    private static bool EnteredFromLater(List<AppBindingStep> ordered, int order) =>
+        ordered.Any(s => s.StepOrder >= order
+            && ((s.LoopTargetStepOrder is { } loop && loop <= order)
+                || (int.TryParse(s.TrueBranchStepOrder, out int t) && t <= order)
+                || (int.TryParse(s.FalseBranchStepOrder, out int f) && f <= order)));
 
     /// <summary>
     /// The step orders a run with these values will CERTAINLY reach: the walk from the first step, following a Conditional
@@ -202,7 +261,7 @@ public static class StaticBranchResolver
     /// unrecognised mode it cannot predict), so no input value fixes the branch. A missing or unreadable config is
     /// Expression mode, the engine's own fallback.
     /// </summary>
-    private static bool DecidesByModel(string? configJson)
+    public static bool DecidesByModel(string? configJson)
     {
         if (string.IsNullOrWhiteSpace(configJson))
             return false;

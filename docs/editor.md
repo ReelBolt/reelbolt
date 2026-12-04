@@ -5358,6 +5358,7 @@ No new op; the only additive field is `TitleClip.position`. All of it is ordinar
 - `web/lib/editing/media/place.ts` `buildPlaceOps(doc, {item, mode, at, trackId, marks, rate, newId})` for `insert | overwrite | append | placeOnTop` returns `{ops, clipId, companionId, landedAt:{trackName, frame, tc}}` or `{ok:false, reason}`. `insert` goes to the nearest cut where the clip fits (flush before a clip, or in a long enough gap, since the engine refuses a partial overlap); `overwrite` clears `[at, at+length)` with `blade` + `lift` then `placeOnTop`; `placeOnTop` uses the topmost free track or `addTrack`. A video with sound adds its linked companion (`pool-insert`). `<PlaceMenu>` (`components/editor/place/`) is the shared control (buttons in the source viewer, a menu on tiles); `showLandedToast` is the "Placed on Video 1 at ..." line with Undo.
 - `structure/graphics.ts` `buildGraphicOps` builds a title (template from the closed `TitleTemplate` set) or a colour card (`generatorType: 'color'`, `generatorConfig.color`) with a chosen length and track. `TitleClip.position` (an optional 3x3 pad, the same as captions) is set by `spec.position` from a 3x3 position pad (`place/TitlePositionPad.tsx`, nine plainly named spots plus "Template default", arrow keys, 44 px targets) in the Add a title dialog and in the inspector (a `setProperty` on `position`, one undo step). The preview (`preview/title-template.ts` `titleTemplateLayout`) anchors the text as the render's `CaptionBurnIn.Placement` does; like the render, "Lower third" and "Card" keep their own place and the pad is disabled for them with a note. Absent, the template decides layout.
 - `structure/freeze-frame.ts` `freezeFrameOps`: `blade` (link-aware) + `nudge` of everything at or after the playhead on the picture track and its partners + `insert` of a `hold: true` clip, 2 s, unlinked, so the paired sound has a gap (silent).
+- **Hold render length (a fix for the editor today, switch off or on).** A freeze frame of a video or a still picture held in the editor timeline is rendered as exactly its record span at the project rate: the one frame is retimed to the project rate first and then cut by frame count. Before renderer version 13 the cut was by duration on the source's own clock, so in a 30 fps project a freeze frame of a 24 fps source rendered 72 frames of a 90-frame span, and a 25 fps source 75; only a 30 fps source was right. Regions rendered with the old chain are not reused, because the region cache token carries the version.
 
 ## Linked clips and multicam sound (Wave 2, R08.1 / R08.2)
 
@@ -6315,3 +6316,168 @@ The same `w` and headers apply to the project file route `GET /api/v1/projects/{
 Stored previews: a preview is also kept in object storage at `projects/{projectId}/agentFiles/previews/{first 32 hex of sha256(source key)}-w{width}.webp` (`ImagePreviewStore`), with the source's S3 ETag in the `x-amz-meta-source-etag` metadata; a stored preview whose ETag is not the current source's is ignored and rebuilt. The lookup order is memory cache, stored preview (no source read, no decode, no slot), then an on-demand decode under the slot with a best-effort write-through. A stored preview is only read after every gate on the source and after the source's own metadata call succeeded, so a deleted, quarantined or held source never serves one. When a picture step completes, `ImagePreviewPrewarmConsumer` stores the 320, 480 and 1920 px previews (skipping widths not smaller than the source and valid existing ones; it takes the same two-at-a-time slot and skips quietly when none is free). Deleting or moving a picture (`S3FileStorageService` delete, batch delete and move, and the output delete route) removes its stored previews; deleting a whole project removes them with the project prefix. Stored previews count toward the project's storage usage.
 
 Hold rules for previews: a preview is a derivative of its source and is never served on its own. Both download routes run every gate on the source (access, hold, quarantine, key scope, moderation) first, then HEAD the source; a missing source answers 404 and a replaced one (different ETag) ignores the stored preview. The pre-warm (`ImagePreviewPrewarmConsumer`, `ImagePreviewGate`) skips a missing or content-quarantined project, an output the CSAM hold covers (`OutputGate.IsKeyHeldAsync`) and a quarantined file row. After writing previews (pre-warm or on-demand write-through) the source is HEADed again, and the pre-warm re-runs the hold check; if the source vanished, changed or became held, the previews just written are deleted. Engine-side direct deletes of a project object (`ProjectFileWorkspace`, `SandboxWorkspaceJournal`, `S3RunnerOutputStore`, the Remotion sandbox tools) do not remove previews; they stop being served at once and go with the project prefix.
+
+## Band titles: a graphic drawn as the compile draws it
+
+A title clip may carry the layout VideoCompile uses for a drawn graphic. All fields are optional and
+absent from every other title, which serializes and renders byte for byte as before; schemaVersion
+stays 2 and no op is added.
+
+- `band` `{x, y, w, h, edge, textHeight}`: the band the graphic sits in (fractions of the canvas,
+  ending inside it), the edge of the band the box hugs (`top`, `center`, `bottom`) and the text height
+  as a fraction of the canvas height (0.005..0.5). Set, the title is drawn as the compile draws a
+  graphic. The render does not read a template, position, transform or font size from it, so the
+  validator refuses a document that sets a template, position or transform on a band title, and
+  `setProperty` refuses `template`, `position`, `fontSize` and `transform` on one, each by name; the
+  inspector shows those controls as read-only with a short reason. Its text, colour and box stay editable.
+- `box.widthPct` (30..100, absent 82) and `box.heightPct` (6..40, absent 16): the accent box, a
+  percentage of the band's width by a percentage of the canvas height, never taller than the band.
+  Opacity 0 draws no box (the text keeps the box's place).
+- `subtext`: a smaller second line (0.7 of the size) under the text, in the box's lower half. Needs a
+  band; text and subtext are at most 500 characters on a band title, and each must keep something
+  the title text cleaner renders (a text of only emoji is refused, in the editor and on the server).
+- `fadeMs` (0..5000): the text fades in and out over this time at each end. Needs a band.
+
+The validator (C# and the TS engine) refuses each out-of-range value with its path; the contract
+corpus has an accepted and a refused fixture for each rule.
+
+## Overlay safe margin: an inset placed as the compile places it
+
+A media clip's `overlay` may carry `safeMargin` (0..0.15, absent is 0.04 with the earlier placement). It is the
+fraction of the canvas kept clear around an inset; `size` is then a fraction of the safe width inside it. Set, the inset
+is placed exactly as VideoCompile places a picture-in-picture: the safe rectangle of the margin, the box at the size's
+fraction of its width and the picture's own aspect, the picture fitted into the box and padded to it at the corner, and a
+clip `border` drawn around the box, outside the picture, in whole pixels (its `width` is a fraction of the canvas width).
+Cards ignore it. Documents without the field render and hash as before; schemaVersion stays 2 and no op is added. The
+validator (C# and the TS engine) refuses a value outside 0..0.15 with its path; the contract corpus has an accepted and a
+refused fixture.
+
+Card audio: a card that mutes the film's sound (the compile's `MediaOverlayCardAudioDefault` or the card's own choice)
+puts every program audio track's fader at the render's mute floor, 60 dB under its level (a gain of 0.001), across the
+card's window with a 50 ms edge each side, and merges the windows of cards that overlap or touch. The compile's mute is exact
+silence, so inside a muted card the two differ by that floor (about -60 dB under the film's own level, below audibility), not
+by zero. An overlay that mixes its own sound is an audio-track clip linked to its picture, at the compile's level, and is heard
+through the mute. A looping video whose rate is not the film's does not fill whole film frames per loop: each loop starts where
+the compile's starts, and a frame inside a loop can sit one film frame from the compile's.
+
+## Voiceover and pickup lines: laid as the compile mixed them
+
+A timeline-edition compile keeps the spoken lines it placed (a pickup's included: where each starts, how long it plays, its file, and the voice it was
+spoken in) and what it did to the film's own sound under them (the windows it dipped or silenced, the depth and the ramp) in its own output, and the cut
+lays them with the fields the document already has: each line is an audio clip on the Voice track, and the dialogue track's `duck` carries exact keys
+(the compile's own gain, `1-(1-g)*ramp-in*ramp-out` over each merged window, a replaced line or a pickup at zero, sampled eight times per ramp on whole
+frames). A line that runs past the last picture is followed by a freeze-frame clip of that picture (`hold`), as long as the compile held it (the line's
+end plus 0.25 s). No field and no op is added.
+
+Each line is a project file of the run, kept in a folder named for the voice it was spoken in (`Voiceovers` in English, `Voci narranti` in Italian, by the
+run initiator's saved language; a pickup is named "Pickup N" / "Correzione N"). The voice is recorded on the line when it is registered, and consent
+is read from that record, never from where the file is now, so moving or renaming a line changes nothing. Revoking a voice stops it being used in new
+renders; voiceovers already made stay in your project. A new render that needs a line of a revoked, expired or deleted voice is refused by name before any
+encoding, and so is one whose line file is no longer there. A recipe whose branches each end in a film (languages) gets one render of the run timeline directly after each compile, so each branch reaches its own render.
+Two more recipes have branches the new engine can make next to branches it cannot yet, and are judged on the branches the run's own inputs reach (the chosen options with their defaults), never on the whole recipe:
+
+- Edit my video: refused at start in both modes with `RENDER_SETTING_UNAVAILABLE` naming the Full compile settings (colour grade, motion effects, cut on events, generated clips), because its review loop can rerun the Full compile whichever mode is chosen. Both compiles still have their render in the edition.
+- Effects on a clip: the blur, follow and screen branches each have their own render after their compile, and each is refused at start with `RENDER_SETTING_UNAVAILABLE`: blur names "hiding or changing an object in the picture" (the compile's own write to the run timeline does not place its region effects yet, so a render would leave the blur out), follow names "following the subject", screen names "screen inserts".
+
+A refusal happens before any credit is held and before any step runs; with the switch off both recipes run exactly as before.
+On a run of the new engine the Voiceover step writes each line's voice (`voiceProject`: the project voice it was spoken in, or `library`) into its output and into the
+line's cache key; the old engine's output and keys are unchanged. Limit: a voiceover output made before that record, resumed or replayed with the new engine on, is
+refused by name when a line's voice cannot be confirmed (a line with no project voice and no recorded voice), never filed as a library voice.
+
+Known differences: (1) inside a silenced window the render's floor is 60 dB under the film's level, not exact silence; (2) an edge is on a whole frame, so
+it can sit up to half a frame from the compile's; (3) the keys are fixed when the compile runs, so a voice line moved later in the editor does not move
+its dip; (4) the held last picture matches the compile's within one frame in length.
+
+## Program fades: the start and end of the whole program
+
+`settings.program.fades` (optional) holds the fade at the start and the end of the whole finished program, picture and sound
+apart: `videoInMs`, `videoOutMs`, `audioInMs`, `audioOutMs` (0 to 600000 milliseconds, 0 is none) and `color` (`black` or `white`,
+the colour the picture fades from and to). The picture fade is the last picture stage, over titles and overlays (only the privacy
+blank comes after it); the sound fade is the last sound stage, before the loudness target. A ranged render (a preview) has no
+start or end of its own and draws no fades. Documents without the field render and hash as before; schemaVersion stays 2 and
+no op is added. The validator (C# and the TS engine) refuses a length outside 0..600000 or another colour with its path; the
+contract corpus has an accepted and two refused fixtures.
+
+## Sound layout: the delivered channel layout
+
+`settings.program.audioLayout` (optional: `mono`, `stereo` or `5.1`; absent is stereo) is the channel layout the sound is mixed and
+delivered in. A timeline-edition compile writes it into its kept plan, and the fold sets it with `SetProgramAudioLayout`. The rule is one
+function shared with the compile (`ProgramAudioLayout`): a program with nothing mixed in keeps its source's layout (a phone's mono film
+stays mono, a 5.1 film stays 5.1), and a program with a music bed, sound effects, spoken lines or sound from a video over the
+film that is mixed (a muted one leaves the layout alone), or a seam that is not a plain cut (a crossfade, a dip or a sound ramp) is stereo, as the compile delivers it; a source with another channel count, or sources that disagree, are stereo. A clip channel map
+or a track or bus pan needs two channels, so such a program stays stereo. Documents without the field render and hash as before;
+schemaVersion stays 2 and no editor op is added (the contract corpus has an accepted and a refused fixture). The editor's own render honours
+the word; the browser preview plays stereo and lists a non-stereo layout as applied only in the render.
+
+Each clip is delayed on every channel of the layout, not only the front pair. A kept plan that cannot be read back whole (a music level
+outside -60 to +12 dB, a seam longer than 10 s, an unknown layout word, a seam that is not understood) refuses the film by
+`RENDER_PART_UNSUPPORTED` (refunded, not retried) with a plain sentence; a compile output whose drop report cannot be read is refused the
+same way.
+
+Known differences from the compile, measured with real ffmpeg on generated sources: the integrated loudness agrees within 0.2 LU for every
+layout; with a loudness target the true peak is lower than the compile's by up to 1 dB (stereo), 1.2 dB (mono) and 2.3 dB (5.1), because the
+compile encodes the sound twice after normalising and the render once.
+
+A still picture shown over the film (a still card or inset) is held for its whole window on the timeline as the compile loops it, fades
+and a speed ramp over it included, and a video card plays as the compile plays it. The freeze-frame fix (see "Hold render length"
+above) applies to the editor with the switch off too.
+
+## Seams between shots: laid where the cut is made
+
+A timeline-edition compile keeps every seam that is not a plain cut (its kind, its length and, for a blend, its transition word) in its own
+output, and the cut lays each one while it places the clip the seam leads into. A blend plays the end of one clip and the start of the next
+together over the compile's overlap, so the program is exactly as short as the compile's: the outgoing clip ends that much earlier and a
+transition of the compile's word covers the overlap (the incoming clip is pulled back by it), with the sound crossfaded over the same frames. A
+dip fades both pictures to black and back, and a sound-only seam ramps the sound out and in, both over the compile's length. Fades and
+overlaps are whole frames, so they differ from the compile's by at most half a frame. The closed `transitionType` list gained `coverleft`,
+`coverright`, `coverup`, `coverdown`, `revealleft`, `revealright`, `revealup`, `revealdown`, `hlwind`, `hrwind`, `vuwind` and `vdwind`, so
+every transition the compile can choose is a word of the document; the viewer shows these twelve as a dissolve and marks them approximate. The
+export is the real transition.
+
+A clip between two sound crossfades keeps the fade-in of the first and fades out over the second; the second used to replace the first's fade-in, so the middle clip's sound dipped deeper than the compile's at the first seam (the renderer version is bumped so no cached region is reused). The viewer's own sound does not model seam ramps at all (the parity table says they are applied only in the render).
+
+The program's stretches are laid from the compile's own resolved spans, which a timeline-edition compile keeps in its output (`resolvedSpans`:
+source, frame-snapped source range, program position and what each became, today only `footage`). One clip is laid for each resolved span, so a
+stretch the compile joined (coalesced keeps) or split has its own clip and every seam lands on the edge of two adjacent clips; the same spans are
+read back for every later fold of the run. Titles, graphics, events and captions still anchor to the edit's own ids, which map through the clips. A
+resolved span of any other kind is refused by name (`RENDER_PART_UNSUPPORTED`, refunded, not retried), never drawn as a plain cut; the generated,
+seam bridge, cold open and end card kinds come with the generated-clips slice, and a run that uses generated clips is refused at its start until then.
+
+## Anchors and unplaced items in the editor
+
+An item can be attached to a catalogue anchor — a shot, an event, a word, a beat, a silence gap — by storing its namespaced id in `Item.Intent.AnchorId`. The editor reads the anchors from the same catalogue the MCP tools and the public API read, and paints each attachment through the clips that play its source.
+
+A **moved** anchor carries its item: the item keeps its stored id and moves with the cut. A **lost** anchor — one no enabled clip plays right now — leaves the item exactly where it was; the editor paints an **Unplaced** tag on it and never moves it. The inspector shows the reason ("this item's anchor was cut away") and the anchor id, and `unplacedAnchors` carries the same `{itemId, anchorId, reason}` list on the timeline read. Re-cutting the anchor back clears the tag on the next read, with no further edit.
+
+Snapping in the editor targets the same resolved points the catalogue publishes (`page-and-panels.md` "Snapping" and `events-lane.md` list the surfaces), so an item a person snaps to a shot edge and an item an agent attaches to the same anchor land on the same frame.
+
+## Pin a screen: one intent, resolved at render
+
+The **Pin a screen** control (`PinScreenControl`) lists the clip's tracked screen regions from its video analysis and previews the chosen region's quad, marked **Approximate: the render resolves the screen exactly.** Applying it creates one undoable action: the Inserts track when absent plus an insert item that carries an intent only — `mediaRef`, `regionId`, `content`, `surface`, `matte`, `reflections` and an optional `fit`/`overscan`.
+
+An intent insert has no editable client quad and shows the **render-required** badge; the compile resolves the screen's own surface, matte and reflections when it renders, so a curved plate stays curved. Geometry and intent are refused together: a clip that carries a `quad`, a `surface` or `plates` cannot also carry an intent, and the validator names the path. A content reference to a run **step** is refused when written, because a timeline has no run step history: the refusal says to use a project file or a step result. The same rule holds over MCP (`PinScreen`).
+
+## Silence trimming: one limit, before any work
+
+Trim silence is planned by one shared planner and applied as a single revision with one undo step. The catalogue is bounded, and the limit is the same in the editor, the REST route and everywhere it is reported:
+
+- **20,000 gaps per source.**
+- **50,000 gaps per request.**
+
+A scope over either limit is refused **before any work**, with `422 SILENCE_TRIM_TOO_MANY_GAPS`, a message naming the limit and the count, and `limit`/`count` fields; a capped catalogue reports the limit with `count: null`. Nothing is truncated. A ripple that would grow the document past the document byte ceiling aborts and is refused the same way (`422 SILENCE_TRIM_TOO_LARGE`), with `limit` and `count`. An hour of dense speech has a gap about every half-second, roughly 7,200 gaps, so 20,000 covers about two and a half hours of one source.
+
+## Censor: what the editor carries, and what it does not
+
+A timeline seeded from a run whose film hides part of the picture does not seed the uncensored footage: each `censor` window is left empty and reported as a **censored stretch** (`censored_stretch_withheld`) in `unplacedItems`, with the sound kept. The editor never invents a picture for that window. A run that blurs or pixelates a tracked object is refused by name at seed time, because a timeline that showed the uncensored picture would be a silent lie.
+
+Inside the editor, an object is hidden with a **blur**, a **pixelate** or a mask on its track (`ObjectEffectsSection`, `MaskReframeFields`). A whole-frame censor is a generator item over the window; a censored stretch carried from a run stays a blank at its place, not a guess.
+
+## Program fades, loudness, overlays and output fit
+
+**Program fades.** The timeline Settings panel writes `settings.program.fades`: picture in and out, sound in and out, and the picture fade colour (none, black or white). Each is 0 to 600,000 ms, 0 is none, and a longer or negative value is refused in the field with its own message. Applying the panel is one undoable change. A ranged render draws no program fades.
+
+**Loudness.** The Audio page's loudness section measures the whole mix (not the live meter) against a target and offers **Match target**, which moves the track faders by the difference in one undo step and measures again. The document can carry a loudness word (`off`, `streaming`, `broadcast`, `social`); the Deliver page's **Normalise loudness** writes the render's own target. The measured integrated loudness, true peak and range appear with the render.
+
+**Overlays.** A media overlay (a card or a picture-in-picture) is composed only in the render: the viewer shows it approximately or marks the clip render-required, and the export is the authority. Place over creates the overlay clip on the first free track above, and flipping an overlay to picture-in-picture is one undo.
+
+**Output fit.** The Settings panel's **Aspect policy** is `fit` (letterbox), `fill` (crop) or `stretch`, written by one undoable change; the compositor previews the new size and the render is the authority. A per-source fit stays a workflow setting and is not a document field.

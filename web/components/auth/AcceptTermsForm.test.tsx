@@ -136,7 +136,7 @@ describe('AcceptTermsForm', () => {
     // refuses the submission rather than recording anything.
     renderForm('', '');
     expect(
-      screen.getByRole('checkbox', { name: 'I accept the current Terms of Service and Privacy Policy' }),
+      screen.getByRole('checkbox', { name: 'I accept the current Terms of Service and Privacy Policy, including its Data Processing Agreement' }),
     ).toBeTruthy();
 
     fireEvent.click(screen.getByRole('checkbox', { name: /I accept/ }));

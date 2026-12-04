@@ -1,4 +1,4 @@
-module github.com/vecchiotom/reelbolt/runner
+module github.com/ReelBolt/reelbolt/runner
 
 go 1.26.0
 
@@ -11,7 +11,7 @@ go 1.26.0
 // it, so the file now says what the module actually uses).
 require (
 	github.com/godbus/dbus/v5 v5.2.4
-	github.com/vecchiotom/reelbolt/sandbox v0.0.0
+	github.com/ReelBolt/reelbolt/sandbox v0.0.0
 	github.com/zalando/go-keyring v0.2.8
 )
 
@@ -26,4 +26,4 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 )
 
-replace github.com/vecchiotom/reelbolt/sandbox => ../sandbox
+replace github.com/ReelBolt/reelbolt/sandbox => ../sandbox

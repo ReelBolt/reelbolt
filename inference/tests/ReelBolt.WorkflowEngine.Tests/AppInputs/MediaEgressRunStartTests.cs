@@ -81,7 +81,9 @@ public class MediaEgressRunStartTests
             db, user, TestTenancy.Access(db, user), Mock.Of<IPublishEndpoint>(),
             new WorkflowTemplateProvisioningService(db, NullLogger<WorkflowTemplateProvisioningService>.Instance, new ConfigurationBuilder().Build()),
             new WorkflowExecutionService(db, Mock.Of<IPublishEndpoint>(), NullLogger<WorkflowExecutionService>.Instance),
-            NullLogger<WorkflowsController>.Instance);
+            NullLogger<WorkflowsController>.Instance,
+            planGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
+            costEstimator: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.BillingOffEstimator());
         if (principal is not null)
             controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = principal } };
         return controller;
@@ -179,7 +181,9 @@ public class MediaEgressRunStartTests
         FakeCurrentUser user = new(owner);
         WorkflowAssistantController controller = new(
             db, user, TestTenancy.Access(db, user), new WorkflowEditDiffService(db), new AssistantExecutionGuard(db, RunLimit()),
-            new WorkflowExecutionService(db, Mock.Of<IPublishEndpoint>(), NullLogger<WorkflowExecutionService>.Instance));
+            new WorkflowExecutionService(db, Mock.Of<IPublishEndpoint>(), NullLogger<WorkflowExecutionService>.Instance),
+            planGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
+            costEstimator: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.BillingOffEstimator());
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = Session(owner) } };
 
         JsonElement body = BodyOf(await controller.Execute(
@@ -301,13 +305,57 @@ public class MediaEgressRunStartTests
 
     // ---------------------------------------------------------------- b) the public API key
 
-    private static PublicRunStartService PublicStart(InferenceApiDbContext db, Guid owner)
+    private static PublicRunStartService PublicStart(InferenceApiDbContext db, Guid owner, bool? newEngine = null)
     {
         FakeCurrentUser user = new(owner);
         return new PublicRunStartService(
             db, user, TestTenancy.Access(db, user),
             new WorkflowExecutionService(db, Mock.Of<IPublishEndpoint>(), NullLogger<WorkflowExecutionService>.Instance),
-            new AssistantExecutionGuard(db, RunLimit()));
+            new AssistantExecutionGuard(db, RunLimit()),
+            planGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
+            costEstimator: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.BillingOffEstimator(),
+            designBuildGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllDesignBuildGate(),
+            newEngineEnabled: newEngine);
+    }
+
+    private static async Task AddStepAsync(InferenceApiDbContext db, WorkflowDefinition workflow, WorkflowStep step)
+    {
+        step.Id = Guid.NewGuid();
+        step.WorkflowDefinitionId = workflow.Id;
+        step.AgentDefinitionId = workflow.Steps.First().AgentDefinitionId;
+        db.WorkflowSteps.Add(step);
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task<(string Code, string Message)> PublicRefusalAsync(PublicRunStartService service, Guid projectId, Guid workflowId, Guid keyId)
+    {
+        RunStartOutcome outcome = await service.StartAsync(projectId, workflowId, new PublicStartRunRequest(), keyId, null, null, CancellationToken.None);
+        ObjectResult refusal = outcome.Refusal.Should().BeAssignableTo<ObjectResult>().Subject;
+        refusal.StatusCode.Should().Be(400);
+        JsonElement error = JsonDocument.Parse(JsonSerializer.Serialize(refusal.Value)).RootElement.GetProperty("error");
+        return (error.GetProperty("code").GetString()!, error.GetProperty("message").GetString()!);
+    }
+
+    [Fact]
+    public async Task The_public_api_refuses_an_uncovered_recipe_on_the_new_engine_and_a_stored_new_engine_step_when_it_is_off_before_any_hold()
+    {
+        using InferenceApiDbContext db = NewDb();
+        (Project project, WorkflowDefinition workflow, Guid owner) = await SeedAsync(db);
+        Guid keyId = await AddKeyAsync(db, owner, ApiScopes.RunsExecute);
+        await AddStepAsync(db, workflow, new WorkflowStep { StepOrder = 2, StepType = StepType.VideoCompile, VideoCompileConfigJson = "{}" });
+        await AddStepAsync(db, workflow, new WorkflowStep { StepOrder = 3, StepType = StepType.VideoEnhance });
+
+        (string code, string message) = await PublicRefusalAsync(PublicStart(db, owner, newEngine: true), project.Id, workflow.Id, keyId);
+        code.Should().Be(NewEngine.RefusalCode);
+        message.Should().Be(NewEngine.RefusalMessage(StepType.VideoEnhance));
+        (await db.WorkflowExecutions.CountAsync()).Should().Be(0);
+
+        // Off: a recipe that holds a plan-only compile is refused with the off code.
+        WorkflowStep compile = db.WorkflowSteps.Single(s => s.StepType == StepType.VideoCompile);
+        compile.VideoCompileConfigJson = """{"shadowTimeline":true,"shadowOnly":true}""";
+        await db.SaveChangesAsync();
+        (await PublicRefusalAsync(PublicStart(db, owner, newEngine: false), project.Id, workflow.Id, keyId)).Code.Should().Be(NewEngine.OffCode);
+        (await db.WorkflowExecutions.CountAsync()).Should().Be(0);
     }
 
     private static async Task<Guid> AddKeyAsync(InferenceApiDbContext db, Guid owner, params string[] scopes)

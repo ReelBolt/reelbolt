@@ -31,6 +31,29 @@
  * fields they touch, so an op cannot *introduce* a violation.
  */
 
+import {
+  annotationsProblem,
+  borderProblem,
+  duckProblem,
+  generatorOpacityProblem,
+  insertIntentProblem,
+  intentProblem,
+  legibilityFloorProblem,
+  audioRampProblem,
+  contentDipsProblem,
+  overlayProblem,
+  platesProblem,
+  purposeProblem,
+  programProblem,
+  reflectionsProblem,
+  sizePolicyProblem,
+  speedRampProblem,
+  surfaceProblem,
+  titleBandProblem,
+  titleBoxProblem,
+  whipsProblem,
+} from './parity';
+import { BAND_EDIT_KEYS, BAND_RESTORE_ORDER, bandTitleWrites } from './band-title';
 import type { AudioBus, AudioDenoise, AudioDynamics, AudioLeveler, EditSequence, MulticamClip, AssetRef, ChromaKeyer, ClipEffect, ColorGroup, CurvePoint, EditRange, EditTimeline, EditTimelineSettings, GradeStack, GradeWheel, Item, Keyframe, Keyframed, Marker, MediaClip, QuadCorners, Rational, RegionClipEffect, ReframeTarget, ShapeMask, ClipMask, SegmentationMask, Track, Transition } from '../types';
 import {
   AUDIO_RANGES,
@@ -209,6 +232,11 @@ function shiftItemContent(item: Item, delta: number): void {
   const fields = asFields(item);
   shiftChannelKeys(fields.gainDb, delta);
   shiftChannelKeys(fields.quad, delta);
+  // C2: a flash/tint generator's opacity keys and an insert's extra plate quads are timeline frames too.
+  if (item.type === 'generatorClip') shiftChannelKeys(fields.opacity, delta);
+  if (item.type === 'insertClip' && Array.isArray(fields.plates)) {
+    for (const plate of fields.plates as unknown[]) if (isPlainObject(plate)) shiftChannelKeys(plate.quad, delta);
+  }
   if (isPlainObject(fields.transform)) {
     for (const param of TRANSFORM_PARAMS) shiftChannelKeys(fields.transform[param], delta);
   }
@@ -439,6 +467,8 @@ export function assertInvariants(
     }
     trackIds.add(track.id);
     assertChannelValue(track.gainDb, `${trackPath}.gainDb`);
+    const duckIssue = duckProblem((track as { duck?: unknown }).duck, `${trackPath}.duck`);
+    if (duckIssue !== undefined) throw new EditEngineError(duckIssue);
 
     let previous: Item | undefined;
     for (let i = 0; i < track.items.length; i++) {
@@ -498,6 +528,8 @@ export function assertInvariants(
   assertSequences(doc, itemIds);
   (doc.sequences ?? []).forEach((sequence, q) => assertLinkGroups(sequence.tracks, `sequences[${q}].tracks`));
   assertBuses(doc);
+  const parityIssue = programProblem((doc.settings as { program?: unknown } | undefined)?.program, 'settings.program') ?? annotationsProblem(doc.annotations);
+  if (parityIssue !== undefined) throw new EditEngineError(parityIssue);
   if (options.ids !== 'opaque') assertGuidIds(doc);
 }
 
@@ -615,6 +647,10 @@ function assertGuidIds(doc: EditTimeline): void {
       guid(provenance.stepResultId, `${path}.provenance.stepResultId`, true);
       guid(provenance.agentDefinitionId, `${path}.provenance.agentDefinitionId`, true);
       guid(provenance.providerId, `${path}.provenance.providerId`, true);
+    }
+    if (value.type === 'insertClip' && isPlainObject(fields.insertIntent) && isPlainObject(fields.insertIntent.content)) {
+      guid(fields.insertIntent.content.projectFileId, `${path}.insertIntent.content.projectFileId`, true);
+      guid(fields.insertIntent.content.stepResultId, `${path}.insertIntent.content.stepResultId`, true);
     }
     if (value.type === 'compoundClip') guid(value.sequenceId, `${path}.sequenceId`);
     if (value.type === 'multicamClip') {
@@ -919,6 +955,20 @@ function assertItemShape(item: Item, path: string, segmentationTracks?: Segmenta
   }
 
   const fields = asFields(item);
+  {
+    // C2: the parity fields, one rule for the document check and `setProperty` (mirrors the C# validator).
+    const problem =
+      intentProblem(fields.intent, `${path}.intent`) ??
+      (item.type === 'mediaClip' ? speedRampProblem(fields.speedRamp, `${path}.speedRamp`, fields.hold === true, fields.playbackRate, path) ?? whipsProblem(fields.whips, `${path}.whips`) ?? borderProblem(fields.border, `${path}.border`) ?? purposeProblem(fields.purpose, `${path}.purpose`) ?? overlayProblem(fields.overlay, `${path}.overlay`) : undefined) ??
+      (item.type === 'titleClip' ? titleBoxProblem(fields.box, `${path}.box`) ?? sizePolicyProblem(fields.sizePolicy, `${path}.sizePolicy`) ?? legibilityFloorProblem(fields.legibilityFloor, `${path}.legibilityFloor`) ?? titleBandProblem(fields, path) : undefined) ??
+      (item.type === 'generatorClip' ? generatorOpacityProblem(fields.opacity, `${path}.opacity`) ?? purposeProblem(fields.purpose, `${path}.purpose`) : undefined) ??
+      (item.type === 'transition' ? audioRampProblem(fields.audioRamp, `${path}.audioRamp`) : undefined) ??
+      (item.type === 'insertClip' ? insertIntentProblem(fields.insertIntent, fields, `${path}.insertIntent`) ?? surfaceProblem(fields.surface, `${path}.surface`) ?? reflectionsProblem(fields.reflections, `${path}.reflections`) ?? contentDipsProblem(fields.contentDips, `${path}.contentDips`) ?? platesProblem(fields.plates, `${path}.plates`) : undefined);
+    if (problem !== undefined) throw new EditEngineError(problem);
+  }
+  if (item.type === 'insertClip' && isPlainObject(fields.quad) && Array.isArray(fields.quad.keys) && fields.quad.keys.length > MAX_KEYFRAMES) {
+    throw new EditEngineError(`${path}.quad.keys a keyframed value must carry at most ${MAX_KEYFRAMES} keyframes`);
+  }
   if (hasOwn(fields, 'sourceIn')) {
     const sourceIn = fields.sourceIn;
     if (sourceIn !== undefined && sourceIn !== null) {
@@ -1006,10 +1056,17 @@ function assertItemShape(item: Item, path: string, segmentationTracks?: Segmenta
     if (isSegmentationMask(fields.mask) && fields.stabilize === true) {
       throw new EditEngineError(`${path}.stabilize cannot be combined with a segmentation mask`);
     }
+    if (fields.reframeZoompan !== undefined && fields.reframeZoompan !== null) {
+      const problem = reframeZoompanProblem(fields.reframeZoompan);
+      if (problem) throw new EditEngineError(`${path}.reframeZoompan${problem}`);
+      if ((fields.crop !== undefined && fields.crop !== null) || (fields.border !== undefined && fields.border !== null) || (typeof fields.sourceRotation === 'number' && fields.sourceRotation !== 0)) {
+        throw new EditEngineError(`${path}.reframeZoompan cannot be combined with a crop, a border or a source rotation`);
+      }
+    }
     const playbackRate = fields.playbackRate;
     if (playbackRate !== undefined && playbackRate !== null) {
-      if (typeof playbackRate !== 'number' || !Number.isFinite(playbackRate) || playbackRate <= 0) {
-        throw new EditEngineError(`${path}.playbackRate must be greater than zero, found ${String(playbackRate)}`);
+      if (typeof playbackRate !== 'number' || !Number.isFinite(playbackRate) || playbackRate < MIN_SOURCE_RATE || playbackRate > MAX_SOURCE_RATE) {
+        throw new EditEngineError(`${path}.playbackRate must be in [${MIN_SOURCE_RATE}, ${MAX_SOURCE_RATE}] (greater than zero), found ${String(playbackRate)}`);
       }
     }
     assertMediaDepth(item, path);
@@ -2055,8 +2112,8 @@ function assertPropertyValue(key: PropertyKey, value: PropertyValue): void {
       if (typeof value !== 'boolean') fail('a boolean');
       return;
     case 'playbackRate':
-      if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
-        fail('a number greater than zero');
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < MIN_SOURCE_RATE || value > MAX_SOURCE_RATE) {
+        fail(`a number in [${MIN_SOURCE_RATE}, ${MAX_SOURCE_RATE}] (greater than zero)`);
       }
       return;
     case 'fontSize':
@@ -2139,7 +2196,7 @@ function assertPropertyValue(key: PropertyKey, value: PropertyValue): void {
     case 'keyer':
     case 'matte':
       if (value === null) return;
-      if (!isChromaKeyer(value)) fail('null or a keyer ({ color: #RRGGBB, similarity in (0, 1], blend and spill in [0, 1] })');
+      if (!isChromaKeyer(value)) fail('null or a keyer ({ color: #RRGGBB, similarity in (0, 1], blend and spill in [0, 1], plate dominance in [0, 255] })');
       return;
     case 'effects':
       if (value === null) return;
@@ -2147,7 +2204,7 @@ function assertPropertyValue(key: PropertyKey, value: PropertyValue): void {
       return;
     case 'regionEffects':
       if (value === null) return;
-      if (!isRegionEffects(value)) fail(`null or a list of at most ${MAX_REGION_EFFECTS} region effects ({ effect: blur|pixelate|highlight|spotlight|colorpop|outline, strength in [0, 1], mask: a segmentation mask, enabled })`);
+      if (!isRegionEffects(value)) fail(`null or a list of at most ${MAX_REGION_EFFECTS} region effects ({ effect: blur|pixelate|highlight|spotlight|colorpop|outline|flash|glow, strength in [0, 2], mask: a segmentation mask, enabled })`);
       return;
     case 'stabilize':
       if (typeof value !== 'boolean') fail('a boolean');
@@ -2179,6 +2236,15 @@ function assertPropertyValue(key: PropertyKey, value: PropertyValue): void {
       if (value === null) return;
       if (typeof value !== 'string' || !CAPTION_LOOKS.includes(value)) fail('null or a caption look from the catalogue');
       return;
+    case 'band':
+      if (value !== null && !isPlainObject(value)) fail('null or a band object');
+      return;
+    case 'subtext':
+      if (value !== null && typeof value !== 'string') fail('null or a string');
+      return;
+    case 'fadeMs':
+      if (value !== null && (typeof value !== 'number' || !Number.isFinite(value))) fail('null or a finite number');
+      return;
     case 'position':
       if (value === null) return;
       if (typeof value !== 'string' || !TEXT_POSITIONS.includes(value)) fail('null or a spot on the 3x3 text pad');
@@ -2189,6 +2255,40 @@ function assertPropertyValue(key: PropertyKey, value: PropertyValue): void {
     case 'blendMode':
       if (typeof value !== 'string' || !BLEND_MODES.includes(value)) fail('a blend mode from the catalogue');
       return;
+    case 'intent':
+    case 'speedRamp':
+    case 'whips':
+    case 'border':
+    case 'box':
+    case 'sizePolicy':
+    case 'legibilityFloor':
+    case 'opacity':
+    case 'surface':
+    case 'reflections':
+    case 'purpose':
+    case 'overlay':
+    case 'plates':
+    case 'audioRamp': {
+      if (value === null) return;
+      const path = key;
+      const problem =
+        key === 'intent' ? intentProblem(value, path)
+          : key === 'speedRamp' ? speedRampProblem(value, path, false, null)
+            : key === 'whips' ? whipsProblem(value, path)
+            : key === 'border' ? borderProblem(value, path)
+              : key === 'box' ? titleBoxProblem(value, path)
+                : key === 'sizePolicy' ? sizePolicyProblem(value, path)
+                  : key === 'legibilityFloor' ? legibilityFloorProblem(value, path)
+                    : key === 'opacity' ? generatorOpacityProblem(value, path)
+                      : key === 'surface' ? surfaceProblem(value, path)
+                        : key === 'purpose' ? purposeProblem(value, path)
+                          : key === 'overlay' ? overlayProblem(value, path)
+                            : key === 'plates' ? platesProblem(value, path)
+                              : key === 'audioRamp' ? audioRampProblem(value, path)
+                                : reflectionsProblem(value, path);
+      if (problem !== undefined) fail(problem);
+      return;
+    }
     case 'linkId':
       if (value === null) return;
       if (!isLinkId(value)) fail("null or 1-64 letters, digits, '-' or '_'");
@@ -2369,6 +2469,7 @@ export function isChromaKeyer(value: unknown): value is ChromaKeyer {
   if (k.similarity !== undefined && !(typeof k.similarity === 'number' && Number.isFinite(k.similarity) && k.similarity > 0 && k.similarity <= 1)) return false;
   if (k.blend !== undefined && !inRange(k.blend, 0, 1)) return false;
   if (k.spill !== undefined && !inRange(k.spill, 0, 1)) return false;
+  if (k.plateDominance !== undefined && !(typeof k.plateDominance === 'number' && Number.isInteger(k.plateDominance) && k.plateDominance >= 0 && k.plateDominance <= 255)) return false;
   return true;
 }
 
@@ -2386,8 +2487,13 @@ export function regionEffectsProblem(value: unknown): string | undefined {
     if (!isPlainObject(e)) return `[${i}]`;
     const r = e as Record<string, unknown>;
     if (typeof r.effect !== 'string' || !REGION_EFFECT_TYPES.includes(r.effect)) return `[${i}].effect`;
-    if (!inRange(r.strength, 0, 1)) return `[${i}].strength`;
+    if (!inRange(r.strength, 0, 2)) return `[${i}].strength`;
+    if (r.opacity !== undefined && r.opacity !== null && !inRange(r.opacity, 0, 1)) return `[${i}].opacity`;
     if (typeof r.enabled !== 'boolean') return `[${i}].enabled`;
+    for (const id of ['fromId', 'toId'] as const) {
+      const v = r[id];
+      if (v !== undefined && v !== null && (typeof v !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(v))) return `[${i}].${id}`;
+    }
     if (!isSegmentationMask(r.mask)) return `[${i}].mask`;
   }
   return undefined;
@@ -2395,6 +2501,31 @@ export function regionEffectsProblem(value: unknown): string | undefined {
 
 export function isRegionEffects(value: unknown): value is RegionClipEffect[] {
   return regionEffectsProblem(value) === undefined;
+}
+
+/** The first problem with a carried compile reframe (window, ordered keys, zoom 1..8, centre 0..1), or undefined. */
+export function reframeZoompanProblem(value: unknown): string | undefined {
+  if (!isPlainObject(value)) return '';
+  const t = value as Record<string, unknown>;
+  const start = t.startSec;
+  const end = t.endSec;
+  if (typeof start !== 'number' || !Number.isFinite(start) || start < 0) return '.startSec';
+  if (typeof end !== 'number' || !Number.isFinite(end) || end <= start) return '.endSec';
+  const keys = t.keys;
+  if (!Array.isArray(keys) || keys.length < 2 || keys.length > 32) return '.keys';
+  let previous = -Infinity;
+  for (let i = 0; i < keys.length; i++) {
+    const k: unknown = keys[i];
+    if (!isPlainObject(k)) return `.keys[${i}]`;
+    const r = k as Record<string, unknown>;
+    if (typeof r.atSec !== 'number' || !Number.isFinite(r.atSec) || r.atSec < 0 || r.atSec <= previous) return `.keys[${i}].atSec`;
+    previous = r.atSec;
+    if (r.atSec > end - start + 1e-9) return `.keys[${i}].atSec`;
+    if (typeof r.zoom !== 'number' || !Number.isFinite(r.zoom) || r.zoom < 1 || r.zoom > 8) return `.keys[${i}].zoom`;
+    if (!inRange(r.centerX, 0, 1) || !inRange(r.centerY, 0, 1)) return `.keys[${i}].centerX`;
+    if (typeof r.easing !== 'string' || !['Linear', 'EaseIn', 'EaseOut', 'EaseInOut', 'Hold'].includes(r.easing)) return `.keys[${i}].easing`;
+  }
+  return undefined;
 }
 
 export function isReframe(value: unknown): value is ReframeTarget {
@@ -2467,6 +2598,8 @@ function isKeyframedNumber(value: unknown, param: KeyframeParam): value is Keyfr
   return true;
 }
 
+const BAND_FIELD_KEYS: ReadonlySet<string> = new Set(['band', 'subtext', 'fadeMs', 'template', 'position', 'transform']);
+
 /** The `setProperty` keys {@link assertMediaDepth} re-checks after the write. */
 const MEDIA_DEPTH_KEYS: ReadonlySet<string> = new Set(['fadeInFrames', 'fadeOutFrames', 'reverse', 'hold', 'gainDb', 'transform']);
 
@@ -2482,6 +2615,22 @@ function applySetProperty(doc: EditTimeline, op: SetProperty): { doc: EditTimeli
   }
   assertPropertyValue(op.key, op.value);
 
+  if (item.type === 'titleClip' && asFields(item).band != null && BAND_EDIT_KEYS.includes(op.key)) {
+    const edit = bandTitleWrites(asFields(item), op.key, op.value);
+    if ('problem' in edit) throw new EditEngineError(`item '${op.itemId}'.${edit.problem}`, 'setProperty');
+    const fields = asFields(item);
+    const inverse: EditOp[] = [];
+    for (const key of BAND_RESTORE_ORDER) {
+      if (!edit.writes.some(([written]) => written === key)) continue;
+      const before = hasOwn(fields, key) && fields[key] !== undefined ? (clone(fields[key]) as PropertyValue) : undefined;
+      inverse.push({ type: 'setProperty', itemId: op.itemId, key: key as PropertyKey, value: before });
+    }
+    for (const [key, value] of edit.writes) writeField(fields, key, value === undefined ? undefined : clone(value));
+    const problem = titleBandProblem(fields, `item '${op.itemId}'`);
+    if (problem !== undefined) throw new EditEngineError(problem, 'setProperty');
+    return { doc, inverse };
+  }
+
   // `undefined` means "clear the key", which is load-bearing for the inverse — but a key the
   // document invariants require may not be cleared, or the op would hand back a document the
   // engine may no longer edit. Refused BEFORE the write, so nothing is half-applied. The rule and
@@ -2492,6 +2641,16 @@ function applySetProperty(doc: EditTimeline, op: SetProperty): { doc: EditTimeli
         'set a value instead of undefined',
       'setProperty',
     );
+  }
+
+  // C2: a held clip cannot carry a speed ramp, and a ramp must average to the clip's playbackRate (set the rate first, then the ramp).
+  if (item.type === 'mediaClip' && (op.key === 'speedRamp' || op.key === 'hold' || op.key === 'playbackRate')) {
+    const f = asFields(item);
+    const hold = op.key === 'hold' ? op.value === true : f.hold === true;
+    const ramp = op.key === 'speedRamp' ? op.value : f.speedRamp;
+    const rate = op.key === 'playbackRate' ? op.value : f.playbackRate;
+    const problem = ramp === undefined || ramp === null ? undefined : speedRampProblem(ramp, 'speedRamp', hold, rate, 'item');
+    if (problem !== undefined) throw new EditEngineError(`item '${op.itemId}'.${problem}`, 'setProperty');
   }
 
   // A blend mode other than normal needs a picture to blend: video tracks only (the server validator says the same).
@@ -2509,6 +2668,14 @@ function applySetProperty(doc: EditTimeline, op: SetProperty): { doc: EditTimeli
   const previous = hadKey ? (fields[op.key] as PropertyValue) : undefined;
 
   writeField(fields, op.key, op.value);
+  if (item.type === 'titleClip' && BAND_FIELD_KEYS.has(op.key)) {
+    const problem = titleBandProblem(fields, `item '${op.itemId}'`);
+    if (problem !== undefined) throw new EditEngineError(problem, 'setProperty');
+  }
+  if (item.type === 'insertClip' && (op.key === 'quad' || op.key === 'surface' || op.key === 'plates')) {
+    const problem = insertIntentProblem(fields.insertIntent, fields, `item '${op.itemId}'.insertIntent`);
+    if (problem !== undefined) throw new EditEngineError(problem, 'setProperty');
+  }
   // The clip-depth rules the server checks across fields (fades fit, reverse ≤ 1800 f, not both
   // reversed and held, no null static value): refused here, on the cloned document, not at save.
   if (item.type === 'mediaClip' && MEDIA_DEPTH_KEYS.has(op.key)) assertMediaDepth(item, `item '${op.itemId}'`, 'setProperty');
@@ -2739,7 +2906,7 @@ function applyFitToFill(doc: EditTimeline, op: FitToFill): { doc: EditTimeline; 
     if (!Number.isFinite(newRate) || newRate <= 0) {
       throw new EditEngineError(`the fitted playback rate ${newRate} is not a positive number`, 'fitToFill');
     }
-    item.playbackRate = newRate;
+    item.playbackRate = Math.min(MAX_SOURCE_RATE, Math.max(MIN_SOURCE_RATE, newRate));
   }
   item.recordIn = op.recordIn;
   item.recordOut = op.recordOut;
@@ -2959,6 +3126,7 @@ function applySetTrackProperty(doc: EditTimeline, op: SetTrackProperty): { doc: 
                 : shape === 'dynamics' ? value === null || value === undefined || isAudioDynamics(value)
                   : shape === 'denoise' ? value === null || value === undefined || isAudioDenoise(value)
                     : shape === 'leveler' ? value === null || value === undefined || isAudioLeveler(value)
+                      : shape === 'duck' ? value === null || value === undefined || duckProblem(value, 'duck') === undefined
                       : typeof value === 'boolean';
   if (!legal) {
     throw new EditEngineError(`'${String(value)}' is not a legal value for track property '${op.key}' (${shape})`, 'setTrackProperty');
@@ -3017,6 +3185,11 @@ function applySetTimelineSettings(doc: EditTimeline, op: SetTimelineSettings): {
       case 'pixelAspect':
         assertRational(value, key, 'setTimelineSettings');
         break;
+      case 'program': {
+        const problem = programProblem(value, 'program');
+        if (problem !== undefined) throw new EditEngineError(problem, 'setTimelineSettings');
+        break;
+      }
       case 'aspectPolicy':
         if (!ASPECT_POLICIES.includes(value as EditTimelineSettings['aspectPolicy'])) {
           throw new EditEngineError(`aspectPolicy must be one of ${ASPECT_POLICIES.join(', ')}, found ${String(value)}`, 'setTimelineSettings');
@@ -3351,8 +3524,8 @@ function applyRetime(doc: EditTimeline, op: Retime): { doc: EditTimeline; invers
   if (item.type !== 'mediaClip') {
     throw new EditEngineError(`only a mediaClip can be retimed; '${op.itemId}' is a ${item.type}`, 'retime');
   }
-  if (typeof op.playbackRate !== 'number' || !Number.isFinite(op.playbackRate) || op.playbackRate <= 0) {
-    throw new EditEngineError(`playbackRate must be a number greater than zero, found ${String(op.playbackRate)}`, 'retime');
+  if (typeof op.playbackRate !== 'number' || !Number.isFinite(op.playbackRate) || op.playbackRate < MIN_SOURCE_RATE || op.playbackRate > MAX_SOURCE_RATE) {
+    throw new EditEngineError(`playbackRate must be in [${MIN_SOURCE_RATE}, ${MAX_SOURCE_RATE}] (greater than zero), found ${String(op.playbackRate)}`, 'retime');
   }
   if (!isInteger(op.recordOut) || op.recordOut <= item.recordIn) {
     throw new EditEngineError(`recordOut must be an integer after recordIn ${item.recordIn}, found ${String(op.recordOut)}`, 'retime');

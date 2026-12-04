@@ -123,11 +123,13 @@ public class AssistantExecutionGuardCoverageTests
             AssistantToolTestFactory.P2Tools(db, currentUser, tokens).PictureDocuments,
             AssistantToolTestFactory.P2Tools(db, currentUser, tokens).GreenScreen,
             TestTenancy.Access(db, currentUser),
-            null,
+            ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
             null,
             // B7: the execute preflight the ExecuteWorkflow tool runs. A null estimator here is the
             // same "nothing wired" state a host without billing has, so the preflight refuses nothing.
-            new ReelBolt.Inference.Api.Services.Billing.WorkflowExecutionPreflight(db, costEstimator));
+            new ReelBolt.Inference.Api.Services.Billing.WorkflowExecutionPreflight(db, costEstimator),
+            designBuildGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllDesignBuildGate(),
+            sourceGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.SourceGate(db));
     }
 
     /// <summary>Invokes one registered tool BY NAME, exactly as the model's tool call would.</summary>

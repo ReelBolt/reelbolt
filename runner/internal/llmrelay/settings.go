@@ -1,6 +1,6 @@
 package llmrelay
 
-import "github.com/vecchiotom/reelbolt/runner/internal/config"
+import "github.com/ReelBolt/reelbolt/runner/internal/config"
 
 // GetSettings reads the sharing setting from runner.json.
 func GetSettings() (Settings, error) {

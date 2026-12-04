@@ -13,6 +13,8 @@ public static class ApiScopes
     public const string RunsExecute = "runs.execute";
     public const string OutputsRead = "outputs.read";
     public const string WebhooksManage = "webhooks.manage";
+    public const string TimelinesRead = "timelines.read";
+    public const string TimelinesWrite = "timelines.write";
 
     /// <summary>
     /// Lets a key allow sending the customer's media to AI services for a run it starts
@@ -24,7 +26,7 @@ public static class ApiScopes
     public static readonly IReadOnlyList<string> All =
     [
         ProjectsRead, ProjectsWrite, FilesRead, FilesWrite, WorkflowsRead, WorkflowsWrite,
-        RunsRead, RunsExecute, OutputsRead, WebhooksManage, MediaEgress
+        RunsRead, RunsExecute, OutputsRead, WebhooksManage, MediaEgress, TimelinesRead, TimelinesWrite
     ];
 
     public static bool IsKnown(string? scope) => scope is not null && All.Contains(scope, StringComparer.Ordinal);

@@ -184,10 +184,339 @@ public class EditTimelineSeedResolutionTests
     }
 
     [Fact]
+    public async Task A_voice_line_carrying_a_same_project_file_id_seeds_as_that_file()
+    {
+        await using Harness h = await Harness.CreateAsync();
+        WorkflowExecution execution = await h.AddExecutionAsync(h.Project.Id);
+        string renderKey = $"projects/{h.Project.Id}/outputFiles/render.mp4";
+        await h.AddStepResultAsync(execution, outputKey: renderKey);
+        h.AddAudioProbe(renderKey, hasAudio: true);
+        ProjectFile voice = await h.AddProjectFileAsync(
+            "Narration - d59dfc50 - line 1.wav",
+            $"projects/{h.Project.Id}/outputFiles/voiceover/{execution.Id}/line-1.wav");
+        await h.Db.SaveChangesAsync();
+
+        EditTimelineResponse body = await h.SeedAsync(execution,
+            WithVoiceLine(Manifest(h.Project.Id, execution.Id, new TimelineSource(0, renderKey, 10, 1920, 1080, 30)), voice.Id));
+
+        Track voiceTrack = body.Document.Tracks.Single(t => t.Id == EditTimelineSeeder.TrackId("A4"));
+        MediaClip line = voiceTrack.Items.Should().ContainSingle().Subject.Should().BeOfType<MediaClip>().Subject;
+        line.AssetRef.Should().Be(new AssetRef(AssetRefKind.ProjectFile, ProjectFileId: voice.Id));
+        body.UnplacedItems.Should().NotBeNull().And.BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_voice_line_resolves_from_its_manifests_source_identity_when_it_carries_no_item_id()
+    {
+        await using Harness h = await Harness.CreateAsync();
+        WorkflowExecution execution = await h.AddExecutionAsync(h.Project.Id);
+        string renderKey = $"projects/{h.Project.Id}/outputFiles/render.mp4";
+        await h.AddStepResultAsync(execution, outputKey: renderKey);
+        h.AddAudioProbe(renderKey, hasAudio: true);
+        ProjectFile voice = await h.AddProjectFileAsync(
+            "Narration - d59dfc50 - line 1.wav",
+            $"projects/{h.Project.Id}/outputFiles/voiceover/{execution.Id}/line-1.wav");
+        await h.Db.SaveChangesAsync();
+
+        TimelineManifest manifest = Manifest(h.Project.Id, execution.Id, new TimelineSource(0, renderKey, 10, 1920, 1080, 30)) with
+        {
+            Sources =
+            [
+                new TimelineSource(0, renderKey, 10, 1920, 1080, 30),
+                new TimelineSource(1, voice.StorageKey, 2, 0, 0, 48000, ProjectFileId: voice.Id)
+            ],
+            Tracks =
+            [
+                .. Manifest(h.Project.Id, execution.Id, new TimelineSource(0, renderKey, 10, 1920, 1080, 30)).Tracks!,
+                new TimelineTrack("track-voice", "music", "Voice", 1,
+                    [new TimelineItem(Id: "voice-1", TrackName: "line-1", SourceIndex: 1, TimelineStartSec: 0, TimelineEndSec: 2)])
+            ]
+        };
+
+        EditTimelineResponse body = await h.SeedAsync(execution, manifest);
+
+        MediaClip line = body.Document.Tracks.Single(t => t.Id == EditTimelineSeeder.TrackId("A4"))
+            .Items.Should().ContainSingle().Subject.Should().BeOfType<MediaClip>().Subject;
+        line.AssetRef.Should().Be(new AssetRef(AssetRefKind.ProjectFile, ProjectFileId: voice.Id));
+        body.UnplacedItems.Should().NotBeNull().And.BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_voice_line_carrying_another_projects_file_id_is_reported_under_the_voice_lane()
+    {
+        await using Harness h = await Harness.CreateAsync();
+        Project other = await h.AddProjectAsync();
+        h.Db.ProjectFiles.Add(new ProjectFile
+        {
+            Id = Guid.NewGuid(),
+            ProjectId = other.Id,
+            OriginalFileName = "Narration - d59dfc50 - line 1.wav",
+            StorageKey = $"projects/{other.Id}/outputFiles/voiceover/line-1.wav",
+            MimeType = "audio/wav",
+            SizeBytes = 1,
+            UploadedAt = DateTime.UtcNow
+        });
+        await h.Db.SaveChangesAsync();
+        Guid foreignFile = h.Db.ProjectFiles.Single(f => f.ProjectId == other.Id).Id;
+        WorkflowExecution execution = await h.AddExecutionAsync(h.Project.Id);
+        string renderKey = $"projects/{h.Project.Id}/outputFiles/render.mp4";
+        await h.AddStepResultAsync(execution, outputKey: renderKey);
+        h.AddAudioProbe(renderKey, hasAudio: true);
+        await h.Db.SaveChangesAsync();
+
+        EditTimelineResponse body = await h.SeedAsync(execution,
+            WithVoiceLine(Manifest(h.Project.Id, execution.Id, new TimelineSource(0, renderKey, 10, 1920, 1080, 30)), foreignFile));
+
+        body.Document.Tracks.Should().NotContain(t => t.Id == EditTimelineSeeder.TrackId("A4"));
+        UnplacedTimelineItemResponse item = body.UnplacedItems.Should().ContainSingle().Subject;
+        item.Should().Be(new UnplacedTimelineItemResponse("Voice", "voice-1", null, "asset_unresolved"));
+        JsonSerializer.Serialize(body, Json).Should().NotContain(foreignFile.ToString());
+    }
+
+    [Fact]
+    public async Task Sfx_and_music_items_without_an_id_still_resolve_by_name()
+    {
+        await using Harness h = await Harness.CreateAsync();
+        WorkflowExecution execution = await h.AddExecutionAsync(h.Project.Id);
+        string renderKey = $"projects/{h.Project.Id}/outputFiles/render.mp4";
+        await h.AddStepResultAsync(execution, outputKey: renderKey);
+        h.AddAudioProbe(renderKey, hasAudio: true);
+        ProjectFile sfx = await h.AddProjectFileAsync("whoosh.wav", $"projects/{h.Project.Id}/userFiles/whoosh.wav");
+        ProjectFile music = await h.AddProjectFileAsync("bed.mp3", $"projects/{h.Project.Id}/userFiles/bed.mp3");
+        await h.Db.SaveChangesAsync();
+
+        TimelineManifest manifest = Manifest(h.Project.Id, execution.Id, new TimelineSource(0, renderKey, 10, 1920, 1080, 30)) with
+        {
+            Tracks =
+            [
+                .. Manifest(h.Project.Id, execution.Id, new TimelineSource(0, renderKey, 10, 1920, 1080, 30)).Tracks!,
+                new TimelineTrack("track-sfx", "sfx", "Sound Effects", 1,
+                    [new TimelineItem(Id: "sfx-1", ClipName: "whoosh.wav", TimelineStartSec: 0, TimelineEndSec: 0.5)]),
+                new TimelineTrack("track-music", "music", "Music", 2,
+                    [new TimelineItem(Id: "music-1", TrackName: "bed.mp3", TimelineStartSec: 0, TimelineEndSec: 8)])
+            ]
+        };
+
+        EditTimelineResponse body = await h.SeedAsync(execution, manifest);
+
+        MediaClip cue = body.Document.Tracks.Single(t => t.Id == EditTimelineSeeder.TrackId("A2"))
+            .Items.Should().ContainSingle().Subject.Should().BeOfType<MediaClip>().Subject;
+        cue.AssetRef.ProjectFileId.Should().Be(sfx.Id);
+        MediaClip bed = body.Document.Tracks.Single(t => t.Id == EditTimelineSeeder.TrackId("A3"))
+            .Items.Should().ContainSingle().Subject.Should().BeOfType<MediaClip>().Subject;
+        bed.AssetRef.ProjectFileId.Should().Be(music.Id);
+        body.UnplacedItems.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_voice_overflow_track_seeds_on_voice_and_leaves_the_music_bed_on_its_lane()
+    {
+        await using Harness h = await Harness.CreateAsync();
+        WorkflowExecution execution = await h.AddExecutionAsync(h.Project.Id);
+        string renderKey = $"projects/{h.Project.Id}/outputFiles/render.mp4";
+        await h.AddStepResultAsync(execution, outputKey: renderKey);
+        h.AddAudioProbe(renderKey, hasAudio: true);
+        ProjectFile voice = await h.AddProjectFileAsync(
+            "Narration - line 1.wav", $"projects/{h.Project.Id}/outputFiles/voiceover/{execution.Id}/line-1.wav");
+        ProjectFile bed = await h.AddProjectFileAsync("bed.mp3", $"projects/{h.Project.Id}/userFiles/bed.mp3");
+        await h.Db.SaveChangesAsync();
+
+        TimelineManifest manifest = Manifest(h.Project.Id, execution.Id, new TimelineSource(0, renderKey, 10, 1920, 1080, 30)) with
+        {
+            Tracks =
+            [
+                .. Manifest(h.Project.Id, execution.Id, new TimelineSource(0, renderKey, 10, 1920, 1080, 30)).Tracks!,
+                new TimelineTrack("track-music", "music", "Music", 1,
+                    [new TimelineItem(Id: "music-1", TrackName: "bed.mp3", TimelineStartSec: 0, TimelineEndSec: 8)]),
+                new TimelineTrack("track-voice-2", "music", "Voice 2", 2,
+                    [new TimelineItem(Id: "voice-1", TimelineStartSec: 0, TimelineEndSec: 2, ProjectFileId: voice.Id)])
+            ]
+        };
+
+        EditTimelineResponse body = await h.SeedAsync(execution, manifest);
+
+        MediaClip line = body.Document.Tracks.Single(t => t.Id == EditTimelineSeeder.TrackId("A4"))
+            .Items.Should().ContainSingle().Subject.Should().BeOfType<MediaClip>().Subject;
+        line.AssetRef.ProjectFileId.Should().Be(voice.Id);
+        MediaClip music = body.Document.Tracks.Single(t => t.Id == EditTimelineSeeder.TrackId("A3"))
+            .Items.Should().ContainSingle().Subject.Should().BeOfType<MediaClip>().Subject;
+        music.AssetRef.ProjectFileId.Should().Be(bed.Id);
+        body.UnplacedItems.Should().NotBeNull().And.BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_unknown_audio_track_name_seeds_on_the_sfx_lane()
+    {
+        await using Harness h = await Harness.CreateAsync();
+        WorkflowExecution execution = await h.AddExecutionAsync(h.Project.Id);
+        string renderKey = $"projects/{h.Project.Id}/outputFiles/render.mp4";
+        await h.AddStepResultAsync(execution, outputKey: renderKey);
+        h.AddAudioProbe(renderKey, hasAudio: true);
+        ProjectFile voice = await h.AddProjectFileAsync(
+            "Narration - line 1.wav", $"projects/{h.Project.Id}/outputFiles/voiceover/{execution.Id}/line-1.wav");
+        await h.Db.SaveChangesAsync();
+
+        TimelineManifest manifest = Manifest(h.Project.Id, execution.Id, new TimelineSource(0, renderKey, 10, 1920, 1080, 30)) with
+        {
+            Tracks =
+            [
+                .. Manifest(h.Project.Id, execution.Id, new TimelineSource(0, renderKey, 10, 1920, 1080, 30)).Tracks!,
+                new TimelineTrack("track-narration", "music", "Narration", 1,
+                    [new TimelineItem(Id: "voice-1", TimelineStartSec: 0, TimelineEndSec: 2, ProjectFileId: voice.Id)])
+            ]
+        };
+
+        EditTimelineResponse body = await h.SeedAsync(execution, manifest);
+
+        MediaClip line = body.Document.Tracks.Single(t => t.Id == EditTimelineSeeder.TrackId("A2"))
+            .Items.Should().ContainSingle().Subject.Should().BeOfType<MediaClip>().Subject;
+        line.AssetRef.ProjectFileId.Should().Be(voice.Id);
+        body.Document.Tracks.Should().NotContain(t => t.Id == EditTimelineSeeder.TrackId("A4"));
+        body.UnplacedItems.Should().NotBeNull().And.BeEmpty();
+    }
+
+    private static TimelineManifest WithVoiceLine(TimelineManifest manifest, Guid fileId) =>
+        manifest with
+        {
+            Tracks =
+            [
+                .. manifest.Tracks!,
+                new TimelineTrack("track-voice", "music", "Voice", 1,
+                    [new TimelineItem(Id: "voice-1", TimelineStartSec: 0, TimelineEndSec: 2, ProjectFileId: fileId)])
+            ]
+        };
+
+    [Fact]
     public void Source_identity_is_omitted_from_the_manifest_json_when_null()
     {
         JsonSerializer.Serialize(new TimelineSource(0, "k", 1, 2, 3, 30), Json).Should().NotContain("Id\"");
         JsonSerializer.Serialize(new TimelineSource(0, "k", 1, 2, 3, 30, StepResultId: Guid.Empty), Json).Should().Contain("\"stepResultId\"");
+    }
+
+    [Fact]
+    public async Task The_timeline_version_picker_answers_version_not_found_when_the_stored_document_is_missing()
+    {
+        await using Harness h = await Harness.CreateAsync();
+        WorkflowExecution execution = await h.AddExecutionAsync(h.Project.Id);
+        WorkflowStepResult seed = await h.AddRenderStepResultAsync(execution, new TimelineRenderStepConfig(Guid.NewGuid(), Revision: 2));
+
+        ActionResult<EditTimelineResponse> created = await h.Controller().CreateEditTimeline(
+            h.Project.Id, new CreateEditTimelineRequest("From a version", seed.Id), CancellationToken.None);
+
+        NotFoundObjectResult notFound = created.Result.Should().BeOfType<NotFoundObjectResult>().Subject;
+        notFound.StatusCode.Should().Be(404);
+    }
+
+    [Fact]
+    public async Task The_timeline_version_picker_answers_version_not_found_when_the_stored_document_is_unparseable()
+    {
+        await using Harness h = await Harness.CreateAsync();
+        WorkflowExecution execution = await h.AddExecutionAsync(h.Project.Id);
+        Guid storedId = Guid.NewGuid();
+        h.Db.EditTimelines.Add(new EditTimelineEntity
+        {
+            Id = storedId,
+            ProjectId = h.Project.Id,
+            Name = "corrupt",
+            Revision = 1,
+            DocumentJson = "{not json"
+        });
+        WorkflowStepResult seed = await h.AddRenderStepResultAsync(execution, new TimelineRenderStepConfig(storedId, Revision: 1));
+        await h.Db.SaveChangesAsync();
+
+        ActionResult<EditTimelineResponse> created = await h.Controller().CreateEditTimeline(
+            h.Project.Id, new CreateEditTimelineRequest("From a version", seed.Id), CancellationToken.None);
+
+        created.Result.Should().BeOfType<NotFoundObjectResult>().Which.StatusCode.Should().Be(404);
+    }
+
+    [Fact]
+    public async Task A_seed_that_opens_with_a_warning_carries_its_reason_to_the_create_response()
+    {
+        await using Harness h = await Harness.CreateAsync();
+        WorkflowExecution execution = await h.AddExecutionAsync(h.Project.Id);
+        string renderKey = $"projects/{h.Project.Id}/outputFiles/render.mp4";
+        await h.AddStepResultAsync(execution, outputKey: renderKey);
+        string manifestKey = $"projects/{h.Project.Id}/outputFiles/manifest-{Guid.NewGuid():N}.json";
+        TimelineManifest manifest = Manifest(h.Project.Id, execution.Id, new TimelineSource(0, renderKey, 10, 1920, 1080, 30));
+        h.Storage.Setup(s => s.DownloadAsync(h.Project.Id, manifestKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new MemoryStream(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(manifest, Json))));
+        WorkflowStepResult seed = await h.AddRenderStepResultAsync(
+            execution, new TimelineRenderStepConfig(Guid.Empty, UseRunTimeline: true), timelineKey: manifestKey);
+
+        ActionResult<EditTimelineResponse> created = await h.Controller().CreateEditTimeline(
+            h.Project.Id, new CreateEditTimelineRequest("Opened with a warning", seed.Id), CancellationToken.None);
+
+        ObjectResult ok = created.Result.Should().BeOfType<ObjectResult>().Subject;
+        ok.StatusCode.Should().Be(201);
+        EditTimelineResponse body = ok.Value.Should().BeOfType<EditTimelineResponse>().Subject;
+        body.SeedWarning.Should().Be("NotAvailable");
+        body.Document.Seed!.Warning.Should().Be("NotAvailable");
+
+        ActionResult<EditTimelineResponse> reopened = await h.Controller().GetEditTimeline(h.Project.Id, body.Id, CancellationToken.None);
+        EditTimelineResponse reopenedBody = reopened.Result.Should().BeOfType<OkObjectResult>().Subject.Value
+            .Should().BeOfType<EditTimelineResponse>().Subject;
+        reopenedBody.SeedWarning.Should().Be("NotAvailable");
+        reopenedBody.Document.Seed!.Warning.Should().Be("NotAvailable");
+    }
+
+    [Fact]
+    public async Task The_timeline_version_picker_opens_a_render_of_a_stored_timeline_by_loading_its_document_not_the_seed_guard()
+    {
+        await using Harness h = await Harness.CreateAsync();
+        WorkflowExecution execution = await h.AddExecutionAsync(h.Project.Id);
+        ProjectFile file = await h.AddProjectFileAsync("shoot.mp4", $"projects/{h.Project.Id}/userFiles/shoot.mp4");
+        Guid storedId = Guid.NewGuid();
+        EditTimeline stored = CensoredStoredDocument(h.Project.Id, storedId, file.Id);
+        h.Db.EditTimelines.Add(new EditTimelineEntity
+        {
+            Id = storedId,
+            ProjectId = h.Project.Id,
+            Name = "v",
+            Revision = 2,
+            DocumentJson = JsonSerializer.Serialize(stored, EditTimelineJson.Options)
+        });
+        WorkflowStep step = new()
+        {
+            Id = Guid.NewGuid(),
+            WorkflowDefinitionId = execution.WorkflowDefinitionId,
+            AgentDefinitionId = Guid.NewGuid(),
+            StepOrder = 1,
+            StepType = StepType.TimelineRender,
+            TimelineRenderConfigJson = JsonSerializer.Serialize(
+                new TimelineRenderStepConfig(storedId, Revision: 2), EditTimelinesController.RenderConfigJsonOptions)
+        };
+        WorkflowStepResult result = new()
+        {
+            Id = Guid.NewGuid(),
+            WorkflowExecutionId = execution.Id,
+            WorkflowStepId = step.Id,
+            ExecutedAt = DateTime.UtcNow,
+            CompletedAt = DateTime.UtcNow
+        };
+        h.Db.WorkflowSteps.Add(step);
+        h.Db.WorkflowStepResults.Add(result);
+        await h.Db.SaveChangesAsync();
+
+        ActionResult<EditTimelineResponse> created = await h.Controller().CreateEditTimeline(
+            h.Project.Id, new CreateEditTimelineRequest("From a version", result.Id), CancellationToken.None);
+
+        ObjectResult ok = created.Result.Should().BeOfType<ObjectResult>().Subject;
+        ok.StatusCode.Should().Be(201);
+        EditTimelineResponse body = ok.Value.Should().BeOfType<EditTimelineResponse>().Subject;
+        MediaClip clip = body.Document.Tracks.SelectMany(t => t.Items).OfType<MediaClip>().Should().ContainSingle().Subject;
+        clip.Effects.Should().ContainSingle().Which.Type.Should().Be("blur");
+        body.Document.Id.Should().NotBe(storedId);
+    }
+
+    private static EditTimeline CensoredStoredDocument(Guid projectId, Guid timelineId, Guid fileId)
+    {
+        MediaClip clip = new(Guid.NewGuid(), "c", 0, 300, new AssetRef(AssetRefKind.ProjectFile, ProjectFileId: fileId),
+            Effects: [new ClipEffect("blur", 0.5)]);
+        Track track = new(EditTimelineSeeder.TrackId("V1"), TrackKind.Video, "V1", null, 100, false, true, false, false, null, [clip]);
+        return new EditTimeline(timelineId, projectId, "v",
+            new EditTimelineSettings(1920, 1080, new Rational(30, 1), 48000, new Rational(1, 1), AspectPolicy.Fit, 0),
+            [track], [], null, null);
     }
 
     private static TimelineManifest Manifest(Guid projectId, Guid executionId, params TimelineSource[] sources) =>
@@ -293,6 +622,33 @@ public class EditTimelineSeedResolutionTests
             return result;
         }
 
+        public async Task<WorkflowStepResult> AddRenderStepResultAsync(
+            WorkflowExecution execution, TimelineRenderStepConfig config, string? timelineKey = null)
+        {
+            WorkflowStep step = new()
+            {
+                Id = Guid.NewGuid(),
+                WorkflowDefinitionId = execution.WorkflowDefinitionId,
+                AgentDefinitionId = Guid.NewGuid(),
+                StepOrder = 1,
+                StepType = StepType.TimelineRender,
+                TimelineRenderConfigJson = JsonSerializer.Serialize(config, EditTimelinesController.RenderConfigJsonOptions)
+            };
+            WorkflowStepResult result = new()
+            {
+                Id = Guid.NewGuid(),
+                WorkflowExecutionId = execution.Id,
+                WorkflowStepId = step.Id,
+                TimelineStorageKey = timelineKey,
+                ExecutedAt = DateTime.UtcNow,
+                CompletedAt = DateTime.UtcNow
+            };
+            Db.WorkflowSteps.Add(step);
+            Db.WorkflowStepResults.Add(result);
+            await Db.SaveChangesAsync();
+            return result;
+        }
+
         public void AddAudioProbe(string sourceKey, bool hasAudio) =>
             Db.MediaDerivatives.Add(new MediaDerivative
             {
@@ -313,16 +669,20 @@ public class EditTimelineSeedResolutionTests
             Storage.Setup(s => s.DownloadAsync(Project.Id, manifestKey, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => new MemoryStream(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(manifest, Json))));
 
-            ICurrentUser user = StubUser(Project.OwnerId);
-            EditTimelinesController controller = new(
-                Db, user, TestTenancy.Access(Db, user), Storage.Object,
-                new Mock<ReelBolt.Inference.Api.Services.Workflows.IWorkflowExecutionService>().Object);
-
+            EditTimelinesController controller = Controller();
             ActionResult<EditTimelineResponse> result = await controller.CreateEditTimeline(
                 Project.Id, new CreateEditTimelineRequest("Seeded", seed.Id), CancellationToken.None);
             ObjectResult created = result.Result.Should().BeOfType<ObjectResult>().Subject;
             created.StatusCode.Should().Be(201);
             return created.Value.Should().BeOfType<EditTimelineResponse>().Subject;
+        }
+
+        public EditTimelinesController Controller()
+        {
+            ICurrentUser user = StubUser(Project.OwnerId);
+            return new(
+                Db, user, TestTenancy.Access(Db, user), Storage.Object,
+                new Mock<ReelBolt.Inference.Api.Services.Workflows.IWorkflowExecutionService>().Object);
         }
 
         public async Task<EditTimelineValidationContext> ValidationContextAsync(EditTimeline document)

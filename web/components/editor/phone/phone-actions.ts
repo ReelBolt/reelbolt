@@ -42,6 +42,8 @@ export interface PhoneLookActions {
   addTitle: (text: string, template: TitleTemplate) => string | null;
   setTitleText: (text: string) => string | null;
   setTitleTemplate: (template: TitleTemplate) => string | null;
+  /** One undoable `setProperty` on the selected title (a plain sentence when refused). */
+  setTitleProperty: (key: PropertyKey, value: PropertyValue, label: string) => string | null;
 }
 
 /** R07.7: the phone clip sheet. Every method returns a plain sentence when refused, else null. */
@@ -57,6 +59,8 @@ export interface PhoneClipSheetActions {
   /** The Blend row: how the clip's picture blends with the pictures below it. One undo step. */
   setBlendMode?: (mode: BlendMode) => string | null;
   setFade: (which: 'in' | 'out', seconds: number) => string | null;
+  /** One undoable `setProperty` on the clip the sheet acts on (a plain sentence when refused). */
+  setProperty: (key: PropertyKey, value: PropertyValue, label: string) => string | null;
   /** Magic blur: the project and ONE undoable `setProperty` on the selected clip (a plain sentence when refused). */
   objects?: {
     projectId: string | null;
@@ -123,6 +127,10 @@ export interface PhoneActions {
   setVolume: (percent: number) => string | null;
   look: PhoneLookActions;
   clipSheet: PhoneClipSheetActions;
+  /** The clip sheet's "Pin a screen" control, when the selected clip is a video clip of this project. */
+  pinScreen?: { projectId: string; doc: EditTimeline; clip: MediaClip; onApply: (ops: readonly EditOp[], label: string) => boolean };
+  /** The clip sheet's anchor picker: the document, its timeline and one undoable batch writer. */
+  anchors?: { projectId: string; timelineId: string; doc: EditTimeline; onApply: (ops: readonly EditOp[], label: string) => boolean };
   /** The Events sheet's host; absent where there is no timeline to read events for. */
   events?: PhoneEventsHost;
 }

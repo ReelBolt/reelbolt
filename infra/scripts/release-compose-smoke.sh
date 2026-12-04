@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 mode="${1:-config}"
-export REELBOLT_IMAGE_TAG="${REELBOLT_IMAGE_TAG:-0.4.0-alpha}"
+export REELBOLT_IMAGE_TAG="${REELBOLT_IMAGE_TAG:-0.5.0}"
 files=(-f docker-compose.yml -f docker-compose.release.yml)
 
 # Compose service -> published image name (the ci.yml docker-publish matrix).

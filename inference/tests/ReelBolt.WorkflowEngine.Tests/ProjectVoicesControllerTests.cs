@@ -588,6 +588,39 @@ public class ProjectVoicesControllerTests
     }
 
     [Fact]
+    public async Task Revoking_a_voice_leaves_the_lines_already_spoken_in_place_while_a_new_render_of_them_is_refused()
+    {
+        var h = new Harness();
+        ProjectFile file = h.AddAudioFile();
+        await h.Controller().Clone(h.Project.Id, h.ValidClone(file.Id), CancellationToken.None);
+        ProjectVoice voice = await h.Db.ProjectVoices.SingleAsync();
+        ProjectFile line = new()
+        {
+            Id = Guid.NewGuid(),
+            ProjectId = h.Project.Id,
+            OriginalFileName = "Voice-over 1.wav",
+            MimeType = "audio/wav",
+            Category = "agentFiles",
+            SourceKind = VoiceLineStorage.SourceKind,
+            StorageKey = VoiceLineStorage.ObjectPrefix(h.Project.Id, voice.Id) + "a.wav",
+            SizeBytes = 100
+        };
+        h.Db.ProjectFiles.Add(line);
+        await h.Db.SaveChangesAsync();
+        Dictionary<Guid, ProjectVoice> voices = new() { [voice.Id] = voice };
+        ReelBolt.Shared.Workflows.RunTimeline.AnchorVoiceLine kept = new("L1", line.Id, 0, 1, voice.Id.ToString("D"));
+        ReelBolt.Shared.Workflows.RunTimeline.RunTimelineVoiceMix.AnyLineRefused([kept], voices, DateTime.UtcNow).Should().BeFalse("while consent stands");
+
+        await h.Controller().RevokeConsent(h.Project.Id, voice.Id, CancellationToken.None);
+
+        (await h.Db.ProjectFiles.CountAsync(f => f.Id == line.Id)).Should().Be(1, "revoking stops new use only; the voice-over already made stays in the project");
+        h.DeletedStorageKeys.Should().NotContain(line.StorageKey);
+        ReelBolt.Shared.Workflows.RunTimeline.RunTimelineVoiceMix.AnyLineRefused(
+            [kept], new Dictionary<Guid, ProjectVoice> { [voice.Id] = await h.Db.ProjectVoices.SingleAsync() }, DateTime.UtcNow)
+            .Should().BeTrue("a new render with the revoked voice is refused although the file row is still there");
+    }
+
+    [Fact]
     public async Task Deleting_when_the_vendor_refuses_still_removes_the_row_and_says_the_vendor_refused()
     {
         var h = new Harness();

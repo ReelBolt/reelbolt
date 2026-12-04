@@ -378,7 +378,7 @@ public sealed class AssistantTurnGuardTests : IAsyncLifetime
     private static long PromptTokens(int chars) =>
         AssistantTurnGuard.EstimateInputTokens([new ChatMessage(ChatRole.User, new string('x', chars))], null);
 
-    private static async Task<long> LookOutputClaimAsync(Func<IDictionary<string, object?>?, CancellationToken, ValueTask<LookOutputSizing?>>? sizer)
+    private static async Task<long> LookOutputClaimAsync(Func<IDictionary<string, object?>?, CancellationToken, ValueTask<LookOutputSizing?>>? sizer, AIFunctionArguments? args = null)
     {
         FakeNonWorkflowCharges charges = new() { EstimateBy = r => (long)r.Quantity };
         TurnHold turn = await charges.BeginTurnAsync(Guid.NewGuid(), UsageSource.Assistant, Guid.NewGuid());
@@ -388,7 +388,7 @@ public sealed class AssistantTurnGuardTests : IAsyncLifetime
             ResolveLookOutputSizing = sizer
         };
         await guard.Gate(AIFunctionFactory.Create((string? question) => "x", name: "LookAtOutput"))
-            .InvokeAsync(new AIFunctionArguments { ["question"] = Question });
+            .InvokeAsync(args ?? new AIFunctionArguments { ["question"] = Question });
         charges.Estimates.Should().OnlyContain(e => e.ModelCode == "vision-model");
         return charges.Claims.Single().StepMillis;
     }
@@ -419,6 +419,40 @@ public sealed class AssistantTurnGuardTests : IAsyncLifetime
         (await LookOutputClaimAsync((_, _) => ValueTask.FromResult<LookOutputSizing?>(null))).Should().Be(worst);
         (await LookOutputClaimAsync((_, _) => throw new InvalidOperationException("db down"))).Should().Be(worst);
         worst.Should().BeGreaterThan(10_000, "more than the flat unpriced default it used to claim");
+    }
+
+    /// <summary>
+    /// With no vision model resolved the look cannot be quoted, so it is claimed at the unpriced default: the claim always
+    /// covers whatever the tool resolves for itself (it resolves vision separately), never less.
+    /// </summary>
+    [Fact]
+    public async Task LookAtOutput_with_no_vision_model_is_claimed_at_the_unpriced_default()
+    {
+        FakeNonWorkflowCharges charges = new() { EstimateBy = r => (long)r.Quantity };
+        TurnHold turn = await charges.BeginTurnAsync(Guid.NewGuid(), UsageSource.Assistant, Guid.NewGuid());
+        AssistantTurnGuard guard = new(charges, turn, null, Budget())
+        {
+            ResolveVision = _ => ValueTask.FromResult<ResolvedInferenceProvider?>(null),
+        };
+
+        await guard.Gate(AIFunctionFactory.Create((string? question) => "x", name: "LookAtOutput"))
+            .InvokeAsync(new AIFunctionArguments { ["question"] = Question });
+
+        charges.Claims.Single().StepMillis.Should().Be(10_000L);
+    }
+
+    /// <summary>An event look sends one still, so it is sized (and claimed) as one image, not six.</summary>
+    [Fact]
+    public async Task An_event_look_is_claimed_for_one_image()
+    {
+        long one = await LookOutputClaimAsync((arguments, _) => ValueTask.FromResult<LookOutputSizing?>(
+            new LookOutputSizing(arguments is not null && arguments.ContainsKey("eventId") ? 1 : 6, AssistantOutputTools.MaxStillPixels, PromptChars: 120)),
+            new AIFunctionArguments { ["question"] = Question, ["eventId"] = "e5" });
+        long none = await LookOutputClaimAsync((arguments, _) => ValueTask.FromResult<LookOutputSizing?>(
+            new LookOutputSizing(arguments is not null && arguments.ContainsKey("eventId") ? 1 : 6, AssistantOutputTools.MaxStillPixels, PromptChars: 120)));
+
+        one.Should().Be(PromptTokens(120) + AssistantTurnGuard.ImageTokensFor(AssistantOutputTools.MaxStillPixels) + AssistantPictureTools.LookOutputTokens);
+        none.Should().BeGreaterThan(one);
     }
 
     /// <summary>

@@ -3,6 +3,11 @@ using Microsoft.Extensions.AI;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Inference;
 using System;
+using System.ClientModel;
+using System.ClientModel.Primitives;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests;
@@ -427,6 +432,75 @@ public class ChatClientFactoryTests
         IChatClient client2 = factory.Get(provider2);
 
         client1.Should().BeSameAs(client2);
+    }
+
+    [Fact]
+    public async Task Streaming_requests_ask_for_token_usage_and_keep_a_callers_raw_options()
+    {
+        RecordingChatClient inner = new();
+        ChatOptions original = new()
+        {
+            RawRepresentationFactory = _ => new OpenAI.Chat.ChatCompletionOptions { Temperature = 0.3f },
+        };
+
+        StreamingUsageChatClient client = new(inner);
+        await foreach (ChatResponseUpdate _ in client.GetStreamingResponseAsync(
+            [new ChatMessage(ChatRole.User, "hi")], original, CancellationToken.None))
+        {
+        }
+
+        inner.LastOptions.Should().NotBeSameAs(original);
+        OpenAI.Chat.ChatCompletionOptions raw =
+            inner.LastOptions!.RawRepresentationFactory!(inner).Should().BeOfType<OpenAI.Chat.ChatCompletionOptions>().Subject;
+        raw.Temperature.Should().Be(0.3f, "the caller's raw options are kept and extended");
+#pragma warning disable OPENAI001
+        string json = ModelReaderWriter.Write(raw, ModelReaderWriterOptions.Json, OpenAI.OpenAIContext.Default).ToString();
+#pragma warning restore OPENAI001
+        json.Should().Contain("\"stream_options\"").And.Contain("\"include_usage\":true");
+    }
+
+    private sealed class RecordingChatClient : IChatClient
+    {
+        public ChatOptions? LastOptions { get; private set; }
+
+        public Task<ChatResponse> GetResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException("streaming only in this test");
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            LastOptions = options;
+            await Task.Yield();
+            yield return new ChatResponseUpdate(ChatRole.Assistant, "ok");
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    [Theory]
+    [InlineData(InferenceProviderKind.OpenAICompatible)]
+    [InlineData(InferenceProviderKind.AzureOpenAI)]
+    public void Get_installs_the_streaming_usage_wrapper_on_openai_protocol_clients(InferenceProviderKind kind)
+    {
+        ChatClientFactory factory = new();
+
+        factory.Get(MakeProvider(kind, apiKey: "k"))
+            .Should().BeOfType<StreamingUsageChatClient>("the wrapper is what makes streamed seats report their tokens");
+    }
+
+    [Fact]
+    public void Get_leaves_the_anthropic_client_unwrapped()
+    {
+        ChatClientFactory factory = new();
+
+        factory.Get(MakeProvider(InferenceProviderKind.Anthropic, apiKey: "k", modelName: "claude-test"))
+            .Should().NotBeOfType<StreamingUsageChatClient>();
     }
 
     private static ResolvedInferenceProvider MakeProvider(

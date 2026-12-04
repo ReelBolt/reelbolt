@@ -5,6 +5,10 @@
   "SOURCE_TOO_LARGE": "A video you chose is larger than we can edit. Trim it or export a smaller copy, then run again.",
   "SOURCE_TOO_LONG": "A video you chose is longer than we can edit. Trim it or export a shorter copy, then run again.",
   "SOURCE_TOO_DEMANDING": "This video is too demanding for us to analyse in the time we allow. Try a shorter clip or a smaller export, for example 1080p, then run again. You were not charged.",
+  "RENDER_NOT_SUPPORTED_YET": "This app cannot run yet because of a step it contains. Pick another app, or remove that step from your copy of it.",
+  "RENDER_SETTING_UNAVAILABLE": "This app uses a setting that is not available.",
+  "RENDER_PART_UNSUPPORTED": "Part of this edit cannot be turned into video yet, so the video was not made. This step was not charged.",
+  "RENDER_NOT_WRITTEN": "The edit could not be prepared for making the video. This was on our side; please run it again.",
   "SCRATCH_BUSY": "Our servers were busy with other large videos and had no room to work on yours. Nothing was lost. Try again in a few minutes.",
   "SOURCE_UNRESOLVED": "A clip or file this app needs could not be found in the project.",
   "SOURCE_NOT_FOUND": "A clip or file this app needs could not be found in the project.",
@@ -33,5 +37,6 @@
   "BUDGET_EXCEEDED": "This run went over its budget limit, so it was stopped. Raise the budget or simplify the request and run it again.",
   "NO_RENDER_PRODUCED": "The run finished without producing a rendered video. This was on our side; please run it again.",
   "STEP_INTERNAL_ERROR": "Something went wrong on our side while running this step. Please run it again; if it keeps happening, contact support.",
-  "INSERT_TRACKING_FAILED": "Scanning your clip for the screen did not finish. This was on our side, and nothing was changed. Run it again."
+  "INSERT_TRACKING_FAILED": "Scanning your clip for the screen did not finish. This was on our side, and nothing was changed. Run it again.",
+  "INVERTED_SPAN": "The editor chose a clip that ends before it starts, so this video could not be made. You were not charged. Changing the brief or the length lets the editor choose again."
 }

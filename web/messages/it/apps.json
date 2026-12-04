@@ -444,6 +444,10 @@
     "SOURCE_TOO_LARGE": "Un video che hai scelto è più grande di quanto possiamo modificare. Accorcialo o esporta una copia più piccola, poi riavvia l'esecuzione.",
     "SOURCE_TOO_LONG": "Un video che hai scelto è più lungo di quanto possiamo modificare. Accorcialo o esporta una copia più corta, poi riavvia l'esecuzione.",
     "SOURCE_TOO_DEMANDING": "Questo video è troppo impegnativo da analizzare nel tempo che concediamo. Prova con una clip più corta o un'esportazione più piccola, ad esempio in 1080p, poi riavvia l'esecuzione. Non ti è stato addebitato nulla.",
+    "RENDER_NOT_SUPPORTED_YET": "Questa app non può ancora essere eseguita a causa di un passaggio che contiene. Scegli un'altra app oppure rimuovi quel passaggio dalla tua copia.",
+    "RENDER_SETTING_UNAVAILABLE": "Questa app usa un'impostazione non disponibile.",
+    "RENDER_PART_UNSUPPORTED": "Una parte di questo montaggio non può ancora essere trasformata in video, quindi il video non è stato creato. Questo passaggio non ti è stato addebitato.",
+    "RENDER_NOT_WRITTEN": "Non è stato possibile preparare il montaggio per creare il video. Il problema è da parte nostra; riavvia l'esecuzione.",
     "SCRATCH_BUSY": "I nostri server erano occupati con altri video pesanti e non avevano spazio per lavorare sul tuo. Non hai perso nulla. Riprova tra qualche minuto.",
     "SOURCE_UNRESOLVED": "Una clip o un file che serve a questa app non è stato trovato nel progetto.",
     "SOURCE_NOT_FOUND": "Una clip o un file che serve a questa app non è stato trovato nel progetto.",
@@ -466,6 +470,7 @@
     "UNEXPECTED_ERROR": "Qualcosa è andato storto durante la creazione del video.",
     "INSERT_NOT_APPLIED": "Non abbiamo trovato nella tua clip uno schermo che potessimo seguire, quindi non è stato cambiato nulla. Gli schermi piccoli o tenuti in mano, con un motivo o dei segni sopra, o che escono dall'inquadratura sono difficili da seguire. Puoi riavviare con una clip in cui lo schermo è grande, fermo e resta in inquadratura, oppure mettere il tuo video in un angolo o a schermo intero; l'assistente può farlo per te.",
     "INSERT_TRACKING_FAILED": "La scansione della tua clip per trovare lo schermo non è finita. È un problema nostro e non è stato cambiato nulla. Riavvia l'esecuzione.",
+    "INVERTED_SPAN": "L'editor ha scelto una clip che finisce prima di iniziare, quindi non è stato possibile creare questo video. Non ti è stato addebitato nulla. Se cambi la descrizione o la durata, l'editor potrà scegliere di nuovo.",
     "INSERT_CONTENT_UNUSABLE": "L'immagine o il video scelto per lo schermo non si può usare, quindi non è stato cambiato nulla. Scegli un'altra immagine o un altro video (in un formato comune come PNG, JPG o MP4) e riprova.",
     "INSERT_CONTENT_MISSING": "Non è stato scelto nulla da mettere sullo schermo. Scegli un'immagine o un video per lo schermo, poi riprova.",
     "INSERT_FILTER_UNAVAILABLE": "Ai nostri strumenti video manca una funzione necessaria per mettere un contenuto su uno schermo. Il problema è dalla nostra parte. Riprova più tardi o chiedi all'assistente.",
@@ -742,6 +747,17 @@
       "useSibling": "{actor} mostra un avatar o un oggetto, ma il suo modello “{model}” non accetta immagini. Usa invece “{sibling}”. Il passaggio verrebbe rifiutato prima di addebitare qualcosa.",
       "noSibling": "{actor} mostra un avatar o un oggetto, ma il suo modello “{model}” non accetta immagini. Scegli un modello che accetta immagini. Il passaggio verrebbe rifiutato prima di addebitare qualcosa."
     },
+    "WL035": {
+      "overlap": "{actor} lascia scrivere ai suoi membri la stessa corsia “{lane}”. Dai a ogni membro una corsia propria, oppure eseguili uno dopo l'altro.",
+      "members": "{actor} dichiara le corsie per un numero di membri diverso da quello dei suoi agenti. Dichiara una voce per ogni agente.",
+      "undeclared": "{actor} non dichiara corsie, ma altri passaggi sì. Dichiara le corsie di ogni membro per poter controllare le sovrapposizioni.",
+      "cutClass": "{actor} lascia che un membro cambi il montaggio, e questo sposta tutto ciò che viene dopo. Porta il montaggio fuori dal passaggio parallelo."
+    },
+    "WL036": "{actor} scrive su corsie della timeline, ma nessuna analisi video viene prima, quindi non ha nulla da guardare.",
+    "WL037": "{actor} legge la corsia “{lane}”, ma nessun passaggio precedente la scrive, quindi sarà sempre vuota.",
+    "WL038": "{actor} indica una corsia della timeline che non esiste, quindi le sue corsie non sono affidabili.",
+    "WL039": "Il {step} indica {member} come posto del team, ma {problem}.",
+    "WL040": "Il {step} a flusso intero non può partire: {problem}.",
     "inputValue": {
       "on": "attivo",
       "off": "disattivo"
@@ -842,6 +858,12 @@
       },
       "WL034": {
         "chooseModel": "Scegli un modello che accetta immagini"
+      },
+      "WL039": {
+        "retargetMember": "Indica un passo con un agente"
+      },
+      "WL040": {
+        "changeSetting": "Correggi l'impostazione del team"
       }
     }
   },

@@ -51,6 +51,7 @@ public class RecipeAppInputsTests
     {
         List<string> expected = [.. Off.Select(t => t.Key)];
         expected.Insert(expected.IndexOf(WorkflowTemplateCatalog.TalkingAvatarBudgetTemplateKey) + 1, WorkflowTemplateCatalog.AvatarClipTemplateKey);
+        expected.AddRange(ReceiptEditions.Keys);
         expected.AddRange(WorkflowTemplatePresets.Keys);
         expected.AddRange(VideoAppTemplates.Keys);
         On.Select(t => t.Key).Should().Equal(expected);

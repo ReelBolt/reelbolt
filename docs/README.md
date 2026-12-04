@@ -71,6 +71,8 @@ Web search for agents: [`web-search.md`](web-search.md) covers the `WebSearch` t
 
 Content safety: [`content-moderation.md`](content-moderation.md) covers the `ContentModeration` inference capability, its four phase-1 surfaces (generation prompts, ingest, generated text, publish/egress), the block/review thresholds, the fail-open and fail-closed stances, video/audio sampling and hash-only audit retention, the platform-admin review queue, operator settings, and the CSAM exclusion/runbook. It is internal background and is not published.
 
+Data Processing Agreement: `dpa.md` covers the GDPR Article 28 agreement published as Privacy Policy Section 15 (English) and `/legal/dpa-it` (Italian), how it is accepted with the Terms, and the open mismatches against the repo. It is internal background and is not published.
+
 ## Writing guidelines
 
 - **User guide**: plain language for non-engineers. Explain what a feature does and when to use it; put exact
@@ -92,3 +94,4 @@ Content safety: [`content-moderation.md`](content-moderation.md) covers the `Con
 - **Publishing, versioning and release notes:** [`docs-process.md`](docs-process.md) is the procedure — how
   to edit the current guide, how to cut a version, how to write release notes, and what is never published.
 - **Enhancement backlog:** [`enhancement-backlog.md`](enhancement-backlog.md) is internal and unpublished — candidate enhancements derived from the limits once shown on audience pages (removed 2026-11-13); the owner picks what to build.
+- **MCP directory listings:** `mcp-directories.md` is internal and unpublished — per-directory submission rules, the tools each listing serves, and prepared submission material (nothing submitted).

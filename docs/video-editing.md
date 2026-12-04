@@ -662,6 +662,30 @@ pre-run linter's `WL019`. Deserialization-tested like the other templates (`Work
 
 ---
 
+### Receipt view mode and the receipt editions
+
+`VideoAnalyzeStepConfig.ViewMode = Receipt` hands the agents after the analysis a receipt (what exists and how much, no
+ids) and they read the material with the analysis read tools (`GetVideoOutline`, `ListVideoShots`, ...). The hidden,
+opt-in editions `edit-my-video-receipt` and `video-sound-effects-receipt` are their bases with every VideoAnalyze step
+in Receipt mode and nothing else changed; they are not listed and are created by key, for measurement. The context-mode
+counterpart for the code analyzers is `SelectedPriorStepsReceipts` (`docs/workflow-execution-optimization.md`).
+
+### The new engine switch
+
+`Engine:TimelineRender:Enabled` (env `ENGINE_TIMELINE_RENDER_ENABLED`, wired in `docker-compose.yml` for the API and the engine, default
+`false`). Off, every run is exactly what it was. On, a run that starts has its film made by a TimelineRender of the run timeline
+instead of the compile's own render, under the same recipe keys, names, gallery entries and pages. The engine of a run is recorded in
+its snapshot, so Retry, Resume and change requests keep it when the switch flips. A recipe the new engine cannot make yet
+(today every recipe except `video-sound-effects`, `video-subtitles`, `lean-context-promo`, `quick-win-promo`, `quick-win-promo-ds`, `quick-win-promo-plates`, `quick-win-promo-plates-ds` and `languages` that has a video edit, edit room,
+graphics room, colour grade room, dailies room or video enhance step) is refused at run start with `RENDER_NOT_SUPPORTED_YET`,
+after the authority checks and before any credit check or hold. On the new engine the run timeline is written by the compile or the
+promo review, and a failure to write it fails the step: `RENDER_NOT_WRITTEN` (a write that failed, retried, refunded) or `RENDER_PART_UNSUPPORTED` (a part of the edit it cannot hold, which trying again does not change; refunded, never charged). The internal steps that make the new
+film are never listed as recipes.
+
+While the switch is off, the new engine's own settings cannot be saved or started: a render of the run timeline (`useRunTimeline`) and a compile that only plans (`shadowOnly`) are refused with `RENDER_SETTING_UNAVAILABLE` when a step is saved, and a stored recipe that holds one is refused at run start. A recipe is judged on its actual steps, so an edited covered recipe is judged as the recipe it now is. On the new engine the film renders from the run timeline, so a shadow that is missing, refused or has any action dropped fails the step with `RENDER_NOT_WRITTEN`.
+
+Known gap: an insert or a plate that shows a censored file is not blanked by the censor window, which covers the picture of the censoring compile only.
+
 ## Multiple source clips
 
 `VideoAnalyzeStepConfig.Sources` (plural — `IReadOnlyList<VideoSourceRef>`) lets one `VideoAnalyze`
@@ -728,6 +752,20 @@ field on `VideoEditKeepSpan` for it to get wrong in the first place:
   to be "out of order" or "overlapping" on, so the check (and coalescing) is simply skipped at that
   boundary. A single-source config's spans are always same-source neighbors, so this reduces to
   exactly the original single-timeline behavior.
+- **A span whose end id comes before its start id** (a shot paired with a phrase that ends before the
+  shot starts, in the same clip). The story editor's decision check asks for one in-step correction that
+  names the span and both ids, on a Full view as on a Receipt. If the span is still inverted (or the
+  decision came from an edit room, which has no such retry), the gap between the two ids decides:
+  - a gap of at most 0.30 s (the reach of the sentence passes) is a slip. The compile plays the range
+    covering both ids, so nothing the editor chose is dropped, and reports
+    `spanNormalization.invertedSpans` with `invertedSpanIds` (`fromId`, `toId`, `gapSec`) and the step
+    warning `inverted_span_normalized`;
+  - a wider gap would pull in footage nobody chose, so the step fails `INVERTED_SPAN` (refunded: the
+    editor is our agent), naming the span and both ids and never times. There is no retry after the
+    correction.
+  A span of zero length still fails `INVALID_SPAN`, and so does an event-id span (`e{n}`) whose end comes
+  before its start (`EventCutBoundaries`): that rule is unchanged. The run page words the warning and the failure in
+  plain language in each supported language.
 - **Padding/clamping** clamps each span against ITS OWN source clip's duration (`GetSourceMedia`),
   never a single artifact-wide duration.
 - **Frame-quantization** uses each span's OWN source clip's exact rational fps, never a single
@@ -832,6 +870,23 @@ The output summary carries, only under `AsListed`:
 ```json
 "keepOrder": { "mode": "AsListed", "outOfSourceOrderSpans": 1, "overlapTrimmedSpans": 0 }
 ```
+
+**When the editor's list is kept without the word.** The editor sets the order with the `order` word on
+its decision (`asListed`). When the workflow's author allows the editor's order (`AllowEditorOrder`) and
+a span ends at or before the start of the span listed just before it (a real reorder, not just two spans that overlap) but the decision gives no `order` word at all, the list
+is the editor's structure and plays as written (a brief that asks for the result first, an editor that
+listed it first and left the word out). `keepOrder.reason` is then `editor_list_out_of_order`. These stay
+sorted: an explicit `order: source`, a workflow that does not allow the editor's order, and any list that
+is already in source order. The model never grants itself the permission; the author does.
+
+**Every sort is named.** When the compile sorts a clip's spans, `spanNormalization.reorderReason` says why:
+`source_order_default` (nobody asked for another order), `editor_order_source` (the decision said `source`)
+or `editor_order_not_allowed` (the editor asked and the author did not allow it; the step also warns).
+Overlaps are handled by the path the list took. On the kept path nothing is sorted or merged across a
+jump: each span loses the part an earlier span of the same clip already plays, counted in
+`keepOrder.overlapTrimmedSpans`. On the sorted path overlapping spans are merged into one, counted in
+`spanNormalization.merged`. A list that is out of order only because two spans overlap is not a reorder:
+it takes the sorted path and merges, as it always did.
 
 The decision schema is unchanged — `VideoEditDecisionOutput` was always an ordered list, and its
 no-timestamp invariant tests are untouched. The `VideoStoryEditor` prompt (both copies, the agent's
@@ -1149,10 +1204,51 @@ A cut that runs LONG is brought down to `TargetDurationSec` before the encode (a
 use the tails the fit trimmed) by `TargetLengthPlanner`:
 span tails are shortened under one common ceiling, longest spans first, so every kept span keeps its
 opening and short beats are untouched. No span goes below the narration anchored in it (the same
-floors beat sync uses) or 1 s, and the LAST span — the end card or closing beat — is never touched.
+floors beat sync uses) or 1 s, and the planner never shortens the LAST span — the end card or closing beat. Only the unit-aware pass below may trim a merged closing span, and then only whole sentences from its start.
 When those floors make the target unreachable the cut comes as close as they allow. `length.fitted`
-reports `editedSec` (the editor's length), `trimmedSec` and `trimmedSpans`; it is absent when nothing
-was trimmed. A POV teaser asked to run 15 s came out at 25 s while the length was only reported.
+reports `editedSec` (the editor's length), `trimmedSec`, `grownSec` and `trimmedSpans`; it is absent when nothing
+was trimmed or grown. A cut under the target grows by whole speech units (sentence ends when the transcript has them), last span first, only inside the footage the editor kept for each span and within the overrun cap; the shortfall is reported as `underrunSec`. The program ends on a sentence end when one is in reach: forward inside the kept range and the cap, else back to a sentence end within 2 s (the overrun cap), else back to a clause end within the same reach; beyond that the end stays. The closing keep is trimmed last, from its start, by whole sentences, and never below its narration floor; when sentence ends cannot meet the cap the over-cap trim falls back to clause ends. A POV teaser asked to run 15 s came out at 25 s while the length was only reported.
+
+**The fit lands on speech-unit boundaries** (with `SnapCutsToSpeech`, the default). The planner still decides how
+long each span should be; each shortened end then moves to the NEARER speech-unit boundary (a sentence or clause end),
+before or after the planned end, instead of stopping inside a unit. An end that falls in silence stays (`trimmed_in_silence`);
+a source with no units keeps the plain fit (`no_units`). The step back never goes under the span's narration floor or
+`TargetLengthPlanner.MinSpanSec` (1 s), and a step forward never passes the editor's own end for the span.
+
+A step back that would leave the program further under the target than it was over it is not taken: the forward end stays and
+the span is named `over_cap_nearer_than_step_back`.
+
+**The overrun rule.** The whole program may pass the target by at most `UnitLengthFit.MaxOverrunSec` (2 s) or
+`MaxOverrunFraction` (10 %) of the target, whichever is smaller. The cap holds, except where a floor or a single unit
+forces the overrun; those cases are named and reported, never silent:
+- Over the cap, spans that ran forward go back to their earlier boundary, the least footage lost first
+  (`moved_back_overrun_cap`).
+- A span that has no allowed earlier boundary keeps its end. `over_cap_floor`: a narration floor or the 1 s minimum
+  rules out the earlier unit ends. `over_cap_single_unit`: the span is one unit and nothing earlier exists.
+- Under the target, spans that stepped back are extended to their next boundary, least extra first, while the cap holds,
+  so the length need is spread over spans before one is over-trimmed. What is left comes out as `underrunSec`.
+
+No step of the fit goes back past the start of a span's last editor keep plus `MinSpanSec`: a keep never ends with no
+footage because of the fit. When the cap cannot be met without that, the end stays and the span is named `over_cap_keep_boundary`
+(`kept_keep_boundary` when the plain fit alone would have crossed it).
+
+When the cap still bites because a merged span's last keep blocks the step back, the fit splits the span at its keep
+boundaries and trims each keep's own tail to an earlier unit end, the last keep first, and stops as soon as the cap holds.
+Each keep the fit trims keeps at least `MinSpanSec` (1 s) and the span keeps its narration floor; a keep the editor itself made
+shorter than 1 s stays as the editor made it, a keep that starts less than 1 s after the previous keep of the same merged span (overlapping keeps, or two that start together) is not split off: it shares that keep's piece, so splitting never makes a piece under 1 s, and a piece under 1 s can only be one the editor already made; every trimmed keep is named
+(`trimmed_inside_merged_span`, with the keep's origin id in `atUnits.spans`). If the cap still does not hold with every
+keep at its minimum, the span is named `over_cap_keep_minimum`. A keep is never dropped or reordered.
+
+The fit never drops a span; dropping a whole low-priority span is **not done**, because the editor decision carries no
+priority mark. The compile output's `length.fitted` carries `overrunSec`, and `length.fitted.atUnits` carries
+`overrunCapSec`, `underrunSec`, `spans` (one entry per shortened span with its reason: `trimmed_at_unit_end`,
+`trimmed_in_silence`, `no_units`, `extended_to_unit_end_over_target`, `moved_back_overrun_cap`, `over_cap_floor`,
+`over_cap_single_unit`, `over_cap_keep_boundary`, `over_cap_nearer_than_step_back`, `over_cap_keep_minimum`, `trimmed_inside_merged_span`, `kept_keep_boundary`, `kept_whole_no_unit_boundary`) and `keepsWithoutFootage` (each editor keep, by origin id, whose
+footage the fit removed entirely, with the reason `trimmed_by_fit`). When beat sync then moves the cuts, the ends in
+`atUnits` are the pre-beat ones and `length.fitted.endsMovedByBeatSync` is true. After the last pass,
+`speechSafeCuts.edgesInsideSpeech` lists every cut edge (start or end) still inside a spoken word with a named reason
+(`no_word_timings`, `word_longer_than_max`, `forced_min_segment`, `unexplained`); it is absent when there is none, and it
+is not computed on a beat-locked program (the speech-safe pass is skipped there, as `beatSync.speechSafeCuts` says).
 
 ## Picking whole shots for a target length
 
@@ -3377,6 +3473,29 @@ soft-failure the table above allows, empty when music applied cleanly.
 
 ---
 
+## Sentence-boundary snapping
+
+Before the speech-safe pass, a compile moves a kept span's edge to a sentence or clause boundary when one is close. The
+speech units come from the transcript: its word timings when the provider gives them (`words`); one-token segments used as
+words, as Fish Audio returns them (`segment_words`); or segments split at measured pauses of 0.4 s or more
+(`segments+pauses`). The step output's `sentenceUnits` names the unit source per source index, and says why there are none
+(`no_transcript`).
+
+An edge that falls inside a unit moves to the nearest unit boundary only when that boundary is within 0.30 s, and never into
+footage another kept span of the same source covers, so the editor's cuts are not undone. A kept span is never dropped and the
+target length is not traded for footage. An edge with no boundary in reach stays where the editor put it and is counted in
+`sentenceCuts.unsnappedEdges`. `sentenceCuts.dropped` is always `0`. `sentenceCuts.widened` counts the spans with at least one
+edge that moved to a unit boundary, whichever way it moved (outward to take in the rest of a sentence, or inward to leave out
+the tail of the previous one); the name is kept for compatibility. `sentenceCuts.addedMs` counts only the growth. `SnapCutsToSpeech: false` turns this off together with the
+speech-safe pass.
+
+The film's last end follows the same rule (`endSnap` in the step output). After the last stage that moves a cut, an end that
+falls inside a speech unit moves to that unit's end plus a short tail, or back to the previous unit's end, only when that
+boundary is within 0.30 s (`SentenceEndSnap.MaxForwardSec` and `MaxBackSec`). It never moves into footage another kept span
+of the same source covers and never past the end of the source, and it never drops footage the editor kept. An end with no
+boundary in reach stays as the editor made it, and `endSnap` says `status: "unsnapped"` with the reason
+`unit_end_out_of_reach` or `unit_end_in_footage_of_another_span`.
+
 ## Speech-safe cuts
 
 A cut that lands inside a spoken word clips the word. After the last stage that moves a cut (whole-shot fit, target length, beat sync), `VideoCompile` runs `SpeechSafeCuts` over the final span list, unless `SnapCutsToSpeech` is `false` (default `true`).
@@ -3386,6 +3505,17 @@ A cut that lands inside a spoken word clips the word. After the last stage that 
 - Spans that now continue each other forwards in the listed order are merged (origin ids kept); a reordered list is never merged or reordered, and a moved boundary never overlaps any earlier span of the same source (a word never plays twice). A span never leaves its source or drops below `MinSegmentMs`; when no word-safe version fits, the cut stays where it was and the compile warns (`speech_safe_cuts_unsafe`).
 - Compositions, generated clips and sources without a transcript are untouched. Tokens are the analysis words (`words`, else `segments`); a token longer than 1.5 s is a phrase, not a word, and is not protected.
 - The EDL `segments[]` carry the adjusted times. The step output has `speechSafeCuts { adjustedBoundaries, cutsInsideWordsBefore, cutsInsideWords, maxShiftMs, pausesChosen, spansMerged }`. The pass is deterministic and tagged `speech-safe-cuts-1` in the step revision.
+
+## Silence trimming in a run
+
+A run may carry a silence policy on its cut stage: `VideoCompileStepConfig.SilenceTrim` (a shared `SilencePolicy`; `null` by default is byte-identical to a compile without it). This is the run integration of the one planner, **not the editor path**: the editor applies the same `ISilenceTrimmer.Plan` to the stored timeline as its own edit, while a run applies it to this run's cut list and never ripples a stored timeline.
+
+- The policy runs in the compile's cut planning, after speech-safe cuts and before the dynamic edit, on this run's gap catalogue: the analysis silence ranges (the shared planner takes a provider's `spacing` gaps first when a host supplies them, and the analysis artifact carries only the silence ranges, so a run uses those), with the analysis words (or segments where a source has no words) proving no range clips speech.
+- `Remove` cuts the whole gap out of the kept spans; `Cap` shortens a gap longer than `maxGapMs` to `maxGapMs`, split evenly so the kept air is centred; `Pad` keeps `padMs` either side of the speech and removes the middle. `Mute` leaves the kept spans (and the picture) alone and silences the source and dialogue sound in those ranges on the compile's own audio before any music mix, so a music bed keeps playing across a muted gap.
+- `minSilenceMs` (default 300) leaves shorter gaps alone. `sides` (`Both`, `Before`, `After`) selects which gaps are considered.
+- A gap that would clip a spoken word is left alone, reported with `WouldClipSpeech`, and the step warns `silence_trim_would_clip_speech`.
+- `Mute` is audio-only, so a pure stream copy — one `StreamCopy` span remuxed bit-for-bit — has no audio stage to put it in. That compile is refused as `CONFIG_INVALID` with a sentence naming the stream copy; use `Mode=Reencode`, or `Remove`/`Cap`/`Pad`. A multi-span `StreamCopy` is re-encoded and carries `Mute`. At most 20,000 Mute ranges are applied across all of a run's sources; a larger aggregate, and a source with more than 20,000 gaps or a non-finite word bound, is refused as `CONFIG_INVALID` rather than reported as an unexpected error.
+- The step output has `silenceTrim { applied, mode, sides, minSilenceMs, padMs, maxGapMs, gapsConsidered, gapsTouched, secondsRemoved, secondsMuted, wouldClipSpeechGaps, sources[], muteSpans[] }`, where each `sources[]` entry names the source used and every gap it left alone with its reason. `gapsConsidered`, `gapsTouched`, `secondsRemoved` and `secondsMuted` are the planner's source-catalogue counts before they are intersected with the kept spans; `muteSpans` are the output-timeline ranges actually silenced, and a Mute range that crosses a kept cut is split across every output window it survives into. On a beat-synced program (`beatSync.applied`) the policy is skipped with `reason: skipped_beat_locked`, because a snapped cut is the beat.
 
 ## Footage edit quality gate
 
@@ -3621,7 +3751,7 @@ Run 21bb6f46 planned `snappedEndSec` 4.74 / 17.598 s but rendered cuts at 4.938 
 
 ## Seam transitions and the program envelope
 
-**Default: no fade in from black (T-001, run 21bb6f46).** The shipped recipes now set `programFadeInMs` 0 (the out-fade, `programFadeOutMs` 800, and both audio fades stay): a short social edit opens on picture, because frame 0 of a 0.5 s fade-in is black and the visual check flagged it as `broken_layout`. A fade-in stays available as a deliberate setting, and the visual-check checklist now says a black or nearly black first or last frame is a deliberate fade, never `broken_layout`.
+**Default: no fade in from black (run 21bb6f46).** The shipped recipes now set `programFadeInMs` 0 (the out-fade, `programFadeOutMs` 800, and both audio fades stay): a short social edit opens on picture, because frame 0 of a 0.5 s fade-in is black and the visual check flagged it as `broken_layout`. A fade-in stays available as a deliberate setting, and the visual-check checklist now says a black or nearly black first or last frame is a deliberate fade, never `broken_layout`.
 
 `VideoCompileStepExecutor` can apply a short transition treatment at each cut-seam between two kept
 spans, and a fade at the very start/end of the whole compiled program — both **entirely
@@ -3685,7 +3815,7 @@ and the speeds are 0.2 / 0.35 / 0.6 / 1.0 s (`Quick` when a preset names none).
 A resolved span takes the choice of the kept span it starts with (`ResolvedSpan.OriginKeepFromIds[0]`);
 a seam whose span names nothing, or names an unknown preset (reported in
 `transitions.editor.unknownPresets`), takes the `Auto` rule table. An editor choice is NOT exempt from
-the safety passes: no `xfade` demotes it to `DipCut`, a seam touching a chroma-plate span is still
+the safety passes: no `xfade` demotes it to `DipCut` (on the single-pass cut each dip's fade-out and fade-in is gated to its own window, so a dip darkens only its seam and several dips compose), a seam touching a chroma-plate span is still
 demoted, and the per-seam (half the shorter span, `MaxTransitionMs`) and neighbour-sum (60%) overlap
 clamps still apply. It IS exempt from the density cap (`MaxTransitionRatioPct`), which only downgrades
 rule-table seams: an editor that put a transition there meant it. Its seams carry the rule
@@ -5989,7 +6119,7 @@ project). `{ "from": "Step" }` is refused by save validation: the template has n
 
 ### Pinning without an agent: the PinInsert step
 
-`StepType.PinInsert` (T-206) is the deterministic pinning step. Templates that prompt an LLM to "be the pinning
+`StepType.PinInsert` is the deterministic pinning step. Templates that prompt an LLM to "be the pinning
 step" are unchanged; PinInsert is the option that needs no agent. It reads the tracked screens a `VideoAnalyze`
 step offered (run with insert-region detection), resolves each pin's content on the server and outputs a
 `MotionGraphicsPlanOutput` with screen inserts only (no overlays). A compile consumes it as it is:
@@ -6090,6 +6220,16 @@ displayed rectangle. It previously multiplied source-space corners by the whole 
 so a portrait video pillarboxed in the landscape monitor had its tracked corners drawn out in the
 black bars, and it labelled any plate with non-zero measured curvature "mesh" even when it was
 composited with a planar pin.
+
+The same items also carry the compile's own insert treatment, so a timeline seeded from the
+manifest reproduces a curved plate instead of flattening it: `surfaceMesh` (the resolver's control
+grid — `columns`, `rows`, `points` in canvas fractions row-major, and every tracked frame's grid in
+`frames` when the surface moves, keyed by insert-relative frame), `matte` (the applied
+`ChromaKeyer`: colour, similarity, blend and plate dominance) and `reflections` (strength and
+blur). Each member is optional and is omitted when absent, so a flat, unkeyed, reflection-free
+insert keeps its exact previous manifest shape. The manifest builder and the compile's kept insert
+record read one conversion (`InsertSurfaceCarry`), so the two cannot describe the same insert
+differently.
 
 
 ## Tracking objects
@@ -6396,7 +6536,7 @@ reads them.
 - **A track with no surviving window** is refused (`EFFECT_TARGET_UNVERIFIED`), not rendered as a
   black mask — an effect configured on an object the cut removed is a config error, not a no-op.
 - **Measured trap.** With a Matroska grey mask's millisecond timestamps against an MP4 clip's exact
-  ones, `maskedmerge` repeated roughly every third frame (T-002). The shipped graph resamples the
+  ones, `maskedmerge` repeated roughly every third frame. The shipped graph resamples the
   mask to the output rate and composites through alpha (below) rather than `maskedmerge`; T-009's
   end-to-end bar is what confirms alignment on the real path.
 
@@ -6635,7 +6775,7 @@ The decoder is cross-validated, not self-certified: the three committed real res
 byte-identically to the sibling initiative's own committed mattes (SHA-256 `51d10d82…`,
 `8f8b0df3…`, `8adcc115…`), asserted by `PromptedRegionFixturesTests`.
 
-### The bar, measured end to end (T-009)
+### The bar, measured end to end
 
 The table above is T-002's **reference graph**. The numbers below are the **shipping step**:
 `VideoCompileStepExecutor.BuildRegionEffectsFilter` over the real mask stream, lossless FFV1 in and
@@ -8185,7 +8325,7 @@ project's own audio files after it. Generating a missing sound is not part of th
 
 ## Generating music and sound effects
 
-Internal. `StepType.AudioGenerate` (T-108) generates music tracks or sound effects through a
+Internal. `StepType.AudioGenerate` generates music tracks or sound effects through a
 `MusicGeneration` / `SoundEffectGeneration` provider row (fal's hosted ElevenLabs/MMAudio endpoints only; the
 direct `ElevenLabs` kind is dormant under product decision 7; see [`fal-ai-models.md`](fal-ai-models.md) and
 [`elevenlabs-provider.md`](elevenlabs-provider.md)) and registers every take as an audio project file. It

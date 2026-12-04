@@ -14,7 +14,8 @@ namespace ReelBolt.Shared.Inference;
 /// <summary>
 /// Constructs <see cref="ITranscriptionClient"/> instances for an Azure OpenAI (Whisper
 /// deployment), an OpenAI-compatible (whisper.cpp-server, faster-whisper-server, speaches,
-/// LiteLLM, ...) backend, or Fish Audio's hosted <c>POST /v1/asr</c> ASR API, and caches them by
+/// LiteLLM, ...) backend, Fish Audio's hosted <c>POST /v1/asr</c> ASR API, or fal.ai's hosted
+/// ElevenLabs Scribe v2 queue endpoint, and caches them by
 /// <see cref="ResolvedTranscriptionProvider.CacheKey"/> so repeated resolutions of the same
 /// configuration reuse the same client/HttpClient. Mirrors <see cref="ChatClientFactory"/> exactly
 /// for the two OpenAI-shaped kinds, including the no-key placeholder handling (Risk R5).
@@ -50,11 +51,23 @@ public sealed class TranscriptionClientFactory : ITranscriptionClientFactory
         return _recorder is null ? inner : new MeteringTranscriptionClient(inner, provider, _recorder, _logger);
     }
 
+    /// <summary>
+    /// True when <see cref="Build"/> can construct a client for this provider kind. The resolvers use it to skip a
+    /// stale row of a kind the factory has no arm for, so such a row can never become the default ASR or moderation
+    /// provider and fail at its first call.
+    /// </summary>
+    public static bool CanConstruct(InferenceProviderKind kind) =>
+        kind is InferenceProviderKind.AzureOpenAI
+            or InferenceProviderKind.OpenAICompatible
+            or InferenceProviderKind.FishAudio
+            or InferenceProviderKind.FalAi;
+
     private static ITranscriptionClient Build(ResolvedTranscriptionProvider provider) => provider.Kind switch
     {
         InferenceProviderKind.AzureOpenAI => BuildAzureOpenAI(provider),
         InferenceProviderKind.OpenAICompatible => BuildOpenAICompatible(provider),
         InferenceProviderKind.FishAudio => BuildFishAudio(provider),
+        InferenceProviderKind.FalAi => BuildFalAi(provider),
 
         // Anthropic ships no speech-to-text endpoint, so there is nothing to build here. This
         // should be unreachable — InferenceProvidersController rejects the combination when the
@@ -199,6 +212,42 @@ public sealed class TranscriptionClientFactory : ITranscriptionClientFactory
     }
 
     /// <summary>
+    /// fal.ai's hosted ElevenLabs Scribe v2 — one queue endpoint that takes a URL, wrapped for the stream-based
+    /// pipeline by <see cref="FalScribeStreamTranscriptionClient"/>, which uploads the WAV to fal's own CDN first.
+    /// </summary>
+    /// <remarks>
+    /// The key is required and is sent verbatim as <c>Authorization: Key</c>: fal authenticates both the queue and
+    /// the upload initiate call, and neither has a no-key self-hosted form. Both clients refuse redirects — the row's
+    /// endpoint is operator-supplied and was validated at write time, so following a 3xx would hand the request (and
+    /// the key with the initiate call) to a second host that was never validated.
+    /// </remarks>
+    private static ITranscriptionClient BuildFalAi(ResolvedTranscriptionProvider provider)
+    {
+        if (string.IsNullOrWhiteSpace(provider.ApiKey))
+            throw new InvalidOperationException(
+                $"Inference provider '{provider.Name}' has no API key. A FalAi transcription provider needs the fal.ai key stored on the row — ReelBolt sends that key verbatim and never falls back to an ambient environment variable. Re-enter the key, or point the step at a different Transcription provider.");
+
+        bool orgOwned = ProviderRowTransport.IsOrgOwned(provider.OrganizationId, provider.IsPlatformManaged);
+        string endpoint = string.IsNullOrWhiteSpace(provider.Endpoint)
+            ? FalQueueClient.DefaultEndpoint
+            : provider.Endpoint.TrimEnd('/');
+
+        HttpClient queue = new(ProviderRowTransport.CreateNoRedirectHandler(orgOwned))
+        {
+            BaseAddress = new Uri(endpoint + "/"),
+            Timeout = TimeSpan.FromSeconds(provider.TimeoutSeconds)
+        };
+        HttpClient upload = new(ProviderRowTransport.CreateNoRedirectHandler(orgOwned))
+        {
+            BaseAddress = new Uri("https://rest.fal.ai/"),
+            Timeout = TimeSpan.FromSeconds(provider.TimeoutSeconds)
+        };
+
+        FalAiScribeTranscriptionClient scribe = new(queue, provider.ApiKey.Trim());
+        return new FalScribeStreamTranscriptionClient(scribe, upload, provider.ApiKey.Trim());
+    }
+
+    /// <summary>
     /// Adapts an <see cref="OpenAI.Audio.AudioClient"/> (plain, or Azure's derived
     /// <c>AzureAudioClient</c>) to ReelBolt's own <see cref="ITranscriptionClient"/> so callers
     /// never touch the SDK type directly.
@@ -256,7 +305,7 @@ public sealed class TranscriptionClientFactory : ITranscriptionClientFactory
     /// rather than merely wrapping <see cref="AudioClient"/>: the SDK does not expose a
     /// <c>vad_filter</c> option and this is the one field that actually needs sending.
     /// </summary>
-    private sealed class RawHttpAudioTranscriptionClient : ITranscriptionClient
+    internal sealed class RawHttpAudioTranscriptionClient : ITranscriptionClient
     {
         private readonly HttpClient _httpClient;
         private readonly string _modelName;
@@ -265,7 +314,13 @@ public sealed class TranscriptionClientFactory : ITranscriptionClientFactory
         {
             _httpClient = httpClient;
             _modelName = modelName;
+            // vad_filter is a faster-whisper/speaches field; OpenAI's own API does not document it, so it is not sent there.
+            string host = httpClient.BaseAddress?.Host ?? string.Empty;
+            _sendVadFilter = !(host.Equals("openai.com", StringComparison.OrdinalIgnoreCase)
+                || host.EndsWith(".openai.com", StringComparison.OrdinalIgnoreCase));
         }
+
+        private readonly bool _sendVadFilter;
 
         public async Task<TranscriptResult> TranscribeAsync(
             Stream wav,
@@ -291,7 +346,7 @@ public sealed class TranscriptionClientFactory : ITranscriptionClientFactory
             else
             {
                 form.Add(new StringContent("verbose_json"), "response_format");
-                form.Add(new StringContent("false"), "vad_filter");
+                if (_sendVadFilter) form.Add(new StringContent("false"), "vad_filter");
                 form.Add(new StringContent("segment"), "timestamp_granularities[]");
                 if (wordTimestamps)
                 {
@@ -346,7 +401,27 @@ public sealed class TranscriptionClientFactory : ITranscriptionClientFactory
                     words.Add(new TranscriptWord(
                         w.GetProperty("word").GetString() ?? "",
                         w.GetProperty("start").GetDouble(),
-                        w.GetProperty("end").GetDouble()));
+                        w.GetProperty("end").GetDouble(),
+                        Confidence: OptionalDouble(w, "probability")));
+                }
+            }
+
+            // Some servers (speaches among them) nest the words under each segment instead of a top-level list.
+            if (words.Count == 0 && root.TryGetProperty("segments", out JsonElement nestedEl) && nestedEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement seg in nestedEl.EnumerateArray())
+                {
+                    if (!seg.TryGetProperty("words", out JsonElement segWords) || segWords.ValueKind != JsonValueKind.Array) continue;
+                    foreach (JsonElement w in segWords.EnumerateArray())
+                    {
+                        if (!w.TryGetProperty("word", out JsonElement wt) || !w.TryGetProperty("start", out JsonElement ws) || !w.TryGetProperty("end", out JsonElement we)
+                            || ws.ValueKind != JsonValueKind.Number || we.ValueKind != JsonValueKind.Number) continue;
+                        words.Add(new TranscriptWord(
+                            wt.GetString() ?? "",
+                            ws.GetDouble(),
+                            we.GetDouble(),
+                            Confidence: OptionalDouble(w, "probability")));
+                    }
                 }
             }
 

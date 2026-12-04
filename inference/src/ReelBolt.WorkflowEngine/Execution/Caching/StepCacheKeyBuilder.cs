@@ -144,6 +144,10 @@ public sealed class StepCacheKeyBuilder : IStepCacheKeyBuilder
         if (inputs.ProjectSubjects is not null)
             AppendField(sb, "ProjectSubjects", inputs.ProjectSubjects);
 
+        // The lane digest, analysis digest and compiler revision of a timeline step, the same way: keyed only when set.
+        if (inputs.TimelineState is not null)
+            AppendField(sb, "TimelineState", inputs.TimelineState);
+
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
         return Convert.ToHexString(hash).ToLowerInvariant();
     }

@@ -22,6 +22,7 @@ namespace ReelBolt.WorkflowEngine.Services.Video.TimelineRender;
 /// <param name="VideoBitrateKbps">Video bitrate for Capped/Average; null for Quality.</param>
 /// <param name="Extension">Container extension, including the dot.</param>
 /// <param name="Preset">The preset the target was resolved from.</param>
+/// <param name="AudioCodec">ffmpeg's encoder name for the delivered sound: <c>aac</c> or <c>libmp3lame</c>.</param>
 public sealed record ResolvedRenderTarget(
     int Width,
     int Height,
@@ -35,7 +36,8 @@ public sealed record ResolvedRenderTarget(
     string Extension,
     TimelineRenderPreset Preset,
     TimelineRenderRateControl RateControl = TimelineRenderRateControl.Quality,
-    int? VideoBitrateKbps = null)
+    int? VideoBitrateKbps = null,
+    string AudioCodec = "aac")
 {
     /// <summary>Frames per second as a double, from the exact rational.</summary>
     public double Fps => Rate.Den == 0 ? 30.0 : Rate.Num / (double)Rate.Den;
@@ -71,6 +73,51 @@ public static class TimelineRenderPresets
         "-pix_fmt", "yuv420p", "-x264-params", "scenecut=0:open_gop=0"
     ];
 
+    /// <summary>
+    /// S14: the loudness target the document's program word asks for (the same numbers VideoCompile's
+    /// LoudnessNormalizer uses: social -14, streaming -16, broadcast -23). <c>null</c> for no word or "off".
+    /// </summary>
+    public static TimelineRenderLoudness? LoudnessForWord(string? word) => word switch
+    {
+        "social" => new TimelineRenderLoudness(-14.0, -1.5, 11.0),
+        "streaming" => new TimelineRenderLoudness(-16.0, -1.5, 11.0),
+        "broadcast" => new TimelineRenderLoudness(-23.0, -2.0, 15.0),
+        _ => null
+    };
+
+    /// <summary>The warning code when a requested copy has no encoded stream to copy from a mixed program.</summary>
+    public const string AudioCodecCopyIgnoredWarning = "AUDIO_CODEC_COPY_IGNORED";
+
+    /// <summary>A mixed program is always re-encoded, so a copy request has no encoded stream to copy.</summary>
+    public const string AudioCodecCopyIgnoredMessage =
+        "The requested audio codec cannot be applied to a mixed program; the default codec was used.";
+
+    /// <summary>The warning code when MP3 is requested for the audio-only preset's .m4a container.</summary>
+    public const string AudioOnlyMp3IgnoredWarning = "AUDIO_ONLY_MP3_IGNORED";
+
+    /// <summary>The audio-only preset's .m4a container cannot carry MP3.</summary>
+    public const string AudioOnlyMp3IgnoredMessage =
+        "The .m4a container holds AAC, so the default audio codec was used.";
+
+    /// <summary>
+    /// The visible note when a requested audio codec is ignored and AAC is encoded instead: copy against a mixed program, or MP3 in the
+    /// audio-only preset's .m4a container. Null when the requested codec is the one the render encodes. Read from the same switch that
+    /// chooses the encoder, so the substitution and its note cannot drift apart.
+    /// </summary>
+    public static RenderWarning? AudioCodecIgnoredWarningFor(TimelineRenderStepConfig config) =>
+        config.Encode is { } encode ? AudioEncoderFor(config, encode.AudioCodec).Ignored : null;
+
+    /// <summary>The encoder the delivered stream is made with: the requested one where it applies, else AAC, with the note naming why it was ignored.</summary>
+    private static (string Encoder, RenderWarning? Ignored) AudioEncoderFor(TimelineRenderStepConfig config, TimelineRenderAudioCodec requested) =>
+        requested switch
+        {
+            TimelineRenderAudioCodec.Aac => ("aac", null),
+            TimelineRenderAudioCodec.Mp3 when config.Preset != TimelineRenderPreset.AudioOnly => ("libmp3lame", null),
+            TimelineRenderAudioCodec.Mp3 => ("aac", new RenderWarning(AudioOnlyMp3IgnoredWarning, AudioOnlyMp3IgnoredMessage)),
+            TimelineRenderAudioCodec.Copy => ("aac", new RenderWarning(AudioCodecCopyIgnoredWarning, AudioCodecCopyIgnoredMessage)),
+            _ => throw new ArgumentOutOfRangeException(nameof(requested), requested, "an unknown audio codec cannot be delivered")
+        };
+
     public static ResolvedRenderTarget Resolve(TimelineRenderStepConfig config, EditTimelineSettings settings)
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -88,6 +135,7 @@ public static class TimelineRenderPresets
         int audioBitrate = DefaultAudioBitrateKbps;
         TimelineRenderRateControl rateControl = TimelineRenderRateControl.Quality;
         int? videoBitrate = null;
+        TimelineRenderAudioCodec audioCodec = TimelineRenderAudioCodec.Aac;
 
         if (config.Encode is { } encode)
         {
@@ -97,6 +145,7 @@ public static class TimelineRenderPresets
             audioBitrate = encode.AudioBitrateKbps;
             rateControl = encode.RateControl;
             videoBitrate = encode.VideoBitrateKbps;
+            audioCodec = encode.AudioCodec;
         }
 
         return new ResolvedRenderTarget(
@@ -117,7 +166,8 @@ public static class TimelineRenderPresets
             Extension: video ? ".mp4" : ".m4a",
             Preset: config.Preset,
             RateControl: rateControl,
-            VideoBitrateKbps: videoBitrate);
+            VideoBitrateKbps: videoBitrate,
+            AudioCodec: AudioEncoderFor(config, audioCodec).Encoder);
     }
 
     /// <summary>

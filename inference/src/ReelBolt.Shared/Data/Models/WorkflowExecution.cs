@@ -145,6 +145,20 @@ public class WorkflowExecution
     public string? AgentSnapshotJson { get; set; }
 
     /// <summary>
+    /// Which renderer made this run's film: <c>run_timeline</c> (the new engine) or <c>video_compile</c> (the previous one).
+    /// Written once, when the engine takes the run's snapshot, and kept by Retry and Resume. Null while nothing has decided it
+    /// (a hidden system run, or a run from before snapshots recorded it). Engine migration <c>AddExecutionRenderer</c>.
+    /// </summary>
+    public string? Renderer { get; set; }
+
+    /// <summary>
+    /// For a <see cref="Renderer"/> of <c>video_compile</c>, the stable code naming why the previous renderer was used
+    /// (<see cref="ReelBolt.Shared.Workflows.Apps.NewEngine.PreviousRendererReasons"/>); null when the run converted or the switch
+    /// was off. Engine migration <c>AddExecutionRenderer</c>.
+    /// </summary>
+    public string? RendererReason { get; set; }
+
+    /// <summary>
     /// True while a queued dispatch of this row is a RESUME (continue from the first missing result)
     /// rather than a fresh start. Lives on the row so a sweeper re-publish can never turn a resume into
     /// a restart. Default false.

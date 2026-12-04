@@ -110,6 +110,8 @@
   },
   "manager": {
     "avatarBadge": "Avatar: {name}",
+    "voiceLineBadge": "Voiceover",
+    "pickupLineBadge": "Pickup",
     "objectBadge": "Object: {name}",
     "sort": {
       "newest": "Newest first",

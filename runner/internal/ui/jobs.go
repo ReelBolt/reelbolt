@@ -6,9 +6,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/daemon"
+	"github.com/ReelBolt/reelbolt/runner/internal/daemon"
 )
 
 // maxJobs is how many finished jobs the ledger keeps. The plan says the last

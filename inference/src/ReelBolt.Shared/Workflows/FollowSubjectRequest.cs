@@ -5,7 +5,7 @@ namespace ReelBolt.Shared.Workflows;
 
 /// <summary>
 /// Asks the compile to follow one tracked subject: a track id from the VideoAnalyze artifact
-/// (<c>r{n}</c> local feature track, <c>g{n}</c> segmentation track) plus enum words. The compile
+/// (<c>r{n}</c> local feature track, <c>g{n}</c> segmentation track, <c>u{n}</c> derived cursor track) plus enum words. The compile
 /// turns it into ordinary <see cref="VideoReframe"/> spans; every number comes from the artifact
 /// and the follow core.
 /// </summary>
@@ -24,7 +24,7 @@ public sealed record FollowSubjectRequest(
 
     // The analysis numbers both families from 0 (r0 is the first feature track, g0 the first segmentation
     // track), so 0 is a valid id; a leading zero on a longer number is not.
-    private static readonly Regex TrackIdPattern = new("^[rg](0|[1-9][0-9]{0,3})$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex TrackIdPattern = new("^[rgu](0|[1-9][0-9]{0,3})$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>True when <paramref name="id"/> looks like <c>r{n}</c> or <c>g{n}</c> (n from 0).</summary>
     public static bool IsTrackId(string? id) => id is not null && TrackIdPattern.IsMatch(id);

@@ -16,7 +16,7 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
-	"github.com/vecchiotom/reelbolt/database"
+	"github.com/ReelBolt/reelbolt/database"
 )
 
 // failingDriver refuses every transaction with an error that echoes the address, the way a

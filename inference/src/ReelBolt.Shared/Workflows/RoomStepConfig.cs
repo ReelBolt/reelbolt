@@ -199,4 +199,11 @@ public interface IRoomStepConfig
         "declared but NOT IMPLEMENTED: it currently behaves exactly like Questions, nothing acts " +
         "on the answers, and it is reserved for a later phase.")]
     RoomDecisionMode DecisionScheduling { get; }
+
+    /// <summary>
+    /// Opt-in (default false, absent = today's room, byte-identical): run the room on the team machinery as a group of one craft.
+    /// The persona seats become advisers the director asks, the director is the lead, and the director's close is the decision.
+    /// The structured decision output and FallbackToSolo are unchanged.
+    /// </summary>
+    bool TeamMode { get; }
 }

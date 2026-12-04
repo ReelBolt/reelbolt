@@ -272,7 +272,14 @@ public sealed class TemplateEstimateSpreadTests(ITestOutputHelper output)
             WorkflowCostEstimate estimate = WorkflowCostEstimator.EstimateFrom([], steps, holds, Display(), new SnapshotPricer(chatModel));
 
             List<WorkflowStepCostEstimate> video = [.. estimate.Steps.Where(s => s.StepType == nameof(StepType.VideoGenerate))];
+            // A video step whose price is already inside the usual range (an inline one) is in the low edge; only the video held
+            // outside the range (fixed "up to" price) adds to it.
             long videoHolds = video.Sum(s => s.HoldMillis);
+            // Inline video already counted in the low edge: priced into the range (fixed 0) AND run on every branch.
+            bool[] everyPath = ReelBolt.Shared.Workflows.WorkflowBranchReach.OnEveryPath(steps);
+            long inlineInLow = video.Where(s => s.FixedMaxMillis == 0 && s.LowMillis > 0)
+                .Where(s => everyPath[Array.FindIndex(steps, x => x.StepOrder == s.StepOrder)])
+                .Sum(s => s.LowMillis);
             long expectedVideoHold = holds is null ? StepCreditDefaults.MillisFor(StepType.VideoGenerate).Low : DeclaredVideoMillis;
             video.Should().OnlyContain(s => s.HoldMillis == expectedVideoHold);
             long before = BeforeMillis(steps, holds);
@@ -283,7 +290,7 @@ public sealed class TemplateEstimateSpreadTests(ITestOutputHelper output)
 
             estimate.RequiredMillis.Should().Be(estimate.Steps.Sum(s => s.HoldMillis), detail);
             estimate.RequiredMillis.Should().BeGreaterThanOrEqualTo(before, detail);
-            estimate.RequiredMillis.Should().BeGreaterThanOrEqualTo(videoHolds + estimate.LowMillis, detail);
+            estimate.RequiredMillis.Should().BeGreaterThanOrEqualTo(videoHolds + estimate.LowMillis - inlineInLow, detail);
         }
     }
 

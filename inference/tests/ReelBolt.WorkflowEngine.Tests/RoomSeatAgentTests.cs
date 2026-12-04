@@ -64,6 +64,52 @@ public class RoomSeatAgentTests
             "streamed updates must also read with the seat's persona name, not the underlying agent type name");
     }
 
+    [Fact]
+    public async Task A_streamed_turn_with_usage_records_the_seat_tokens()
+    {
+        RoomTurnResult? captured = null;
+        RoomSeatAgent seatAgent = new(
+            new UsageAgent(InnerAgentTypeName, "Keep s1.", input: 7, output: 3),
+            seatName: SeatName,
+            turnDirective: "speak as PacingEditor",
+            temperature: 0.5f,
+            maxOutputTokens: 256,
+            reasoningEffort: null,
+            onTurnCompleted: r => { captured = r; return Task.CompletedTask; });
+
+        await foreach (AgentResponseUpdate _ in seatAgent.RunStreamingAsync(
+            "opening message", session: null, cancellationToken: CancellationToken.None))
+        {
+        }
+
+        captured.Should().NotBeNull();
+        captured!.InputTokens.Should().Be(7);
+        captured.OutputTokens.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task A_streamed_turn_without_usage_records_null_never_zero()
+    {
+        RoomTurnResult? captured = null;
+        RoomSeatAgent seatAgent = new(
+            new FakeAgent(InnerAgentTypeName, "Keep s1."),
+            seatName: SeatName,
+            turnDirective: "speak as PacingEditor",
+            temperature: 0.5f,
+            maxOutputTokens: 256,
+            reasoningEffort: null,
+            onTurnCompleted: r => { captured = r; return Task.CompletedTask; });
+
+        await foreach (AgentResponseUpdate _ in seatAgent.RunStreamingAsync(
+            "opening message", session: null, cancellationToken: CancellationToken.None))
+        {
+        }
+
+        captured.Should().NotBeNull();
+        captured!.InputTokens.Should().BeNull();
+        captured.OutputTokens.Should().BeNull();
+    }
+
     /// <summary>Minimal concrete <see cref="AgentSession"/> — never inspected by these tests, only needs to exist to satisfy <see cref="AIAgent"/>'s abstract session methods.</summary>
     private sealed class FakeSession : AgentSession
     {
@@ -132,6 +178,40 @@ public class RoomSeatAgentTests
             LastOptions = options;
             await Task.Yield();
             yield return new AgentResponseUpdate(ChatRole.Assistant, _text) { AuthorName = _name };
+        }
+    }
+
+    private sealed class UsageAgent(string name, string text, int input, int output) : AIAgent
+    {
+        public override string Name => name;
+
+        protected override ValueTask<AgentSession> CreateSessionCoreAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult<AgentSession>(new FakeSession());
+
+        protected override ValueTask<System.Text.Json.JsonElement> SerializeSessionCoreAsync(
+            AgentSession session, System.Text.Json.JsonSerializerOptions? jsonSerializerOptions, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new System.Text.Json.JsonElement());
+
+        protected override ValueTask<AgentSession> DeserializeSessionCoreAsync(
+            System.Text.Json.JsonElement serializedState, System.Text.Json.JsonSerializerOptions? jsonSerializerOptions, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<AgentSession>(new FakeSession());
+
+        protected override Task<AgentResponse> RunCoreAsync(
+            IEnumerable<ChatMessage> messages, AgentSession? session, AgentRunOptions? options, CancellationToken cancellationToken) =>
+            Task.FromResult(new AgentResponse(new ChatMessage(ChatRole.Assistant, text) { AuthorName = name }));
+
+        protected override async IAsyncEnumerable<AgentResponseUpdate> RunCoreStreamingAsync(
+            IEnumerable<ChatMessage> messages, AgentSession? session, AgentRunOptions? options,
+            [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            await Task.Yield();
+            yield return new AgentResponseUpdate(ChatRole.Assistant,
+                new List<AIContent>
+                {
+                    new TextContent(text),
+                    new UsageContent(new UsageDetails { InputTokenCount = input, OutputTokenCount = output }),
+                })
+            { AuthorName = name };
         }
     }
 }

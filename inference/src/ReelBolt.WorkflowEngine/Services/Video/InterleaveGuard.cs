@@ -45,6 +45,7 @@ public sealed record InterleaveOffer(IReadOnlyList<InterleaveSource> Sources, IR
     /// </summary>
     public static InterleaveOffer FromView(JsonNode? root)
     {
+        root = ReelBolt.Shared.Workflows.VideoEvents.ReceiptOffers.Normalize(root);
         JsonNode? view = root?["view"] ?? root;
         var idSources = new Dictionary<string, int>(StringComparer.Ordinal);
         var offered = new SortedDictionary<int, List<string>>();

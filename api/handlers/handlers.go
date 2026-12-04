@@ -3,15 +3,15 @@ package handlers
 import (
 	"net/http"
 
+	"github.com/ReelBolt/reelbolt/handlers/admin"
+	"github.com/ReelBolt/reelbolt/handlers/auth"
+	"github.com/ReelBolt/reelbolt/handlers/health"
+	"github.com/ReelBolt/reelbolt/handlers/internalmail"
+	"github.com/ReelBolt/reelbolt/handlers/oauth"
+	"github.com/ReelBolt/reelbolt/handlers/orgs"
+	"github.com/ReelBolt/reelbolt/handlers/runners"
+	"github.com/ReelBolt/reelbolt/middleware"
 	"github.com/gorilla/mux"
-	"github.com/vecchiotom/reelbolt/handlers/admin"
-	"github.com/vecchiotom/reelbolt/handlers/auth"
-	"github.com/vecchiotom/reelbolt/handlers/health"
-	"github.com/vecchiotom/reelbolt/handlers/internalmail"
-	"github.com/vecchiotom/reelbolt/handlers/oauth"
-	"github.com/vecchiotom/reelbolt/handlers/orgs"
-	"github.com/vecchiotom/reelbolt/handlers/runners"
-	"github.com/vecchiotom/reelbolt/middleware"
 )
 
 var Router *mux.Router

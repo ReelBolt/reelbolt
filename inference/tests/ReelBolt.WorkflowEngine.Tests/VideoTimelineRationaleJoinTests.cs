@@ -70,6 +70,36 @@ public class VideoTimelineRationaleJoinTests
     }
 
     [Fact]
+    public void A_keep_folded_by_the_length_fit_still_gives_its_reason_to_the_manifest()
+    {
+        // k1 has no reason of its own; k1b starts with it and was folded into its piece by the length fit. The piece must still carry k1b,
+        // so the manifest finds k1b's reason instead of falling back to the edit-level one.
+        var decision = new VideoEditDecisionOutput
+        {
+            Keep = new List<VideoEditKeepSpan>
+            {
+                new() { FromId = "k1", ToId = "k1", Reason = "" },
+                new() { FromId = "k1b", ToId = "k1b", Reason = "FOLDED-KEEP-REASON" },
+                new() { FromId = "k2", ToId = "k2", Reason = "SECOND-REASON" },
+            },
+            EditRationale = "EDIT-LEVEL-RATIONALE",
+        };
+        var planned = new List<(double, double, int, IReadOnlyList<string>)> { (0, 12, 0, new[] { "k1", "k1b", "k2" }), (30, 31, 0, new[] { "end" }) };
+        var units = new Dictionary<int, IReadOnlyList<ReelBolt.Shared.Workflows.SpeechUnit>>
+        {
+            [0] = [new(0.2, 5.8, ReelBolt.Shared.Workflows.SentenceUnitKind.Sentence), new(6.2, 11.8, ReelBolt.Shared.Workflows.SentenceUnitKind.Sentence), new(30, 31, ReelBolt.Shared.Workflows.SentenceUnitKind.Sentence)]
+        };
+        var keeps = new Dictionary<string, (double Start, double End, int SourceIndex)> { ["k1"] = (0, 6, 0), ["k1b"] = (0, 6, 0), ["k2"] = (6, 12, 0), ["end"] = (30, 31, 0) };
+
+        (var fit, _) = UnitLengthFit.Plan(planned, units, null, 6, keeps);
+
+        var spans = fit.Select(f => Span(f.Start, f.End, f.OriginIds.ToArray())).ToList();
+        var manifest = BuildManifest(spans, decision);
+
+        manifest.Tracks.Single(t => t.Type == "video").Items[0].AgentRationale.Should().Be("FOLDED-KEEP-REASON");
+    }
+
+    [Fact]
     public void Multiple_surviving_spans_each_take_their_own_originating_reason()
     {
         var decision = new VideoEditDecisionOutput

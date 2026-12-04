@@ -3,7 +3,7 @@ package daemon
 import (
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent"
 )
 
 // The daemon's second job notification stream, added by E11 (opt-in crash

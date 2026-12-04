@@ -37,6 +37,7 @@ server {
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-ReelBolt-Slot-Fallback "";
+        proxy_set_header X-ReelBolt-Mcp-Listing "";
         proxy_pass $inference_api;
     }
 }
