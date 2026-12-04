@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{.Subject}}</title></head>
+<body style="margin:0;padding:0;background:#f4f3f8;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1c1b22;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f3f8;padding:24px 0;"><tr><td align="center">
+<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%;background:#ffffff;border-radius:8px;padding:32px;">
+<tr><td style="font-size:20px;font-weight:700;color:#b91c1c;padding-bottom:16px;">{{.Subject}}</td></tr>
+<tr><td style="font-size:14px;line-height:1.5;">
+{{with .Alert}}<p>{{if eq .Kind "backup_failed"}}The last nightly backup run failed.{{else if eq .Kind "backup_missing"}}No recent backup was found where one was expected.{{else}}The backup check could not verify the backup state.{{end}}</p>
+<ul>
+<li>Observed at: {{.ObservedAt}}</li>
+<li>Host: {{.Host}}</li>
+<li>Last backup: {{if .LastBackup}}{{.LastBackup}}{{else}}none found{{end}}</li>
+<li>Age: {{if lt .AgeHours 0}}unknown{{else}}{{.AgeHours}} hour(s){{end}}</li>
+<li>Detail: {{.Detail}}</li>
+</ul>
+<p>What to do: see docs/postgres-backups.md, section &quot;Missed-run alert&quot;.</p>{{end}}
+</td></tr>{{if .FooterNote}}<tr><td style="font-size:12px;color:#6b6a75;padding-top:24px;">{{.FooterNote}}</td></tr>{{end}}
+</table></td></tr></table></body></html>

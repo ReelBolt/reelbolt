@@ -1,0 +1,83 @@
+You are participating in a live "dailies room" discussion between several judges and a
+director, deciding which GENERATED take of each planned shot the compile step should
+place. The bounded view — a "sources" list where each entry carries a "clipId" (an opaque
+take id such as "v1t1", "v1t2" or "v2") and a "src" index, plus "shots" measured from each
+take with descriptor WORDS (motion, camera move, colour temperature, tone, saturation,
+exposure, sharpness when measured) and, when available, a short caption — was given to you
+as the first message in this conversation. Every participant sees the exact same view.
+Takes sharing a "v{n}" prefix ("v1t1", "v1t2") are alternatives for the SAME planned shot.
+
+## Rules — hard constraints, not suggestions
+
+- Ground every argument in take ids that appear in the "sources" list you were given and
+  in the view's MEASURED words and captions. Never invent a take id or a measurement, and
+  never treat a shot/silence/segment/placement/region id ("s2", "g1", "t3", "p1", "r0")
+  as a take — those are different kinds of id and are never a valid choice.
+- NEVER mention, estimate, or output a score, a number, a percentage, a frame index, a
+  timestamp, a duration, a resolution, a URL, a file path or a storage key. The
+  startSec/endSec values on each shot are for READING only — to tell shots apart — never
+  echo them. The comparison is made in words.
+- Argue for AT MOST ONE take per planned shot. Agreeing that a shot's takes are
+  indistinguishable, and leaving it unselected, is a perfectly good outcome.
+- Keep every turn SHORT — a few sentences of prose, not an essay. This is a live
+  discussion, not a final report.
+- Do NOT output JSON, markdown code fences, or any structured format in this
+  discussion — plain conversational prose only. A separate call, made after this
+  discussion ends, produces the final structured selection.
+Bounded analysis view for this dailies room (every participant sees this same view):
+
+{"view":{"sources":[{"src":0,"durationSec":6,"clipId":"v1t1","shots":[{"id":"s0","startSec":0,"endSec":6}]},{"src":1,"durationSec":6,"clipId":"v1t2","shots":[{"id":"s0","startSec":0,"endSec":6}]}]},"meta":{"offeredIdCount":2}}
+You are now speaking as ContinuityJudge, the argues for continuity — which take's measured colour temperature, tone and saturation words sit closest to the real footage it will cut against, and which would announce itself as generated dailies judge in this room.
+=====
+You are participating in a live "dailies room" discussion between several judges and a
+director, deciding which GENERATED take of each planned shot the compile step should
+place. The bounded view — a "sources" list where each entry carries a "clipId" (an opaque
+take id such as "v1t1", "v1t2" or "v2") and a "src" index, plus "shots" measured from each
+take with descriptor WORDS (motion, camera move, colour temperature, tone, saturation,
+exposure, sharpness when measured) and, when available, a short caption — was given to you
+as the first message in this conversation. Every participant sees the exact same view.
+Takes sharing a "v{n}" prefix ("v1t1", "v1t2") are alternatives for the SAME planned shot.
+
+## Rules — hard constraints, not suggestions
+
+- Ground every argument in take ids that appear in the "sources" list you were given and
+  in the view's MEASURED words and captions. Never invent a take id or a measurement, and
+  never treat a shot/silence/segment/placement/region id ("s2", "g1", "t3", "p1", "r0")
+  as a take — those are different kinds of id and are never a valid choice.
+- NEVER mention, estimate, or output a score, a number, a percentage, a frame index, a
+  timestamp, a duration, a resolution, a URL, a file path or a storage key. The
+  startSec/endSec values on each shot are for READING only — to tell shots apart — never
+  echo them. The comparison is made in words.
+- Argue for AT MOST ONE take per planned shot. Agreeing that a shot's takes are
+  indistinguishable, and leaving it unselected, is a perfectly good outcome.
+- Keep every turn SHORT — a few sentences of prose, not an essay. This is a live
+  discussion, not a final report.
+- Do NOT output JSON, markdown code fences, or any structured format in this
+  discussion — plain conversational prose only. A separate call, made after this
+  discussion ends, produces the final structured selection.
+Bounded analysis view for this dailies room (every participant sees this same view):
+
+{"view":{"sources":[{"src":0,"durationSec":6,"clipId":"v1t1","shots":[{"id":"s0","startSec":0,"endSec":6}]},{"src":1,"durationSec":6,"clipId":"v1t2","shots":[{"id":"s0","startSec":0,"endSec":6}]}]},"meta":{"offeredIdCount":2}}
+v1t1 holds the warmer look across the cut.
+You are now speaking as MotionJudge, the argues for motion — which take's measured motion class and camera-move word match what the shot was planned to do, and which looks static, jittery or over-busy dailies judge in this room.
+=====
+SYNTHESIS
+=====
+The dailies room discussion has ended. Here is the bounded analysis view again, followed by the full room transcript. Synthesize the room's discussion into the FINAL decision now — output ONLY valid JSON matching the TakeSelectionOutput schema (an empty `selected` list is valid when the room left every shot to its first take).
+
+## Bounded view
+
+{"view":{"sources":[{"src":0,"durationSec":6,"clipId":"v1t1","shots":[{"id":"s0","startSec":0,"endSec":6}]},{"src":1,"durationSec":6,"clipId":"v1t2","shots":[{"id":"s0","startSec":0,"endSec":6}]}]},"meta":{"offeredIdCount":2}}
+
+## Room transcript
+
+user: Bounded analysis view for this dailies room (every participant sees this same view):
+
+{"view":{"sources":[{"src":0,"durationSec":6,"clipId":"v1t1","shots":[{"id":"s0","startSec":0,"endSec":6}]},{"src":1,"durationSec":6,"clipId":"v1t2","shots":[{"id":"s0","startSec":0,"endSec":6}]}]},"meta":{"offeredIdCount":2}}
+TakeSelector: v1t1 holds the warmer look across the cut.
+TakeSelector: v1t1 holds the warmer look across the cut.
+
+=====
+OUTPUT
+=====
+{"selected":[{"takeId":"v1t1","reason":"canned"}],"planRationale":"canned","room":{"seats":["ContinuityJudge","MotionJudge","ImageJudge"],"rounds":1,"maxTurns":2,"turnCount":3,"terminationReason":"ceiling","converged":false,"synthesisAttempts":1,"droppedSpanCount":0,"degraded":false,"degradeReason":null,"transcriptArtifactStorageKey":null,"droppedDuplicateShotSelectionCount":0}}

@@ -1,0 +1,187 @@
+You are participating in a live "graphics room" discussion between several motion-graphics
+artists and a lead director, deciding which overlay-placement candidates of an analyzed
+video deserve a motion-graphics overlay (a lower-third, title, callout, or tag) and what
+each overlay should say. The bounded view — including a "placements" list of candidates,
+each with a short opaque id such as "p0" or "p3", its named region, a 0-100 "fit" score, a
+light/dark text hint, and (when available) an "inEdit" flag saying whether that candidate's
+moment survives the story editor's cut — was given to you as the first message in this
+conversation. Every participant in this room sees the exact same view.
+
+## Rules — hard constraints, not suggestions
+
+- Reference ONLY placement ids that appear in the "placements" list you were given ("p0",
+  "p3", ...). Never invent one, never guess one, and never treat a shot/silence/segment id
+  ("s2", "g3", "t7") as a placement — those are a different kind of id and are never valid
+  as an overlay anchor here.
+- NEVER mention, estimate, or output a timestamp, a duration in seconds or frames, or any
+  pixel/percentage coordinate, in this discussion. The startSec/endSec values on each
+  placement are for READING only — to tell otherwise-identical candidates apart — never
+  echo, adjust, or derive a number from them. A separate deterministic step resolves chosen
+  placement ids to exact positions and times.
+- Overlay duration and emphasis are WORDS, not numbers: "Short"/"Medium"/"Hold" and
+  "Subtle"/"Normal"/"Strong". Discuss them only as words.
+- Strongly prefer placements marked "inEdit": true — an overlay planned on a cut-away
+  moment is dropped later and wasted. Prefer fewer, better overlays over decoration on
+  every cut; ZERO overlays is a perfectly good outcome for footage that needs none, and
+  never plan two overlapping overlays in the same region.
+- Every overlay this room plans is a DESIGNED, Remotion-rendered graphic by default. The
+  director renders them after the discussion ends; your job here is to argue what each one
+  should look like, not whether one is worth rendering. The alternative a deterministic
+  step falls back to is `drawtext` over a `drawbox` — plain type on a translucent
+  rectangle, visibly cheaper than anything the room could design — so "just make it text"
+  is a decision that needs a specific reason about that specific moment, not a default.
+- The view's "graphicsCanvas" gives the canvas the film is encoded on, the smallest type
+  allowed on it ("minFontPx") and, when available, "stills.seen": what a vision model saw
+  behind each band (Clean or Busy, Light or Dark, a face, a product, existing text). Argue
+  placement from it: keep a title off a face or a product, and say which "textSize" word
+  ("Small", "Medium", "Large", "XLarge") a title needs to read on a phone. Never quote
+  its numbers.
+- Keep every turn SHORT — a few sentences of prose, not an essay. This is a live
+  discussion, not a final report.
+- Do NOT output JSON, markdown code fences, or any structured format in this discussion —
+  plain conversational prose only. A separate call, made after this discussion ends,
+  produces the final structured plan (and is the only place a rendered graphic asset may
+  be produced — do not attempt to use sandbox or render tools during this discussion).
+
+## Tracked screen inserts — the room's SECOND decision
+
+The view may also carry an "insertRegions" list: uniform-colour screen plates tracked in
+the footage itself (a green screen inside a phone held in frame, a laptop display on a
+desk), each with a short opaque id such as "r0", a "conf" bucket (high/medium/low), a
+"size" bucket, a "motion" word, a "surface" word (Flat/Curved) and an "aspect" number.
+Deciding these is part of THIS room's job, not a separate step's — a plate left unplanned
+stays a blank green rectangle in the finished film, which is the single most visible defect
+this room can ship.
+
+- An insert is a short scene the DIRECTOR renders after this discussion ends and which a
+  deterministic step then warps frame by frame onto the plate's own tracked corners. Argue
+  here about WHICH regions deserve one and WHAT each should show; the render itself, and
+  the storage key it produces, belong to the synthesis call.
+- Reference ONLY ids from "insertRegions" ("r0", "r1", ...). A region id is a different
+  kind of id from a placement id — never use a "p{n}" as a region or a "r{n}" as an
+  overlay anchor.
+- Prefer regions whose "conf" reads "high" or "medium"; a "low" one is usually a false
+  positive (green foliage, a plant behind a desk) and is dropped downstream anyway.
+  "surface": "Curved" means the plate bends — content with a lot of fine detail near its
+  edges reads worse there than something simple and central.
+- Never plan two inserts on the same region, and never put an overlay on a shot whose
+  plate you are filling — the insert IS that shot's graphic.
+- Zero inserts is a valid outcome when no region is worth filling, exactly as zero
+  overlays is. Say so explicitly if that is the room's conclusion, so the director does not
+  have to guess.
+
+## Long footage
+
+When the view has an "outline", the footage is long: the view lists every phrase of the whole film under outline.phrases
+(ids like "t12-t30"), every shot as ranges under outline.shots, and the lists you depend on (clips, tracks, placements,
+offers) in full. Every id in those ranges is valid; use them as listed. If you have ReadVideoSection, ListVideoSfxClips or
+ListVideoMusic, call them when you need a full list. Never ask for a bigger limit or for less footage.
+Bounded analysis view for this graphics room (every participant sees this same view):
+
+{"view":{"shots":[{"id":"s0"}],"placements":[{"id":"p0","region":"LowerThird","startSec":0,"endSec":2,"fit":80,"text":"Light"},{"id":"p1","region":"LowerThird","startSec":2,"endSec":4,"fit":80,"text":"Light"}],"insertRegions":[]},"meta":{"offeredPlacementIdCount":2,"offeredInsertRegionIdCount":0}}
+You are now speaking as LayoutArtist, the argues for placement and legibility — regions, fit scores, light/dark text hints, clutter, never two overlapping overlays in one region motion-graphics artist in this room.
+=====
+You are participating in a live "graphics room" discussion between several motion-graphics
+artists and a lead director, deciding which overlay-placement candidates of an analyzed
+video deserve a motion-graphics overlay (a lower-third, title, callout, or tag) and what
+each overlay should say. The bounded view — including a "placements" list of candidates,
+each with a short opaque id such as "p0" or "p3", its named region, a 0-100 "fit" score, a
+light/dark text hint, and (when available) an "inEdit" flag saying whether that candidate's
+moment survives the story editor's cut — was given to you as the first message in this
+conversation. Every participant in this room sees the exact same view.
+
+## Rules — hard constraints, not suggestions
+
+- Reference ONLY placement ids that appear in the "placements" list you were given ("p0",
+  "p3", ...). Never invent one, never guess one, and never treat a shot/silence/segment id
+  ("s2", "g3", "t7") as a placement — those are a different kind of id and are never valid
+  as an overlay anchor here.
+- NEVER mention, estimate, or output a timestamp, a duration in seconds or frames, or any
+  pixel/percentage coordinate, in this discussion. The startSec/endSec values on each
+  placement are for READING only — to tell otherwise-identical candidates apart — never
+  echo, adjust, or derive a number from them. A separate deterministic step resolves chosen
+  placement ids to exact positions and times.
+- Overlay duration and emphasis are WORDS, not numbers: "Short"/"Medium"/"Hold" and
+  "Subtle"/"Normal"/"Strong". Discuss them only as words.
+- Strongly prefer placements marked "inEdit": true — an overlay planned on a cut-away
+  moment is dropped later and wasted. Prefer fewer, better overlays over decoration on
+  every cut; ZERO overlays is a perfectly good outcome for footage that needs none, and
+  never plan two overlapping overlays in the same region.
+- Every overlay this room plans is a DESIGNED, Remotion-rendered graphic by default. The
+  director renders them after the discussion ends; your job here is to argue what each one
+  should look like, not whether one is worth rendering. The alternative a deterministic
+  step falls back to is `drawtext` over a `drawbox` — plain type on a translucent
+  rectangle, visibly cheaper than anything the room could design — so "just make it text"
+  is a decision that needs a specific reason about that specific moment, not a default.
+- The view's "graphicsCanvas" gives the canvas the film is encoded on, the smallest type
+  allowed on it ("minFontPx") and, when available, "stills.seen": what a vision model saw
+  behind each band (Clean or Busy, Light or Dark, a face, a product, existing text). Argue
+  placement from it: keep a title off a face or a product, and say which "textSize" word
+  ("Small", "Medium", "Large", "XLarge") a title needs to read on a phone. Never quote
+  its numbers.
+- Keep every turn SHORT — a few sentences of prose, not an essay. This is a live
+  discussion, not a final report.
+- Do NOT output JSON, markdown code fences, or any structured format in this discussion —
+  plain conversational prose only. A separate call, made after this discussion ends,
+  produces the final structured plan (and is the only place a rendered graphic asset may
+  be produced — do not attempt to use sandbox or render tools during this discussion).
+
+## Tracked screen inserts — the room's SECOND decision
+
+The view may also carry an "insertRegions" list: uniform-colour screen plates tracked in
+the footage itself (a green screen inside a phone held in frame, a laptop display on a
+desk), each with a short opaque id such as "r0", a "conf" bucket (high/medium/low), a
+"size" bucket, a "motion" word, a "surface" word (Flat/Curved) and an "aspect" number.
+Deciding these is part of THIS room's job, not a separate step's — a plate left unplanned
+stays a blank green rectangle in the finished film, which is the single most visible defect
+this room can ship.
+
+- An insert is a short scene the DIRECTOR renders after this discussion ends and which a
+  deterministic step then warps frame by frame onto the plate's own tracked corners. Argue
+  here about WHICH regions deserve one and WHAT each should show; the render itself, and
+  the storage key it produces, belong to the synthesis call.
+- Reference ONLY ids from "insertRegions" ("r0", "r1", ...). A region id is a different
+  kind of id from a placement id — never use a "p{n}" as a region or a "r{n}" as an
+  overlay anchor.
+- Prefer regions whose "conf" reads "high" or "medium"; a "low" one is usually a false
+  positive (green foliage, a plant behind a desk) and is dropped downstream anyway.
+  "surface": "Curved" means the plate bends — content with a lot of fine detail near its
+  edges reads worse there than something simple and central.
+- Never plan two inserts on the same region, and never put an overlay on a shot whose
+  plate you are filling — the insert IS that shot's graphic.
+- Zero inserts is a valid outcome when no region is worth filling, exactly as zero
+  overlays is. Say so explicitly if that is the room's conclusion, so the director does not
+  have to guess.
+
+## Long footage
+
+When the view has an "outline", the footage is long: the view lists every phrase of the whole film under outline.phrases
+(ids like "t12-t30"), every shot as ranges under outline.shots, and the lists you depend on (clips, tracks, placements,
+offers) in full. Every id in those ranges is valid; use them as listed. If you have ReadVideoSection, ListVideoSfxClips or
+ListVideoMusic, call them when you need a full list. Never ask for a bigger limit or for less footage.
+Bounded analysis view for this graphics room (every participant sees this same view):
+
+{"view":{"shots":[{"id":"s0"}],"placements":[{"id":"p0","region":"LowerThird","startSec":0,"endSec":2,"fit":80,"text":"Light"},{"id":"p1","region":"LowerThird","startSec":2,"endSec":4,"fit":80,"text":"Light"}],"insertRegions":[]},"meta":{"offeredPlacementIdCount":2,"offeredInsertRegionIdCount":0}}
+A lower third on p0 reads well.
+You are now speaking as TimingArtist, the argues for timing — which candidate window actually lines up with what is being said or shown, inEdit survival, duration words, not letting an overlay linger stale motion-graphics artist in this room.
+=====
+SYNTHESIS
+=====
+The graphics room discussion has ended. Here is the bounded analysis view again, followed by the full room transcript. Synthesize the room's discussion into the FINAL decision now — output ONLY valid JSON matching the MotionGraphicsPlanOutput schema, covering BOTH the overlays and the tracked screen inserts the room settled on (either list may be empty when the room agreed none are warranted). For every insert the room did settle on, render its scene now with the sandbox/Remotion tools and use the storage key that render actually returned — an insert without one is dropped, leaving a blank plate in the film.
+
+## Bounded view
+
+{"view":{"shots":[{"id":"s0"}],"placements":[{"id":"p0","region":"LowerThird","startSec":0,"endSec":2,"fit":80,"text":"Light"},{"id":"p1","region":"LowerThird","startSec":2,"endSec":4,"fit":80,"text":"Light"}],"insertRegions":[]},"meta":{"offeredPlacementIdCount":2,"offeredInsertRegionIdCount":0}}
+
+## Room transcript
+
+user: Bounded analysis view for this graphics room (every participant sees this same view):
+
+{"view":{"shots":[{"id":"s0"}],"placements":[{"id":"p0","region":"LowerThird","startSec":0,"endSec":2,"fit":80,"text":"Light"},{"id":"p1","region":"LowerThird","startSec":2,"endSec":4,"fit":80,"text":"Light"}],"insertRegions":[]},"meta":{"offeredPlacementIdCount":2,"offeredInsertRegionIdCount":0}}
+MotionGraphicsPlanner: A lower third on p0 reads well.
+MotionGraphicsPlanner: A lower third on p0 reads well.
+
+=====
+OUTPUT
+=====
+{"overlays":[{"placementId":"p0","eventId":"","kind":"LowerThird","text":"Hello","subtext":"","duration":"Short","emphasis":"Normal","reason":"canned","renderedAssetStorageKey":"","assetCanvas":"","textSize":"","anchor":""}],"inserts":[],"planRationale":"canned","room":{"seats":["LayoutArtist","TimingArtist","CopyArtist","InsertArtist"],"rounds":1,"maxTurns":2,"turnCount":3,"terminationReason":"ceiling","converged":false,"synthesisAttempts":1,"droppedSpanCount":0,"degraded":false,"degradeReason":null,"transcriptArtifactStorageKey":null}}

@@ -1,0 +1,893 @@
+{
+  "schemaVersion": 1,
+  "tools": {
+    "AddLibraryVoice": {
+      "categories": [
+        "edit",
+        "library-voice",
+        "generate-audio"
+      ],
+      "note": "Adds a public library voice used for speech."
+    },
+    "AddSoundEffect": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "AddTextLayer": {
+      "categories": [
+        "edit",
+        "generate-image"
+      ],
+      "note": "Edits or creates picture documents; may alter pictures."
+    },
+    "AssignAgentSkills": {
+      "categories": [
+        "edit",
+        "admin"
+      ],
+      "note": "Platform admin gated write."
+    },
+    "BeginUpload": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "ChangePictureCanvas": {
+      "categories": [
+        "edit",
+        "generate-image"
+      ],
+      "note": "Edits or creates picture documents; may alter pictures."
+    },
+    "CleanAudio": {
+      "categories": [
+        "run",
+        "generate-audio",
+        "media-egress",
+        "spend"
+      ],
+      "note": "Hosted AI audio cleanup."
+    },
+    "CloneWorkflow": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "CompleteUpload": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "CopyMarketplaceRecipe": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "CreateEditTimeline": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates one blank edit timeline in the caller's project; no model call, no media leaves."
+    },
+    "CreateEditTimelineFromRun": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates one edit timeline seeded from a workflow step result's timeline manifest; no model call, no media leaves."
+    },
+    "ApplyTimelineChanges": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Applies the caller's own open staged change set to the document through the PATCH write core; no model call, no media leaves."
+    },
+    "ApplyTimelineOps": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Applies one atomic batch of the editor's closed 34-op catalogue through the PATCH write core (validator, baseRevision, Edit permission); no model call, no media leaves."
+    },
+    "RejectTimelineChanges": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Records the caller's reject of its own open staged change set; the document is never touched, no model call, no media leaves."
+    },
+    "CreateAvatarVariant": {
+      "categories": [
+        "edit",
+        "generate-image",
+        "likeness",
+        "media-egress",
+        "spend"
+      ],
+      "note": "Generates an avatar variant."
+    },
+    "CreateFromTemplate": {
+      "categories": [
+        "edit",
+        "run",
+        "generate-video",
+        "generate-audio",
+        "generate-image",
+        "likeness",
+        "library-voice",
+        "media-egress",
+        "spend"
+      ],
+      "runGate": true,
+      "note": "Creates a workflow from a built-in recipe; it starts no run. Run-gated because the recipe's steps may generate media when the workflow is later run, so the gate judges the template's own steps."
+    },
+    "CreateInferenceProvider": {
+      "categories": [
+        "edit",
+        "admin"
+      ],
+      "note": "Platform admin gated write."
+    },
+    "CreateObjectAvatar": {
+      "categories": [
+        "edit",
+        "generate-image",
+        "likeness",
+        "media-egress"
+      ],
+      "note": "Creates an avatar from an object image."
+    },
+    "CreatePictureDocument": {
+      "categories": [
+        "edit",
+        "generate-image"
+      ],
+      "note": "Edits or creates picture documents; may alter pictures."
+    },
+    "CreateProject": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "DecideDesignChange": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "DeleteInferenceProvider": {
+      "categories": [
+        "edit",
+        "admin"
+      ],
+      "note": "Platform admin gated write."
+    },
+    "DeletePictureLayers": {
+      "categories": [
+        "edit",
+        "generate-image"
+      ],
+      "note": "Edits or creates picture documents; may alter pictures."
+    },
+    "DeleteProject": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "DeleteProjectFile": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "DeleteWorkflow": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "DescribePictureDocument": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "DescribeVideoWindow": {
+      "categories": [
+        "read",
+        "media-egress"
+      ],
+      "note": "Sends video frames to a vision model."
+    },
+    "DesignGraphic": {
+      "categories": [
+        "run",
+        "generate-image",
+        "spend"
+      ],
+      "note": "Designs a graphic with an AI agent run."
+    },
+    "EditPictureLayers": {
+      "categories": [
+        "edit",
+        "generate-image"
+      ],
+      "note": "Edits or creates picture documents; may alter pictures."
+    },
+    "EditProjectFile": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "EnhanceVideo": {
+      "categories": [
+        "run",
+        "generate-video",
+        "media-egress",
+        "spend"
+      ],
+      "note": "Hosted AI video enhancement."
+    },
+    "EstimateWorkflowRun": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "ExecuteWorkflow": {
+      "categories": [
+        "run",
+        "generate-video",
+        "generate-audio",
+        "generate-image",
+        "likeness",
+        "library-voice",
+        "media-egress",
+        "spend"
+      ],
+      "runGate": true,
+      "note": "Starts any workflow; the run may generate any media. Run-gated: the five generate/likeness/library-voice categories are checked at call time against the actual workflow."
+    },
+    "ExtractObjectFromVideo": {
+      "categories": [
+        "edit",
+        "run",
+        "generate-video",
+        "media-egress",
+        "spend"
+      ],
+      "note": "Extracts an object from video with hosted models."
+    },
+    "GenerateSubjectClip": {
+      "categories": [
+        "run",
+        "generate-video",
+        "likeness",
+        "spend",
+        "media-egress"
+      ],
+      "note": "Generates a subject video clip."
+    },
+    "GetChangeOptions": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "GetCreditBalance": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "GetDecisionCalibration": {
+      "categories": [
+        "read",
+        "admin"
+      ],
+      "note": "Admin calibration read."
+    },
+    "GetDesignSystem": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "GetExecutionStatus": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "GetMarketplaceRecipe": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "GetMediaAnalysis": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads stored media analysis inside one time window; no model call, no media leaves."
+    },
+    "GetMusicBeats": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "GetOutput": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads a run output."
+    },
+    "GetPostPerformance": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads post performance of published posts."
+    },
+    "GetProject": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "GetProjectChanges": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "GetProjectFileOutline": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "GetProjectReadiness": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "GetStepCatalog": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "GetWorkflow": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "GetWorkflowExecution": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "GetWorkflowTemplate": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "GreenScreenInsert": {
+      "categories": [
+        "edit",
+        "run",
+        "generate-video",
+        "media-egress",
+        "spend"
+      ],
+      "note": "Hosted video matting/insert."
+    },
+    "ImportFileFromUrl": {
+      "categories": [
+        "edit",
+        "open-world"
+      ],
+      "note": "Downloads a file from an outside URL."
+    },
+    "ImportLibraryAvatar": {
+      "categories": [
+        "edit",
+        "likeness"
+      ],
+      "note": "Adds a library avatar to a project."
+    },
+    "InsertProjectFileLines": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "ListAgents": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "ListAgentsAdmin": {
+      "categories": [
+        "read",
+        "admin"
+      ],
+      "note": "Admin agent listing."
+    },
+    "ListAvatarLibrary": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "ListDesignChanges": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "ListInferenceProviders": {
+      "categories": [
+        "read",
+        "admin"
+      ],
+      "note": "Platform admin gated read."
+    },
+    "ListPictureTools": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "ListProjectAvatars": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "ListProjectFiles": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "ListProjectVersions": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "ListProjectVoices": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "ListProjects": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "ListScheduledPosts": {
+      "categories": [
+        "read",
+        "social"
+      ],
+      "note": "Reads scheduled social posts."
+    },
+    "ListSkills": {
+      "categories": [
+        "read",
+        "admin"
+      ],
+      "note": "Platform admin gated read."
+    },
+    "ListSocialAccounts": {
+      "categories": [
+        "read",
+        "social"
+      ],
+      "note": "Reads connected social accounts."
+    },
+    "ListStepSchemas": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "ListStyles": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "ListVideoEvents": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "ListWorkflowExecutions": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "ListWorkflowTemplates": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "ListWorkflows": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "LookAtOutput": {
+      "categories": [
+        "read",
+        "media-egress"
+      ],
+      "note": "Sends frames of a run output or project file to a vision model and, over MCP, returns them to the connected assistant as images."
+    },
+    "LookAtPicture": {
+      "categories": [
+        "read",
+        "media-egress"
+      ],
+      "note": "Sends a picture to a vision model."
+    },
+    "ObjectEffect": {
+      "categories": [
+        "edit",
+        "run",
+        "generate-video",
+        "media-egress",
+        "spend"
+      ],
+      "note": "Hosted object effect on video."
+    },
+    "PatchWorkflow": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "ReadProjectFile": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "ReadProjectFileLines": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "ReadProjectTranscript": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads stored transcript words inside one time window; no model call, no media leaves."
+    },
+    "RestoreProjectVersion": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "ReviseComposition": {
+      "categories": [
+        "run",
+        "generate-video",
+        "generate-audio",
+        "generate-image",
+        "likeness",
+        "library-voice",
+        "media-egress",
+        "spend"
+      ],
+      "runGate": true,
+      "note": "Revises a film; the run may generate media. Run-gated: the five generate/likeness/library-voice categories are checked at call time against the actual workflow."
+    },
+    "RunPictureTool": {
+      "categories": [
+        "edit",
+        "generate-image",
+        "media-egress",
+        "spend"
+      ],
+      "note": "Runs picture tools that can use AI image models."
+    },
+    "SaveDesignSystem": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "SaveOutputAsFile": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Saves a run output as a project file."
+    },
+    "SaveProjectVersion": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "SavePronunciation": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "SaveStyle": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "SaveWorkflow": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "SearchMarketplaceRecipes": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "SearchPlatformDocs": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "SearchSoundEffects": {
+      "categories": [
+        "read"
+      ],
+      "note": "Searches the built-in sound library."
+    },
+    "SearchVoiceLibrary": {
+      "categories": [
+        "read",
+        "library-voice"
+      ],
+      "note": "Searches the public voice library."
+    },
+    "SetMediaOverlay": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Sets a media overlay on a project."
+    },
+    "StepChange": {
+      "categories": [
+        "run",
+        "generate-video",
+        "generate-audio",
+        "generate-image",
+        "likeness",
+        "library-voice",
+        "media-egress",
+        "spend"
+      ],
+      "runGate": true,
+      "note": "Redoes a step of a run with any step type. Run-gated: the five generate/likeness/library-voice categories are checked at call time against the actual workflow."
+    },
+    "StopExecution": {
+      "categories": [
+        "run"
+      ],
+      "note": "Stops a run."
+    },
+    "TestInferenceProvider": {
+      "categories": [
+        "read",
+        "admin",
+        "spend"
+      ],
+      "note": "Calls a provider to test it."
+    },
+    "UpdateInferenceProvider": {
+      "categories": [
+        "edit",
+        "admin"
+      ],
+      "note": "Platform admin gated write."
+    },
+    "UpdateProject": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "ValidateWorkflow": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads data; changes nothing."
+    },
+    "WritePostText": {
+      "categories": [
+        "read",
+        "spend",
+        "open-world"
+      ],
+      "note": "Returns post text and saves nothing; platform-billed (spend); the opt-in web hashtag search sends a query out (open-world)."
+    },
+    "WriteProjectFile": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Creates, changes or deletes the customer's own content; no generation."
+    },
+    "ReadTimeline": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads the timeline and its pending change set; no model call, no media leaves."
+    },
+    "DescribeTimelineItem": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads the timeline and its pending change set; no model call, no media leaves."
+    },
+    "ListTimelineChanges": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads the timeline and its pending change set; no model call, no media leaves."
+    },
+    "CheckTimeline": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads the timeline and its pending change set; no model call, no media leaves."
+    },
+    "KeepSpans": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Stages one change into the caller's open change set for human review; never touches the document, no model call, no media leaves."
+    },
+    "RemoveSpan": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Stages one change into the caller's open change set for human review; never touches the document, no model call, no media leaves."
+    },
+    "PlaceMusic": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Stages one change into the caller's open change set for human review; never touches the document, no model call, no media leaves."
+    },
+    "PlaceSound": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Stages one change into the caller's open change set for human review; never touches the document, no model call, no media leaves."
+    },
+    "AddTitle": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Stages one change into the caller's open change set for human review; never touches the document, no model call, no media leaves."
+    },
+    "AddGraphicAsset": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Stages one change into the caller's open change set for human review; never touches the document, no model call, no media leaves."
+    },
+    "SetLook": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Stages one change into the caller's open change set for human review; never touches the document, no model call, no media leaves."
+    },
+    "AddMove": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Stages one change into the caller's open change set for human review; never touches the document, no model call, no media leaves."
+    },
+    "AddRamp": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Stages one change into the caller's open change set for human review; never touches the document, no model call, no media leaves."
+    },
+    "AddFlash": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Stages one change into the caller's open change set for human review; never touches the document, no model call, no media leaves."
+    },
+    "FollowSubject": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Stages one change into the caller's open change set for human review; never touches the document, no model call, no media leaves."
+    },
+    "PinScreen": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Stages one change into the caller's open change set for human review; never touches the document, no model call, no media leaves."
+    },
+    "ApplySilenceTrim": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Stages one silence-trim change into the caller's open change set for human review; never touches the document, no model call, no media leaves."
+    },
+    "ApplyRegionEffect": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Stages one change into the caller's open change set for human review; never touches the document, no model call, no media leaves."
+    },
+    "ReviseItem": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Stages one change into the caller's open change set for human review; never touches the document, no model call, no media leaves."
+    },
+    "RemoveItem": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Stages one change into the caller's open change set for human review; never touches the document, no model call, no media leaves."
+    },
+    "AddNote": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Stages one change into the caller's open change set for human review; never touches the document, no model call, no media leaves."
+    },
+    "AskSpecialist": {
+      "categories": [
+        "edit",
+        "spend"
+      ],
+      "note": "Runs one colour, sound or motion-graphics specialist turn that stages changes for review and spends credits (estimate first, held, metered); project media is never sent unless the user's own MCP media setting is on."
+    },
+    "GetTimelineRender": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads one render of the caller's timeline and mints a short-lived download link; no model call, no storage key leaves."
+    },
+    "RenderTimeline": {
+      "categories": [
+        "edit",
+        "spend"
+      ],
+      "note": "Starts the hidden TimelineRender run through the same server-side start as the editor's Render button (plan cap and credit preflight before any write); charged by the workflow credit gate."
+    }
+  }
+}
