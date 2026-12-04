@@ -949,7 +949,7 @@ test('the Privacy Policy and the vendor table disclose what goes to the transcri
   assert.match(flat, /whole audio track, not just/);
   assert.match(flat, /Today that is fal\.ai, which serves ElevenLabs&apos; speech-to-text model; it can also be OpenAI&apos;s Whisper or Fish Audio\./);
   assert.match(flat, /Each provider processes that audio under its own terms, including how long it keeps a copy — we do not control that retention and we name each provider we use in Section 6\./);
-  assert.match(flat, /A transcript's audio goes in WAV chunks, with a language hint when one is set/);
+  assert.match(flat, /A transcript&apos;s audio goes in WAV chunks, with a language hint when one is set/);
   assert.match(flat, /The picture and the original video file are not sent/);
   // Voice-over lines, for word timing.
   assert.match(flat, /each generated voice-over line, which may be a cloned voice, to the same provider to time its words/);
