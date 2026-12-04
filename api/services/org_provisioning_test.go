@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/ReelBolt/reelbolt/models"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/models"
 )
 
 type fakeWriter struct {

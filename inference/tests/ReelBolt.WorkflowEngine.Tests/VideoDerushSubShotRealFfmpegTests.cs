@@ -248,7 +248,7 @@ public class VideoDerushSubShotRealFfmpegTests
         {
             VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
             VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-            VideoCompileStepExecutor.ResetPerspectiveAvailabilityCacheForTests();
+            ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
             VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
 
             string root = Path.Combine(Path.GetTempPath(), "video-derush-subshot-real", Guid.NewGuid().ToString("N"));
@@ -468,7 +468,7 @@ public class VideoDerushSubShotRealFfmpegTests
         {
             VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
             VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-            VideoCompileStepExecutor.ResetPerspectiveAvailabilityCacheForTests();
+            ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
             VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
             try
             {

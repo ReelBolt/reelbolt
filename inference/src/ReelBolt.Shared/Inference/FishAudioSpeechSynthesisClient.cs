@@ -81,7 +81,7 @@ public sealed class FishAudioSpeechSynthesisClient : ISpeechSynthesisClient, IVo
     /// <summary>
     /// The model this client will send in the <c>model</c> header for a request carrying
     /// <paramref name="requestModelOverride"/>: the request override when non-empty, else the
-    /// client (provider-row) override when non-empty, else the literal <c>s2.1-pro</c>.
+    /// client (provider-row) override when non-empty, else the platform default <c>drama-3</c>.
     /// </summary>
     /// <remarks>
     /// Public and static on purpose. <see cref="SynthesizeAsync"/> resolves its header THROUGH it,
@@ -99,7 +99,7 @@ public sealed class FishAudioSpeechSynthesisClient : ISpeechSynthesisClient, IVo
         if (!string.IsNullOrEmpty(clientModelOverride))
             return clientModelOverride;
 
-        return "s2.1-pro";
+        return "drama-3";
     }
 
     /// <summary>

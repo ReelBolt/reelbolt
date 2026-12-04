@@ -149,60 +149,72 @@ public static class DrawtextFilterBuilder
             // font size, computed fresh per overlay (not once for the whole chain) since different
             // overlays in the same compile can carry different emphasis.
             int fontSize = ComputeFontSize(probedHeight, fontSizePct, overlay.Emphasis, overlay.TextCapHeightPct, minCapHeightPct);
-            int subFontSize = Math.Max(10, (int)Math.Round(fontSize * 0.7));
 
             (int boxX, int boxY, int boxW, int boxH) = ComputeAccentBoxPixels(
                 overlay.Rect, overlay.PlacementRegion, probedWidth, probedHeight, boxHeightPct, boxWidthPct, overlay.Anchor);
-            string start = FfmpegArgvFormat.Number(overlay.OutputStartSec);
-            string end = FfmpegArgvFormat.Number(overlay.OutputEndSec);
-            string enableExpr = $"between(t,{start},{end})";
-            string alphaExpr = BuildAlphaExpression(start, end, fadeSec);
 
             // "none" means skip the drawbox entirely — chain drawtext directly off the previous
             // stage's label instead of introducing a [gfx{i}b] box label (see docs/video-editing.md
             // "Motion graphics (Phase 3)").
             bool skipBox = string.Equals(boxColor, "none", StringComparison.OrdinalIgnoreCase);
-            string boxLabel = currentLabel;
-            if (!skipBox)
-            {
-                boxLabel = $"[gfx{i}b]";
-                segments.Add(
-                    $"{currentLabel}drawbox=x={boxX}:y={boxY}:w={boxW}:h={boxH}:color={boxColor}:t=fill:" +
-                    $"enable='{enableExpr}'{boxLabel}");
-            }
-
-            string mainTextPath = textFilePathForIndex(MainTextSlot(i));
-            string mainLabel = !hasSubtext && isLast ? finalLabel : hasSubtext ? $"[gfx{i}t]" : $"[gfx{i}]";
-
-            string mainY = hasSubtext
-                ? $"{boxY}+({boxH}/2-text_h)/2"
-                : $"{boxY}+({boxH}-text_h)/2";
-
-            segments.Add(
-                $"{boxLabel}drawtext={FontFileOption(fontFilePath)}" +
-                $"textfile='{EscapeFilterPath(mainTextPath)}':expansion=none:fontsize={fontSize}:" +
-                $"fontcolor={fontColor}:x={boxX}+({boxW}-text_w)/2:y={mainY}:" +
-                $"alpha='{alphaExpr}':enable='{enableExpr}'{mainLabel}");
-
-            currentLabel = mainLabel;
-
-            if (hasSubtext)
-            {
-                string subTextPath = textFilePathForIndex(SubtextSlot(i));
-                string subLabel = isLast ? finalLabel : $"[gfx{i}]";
-                string subY = $"{boxY}+{boxH}/2+({boxH}/2-text_h)/2";
-
-                segments.Add(
-                    $"{currentLabel}drawtext={FontFileOption(fontFilePath)}" +
-                    $"textfile='{EscapeFilterPath(subTextPath)}':expansion=none:fontsize={subFontSize}:" +
-                    $"fontcolor={fontColor}:x={boxX}+({boxW}-text_w)/2:y={subY}:" +
-                    $"alpha='{alphaExpr}':enable='{enableExpr}'{subLabel}");
-
-                currentLabel = subLabel;
-            }
+            currentLabel = AppendOverlaySegments(
+                segments, currentLabel, $"gfx{i}", isLast ? finalLabel : $"[gfx{i}]", (boxX, boxY, boxW, boxH), skipBox ? null : boxColor,
+                fontSize, fontColor, fontFilePath, textFilePathForIndex(MainTextSlot(i)), hasSubtext ? textFilePathForIndex(SubtextSlot(i)) : null,
+                overlay.OutputStartSec, overlay.OutputEndSec, fadeSec);
         }
 
         return string.Join(";", segments);
+    }
+
+    /// <summary>
+    /// One drawn graphic: the filled accent box (skipped when <paramref name="boxColor"/> is null), the main text centred in it
+    /// (in its upper half when there is a subtext) and the subtext at 0.7 of the size in its lower half, all enabled over
+    /// <paramref name="startSec"/>..<paramref name="endSec"/> with the text alpha ramped over <paramref name="fadeSec"/> at each end
+    /// (no ramp when null). Labels are <c>[{prefix}b]</c>, <c>[{prefix}t]</c> and <paramref name="outLabel"/>. Returns <paramref name="outLabel"/>.
+    /// The compile's graph and the timeline render's band title both draw through here, so their strings are the same.
+    /// </summary>
+    internal static string AppendOverlaySegments(
+        List<string> segments, string inputLabel, string prefix, string outLabel, (int X, int Y, int W, int H) box, string? boxColor,
+        int fontSize, string fontColor, string? fontFilePath, string mainTextPath, string? subTextPath,
+        double startSec, double endSec, double? fadeSec)
+    {
+        (int boxX, int boxY, int boxW, int boxH) = box;
+        bool hasSubtext = subTextPath is not null;
+        int subFontSize = Math.Max(10, (int)Math.Round(fontSize * 0.7));
+        string start = FfmpegArgvFormat.Number(startSec);
+        string end = FfmpegArgvFormat.Number(endSec);
+        string enableExpr = $"between(t,{start},{end})";
+        string alpha = fadeSec is { } fade ? $"alpha='{BuildAlphaExpression(start, end, fade)}':" : string.Empty;
+
+        string boxLabel = inputLabel;
+        if (boxColor is not null)
+        {
+            boxLabel = $"[{prefix}b]";
+            segments.Add(
+                $"{inputLabel}drawbox=x={boxX}:y={boxY}:w={boxW}:h={boxH}:color={boxColor}:t=fill:" +
+                $"enable='{enableExpr}'{boxLabel}");
+        }
+
+        string mainLabel = hasSubtext ? $"[{prefix}t]" : outLabel;
+        string mainY = hasSubtext
+            ? $"{boxY}+({boxH}/2-text_h)/2"
+            : $"{boxY}+({boxH}-text_h)/2";
+
+        segments.Add(
+            $"{boxLabel}drawtext={FontFileOption(fontFilePath)}" +
+            $"textfile='{EscapeFilterPath(mainTextPath)}':expansion=none:fontsize={fontSize}:" +
+            $"fontcolor={fontColor}:x={boxX}+({boxW}-text_w)/2:y={mainY}:" +
+            $"{alpha}enable='{enableExpr}'{mainLabel}");
+
+        if (subTextPath is null) return outLabel;
+
+        string subY = $"{boxY}+{boxH}/2+({boxH}/2-text_h)/2";
+        segments.Add(
+            $"{mainLabel}drawtext={FontFileOption(fontFilePath)}" +
+            $"textfile='{EscapeFilterPath(subTextPath)}':expansion=none:fontsize={subFontSize}:" +
+            $"fontcolor={fontColor}:x={boxX}+({boxW}-text_w)/2:y={subY}:" +
+            $"{alpha}enable='{enableExpr}'{outLabel}");
+        return outLabel;
     }
 
     /// <summary>

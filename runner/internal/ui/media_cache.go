@@ -3,9 +3,9 @@ package ui
 import (
 	"fmt"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent/srccache"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent/srccache"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
 )
 
 // The downloaded-media cache, as the window sees it.

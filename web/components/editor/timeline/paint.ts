@@ -17,6 +17,7 @@ import type { EditTimeline, Item, Track } from '@/lib/editing/types';
 import type { ParityClass } from '@/lib/editing/preview';
 import { framesToTimecode } from '@/lib/editing/time';
 import type { ClipJobPaint } from '@/lib/editing/background/job-marks';
+import type { UnplacedAnchor } from '@/lib/editing/sync/api';
 import { jobChipRect, type JobChipRect } from './clipJobPaint';
 import { badgeAt, type BadgeRect, type ClipBadgePaint } from '@/lib/editing/display/clip-badges';
 import { badgeRectsFor } from './clipBadgePaint';
@@ -89,6 +90,8 @@ export interface PaintUi {
   nowMs?: number;
   /** The adjustment badges to draw on a clip (lib/editing/display/clip-badges.ts); absent = none. */
   badgesOf?: (item: Item) => readonly ClipBadgePaint[];
+  /** T-010a: the open document read flagged this item's attached anchor as unplaced; absent = none. */
+  unplacedOf?: (itemId: string) => UnplacedAnchor | undefined;
   /** Rationale marker frames (derived, read-only). */
   rationaleFrames: readonly number[];
   /**
@@ -490,7 +493,7 @@ export function paintTimeline(
       stats.paintedItems += 1;
       paintClipContent(ctx, {
         item, trackKind: track.kind, x0, y, w, height, fps, pixelsPerFrame: viewport.pixelsPerFrame, viewportWidth: viewport.width,
-        muted, linked: ui.isLinked ? ui.isLinked(item) : false, job: ui.jobOf?.(item.id) ?? (ui.busyClipIds?.has(item.id) === true ? RUNNING_JOB : undefined), nowMs: ui.nowMs, badges: ui.badgesOf?.(item), art: ui.clipArt, view: ui.view ?? { waveforms: true, thumbnails: true, names: true }, theme, labels: ui.labels,
+        muted, linked: ui.isLinked ? ui.isLinked(item) : false, job: ui.jobOf?.(item.id) ?? (ui.busyClipIds?.has(item.id) === true ? RUNNING_JOB : undefined), nowMs: ui.nowMs, badges: ui.badgesOf?.(item), unplaced: ui.unplacedOf?.(item.id) !== undefined, art: ui.clipArt, view: ui.view ?? { waveforms: true, thumbnails: true, names: true }, theme, labels: ui.labels,
       });
 
       const parity = ui.parityOf(item.id);

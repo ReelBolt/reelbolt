@@ -630,6 +630,9 @@ export function FileManager({ projectId, files, onChanged, registerPicker, onEdi
                   <KindIcon kind={fileKind(f)} />
                   <div className={classes.itemMain}>
                     <Text size="sm" fw={500} truncate>{f.originalFileName}</Text>
+                    {(f.sourceKind === 'voice_line' || f.sourceKind === 'pickup_line') && (
+                      <Badge variant="light" color="blue" fz="xs" maw="100%" data-testid="file-voice-line-badge">{f.sourceKind === 'pickup_line' ? t('pickupLineBadge') : t('voiceLineBadge')}</Badge>
+                    )}
                     {avatarUsesByFile?.get(f.id)?.map((use) => (
                       <Badge key={`${use.kind}:${use.name}`} variant="light" color={use.kind === 'Object' ? 'teal' : 'grape'} fz="xs" maw="100%" data-testid="file-avatar-badge">
                         {use.kind === 'Object' ? t('objectBadge', { name: use.name }) : t('avatarBadge', { name: use.name })}
@@ -687,6 +690,9 @@ export function FileManager({ projectId, files, onChanged, registerPicker, onEdi
                   </span>
                   <div>
                     <Text size="sm" fw={500} truncate>{f.originalFileName}</Text><Text size="xs" c="dimmed">{formatBytes(f.sizeBytes, fm)}</Text>
+                    {(f.sourceKind === 'voice_line' || f.sourceKind === 'pickup_line') && (
+                      <Badge variant="light" color="blue" fz="xs" maw="100%">{f.sourceKind === 'pickup_line' ? t('pickupLineBadge') : t('voiceLineBadge')}</Badge>
+                    )}
                     {avatarUsesByFile?.get(f.id)?.map((use) => (
                       <Badge key={`${use.kind}:${use.name}`} variant="light" color={use.kind === 'Object' ? 'teal' : 'grape'} fz="xs" maw="100%">
                         {use.kind === 'Object' ? t('objectBadge', { name: use.name }) : t('avatarBadge', { name: use.name })}

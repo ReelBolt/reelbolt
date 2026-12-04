@@ -116,7 +116,7 @@ boundary and look like a credential problem.
 
 - **Model selection is a request HEADER** (name: `model`), not a body field. The client sets it with
   `httpRequest.Headers.Add("model", model)`.
-- **The model enum is `s1`, `s2-pro`, `s2.1-pro` (default), `s2.1-pro-free`, `drama-3-preview`.**
+- **The model enum is `s1`, `s2-pro`, `s2.1-pro`, `s2.1-pro-free`, `drama-3` (ReelBolt default).**
   There is no `openaudio-s1` value; the request's guess was wrong.
 - **`reference_id`** selects a stored voice. Phase 1 uses `reference_id` only.
 - **`format`, `sample_rate`, `latency`** are top-level body fields. ReelBolt sends `format: "wav"`,
@@ -127,7 +127,7 @@ boundary and look like a credential problem.
   exist, but means something different: text normalization for numbers, English/Chinese only — not
   audio loudness.)
 - **Expressiveness tag syntax depends on the model and is not uniformly open-ended.**
-  - The **S2 family** (`s2-pro`, `s2.1-pro`, `s2.1-pro-free`) and `drama-3-preview` use
+  - The **S2 family** (`s2-pro`, `s2.1-pro`, `s2.1-pro-free`) and `drama-3` use
     **`[bracket]`** syntax over open-ended natural language (e.g. `[whispers sweetly]`).
   - **`s1`** instead uses **`(parenthesis)`** syntax over a **fixed, documented vocabulary of 64**
     expressions (24 basic + 25 advanced + 5 tone + 10 audio-effect) — not open-ended.
@@ -1694,7 +1694,7 @@ Three guarantees on that order are load-bearing, and each one is enforced by
 
 Both bracket forms are stripped because both are meaningful to Fish Audio and both would otherwise
 be *spoken* when they came from model- or media-derived text: `[...]` is the S2-family /
-`drama-3-preview` emotion syntax, `(...)` is `s1`'s fixed-vocabulary equivalent. Stripping only the
+`drama-3` emotion syntax, `(...)` is `s1`'s fixed-vocabulary equivalent. Stripping only the
 square form — which is what the feature request originally specified — would have left `(excited)`
 audible on any `s1` provider row. Since phase 1 offers no emotion control at all, no legitimate
 config can be harmed by removing them.

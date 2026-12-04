@@ -1287,7 +1287,11 @@ public sealed partial class AssistantApprovalCardBuilder
         if (await AssistantGreenScreenTools.ResolveTargetAsync(_db, project.Id, requested, ct) is not { } target)
             return ApprovalVerdict.Unreachable("no free workflow name");
 
-        const string Tail = "It uses no AI model; only processing time is charged. The clip needs a screen or panel filled with one flat colour, such as green or blue, that stays in view and is mostly uncovered. This does not start a run.";
+        if (ToolArgs.Get(args, "fit") is { ValueKind: not JsonValueKind.String })
+            return ApprovalVerdict.Unreachable("unknown fit");
+        if (!AssistantGreenScreenTools.TryReadFit(ToolArgs.GetString(args, "fit"), out ReelBolt.Shared.Workflows.InsertContentFit fit, out _))
+            return ApprovalVerdict.Unreachable("unknown fit");
+        string Tail = AssistantGreenScreenTools.DescribeFit(fit) + " It uses no AI model; only processing time is charged. The clip needs a screen or panel filled with one flat colour, such as green or blue, that stays in view and is mostly uncovered. This does not start a run.";
         if (target.Existing is not null)
         {
             return ApprovalVerdict.Ask(new ApprovalCard(

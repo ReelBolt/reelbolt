@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // Job tokens ("Job token" in docs/runner-protocol.md): an HS256 JWT signed by a

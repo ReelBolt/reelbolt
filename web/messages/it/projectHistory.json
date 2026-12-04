@@ -70,6 +70,7 @@
     "alreadyCurrent": "Questa versione del design system è già quella attuale.",
     "designVersionInvalid": "La versione del design system che usava non può essere ripristinata.",
     "timelineInvalid": "La timeline non supera più i controlli attuali.",
+    "censorNotCarried": "Questa timeline è stata eliminata prima che le timeline create da un'esecuzione venissero tracciate, in un progetto che ha usato la censura: non può essere ripristinata in sicurezza.",
     "projectTooLarge": "Questo progetto ha troppi file per essere salvato come una sola versione.",
     "namedVersionLimit": "Questo progetto ha già il numero massimo di versioni con un nome. Eliminane una prima.",
     "projectRunActive": "Un'esecuzione sta usando questo progetto. Aspetta che finisca, poi riprova.",

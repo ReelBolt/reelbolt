@@ -164,7 +164,7 @@ public sealed class ChatClientFactory : IChatClientFactory
         return _recorder is null ? inner : new MeteringChatClient(inner, provider, _recorder, _logger);
     }
 
-    private IChatClient Build(ResolvedInferenceProvider provider) => provider.Kind switch
+    private IChatClient Build(ResolvedInferenceProvider provider) => WithStreamUsage(provider.Kind, provider.Kind switch
     {
         InferenceProviderKind.AzureOpenAI => BuildAzureOpenAI(provider),
         InferenceProviderKind.OpenAICompatible => BuildOpenAICompatible(provider),
@@ -173,7 +173,13 @@ public sealed class ChatClientFactory : IChatClientFactory
         InferenceProviderKind.DeepSeek => BuildDeepSeek(provider),
         InferenceProviderKind.LocalRunner => BuildLocalRunner(provider, _localRunnerGateway, null, _logger),
         _ => throw new NotSupportedException($"Unsupported inference provider kind '{provider.Kind}'.")
-    };
+    });
+
+    private static IChatClient WithStreamUsage(InferenceProviderKind kind, IChatClient client) =>
+        kind is InferenceProviderKind.AzureOpenAI or InferenceProviderKind.OpenAICompatible
+            or InferenceProviderKind.Gemini or InferenceProviderKind.DeepSeek or InferenceProviderKind.LocalRunner
+            ? new StreamingUsageChatClient(client)
+            : client;
 
     private static IChatClient BuildAzureOpenAI(ResolvedInferenceProvider provider)
     {
@@ -612,4 +618,40 @@ public sealed class OpenAIResponsesStatelessChatClient(IChatClient inner) : Dele
             || string.IsNullOrEmpty(item.EncryptedContent);
 #pragma warning restore OPENAI001
     }
+}
+
+/// <summary>
+/// Asks an OpenAI-protocol chat client to include token usage on a streamed response
+/// (<c>stream_options.include_usage</c>). OpenAI-family streams carry no usage chunk unless it is
+/// requested, so a streamed turn — a room seat driven through the group-chat host's streaming path
+/// — reaches <c>RoomSeatAgent</c> with no <c>UsageContent</c> and the room reports 0 tokens.
+/// Wraps only the OpenAI-SDK clients; the Anthropic SDK reports streamed usage itself.
+/// </summary>
+internal sealed class StreamingUsageChatClient(IChatClient inner) : DelegatingChatClient(inner)
+{
+    public override IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+        IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+        => base.GetStreamingResponseAsync(messages, WithStreamUsage(options), cancellationToken);
+
+    internal static ChatOptions WithStreamUsage(ChatOptions? options)
+    {
+        ChatOptions used = options?.Clone() ?? new ChatOptions();
+        Func<IChatClient, object?>? inherited = used.RawRepresentationFactory;
+#pragma warning disable OPENAI001
+        used.RawRepresentationFactory = client =>
+        {
+            object? raw = inherited?.Invoke(client);
+            BinaryData json = raw is OpenAI.Chat.ChatCompletionOptions prior
+                ? ModelReaderWriter.Write(prior, ModelReaderWriterOptions.Json, OpenAI.OpenAIContext.Default)
+                : StreamUsageRequest;
+            System.Text.Json.Nodes.JsonNode node = System.Text.Json.Nodes.JsonNode.Parse(json.ToString())!.AsObject();
+            node["stream_options"] = new System.Text.Json.Nodes.JsonObject { ["include_usage"] = true };
+            return ModelReaderWriter.Read<OpenAI.Chat.ChatCompletionOptions>(
+                BinaryData.FromString(node.ToJsonString()), ModelReaderWriterOptions.Json, OpenAI.OpenAIContext.Default);
+        };
+#pragma warning restore OPENAI001
+        return used;
+    }
+
+    private static readonly BinaryData StreamUsageRequest = BinaryData.FromString("""{"stream_options":{"include_usage":true}}""");
 }

@@ -28,6 +28,15 @@ public class AgentRunResult
     /// <summary>The most characters compaction removed from any single model call.</summary>
     public int? CharsCompacted { get; init; }
 
+    /// <summary>How many of the run's model calls had any compaction applied.</summary>
+    public int? CompactedCalls { get; init; }
+
+    /// <summary>
+    /// Cached input tokens summed over the run's model calls (as metered); null when the provider
+    /// reported none.
+    /// </summary>
+    public long? CachedInputTokens { get; init; }
+
     /// <summary>
     /// True when the run ended because the tool loop ran out of iterations and the answer was forced
     /// with tools disabled, rather than because the model stopped asking for tools.

@@ -140,14 +140,16 @@ public class AssistantPictureToolTests
             IImageDocumentCommands? commands = null,
             ICurrentUser? as_ = null,
             IChatClientFactory? chatClients = null,
-            IWorkflowCostEstimator? costEstimator = null)
+            IWorkflowCostEstimator? costEstimator = null,
+            ReelBolt.Inference.Api.Services.Avatars.IMediaEgressCallPermission? mediaEgress = null)
         {
             AssistantPictureTools tools = AssistantToolTestFactory.PictureTools(
                 Db, as_ ?? User, Tokens, Storage,
                 commands ?? AssistantToolTestFactory.PictureCommands(Db, as_ ?? User, Storage, Resolver.Object),
                 Resolver.Object,
                 costEstimator: costEstimator,
-                chatClients: chatClients);
+                chatClients: chatClients,
+                mediaEgress: mediaEgress);
             tools.OnChanged = (change, _) => { Changes.Add(change); return Task.CompletedTask; };
             return tools;
         }
@@ -209,6 +211,148 @@ public class AssistantPictureToolTests
 
         result.GetRawText().Should().Be(ReelBolt.Inference.Api.Services.Outputs.OutputGate.ToolJson());
         vision.Sent.Should().BeEmpty();
+    }
+
+    private static Mock<ReelBolt.Inference.Api.Services.Avatars.IMediaEgressCallPermission> EgressGrant(string? grantor)
+    {
+        var permission = new Mock<ReelBolt.Inference.Api.Services.Avatars.IMediaEgressCallPermission>();
+        permission.Setup(p => p.GrantorAsync(It.IsAny<ReelBolt.Inference.Api.Services.Avatars.MediaEgressCall>(), It.IsAny<CancellationToken>()))
+            .Returns(new ValueTask<string?>(grantor));
+        return permission;
+    }
+
+    private static async Task AddAvatarAsync(World w, bool consent = false)
+    {
+        w.Db.ProjectAvatars.Add(new ProjectAvatar
+        {
+            Id = Guid.NewGuid(),
+            ProjectId = w.Project.Id,
+            Name = "Anna",
+            ConsentAttestedByUserId = w.Me,
+            ConsentAttestedAt = DateTime.UtcNow,
+            ConsentSubjectAdult = true,
+            RetentionUntil = DateTime.UtcNow.AddDays(90),
+            CreatedByUserId = w.Me
+        });
+        if (consent) w.Db.Projects.Single(p => p.Id == w.Project.Id).SubjectMediaConsentAt = DateTime.UtcNow;
+        await w.Db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task LookAtPicture_of_an_avatar_project_without_consent_or_a_grant_is_refused_and_sends_nothing()
+    {
+        using World w = new();
+        WithVision(w);
+        await AddAvatarAsync(w);
+        RecordingVision vision = new("no");
+        w.Storage.Objects[w.Source.StorageKey] = [1, 2, 3];
+
+        JsonElement none = await Invoke(w.Tools(chatClients: vision, mediaEgress: EgressGrant(null).Object), w.Context(), "LookAtPicture");
+        JsonElement asked = await Invoke(w.Tools(chatClients: vision, mediaEgress: EgressGrant(null).Object), w.Context(), "LookAtPicture", ("allowMediaEgress", true));
+
+        vision.Sent.Should().BeEmpty();
+        foreach (JsonElement r in new[] { none, asked })
+            ErrorOf(r).Should().Contain("media consent").And.Contain("allowMediaEgress").And.NotContain(w.Project.Id.ToString());
+    }
+
+    [Fact]
+    public async Task LookAtPicture_with_a_granting_rule_but_no_allowMediaEgress_argument_is_still_refused()
+    {
+        using World w = new();
+        WithVision(w);
+        await AddAvatarAsync(w);
+        RecordingVision vision = new("no");
+        w.Storage.Objects[w.Source.StorageKey] = [1, 2, 3];
+        var rule = EgressGrant("mcp");
+
+        JsonElement none = await Invoke(w.Tools(chatClients: vision, mediaEgress: rule.Object), w.Context(), "LookAtPicture");
+        JsonElement no = await Invoke(w.Tools(chatClients: vision, mediaEgress: rule.Object), w.Context(), "LookAtPicture", ("allowMediaEgress", false));
+
+        vision.Sent.Should().BeEmpty();
+        ErrorOf(none).Should().Contain("allowMediaEgress");
+        ErrorOf(no).Should().Contain("allowMediaEgress");
+        rule.Verify(p => p.GrantorAsync(It.IsAny<ReelBolt.Inference.Api.Services.Avatars.MediaEgressCall>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task LookAtPicture_of_an_avatar_project_is_allowed_with_recorded_consent_without_asking_the_rule()
+    {
+        using World w = new();
+        WithVision(w);
+        await AddAvatarAsync(w, consent: true);
+        RecordingVision vision = new("A barn.");
+        w.Storage.Objects[w.Source.StorageKey] = [1, 2, 3];
+        var rule = EgressGrant(null);
+
+        JsonElement result = await Invoke(w.Tools(chatClients: vision, mediaEgress: rule.Object), w.Context(), "LookAtPicture");
+
+        ErrorOf(result).Should().BeNull();
+        vision.Sent.Should().ContainSingle();
+        rule.Verify(p => p.GrantorAsync(It.IsAny<ReelBolt.Inference.Api.Services.Avatars.MediaEgressCall>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task LookAtPicture_of_an_avatar_project_is_allowed_with_the_argument_and_a_grant_on_the_picture_look_surface()
+    {
+        using World w = new();
+        WithVision(w);
+        await AddAvatarAsync(w);
+        RecordingVision vision = new("A barn.");
+        w.Storage.Objects[w.Source.StorageKey] = [1, 2, 3];
+        var rule = EgressGrant("mcp");
+
+        JsonElement result = await Invoke(w.Tools(chatClients: vision, mediaEgress: rule.Object),
+            new AssistantToolContext(w.Me, w.Project.Id, null, w.Document.Id, ExecutionInitiator.Mcp), "LookAtPicture", ("allowMediaEgress", true));
+
+        ErrorOf(result).Should().BeNull();
+        vision.Sent.Should().ContainSingle();
+        rule.Verify(p => p.GrantorAsync(
+            It.Is<ReelBolt.Inference.Api.Services.Avatars.MediaEgressCall>(c =>
+                c.Surface == ReelBolt.Inference.Api.Services.Avatars.MediaEgressSurface.PictureLook
+                && c.Via == ReelBolt.Inference.Api.Services.Avatars.MediaEgressVia.Mcp),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task LookAtPicture_of_a_project_with_no_avatars_is_unchanged()
+    {
+        using World w = new();
+        WithVision(w);
+        RecordingVision vision = new("A barn.");
+        w.Storage.Objects[w.Source.StorageKey] = [1, 2, 3];
+        var rule = EgressGrant(null);
+
+        JsonElement result = await Invoke(w.Tools(chatClients: vision, mediaEgress: rule.Object), w.Context(), "LookAtPicture");
+
+        ErrorOf(result).Should().BeNull();
+        rule.Verify(p => p.GrantorAsync(It.IsAny<ReelBolt.Inference.Api.Services.Avatars.MediaEgressCall>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task LookAtPicture_with_the_real_rule_refuses_chat_and_follows_the_users_mcp_setting()
+    {
+        foreach ((ExecutionInitiator who, bool mcpOn, bool allowed) in new[]
+                 {
+                     (ExecutionInitiator.Assistant, true, false),
+                     (ExecutionInitiator.Mcp, false, false),
+                     (ExecutionInitiator.Mcp, true, true)
+                 })
+        {
+            using World w = new();
+            WithVision(w);
+            await AddAvatarAsync(w);
+            w.Db.ApplicationUsers.Add(new ApplicationUser { Id = w.Me, Email = "me@example.com", McpMediaEgressEnabled = mcpOn });
+            await w.Db.SaveChangesAsync();
+            RecordingVision vision = new("A barn.");
+            w.Storage.Objects[w.Source.StorageKey] = [1, 2, 3];
+
+            JsonElement result = await Invoke(
+                w.Tools(chatClients: vision, mediaEgress: new ReelBolt.Inference.Api.Services.Avatars.MediaEgressCallPermission(w.Db)),
+                new AssistantToolContext(w.Me, w.Project.Id, null, w.Document.Id, who, ChatApproved: who == ExecutionInitiator.Assistant),
+                "LookAtPicture", ("allowMediaEgress", true));
+
+            (ErrorOf(result) is null).Should().Be(allowed, $"{who} with the MCP setting {mcpOn}");
+        }
     }
 
     [Fact]

@@ -17,6 +17,8 @@ import type { EditProposalResponse } from '@/lib/editing/sync/api';
 import type { ProposalGhost } from '@/lib/editing/proposals/apply-proposal';
 import { doc, media, title, track, TRACKS } from '@/lib/editing/__tests__/fixtures';
 import { ProposalPanel } from '../panels/ProposalPanel';
+import { proposalIntentOf, proposalLaunchEntry } from '@/lib/editing/background/proposal';
+import { clearChangeSetRide, peekChangeSetRide } from '@/lib/editing/sync/change-set-ride';
 import { StructurePanel } from '../panels/StructurePanel';
 import { BusesPanel } from '../audio/BusesPanel';
 import { VoRecorderPanel } from '../audio/VoRecorderPanel';
@@ -31,9 +33,13 @@ vi.mock('@/lib/editing/engine', async (importOriginal) => {
 
 // R02.4: accepting a proposal first stores a "before an AI suggestion" version; the API is stubbed here.
 const versionCalls = vi.hoisted(() => vi.fn().mockResolvedValue({}));
+const listCalls = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+const getCalls = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/editing/sync/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/editing/sync/api')>()),
   createEditTimelineVersion: (...args: unknown[]) => versionCalls(...args),
+  fetchPendingChangeSets: (...args: unknown[]) => listCalls(...args),
+  fetchChangeSet: (...args: unknown[]) => getCalls(...args),
 }));
 
 global.matchMedia = (query: string): MediaQueryList =>
@@ -84,7 +90,7 @@ describe('ProposalPanel — ghost diff and partial accept', () => {
     const view = wrap(<ProposalPanel {...props()} />);
     fireEvent.click(screen.getByTestId('proposal-ask'));
     await waitFor(() => expect(screen.getByTestId('proposal-group-0')).toBeTruthy());
-    expect(request).toHaveBeenCalledWith('p', 't', { agent: 'recut', range: null, brief: null });
+    expect(request).toHaveBeenCalledWith('p', 't', expect.objectContaining({ agent: 'recut', range: null, brief: null, launch: expect.objectContaining({ placements: expect.any(Object), surroundings: expect.any(Object) }) }));
     expect(screen.getByText(/could not be used/)).toBeTruthy();
 
     // The ghost diff the timeline paints: the trim as a change, the removal hatched and flagged as yours.
@@ -116,6 +122,97 @@ describe('ProposalPanel — ghost diff and partial accept', () => {
     expect(screen.getByTestId('proposal-group-0').textContent).toMatch(/Remove mine/);
     act(() => s.store.undo());
     expect(s.store.getState().doc).toStrictEqual(document());
+  });
+
+  it('rides the change set on the next save once the batch has landed, and only then', async () => {
+    clearChangeSetRide('cs1');
+    const s = storeWith(document());
+    const request = vi.fn(async () => ({ ...response, changeSetId: 'cs1' }));
+    wrap(<ProposalPanel doc={s.store.getState().doc} projectId="p" timelineId="t" readOnly={false} inOut={{ inFrame: null, outFrame: null }} onGhosts={() => {}} onApply={s.onApply} onSeek={() => {}} request={request} estimate={async () => { throw new Error('no quote'); }} />);
+    fireEvent.click(screen.getByTestId('proposal-ask'));
+    await waitFor(() => expect(screen.getByTestId('proposal-group-0')).toBeTruthy());
+    expect(peekChangeSetRide()).toBeNull();
+    fireEvent.click(screen.getByTestId('proposal-group-check-1'));
+    fireEvent.click(screen.getByTestId('proposal-accept-selected'));
+    await waitFor(() => expect(s.store.getState().history).toHaveLength(1));
+    expect(peekChangeSetRide()).toBe('cs1');
+    clearChangeSetRide('cs1');
+  });
+
+  it('opens a saved change set from the live list and accepts it against its own launch placements (never "changed")', async () => {
+    clearChangeSetRide('saved1');
+    const s = storeWith(document());
+    const launched = proposalIntentOf(proposalLaunchEntry(s.store.getState().doc, { agent: 'recut', brief: null, range: null }, 'x', new Date().toISOString()));
+    const savedSet = {
+      id: 'saved1', agent: 'recut', baseRevision: 1, state: 'pending', createdAt: '2026-11-28T10:00:00Z', expiresAt: null, stale: false,
+      proposal: response, launch: { placements: launched.placements, surroundings: launched.surroundings },
+    };
+    listCalls.mockResolvedValue([{ ...savedSet, launch: null }]);
+    getCalls.mockResolvedValue(savedSet);
+    wrap(<ProposalPanel doc={s.store.getState().doc} projectId="p" timelineId="t" readOnly={false} inOut={{ inFrame: null, outFrame: null }} onGhosts={() => {}} onApply={s.onApply} onSeek={() => {}} estimate={async () => { throw new Error('no quote'); }} />);
+    fireEvent.click(await screen.findByTestId('proposal-pending-review', {}, { timeout: 3000 }));
+    await waitFor(() => expect(screen.getByTestId('proposal-group-0')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('proposal-group-check-1'));
+    fireEvent.click(screen.getByTestId('proposal-accept-selected'));
+    await waitFor(() => expect(s.store.getState().history).toHaveLength(1));
+    expect(screen.queryByTestId('proposal-error')).toBeNull();
+    expect(peekChangeSetRide()).toBe('saved1');
+    clearChangeSetRide('saved1');
+    listCalls.mockResolvedValue([]);
+  });
+
+  it('says a saved change set saved without launch placements needs asking again, and does not load it', async () => {
+    const s = storeWith(document());
+    const oldSet = { id: 'old1', agent: 'recut', baseRevision: 1, state: 'pending', createdAt: '2026-11-28T10:00:00Z', expiresAt: null, stale: false, proposal: response, launch: null };
+    listCalls.mockResolvedValue([oldSet]);
+    getCalls.mockResolvedValue(oldSet);
+    wrap(<ProposalPanel doc={s.store.getState().doc} projectId="p" timelineId="t" readOnly={false} inOut={{ inFrame: null, outFrame: null }} onGhosts={() => {}} onApply={s.onApply} onSeek={() => {}} estimate={async () => { throw new Error('no quote'); }} />);
+    fireEvent.click(await screen.findByTestId('proposal-pending-review', {}, { timeout: 3000 }));
+    expect(await screen.findByTestId('proposal-pending-needs-refresh')).toBeTruthy();
+    expect(screen.queryByTestId('proposal-group-0')).toBeNull();
+    listCalls.mockResolvedValue([]);
+  });
+
+  it('keeps a reviewed but abandoned saved set in the list (it is hidden only once its apply has landed)', async () => {
+    const s = storeWith(document());
+    const launched = proposalIntentOf(proposalLaunchEntry(s.store.getState().doc, { agent: 'recut', brief: null, range: null }, 'x', new Date().toISOString()));
+    const savedSet = {
+      id: 'kept1', agent: 'recut', baseRevision: 1, state: 'pending', createdAt: '2026-11-28T10:00:00Z', expiresAt: null, stale: false,
+      proposal: response, launch: { placements: launched.placements, surroundings: launched.surroundings },
+    };
+    listCalls.mockResolvedValue([{ ...savedSet, launch: null }]);
+    getCalls.mockResolvedValue(savedSet);
+    wrap(<ProposalPanel doc={s.store.getState().doc} projectId="p" timelineId="t" readOnly={false} inOut={{ inFrame: null, outFrame: null }} onGhosts={() => {}} onApply={s.onApply} onSeek={() => {}} estimate={async () => { throw new Error('no quote'); }} />);
+    fireEvent.click(await screen.findByTestId('proposal-pending-review', {}, { timeout: 3000 }));
+    await waitFor(() => expect(screen.getByTestId('proposal-group-0')).toBeTruthy());
+    expect(screen.getByTestId('proposal-pending-item')).toBeTruthy();
+    expect(peekChangeSetRide()).toBeNull();
+    listCalls.mockResolvedValue([]);
+    getCalls.mockReset();
+  });
+
+  it('refuses a saved set whose clip was moved since launch, on accept, and applies nothing', async () => {
+    const original = document();
+    const launched = proposalIntentOf(proposalLaunchEntry(original, { agent: 'recut', brief: null, range: null }, 'x', new Date().toISOString()));
+    // The clip the proposal trims has moved since the launch placements were taken.
+    const moved = doc([track(TRACKS.v1, 'video', [generated('gen', 10, 70), media('mine', 70, 130, 0), title('t', 130, 160)])]);
+    const s = storeWith(moved);
+    const savedSet = {
+      id: 'moved1', agent: 'recut', baseRevision: 1, state: 'pending', createdAt: '2026-11-28T10:00:00Z', expiresAt: null, stale: false,
+      proposal: response, launch: { placements: launched.placements, surroundings: launched.surroundings },
+    };
+    listCalls.mockResolvedValue([{ ...savedSet, launch: null }]);
+    getCalls.mockResolvedValue(savedSet);
+    wrap(<ProposalPanel doc={s.store.getState().doc} projectId="p" timelineId="t" readOnly={false} inOut={{ inFrame: null, outFrame: null }} onGhosts={() => {}} onApply={s.onApply} onSeek={() => {}} estimate={async () => { throw new Error('no quote'); }} />);
+    fireEvent.click(await screen.findByTestId('proposal-pending-review', {}, { timeout: 3000 }));
+    await waitFor(() => expect(screen.getByTestId('proposal-group-0')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('proposal-group-check-1'));
+    fireEvent.click(screen.getByTestId('proposal-accept-selected'));
+    await waitFor(() => expect(screen.getByTestId('proposal-error')).toBeTruthy());
+    expect(s.store.getState().history).toHaveLength(0);
+    expect(peekChangeSetRide()).toBeNull();
+    listCalls.mockResolvedValue([]);
+    getCalls.mockReset();
   });
 
   it('accepts a user-owned change once it is acknowledged', async () => {

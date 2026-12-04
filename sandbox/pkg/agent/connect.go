@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // runOnce dials, handshakes and serves one connection. It returns when the

@@ -2,7 +2,7 @@
 title: Self-hosting di ReelBolt
 sidebar_position: 12
 description: Esegui il tuo ReelBolt con Docker Compose - requisiti, segreti da impostare, primo accesso, aggiunta di un provider di modelli, rafforzamento della sicurezza e cosa è facoltativo.
-i18n_source_sha: 134fa3a47e1f28b16a80d99e919b4949d4f02424
+i18n_source_sha: c23ca9f28f2ce17bdc53085a22849abe5ae3fcad
 ---
 
 # Self-hosting di ReelBolt {#self-hosting-reelbolt}

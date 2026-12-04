@@ -202,12 +202,12 @@ public class VideoCompileInsertContentTests
             ]
         };
 
-        VideoCompileStepExecutor.PickInsertContent(config, Track("r0", 0)).Should().Be((portrait, (InsertContentFit?)null));
-        VideoCompileStepExecutor.PickInsertContent(config, Track("r1", 1)).Should().Be((landscape, (InsertContentFit?)InsertContentFit.Contain));
-        VideoCompileStepExecutor.PickInsertContent(config, Track("r3", 1)).Should().Be((r3Special, (InsertContentFit?)null),
+        ScreenInsertResolver.PickInsertContent(config, Track("r0", 0)).Should().Be((portrait, (InsertContentFit?)null));
+        ScreenInsertResolver.PickInsertContent(config, Track("r1", 1)).Should().Be((landscape, (InsertContentFit?)InsertContentFit.Contain));
+        ScreenInsertResolver.PickInsertContent(config, Track("r3", 1)).Should().Be((r3Special, (InsertContentFit?)null),
             "a region match outranks a source match");
-        VideoCompileStepExecutor.PickInsertContent(config, Track("r4", 2)).Should().Be((fallback, (InsertContentFit?)null));
-        VideoCompileStepExecutor.PickInsertContent(config with { InsertContentProjectFileId = null }, Track("r4", 2))
+        ScreenInsertResolver.PickInsertContent(config, Track("r4", 2)).Should().Be((fallback, (InsertContentFit?)null));
+        ScreenInsertResolver.PickInsertContent(config with { InsertContentProjectFileId = null }, Track("r4", 2))
             .Should().BeNull("no entry and no fallback means no deterministic content");
     }
 
@@ -301,11 +301,11 @@ public class VideoCompileInsertContentTests
     [Fact]
     public void Dip_filters_cut_or_freeze_and_hold_a_dip_that_runs_to_the_end()
     {
-        VideoCompileStepExecutor.BuildInsertDipFilter([(2.8, 3.6)], InsertContentDipMode.Cut, 30, 1, 10)
+        ScreenInsertResolver.BuildInsertDipFilter([(2.8, 3.6)], InsertContentDipMode.Cut, 30, 1, 10)
             .Should().Be("fps=30/1:start_time=0,tpad=stop=-1:stop_mode=clone,trim=end=10.066667,select='not(between(t,2.8,3.6))',setpts=N/FRAME_RATE/TB");
-        VideoCompileStepExecutor.BuildInsertDipFilter([(0, 1), (9.2, 10)], InsertContentDipMode.Freeze, 60, 1, 10)
+        ScreenInsertResolver.BuildInsertDipFilter([(0, 1), (9.2, 10)], InsertContentDipMode.Freeze, 60, 1, 10)
             .Should().Be("select='not(between(t,0,1)+between(t,9.2,10))',fps=fps=60/1:start_time=0,tpad=stop_mode=clone:stop_duration=0.8");
-        VideoCompileStepExecutor.ParseBlackDetect("x black_start:1.5 black_end:2 black_duration:0.5\nnoise\nblack_start:3 black_end:3")
+        ScreenInsertResolver.ParseBlackDetect("x black_start:1.5 black_end:2 black_duration:0.5\nnoise\nblack_start:3 black_end:3")
             .Should().Equal((1.5, 2.0));
     }
 }
@@ -357,6 +357,386 @@ public class VideoCompileKeepOrderTests
         fixture.FilterGraph.Should().StartWith("[0:v]fps=30/1:start_time=0,tpad=stop=-1:stop_mode=clone,trim=end=9.066667,select='gte(t,0)*lt(t,2)+gte(t,5)*lt(t,9)'");
         fixture.Output!.ContainsKey("keepOrder").Should().BeFalse();
         fixture.Output!["spanNormalization"]!["reordered"]!.GetValue<int>().Should().Be(2);
+    }
+
+    private static string SpansWithOrder(string? order, params (string From, string To)[] spans) => JsonSerializer.Serialize(new
+    {
+        keep = spans.Select(s => new { fromId = s.From, toId = s.To, reason = "keep" }),
+        editRationale = "test",
+        suggestedTitle = "Test",
+        order
+    });
+
+    [Fact]
+    public async Task A_decision_with_order_as_listed_plays_the_payoff_first_when_the_author_allows_the_editors_order()
+    {
+        // The brief asked for the result first; the editor listed the payoff (s2) first and said so with its own word,
+        // and the workflow's author allowed the editor to set the order.
+        var fixture = new ReelCompileFixture(ReelCompileFixture.ShotsArtifact(2, 3, 4));
+        fixture.Config = c => c with { PrePaddingMs = 0, PostPaddingMs = 0, AllowEditorOrder = true };
+
+        StepExecutionResult result = await fixture.RunAsync(SpansWithOrder("asListed", ("s2", "s2"), ("s0", "s0")));
+
+        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
+        fixture.Scripted.Should().BeTrue("a clip played out of its own order needs trim + concat");
+        fixture.FilterGraph.Should().StartWith("[0:v]fps=30/1:start_time=0,tpad=stop=-1:stop_mode=clone,trim=end=9.066667,trim=start=5:end=9");
+        fixture.Output!["keepOrder"]!["outOfSourceOrderSpans"]!.GetValue<int>().Should().Be(1);
+        fixture.Output!.ContainsKey("spanNormalization").Should().BeFalse("nothing was re-sorted");
+    }
+
+    [Fact]
+    public async Task A_model_asking_for_order_as_listed_without_permission_gets_source_order_and_a_warning()
+    {
+        var fixture = new ReelCompileFixture(ReelCompileFixture.ShotsArtifact(2, 3, 4));
+        var today = new ReelCompileFixture(ReelCompileFixture.ShotsArtifact(2, 3, 4));
+
+        StepExecutionResult result = await fixture.RunAsync(SpansWithOrder("asListed", ("s2", "s2"), ("s0", "s0")));
+        await today.RunAsync(ReelCompileFixture.DecisionJson("s2", "s0"));
+
+        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
+        fixture.FilterGraph.Should().Be(today.FilterGraph, "AllowEditorOrder is off, so the model cannot grant itself reordering");
+        fixture.Output!.ContainsKey("keepOrder").Should().BeFalse();
+        fixture.Output!["warnings"]!.AsArray().Select(w => w!["code"]!.GetValue<string>()).Should().Contain("editor_order_not_allowed");
+    }
+
+    [Fact]
+    public async Task An_editor_list_that_opens_on_the_payoff_without_the_word_keeps_its_order_when_the_author_allows_it()
+    {
+        // The payoff is the last shot of the clip (s3), listed first, then the setup in source order (s0, s1); the editor left
+        // "order" out. The author allowed the editor's order, so the list is the structure.
+        var fixture = new ReelCompileFixture(ReelCompileFixture.ShotsArtifact(2, 3, 4, 3));
+        fixture.Config = c => c with { PrePaddingMs = 0, PostPaddingMs = 0, AllowEditorOrder = true };
+
+        StepExecutionResult result = await fixture.RunAsync(SpansWithOrder(null, ("s3", "s3"), ("s0", "s0"), ("s1", "s1")));
+
+        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
+        fixture.Scripted.Should().BeTrue("a clip played out of its own order needs trim + concat");
+        fixture.FilterGraph.Should().StartWith("[0:v]fps=30/1:start_time=0,tpad=stop=-1:stop_mode=clone,trim=end=12.066667,trim=start=9:end=12");
+        JsonObject order = fixture.Output!["keepOrder"]!.AsObject();
+        order["mode"]!.GetValue<string>().Should().Be("AsListed");
+        order["reason"]!.GetValue<string>().Should().Be("editor_list_out_of_order");
+        fixture.Output!.ContainsKey("spanNormalization").Should().BeFalse("nothing was re-sorted");
+    }
+
+    private static string SpansBySec(string? order, params (string From, string To)[] spans) => SpansWithOrder(order, spans);
+
+    [Fact]
+    public async Task A_list_out_of_order_only_because_two_spans_overlap_still_merges_when_the_author_allows_the_editors_order()
+    {
+        // s0 [0,2) s1 [2,5) s2 [5,9): "s1..s2" = [2,9) listed before "s0..s1" = [0,5): overlap only, never a reorder.
+        var allowed = new ReelCompileFixture(ReelCompileFixture.ShotsArtifact(2, 3, 4));
+        allowed.Config = c => c with { PrePaddingMs = 0, PostPaddingMs = 0, AllowEditorOrder = true };
+        var today = new ReelCompileFixture(ReelCompileFixture.ShotsArtifact(2, 3, 4));
+        today.Config = c => c with { PrePaddingMs = 0, PostPaddingMs = 0 };
+
+        await allowed.RunAsync(SpansBySec(null, ("s1", "s2"), ("s0", "s1")));
+        await today.RunAsync(SpansBySec(null, ("s1", "s2"), ("s0", "s1")));
+
+        allowed.FilterGraph.Should().Be(today.FilterGraph, "the overlap merges into one span, as before");
+        allowed.Output!.ContainsKey("keepOrder").Should().BeFalse();
+        allowed.Output!["spanNormalization"]!["merged"]!.GetValue<int>().Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task A_later_span_that_contains_the_earlier_one_still_merges_when_the_author_allows_the_editors_order()
+    {
+        var allowed = new ReelCompileFixture(ReelCompileFixture.ShotsArtifact(2, 3, 4));
+        allowed.Config = c => c with { PrePaddingMs = 0, PostPaddingMs = 0, AllowEditorOrder = true };
+        var today = new ReelCompileFixture(ReelCompileFixture.ShotsArtifact(2, 3, 4));
+        today.Config = c => c with { PrePaddingMs = 0, PostPaddingMs = 0 };
+
+        await allowed.RunAsync(SpansBySec(null, ("s1", "s1"), ("s0", "s2")));
+        await today.RunAsync(SpansBySec(null, ("s1", "s1"), ("s0", "s2")));
+
+        allowed.FilterGraph.Should().Be(today.FilterGraph);
+        allowed.Output!.ContainsKey("keepOrder").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true, null, true)]
+    [InlineData(false, null, false)]
+    [InlineData(true, "source", false)]
+    public async Task A_payoff_listed_first_with_an_overlapping_close_follows_the_permission_and_the_word(bool allow, string? order, bool keptAsListed)
+    {
+        // s0 [0,2) s1 [2,5) s2 [5,9) s3 [9,12): the payoff s3 first, the setup in order, and the close (s2..s3) overlaps the payoff.
+        var fixture = new ReelCompileFixture(ReelCompileFixture.ShotsArtifact(2, 3, 4, 3));
+        fixture.Config = c => c with { PrePaddingMs = 0, PostPaddingMs = 0, AllowEditorOrder = allow };
+
+        StepExecutionResult result = await fixture.RunAsync(SpansBySec(order, ("s3", "s3"), ("s0", "s0"), ("s1", "s1"), ("s2", "s3")));
+
+        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
+        fixture.Output!.ContainsKey("keepOrder").Should().Be(keptAsListed);
+        if (keptAsListed)
+            fixture.Output!["keepOrder"]!["overlapTrimmedSpans"]!.GetValue<int>().Should().BeGreaterThan(0);
+        else
+            fixture.Output!["spanNormalization"]!["reordered"]!.GetValue<int>().Should().BeGreaterThan(0);
+    }
+
+    // One source with a shot s7 [54.5, 60) and a phrase t130 [54.0, 54.3) that ends before the shot starts.
+    private static VideoAnalysisArtifact InvertedPairArtifact()
+    {
+        var media = new VideoAnalysisMedia(70, 30, 1, 1920, 1080);
+        var shots = new List<VideoAnalysisShot> { new("s6", 0, 54.5), new("s7", 54.5, 60), new("s8", 60, 70) };
+        var segments = new List<VideoAnalysisSegment> { new("t130", null, 54.0, 54.3, "two"), new("t200", null, 40.0, 49.5, "far") };
+        return new VideoAnalysisArtifact(
+            Version: 2, Media: media, Shots: shots, SilenceSpans: [], Segments: segments, Words: [],
+            OfferedIds: shots.Select(s => s.Id).Concat(segments.Select(s => s.Id)).ToList(),
+            Provenance: new VideoAnalysisProvenance(VideoTranscriptionMode.Off, false, false),
+            Sources: [new VideoAnalysisSourceInfo(0, ReelCompileFixture.SourceKey(0), media)]);
+    }
+
+    [Fact]
+    public async Task A_span_whose_end_id_ends_before_its_start_id_plays_the_range_covering_both_and_is_reported()
+    {
+        var fixture = new ReelCompileFixture(InvertedPairArtifact());
+
+        StepExecutionResult result = await fixture.RunAsync(SpansWithOrder(null, ("s7", "t130")));
+
+        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
+        fixture.FilterGraph.Should().Contain("gte(t,54)*lt(t,60)", "the span covers t130's start and s7's end");
+        JsonObject norm = fixture.Output!["spanNormalization"]!.AsObject();
+        norm["invertedSpans"]!.GetValue<int>().Should().Be(1);
+        norm["invertedSpanIds"]![0]!["fromId"]!.GetValue<string>().Should().Be("s7");
+        norm["invertedSpanIds"]![0]!["toId"]!.GetValue<string>().Should().Be("t130");
+        norm["invertedSpanIds"]![0]!["gapSec"]!.GetValue<double>().Should().BeApproximately(0.2, 0.001);
+        fixture.Output!["warnings"]!.AsArray().Select(w => w!["code"]!.GetValue<string>()).Should().Contain("inverted_span_normalized");
+    }
+
+    [Fact]
+    public async Task An_inverted_span_in_a_decision_shaped_like_an_edit_room_output_is_fitted_and_the_overlap_plays_once()
+    {
+        // The edit room's step output is the decision plus a "room" node (RoomStepExecutorBase.Success) and, with several clips, an
+        // "interleave" sibling. The compile reads the decision members and ignores both, and the room has no in-step retry.
+        var fixture = new ReelCompileFixture(InvertedPairArtifact());
+        string decision = JsonSerializer.Serialize(new
+        {
+            keep = new[] { new { fromId = "s6", toId = "s6", reason = "keep" }, new { fromId = "s7", toId = "t130", reason = "keep" } },
+            editRationale = "test",
+            suggestedTitle = "Test",
+            order = "",
+            singleSourceJustification = "",
+            dynamics = Array.Empty<object>(),
+            room = new
+            {
+                seats = new[] { "Editor", "Director" },
+                rounds = 1,
+                maxTurns = 4,
+                turnCount = 2,
+                terminationReason = "converged",
+                converged = true,
+                synthesisAttempts = 1,
+                droppedSpanCount = 0,
+                degraded = false,
+                degradeReason = (string?)null,
+                transcriptArtifactStorageKey = (string?)null
+            }
+        });
+
+        StepExecutionResult result = await fixture.RunAsync(decision);
+
+        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
+        fixture.Output!["spanNormalization"]!["invertedSpans"]!.GetValue<int>().Should().Be(1);
+        // s6 [0, 54.5) and the fitted [54.0, 60) overlap on [54.0, 54.5): they merge, so that stretch plays once.
+        fixture.FilterGraph.Should().Contain("gte(t,0)*lt(t,60)").And.NotContain("lt(t,54.5)");
+    }
+
+    [Fact]
+    public async Task A_span_whose_end_id_is_seconds_before_its_start_id_fails_inverted_span_and_names_no_times()
+    {
+        var fixture = new ReelCompileFixture(InvertedPairArtifact());
+
+        StepExecutionResult result = await fixture.RunAsync(SpansWithOrder(null, ("s7", "t200")));
+
+        result.Status.Should().Be(StepStatus.Failed);
+        using JsonDocument doc = JsonDocument.Parse(result.Output);
+        JsonElement error = doc.RootElement.GetProperty("error");
+        error.GetProperty("code").GetString().Should().Be("INVERTED_SPAN");
+        error.GetProperty("message").GetString().Should().Contain("'s7'").And.Contain("'t200'").And.NotMatchRegex("\\d+\\.\\d");
+    }
+
+    [Fact]
+    public async Task A_room_made_decision_with_a_wild_inverted_span_fails_the_same_way_and_a_small_one_is_fitted()
+    {
+        string Room(string to) => JsonSerializer.Serialize(new
+        {
+            keep = new[] { new { fromId = "s6", toId = "s6", reason = "keep" }, new { fromId = "s7", toId = to, reason = "keep" } },
+            editRationale = "test",
+            suggestedTitle = "Test",
+            room = new { turns = 2 }
+        });
+        var wild = new ReelCompileFixture(InvertedPairArtifact());
+        var small = new ReelCompileFixture(InvertedPairArtifact());
+
+        StepExecutionResult failed = await wild.RunAsync(Room("t200"));
+        StepExecutionResult fitted = await small.RunAsync(Room("t130"));
+
+        failed.Status.Should().Be(StepStatus.Failed);
+        failed.Output.Should().Contain("INVERTED_SPAN");
+        fitted.Status.Should().Be(StepStatus.Completed, because: fitted.ErrorDetails ?? fitted.Output);
+    }
+
+    [Fact]
+    public async Task An_editor_list_in_source_order_without_the_word_is_unchanged_when_the_author_allows_the_editors_order()
+    {
+        var allowed = new ReelCompileFixture(ReelCompileFixture.ShotsArtifact(2, 3, 4));
+        allowed.Config = c => c with { PrePaddingMs = 0, PostPaddingMs = 0, AllowEditorOrder = true };
+        var today = new ReelCompileFixture(ReelCompileFixture.ShotsArtifact(2, 3, 4));
+        today.Config = c => c with { PrePaddingMs = 0, PostPaddingMs = 0 };
+
+        await allowed.RunAsync(SpansWithOrder(null, ("s0", "s0"), ("s2", "s2")));
+        await today.RunAsync(SpansWithOrder(null, ("s0", "s0"), ("s2", "s2")));
+
+        allowed.FilterGraph.Should().Be(today.FilterGraph);
+        allowed.Output!.ContainsKey("keepOrder").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task The_explicit_word_source_sorts_the_list_and_names_the_reason()
+    {
+        var fixture = new ReelCompileFixture(ReelCompileFixture.ShotsArtifact(2, 3, 4));
+        fixture.Config = c => c with { PrePaddingMs = 0, PostPaddingMs = 0, AllowEditorOrder = true };
+
+        await fixture.RunAsync(SpansWithOrder("source", ("s2", "s2"), ("s0", "s0")));
+
+        fixture.Output!.ContainsKey("keepOrder").Should().BeFalse();
+        fixture.Output!["spanNormalization"]!["reordered"]!.GetValue<int>().Should().Be(2);
+        fixture.Output!["spanNormalization"]!["reorderReason"]!.GetValue<string>().Should().Be("editor_order_source");
+    }
+
+    [Fact]
+    public async Task Without_permission_the_list_is_sorted_and_the_reason_is_named()
+    {
+        var plain = new ReelCompileFixture(ReelCompileFixture.ShotsArtifact(2, 3, 4));
+        var denied = new ReelCompileFixture(ReelCompileFixture.ShotsArtifact(2, 3, 4));
+
+        await plain.RunAsync(SpansWithOrder(null, ("s2", "s2"), ("s0", "s0")));
+        await denied.RunAsync(SpansWithOrder("asListed", ("s2", "s2"), ("s0", "s0")));
+
+        plain.Output!["spanNormalization"]!["reorderReason"]!.GetValue<string>().Should().Be("source_order_default");
+        denied.Output!["spanNormalization"]!["reorderReason"]!.GetValue<string>().Should().Be("editor_order_not_allowed");
+    }
+
+    [Fact]
+    public async Task The_authors_keep_order_config_needs_no_editor_permission_and_raises_no_warning()
+    {
+        var fixture = new ReelCompileFixture(ReelCompileFixture.ShotsArtifact(2, 3, 4));
+        fixture.Config = c => c with { KeepOrder = VideoKeepOrder.AsListed, PrePaddingMs = 0, PostPaddingMs = 0 };
+
+        await fixture.RunAsync(SpansWithOrder("asListed", ("s2", "s2"), ("s0", "s0")));
+
+        fixture.Output!["keepOrder"]!["mode"]!.GetValue<string>().Should().Be("AsListed");
+        (fixture.Output!["warnings"]?.AsArray().Select(w => w!["code"]!.GetValue<string>()) ?? []).Should().NotContain("editor_order_not_allowed");
+    }
+
+    [Fact]
+    public void Allow_editor_order_is_omitted_from_the_config_json_when_off()
+    {
+        VideoCompileStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0);
+        JsonSerializer.Serialize(config).Should().NotContain("AllowEditorOrder");
+        JsonSerializer.Serialize(config with { AllowEditorOrder = true }).Should().Contain("\"AllowEditorOrder\":true");
+    }
+
+    [Fact]
+    public void The_edit_my_video_recipe_lets_the_editor_set_the_order_on_every_compile()
+    {
+        WorkflowTemplateDefinition template = WorkflowTemplateCatalog.GetByKey(ReelBolt.Shared.Workflows.Apps.VideoAppTemplates.EditMyVideoKey)!;
+        var compiles = template.Steps.Where(d => d.StepType == StepType.VideoCompile).ToList();
+        compiles.Should().NotBeEmpty();
+        foreach (var compile in compiles)
+        {
+            JsonDocument.Parse(compile.VideoCompileConfigJson!).RootElement.GetProperty("allowEditorOrder").GetBoolean().Should().BeTrue();
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("source")]
+    public async Task An_absent_or_source_order_is_byte_identical_to_today(string? order)
+    {
+        var withWord = new ReelCompileFixture(ReelCompileFixture.ShotsArtifact(2, 3, 4));
+        var today = new ReelCompileFixture(ReelCompileFixture.ShotsArtifact(2, 3, 4));
+
+        await withWord.RunAsync(SpansWithOrder(order, ("s2", "s2"), ("s0", "s0")));
+        await today.RunAsync(ReelCompileFixture.DecisionJson("s2", "s0"));
+
+        withWord.FilterGraph.Should().Be(today.FilterGraph);
+        withWord.Output!.ContainsKey("keepOrder").Should().BeFalse();
+        withWord.Output!["spanNormalization"]!["reordered"]!.GetValue<int>().Should().Be(2);
+    }
+
+    [Fact]
+    public async Task An_unknown_order_word_is_refused_like_other_closed_words()
+    {
+        var fixture = new ReelCompileFixture(ReelCompileFixture.ShotsArtifact(2, 3, 4));
+
+        StepExecutionResult result = await fixture.RunAsync(SpansWithOrder("backwards", ("s2", "s2"), ("s0", "s0")));
+
+        result.Status.Should().Be(StepStatus.Failed);
+        (result.ErrorDetails ?? result.Output).Should().Contain("Decision order 'backwards'");
+    }
+
+    /// <summary>An interview with word timings: three six-word sentences (0.5-6.3, 6.8-12.6, 13.1-18.9), one word a second.</summary>
+    private static VideoAnalysisArtifact SpokenArtifact()
+    {
+        List<VideoAnalysisWord> words = [];
+        double[] starts = [0.5, 6.8, 13.1];
+        for (int sentence = 0; sentence < starts.Length; sentence++)
+        {
+            for (int w = 0; w < 6; w++)
+            {
+                double t = starts[sentence] + w;
+                words.Add(new VideoAnalysisWord($"w{sentence}-{w}", t, t + 0.8, w == 5 ? "end." : "word"));
+            }
+        }
+
+        return ReelCompileFixture.ShotsArtifact(6, 6, 6) with { Words = words };
+    }
+
+    [Fact]
+    public async Task A_span_cut_mid_sentence_beyond_reach_stays_as_cut_and_the_edge_is_reported()
+    {
+        var fixture = new ReelCompileFixture(SpokenArtifact());
+        fixture.Config = c => c with { PrePaddingMs = 0, PostPaddingMs = 0 };
+        StepExecutionResult result = await fixture.RunAsync(ReelCompileFixture.DecisionJson("s1"));
+
+        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
+        // 6-12: the start is 0.3 s before the end of sentence 0.5-6.3, so it moves to 6.3 (within reach); the end is 0.6 s before the
+        // end of sentence 6.8-12.6: out of reach, so it stays and is counted.
+        fixture.Output!["sentenceCuts"]!["unsnappedEdges"]!.GetValue<int>().Should().Be(1);
+        fixture.Output!["sentenceCuts"]!["widened"]!.GetValue<int>().Should().Be(1);
+        fixture.Output!["sentenceCuts"]!["dropped"]!.GetValue<int>().Should().Be(0);
+        fixture.FilterGraph.Should().Contain("gte(t,6.3)"); // the end is later moved off the spoken word by the speech-safe pass, not by this one
+        fixture.Output!["sentenceUnits"]!["sources"]!["0"]!["unitSource"]!.GetValue<string>().Should().Be("words");
+    }
+
+    [Fact]
+    public async Task Snap_cuts_to_speech_off_turns_the_sentence_pass_off_with_it()
+    {
+        var fixture = new ReelCompileFixture(SpokenArtifact());
+        fixture.Config = c => c with { PrePaddingMs = 0, PostPaddingMs = 0, SnapCutsToSpeech = false };
+
+        await fixture.RunAsync(ReelCompileFixture.DecisionJson("s1"));
+
+        fixture.Output!.ContainsKey("sentenceCuts").Should().BeFalse();
+        fixture.FilterGraph.Should().Contain("gte(t,6)").And.Contain("lt(t,12)");
+    }
+
+    [Fact]
+    public async Task A_target_shorter_than_the_kept_spans_drops_nothing_and_snaps_only_within_reach()
+    {
+        var fixture = new ReelCompileFixture(SpokenArtifact());
+        fixture.Config = c => c with { PrePaddingMs = 0, PostPaddingMs = 0, TargetDurationSec = 12 };
+
+        StepExecutionResult result = await fixture.RunAsync(ReelCompileFixture.DecisionJson("s0", "s2"));
+
+        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
+        // s0 ends 0.3 s before its sentence end (6.3): within reach, so it snaps; s2's two edges sit deep inside a sentence: reported, kept.
+        fixture.Output!["sentenceCuts"]!["dropped"]!.GetValue<int>().Should().Be(0);
+        fixture.Output!["sentenceCuts"]!["widened"]!.GetValue<int>().Should().Be(1);
+        fixture.Output!["sentenceCuts"]!["unsnappedEdges"]!.GetValue<int>().Should().Be(2);
+        fixture.Output!["segments"]!.GetValue<int>().Should().Be(2);
+        fixture.Output!["warnings"]?.AsArray().Select(w => w!["code"]!.GetValue<string>()).Should().NotContain("cut_inside_sentence");
     }
 
     [Fact]
@@ -758,6 +1138,15 @@ internal sealed class ReelCompileFixture(VideoAnalysisArtifact artifact, bool so
     /// <summary>Overrides the probe of one local path (return null to fall through).</summary>
     public Func<string, MediaProbeResult?>? ProbeHook { get; set; }
 
+    /// <summary>When set, the compile resolves this run-timeline writer (and the anchors registry) from its scope, as on the new engine.</summary>
+    public ReelBolt.Shared.Workflows.RunTimeline.IRunTimelineWriter? TimelineWriter { get; set; }
+
+    /// <summary>The anchors registry the compile registers its in-memory anchors in while it commits (with <see cref="TimelineWriter"/>).</summary>
+    public ReelBolt.WorkflowEngine.Services.Video.Timeline.Anchors.ShadowAnchorsRegistry? AnchorsRegistry { get; set; }
+
+    /// <summary>Other steps of the run (a timeline render that uses the run timeline puts the run on the new engine).</summary>
+    public List<WorkflowStep> OtherSteps { get; } = [];
+
     public WorkflowEngineDbContext? Db { get; init; }
     public WorkflowExecution? Execution { get; init; }
     public WorkflowStep? Step { get; set; }
@@ -866,7 +1255,7 @@ internal sealed class ReelCompileFixture(VideoAnalysisArtifact artifact, bool so
 
         VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-        VideoCompileStepExecutor.ResetPerspectiveAvailabilityCacheForTests();
+        ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
         VideoCompileStepExecutor.ResetXfadeAvailabilityCacheForTests();
 
@@ -899,6 +1288,19 @@ internal sealed class ReelCompileFixture(VideoAnalysisArtifact artifact, bool so
         {
             var provider = new Mock<IServiceProvider>();
             provider.Setup(p => p.GetService(typeof(WorkflowEngineDbContext))).Returns(Db);
+            var scope = new Mock<IServiceScope>();
+            scope.Setup(s => s.ServiceProvider).Returns(provider.Object);
+            var factory = new Mock<IServiceScopeFactory>();
+            factory.Setup(f => f.CreateScope()).Returns(scope.Object);
+            scopeFactory = factory.Object;
+        }
+
+        if (TimelineWriter is not null)
+        {
+            var provider = new Mock<IServiceProvider>();
+            provider.Setup(p => p.GetService(typeof(ReelBolt.Shared.Workflows.RunTimeline.IRunTimelineWriter))).Returns(TimelineWriter);
+            provider.Setup(p => p.GetService(typeof(ReelBolt.WorkflowEngine.Services.Video.Timeline.Anchors.ShadowAnchorsRegistry))).Returns(AnchorsRegistry);
+            if (Db is not null) provider.Setup(p => p.GetService(typeof(WorkflowEngineDbContext))).Returns(Db);
             var scope = new Mock<IServiceScope>();
             scope.Setup(s => s.ServiceProvider).Returns(provider.Object);
             var factory = new Mock<IServiceScopeFactory>();
@@ -941,7 +1343,7 @@ internal sealed class ReelCompileFixture(VideoAnalysisArtifact artifact, bool so
         {
             Execution = Execution ?? new WorkflowExecution { Id = Guid.NewGuid(), ProjectId = VideoCompileReelFeatureTests.ProjectId },
             Step = step,
-            AllSteps = [step],
+            AllSteps = [step, .. OtherSteps],
             AccumulatedOutput = decisionJson,
             StepOutputHistory = history,
             CurrentStepIndex = history.Count,

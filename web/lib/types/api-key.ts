@@ -17,6 +17,8 @@ export type ApiKeyScope =
   | 'runs.read'
   | 'runs.execute'
   | 'outputs.read'
+  | 'timelines.read'
+  | 'timelines.write'
   | 'webhooks.manage'
   /** Lets a run this key starts allow sending media to AI services (`inputs.allowMediaEgress`). Off unless ticked. */
   | 'media.egress';
@@ -31,6 +33,8 @@ export const API_KEY_SCOPES: readonly ApiKeyScope[] = [
   'runs.read',
   'runs.execute',
   'outputs.read',
+  'timelines.read',
+  'timelines.write',
   'webhooks.manage',
   'media.egress',
 ];

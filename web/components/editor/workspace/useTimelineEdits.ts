@@ -17,7 +17,7 @@ import type { TransportCtx } from './useTransport';
 
 /** The edits a timeline offers: markers, undo and redo, gaps, links, trims, the blade, and the clip menu's actions. */
 export function useTimelineEdits(ctx: TransportCtx) {
-  const { store, dispatch, readOnly, showRefusal, pool, isPhone, applyBatch, ui, doc, rate, setRightTab, setMarks, endFrame, revealAdjustment, isTablet } = ctx;
+  const { store, dispatch, readOnly, showRefusal, pool, isPhone, applyBatch, ui, doc, rate, setRightTab, setMarks, endFrame, revealAdjustment, isTablet, setSilenceTrimOpen } = ctx;
   const tx = useT('editor.editorWorkspace');
   const tm = useT('editor-timeline.menu');
   const addMarker = useCallback(
@@ -180,6 +180,7 @@ export function useTimelineEdits(ctx: TransportCtx) {
     addMarkerAt: (frame) => addMarker('Marker', Math.max(0, Math.min(Math.trunc(frame), Math.max(0, endFrame - 1)))),
     getPlace: () => placeRef.current,
     revealAdjustment,
+    openSilenceTrim: () => setSilenceTrimOpen(true),
   });
   const pointMenuLabel = editing.menuTarget.area === 'clip' ? undefined : tm('pointActions');
   // RM.5 Select mode: while on, a tap on a clip adds it to (or takes it from) the selection, like shift-click on a desktop.

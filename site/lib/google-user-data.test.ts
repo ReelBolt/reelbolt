@@ -79,7 +79,7 @@ test('the privacy policy describes sign-in, Drive sync, retention and revocation
 
 test('every "Section N" cross-reference names a section that exists', () => {
   const headings = new Set(
-    [...privacyPage.matchAll(/<h2 className=\{h2\}>(\d+)\./g)].map((match) => match[1]),
+    [...privacyPage.matchAll(/<h2 (?:id="[a-z-]+" )?className=\{h2\}>(\d+)\./g)].map((match) => match[1]),
   );
   assert.ok(headings.size >= 14, 'the policy should have at least 14 numbered sections');
   const refs = [...privacyPage.matchAll(/Section (\d+)/g)].map((match) => match[1]);

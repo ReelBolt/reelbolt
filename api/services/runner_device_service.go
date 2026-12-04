@@ -5,10 +5,10 @@ import (
 	"errors"
 	"time"
 
+	"github.com/ReelBolt/reelbolt/database"
+	"github.com/ReelBolt/reelbolt/models"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/vecchiotom/reelbolt/database"
-	"github.com/vecchiotom/reelbolt/models"
 	"gorm.io/gorm"
 )
 

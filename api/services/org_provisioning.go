@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ReelBolt/reelbolt/config"
+	"github.com/ReelBolt/reelbolt/models"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/config"
-	"github.com/vecchiotom/reelbolt/models"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )

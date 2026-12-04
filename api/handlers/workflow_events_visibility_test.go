@@ -3,9 +3,9 @@ package handlers
 import (
 	"testing"
 
+	"github.com/ReelBolt/reelbolt/middleware"
+	"github.com/ReelBolt/reelbolt/services"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/middleware"
-	"github.com/vecchiotom/reelbolt/services"
 )
 
 // The stream carries two families of event: workflow events scoped by an execution, and

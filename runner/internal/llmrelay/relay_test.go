@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
 )
 
 type msg struct {

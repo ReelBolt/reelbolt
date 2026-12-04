@@ -51,7 +51,8 @@ ReelBolt supplies a conversational platform assistant, served by the Inference A
 │           │ runs                 │           │ persists              │
 │  ┌────────┴──────────────────────┴───────────────────────────────┐   │
 │  │ AssistantAgent                                                 │   │
-│  │   └── AssistantToolProvider (153 chat tools; 101 over MCP)     │   │
+│  │   └── AssistantToolProvider (153 chat tools; 101 over MCP,    │   │
+│  │       plus 30 MCP-only timeline tools = 131)                   │   │
 │  │        ├── 8 core provider tools                               │   │
 │  │        ├── AssistantProjectTools  (8)                          │   │
 │  │        ├── AssistantFileTools     (5)                          │   │
@@ -419,10 +420,19 @@ always bounded, so a long chat slows background work down but never stops it.
 
 ## The tool surface
 
-The assistant has **exactly 153 tools** in the chat; the MCP catalog publishes **101**, because the chat-only `WatchExecution` is not offered over MCP, the two social pairs (schedule and cancel a post) are not offered over MCP at all, and the MCP surface collapses the other Propose/Apply pairs (see [Propose/Apply pairs collapse to one MCP tool](#proposeapply-pairs-collapse-to-one-mcp-tool)). `AssistantToolProvider.GetTools` composes them from twenty-five
-lists, and `AssistantPromptConsistencyTests` asserts the prompt against the registration itself —
-both directions, and the count — so a tool that is registered but undescribed, or described but not
-registered, fails the suite.
+The assistant has **exactly 153 tools** in the chat; the MCP catalog publishes **131** — the same
+surface minus the chat-only `WatchExecution` and the two social pairs (schedule and cancel a post),
+with the other Propose/Apply pairs collapsed (see
+[Propose/Apply pairs collapse to one MCP tool](#proposeapply-pairs-collapse-to-one-mcp-tool)) —
+**plus the 30 timeline tools** described [below](#timelines-over-mcp). `AssistantToolProvider.GetTools`
+composes the chat set from twenty-five lists, and `AssistantPromptConsistencyTests` asserts the
+prompt against the registration itself — both directions, and the count — so a tool that is
+registered but undescribed, or described but not registered, fails the suite.
+
+The timeline tools are MCP-only: they are not in the chat's 153, and the MCP catalogue is their one
+classification (annotations, cost class). They are published to every MCP client, whether or not
+the call names an edit timeline; the timeline tools themselves take the timeline id when a call
+needs one.
 
 | Group | Count | Source |
 |-------|-------|--------|
@@ -455,7 +465,7 @@ registered, fails the suite.
 | Video events | 2 | `AssistantVideoEventsTools` |
 | Social publishing | 7 | `AssistantSocialTools` |
 | Admin (gated) | 13 | `AssistantAdminTools` |
-| **Total** | **153** (101 over MCP) | |
+| **Total** | **153** (101 over MCP, 131 with the timeline tools) | |
 
 ### Video events (progressive context)
 
@@ -471,6 +481,92 @@ fenced as untrusted data. The planning agents (`VideoStoryEditor`, `SoundDesigne
 tools through the tool group `EventsRead` (`VideoEventsAgentTools`, reading only their own run's analysis). How the
 outline and windows are built: [`docs/video-editing.md`](video-editing.md) "Outline and windows".
 
+
+### Timelines over MCP
+
+A separate family of timeline tools (`McpTimelineCatalog`) lets an MCP client do what a person
+does in the editor: create a timeline, make edits, accept or reject them, verify the result,
+render it and fetch the film, and read the media analysis an edit snaps to. They are not in
+the chat's 153; the design and the capability matrix are in
+[`docs/design/agent-timelines.md`](design/agent-timelines.md). The family is **30 tools**: 7
+reads and 22 writes plus the metered `AskSpecialist`. Every tool is exactly read-only or
+destructive, and every annotation is `openWorldHint: false`.
+
+| Tool | Kind | Title | Annotations | What it does |
+|------|------|-------|-------------|--------------|
+| `ReadTimeline` | read | Read the timeline | `readOnlyHint`, `idempotentHint` | The document, its revision, the caller's open staged set and `unplacedAnchors`. |
+| `DescribeTimelineItem` | read | Describe a timeline item | `readOnlyHint`, `idempotentHint` | One item's fields, anchors and how it differs in the staged set. |
+| `ListTimelineChanges` | read | List timeline changes | `readOnlyHint`, `idempotentHint` | The caller's staged change set, one row per change. |
+| `CheckTimeline` | read | Check the timeline | `readOnlyHint`, `idempotentHint` | Runs the validator; returns `violations[]` with `path` and `message`, lane counts and the whole-document item total. |
+| `GetTimelineRender` | read | Get a timeline render | `readOnlyHint`, `idempotentHint` | Polls one render: state, revision, size and duration; when done, a short-lived output link. Never a storage key. |
+| `GetMediaAnalysis` | read | Get media analysis | `readOnlyHint`, `idempotentHint` | One bounded window of one stored analysis kind (`shots`, `silences`, `motion`, `events`, `beats`, `gaps`). |
+| `ReadProjectTranscript` | read | Read the transcript | `readOnlyHint`, `idempotentHint` | Transcript words inside a required time window, with per-word start, end, `estimated` and confidence when reported. |
+| `CreateEditTimeline` | write | Create a timeline | `destructiveHint` | Creates a blank timeline in the call's project and returns its id and first revision. |
+| `CreateEditTimelineFromRun` | write | Create a timeline from a run | `destructiveHint` | Copies a finished run's timeline into a new editable one from its `stepResultId`; reports what could not be carried as `unplacedItems`. |
+| `ApplyTimelineChanges` | write | Apply my staged timeline changes | `destructiveHint` | Applies the caller's own open staged change set through the PATCH write core, with `baseRevision`; a stale base answers `409` with the head revision. |
+| `RejectTimelineChanges` | write | Reject my staged timeline changes | `destructiveHint`, `idempotentHint` | Turns the caller's own open staged set down; the document is never touched. |
+| `ApplyTimelineOps` | write | Apply edit ops | `destructiveHint` | Applies one atomic batch of the editor's closed 34-op catalogue as one revision, with an executable undo. |
+| `RenderTimeline` | write | Render the timeline | `destructiveHint` | Starts a render on the shared render queue (plan, then credits) and returns the execution id to poll. |
+| `KeepSpans` | write | Keep spans | `destructiveHint` | Keeps the named spans and cuts everything else. |
+| `RemoveSpan` | write | Remove a span | `destructiveHint` | Removes one span, with its transition word when given. |
+| `PlaceMusic` | write | Place music | `destructiveHint` | Places a music bed, ducked under the speech. |
+| `PlaceSound` | write | Place a sound | `destructiveHint` | Places one sound effect at an anchor, event or shot. |
+| `AddTitle` | write | Add a title | `destructiveHint` | Adds a title or graphic text at an anchor. |
+| `AddGraphicAsset` | write | Add a graphic | `destructiveHint` | Places a project picture or logo as a graphic at an anchor. |
+| `SetLook` | write | Set the look | `destructiveHint` | Stages a program or clip colour grade. |
+| `AddMove` | write | Add a camera move | `destructiveHint` | Stages a zoom, pan or shake over a clip or an event. |
+| `AddRamp` | write | Add a speed ramp | `destructiveHint` | Stages a speed ramp across a span. |
+| `AddFlash` | write | Add a flash | `destructiveHint` | Stages a flash cue at an event. |
+| `FollowSubject` | write | Follow a subject | `destructiveHint` | Writes a camera path that follows one tracked subject. |
+| `ApplyRegionEffect` | write | Apply a region effect | `destructiveHint` | Applies a blur, pixelate or mask over one segmentation track. |
+| `PinScreen` | write | Pin a screen | `destructiveHint` | Pins a project file or step result into one tracked screen region as an intent the render resolves. |
+| `ReviseItem` | write | Revise an item | `destructiveHint` | Changes an existing item's properties. |
+| `RemoveItem` | write | Remove an item | `destructiveHint` | Removes one item. |
+| `AddNote` | write | Add a note | `destructiveHint` | Adds a marker note that names its anchor. |
+| `AskSpecialist` | metered write | Ask a specialist | `destructiveHint`, Platform-billed | Runs one colour, sound or motion-graphics agent turn and stages what it proposes. |
+
+A write stages into the caller's open change set and never touches the document; the person
+accepts the set in the editor, and `ApplyTimelineChanges` or `RejectTimelineChanges` records the
+caller's own decision. `CreateEditTimeline`, `CreateEditTimelineFromRun`, `RenderTimeline` and
+`ApplyTimelineOps` are direct calls whose own shape is one atomic program. Every write, direct
+or staged, ends in the same validator run.
+
+**What the reads answer.** A timeline read returns the document, the revision and
+`unplacedAnchors` (`[{itemId, anchorId, reason}]`): an item whose catalogue anchor no enabled
+clip plays right now. The item stays at its own frame and is never moved; cutting the anchor back
+clears the flag on the next read. The same list appears on every MCP read and on the public API
+read.
+
+**Analysis.** `GetMediaAnalysis` returns one slice per call, with `mediaRef`, `kind`, optional
+`fromSec`/`toSec`, `cursor` and `limit`. `kind` is exactly `shots`, `silences`, `motion`,
+`events`, `beats` or `gaps`; transcript words are read through `ReadProjectTranscript`, and the
+recogniser's measured gaps through `gaps`. Every answer carries a `status` of exactly
+`ready`, `notAnalysed`, `degraded`, `working`, `failed`, `refused`, `forbidden`, `notFound` or
+`unavailable`: an empty `items` array only ever means the analysis ran and found nothing. A
+not-analysed answer carries a `nextStep` object `{kind, cost, instruction}` — the kind to request,
+whether it is free or metered, and a sentence on what to do next — never a URL and never a path
+field. The call that would produce a kind is the media analysis route
+(`POST /api/v1/projects/{p}/media/{ref}/analysis` with its `kinds` body), referred to here by name.
+Answers carry ids, labels, times and words only: no storage key, no bucket and no
+run id, and text is fenced as untrusted.
+
+**Render.** `RenderTimeline` starts the hidden `TimelineRender` workflow on the shared render
+queue: it is priced, planned and held before it starts, exactly as the editor's Deliver does.
+`GetTimelineRender` polls the execution and reports its state, size and duration; once the output
+exists it mints a short-lived download link. No answer ever carries a storage key.
+
+**Anchors.** A write may name a namespaced catalogue anchor in addition to the document's own
+engine ids: `kind:{mediaKey}:{localId}`, where `mediaKey` is the 16 hex digits that namespace
+that media file. Ids are permanent; a retired id answers `unknown_id` and never lands on another
+anchor. A moved anchor carries its item with it (the item keeps its stored id); a lost anchor
+leaves the item where it was and reports it through `unplacedAnchors`.
+
+**Screen inserts.** `PinScreen` writes an intent only — `mediaRef`, `regionId`, `content`,
+`surface`, `matte`, `reflections` and an optional `fit`/`overscan` — and the engine resolves the
+compile's own surface, matte and reflections at render, so a curved screen stays curved. Geometry
+and intent are refused together: an intent insert has no editable client quad and shows
+render-required in the viewer. A step-output content reference is refused with a sentence to pass
+a project file or a step result, because a timeline has no run step history.
 
 ### Social publishing tools
 
@@ -708,7 +804,7 @@ rejection is always allowed (it records the note `via assistant`, or `via assist
 The approval cards for the two Apply tools are built from the database and the exact arguments.
 See [design-system.md](design-system.md).
 
-**Outputs (5)** — `GetOutput`, `LookAtOutput` and `GetMusicBeats` (all read-only; see [`GetMusicBeats`](#reading-a-music-files-beats-getmusicbeats)) and `ProposeSaveOutputAsFile` / `ApplySaveOutputAsFile`. **Uploads and imports (4)** — `ProposeUploadFile` / `ApplyUploadFile` and `ProposeImportFileFromUrl` / `ApplyImportFileFromUrl`. Over MCP these are `SaveOutputAsFile`, `BeginUpload` / `CompleteUpload` (the upload protocol kept as two tools) and `ImportFileFromUrl`. See [Moving files and outputs in and out over the MCP](#moving-files-and-outputs-in-and-out-over-the-mcp).
+**Outputs (5)** — `GetOutput`, `LookAtOutput` and `GetMusicBeats` (all read-only; see [`GetMusicBeats`](#reading-a-music-files-beats)) and `ProposeSaveOutputAsFile` / `ApplySaveOutputAsFile`. **Uploads and imports (4)** — `ProposeUploadFile` / `ApplyUploadFile` and `ProposeImportFileFromUrl` / `ApplyImportFileFromUrl`. Over MCP these are `SaveOutputAsFile`, `BeginUpload` / `CompleteUpload` (the upload protocol kept as two tools) and `ImportFileFromUrl`. See [Moving files and outputs in and out over the MCP](#moving-files-and-outputs-in-and-out-over-the-mcp).
 
 **Runs (3)** — `GetExecutionStatus` and `GetCreditBalance` (read-only) and the chat-only `WatchExecution`, which arms a wake-up (see [Async run wake](#async-run-wake)). **Revisions (2)** — `ProposeReviseComposition` / `ApplyReviseComposition`, which start a revision of a finished animated video (MCP: `ReviseComposition`; see [composition-revisions.md](composition-revisions.md#revisions-from-the-assistant-and-the-mcp)). **Change requests (3)** — `GetChangeOptions` (read-only), `ProposeStepChange` / `ApplyStepChange` (MCP: `StepChange`): redo narration lines of a finished run (new wording, another voice, speed, or how a word is said) (see [change-requests.md](design/change-requests.md)); the Apply half is approval-gated in the chat, counts in the paid bucket with source `revision`, and a film-only change goes through `ProposeReviseComposition` instead. Both tools also take an optional `changes` list (up to 6 entries of `{stepOrder or stepResultId, itemIds, instruction, overrides}`; a film entry carries only `stepOrder` and an `instruction`) to change several steps of the same run at once: in the chat, one review, one combined estimate, one approval card listing every change, one new version; over MCP the one `StepChange` call returns `{executionId, changeRequestId, status, rateLimit}`. Send either the single-step arguments or `changes`, never both. In the chat the confirmation token covers the whole list, so any edit between Propose and Apply is refused (see [change-requests.md](change-requests.md#several-changes-in-one-request)); over MCP the two halves run in the one `StepChange` call. See [Run results, waiting and credits](#run-results-waiting-and-credits).
 

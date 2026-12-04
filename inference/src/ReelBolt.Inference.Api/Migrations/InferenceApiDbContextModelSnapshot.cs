@@ -1924,6 +1924,12 @@ namespace ReelBolt.Inference.Api.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("mcp_media_egress_enabled");
 
+                    b.Property<bool>("McpPaidToolsEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("mcp_paid_tools_enabled");
+
                     b.Property<bool>("MustChangePassword")
                         .HasColumnType("boolean")
                         .HasColumnName("must_change_password");
@@ -5465,6 +5471,110 @@ namespace ReelBolt.Inference.Api.Migrations
                     b.ToTable("edit_review_links", (string)null);
                 });
 
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.EditTimelineChangeSet", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Agent")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("agent");
+
+                    b.Property<int>("BaseRevision")
+                        .HasColumnType("integer")
+                        .HasColumnName("base_revision");
+
+                    b.Property<string>("ClientLabel")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("client_label");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DeadlineAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deadline_at");
+
+                    b.Property<DateTime?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<DateTime?>("LastPolledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_polled_at");
+
+                    b.Property<string>("LaunchJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("launch_json");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("OutcomeJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("outcome_json");
+
+                    b.Property<int?>("OutcomeStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("outcome_status");
+
+                    b.Property<string>("OwnerInstance")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("owner_instance");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("SettlementJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("settlement_json");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TimelineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("timeline_id");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_edit_timeline_change_sets");
+
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("Status", "ExpiresAt");
+
+                    b.HasIndex("UserId", "ProjectId", "CreatedAt");
+
+                    b.HasIndex("TimelineId", "UserId", "Status", "CreatedAt");
+
+                    b.ToTable("edit_timeline_change_sets", (string)null);
+                });
+
             modelBuilder.Entity("ReelBolt.Shared.Data.Models.EditTimelineComment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -7538,6 +7648,10 @@ namespace ReelBolt.Inference.Api.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
 
+                    b.Property<string>("McpListing")
+                        .HasColumnType("text")
+                        .HasColumnName("mcp_listing");
+
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid")
                         .HasColumnName("organization_id");
@@ -7649,6 +7763,10 @@ namespace ReelBolt.Inference.Api.Migrations
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
+
+                    b.Property<string>("McpListing")
+                        .HasColumnType("text")
+                        .HasColumnName("mcp_listing");
 
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid")
@@ -10478,6 +10596,87 @@ namespace ReelBolt.Inference.Api.Migrations
                     b.ToTable("step_change_requests", (string)null);
                 });
 
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.TeamMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AnchorItemId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("anchor_item_id");
+
+                    b.Property<long?>("AnchorRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("anchor_revision");
+
+                    b.Property<DateTime?>("ConsumedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consumed_at");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("execution_id");
+
+                    b.Property<long?>("ExtensionMillis")
+                        .HasColumnType("bigint")
+                        .HasColumnName("extension_millis");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<long>("Sequence")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sequence");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("text");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_team_messages");
+
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("ExecutionId", "Sequence")
+                        .IsUnique();
+
+                    b.HasIndex("OrganizationId", "CreatedAt");
+
+                    b.HasIndex("UserId", "CreatedAt");
+
+                    b.ToTable("team_messages", (string)null);
+                });
+
             modelBuilder.Entity("ReelBolt.Shared.Data.Models.UsageEvent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -12129,6 +12328,15 @@ namespace ReelBolt.Inference.Api.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.EditTimelineChangeSet", b =>
+                {
+                    b.HasOne("ReelBolt.Shared.Data.Models.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("ReelBolt.Shared.Data.Models.EditTimelineComment", b =>
                 {
                     b.HasOne("ReelBolt.Shared.Data.Models.EditTimelineEntity", null)
@@ -12785,6 +12993,15 @@ namespace ReelBolt.Inference.Api.Migrations
                 });
 
             modelBuilder.Entity("ReelBolt.Shared.Data.Models.StepChangeRequest", b =>
+                {
+                    b.HasOne("ReelBolt.Shared.Data.Models.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.TeamMessage", b =>
                 {
                     b.HasOne("ReelBolt.Shared.Data.Models.Project", null)
                         .WithMany()

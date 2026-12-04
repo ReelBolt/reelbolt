@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/config"
-	"github.com/vecchiotom/reelbolt/runner/internal/daemon"
-	"github.com/vecchiotom/reelbolt/runner/internal/deviceapi"
-	"github.com/vecchiotom/reelbolt/runner/internal/governor"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/daemon"
+	"github.com/ReelBolt/reelbolt/runner/internal/deviceapi"
+	"github.com/ReelBolt/reelbolt/runner/internal/governor"
 )
 
 func settingsApp(t *testing.T, mutate func(*Options)) (*App, func()) {

@@ -349,6 +349,7 @@ public sealed class DesignBuildDynamicCapTests : IDisposable
                 _db, NullLogger<WorkflowTemplateProvisioningService>.Instance, new ConfigurationBuilder().Build()),
             new WorkflowExecutionService(_db, Mock.Of<IPublishEndpoint>(), NullLogger<WorkflowExecutionService>.Instance),
             NullLogger<WorkflowsController>.Instance,
+            planGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
             costEstimator: estimator,
             designBuildGate: gate);
     }

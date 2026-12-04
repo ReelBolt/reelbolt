@@ -445,7 +445,7 @@ public class LineageSeederTests
     [InlineData(1920, 1080, 1920, 1080, false)]
     public void The_shared_fit_is_the_executors_fit(int sw, int sh, int cw, int ch, bool cover)
     {
-        VideoCompileStepExecutor.SourceCanvasFit engine = VideoCompileStepExecutor.SourceCanvasFit.For(
+        SourceCanvasFit engine = SourceCanvasFit.For(
             new VideoAnalysisMedia(1, 30, 1, sw, sh), new VideoAnalysisMedia(1, 30, 1, cw, ch), cover);
         CanvasFitRect shared = CanvasFitGeometry.For(sw, sh, cw, ch, cover);
 

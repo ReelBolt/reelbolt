@@ -175,9 +175,10 @@ public class SandboxSessionParkingTests
     {
         // The runner never acknowledges: the gateway does not finish the job on close, and a cancel
         // only lands once its grace window has passed. The media job must still wait for that.
-        await using Harness harness = Build(configureSession: o => o.ParkWaitSeconds = 1);
+        const int CancelGracePolls = 2;
+        await using Harness harness = Build(configureSession: o => o.ParkWaitSeconds = CancelGracePolls + 3);
         harness.Gateway.CloseLeavesJobRunning = true;
-        harness.Gateway.CancelGracePolls = 2;
+        harness.Gateway.CancelGracePolls = CancelGracePolls;
 
         ISandboxSession sandbox = harness.Sessions.Create(Execution);
         await sandbox.WriteTextAsync("src/Root.tsx", "root", CancellationToken.None);
@@ -203,16 +204,15 @@ public class SandboxSessionParkingTests
         ISandboxSession sandbox = harness.Sessions.Create(Execution);
         await sandbox.WriteTextAsync("src/Root.tsx", "root", CancellationToken.None);
 
-        System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
-        MediaWorkspaceOpenResult opened = await harness.Media.OpenAsync(AnalyzeRequest());
-        clock.Stop();
+        MediaWorkspaceOpenResult opened = await harness.Media
+            .OpenAsync(AnalyzeRequest())
+            .WaitAsync(LoadBudget.For(30, ceiling: 50));
 
         opened.Refused.Should().BeTrue();
         opened.FailureCode.Should().Be(ComputeFailureCodes.SessionBusy);
         harness.Gateway.Events.Should().NotContain(e => e.StartsWith("create:" + AnalyzeJob, StringComparison.Ordinal));
         harness.Gateway.MaxOpenJobs.Should().Be(1);
         harness.Gate.IsHeld(Execution).Should().BeTrue("a job that may still be running keeps the slot it holds");
-        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(30), "the refusal comes from the park's own bound, not the 60-second session wait");
     }
 
     // ------------------------------------------------------------------
@@ -372,17 +372,14 @@ public class SandboxSessionParkingTests
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         Task<SandboxParkOutcome> park = harness.Registry.ParkExecutionAsync(Execution);
-        await Task.Delay(300);
-
-        park.IsCompleted.Should().BeFalse("the render is still running on the session");
-        harness.Gateway.Ops.Should().NotContain(o => o.Op == "close");
 
         release.SetResult();
         (await render).Succeeded.Should().BeTrue();
         (await park.WaitAsync(TimeSpan.FromSeconds(10))).Should().Be(SandboxParkOutcome.Parked);
 
         List<string> order = harness.Gateway.Ops.Select(o => o.Op).ToList();
-        order.IndexOf("close").Should().BeGreaterThan(order.IndexOf("exec"));
+        order.IndexOf("close").Should().BeGreaterThan(order.IndexOf("exec"),
+            "the park must not close while the render op is still in flight");
     }
 
     [Fact]

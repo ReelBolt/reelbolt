@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Alert, Badge, Box, Button, Checkbox, Group, ScrollArea, Select, Stack, Text, Tooltip } from '@mantine/core';
 import { IconArrowDown, IconArrowUp, IconGripVertical } from '@tabler/icons-react';
 import type { EditOp } from '@/lib/editing/engine';
@@ -20,6 +20,7 @@ import {
 } from '@/lib/editing/transcript/transcript';
 import { TranscriptStart } from './TranscriptStart';
 import { sourceMatcher, useTimelineAnalysis } from '@/lib/editing/api/analysis';
+import { documentMediaRefs, useKindNotApplicable } from '@/lib/editing/api/media-analysis';
 import { NeedsLargerScreen } from '../shell/LargerScreen';
 import { useDeviceClass } from '@/lib/editing/use-device-class';
 import { AnalysisHelpLink } from './AnalysisHelpLink';
@@ -57,6 +58,8 @@ export function TranscriptPanel({ doc, projectId, seedStepResultId, readOnly, ne
   const fps = doc.settings.rate.den === 0 ? 30 : doc.settings.rate.num / doc.settings.rate.den;
   const transcript = readTranscript(analysis?.artifact);
   const matches = sourceMatcher(analysis, doc);
+  const refs = useMemo(() => documentMediaRefs(doc), [doc]);
+  const transcriptNotApplicable = useKindNotApplicable(projectId, refs, 'transcript');
 
   const mediaTracks = doc.tracks.filter((t) => t.items.some((i) => i.type === 'mediaClip'));
   const [trackId, setTrackId] = useState<string | null>(null);
@@ -192,12 +195,12 @@ export function TranscriptPanel({ doc, projectId, seedStepResultId, readOnly, ne
         />
       </Group>
 
-      {seedStepResultId === null && !analysis && !isLoading && (
+      {seedStepResultId === null && !analysis && !isLoading && transcriptNotApplicable === null && (
         <Alert color="yellow" p="xs" title={tx('noTranscriptToRead')}>
           {tx('thisTimelineWasNot')}
         </Alert>
       )}
-      {seedStepResultId === null && !analysis && !isLoading && <AnalysisHelpLink projectId={projectId} />}
+      {seedStepResultId === null && !analysis && !isLoading && transcriptNotApplicable === null && <AnalysisHelpLink projectId={projectId} />}
       {error && <Alert color="red" p="xs" title={tx('theAnalysisCouldNot')}>{humanizeErrorT(tx, error, tx('tryAgainInA'))}</Alert>}
       {isLoading && <Text size="xs" c="dimmed">{tx('readingTheAnalysis')}</Text>}
       {!isLoading && !error && words.length === 0 && (

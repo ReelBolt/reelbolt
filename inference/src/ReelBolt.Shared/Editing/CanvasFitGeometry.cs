@@ -5,7 +5,7 @@ public readonly record struct CanvasFitRect(double OffsetX, double OffsetY, doub
 
 /// <summary>
 /// The compile's source-to-canvas fit arithmetic, shared so the editor's lineage seeder and the engine
-/// (<c>VideoCompileStepExecutor.SourceCanvasFit.For</c>, which delegates here) use ONE implementation.
+/// (<c>SourceCanvasFit.For</c>, which delegates here) use ONE implementation.
 /// Mirrors ffmpeg's <c>force_original_aspect_ratio=decrease</c> + centred <c>pad</c>, or with <c>cover</c>
 /// <c>increase</c> + <c>crop</c> (optionally placed on a focus point).
 /// </summary>
@@ -41,4 +41,60 @@ public static class CanvasFitGeometry
 
         return new CanvasFitRect((cw - innerW) / 2.0, (ch - innerH) / 2.0, innerW, innerH);
     }
+
+    /// <summary>An identity transform, which takes the render's no-pad path and leaves the picture where the fit puts it.</summary>
+    public static ClipTransform Identity() => new(Scale: new Keyframed<double>(1.0));
+
+    /// <summary>
+    /// The visible window of a cover fit as a static crop of the source, or null when the source already has the
+    /// canvas's shape. The cropped picture is then scaled once into the canvas by the render's own fit.
+    /// </summary>
+    public static ClipCrop? Crop(
+        int sourceWidth, int sourceHeight, int canvasWidth, int canvasHeight,
+        double? focusX = null, double? focusY = null, bool focusPad = false)
+    {
+        if (sourceWidth <= 0 || sourceHeight <= 0 || canvasWidth <= 0 || canvasHeight <= 0)
+            return null;
+
+        CanvasFitRect fit = For(sourceWidth, sourceHeight, canvasWidth, canvasHeight, cover: true, focusX, focusY, focusPad);
+        double imgW = fit.Width, imgH = fit.Height;
+        if (imgW <= canvasWidth + 1e-9 && imgH <= canvasHeight + 1e-9)
+            return null;
+
+        double left = Math.Max(0, -fit.OffsetX) / imgW;
+        double right = Math.Max(0, fit.OffsetX + imgW - canvasWidth) / imgW;
+        double top = Math.Max(0, -fit.OffsetY) / imgH;
+        double bottom = Math.Max(0, fit.OffsetY + imgH - canvasHeight) / imgH;
+        return new ClipCrop(Round(left), Round(top), Round(right), Round(bottom));
+    }
+
+    /// <summary>
+    /// The fit as a transform on the render's no-pad path: the scale and offset that place the uncropped picture
+    /// so its visible window fills the canvas. A picture already in the canvas's shape gets no transform (the
+    /// render's own fit fills it exactly).
+    /// </summary>
+    public static ClipTransform? Transform(
+        int sourceWidth, int sourceHeight, int canvasWidth, int canvasHeight, bool cover,
+        double? focusX = null, double? focusY = null, bool focusPad = false)
+    {
+        if (sourceWidth <= 0 || sourceHeight <= 0 || canvasWidth <= 0 || canvasHeight <= 0)
+            return null;
+
+        CanvasFitRect fit = For(sourceWidth, sourceHeight, canvasWidth, canvasHeight, cover, focusX, focusY, focusPad);
+        double imgW = fit.Width, imgH = fit.Height;
+        if (Math.Abs(imgW - canvasWidth) < 1e-9 && Math.Abs(imgH - canvasHeight) < 1e-9 && Math.Abs(fit.OffsetX) < 1e-9 && Math.Abs(fit.OffsetY) < 1e-9)
+            return null;
+
+        double contain = Math.Min(canvasWidth / (double)sourceWidth, canvasHeight / (double)sourceHeight);
+        double scale = imgW / sourceWidth / contain;
+        double cropX = Math.Max(0, -fit.OffsetX), cropY = Math.Max(0, -fit.OffsetY);
+        double px = (imgW - canvasWidth - 2 * cropX) / (2.0 * canvasWidth);
+        double py = (imgH - canvasHeight - 2 * cropY) / (2.0 * canvasHeight);
+        return new ClipTransform(
+            PositionX: new Keyframed<double>(Round(px)),
+            PositionY: new Keyframed<double>(Round(py)),
+            Scale: new Keyframed<double>(Round(scale)));
+    }
+
+    private static double Round(double value) => Math.Round(value, 6);
 }

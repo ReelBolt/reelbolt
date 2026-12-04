@@ -58,12 +58,21 @@ interface StubApi {
   setTokenVerdict(token: string, behavior: Behavior): void;
   /** The token forwarded verbatim on the last call (contract §9: forwarded, never verified). */
   tokens: (string | undefined)[];
+  /** The listing each catalog call carried (undefined on plain /mcp). */
+  listings: (string | undefined)[];
+  /** The `instructions` the catalog answers with (the API's per-listing text); unset = none. */
+  setInstructions(text: string | undefined): void;
+  /** The prompts the catalog answers with; unset = none. */
+  setPrompts(prompts: unknown[] | undefined): void;
 }
 
 function makeStubApiClient(): StubApi {
   let behavior: Behavior = "ok";
+  let instructions: string | undefined;
+  let prompts: unknown[] | undefined;
   const tokenVerdicts = new Map<string, Behavior>();
   const tokens: (string | undefined)[] = [];
+  const listings: (string | undefined)[] = [];
   const verdictFor = (token: string | undefined): Behavior =>
     (token === undefined ? undefined : tokenVerdicts.get(token)) ?? behavior;
   /**
@@ -82,6 +91,13 @@ function makeStubApiClient(): StubApi {
   };
   return {
     tokens,
+    listings,
+    setInstructions(text) {
+      instructions = text;
+    },
+    setPrompts(next) {
+      prompts = next;
+    },
     setBehavior(next) {
       behavior = next;
     },
@@ -89,8 +105,9 @@ function makeStubApiClient(): StubApi {
       tokenVerdicts.set(token, next);
     },
     client: {
-      async catalog(token) {
+      async catalog(token, listing) {
         tokens.push(token);
+        listings.push(listing);
         const verdict = verdictFor(token);
         if (verdict !== "ok") await fail("tool-catalog", verdict);
         return {
@@ -101,6 +118,8 @@ function makeStubApiClient(): StubApi {
               inputSchema: { type: "object", properties: {} },
             },
           ],
+          ...(instructions !== undefined ? { instructions } : {}),
+          ...(prompts !== undefined ? { prompts: prompts as never } : {}),
         };
       },
       async callTool(_name, _arguments, _context, token): Promise<CallResult> {
@@ -960,4 +979,77 @@ test("the default body cap is 1 MiB: a body just under it is accepted", async (t
   assert.equal((await rpc(baseUrl, under, "good-token")).status, 200);
   const over = { ...INITIALIZE, params: { ...INITIALIZE.params, padding: "x".repeat(1024 * 1024 + 1) } };
   assert.equal((await rpc(baseUrl, over, "good-token")).status, 413);
+});
+
+/* ---------------------------------------------------------------------------
+ * Per-listing server instructions (the API owns the text; initialize carries it)
+ * ------------------------------------------------------------------------- */
+
+test("initialize on a listing endpoint carries that listing's instructions, asked for with the path's listing", async () => {
+  const api = makeStubApiClient();
+  api.setInstructions("This connector edits, reviews and analyses videos. Create: start with CreateProject.");
+  const server = await startServer(api.client);
+  try {
+    const res = await rpc(server.baseUrl, INITIALIZE, "good-token", undefined, "/mcp/claude");
+    assert.equal(res.status, 200);
+    const result = res.messages[0]?.result as { instructions?: string } | undefined;
+    assert.equal(result?.instructions, "This connector edits, reviews and analyses videos. Create: start with CreateProject.");
+    assert.deepEqual(api.tokens, ["good-token"], "the caller's own token is what the API saw");
+    assert.deepEqual(api.listings, ["claude"]);
+  } finally {
+    await server.close();
+  }
+});
+
+test("initialize keeps the generic text on plain /mcp (no API call) and when a listing's API rejects the token (still 200)", async () => {
+  const api = makeStubApiClient();
+  api.setInstructions("Listing text that plain /mcp must not receive.");
+  api.setTokenVerdict("rejected-token", "unauthorized");
+  const server = await startServer(api.client);
+  try {
+    const plain = await rpc(server.baseUrl, INITIALIZE, "good-token");
+    assert.deepEqual(api.tokens, [], "plain /mcp never reaches the API at initialize");
+    const rejected = await rpc(server.baseUrl, INITIALIZE, "rejected-token", undefined, "/mcp/chatgpt");
+    for (const res of [plain, rejected]) {
+      assert.equal(res.status, 200);
+      const result = res.messages[0]?.result as { instructions?: string } | undefined;
+      assert.match(result?.instructions ?? "", /ReelBolt assistant tools/);
+      assert.match(result?.instructions ?? "", /never a tool argument/);
+    }
+  } finally {
+    await server.close();
+  }
+});
+
+test("prompts: a listing endpoint advertises and serves the API's prompts; plain /mcp advertises none", async () => {
+  const api = makeStubApiClient();
+  api.setPrompts([
+    {
+      name: "failed-runs",
+      title: "Which runs failed",
+      description: "Look at the last five runs.",
+      arguments: [{ name: "project", description: "The project.", required: false, default: "my ReelBolt project" }],
+      text: "Show me the last five runs in {project} and tell me which ones failed.",
+    },
+  ]);
+  const server = await startServer(api.client);
+  try {
+    const plain = await rpc(server.baseUrl, INITIALIZE, "good-token");
+    assert.equal("prompts" in ((plain.messages[0]?.result as { capabilities: object }).capabilities), false);
+
+    const res = await rpc(server.baseUrl, INITIALIZE, "good-token", undefined, "/mcp/claude");
+    assert.ok("prompts" in ((res.messages[0]?.result as { capabilities: object }).capabilities));
+    const sid = res.headers.get("mcp-session-id")!;
+    const got = await rpc(
+      server.baseUrl,
+      { jsonrpc: "2.0", id: 5, method: "prompts/get", params: { name: "failed-runs", arguments: { project: "Harbour film" } } },
+      "good-token",
+      sid,
+      "/mcp/claude"
+    );
+    const text = (got.messages[0]?.result as { messages: { content: { text: string } }[] }).messages[0].content.text;
+    assert.equal(text, "Show me the last five runs in Harbour film and tell me which ones failed.");
+  } finally {
+    await server.close();
+  }
 });

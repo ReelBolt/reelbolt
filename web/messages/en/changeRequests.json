@@ -27,6 +27,7 @@
   "priceAboutOne": "About {low} credits.",
   "priceAboutRange": "About {low} to {high} credits.",
   "thisPart": "This part: {credits} credits",
+  "thisPartUpTo": "Up to {credits} credits",
   "shortfall": "You may not have enough credits",
   "shortfallBody": "This change may need more credits than you have right now.",
   "topUp": "Top up credits",

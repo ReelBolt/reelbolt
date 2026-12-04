@@ -34,10 +34,11 @@ public class AppBindableAllowlistTests
             ["VideoCompile"] = ["programFadeOutMs", "programAudioFadeOutMs", "transitionPolicy", "enableCaptions", "captionStyle", "musicGainDb",
                 "regionEffects[].target", "regionEffects[].effect", "captionSource", "enableGraphics", "enableMusic", "enableColorGrade", "enableSfx",
                 "enableGeneratedClips", "enableVoiceover", "enablePickups", "enableMotion", "cutOnEvents", "beatSync", "muteSourceAudio"],
-            ["VideoAnalyze"] = ["transcription", "sceneDetection", "trackObjects[].label", "emitOverlayPlacements", "offerMusicTracks", "offerSfxClips", "maxDescribedEvents", "sfxOnFootage", "@visionModel"],
+            ["VideoAnalyze"] = ["transcription", "sceneDetection", "trackObjects[].label", "emitOverlayPlacements", "offerMusicTracks", "offerSfxClips", "maxDescribedEvents", "sfxOnFootage", "deriveCursorTracks", "@visionModel"],
             ["ExtractFrame"] = ["at", "atSec"],
             ["AudioCleanup"] = ["target"],
             ["ImageGenerate"] = ["prompt", "instruction", "itemList", "resolution", "outputWidth", "outputHeight"],
+            ["TimelineRender"] = ["preset", "captions", "loudnessTarget"],
         };
 
         Dictionary<string, string[]> actual = Enum.GetValues<StepType>()
@@ -172,8 +173,8 @@ public class AppBindableAllowlistTests
     [Fact]
     public void Step_cards_carry_bindable_fields_only_when_asked()
     {
-        StepCatalog.Get(StepType.VideoGenerate).BindableFields.Should().BeNull("GetStepCatalog starts showing them in lane L8");
-        StepCard card = StepCatalog.Get(StepType.VideoGenerate, includeBindableFields: true);
+        StepCatalog.Get(StepType.VideoGenerate)!.BindableFields.Should().BeNull("GetStepCatalog starts showing them in lane L8");
+        StepCard card = StepCatalog.Get(StepType.VideoGenerate, includeBindableFields: true)!;
         card.BindableFields!.Select(f => f.Path).Should().Contain(["inlinePrompt", "@model"]);
         card.BindableFields!.Single(f => f.Path == "inlinePrompt").Mode.Should().Be("placeholder");
         card.BindableFields!.Single(f => f.Path == "ratio").Types.Should().Equal("shape", "choice");

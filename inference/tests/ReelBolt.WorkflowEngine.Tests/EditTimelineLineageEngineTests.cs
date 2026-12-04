@@ -59,7 +59,7 @@ public class EditTimelineLineageEngineTests(ITestOutputHelper output)
         {
             VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
             VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-            VideoCompileStepExecutor.ResetPerspectiveAvailabilityCacheForTests();
+            ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
             VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
             string source = Path.Combine(root, "shoot.mp4");
             Ff("-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=6", "-f", "lavfi", "-i", "sine=frequency=440:duration=6",

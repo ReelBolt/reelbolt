@@ -29,7 +29,7 @@ import type { ChromeViewCtx } from './useChromeView';
  * Deliver workspace in its one-column form). A view hook: it returns elements and keeps no state.
  */
 export function useSimpleView(ctx: ChromeViewCtx) {
-  const { store, sync, seedStepResultId, simple, shell, setShell, simplePlace, setSimplePlace, simpleView, setSimpleView, askSeed, setAskSeed, openInFull, simpleIntroOpen, dismissIntro, isTablet, doc, save, projectId, timelineId, readOnly, ui, phoneActions, seek, getCanvas, applyBatch, dispatch, onSetProperty, flags, onToggleTrack, viewerPicture, viewerTransport, timeline, banner, dialogs, busyGuard, mediaWorkspace, deliverWorkspaceElement, attachViewerZone, fullscreenOn, viewerPortalTheme, runningChords, gradePreviewValue, setSilenceOpen, setBeatsOpen, setCheatsheetOpen, setGhostState } = ctx;
+  const { store, sync, seedStepResultId, simple, shell, setShell, simplePlace, setSimplePlace, simpleView, setSimpleView, askSeed, setAskSeed, openInFull, simpleIntroOpen, dismissIntro, isTablet, doc, save, projectId, timelineId, readOnly, ui, phoneActions, seek, getCanvas, applyBatch, dispatch, onSetProperty, flags, onToggleTrack, viewerPicture, viewerTransport, timeline, banner, dialogs, busyGuard, mediaWorkspace, deliverWorkspaceElement, attachViewerZone, fullscreenOn, viewerPortalTheme, runningChords, gradePreviewValue, setSilenceOpen, setSilenceTrimOpen, setBeatsOpen, setCheatsheetOpen, setGhostState } = ctx;
   const tS = useT('editor-simple.panel');
   const tx = useT('editor.editorWorkspace');
   // Once the suggestions panel has been opened it stays mounted (hidden under another place), so its draft survives.
@@ -100,6 +100,7 @@ export function useSimpleView(ctx: ChromeViewCtx) {
           dispatch({ type: 'setTrackProperty', trackId, key: 'gainDb', value: { value: db, keys: target?.gainDb?.keys ?? null } }, tS('trackVolume', { name: target?.name ?? '' }));
         }}
         voiceover={<LiveVoRecorderPanel store={store} doc={doc} projectId={projectId} readOnly={readOnly} newId={newMarkerId} onApply={applyBatch} />}
+        onSilenceTrim={() => setSilenceTrimOpen(true)}
       />
     );
   } else if (simpleView === 'format') {

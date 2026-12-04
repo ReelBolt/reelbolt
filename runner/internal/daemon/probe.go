@@ -4,11 +4,11 @@ import (
 	"context"
 	goruntime "runtime"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/caps"
-	"github.com/vecchiotom/reelbolt/runner/internal/runtime"
-	"github.com/vecchiotom/reelbolt/runner/internal/runtimeimage"
+	"github.com/ReelBolt/reelbolt/runner/internal/caps"
+	"github.com/ReelBolt/reelbolt/runner/internal/runtime"
+	"github.com/ReelBolt/reelbolt/runner/internal/runtimeimage"
 )
 
 // Defaults for the facts a probe cannot discover for itself.

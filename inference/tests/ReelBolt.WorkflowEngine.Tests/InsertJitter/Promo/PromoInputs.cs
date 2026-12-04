@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.WorkflowEngine.Execution.StepExecutors;
+using ReelBolt.WorkflowEngine.Services.Video;
 
 namespace ReelBolt.WorkflowEngine.Tests.InsertJitter.Promo;
 
@@ -33,7 +34,7 @@ internal sealed class PromoInputs
 
     public int SrcH { get; }
 
-    public VideoCompileStepExecutor.SourceCanvasFit Fit { get; }
+    public SourceCanvasFit Fit { get; }
 
     /// <summary>Output px per plate px (isotropic: the cover fit).</summary>
     public double Scale => Fit.Width / SrcW;
@@ -50,7 +51,7 @@ internal sealed class PromoInputs
         SrcH = h;
         var source = new VideoAnalysisMedia(15.104, 24, 1, w, h);
         var canvas = new VideoAnalysisMedia(15.125, 24, 1, OutW, OutH);
-        Fit = VideoCompileStepExecutor.SourceCanvasFit.For(source, canvas, cover: true);
+        Fit = SourceCanvasFit.For(source, canvas, cover: true);
     }
 
     public string OutDir

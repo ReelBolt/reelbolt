@@ -27,7 +27,7 @@ public readonly record struct ReframeStrip(ReframeWindow Window, double StripX, 
 /// The arithmetic of keyframed reframing (docs/video-editing.md "Keyframed reframing"), shared by
 /// the filter (<see cref="ReframeFilterBuilder"/>, which writes the same piecewise curves as
 /// ffmpeg expressions) and every piece of geometry that has to land on the reframed picture
-/// (<see cref="VideoCompileStepExecutor.SourceCanvasFit.At"/>: tracked inserts, plate guards,
+/// (<see cref="SourceCanvasFit.At"/>: tracked inserts, plate guards,
 /// censor masks, overlays). Pure; times are SOURCE seconds.
 /// </summary>
 public static class ReframeGeometry
@@ -124,8 +124,8 @@ public static class ReframeGeometry
     /// <c>x = clamp(s * iw - ow / 2, 0, iw - ow)</c> floored onto the 2-pixel chroma grid. An axis the fit
     /// does not overflow is left alone.
     /// </summary>
-    internal static VideoCompileStepExecutor.SourceCanvasFit MoveCrop(
-        VideoCompileStepExecutor.SourceCanvasFit fit, double stripX, double stripY, int canvasWidth, int canvasHeight)
+    internal static SourceCanvasFit MoveCrop(
+        SourceCanvasFit fit, double stripX, double stripY, int canvasWidth, int canvasHeight)
     {
         double ox = fit.OffsetX, oy = fit.OffsetY;
         if (fit.Width > canvasWidth + 1e-6)
@@ -168,14 +168,14 @@ public static class ReframeGeometry
     /// frame reframed to <paramref name="window"/>: the window is scaled back up to the full frame
     /// before the fit, so its left edge lands where the frame's left edge did.
     /// </summary>
-    internal static VideoCompileStepExecutor.SourceCanvasFit Apply(
-        VideoCompileStepExecutor.SourceCanvasFit fit, ReframePixelWindow window, int sourceWidth, int sourceHeight)
+    internal static SourceCanvasFit Apply(
+        SourceCanvasFit fit, ReframePixelWindow window, int sourceWidth, int sourceHeight)
     {
         if (window.Width <= 0 || window.Height <= 0 || sourceWidth <= 0 || sourceHeight <= 0)
             return fit;
         double sx = sourceWidth / (double)window.Width;
         double sy = sourceHeight / (double)window.Height;
-        return new VideoCompileStepExecutor.SourceCanvasFit(
+        return new SourceCanvasFit(
             fit.OffsetX - window.X / (double)window.Width * fit.Width,
             fit.OffsetY - window.Y / (double)window.Height * fit.Height,
             fit.Width * sx,

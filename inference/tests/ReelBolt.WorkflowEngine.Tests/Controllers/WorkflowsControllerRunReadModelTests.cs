@@ -11,6 +11,7 @@ using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.Workflows;
 using ReelBolt.Shared.Auth;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Workflows.Apps;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -96,6 +97,41 @@ public class WorkflowsControllerRunReadModelTests
         {
             ActionResult<WorkflowExecutionResponse> result = await controller.GetExecution(project.Id, run.Id, CancellationToken.None);
             AssertNewFields(((OkObjectResult)result.Result!).Value.Should().BeOfType<WorkflowExecutionResponse>().Subject.StepResults.Single());
+        }
+    }
+
+    [Fact]
+    public async Task Get_carries_which_renderer_made_the_run_and_why()
+    {
+        var (db, controller, project, run) = await ArrangeAsync();
+        using (db)
+        {
+            run.Renderer = NewEngine.PreviousRenderer;
+            run.RendererReason = NewEngine.PreviousRendererReasons.RoomWithoutCompile;
+            await db.SaveChangesAsync();
+
+            WorkflowExecutionResponse response = ((OkObjectResult)(await controller.GetExecution(project.Id, run.Id, CancellationToken.None)).Result!)
+                .Value.Should().BeOfType<WorkflowExecutionResponse>().Subject;
+            response.Renderer.Should().Be("video_compile");
+            response.RendererReason.Should().Be("room_without_compile");
+        }
+    }
+
+    [Fact]
+    public async Task List_carries_the_renderer_and_its_reason_too()
+    {
+        var (db, controller, project, run) = await ArrangeAsync();
+        using (db)
+        {
+            run.Renderer = NewEngine.PreviousRenderer;
+            run.RendererReason = NewEngine.PreviousRendererReasons.BranchShape;
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+
+            WorkflowExecutionResponse listed = ((OkObjectResult)(await controller.ListExecutions(project.Id, run.WorkflowDefinitionId, CancellationToken.None)).Result!)
+                .Value.Should().BeOfType<List<WorkflowExecutionResponse>>().Subject.Single();
+            listed.Renderer.Should().Be("video_compile");
+            listed.RendererReason.Should().Be("branch_shape");
         }
     }
 

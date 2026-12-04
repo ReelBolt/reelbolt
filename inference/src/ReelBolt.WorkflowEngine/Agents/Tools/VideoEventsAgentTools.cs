@@ -32,14 +32,17 @@ public partial class VideoEventsAgentTools
     private readonly IServiceScopeFactory _scopes;
     private readonly IProjectFileWorkspace _workspace;
     private readonly ILogger<VideoEventsAgentTools> _logger;
+    private readonly Microsoft.Extensions.Configuration.IConfiguration? _configuration;
     private readonly StepKeyedState<VideoEventReadAllowance> _allowances = new(MaxTrackedSteps);
 
     public VideoEventsAgentTools(
         IWorkflowExecutionContextAccessor executionContextAccessor,
         IServiceScopeFactory scopes,
         IProjectFileWorkspace workspace,
-        ILogger<VideoEventsAgentTools>? logger = null)
+        ILogger<VideoEventsAgentTools>? logger = null,
+        Microsoft.Extensions.Configuration.IConfiguration? configuration = null)
     {
+        _configuration = configuration;
         _executionContextAccessor = executionContextAccessor;
         _scopes = scopes;
         _workspace = workspace;
@@ -95,7 +98,12 @@ public partial class VideoEventsAgentTools
     /// </summary>
     internal sealed record RunAnalysis(
         VideoAnalysisArtifact Artifact, string ArtifactStorageKey, string? AnalyzeConfigJson,
-        DateTime ExecutedAt, DateTime? RunFirstStartedAt, DateTime? SupersededAt);
+        DateTime ExecutedAt, DateTime? RunFirstStartedAt, DateTime? SupersededAt,
+        IReadOnlySet<string>? ScreenedSpanIds = null, string? ScreeningBlock = null)
+    {
+        /// <summary>True when the step that wrote this analysis is in Receipt view mode.</summary>
+        public bool IsReceipt => VideoViewModes.IsReceipt(AnalyzeConfigJson);
+    }
 
     /// <summary>The newest VideoAnalyze result of the running execution, or null when it has none or it cannot be read.</summary>
     internal async Task<RunAnalysis?> LoadAnalysisAsync(WorkflowExecutionContext context, bool requireEvents = true)
@@ -109,6 +117,7 @@ public partial class VideoEventsAgentTools
             DateTime executedAt;
             DateTime? runFirstStartedAt;
             DateTime? supersededAt;
+            string? stepOutput;
             using (IServiceScope scope = _scopes.CreateScope())
             {
                 WorkflowEngineDbContext db = scope.ServiceProvider.GetRequiredService<WorkflowEngineDbContext>();
@@ -126,7 +135,8 @@ public partial class VideoEventsAgentTools
                         r.WorkflowStep.VideoAnalyzeConfigJson,
                         r.ExecutedAt,
                         r.WorkflowExecution.FirstStartedAt,
-                        r.SupersededAt
+                        r.SupersededAt,
+                        r.Id
                     })
                     .FirstOrDefaultAsync(CancellationToken.None);
                 key = row?.ArtifactStorageKey;
@@ -134,6 +144,10 @@ public partial class VideoEventsAgentTools
                 executedAt = row?.ExecutedAt ?? default;
                 runFirstStartedAt = row?.FirstStartedAt;
                 supersededAt = row?.SupersededAt;
+                // Only a receipt step's output is read (its screening flags live in meta): parsed mode, no text match.
+                stepOutput = row is not null && VideoViewModes.IsReceipt(row.VideoAnalyzeConfigJson)
+                    ? await db.WorkflowStepResults.AsNoTracking().Where(r => r.Id == row.Id).Select(r => r.Output).FirstOrDefaultAsync(CancellationToken.None)
+                    : null;
             }
 
             if (string.IsNullOrEmpty(key))
@@ -143,7 +157,9 @@ public partial class VideoEventsAgentTools
             VideoAnalysisArtifact? artifact = VideoEventReader.Parse(await File.ReadAllTextAsync(tempPath, CancellationToken.None));
             return artifact is null || (requireEvents && artifact.Events is not { Count: > 0 })
                 ? null
-                : new RunAnalysis(artifact, key, configJson, executedAt, runFirstStartedAt, supersededAt);
+                : new RunAnalysis(artifact, key, configJson, executedAt, runFirstStartedAt, supersededAt,
+                    VideoViewModes.IsReceipt(configJson) ? ScreenedIdsOf(stepOutput) : null,
+                    VideoViewModes.IsReceipt(configJson) ? ScreeningBlockOf(stepOutput) : null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -154,5 +170,45 @@ public partial class VideoEventsAgentTools
         {
             try { File.Delete(tempPath); } catch (IOException) { }
         }
+    }
+
+    /// <summary>The screener's own warning block a receipt step recorded in <c>meta.screening</c>, or null.</summary>
+    private static string? ScreeningBlockOf(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+            return null;
+        try
+        {
+            return JsonNode.Parse(output)?["meta"]?["screening"]?["block"] is JsonValue v && v.TryGetValue(out string? text) ? text : null;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The span ids the input screening flagged (a receipt step records them in <c>meta.screening</c>), or empty.</summary>
+    private static IReadOnlySet<string> ScreenedIdsOf(string? output)
+    {
+        HashSet<string> ids = new(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(output))
+            return ids;
+        try
+        {
+            if (JsonNode.Parse(output)?["meta"]?["screening"]?["flaggedSpanIds"] is JsonArray array)
+            {
+                foreach (JsonNode? id in array)
+                {
+                    if (id is JsonValue v && v.TryGetValue(out string? text) && text is not null)
+                        ids.Add(text);
+                }
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            // An unreadable output flags nothing; the reads still work.
+        }
+
+        return ids;
     }
 }

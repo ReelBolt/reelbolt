@@ -246,7 +246,7 @@ psql_restored() { docker exec -i "$restored_container" psql -U "$pg_user" -d "$p
 wait_for_pg_init() {
   local container="$1"
   for _ in $(seq 1 90); do
-    if docker logs "$container" 2>&1 | grep -q 'PostgreSQL init process complete'; then
+    if grep -q 'PostgreSQL init process complete' < <(docker logs "$container" 2>&1); then
       return 0
     fi
     sleep 1

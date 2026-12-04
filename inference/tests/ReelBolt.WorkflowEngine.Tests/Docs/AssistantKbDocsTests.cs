@@ -1,3 +1,4 @@
+using ReelBolt.Shared.Workflows.Apps;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -31,6 +32,8 @@ public class StepCardsDocDriftTests
 
         foreach (StepType stepType in Enum.GetValues<StepType>())
         {
+            if (StepCatalog.Get(stepType) is not { } card)
+                continue;
             string begin = $"<!-- step-card:begin {stepType} -->";
             string end = $"<!-- step-card:end {stepType} -->";
             int b = text.IndexOf(begin, StringComparison.Ordinal);
@@ -40,7 +43,7 @@ public class StepCardsDocDriftTests
                 problems.Add($"{stepType}: markers missing");
                 continue;
             }
-            string expected = "\n" + Render(StepCatalog.Get(stepType)) + "\n";
+            string expected = "\n" + Render(card) + "\n";
             string current = text[(b + begin.Length)..e];
             if (current == expected)
                 continue;
@@ -82,7 +85,8 @@ public class RecipesDocTests
         string text = File.ReadAllText(Path.Combine(AssistantKbPaths.KbDir(), "recipes.md"));
         List<string> keys = Regex.Matches(text, @"^## .*\(`([a-z0-9-]+)`\)\s*$", RegexOptions.Multiline).Select(m => m.Groups[1].Value).ToList();
         // Every recipe of either edition: the app-input edition is today's catalog plus "avatar-clip" (docs/design/app-inputs.md 22).
-        keys.Should().Equal(WorkflowTemplateCatalog.GetAll().Select(t => t.Key));
+        // The hidden receipt editions (measurement only, never shown to a customer or the assistant) have no section.
+        keys.Should().Equal(WorkflowTemplateCatalog.GetAll().Select(t => t.Key).Where(k => !ReceiptEditions.Keys.Contains(k)));
     }
 }
 

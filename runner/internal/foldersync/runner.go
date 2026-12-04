@@ -15,7 +15,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/deviceapi"
+	"github.com/ReelBolt/reelbolt/runner/internal/deviceapi"
 )
 
 // runner syncs one link. It owns its folder's watcher, its local index and the

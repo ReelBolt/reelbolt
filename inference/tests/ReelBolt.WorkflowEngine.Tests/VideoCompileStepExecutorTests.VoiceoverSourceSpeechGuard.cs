@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -42,7 +43,8 @@ public partial class VideoCompileStepExecutorTests
         string[] codes = root.TryGetProperty("warnings", out JsonElement w)
             ? w.EnumerateArray().Select(x => x.GetProperty("code").GetString()!).ToArray()
             : [];
-        return (string.Join("\n", args!.Where(x => !x.Contains("/tmp") && !x.Contains("reelbolt-video"))), codes, root);
+        string tempRoot = Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar);
+        return (string.Join("\n", args!.Where(x => !x.StartsWith(tempRoot, StringComparison.Ordinal) && !x.Contains("reelbolt-video"))), codes, root);
     }
 
     [Fact]

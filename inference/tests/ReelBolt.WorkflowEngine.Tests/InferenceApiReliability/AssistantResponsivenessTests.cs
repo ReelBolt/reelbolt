@@ -66,11 +66,8 @@ public class AssistantResponsivenessTests
             (caption, _) => { captions.Add(caption); return Task.CompletedTask; },
             (caption, _) => { captions.Add(caption); return Task.CompletedTask; });
 
-        var stopwatch = Stopwatch.StartNew();
-        object? raw = await wrapped.InvokeAsync(new AIFunctionArguments { ["query"] = "how do captions work" });
-        stopwatch.Stop();
-
-        stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10), "the search is bounded, never an indefinite wait");
+        object? raw = await wrapped.InvokeAsync(new AIFunctionArguments { ["query"] = "how do captions work" })
+            .AsTask().WaitAsync(LoadBudget.For(10));
 
         string text = raw is JsonElement { ValueKind: JsonValueKind.String } s ? s.GetString()! : raw!.ToString()!;
         using JsonDocument doc = JsonDocument.Parse(text);
@@ -136,9 +133,8 @@ public class AssistantResponsivenessTests
         var monitor = new AssistantActivityMonitor();
         using IDisposable turn = monitor.BeginTurn();
 
-        var stopwatch = Stopwatch.StartNew();
-        await monitor.YieldToInteractiveAsync(TimeSpan.FromMilliseconds(400), CancellationToken.None);
-        stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
+        await monitor.YieldToInteractiveAsync(TimeSpan.FromMilliseconds(400), CancellationToken.None)
+            .WaitAsync(LoadBudget.For(5));
     }
 
     [Fact]

@@ -292,6 +292,17 @@ export default function TermsPage() {
         provider, not by these Terms, and content you send to it is sent directly to that provider.
       </p>
       <p className={p}>
+        <strong className="font-semibold text-ink">Data Processing Agreement.</strong> For the personal
+        data in your content and in the data of your own users, you are the controller and we are your
+        processor. The Data Processing Agreement in{' '}
+        <a className="text-accent-ink hover:text-accent" href="/legal/privacy#dpa">
+          Section 15 of the Privacy Policy
+        </a>{' '}
+        is part of these Terms, and you accept it when you accept them, with no separate step. If you use
+        the Service on behalf of an organisation or workspace and accept on its behalf, you confirm that
+        you have the authority to accept for it, and the agreement then binds that organisation.
+      </p>
+      <p className={p}>
         <strong className="font-semibold text-ink">Community recipes.</strong> You may publish a
         recipe from your workspace to the public gallery. A recipe is the structure and settings of
         a workflow, the text you wrote in it, and a short preview video. When you publish a recipe,

@@ -148,4 +148,68 @@ public class ExecutionOrganizationScopeTests
         contextAccessor.Current.Should().BeNull("the outer scope is released when the execution ends");
         tenant.OrganizationId.Should().BeNull();
     }
+
+    [Fact]
+    public async Task A_snapshot_containing_the_run_timeline_resolver_dispatches_and_executes_it()
+    {
+        Guid organizationId = Guid.NewGuid();
+        Guid projectId = Guid.NewGuid();
+        Guid executionId = Guid.NewGuid();
+        DbContextOptions<WorkflowEngineDbContext> options = new DbContextOptionsBuilder<WorkflowEngineDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        using WorkflowEngineDbContext db = new(options);
+
+        WorkflowExecutionContextAccessor contextAccessor = new();
+        EngineInferenceTenantAccessor tenant = new(contextAccessor);
+        ServiceCollection services = new();
+        services.AddSingleton(db);
+        services.AddSingleton<IWorkflowExecutionContextAccessor>(contextAccessor);
+        IServiceScopeFactory scopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+
+        AgentDefinition agent = new() { Id = Guid.NewGuid(), Name = "Stub", AgentType = AgentType.VideoTransform, SystemPrompt = "" };
+        WorkflowStep step = new()
+        {
+            Id = Guid.NewGuid(),
+            StepOrder = 1,
+            StepType = StepType.ResolveRunTimeline,
+            AgentDefinitionId = agent.Id,
+            AgentDefinition = agent
+        };
+        WorkflowDefinition definition = new()
+        {
+            Id = Guid.NewGuid(),
+            Name = "resolver-dispatch",
+            ProjectId = projectId,
+            Steps = [step]
+        };
+        WorkflowExecution execution = new()
+        {
+            Id = executionId,
+            WorkflowDefinitionId = definition.Id,
+            ProjectId = projectId,
+            OrganizationId = organizationId,
+            Status = ExecutionStatus.Queued,
+            WorkflowDefinition = definition
+        };
+        db.AgentDefinitions.Add(agent);
+        db.WorkflowDefinitions.Add(definition);
+        db.WorkflowExecutions.Add(execution);
+        await db.SaveChangesAsync();
+
+        List<Observation> observations = [];
+        WorkflowExecutorService service = new(
+            scopeFactory: scopeFactory,
+            eventPublisher: new NoOpEventPublisher(),
+            logger: NullLogger<WorkflowExecutorService>.Instance,
+            executors: [new ObservingExecutor(StepType.ResolveRunTimeline, contextAccessor, tenant, observations)],
+            rabbitHelper: new RabbitMqHelper(new ConfigurationBuilder().Build()),
+            hardeningOptions: Options.Create(new WorkflowHardeningOptions()),
+            cancellationRegistry: new ExecutionCancellationRegistry());
+
+        await service.ExecuteAsync(executionId, "corr-resolver", CancellationToken.None);
+
+        observations.Should().ContainSingle().Which.StepType.Should().Be(StepType.ResolveRunTimeline);
+        observations[0].TenantOrganizationId.Should().Be(organizationId);
+    }
 }

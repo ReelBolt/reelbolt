@@ -304,6 +304,11 @@ public static class StepUsageProfiles
         StepType.DailiesRoom => Room(AgentType.TakeSelector, 1m, GenericLowFactor, GenericHighFactor,
             measured: false, "analogue: EditRoom x 1"),
 
+        // Team: a session of about twelve member turns over three crafts, four EditRooms' worth of tokens. Unmeasured; the real hold is
+        // TeamHold.Compute over the members' own profiles under the session ceiling.
+        StepType.Team => Room(AgentType.VideoEditDirector, 4m, GenericLowFactor, GenericHighFactor,
+            measured: false, "analogue: EditRoom x 4 (twelve turns over three crafts; unmeasured)"),
+
         StepType.DesignGraphic => GraphicDesigner,
         StepType.Revise => CompositionReviser,
 

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/governor"
+	"github.com/ReelBolt/reelbolt/runner/internal/governor"
 )
 
 // Inputs is everything the shell observed, at one instant.

@@ -11,7 +11,9 @@ public enum StepItemKind
     Line,
     Shot,
     Take,
-    Scene
+    Scene,
+    /// <summary>An item of a lane of the run timeline (appended): named by lane, item aliases and an instruction.</summary>
+    TimelineItem
 }
 
 /// <summary>The value type of one override key.</summary>
@@ -171,6 +173,62 @@ public static class StepChangeCapabilities
         CostNote: ScriptCostNote,
         AcceptsInstructionWithItems: true);
 
+    /// <summary>Longest lane or item alias a timeline-item request may name.</summary>
+    public const int MaxAliasLength = 64;
+
+    /// <summary>
+    /// The capability of a change request on items of the run timeline (a lane, item aliases, an instruction), for a step that WRITES a
+    /// lane of a timeline-render edition (<see cref="TimelineLaneWriters"/>). The writer re-runs with <c>CacheMode = Never</c> and the
+    /// request in its input, the shadow compile after it replaces its batch (the linked run builds the run timeline again from the
+    /// compile), the fold places every dependent action again, and only the render runs. Held and refunded on the existing linked-run
+    /// path: the writer at its own profile plus the render. Reached only through <see cref="For(StepType, AgentType?, bool)"/> with
+    /// <c>timelineEdition</c> true; <see cref="For(StepType)"/> and <see cref="ForAgent"/> never return it.
+    /// </summary>
+    public static readonly StepChangeCapability TimelineItems = new(
+        true,
+        null,
+        StepItemKind.TimelineItem,
+        [new ChangeOverrideSpec("lane", ChangeOverrideType.Enum, Values: [.. Enum.GetNames<ReelBolt.Shared.Workflows.RunTimeline.TimelineLane>()])],
+        false,
+        AcceptsInstructionWithItems: true);
+
+    /// <summary>The agent types whose decisions become lane batches in a timeline edition (the lane writers a request may name).</summary>
+    public static readonly IReadOnlySet<AgentType> TimelineLaneWriters = new HashSet<AgentType>
+    {
+        AgentType.VideoStoryEditor,
+        AgentType.SoundDesigner,
+        AgentType.MusicSupervisor,
+        AgentType.MotionDirector,
+        AgentType.MotionGraphicsPlanner,
+        AgentType.ColorGradeDirector,
+        AgentType.Colorist
+    };
+
+    /// <summary>True when the run has a render of its own run timeline (<c>useRunTimeline</c>): the run is on the new engine (<c>NewEngine</c>): the one definition of it.</summary>
+    public static bool RunsOnNewEngine(IEnumerable<WorkflowStep> steps) =>
+        steps.Any(s => s.StepType == StepType.TimelineRender && s.TimelineRenderConfigJson is { } json && UsesRunTimeline(json));
+
+    private static bool UsesRunTimeline(string json)
+    {
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty(ReelBolt.Shared.Workflows.RunTimeline.RunTimelineConfigKeys.UseRunTimeline, out JsonElement v) && v.ValueKind == JsonValueKind.True;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// <see cref="For(StepType, AgentType?)"/> that also knows the run is a timeline edition: an Agent step that writes a lane there
+    /// takes <see cref="TimelineItems"/>; every other answer, and every run that is not a timeline edition, is the existing one.
+    /// </summary>
+    public static StepChangeCapability For(StepType type, AgentType? agent, bool timelineEdition) =>
+        timelineEdition && type == StepType.Agent && agent is { } a && TimelineLaneWriters.Contains(a) ? TimelineItems : For(type, agent);
+
     private const string AnalysisAgent = "an analysis step: change what feeds it";
     private const string PlanningAgent = "a planning decision: change the script or footage it reads";
     private const string FilmAgent = "the film is changed through a composition revision";
@@ -241,6 +299,7 @@ public static class StepChangeCapabilities
         StepType.Conditional => StepChangeCapability.NotSupported(Routing),
         StepType.ForEach => StepChangeCapability.NotSupported(Routing),
         StepType.Parallel => StepChangeCapability.NotSupported(Routing),
+        StepType.Team => StepChangeCapability.NotSupported("a team of agents: change what its member steps produce"),
         StepType.ReviewLoop => StepChangeCapability.NotSupported(Routing),
         StepType.Extract => StepChangeCapability.NotSupported(Bookkeeping),
         StepType.ExtractFrame => StepChangeCapability.NotSupported(Bookkeeping),
@@ -256,7 +315,8 @@ public static class StepChangeCapabilities
         StepType.ColorGradeRoom => StepChangeCapability.NotSupported(NotBuilt),
         StepType.DailiesRoom => StepChangeCapability.NotSupported(NotBuilt),
         StepType.DesignGraphic => StepChangeCapability.NotSupported(NotBuilt),
-        StepType.TimelineRender => StepChangeCapability.NotSupported("the timeline is changed in the editor")
+        StepType.TimelineRender => StepChangeCapability.NotSupported("the timeline is changed in the editor"),
+        StepType.ResolveRunTimeline => StepChangeCapability.NotSupported("a deterministic cut-resolution step: change the decisions or analysis it reads")
         // No default arm on purpose: a step type added without a deliberate entry here throws, and the drift guard fails.
     };
 

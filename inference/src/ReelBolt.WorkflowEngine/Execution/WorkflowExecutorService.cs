@@ -12,8 +12,13 @@ using ReelBolt.Shared.IntegrationEvents;
 using ReelBolt.Shared.Metering;
 using ReelBolt.Shared.Skills;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.Workflows.Apps;
 using ReelBolt.Shared.Workflows.ChangeRequests;
 using ReelBolt.Shared.Workflows.Replay;
+using ReelBolt.Shared.Moderation;
+using ReelBolt.Shared.Workflows.RunTimeline;
+using ReelBolt.Shared.Workflows.RunTimeline.Tools;
+using ReelBolt.WorkflowEngine.Execution.RunTimeline;
 using ReelBolt.WorkflowEngine.Data;
 using ReelBolt.WorkflowEngine.Observability;
 using ReelBolt.WorkflowEngine.Agents.Tools;
@@ -77,8 +82,8 @@ public class WorkflowExecutorService
     // instance actually running the execution it's trying to cancel.
     private readonly ExecutionCancellationRegistry _cancellationRegistry;
 
-    // T-012: the bucket the delivering message said this run was admitted under (WorkflowExecutionRequested.AdmittedRunRateBucket),
-    // for the duration of one ExecuteAsync. T-015: a HINT only — the source of truth is the row's AdmittedRunRateBucket, which
+    // the bucket the delivering message said this run was admitted under (WorkflowExecutionRequested.AdmittedRunRateBucket),
+    // for the duration of one ExecuteAsync. a HINT only — the source of truth is the row's AdmittedRunRateBucket, which
     // every re-dispatch (recovery re-publish, REST retry) keeps; either one naming a non-paid bucket triggers the re-check.
     private string? _admittedRunRateBucket;
 
@@ -120,6 +125,9 @@ public class WorkflowExecutorService
     /// </summary>
     internal IReadOnlyList<TimeSpan> CreditCloseRetryDelays { get; init; } = [TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(1)];
 
+    /// <summary>The new engine switch as read at startup; it only decides the engine of a run that is being snapshotted now.</summary>
+    private readonly bool _newEngine;
+
     public WorkflowExecutorService(
         IServiceScopeFactory scopeFactory,
         IWorkflowEventPublisher eventPublisher,
@@ -134,8 +142,10 @@ public class WorkflowExecutorService
         IOptions<AgentInputBudgetOptions>? budgetOptions = null,
         ICreditGate? creditGate = null,
         IOptions<StepCreditOptions>? creditOptions = null,
-        ICreditHoldEstimator? creditHoldEstimator = null)
+        ICreditHoldEstimator? creditHoldEstimator = null,
+        Microsoft.Extensions.Configuration.IConfiguration? configuration = null)
     {
+        _newEngine = configuration is not null && ReelBolt.Shared.Workflows.Apps.NewEngine.IsEnabled(configuration);
         _scopeFactory = scopeFactory;
         _eventPublisher = eventPublisher;
         _logger = logger;
@@ -232,9 +242,9 @@ public class WorkflowExecutorService
     // virtual so WorkflowExecutionLivenessTests can substitute a stub body and exercise the
     // dispatch/liveness plumbing without a database, a bus, or any agents.
     /// <summary>
-    /// Runs the execution, first re-checking a run the assistant/MCP admitted under the FREE run-rate bucket (T-012):
+    /// Runs the execution, first re-checking a run the assistant/MCP admitted under the FREE run-rate bucket:
     /// if the steps loaded now classify as paid (the workflow changed after admission), the run fails with
-    /// <see cref="RunClassChangedException"/> before any step executes. T-015: the check reads the execution row's
+    /// <see cref="RunClassChangedException"/> before any step executes. the check reads the execution row's
     /// <see cref="WorkflowExecution.AdmittedRunRateBucket"/>; <paramref name="admittedRunRateBucket"/> (the message's copy)
     /// is a hint that can only ADD the check, never lift it. Null or "paid" on both is no check; any other value is
     /// checked like "free" (fail closed).
@@ -258,7 +268,7 @@ public class WorkflowExecutorService
         && RunRateClassifier.Classify(loadedSteps) == RunRateBucket.Paid;
 
     /// <summary>
-    /// T-015: the row's bucket and the message's hint, combined fail-closed: true when EITHER names a bucket other than
+    /// the row's bucket and the message's hint, combined fail-closed: true when EITHER names a bucket other than
     /// paid. Null on both (human REST starts, revisions, rows queued before the column existed) is paid: no check.
     /// </summary>
     internal static bool RunClassChanged(string? rowBucket, string? messageHint, IEnumerable<WorkflowStep> loadedSteps) =>
@@ -475,7 +485,7 @@ public class WorkflowExecutorService
             // one SaveChanges writes the new pointer together with the snapshot rows.
             if (archivedSnapshot)
                 execution.SnapshotDefinitionId = null;
-            runPlan = await ExecutionSnapshotter.PrepareAsync(db, execution, ct);
+            runPlan = await ExecutionSnapshotter.PrepareAsync(db, execution, ct, _newEngine);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -484,6 +494,15 @@ public class WorkflowExecutorService
             if (!_cancellationRegistry.IsShutdown(executionId))
                 await EndUnpreparedRunAsync(executionId, ExecutionStatus.Cancelled, FailureMessages.UserMessage(
                     FailureMessages.CancellationCode(_cancellationRegistry.GetReason(executionId))));
+            ReelBoltDiagnostics.ActiveWorkflows.Add(-1);
+            _cancellationRegistry.Remove(executionId);
+            return;
+        }
+        catch (NewEngineNotSupportedException notSupported)
+        {
+            // The switch (or the recipe) changed between the start and the claim: refused before the first step, typed, never the generic snapshot failure.
+            _logger.LogWarning("Execution {ExecutionId} cannot start under the new engine switch: {Code}", executionId, notSupported.Code);
+            await EndUnpreparedRunAsync(executionId, ExecutionStatus.Failed, notSupported.Message);
             ReelBoltDiagnostics.ActiveWorkflows.Add(-1);
             _cancellationRegistry.Remove(executionId);
             return;
@@ -575,9 +594,9 @@ public class WorkflowExecutorService
 
         try
         {
-            // T-012: a run admitted as free is re-classified over the steps actually loaded, before any step runs
+            // a run admitted as free is re-classified over the steps actually loaded, before any step runs
             // (nothing is held or charged yet: holds are taken per step, inside the loop below). The failure path below
-            // marks it Failed and publishes it. T-015: the row is the source of truth, so a recovery re-publish or a retry
+            // marks it Failed and publishes it. the row is the source of truth, so a recovery re-publish or a retry
             // whose message carries no bucket is still checked.
             if (RunClassChanged(execution.AdmittedRunRateBucket, _admittedRunRateBucket, steps))
             {
@@ -592,8 +611,12 @@ public class WorkflowExecutorService
             int currentStepIndex = 0;
             ReviewExhausted? worstReviewExhausted = null;
             var stepOutputHistory = new List<StepOutputHistoryEntry>();
+            // A run whose newest VideoAnalyze result is a receipt gives its agents the analysis read tools (AnalysisReadAmbient).
+            using IDisposable analysisReadScope = AnalysisReadAmbient.Enter(new AnalysisReadRunState(
+                () => AnalysisReadAmbient.NewestAnalysisIsReceipt(stepOutputHistory, steps),
+                scope.ServiceProvider.GetService<Agents.Tools.IAgentToolProvider>()));
 
-            // T-007: numbers from the passes of the current ReviewLoop that already ran. Kept here
+            // numbers from the passes of the current ReviewLoop that already ran. Kept here
             // because a loop-back prunes those passes' outputs from stepOutputHistory, so the
             // reviewer would otherwise have no memory that the edit has been shrinking. Cleared
             // when the loop passes or exhausts (the same point pendingReviewFeedback is cleared).
@@ -833,7 +856,7 @@ public class WorkflowExecutorService
                 }
 
                 string? initialInputJson = ResolveInputJsonForPersistence(context.LastResolvedAgentInput, accumulatedOutput);
-                // T-007: a ReviewLoop's earlier-pass block is part of what the reviewer reads, so a
+                // a ReviewLoop's earlier-pass block is part of what the reviewer reads, so a
                 // cache key (only reachable via an explicit CacheMode=Always; ReviewLoop is not
                 // cacheable by default) must reflect it. Null on the first pass, so a one-pass run's
                 // cache-key input is byte-identical to before.
@@ -1023,6 +1046,17 @@ public class WorkflowExecutorService
                         await EnsureLeaseHeldAsync(executionId, ct);
                         creditReservation = await ReserveStepCreditsAsync(execution, steps, step, stepResult, ct);
                         context.CreditHoldMillis = creditReservation.ReservationId is null ? null : creditReservation.ReservedMillis;
+                        if (step.StepType == StepType.Team && _creditGate is not null)
+                        {
+                            context.TeamExtensionHolds = new Team.CreditGateExtensionHolds(_creditGate, execution, stepResult.Id, _logger);
+                        }
+
+                        if (step.StepType == StepType.Team && _creditHoldEstimator is not null)
+                        {
+                            context.TeamSeatHoldsMillis = await _creditHoldEstimator
+                                .RunTeamSeatHoldsAsync(execution.OrganizationId, steps, RunStyleOverrides.OutputResolutionOf(execution), ct)
+                                .ConfigureAwait(false);
+                        }
 
                         WebSearchCallCounter? searchCounter = scope.ServiceProvider.GetService<IWorkflowExecutionContextAccessor>()?.Current?.RunWebSearchCalls;
                         int searchesBefore = searchCounter is null ? 0 : Volatile.Read(ref searchCounter.Count);
@@ -1071,6 +1105,7 @@ public class WorkflowExecutorService
                     stepResult.Output = result.Output;
                     stepResult.TokensUsed = result.TokensUsed;
                     ApplyTokenSplit(stepResult, result);
+                    ApplyLoopFacts(stepResult, context.LoopFacts);
                     stepResult.DurationMs = result.DurationMs;
                     stepResult.InputJson = ResolveInputJsonForPersistence(context.LastResolvedAgentInput, accumulatedOutput);
                     stepResult.OutputJson = EnsureJsonForJsonbColumn(result.Output);
@@ -1215,14 +1250,14 @@ public class WorkflowExecutorService
                 string outputJsonForPersistence = Shared.Workflows.Review.ReviewEngineRecord.Without(result.Output);
 
                 _logger.LogDebug(
-                    "Persisting step result for execution {ExecutionId}, step {StepOrder} ({StepType}). InputJsonValid={InputJsonValid}, OutputJsonValid={OutputJsonValid}, InputPreview={InputPreview}, OutputPreview={OutputPreview}",
+                    "Persisting step result for execution {ExecutionId}, step {StepOrder} ({StepType}). InputJsonValid={InputJsonValid}, OutputJsonValid={OutputJsonValid}, InputChars={InputChars}, OutputChars={OutputChars}",
                     executionId,
                     step.StepOrder,
                     step.StepType,
                     IsValidJson(inputJsonForPersistence),
                     IsValidJson(outputJsonForPersistence),
-                    CreateLogPreview(inputJsonForPersistence, 250),
-                    CreateLogPreview(outputJsonForPersistence, 250));
+                    inputJsonForPersistence?.Length ?? 0,
+                    outputJsonForPersistence.Length);
 
                 // Persist final state to the previously inserted running step row (a reused dispatch
                 // has none: its recorded row is left exactly as the dispatch that ran it wrote it)
@@ -1231,6 +1266,7 @@ public class WorkflowExecutorService
                     stepResult.Output = result.Output;
                     stepResult.TokensUsed = result.TokensUsed;
                     ApplyTokenSplit(stepResult, result);
+                    ApplyLoopFacts(stepResult, context.LoopFacts);
                     stepResult.DurationMs = result.DurationMs;
                     stepResult.InputJson = inputJsonForPersistence;
                     stepResult.OutputJson = EnsureJsonForJsonbColumn(outputJsonForPersistence);
@@ -1287,7 +1323,8 @@ public class WorkflowExecutorService
                         ReviewLoopStepExecutor.CappedReviewScore scored =
                             ReviewLoopStepExecutor.ScoreReview(result.Output, context.AccumulatedOutput, step.AgentDefinition?.AgentType,
                                 visualCheckEnabled: ReviewLoopStepExecutor.VisualCheckEnabled(step),
-                                renderQualityEnabled: ReviewLoopStepExecutor.RenderQualityEnabled(step));
+                                renderQualityEnabled: ReviewLoopStepExecutor.RenderQualityEnabled(step),
+                                speechCap: ReviewLoopStepExecutor.SpeechCap(step));
                         pendingReviewFeedback = ReviewLoopStepExecutor.ExtractFeedbackSummary(
                             result.Output, minScore, scored, step.AgentDefinition?.AgentType);
                         pendingReviewScore = scored.Score;
@@ -1295,7 +1332,7 @@ public class WorkflowExecutorService
                         pendingReviewFeedbackMinStepOrder = steps[result.NextStepIndex].StepOrder;
                         pendingReviewFeedbackMaxStepOrderExclusive = step.StepOrder;
 
-                        // T-007: keep this pass's numbers for the next pass. They are read from
+                        // keep this pass's numbers for the next pass. They are read from
                         // context.AccumulatedOutput (the plan/cut the reviewer judged), never from
                         // an encoded file, so T-004's plan-only passes work. Null for a prior output
                         // that is not a compile summary, which leaves the next prompt unchanged.
@@ -1347,14 +1384,14 @@ public class WorkflowExecutorService
                 {
                     _logger.LogError(
                         ex,
-                        "Failed persisting step result for execution {ExecutionId}, step {StepOrder} ({StepType}). InputJsonValid={InputJsonValid}, OutputJsonValid={OutputJsonValid}, InputPreview={InputPreview}, OutputPreview={OutputPreview}",
+                        "Failed persisting step result for execution {ExecutionId}, step {StepOrder} ({StepType}). InputJsonValid={InputJsonValid}, OutputJsonValid={OutputJsonValid}, InputChars={InputChars}, OutputChars={OutputChars}",
                         executionId,
                         step.StepOrder,
                         step.StepType,
                         IsValidJson(inputJsonForPersistence),
                         IsValidJson(outputJsonForPersistence),
-                        CreateLogPreview(inputJsonForPersistence, 250),
-                        CreateLogPreview(outputJsonForPersistence, 250));
+                        inputJsonForPersistence?.Length ?? 0,
+                        outputJsonForPersistence.Length);
                     throw;
                 }
 
@@ -1533,10 +1570,10 @@ public class WorkflowExecutorService
             execution.CompletedAt = DateTime.UtcNow;
             execution.CurrentStepId = null;
             _logger.LogDebug(
-                "Persisting execution completion for execution {ExecutionId}. ResultJsonValid={ResultJsonValid}, ResultPreview={ResultPreview}",
+                "Persisting execution completion for execution {ExecutionId}. ResultJsonValid={ResultJsonValid}, ResultChars={ResultChars}",
                 executionId,
                 IsValidJson(execution.ResultJson),
-                CreateLogPreview(execution.ResultJson, 250));
+                execution.ResultJson?.Length ?? 0);
 
             try
             {
@@ -1546,10 +1583,10 @@ public class WorkflowExecutorService
             {
                 _logger.LogError(
                     ex,
-                    "Failed persisting execution completion for execution {ExecutionId}. ResultJsonValid={ResultJsonValid}, ResultPreview={ResultPreview}",
+                    "Failed persisting execution completion for execution {ExecutionId}. ResultJsonValid={ResultJsonValid}, ResultChars={ResultChars}",
                     executionId,
                     IsValidJson(execution.ResultJson),
-                    CreateLogPreview(execution.ResultJson, 250));
+                    execution.ResultJson?.Length ?? 0);
                 throw;
             }
             await _eventPublisher.PublishExecutionCompletedAsync(execution, ct);
@@ -1778,6 +1815,120 @@ public class WorkflowExecutorService
         }
     }
 
+    /// <summary>
+    /// Runs one attempt of a step. A step that declares lanes, in a run that has a timeline, gets the timeline tools
+    /// (a <see cref="RunTimelineHost"/> entered as the step's ambient, writing only the step's declared lanes and
+    /// reading only the lanes it reads); its buffered actions are committed once, as one batch, when the attempt
+    /// succeeds, and thrown away when it fails or throws (a retry starts from a fresh host). Any other step, and a run
+    /// with no timeline, runs exactly as before. Internal for tests.
+    /// </summary>
+    internal async Task<StepExecutionResult> ExecuteWithTimelineAsync(
+        IStepExecutor executor, StepExecutionContext context, WorkflowStep step, CancellationToken ct)
+    {
+        StepLaneDeclaration lanes = StepLaneDeclaration.Read(step);
+        if (!lanes.Declared || _scopeFactory is null)
+            return await executor.ExecuteAsync(context);
+
+        using IServiceScope scope = _scopeFactory.CreateScope();
+        IRunTimelineStore? store = scope.ServiceProvider.GetService<IRunTimelineStore>();
+        IRunTimelineWriter? writer = scope.ServiceProvider.GetService<IRunTimelineWriter>();
+        if (store is null || writer is null || await store.GetHeadAsync(context.Execution.Id, ct) is null)
+            return await executor.ExecuteAsync(context);
+
+        // Fail closed: no moderation gate, no host (so no tools), rather than text written unmoderated.
+        IContentModerationGate? gate = scope.ServiceProvider.GetService<IContentModerationGate>();
+        // The same for the preview: without it the host would skip every write-time refusal.
+        IRunTimelinePreview? preview = scope.ServiceProvider.GetService<IRunTimelinePreview>();
+        if (gate is null || preview is null)
+            return await executor.ExecuteAsync(context);
+
+        RunTimelineHead? head = await store.GetHeadAsync(context.Execution.Id, ct);
+        IReadOnlyList<TimelineBatch> live = await store.ListBatchesAsync(context.Execution.Id, includeSuperseded: false, ct);
+        IReadOnlySet<string> offered = OfferedTimelineIds(context, step, head, live);
+        ModerationAttribution attribution = new(
+            context.Execution.OrganizationId, context.Execution.ProjectId, context.Execution.InitiatedByUserId,
+            context.Execution.Id, context.StepResultId, ModerationSurface.GeneratedText, ModerationContentKind.Text);
+
+        RunTimelineHost host = new(
+            store, writer, context.Execution.Id, context.StepResultId, step.Id,
+            step.AgentDefinition?.AgentType.ToString() ?? step.StepType.ToString(),
+            lanes.WriteAuthority, readableLanes: lanes.Reads, offeredIds: offered,
+            moderator: new GateTimelineTextModerator(gate, attribution), preview: preview);
+
+        StepExecutionResult result;
+        using (TimelineStepAmbient.Enter(host))
+            result = await executor.ExecuteAsync(context);
+
+        if (result.Status == StepStatus.Failed)
+            return result;
+
+        TimelineCommitResult? flushed = await host.FlushAsync(ct);
+        if (flushed is not { Ok: false })
+            return result;
+
+        // The attempt is refused and refunded and keeps nothing: a film it uploaded is deleted too. The executor reports the
+        // film on its result (it reads it from the attempt's own context, which is dropped when the attempt ends), so the
+        // result is where the upload is found. The attempt's context is new every time, so nothing carries over to a retry.
+        if (result.OutputStorageKey is { } uploaded && scope.ServiceProvider.GetService<IRefusedRenderDiscarder>() is { } discarder)
+            await discarder.DiscardAsync(context.Execution.ProjectId, context.Execution.Id, context.StepResultId, uploaded, CancellationToken.None);
+
+        return TimelineFlushFailure(result, flushed);
+    }
+
+    /// <summary>
+    /// A refused step-end commit fails the step: the writes would be lost and the step would still read Completed. Every
+    /// refusal is classed PlatformInternal, so the hold is released or refunded (a model's own invalid write is not the
+    /// customer's fault either, as with SCRIPT_REWRITE_INVALID). A stale head and an unavailable store are worth another
+    /// attempt, which starts from a fresh host.
+    /// </summary>
+    internal static StepExecutionResult TimelineFlushFailure(StepExecutionResult result, TimelineCommitResult flushed)
+    {
+        TimelineRefusalReason reason = flushed.Refusal ?? TimelineRefusalReason.StoredDataUnreadable;
+        bool retryable = reason is TimelineRefusalReason.StaleBase or TimelineRefusalReason.StoredDataUnreadable;
+        string message = $"The step's timeline writes were refused ({reason}) and were not applied.";
+        // A refused (and refunded) step keeps nothing of value: no output, artifact, transcript, tool trace or reasoning, so a
+        // refusal provoked on purpose cannot be used to take the agent's work for free. Only the usage, the failure code, the
+        // class and a fixed message stay.
+        return new StepExecutionResult
+        {
+            Output = string.Empty,
+            NextStepIndex = result.NextStepIndex,
+            NewIterationCount = result.NewIterationCount,
+            TokensUsed = result.TokensUsed,
+            InputTokens = result.InputTokens,
+            OutputTokens = result.OutputTokens,
+            PrimaryProviderId = result.PrimaryProviderId,
+            PrimaryModelName = result.PrimaryModelName,
+            DurationMs = result.DurationMs,
+            AttemptCount = result.AttemptCount,
+            RetryCount = result.RetryCount,
+            OutputStorageKey = null,
+            ArtifactStorageKey = null,
+            ChatTranscriptJson = null,
+            Status = StepStatus.Failed,
+            ErrorDetails = message,
+            // Every kind is the platform's class, so the hold is refunded: a model's own invalid write is not the customer's fault.
+            FailureClass = FailureClass.PlatformInternal,
+            FailureCode = "TIMELINE_COMMIT_REFUSED",
+            UserMessage = message,
+            Retryable = retryable
+        };
+    }
+
+    /// <summary>
+    /// The ids a declared step's tools may name. Only the engine-made analysis artifacts count (the output of earlier
+    /// <c>VideoAnalyze</c> steps), never an agent's own output. Internal for tests.
+    /// </summary>
+    internal static IReadOnlySet<string> OfferedTimelineIds(
+        StepExecutionContext context, WorkflowStep step, RunTimelineHead? head, IReadOnlyList<TimelineBatch> live)
+    {
+        HashSet<int> analysisOrders = [.. context.AllSteps.Where(s => s.StepType == StepType.VideoAnalyze && s.StepOrder < step.StepOrder).Select(s => s.StepOrder)];
+        return TimelineOfferedIds.Collect(
+            head?.DocumentJson,
+            context.StepOutputHistory.Where(h => analysisOrders.Contains(h.StepOrder)).Select(h => h.Output),
+            live);
+    }
+
     internal async Task<StepExecutionResult> ExecuteStepWithRetryAsync(
         IStepExecutor executor,
         StepExecutionContext context,
@@ -1800,7 +1951,7 @@ public class WorkflowExecutorService
                 maxRetries);
             try
             {
-                StepExecutionResult result = await executor.ExecuteAsync(context);
+                StepExecutionResult result = await ExecuteWithTimelineAsync(executor, context, step, ct);
 
                 // Check if step failed
                 if (result.Status == StepStatus.Failed)
@@ -2004,6 +2155,25 @@ public class WorkflowExecutorService
         stepResult.OutputTokens = result.OutputTokens;
         stepResult.PrimaryProviderId = result.PrimaryProviderId;
         stepResult.PrimaryModelName = result.PrimaryModelName;
+    }
+
+    /// <summary>
+    /// Copies the step's loop facts onto the persisted row. Null for a step that made no model call,
+    /// so it never writes a zero for work that did not happen.
+    /// </summary>
+    internal static void ApplyLoopFacts(WorkflowStepResult stepResult, StepLoopFacts facts)
+    {
+        if (!facts.HasData)
+            return;
+
+        stepResult.CachedInputTokens = facts.CachedInputTokens;
+        stepResult.ModelCalls = facts.ModelCalls;
+        stepResult.ToolCallCount = facts.ToolCallCount;
+        stepResult.InputChars = facts.InputChars;
+        stepResult.PeakContextChars = facts.PeakContextChars;
+        stepResult.CharsCompacted = facts.CharsCompacted;
+        stepResult.CompactedCalls = facts.CompactedCalls;
+        stepResult.IterationCapReached = facts.IterationCapReached;
     }
 
     /// <summary>
@@ -2585,7 +2755,7 @@ public class WorkflowExecutorService
                 }
             }
 
-            // T-108: an AudioGenerate step likewise, from its takes x the chosen model's billed units at the
+            // an AudioGenerate step likewise, from its takes x the chosen model's billed units at the
             // price row its MusicGenMinutes/SoundEffectGenSeconds settlement uses; the fallback is the same.
             if (step.StepType == StepType.AudioGenerate)
             {
@@ -2599,6 +2769,19 @@ public class WorkflowExecutorService
 
                 long? declared = await _creditHoldEstimator
                     .TryAudioGenerateHoldMillisAsync(pricedConfig, ct)
+                    .ConfigureAwait(false);
+
+                if (declared is { } millis)
+                {
+                    return Math.Max(0, millis);
+                }
+            }
+
+            if (step.StepType == StepType.Voiceover)
+            {
+                string? changeOverrides = (await ResolveChangeRowAsync(execution, step, ct).ConfigureAwait(false))?.OverridesJson;
+                long? declared = await _creditHoldEstimator
+                    .TryVoiceoverHoldMillisAsync(step.VoiceoverConfigJson, execution.ProjectId, changeOverrides, ct)
                     .ConfigureAwait(false);
 
                 if (declared is { } millis)
@@ -2654,6 +2837,9 @@ public class WorkflowExecutorService
             IReadOnlyList<WorkflowStep> run = runSteps
                 ?? execution.WorkflowDefinition?.Steps.OrderBy(s => s.StepOrder).ToList()
                 ?? [step];
+
+            // A Team step's hold (its seats' turn worst cases under its ceiling) comes out of the plan below, like every other step's.
+
             // The run's pace, so the plan leaves a skipped planner out exactly as the API's estimate does.
             using IDisposable runPace = ReelBolt.Shared.Metering.DynamicsPlannerPricing.Enter(RunStyleOverrides.EffectiveDynamics(execution) is not null);
             long estimated = await _creditHoldEstimator
@@ -3342,8 +3528,42 @@ public class WorkflowExecutorService
                 step.StepType, step.AgentDefinition?.AgentType),
             ProjectFileFingerprint = fingerprint,
             UpstreamDigest = upstreamDigest,
+            TimelineState = await TimelineStateAsync(services, execution, step, upstreamDigest, ct),
             WorkflowDefinitionId = execution.WorkflowDefinitionId
         };
+    }
+
+    /// <summary>
+    /// The timeline component of a step's key (<see cref="StepCacheKeyInputs.TimelineState"/>): null, so the key is
+    /// byte-identical to before, only for a step that declares no lanes. A declared step always has one: the digest of
+    /// the lanes it reads at the head revision (a run with no timeline yet has empty lanes), the analysis it reads (the
+    /// upstream digest covers the earlier analyses and the writers of the lanes it reads, by the lane edges of the
+    /// dependency graph) and the current compiler revision. A run whose timeline is held (quarantined) gets a state
+    /// no other run can share, so it never hits. Internal for tests.
+    /// </summary>
+    internal static async Task<string?> TimelineStateAsync(
+        IServiceProvider? services, WorkflowExecution execution, WorkflowStep step, string? analysisDigest, CancellationToken ct)
+    {
+        StepLaneDeclaration lanes = StepLaneDeclaration.Read(step);
+        if (!lanes.Declared)
+            return null;
+
+        IReadOnlyDictionary<TimelineLane, string> content = new Dictionary<TimelineLane, string>();
+        if (services?.GetService(typeof(IRunTimelineStore)) is IRunTimelineStore store)
+        {
+            if (await store.IsQuarantinedAsync(execution.Id, ct))
+                return "held:" + Guid.NewGuid().ToString("N");
+
+            RunTimelineHead? head = await store.GetHeadAsync(execution.Id, ct);
+            if (head is not null)
+            {
+                RunTimelineHead? seed = await store.GetSnapshotAsync(execution.Id, 0, ct);
+                IReadOnlyList<TimelineBatch> live = await store.ListBatchesAsync(execution.Id, includeSuperseded: false, ct);
+                content = TimelineLaneProjection.Project(live, head.Revision, seed?.DocumentJson);
+            }
+        }
+
+        return TimelineLaneDigest.Compute(lanes.Reads, content, analysisDigest, TimelineCompilerRevision.Current);
     }
 
     /// <summary>
@@ -3537,7 +3757,8 @@ public class WorkflowExecutorService
                 step.AudioGenerateConfigJson,
                 step.AudioCleanupConfigJson,
                 step.VideoEnhanceConfigJson,
-                step.ImageGenerateConfigJson),
+                step.ImageGenerateConfigJson,
+                step.DailiesRoomConfigJson),
             ct);
     }
 
@@ -3728,7 +3949,7 @@ public class WorkflowExecutorService
 }
 
 /// <summary>
-/// T-012: the run was admitted under the free run-rate bucket, and the steps the engine loaded are paid (the workflow
+/// the run was admitted under the free run-rate bucket, and the steps the engine loaded are paid (the workflow
 /// changed between admission and the run). Thrown before the first step, so nothing ran and nothing was charged.
 /// </summary>
 public sealed class RunClassChangedException : InvalidOperationException

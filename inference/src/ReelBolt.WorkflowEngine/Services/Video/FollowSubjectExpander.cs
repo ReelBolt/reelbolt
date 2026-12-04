@@ -236,7 +236,7 @@ internal static class FollowSubjectExpander
     private static FollowSubjectReportEntry Skipped(string trackId, int sourceIndex, string reason) =>
         new(trackId, sourceIndex, false, reason, 0, false, [], 0, 0, 0);
 
-    private static bool TryResolve(
+    internal static bool TryResolve(
         VideoAnalysisArtifact artifact, string trackId, out int sourceIndex, out double startSec, out double endSec,
         out IReadOnlyList<SubjectSample>? samples)
     {
@@ -254,6 +254,17 @@ internal static class FollowSubjectExpander
                 return false;
             (sourceIndex, startSec, endSec) = (track.SourceIndex, track.StartSec, track.EndSec);
             samples = SubjectPathAdapters.FromInsertTrack(track);
+            return true;
+        }
+
+        if (trackId[0] == 'u')
+        {
+            VideoCursorTrack? track = artifact.CursorTracks?.FirstOrDefault(t =>
+                t is not null && string.Equals(t.Id, trackId, StringComparison.Ordinal));
+            if (track is null)
+                return false;
+            (sourceIndex, startSec, endSec) = (track.SourceIndex, track.StartSec, track.EndSec);
+            samples = CursorTrackDeriver.ToSubjectSamples(track);
             return true;
         }
 

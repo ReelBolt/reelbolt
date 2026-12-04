@@ -566,7 +566,7 @@ public class CaptionCompileTests
     {
         VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-        VideoCompileStepExecutor.ResetPerspectiveAvailabilityCacheForTests();
+        ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
 
         var toolRunner = new Mock<IVideoToolRunner>();

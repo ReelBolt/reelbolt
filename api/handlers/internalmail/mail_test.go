@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/services"
+	"github.com/ReelBolt/reelbolt/services"
 )
 
 type captured struct {
@@ -431,5 +431,46 @@ func TestDigestFieldIgnoredForOtherTemplates(t *testing.T) {
 	rec := send(t, "Bearer s3cret", `{"to":"ada@example.com","template":"export_ready","data":{"name":"Ada","link":"https://reelbolt.test/x","expiresIn":"7 days","digest":{"windowHours":1}}}`)
 	if rec.Code != 202 || (*sent)[0].data.Digest != nil {
 		t.Fatalf("got %d, digest forwarded: %+v", rec.Code, *sent)
+	}
+}
+
+const alertBody = `"template":"operator_alert","data":{"alert":{"kind":"backup_failed","observedAt":"2026-11-27 06:30 UTC","lastBackup":"dumps/x.tar.age","ageHours":27,"detail":"d","host":"h"}}`
+
+func TestOperatorAlertRelayRules(t *testing.T) {
+	sent := withDeps(t, "s3cret", true)
+	d.userExists = func(string) (bool, error) { t.Fatal("account lookup consulted"); return false, nil }
+	d.userLocale = func(string) string { t.Fatal("locale lookup consulted"); return "" }
+
+	// Unset address: refused.
+	d.operatorEmail = func() string { return "" }
+	if rec := send(t, "Bearer s3cret", `{"to":"ops@example.com",`+alertBody+`}`); rec.Code != 403 {
+		t.Fatalf("unset: got %d", rec.Code)
+	}
+	d.operatorEmail = func() string { return "ops@example.com" }
+	for _, to := range []string{"ada@example.com", "ops@example.com.evil.test", "opſ@example.com"} {
+		if rec := send(t, "Bearer s3cret", `{"to":"`+to+`",`+alertBody+`}`); rec.Code != 403 {
+			t.Fatalf("%s: got %d", to, rec.Code)
+		}
+	}
+	// Unknown kind and nil alert: 400, nothing sent.
+	bad := `{"to":"ops@example.com","template":"operator_alert","data":{"alert":{"kind":"nope"}}}`
+	if rec := send(t, "Bearer s3cret", bad); rec.Code != 400 {
+		t.Fatalf("kind: got %d", rec.Code)
+	}
+	for _, k := range []string{" backup_failed", "backup_failed ", "Backup_Failed"} {
+		b := `{"to":"ops@example.com","template":"operator_alert","data":{"alert":{"kind":"` + k + `"}}}`
+		if rec := send(t, "Bearer s3cret", b); rec.Code != 400 {
+			t.Fatalf("kind %q: got %d", k, rec.Code)
+		}
+	}
+	if rec := send(t, "Bearer s3cret", `{"to":"ops@example.com","template":"operator_alert","data":{}}`); rec.Code != 400 {
+		t.Fatalf("nil: got %d", rec.Code)
+	}
+	if len(*sent) != 0 {
+		t.Fatalf("refused alert sent: %+v", *sent)
+	}
+	rec := send(t, "Bearer s3cret", `{"to":"Ops@Example.com",`+alertBody+`}`)
+	if rec.Code != 202 || len(*sent) != 1 || (*sent)[0].tmpl != services.TemplateOperatorAlert || (*sent)[0].to != "ops@example.com" || (*sent)[0].data.Alert == nil {
+		t.Fatalf("got %d, sent %+v", rec.Code, *sent)
 	}
 }

@@ -8,7 +8,7 @@ package main
 import (
 	"fmt"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/telemetry"
+	"github.com/ReelBolt/reelbolt/runner/internal/telemetry"
 )
 
 func main() { fmt.Println(telemetry.CollectorEndpoint) }

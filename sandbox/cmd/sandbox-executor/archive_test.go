@@ -17,7 +17,7 @@ import (
 
 	"github.com/gorilla/mux"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/container"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/container"
 )
 
 const secondExecutionID = "22222222-2222-2222-2222-222222222222"

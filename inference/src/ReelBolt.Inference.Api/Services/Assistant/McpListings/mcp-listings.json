@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "listings": {
+    "claude": { "excludeCategories": ["generate-video", "generate-audio", "generate-image", "likeness", "admin", "social", "library-voice"], "excludeTools": [], "policySource": "docs/mcp-directories.md#claude" },
+    "chatgpt": { "excludeCategories": ["admin", "social", "library-voice"], "excludeTools": [], "policySource": "docs/mcp-directories.md#chatgpt" },
+    "microsoft": { "excludeCategories": ["admin", "social", "library-voice"], "excludeTools": [], "policySource": "docs/mcp-directories.md#microsoft" },
+    "gemini": { "excludeCategories": ["admin", "social", "library-voice"], "excludeTools": [], "policySource": "docs/mcp-directories.md#gemini" },
+    "cursor": { "excludeCategories": ["admin", "social", "library-voice"], "excludeTools": [], "policySource": "docs/mcp-directories.md#cursor" },
+    "vscode": { "excludeCategories": ["admin", "social", "library-voice"], "excludeTools": [], "policySource": "docs/mcp-directories.md#vscode" },
+    "community": { "excludeCategories": ["admin", "social", "library-voice"], "excludeTools": [], "policySource": "docs/mcp-directories.md#community" }
+  }
+}

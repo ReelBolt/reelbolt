@@ -112,10 +112,10 @@ public class ReframeGeometryTests
     [Fact]
     public void Applying_a_window_to_a_fit_maps_the_windows_edges_onto_the_fitted_picture()
     {
-        var fit = new VideoCompileStepExecutor.SourceCanvasFit(10, 20, 960, 540);
+        var fit = new SourceCanvasFit(10, 20, 960, 540);
         var px = new ReframePixelWindow(480, 270, 960, 540); // a 2x zoom on the centre of 1920x1080
 
-        VideoCompileStepExecutor.SourceCanvasFit zoomed = ReframeGeometry.Apply(fit, px, 1920, 1080);
+        SourceCanvasFit zoomed = ReframeGeometry.Apply(fit, px, 1920, 1080);
 
         // Source pixel 480 (normalized 0.25) -> the fitted picture's left edge; 1440 (0.75) -> its right edge.
         (zoomed.OffsetX + 0.25 * zoomed.Width).Should().BeApproximately(10, 1e-9);

@@ -1,0 +1,51 @@
+name: Accessibility barrier
+description: Report a barrier, or ask for help using ReelBolt with a disability or assistive technology
+title: "[accessibility] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting this. You do not need to say anything about your disability, a diagnosis or other personal information. If you would rather not use GitHub, email **support@reelbolt.ai** instead. See [ACCESSIBILITY.md](https://github.com/ReelBolt/reelbolt/blob/main/ACCESSIBILITY.md) for how we respond and how quickly.
+  - type: textarea
+    id: what
+    attributes:
+      label: What you were trying to do, and what went wrong
+      description: Describe the task and the barrier in your own words. No standards codes are needed.
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: |
+        **Issues and attachments here are public and permanent.** Before you paste or attach anything, remove passwords, tokens, customer names, email addresses and anything else personal, and crop screenshots to the relevant area. If you cannot share something safely, email **support@reelbolt.ai** instead.
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: The page path or screen name only, for example `/app/editor`, "Dashboard → Settings" or "the video editor". Do not paste a full address — remove everything after the site name, including the `?` and `#` parts — and never include a password-reset, invite or other signed link.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The steps that lead to the barrier. Keep out anything personal or secret.
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system, browser and assistive technology (with versions)
+      description: Optional. Anything you write here is public. If your report involves disability or health, email support@reelbolt.ai privately instead. For example "Windows 11, Firefox 128, NVDA 2024.4".
+  - type: dropdown
+    id: severity
+    attributes:
+      label: How much does it block you?
+      description: Pick the closest match. We may adjust it during triage.
+      options:
+        - Critical - I cannot complete a core task
+        - Serious - significant difficulty, but I found a workaround
+        - Moderate - an annoyance or an inconsistent experience
+        - Minor - a small issue with little impact
+    validations:
+      required: true
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshot or recording (optional)
+      description: Optional. Issues and attachments are public and permanent, so remove or crop anything personal before attaching. Only share one if you are comfortable making it public.

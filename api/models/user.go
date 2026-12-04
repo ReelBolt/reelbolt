@@ -39,6 +39,10 @@ type ApplicationUser struct {
 	// user's media to AI services for a run they start. Off by default; the Inference API reads it
 	// live on every such call. EF-owned column, never migrated here.
 	McpMediaEgressEnabled bool `gorm:"column:mcp_media_egress_enabled"`
+	// McpPaidToolsEnabled is the per-user opt-in that lets connected tools (MCP) start paid runs.
+	// Off by default; the Inference API reads it per call. Inference-owned column (migration
+	// AddMcpPaidToolsSetting), never migrated here.
+	McpPaidToolsEnabled bool `gorm:"column:mcp_paid_tools_enabled"`
 
 	// Locale is the user's saved UI/e-mail language (application_users.locale, nullable; nil =
 	// default). Validated against services/locales.json before it is stored.

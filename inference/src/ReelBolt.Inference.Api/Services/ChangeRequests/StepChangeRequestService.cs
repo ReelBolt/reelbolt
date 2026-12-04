@@ -124,10 +124,11 @@ public sealed partial class StepChangeRequestService : IStepChangeRequestService
             return loaded.StatusCode == 404 ? null : new StepChangeCapabilitiesResponse(executionId, false, []);
 
         bool finished = StepChangeRequestSources.IsFinished(source.Execution.Status);
+        bool timelineEdition = StepChangeCapabilities.RunsOnNewEngine(source.Steps);
 
         // Items come from the stored output of the supported steps only (a row column, never a storage key).
         HashSet<Guid> wanted = [.. source.Results.Values
-            .Where(r => StepChangeCapabilities.For(r.Step.StepType, AgentTypeOf(r.Step)) is { Supported: true, ItemKind: not StepItemKind.None })
+            .Where(r => StepChangeCapabilities.For(r.Step.StepType, AgentTypeOf(r.Step), timelineEdition) is { Supported: true, ItemKind: not StepItemKind.None })
             .Select(r => r.StepResultId)];
         Dictionary<Guid, string?> outputs = wanted.Count == 0
             ? []
@@ -139,7 +140,7 @@ public sealed partial class StepChangeRequestService : IStepChangeRequestService
         List<StepChangeStepCapabilityResponse> steps = [];
         foreach (StepChangeResult result in source.Results.Values.OrderBy(r => r.StepOrder))
         {
-            StepChangeCapability cap = StepChangeCapabilities.For(result.Step.StepType, AgentTypeOf(result.Step));
+            StepChangeCapability cap = StepChangeCapabilities.For(result.Step.StepType, AgentTypeOf(result.Step), timelineEdition);
             bool film = source.IsFilmStep(result, project.Id);
             string? route = film ? StepChangeCapabilities.CompositionRevisionRoute : cap.Route;
 
@@ -628,7 +629,7 @@ public sealed partial class StepChangeRequestService : IStepChangeRequestService
                 .Where(r => r.Id == target.StepResultId && r.WorkflowExecutionId == source.Execution.Id)
                 .Select(r => r.OutputJson)
                 .FirstOrDefaultAsync(ct);
-            violations.AddRange(ChangeRequestValidator.Validate(target.Step.StepType, AgentTypeOf(target.Step), payload, outputJson)
+            violations.AddRange(ChangeRequestValidator.Validate(target.Step.StepType, AgentTypeOf(target.Step), payload, outputJson, StepChangeCapabilities.RunsOnNewEngine(source.Steps))
                 .Select(v => new ChangeRequestViolation(prefix + v.Path, v.Message)));
             payloads.Add(payload);
             outputs.Add(outputJson);
@@ -676,9 +677,9 @@ public sealed partial class StepChangeRequestService : IStepChangeRequestService
             string? priorOverrides = await FindPriorOverridesAsync(project.Id, source.Execution.Id, target.StepOrder, ct);
             if (priorOverrides is not null)
             {
-                HashSet<string> allowed = [.. StepChangeCapabilities.For(target.Step.StepType, AgentTypeOf(target.Step)).Overrides.Select(o => o.Key)];
+                HashSet<string> allowed = [.. StepChangeCapabilities.For(target.Step.StepType, AgentTypeOf(target.Step), StepChangeCapabilities.RunsOnNewEngine(source.Steps)).Overrides.Select(o => o.Key)];
                 ChangeRequestPayload effective = ChangeRequestCarryForward.Apply(payload, priorOverrides, allowed);
-                if (ChangeRequestValidator.Validate(target.Step.StepType, AgentTypeOf(target.Step), effective, outputs[i]).Count == 0)
+                if (ChangeRequestValidator.Validate(target.Step.StepType, AgentTypeOf(target.Step), effective, outputs[i], StepChangeCapabilities.RunsOnNewEngine(source.Steps)).Count == 0)
                     payload = effective;
             }
 

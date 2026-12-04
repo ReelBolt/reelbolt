@@ -131,6 +131,20 @@ public sealed class PortableRecipeBuilderTests
     }
 
     [Fact]
+    public void A_steps_declared_lanes_travel_in_the_snapshot_as_plain_words()
+    {
+        WorkflowStep step = SnapshotFixtures.Step(1, StepType.Agent, AgentType.AuthorAgent);
+        step.InputMappingJson = """{"lanes":{"reads":["cut","grade"],"writes":["grade"]}}""";
+
+        PortableRecipeResult result = Build([step]);
+
+        result.Refusals.Should().BeEmpty();
+        JsonNode lanes = result.Recipe!.Steps[0].InputMapping!["lanes"]!;
+        lanes["reads"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Equal("cut", "grade");
+        lanes["writes"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Equal("grade");
+    }
+
+    [Fact]
     public void An_unrecognised_setting_is_dropped_not_copied()
     {
         WorkflowStep step = SnapshotFixtures.Step(1, StepType.Conditional);

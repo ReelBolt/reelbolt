@@ -263,6 +263,7 @@ export function usePhoneActions(deps: PhoneActionsDeps): PhoneActions {
         },
         setTitleText: (text) => (titleClip ? run(buildTitleTextOps(titleClip, text)) : tx('selectATitleFirst')),
         setTitleTemplate: (template) => (titleClip ? run(buildTitleTemplateOps(titleClip, template)) : tx('selectATitleFirst2')),
+        setTitleProperty: (key, value, label) => (titleClip ? dispatchOps([{ type: 'setProperty', itemId: titleClip.id, key, value }], label) : tx('selectATitleFirst2')),
       },
       clipSheet: {
         info: sheetInfo,
@@ -280,12 +281,44 @@ export function usePhoneActions(deps: PhoneActionsDeps): PhoneActions {
           const ops = linkedOpsForSetProperty(store.getState().doc, op.itemId, op.key, op.value, linkOptions());
           return dispatchOps(ops, r.label);
         },
+        setProperty: (key, value, label) => (sheetClip ? dispatchOps([{ type: 'setProperty', itemId: sheetClip.id, key, value }], label) : tx('selectAClipFirst5')),
         objects: {
           projectId: store.getState().projectId ?? null,
           setProperty: (key, value, label) => (sheetInfo ? dispatchOps([{ type: 'setProperty', itemId: sheetInfo.clip.id, key, value }], label ?? tx('objectEffectLabel')) : tx('selectAClipFirst5')),
         },
       },
+      pinScreen: sheetClip && store.getState().projectId
+        ? {
+            projectId: store.getState().projectId,
+            doc: store.getState().doc,
+            clip: sheetClip,
+            onApply: (ops, label) => {
+              if (readOnly) return false;
+              try {
+                store.dispatchBatch(ops, label);
+                return true;
+              } catch {
+                return false;
+              }
+            },
+          }
+        : undefined,
+      anchors: store.getState().projectId && store.getState().timelineId
+        ? {
+            projectId: store.getState().projectId,
+            timelineId: store.getState().timelineId,
+            doc,
+            onApply: (ops, label) => {
+              const problem = dispatchOps(ops, label);
+              if (problem) {
+                showRefusalMessage(problem);
+                return false;
+              }
+              return true;
+            },
+          }
+        : undefined,
     }),
-    [lookState, lookTargetHdr, lookTarget, titleClip, sheetInfo, sourceSizeFor, run, ui.gradeBypass, readOnly, doc.settings.rate, ui.selection, ui.snapping, ui.trimMode, clip, canSplit, selectMode, setSelectMode, store, editing, addMarker, split, withUndo, nudge, isLocked, dispatchOps, extractAudio, setInOut, linkOptions, tx, te, openSounds, showRefusalMessage],
+    [lookState, lookTargetHdr, lookTarget, titleClip, sheetInfo, sheetClip, sourceSizeFor, run, ui.gradeBypass, readOnly, doc.settings.rate, ui.selection, ui.snapping, ui.trimMode, clip, canSplit, selectMode, setSelectMode, store, editing, addMarker, split, withUndo, nudge, isLocked, dispatchOps, extractAudio, setInOut, linkOptions, tx, te, openSounds, showRefusalMessage],
   );
 }

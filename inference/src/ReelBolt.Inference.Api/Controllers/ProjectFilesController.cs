@@ -168,7 +168,8 @@ public class ProjectFilesController : ControllerBase
                 f.IndexedAt,
                 f.IndexingError,
                 f.UploadedAt,
-                f.ModerationStatus.ToString()))
+                f.ModerationStatus.ToString(),
+                f.SourceKind))
             .ToListAsync(ct);
         // A file whose bytes are not served is left out of the list like a missing one.
         var producedAt = (await _db.ProjectFiles
@@ -1134,7 +1135,8 @@ public class ProjectFilesController : ControllerBase
                 f.IndexedAt,
                 f.IndexingError,
             f.UploadedAt,
-            f.ModerationStatus.ToString())).ToList());
+            f.ModerationStatus.ToString(),
+            f.SourceKind)).ToList());
     }
 
     /// <summary>Asks for the indexing of files whose objects are now at their new keys. When a later move failed, a failed publish must not hide that failure.</summary>

@@ -200,6 +200,7 @@ describe('estimateBasisLabel', () => {
 
   it('names the audio-generation basis (T-108) instead of passing the raw member through', () => {
     expect(estimateBasisLabel('AudioGeneration')).toBe('priced from the takes and length this step asks for');
+    expect(estimateBasisLabel('VideoGeneration')).toBe('priced from the clips and length this step asks for');
   });
 });
 

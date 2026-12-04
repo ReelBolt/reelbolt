@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using ReelBolt.Shared.Workflows.RunTimeline;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -14,7 +15,9 @@ using Microsoft.Extensions.Options;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Editing;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.Workflows.Apps;
 using ReelBolt.WorkflowEngine.Services.Video;
+using ReelBolt.WorkflowEngine.Services.Video.Timeline;
 using ReelBolt.WorkflowEngine.Services.Video.TimelineRender;
 using Xunit;
 
@@ -78,6 +81,22 @@ public sealed class TimelineRenderRealFfmpegTests : IDisposable
         Pixel(output, 1.5, 2, 2).Should().Match<(int, int, int)>(p => Near(p, Black), "at ~22 degrees the canvas corner is outside the turned picture");
     }
 
+    [FfmpegTheory]
+    [InlineData(24)]
+    [InlineData(25)]
+    public async Task A_freeze_frame_of_a_source_at_another_rate_holds_for_its_whole_record_span(int sourceFps)
+    {
+        AssetRef red = Source("red", "color=c=red:s=320x180:r=30", 6);
+        AssetRef blue = Source("blue", $"color=c=blue:s=320x180:r={sourceFps}", 3);
+        MediaClip held = new(Guid.NewGuid(), "hold", 30, 120, blue, SourceIn: 0, Hold: true);
+
+        string output = await RenderOk(Doc(Video(Clip(red, 0, 30), held, Clip(red, 120, 150))));
+
+        AssertDeliveryFacts(output, 5.0);
+        Pixel(output, 1.05, 160, 90).Should().Match<(int, int, int)>(p => Near(p, Blue), "the hold shows from its first frame");
+        Pixel(output, 3.9, 160, 90).Should().Match<(int, int, int)>(p => Near(p, Blue), "the hold lasts to its last frames, not as long as the source's own clock would give");
+    }
+
     // ── RD-3: corner pin ─────────────────────────────────────────────────────
 
     [FfmpegFact]
@@ -98,7 +117,7 @@ public sealed class TimelineRenderRealFfmpegTests : IDisposable
         Pixel(output, 1.0, 40, 90).Should().Match<(int, int, int)>(p => Near(p, Blue), "left of the quad (x < 64) is not smeared red");
     }
 
-    // ── T-017: insert clips are drawn into their quad ────────────────────────
+    // ── insert clips are drawn into their quad ────────────────────────
 
     private static QuadCorners Box(double left, double top, double right, double bottom) =>
         new(new QuadPoint(left, top), new QuadPoint(right, top), new QuadPoint(right, bottom), new QuadPoint(left, bottom));
@@ -380,7 +399,7 @@ public sealed class TimelineRenderRealFfmpegTests : IDisposable
             FfmpegVideoToolRunner runner = RealRunner();
             string scratch = Path.Combine(_work, "scratch-" + Guid.NewGuid().ToString("N"));
             string output = Path.Combine(_work, "preview-" + Guid.NewGuid().ToString("N") + ".mp4");
-            TimelineRenderEnvironment env = new(runner, scratch, "/fonts/missing.ttf", TimeSpan.FromMinutes(2), 2, NullRegionCache.Instance, ProjectId);
+            TimelineRenderEnvironment env = new(runner, scratch, "/fonts/missing.ttf", TimeSpan.FromMinutes(2), 2, NullRegionCache.Instance, ProjectId) { Clearance = ReelBolt.WorkflowEngine.Tests.StoredClearance.For(doc) };
             TimelineRenderStepConfig config = new(doc.Id, Preset: TimelineRenderPreset.Preview, Range: new TimelineRenderRange(0, 60), RegisterProjectFile: false);
 
             await new TimelineRenderer(NullLogger.Instance).RenderAsync(doc, config, _assets, output, env, CancellationToken.None);
@@ -401,6 +420,52 @@ public sealed class TimelineRenderRealFfmpegTests : IDisposable
     }
 
     // ── fixtures ─────────────────────────────────────────────────────────────
+
+    private sealed class FilmAnchors(string id, AnchorAsset asset) : ITimelineAnchors
+    {
+        public EditTimelineSettings? Settings => null;
+
+        public AnchorSpan? Resolve(string anchor) => null;
+
+        public AnchorAsset? SourceAsset(int sourceIndex) => null;
+
+        public AnchorAsset? Asset(string anchor) => anchor == id ? asset : null;
+
+        public IReadOnlyList<AnchorAsset> KnownAssets => [asset];
+    }
+
+    [FfmpegTheory]
+    [InlineData(TimelineRenderEditions.PromoKey)]
+    [InlineData(TimelineRenderEditions.QuickWinPromoKey)]
+    [InlineData(TimelineRenderEditions.QuickWinPromoDsKey)]
+    [InlineData(TimelineRenderEditions.QuickWinPromoPlatesKey)]
+    [InlineData(TimelineRenderEditions.QuickWinPromoPlatesDsKey)]
+    public async Task A_promo_editions_one_film_item_folds_to_one_clip_and_renders_through_real_ffmpeg(string editionKey)
+    {
+        WorkflowTemplateCatalog.GetEditionByKey(editionKey)!.Steps[^1].StepType.Should().Be(StepType.TimelineRender);
+
+        // The author's finished render stands in as a generated 2 s film registered as the step result the promo's film item names.
+        AssetRef source = Source("promo-film", "color=c=red:s=320x180:r=30", 2, audio: "sine=frequency=440:sample_rate=48000");
+        Guid filmResult = Guid.NewGuid();
+        AssetRef film = new(AssetRefKind.StepResult, null, filmResult);
+        _assets[film] = _assets[source];
+        string render = filmResult.ToString("D");
+        EditTimeline seed = new(Guid.NewGuid(), ProjectId, "Run timeline", Settings, [], []);
+        TimelineAction placeFilm = new(
+            TimelineActionKind.PlaceFilm, TimelineLane.Composition, [render, "sc1"],
+            new Dictionary<string, string> { ["span"] = "all" }, "", "the single composition render", "Author", Guid.NewGuid());
+        TimelineBatch batch = new(
+            Guid.NewGuid(), seed.Id, Guid.NewGuid(), null, null, null, null, null, TimelineBatchMode.Replace, 0, 1, 1, 0, [placeFilm]);
+
+        TimelineFoldResult folded = new TimelineFold(new TimelinePrimitives(), new FilmAnchors(render, new AnchorAsset(film, 2.0))).Fold(seed, [batch]);
+
+        folded.Dropped.Should().BeEmpty();
+        folded.Document.Tracks.SelectMany(t => t.Items).Should().ContainSingle().Which.Should().BeOfType<MediaClip>();
+        string output = await RenderOk(folded.Document);
+
+        AssertDeliveryFacts(output, 2.0);
+        Pixel(output, 1.0, 160, 90).Should().Match<(int, int, int)>(p => Near(p, Red));
+    }
 
     private static Keyframed<double> Ramp(long at) =>
         new(0, [new Keyframe<double>(at, -6, InterpKind.Linear), new Keyframe<double>(at + 5, 0, InterpKind.Linear)]);
@@ -446,7 +511,7 @@ public sealed class TimelineRenderRealFfmpegTests : IDisposable
         runner ??= RealRunner();
         string scratch = Path.Combine(_work, "scratch-" + Guid.NewGuid().ToString("N"));
         string output = Path.Combine(_work, "out-" + Guid.NewGuid().ToString("N") + ".mp4");
-        TimelineRenderEnvironment env = new(runner, scratch, "/fonts/missing.ttf", TimeSpan.FromMinutes(2), 2, NullRegionCache.Instance, ProjectId);
+        TimelineRenderEnvironment env = new(runner, scratch, "/fonts/missing.ttf", TimeSpan.FromMinutes(2), 2, NullRegionCache.Instance, ProjectId) { Clearance = ReelBolt.WorkflowEngine.Tests.StoredClearance.For(doc) };
         TimelineRenderStepConfig config = new(doc.Id, Preset: TimelineRenderPreset.Master);
         TimelineRenderResult result = await new TimelineRenderer(NullLogger.Instance).RenderAsync(doc, config, _assets, output, env, CancellationToken.None);
         return (result, output, runner);
@@ -533,6 +598,38 @@ public sealed class TimelineRenderRealFfmpegTests : IDisposable
         public Task<VideoToolResult> RunFfprobeAsync(IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct, VideoToolPriority priority) => Count().RunFfprobeAsync(args, timeout, ct, priority);
         public Task<VideoToolResult> RunFfmpegAsync(IMediaWorkspace workspace, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct) => Count().RunFfmpegAsync(workspace, args, timeout, ct);
         public Task<VideoToolResult> RunFfmpegAsync(IMediaWorkspace workspace, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct, Action<string> onStdOutLine) => Count().RunFfmpegAsync(workspace, args, timeout, ct, onStdOutLine);
+    }
+
+    // ── ramp and flash parity, measured with the parity runner's own fact measurer ──
+
+    [FfmpegFact]
+    public async Task S13_a_speed_ramp_clip_renders_its_record_length_with_no_frozen_run()
+    {
+        AssetRef moving = Source("moving", "testsrc2=s=320x180:r=30", 5);
+        MediaClip ramped = new(Guid.NewGuid(), "ramp", 0, 60, moving, SpeedRamp: new SpeedRamp(1, 3, "linear"));
+
+        string output = await RenderOk(Doc(Video(ramped)));
+
+        AssertDeliveryFacts(output, 2.0);
+        ReelBolt.WorkflowEngine.Services.Video.Parity.ParityFacts facts = await ReelBolt.WorkflowEngine.Services.Video.Parity.ParityFactMeasurer.CreateDefault().MeasureAsync(output);
+        facts.DurationSec.Should().BeApproximately(2.0, 0.1);
+        (facts.FrozenRuns ?? []).Should().BeEmpty("a ramp of moving pictures never freezes");
+    }
+
+    [FfmpegFact]
+    public async Task S13_a_flash_is_a_white_tint_that_fades_out_over_the_picture_below()
+    {
+        AssetRef black = Source("flashbase", "color=c=black:s=320x180:r=30", 3);
+        Keyframed<double> fade = new(0, [new Keyframe<double>(0, 1, InterpKind.Linear), new Keyframe<double>(15, 0, InterpKind.Linear)]);
+        GeneratorClip flash = new(Guid.NewGuid(), "flash", 0, 15, "color", new Dictionary<string, object> { ["color"] = "#FFFFFF" }, true, null, fade);
+
+        string output = await RenderOk(Doc(Video(Clip(black, 0, 60)), Video(flash)));
+
+        AssertDeliveryFacts(output, 2.0);
+        Pixel(output, 0.0, 160, 90).Should().Match<(int R, int G, int B)>(p => p.R > 200 && p.G > 200 && p.B > 200, "the flash starts at full white");
+        Pixel(output, 1.0, 160, 90).Should().Match<(int R, int G, int B)>(p => p.R < 20 && p.G < 20 && p.B < 20, "after the flash the black picture shows");
+        ReelBolt.WorkflowEngine.Services.Video.Parity.ParityFacts facts = await ReelBolt.WorkflowEngine.Services.Video.Parity.ParityFactMeasurer.CreateDefault().MeasureAsync(output);
+        facts.DurationSec.Should().BeApproximately(2.0, 0.1);
     }
 }
 

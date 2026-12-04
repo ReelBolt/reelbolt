@@ -18,7 +18,8 @@ internal sealed record MotionTranslation(
     IReadOnlyList<FlashCueRequest> Flashes,
     IReadOnlyList<MotionGraphicsOverlay> Graphics,
     IReadOnlyList<MotionReportEntry> Report,
-    string? Reason = null)
+    string? Reason = null,
+    IReadOnlyList<FollowSubjectRequest>? Follows = null)
 {
     internal static readonly MotionTranslation Empty = new([], [], [], [], []);
 
@@ -63,6 +64,7 @@ internal static class MotionPlanTranslator
     public const string DuplicateReason = "duplicate_cue";
     public const string GraphicTextMissingReason = "graphic_text_missing";
     public const string GraphicsOffReason = "graphics_not_enabled";
+    public const string WithoutReason = MotionReasons.WithoutReasonCode;
 
     /// <summary>The cap the config asks for, clamped to 1..16 (null reads as 8).</summary>
     internal static int ClampMaxCues(int? requested) => Math.Clamp(requested ?? DefaultMaxCues, 1, MaxCuesCeiling);
@@ -71,8 +73,10 @@ internal static class MotionPlanTranslator
         MotionPlanOutput plan,
         IReadOnlyCollection<string> offeredEventIds,
         VideoCompileStepConfig config,
-        bool graphicsEnabled)
+        bool graphicsEnabled,
+        MotionReasonContext? reasons = null)
     {
+        MotionReasonContext reasonContext = reasons ?? MotionReasonContext.EventsOnly(offeredEventIds);
         HashSet<string> offered = new(offeredEventIds, StringComparer.Ordinal);
         int maxCues = ClampMaxCues(config.MaxMotionCues);
         List<EventMoveRequest> moves = [];
@@ -80,10 +84,13 @@ internal static class MotionPlanTranslator
         List<FlashCueRequest> flashes = [];
         List<MotionGraphicsOverlay> graphics = [];
         List<MotionReportEntry> report = [];
+        List<FollowSubjectRequest> follows = [];
         HashSet<string> seen = new(StringComparer.Ordinal);
         int accepted = 0;
         int handMoves = config.EventMoves?.Count ?? 0, handRamps = config.SpeedRamps?.Count ?? 0, handFlashes = config.FlashCues?.Count ?? 0;
 
+        // Only agent-planned cues need a reason. Hand-written EventMoves, SpeedRamps and FlashCues in the config are the
+        // author's explicit intent and stay exempt (they are not read here).
         foreach (MotionCue cue in plan.Cues ?? [])
         {
             string id = (cue.EventId ?? string.Empty).Trim();
@@ -95,6 +102,60 @@ internal static class MotionPlanTranslator
                 return null;
             }
 
+            bool hasKind = MotionReasons.TryParse(cue.ReasonKind, out MotionReasonKind reasonKind);
+            if (hasKind && reasonKind != MotionReasonKind.Event)
+            {
+                // followSubject / followCursor / emphasis: the cue is anchored on the reason's own id (a track or a word), not an event.
+                string reference = (cue.ReasonRef ?? string.Empty).Trim();
+                id = reference;
+                if (!MotionReasons.Resolves(cue.ReasonKind, reference, string.Empty, reasonContext))
+                {
+                    Drop(WithoutReason);
+                    continue;
+                }
+
+                if (!Word(action, out EventMoveKind camera))
+                {
+                    // Speed ramps, flashes and graphics belong to an event; a follow or an emphasis is a camera move only.
+                    Drop(UnknownActionReason);
+                    continue;
+                }
+
+                if (accepted >= maxCues)
+                {
+                    Drop(MaxCuesReason);
+                    continue;
+                }
+
+                if (!seen.Add($"{reasonKind}|{reference}"))
+                {
+                    Drop(DuplicateReason);
+                    continue;
+                }
+
+                if (reasonKind == MotionReasonKind.Emphasis)
+                {
+                    if (!(Opt((cue.Intensity ?? string.Empty).Trim(), EventMoveIntensity.Normal, out EventMoveIntensity wi)
+                          & Opt((cue.Length ?? string.Empty).Trim(), EventMoveHold.Medium, out EventMoveHold wh)))
+                    {
+                        Drop(UnknownWordReason);
+                        continue;
+                    }
+
+                    if (handMoves + moves.Count >= EventMoveRequest.MaxRequests) { Drop(PrimitiveCapReason); continue; }
+                    moves.Add(new EventMoveRequest(string.Empty, camera, wi, wh, WordId: reference));
+                }
+                else
+                {
+                    if ((config.FollowSubject?.Count ?? 0) + follows.Count >= FollowSubjectRequest.MaxRequests) { Drop(PrimitiveCapReason); continue; }
+                    follows.Add(new FollowSubjectRequest(reference));
+                }
+
+                accepted++;
+                report.Add(new MotionReportEntry(id, action, true, null));
+                continue;
+            }
+
             if (!EventMoveRequest.IsEventId(id))
             {
                 Drop(UnknownAnchorReason);
@@ -104,6 +165,13 @@ internal static class MotionPlanTranslator
             if (!offered.Contains(id))
             {
                 Drop(NotOfferedReason);
+                continue;
+            }
+
+            // No motion without a reason: the closed reason must resolve against the analysis, else the cue is dropped.
+            if (!MotionReasons.Resolves(cue.ReasonKind, cue.ReasonRef, id, reasonContext))
+            {
+                Drop(WithoutReason);
                 continue;
             }
 
@@ -178,7 +246,7 @@ internal static class MotionPlanTranslator
             report.Add(new MotionReportEntry(id, action, true, null));
         }
 
-        return new MotionTranslation(moves, ramps, flashes, graphics, report);
+        return new MotionTranslation(moves, ramps, flashes, graphics, report, Follows: follows);
     }
 
     private static readonly string[] GraphicKinds = ["LowerThird", "Title", "Callout", "Tag"];

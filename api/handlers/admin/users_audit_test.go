@@ -23,10 +23,10 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
-	"github.com/vecchiotom/reelbolt/config"
-	"github.com/vecchiotom/reelbolt/database"
-	"github.com/vecchiotom/reelbolt/middleware"
-	"github.com/vecchiotom/reelbolt/services"
+	"github.com/ReelBolt/reelbolt/config"
+	"github.com/ReelBolt/reelbolt/database"
+	"github.com/ReelBolt/reelbolt/middleware"
+	"github.com/ReelBolt/reelbolt/services"
 )
 
 // memUser is the one application_users row the in-memory driver serves.

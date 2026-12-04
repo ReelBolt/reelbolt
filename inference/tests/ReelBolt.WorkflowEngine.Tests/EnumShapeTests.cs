@@ -9,7 +9,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 public class EnumShapeTests
 {
     [Fact]
-    public void StepType_ImageGenerate_is_last_member()
+    public void StepType_Team_is_last_member()
     {
         // Renamed again when ImageGenerate (image-generate-step initiative: pictures from a prompt or an edit instruction) was appended after VideoEnhance.
         // Renamed again when AudioCleanup (audio cleanup initiative: local filters and hosted voice isolation) was appended after PinInsert.
@@ -26,8 +26,9 @@ public class EnumShapeTests
         // being that. The enum is persisted by NAME (both DbContexts convert it to a string), so
         // appending a member is safe for stored rows; what this guards is that an INSERTION — which
         // would silently renumber every member after it — is caught.
-        StepType.ImageGenerate.Should().Be(Enum.GetValues<StepType>().Last());
-        Enum.GetNames<StepType>().Should().ContainInOrder("ColorGradeRoom", "VideoGenerate", "Voiceover", "ThumbnailGenerate", "Revise", "DesignGraphic", "DailiesRoom", "TimelineRender", "DesignSystem", "ExtractFrame", "AudioGenerate", "PinInsert", "AudioCleanup", "VideoEnhance", "ImageGenerate");
+        // Renamed again when Team (the shared project engine's team session) was appended after ImageGenerate.
+        StepType.ResolveRunTimeline.Should().Be(Enum.GetValues<StepType>().Last());
+        Enum.GetNames<StepType>().Should().ContainInOrder("ColorGradeRoom", "VideoGenerate", "Voiceover", "ThumbnailGenerate", "Revise", "DesignGraphic", "DailiesRoom", "TimelineRender", "DesignSystem", "ExtractFrame", "AudioGenerate", "PinInsert", "AudioCleanup", "VideoEnhance", "ImageGenerate", "Team");
     }
 
     [Fact]

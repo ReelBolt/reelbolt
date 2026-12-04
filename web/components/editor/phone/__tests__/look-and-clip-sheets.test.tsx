@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { createEditorStore, undoStep, useEditorStore, type EditorStore } from '@/lib/editing/store';
-import { doc as makeDoc, media, standardDoc, track } from '@/lib/editing/__tests__/fixtures';
+import { doc as makeDoc, media, standardDoc, title, track } from '@/lib/editing/__tests__/fixtures';
 import { linkedOpsForNudge } from '@/lib/editing/link';
 import { currentLook, fixValuesOf } from '@/lib/editing/color/look-gallery';
 import type { EditTimeline, MediaClip, TitleClip } from '@/lib/editing/types';
@@ -178,6 +178,26 @@ describe('RM.10 Look and fix sheet', () => {
     expect((item(store, id) as TitleClip).text).toBe('Goodbye');
     tap('look-title-edit-style-boxed');
     expect((item(store, id) as TitleClip).template).toBe('boxed');
+  });
+
+  it('edits a band title second line and box, each one undo step', () => {
+    const d = makeDoc([track('v1', 'video', [{ ...title('b1', 0, 100, 'Hello'), band: { x: 0, y: 0.6, w: 1, h: 0.4, edge: 'bottom', textHeight: 0.1 } } as never])]);
+    const store = make(d);
+    render(<Harness store={store} which="look" />);
+    select(store, ['b1']);
+    const before = store.getState().cursor;
+    expect(screen.getByTestId('look-title-edit-subtext')).toBeTruthy();
+    expect(screen.getByTestId('look-title-edit-band-edge')).toBeTruthy();
+    expect(screen.getByTestId('look-title-edit-size-policy')).toBeTruthy();
+    const subtext = screen.getByTestId('look-title-edit-subtext');
+    fireEvent.change(subtext, { target: { value: 'Another line' } });
+    fireEvent.blur(subtext);
+    expect((item(store, 'b1') as TitleClip).subtext).toBe('Another line');
+    expect(store.getState().cursor).toBe(before + 1);
+    tap('look-title-edit-band-edge');
+    fireEvent.click(screen.getByRole('option', { name: 'Top' }));
+    expect((item(store, 'b1') as TitleClip).band?.edge).toBe('top');
+    expect(store.getState().cursor).toBe(before + 2);
   });
 });
 

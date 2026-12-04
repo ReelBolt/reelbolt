@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // Transfer is the outcome of a presigned GET or PUT: the bytes moved and the

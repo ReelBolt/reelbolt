@@ -12,7 +12,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/vecchiotom/reelbolt/database"
+	"github.com/ReelBolt/reelbolt/database"
 )
 
 // DeleteOrg must only soft-delete the organization. The old code hard-deleted its API-key

@@ -8,6 +8,7 @@
 import { useSyncExternalStore } from 'react';
 import type { ClipTransform, EditTimeline, Item, Keyframed, MediaClip, TitleClip } from '@/lib/editing/types';
 import type { EditOp } from '@/lib/editing/engine';
+import { bandTitleWithTransform } from '@/lib/editing/engine/band-title';
 import type { EditorStore } from '@/lib/editing/store/editor-store';
 import { evaluateKeyframed } from '@/lib/editing/preview';
 import type { TransformValues } from './geometry';
@@ -133,6 +134,7 @@ export function applyDraft(doc: EditTimeline, draft: NonNullable<TransformDraftS
           staticTransform[param] = { ...c, keys };
         } else staticTransform[param] = { value, keys: null };
       }
+      if (clip.type === 'titleClip' && clip.band) return bandTitleWithTransform(clip as unknown as Record<string, unknown>, staticTransform) as unknown as Item;
       return { ...clip, transform: staticTransform as ClipTransform };
     });
     if (!hit) return track;

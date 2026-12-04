@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/services"
+	"github.com/ReelBolt/reelbolt/services"
 )
 
 type TokenRequest struct {

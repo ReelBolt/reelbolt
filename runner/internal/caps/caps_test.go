@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/runtime"
+	"github.com/ReelBolt/reelbolt/runner/internal/runtime"
 )
 
 const digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

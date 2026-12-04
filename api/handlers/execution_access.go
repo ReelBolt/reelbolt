@@ -2,10 +2,10 @@ package handlers
 
 import (
 	"errors"
+	"github.com/ReelBolt/reelbolt/database"
+	"github.com/ReelBolt/reelbolt/middleware"
+	"github.com/ReelBolt/reelbolt/models"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/database"
-	"github.com/vecchiotom/reelbolt/middleware"
-	"github.com/vecchiotom/reelbolt/models"
 	"gorm.io/gorm"
 )
 

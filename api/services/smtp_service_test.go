@@ -50,6 +50,9 @@ func TestRenderEveryTemplate(t *testing.T) {
 			if name == TemplateOperatorDigest {
 				data.Digest = &OperatorDigest{WindowHours: 24, GeneratedAt: "2026-11-16 06:00 UTC", FeedbackCount: 0}
 			}
+			if name == TemplateOperatorAlert {
+				data.Alert = &OperatorAlert{Kind: AlertBackupFailed, ObservedAt: "2026-11-27 06:30 UTC", AgeHours: 27, Host: "h"}
+			}
 			if name == TemplateMarketingConfirm {
 				// S-07: this template's link may only be the confirm page.
 				data.Link = "https://reelbolt.ai/app/marketing/confirm?token=abc123"
@@ -67,7 +70,7 @@ func TestRenderEveryTemplate(t *testing.T) {
 			if strings.Contains(r.HTML, "<no value>") || strings.Contains(r.Text, "<no value>") {
 				t.Error("unresolved template value")
 			}
-			if name != TemplateWelcome && name != TemplateEmailChangeDone && name != TemplateOperatorDigest { // a notice, nothing to act on
+			if name != TemplateWelcome && name != TemplateEmailChangeDone && name != TemplateOperatorDigest && name != TemplateOperatorAlert { // a notice, nothing to act on
 				if !strings.Contains(r.Text, data.Link) {
 					t.Error("text body lacks link")
 				}

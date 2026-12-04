@@ -3,9 +3,9 @@ package ui
 import (
 	"strings"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/config"
-	"github.com/vecchiotom/reelbolt/runner/internal/governor"
-	"github.com/vecchiotom/reelbolt/runner/internal/telemetry"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/governor"
+	"github.com/ReelBolt/reelbolt/runner/internal/telemetry"
 )
 
 // SettingsPatch is a change to runner.json from the window.

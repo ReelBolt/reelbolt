@@ -31,7 +31,7 @@ const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const SCOPES = new Set([
   'projects.read', 'projects.write', 'files.read', 'files.write', 'workflows.read', 'workflows.write',
-  'runs.read', 'runs.execute', 'outputs.read', 'webhooks.manage',
+  'runs.read', 'runs.execute', 'outputs.read', 'timelines.read', 'timelines.write', 'webhooks.manage',
 ]);
 
 function created(secret = 'rbk_secret_once') {

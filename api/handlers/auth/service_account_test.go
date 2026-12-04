@@ -9,8 +9,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/vecchiotom/reelbolt/models"
-	"github.com/vecchiotom/reelbolt/testutil/fakesql"
+	"github.com/ReelBolt/reelbolt/models"
+	"github.com/ReelBolt/reelbolt/testutil/fakesql"
 )
 
 func serviceAccountUser(email string) *models.ApplicationUser {

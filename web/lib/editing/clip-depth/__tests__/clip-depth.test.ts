@@ -144,7 +144,7 @@ describe('R07.3 plain units', () => {
 describe('R07.4 transitions at the seam', () => {
   it('names eight words, the rest under More, and a parity line per word', () => {
     expect(TRANSITION_WORDS).toHaveLength(8);
-    expect(TRANSITION_WORDS.length + MORE_TRANSITIONS.length).toBe(44);
+    expect(TRANSITION_WORDS.length + MORE_TRANSITIONS.length).toBe(56);
     expect(transitionLabel('wipetl')).toBe('Wipe top left');
     expect(transitionParity('dissolve').parity).toBe('faithful');
     expect(transitionParity('wipeleft').parity).toBe('approximate');

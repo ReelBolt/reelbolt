@@ -58,6 +58,26 @@ public static class FfmpegArgvBuilder
         return args.ToArray();
     }
 
+    /// <summary>
+    /// The first subtitle track of the file as SRT on stdout (no picture or sound is decoded). Exit is non-zero when the
+    /// file has no subtitle track.
+    /// </summary>
+    public static string[] BuildSubtitleTrackArgs(string inputPath, int threads)
+    {
+        List<string> args = new(BaseFlags) { "-loglevel", "error" };
+        args.AddRange(ProtocolWhitelist);
+        args.Add("-threads");
+        args.Add(FfmpegArgvFormat.Number(threads));
+        args.Add("-i");
+        args.Add(inputPath);
+        args.Add("-map");
+        args.Add("0:s:0");
+        args.Add("-f");
+        args.Add("srt");
+        args.Add("-");
+        return args.ToArray();
+    }
+
     public static string[] BuildProbeArgs(string inputPath) =>
         new[]
         {

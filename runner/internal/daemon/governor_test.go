@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/config"
-	"github.com/vecchiotom/reelbolt/runner/internal/governor"
-	"github.com/vecchiotom/reelbolt/runner/internal/identity"
-	"github.com/vecchiotom/reelbolt/runner/internal/runtime"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/governor"
+	"github.com/ReelBolt/reelbolt/runner/internal/identity"
+	"github.com/ReelBolt/reelbolt/runner/internal/runtime"
 )
 
 // ---- fixtures ----

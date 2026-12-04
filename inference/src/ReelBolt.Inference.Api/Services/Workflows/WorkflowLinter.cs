@@ -1341,6 +1341,7 @@ public sealed partial class WorkflowLinter(
             AudioCleanupConfigJson = r.AudioCleanupConfigJson,
             VideoEnhanceConfigJson = r.VideoEnhanceConfigJson,
             ImageGenerateConfigJson = r.ImageGenerateConfigJson,
+            TeamConfigJson = r.TeamConfigJson,
             ContinueCompositionJson = r.ContinueCompositionJson,
             RegisterOutputAsProjectFile = r.RegisterOutputAsProjectFile,
             CacheMode = Enum.TryParse(r.CacheMode, out StepCacheMode cache) ? cache : null

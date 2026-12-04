@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Workflows.Apps;
 using ReelBolt.Shared.Workflows.Replay;
 
 namespace ReelBolt.Inference.Api.Services.Compositions;
@@ -44,14 +45,15 @@ public static class CompositionReplaySources
     private const int MaxHops = 32;
 
     /// <summary>The replay source, or null with a plain-language reason when the revision can only re-render the film.</summary>
-    public static async Task<(CompositionReplaySource? Source, string? Reason)> ResolveAsync(
+    public static async Task<(CompositionReplaySource? Source, string? Reason, string? RefusalCode)> ResolveAsync(
         InferenceApiDbContext db,
         Guid projectId,
         WorkflowExecution clicked,
         CompositionWorkspaceVersion? baseVersion,
         IReadOnlyList<CompositionWorkspaceVersion> versions,
         CompositionWorkspace? workspace,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool? enabled = null)
     {
         Guid? startId = baseVersion?.CreatedByExecutionId ?? clicked.Id;
         WorkflowExecution? source = null;
@@ -82,7 +84,7 @@ public static class CompositionReplaySources
         }
 
         if (source is null)
-            return (null, "The run that made this video is no longer available, so only the animation itself is made again.");
+            return (null, "The run that made this video is no longer available, so only the animation itself is made again.", null);
 
         // The steps the source run executed: its own snapshot's when the engine took one (its results
         // reference those), else the workflow's.
@@ -93,7 +95,7 @@ public static class CompositionReplaySources
             .OrderBy(s => s.StepOrder)
             .ToListAsync(ct);
         if (steps.Count == 0)
-            return (null, "The workflow that made this video no longer exists, so only the animation itself is made again.");
+            return (null, "The workflow that made this video no longer exists, so only the animation itself is made again.", null);
 
         HashSet<Guid> stepIds = [.. steps.Select(s => s.Id)];
         var results = await db.WorkflowStepResults.AsNoTracking()
@@ -102,11 +104,11 @@ public static class CompositionReplaySources
             .ToListAsync(ct);
         // Earlier steps whose output is not served are not reused: the run reads as no longer available.
         if ((await Outputs.OutputGate.HeldResultIdsAsync(db, projectId, results.Select(r => r.Id).ToList(), ct)).Count > 0)
-            return (null, "The run that made this video is no longer available, so only the animation itself is made again.");
+            return (null, "The run that made this video is no longer available, so only the animation itself is made again.", null);
         if (results.Count == 0)
         {
             return (null, "The workflow was changed after this video was made, so its earlier steps cannot be reused; "
-                + "only the animation itself is made again.");
+                + "only the animation itself is made again.", null);
         }
 
         Dictionary<Guid, int> orderByStep = steps.ToDictionary(s => s.Id, s => s.StepOrder);
@@ -156,7 +158,43 @@ public static class CompositionReplaySources
         }
 
         if (revisedOrder is null)
-            return (null, "The step that made this animation could not be found in its run, so only the animation itself is made again.");
+            return (null, "The step that made this animation could not be found in its run, so only the animation itself is made again.", null);
+
+        int requestedOrder = revisedOrder.Value;
+        if ((enabled ?? NewEngine.SwitchOn)
+            && source.WorkflowDefinition.Kind is WorkflowDefinitionKind.Standard or WorkflowDefinitionKind.ExecutionSnapshot
+            && !NewEngine.IsConverted(steps))
+        {
+            Guid renderAgentId = await db.AgentDefinitions.AsNoTracking()
+                .Where(a => a.IsBuiltIn && a.AgentType == AgentType.VideoTransform)
+                .Select(a => a.Id).FirstOrDefaultAsync(ct);
+            if (renderAgentId == Guid.Empty)
+                return (null, "The render agent is not available.", null);
+            Dictionary<Guid, AgentType> agentTypes = [];
+            foreach (WorkflowStep step in steps.Where(s => s.AgentDefinition is not null))
+                agentTypes[step.AgentDefinitionId] = step.AgentDefinition!.AgentType;
+            try
+            {
+                NewEngine.StoredRunConversion conversion = NewEngine.ConvertStoredRun(
+                    source.WorkflowDefinition.TemplateKey, steps, agentTypes, RunContext(source), renderAgentId,
+                    runFileName: null, filmStepOrder: requestedOrder);
+                if (conversion.Converted)
+                {
+                    orderByStep = steps.ToDictionary(s => s.Id, s => s.StepOrder);
+                    latest = results
+                        .Where(r => orderByStep.ContainsKey(r.WorkflowStepId) && r.Status is StepStatus.Completed or StepStatus.Skipped)
+                        .GroupBy(r => orderByStep[r.WorkflowStepId])
+                        .ToDictionary(g => g.Key, g => g.OrderByDescending(r => r.ExecutedAt).ThenByDescending(r => r.CompletedAt).First().Id);
+                    requestedOrder = conversion.FilmRenderStepOrder
+                        ?? (conversion.OrderMap.TryGetValue(requestedOrder, out int moved) ? moved : requestedOrder);
+                }
+            }
+            catch (NewEngineNotSupportedException ex)
+            {
+                return (null, ex.Message, ex.Code);
+            }
+        }
+        revisedOrder = requestedOrder;
 
         Guid? originWorkflowId = workspace?.OriginWorkflowDefinitionId
             ?? (source.WorkflowDefinition.Kind == WorkflowDefinitionKind.Standard ? source.WorkflowDefinitionId : null);
@@ -176,7 +214,17 @@ public static class CompositionReplaySources
                 .FirstOrDefaultAsync(ct);
 
         return (new CompositionReplaySource(
-            source, steps, latest, revisedOrder.Value, originWorkflowId, originName ?? source.WorkflowDefinition.Name, appManifestJson), null);
+            source, steps, latest, revisedOrder.Value, originWorkflowId, originName ?? source.WorkflowDefinition.Name, appManifestJson), null, null);
+    }
+
+    private static RunSettingContext RunContext(ReelBolt.Shared.Data.Models.WorkflowExecution execution)
+    {
+        bool forces = execution.OutputFormatOverride is { } format && format != ReelBolt.Shared.Styles.RunOutputFormat.Original || execution.OutputResolution is not null;
+        return new RunSettingContext(
+            ReelBolt.Inference.Api.Services.Workflows.NewEngineStartCheck.StyleOf(execution.StyleConfigJson)?.Config,
+            ReelBolt.Shared.Briefs.RunBriefJson.TryParse(execution.RunBriefJson),
+            forces,
+            execution.OutputFormatOverride);
     }
 
     /// <summary><paramref name="version"/>, then its parent, grandparent … (cycle-safe).</summary>

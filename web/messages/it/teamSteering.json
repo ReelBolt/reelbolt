@@ -1,0 +1,37 @@
+{
+  "title": "Parla con il team",
+  "intro": "Di' al team cosa vuoi cambiare mentre lavora. Legge la tua nota al prossimo turno e risponde sulla lavagna. Una nota è una richiesta: non può cambiare prezzi, permessi o quanto la run può spendere.",
+  "empty": "La conversazione del team compare qui mentre accade.",
+  "you": "Tu",
+  "question": "Il team ha chiesto: {text}",
+  "placeholder": "Di' cosa vuoi, per esempio: rendi l'apertura più calda",
+  "answerPlaceholder": "Rispondi alla domanda del team",
+  "send": "Invia nota",
+  "answer": "Invia risposta",
+  "anchor": "Riguarda: {label}",
+  "anchorClear": "Rimuovi",
+  "controlsComingSoon": "Ferma qui e Termina ora arriveranno presto.",
+  "stopHere": "Ferma qui",
+  "finish": "Termina ora",
+  "stopping": "La run si ferma dopo il turno in corso e mantiene la migliore versione pulita finora. Nessun altro lavoro e nessuna rifinitura finale.",
+  "stopNoCleanRender": "Non c'è ancora una versione finita: fermarsi ora conserva quanto speso e non produce alcun film.",
+  "finishing": "Il team conclude dopo il turno in corso: parte il render finale e la run termina normalmente.",
+  "limits": "Il team può rifiutare una nota che richiede qualcosa che la sua ricetta non include.",
+  "notRunning": "Il team si può guidare solo mentre la run è in corso. Per cambiare un video finito, richiedi una modifica.",
+  "errors": {
+    "rate": "Hai inviato molte note. Aspetta un attimo e riprova.",
+    "notRunning": "La run non è più in corso.",
+    "policy": "Questa nota potrebbe violare le regole sui contenuti. Riformulala e riprova.",
+    "generic": "Non è andata a buon fine. Riprova."
+  },
+  "extension": {
+    "open": "Dai al team più turni",
+    "title": "Più turni",
+    "price": "Più turni costano fino a {credits, number} crediti in più. Paghi solo quello che viene usato.",
+    "free": "I turni in più non sono addebitati su questa installazione.",
+    "accept": "Accetta il prezzo ed estendi",
+    "insufficient": "Il tuo saldo non copre questa spesa. Aggiungi crediti oppure termina ora.",
+    "done": "L'estensione è stata richiesta.",
+    "unavailable": "Questa run non può essere estesa."
+  }
+}

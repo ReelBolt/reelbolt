@@ -36,7 +36,7 @@ public sealed record RenderRegion(long StartFrame, long EndFrame, IReadOnlyList<
 
 /// <summary>A linear gain ramp over absolute timeline frames (P5): 0 at <paramref name="StartFrame"/>
 /// rising to 1 at <paramref name="EndFrame"/> for a fade-in, the reverse for a fade-out.</summary>
-public sealed record AudioFade(long StartFrame, long EndFrame);
+public sealed record AudioFade(long StartFrame, long EndFrame, double? Seconds = null);
 
 /// <summary>An audio clip placed on the program, as the mix pass needs it.</summary>
 /// <param name="TrackIndex">Index of the clip's track.</param>
@@ -55,7 +55,8 @@ public sealed record AudioClipPlan(
     long EndFrame,
     double SourceInFrames,
     AudioFade? FadeIn = null,
-    AudioFade? FadeOut = null);
+    AudioFade? FadeOut = null,
+    bool Duck = false);
 
 /// <summary>An item the planner saw but this wave does not render.</summary>
 /// <remarks>
@@ -145,7 +146,14 @@ public static class SegmentPlanner
         List<(int TrackIndex, Item Item, TransitionNeighbours? Transition)> videoItems = [];
         List<AudioClipPlan> audio = [];
 
-        bool anySolo = document.Tracks.Any(t => t.Kind == TrackKind.Audio && t.Solo && t.Enabled);
+        bool anySolo = AnySolo(document);
+
+        // an overlay's audio word and a clip's purpose live on its VIDEO clip; the sound is an audio-track clip sharing its LinkId.
+        Dictionary<string, MediaClip> linkedPicture = [];
+        foreach (MediaClip picture in document.Tracks.Where(t => t.Kind == TrackKind.Video).SelectMany(t => t.Items).OfType<MediaClip>())
+        {
+            if (picture.LinkId is { Length: > 0 } link && (picture.Overlay is not null || picture.Purpose is not null)) linkedPicture.TryAdd(link, picture);
+        }
 
         // P7: a clip's colour group grade rides on its layer (a clip is in at most one group).
         Dictionary<Guid, GradeStack> groupGrades = [];
@@ -153,6 +161,27 @@ public static class SegmentPlanner
         {
             if (group.Grade is null) continue;
             foreach (Guid clipId in group.ClipIds ?? []) groupGrades.TryAdd(clipId, group.Grade);
+        }
+
+        // the program grade words (settings.program.grade) are one marker node ahead of each FOOTAGE clip's own group grade,
+        // rendered by the compile's own ColorGradeFilterBuilder chain. Overlay clips, title-intent clips and cold-open/end-card
+        // clips stay ungraded, as in the compile where overlays paint clean over graded footage; cutaways are painted before the
+        // grade and seam bridges are spliced into the cut, so the compile grades both.
+        ProgramGrade? programWords = document.Settings.Program?.Grade;
+        GradeNode? programNode = programWords is null ? null : GradeFilterBuilder.ProgramNode(
+            Capitalize(programWords.Look), Capitalize(programWords.Strength), Capitalize(programWords.ShadowTone), Capitalize(programWords.HighlightTone));
+        if (programNode is not null)
+        {
+            foreach (Track videoTrack in document.Tracks.Where(t => t.Kind == TrackKind.Video))
+            {
+                foreach (MediaClip media in videoTrack.Items.OfType<MediaClip>())
+                {
+                    if (media.Overlay is not null || media.Intent?.Kind == "title" || media.Purpose is "coldOpen" or "endCard") continue;
+                    List<GradeNode> nodes = [programNode];
+                    if (groupGrades.TryGetValue(media.Id, out GradeStack? existing) && existing.Enabled) nodes.AddRange(existing.Nodes ?? []);
+                    groupGrades[media.Id] = new GradeStack(true, nodes);
+                }
+            }
         }
 
         for (int trackIndex = 0; trackIndex < document.Tracks.Count; trackIndex++)
@@ -218,7 +247,7 @@ public static class SegmentPlanner
                 {
                     if (item is Transition audioTransition)
                     {
-                        PlanAudioTransition(items, itemIndex, audioTransition, trackIndex, track, anySolo, rangeStart, rangeEnd, audio, skipped);
+                        PlanAudioTransition(items, itemIndex, audioTransition, trackIndex, track, anySolo, rangeStart, rangeEnd, audio, skipped, linkedPicture, document.Settings.Program?.SeamAudio);
                         continue;
                     }
 
@@ -228,15 +257,17 @@ public static class SegmentPlanner
                         continue;
                     }
 
-                    if (!clip.Enabled || track.Mute || (anySolo && !track.Solo)) continue;
+                    if (!clip.Enabled || !IsAudible(track, anySolo)) continue;
                     if (clip.Hold) continue; // a freeze frame is silent
+                    (bool silent, bool duck) = AudioRole(clip, linkedPicture);
+                    if (silent) continue;
 
                     // A clip already placed by the transition that precedes it is not placed twice.
                     if (audio.Any(a => a.Clip.Id == clip.Id)) continue;
 
                     long start = Math.Max(rangeStart, clip.RecordIn);
                     long stop = Math.Min(rangeEnd, clip.RecordOut);
-                    audio.Add(new AudioClipPlan(trackIndex, clip, start, stop, SourceAt(clip, start, stop), ClipFadeIn(clip), ClipFadeOut(clip)));
+                    audio.Add(new AudioClipPlan(trackIndex, clip, start, stop, SourceAt(clip, start, stop), ClipFadeIn(clip), ClipFadeOut(clip), duck));
                 }
             }
         }
@@ -263,6 +294,14 @@ public static class SegmentPlanner
         return new RenderPlan(rangeStart, rangeEnd, regions, audio, skipped);
     }
 
+    /// <summary>True when any enabled audio track is soloed: the mix hears only the soloed tracks.</summary>
+    public static bool AnySolo(EditTimeline document) =>
+        document.Tracks.Any(t => t.Kind == TrackKind.Audio && t.Solo && t.Enabled);
+
+    /// <summary>Whether the mix hears an audio track: enabled, not muted, and not silenced by another track's solo.</summary>
+    public static bool IsAudible(Track track, bool anySolo) =>
+        track.Enabled && !track.Mute && (!anySolo || track.Solo);
+
     /// <summary>
     /// The last <c>recordOut</c> of anything that actually plays (0 when nothing does): items on
     /// enabled tracks, themselves enabled, and on an audio track only when the track is heard (not
@@ -272,9 +311,9 @@ public static class SegmentPlanner
     /// </summary>
     public static long TimelineEndFrame(EditTimeline document)
     {
-        bool anySolo = document.Tracks.Any(t => t.Kind == TrackKind.Audio && t.Solo && t.Enabled);
+        bool anySolo = AnySolo(document);
         return document.Tracks
-            .Where(t => t.Enabled && (t.Kind != TrackKind.Audio || (!t.Mute && (!anySolo || t.Solo))))
+            .Where(t => t.Kind == TrackKind.Audio ? IsAudible(t, anySolo) : t.Enabled)
             .SelectMany(t => t.Items)
             .Where(IsEnabled)
             .Select(i => i.RecordOut)
@@ -327,13 +366,26 @@ public static class SegmentPlanner
         clip.FadeInFrames > 0 ? new AudioFade(clip.RecordIn, clip.RecordIn + clip.FadeInFrames) : null;
 
     private static AudioFade? ClipFadeOut(MediaClip clip) =>
-        clip.FadeOutFrames > 0 ? new AudioFade(clip.RecordOut - clip.FadeOutFrames, clip.RecordOut) : null;
+        clip.FadeOutFrames > 0 ? new AudioFade(clip.RecordOut - clip.FadeOutFrames, clip.RecordOut, clip.FadeOutSec) : null;
 
     /// <summary>A copy of <paramref name="clip"/> on a different span (the record is init-less, so it is rebuilt through its constructor).</summary>
     private static MediaClip Respan(MediaClip clip, long recordIn, long recordOut, long sourceIn) =>
         new(clip.Id, clip.Name, recordIn, recordOut, clip.AssetRef, sourceIn, clip.PlaybackRate, clip.Enabled, clip.Provenance,
             clip.GainDb, clip.Transform, clip.Crop, clip.Reverse, clip.Hold, clip.FadeInFrames, clip.FadeOutFrames,
-            SourceRotation: clip.SourceRotation);
+            LinkId: clip.LinkId, SourceRotation: clip.SourceRotation, Purpose: clip.Purpose, Overlay: clip.Overlay, FadeOutSec: clip.FadeOutSec,
+            ReframeZoompan: clip.ReframeZoompan);
+
+    /// <summary>
+    /// whether a clip's sound is dropped (picture-only cutaway or seam bridge, a muted overlay) and whether it is ducked, read from the
+    /// clip itself or from the picture clip it is linked to.
+    /// </summary>
+    private static (bool Silent, bool Duck) AudioRole(MediaClip clip, IReadOnlyDictionary<string, MediaClip> linkedPicture)
+    {
+        MediaClip source = clip.Overlay is not null || clip.Purpose is not null ? clip
+            : clip.LinkId is { Length: > 0 } link && linkedPicture.TryGetValue(link, out MediaClip? picture) ? picture : clip;
+        bool silent = source.Purpose is "cutaway" or "seamBridge" || source.Overlay is { Audio: "mute" };
+        return (silent, !silent && source.Overlay is { Audio: "duck" });
+    }
 
     /// <summary>The two enabled media clips around <c>items[index]</c>, or null when either side is something else.</summary>
     private static TransitionNeighbours? Neighbours(IReadOnlyList<Item> items, int index)
@@ -355,10 +407,12 @@ public static class SegmentPlanner
         long rangeStart,
         long rangeEnd,
         List<AudioClipPlan> audio,
-        List<SkippedItem> skipped)
+        List<SkippedItem> skipped,
+        IReadOnlyDictionary<string, MediaClip> linkedPicture,
+        string? programSeamAudio = null)
     {
         if (!transition.Enabled) return;
-        if (track.Mute || (anySolo && !track.Solo)) return;
+        if (!IsAudible(track, anySolo)) return;
 
         TransitionNeighbours? neighbours = Neighbours(items, index);
         if (neighbours is null || neighbours.From.Hold || neighbours.To.Hold)
@@ -372,36 +426,57 @@ public static class SegmentPlanner
         MediaClip incoming = neighbours.To;
         double toRate = EffectiveRate(incoming);
 
-        // The incoming clip is pulled back by the transition span; it needs that much source before
-        // its own sourceIn. Without it the cut stays hard rather than reading before frame zero.
-        if (!incoming.Reverse && incoming.SourceIn - span * toRate < 0)
+        // the seam's audio word (the transition's own, else the program's, else crossfade). "crossfade" blends over the
+        // whole transition; "none" is a hard cut AT THE MIDDLE of the transition (outgoing plays to the midpoint, incoming from
+        // it, no ramps, so no silence is left in the gap); "dipToSilence" fades the outgoing clip out over the first half and
+        // the incoming clip in over the second half.
+        string seamAudio = transition.AudioRamp ?? programSeamAudio ?? "crossfade";
+        long mid = transition.RecordIn + span / 2;
+        bool none = seamAudio == "none" && mid > transition.RecordIn && mid < transition.RecordOut;
+        bool dip = seamAudio == "dipToSilence" && mid > transition.RecordIn && mid < transition.RecordOut;
+        long outEnd = none ? mid : transition.RecordOut;
+        long inStart = none ? mid : transition.RecordIn;
+        long pullFrames = incoming.RecordIn - inStart;
+
+        // The incoming clip is pulled back to its start; it needs that much source before its own sourceIn.
+        // Without it the cut stays hard rather than reading before frame zero.
+        if (!incoming.Reverse && incoming.SourceIn - pullFrames * toRate < 0)
         {
             skipped.Add(new SkippedItem(transition.Id, nameof(Transition), "insufficient_handles"));
             return;
         }
 
         AudioFade ramp = new(transition.RecordIn, transition.RecordOut);
+        AudioFade? outRamp = none ? null : dip ? new AudioFade(transition.RecordIn, mid) : ramp;
+        AudioFade? inRamp = none ? null : dip ? new AudioFade(mid, transition.RecordOut) : ramp;
 
-        // Outgoing clip: its ordinary span extended to the end of the transition, fading out over it.
-        long fromStart = Math.Max(rangeStart, outgoing.RecordIn);
-        long fromStop = Math.Min(rangeEnd, transition.RecordOut);
-        if (fromStop > fromStart)
+        // Outgoing clip: its ordinary span extended to the end of the seam, fading out over it.
+        AudioClipPlan? alreadyIncoming = audio.FirstOrDefault(a => a.Clip.Id == outgoing.Id);
+        MediaClip fromBasis = alreadyIncoming?.Clip ?? outgoing;
+        AudioFade? fromFadeIn = alreadyIncoming is null ? ClipFadeIn(outgoing) : alreadyIncoming.FadeIn;
+        long fromStart = Math.Max(rangeStart, fromBasis.RecordIn);
+        long fromStop = Math.Min(rangeEnd, outEnd);
+        (bool fromSilent, bool fromDuck) = AudioRole(outgoing, linkedPicture);
+        (bool toSilent, bool toDuck) = AudioRole(incoming, linkedPicture);
+        if (fromStop > fromStart && !fromSilent)
         {
-            MediaClip extendedFrom = Respan(outgoing, outgoing.RecordIn, transition.RecordOut, outgoing.SourceIn);
+            MediaClip extendedFrom = Respan(fromBasis, fromBasis.RecordIn, outEnd, fromBasis.SourceIn);
             audio.RemoveAll(a => a.Clip.Id == outgoing.Id);
-            audio.Add(new AudioClipPlan(trackIndex, extendedFrom, fromStart, fromStop, SourceAt(extendedFrom, fromStart, fromStop), ClipFadeIn(outgoing), ramp));
+            audio.Add(new AudioClipPlan(trackIndex, extendedFrom, fromStart, fromStop, SourceAt(extendedFrom, fromStart, fromStop), fromFadeIn, outRamp, fromDuck));
         }
 
-        // Incoming clip: pulled back to the start of the transition, fading in over it.
-        long toStart = Math.Max(rangeStart, transition.RecordIn);
+        // Incoming clip: pulled back to the start of the seam, fading in over it.
+        long toStart = Math.Max(rangeStart, inStart);
         long toStop = Math.Min(rangeEnd, incoming.RecordOut);
-        if (toStop > toStart)
+        if (toStop > toStart && !toSilent)
         {
-            long pulled = (long)Math.Round(span * toRate);
+            long pulled = (long)Math.Round(pullFrames * toRate);
             MediaClip extendedTo = incoming.Reverse
-                ? Respan(incoming, transition.RecordIn, incoming.RecordOut, incoming.SourceIn)
-                : Respan(incoming, transition.RecordIn, incoming.RecordOut, Math.Max(0, incoming.SourceIn - pulled));
-            audio.Add(new AudioClipPlan(trackIndex, extendedTo, toStart, toStop, SourceAt(extendedTo, toStart, toStop), ramp, ClipFadeOut(incoming)));
+                ? Respan(incoming, inStart, incoming.RecordOut, incoming.SourceIn)
+                : Respan(incoming, inStart, incoming.RecordOut, Math.Max(0, incoming.SourceIn - pulled));
+            audio.Add(new AudioClipPlan(trackIndex, extendedTo, toStart, toStop, SourceAt(extendedTo, toStart, toStop), inRamp, ClipFadeOut(incoming), toDuck));
         }
     }
+
+    private static string? Capitalize(string? word) => string.IsNullOrEmpty(word) ? word : char.ToUpperInvariant(word[0]) + word[1..];
 }

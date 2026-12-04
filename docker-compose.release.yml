@@ -1,6 +1,6 @@
 # Run ReelBolt from the published release images instead of building from source.
 #
-#   export REELBOLT_IMAGE_TAG=0.4.0-alpha     # or set it in .env
+#   export REELBOLT_IMAGE_TAG=0.5.0     # or set it in .env
 #   docker compose -f docker-compose.yml -f docker-compose.release.yml pull
 #   docker compose -f docker-compose.yml -f docker-compose.release.yml up -d
 #
@@ -21,47 +21,47 @@
 
 services:
   go-api:
-    image: ghcr.io/reelbolt/reelbolt-go-api:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.4.0-alpha}
+    image: ghcr.io/reelbolt/reelbolt-go-api:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.5.0}
     pull_policy: missing
     build: !reset null
 
   inference:
-    image: ghcr.io/reelbolt/reelbolt-inference-api:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.4.0-alpha}
+    image: ghcr.io/reelbolt/reelbolt-inference-api:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.5.0}
     pull_policy: missing
     build: !reset null
 
   workflow-engine:
-    image: ghcr.io/reelbolt/reelbolt-workflow-engine:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.4.0-alpha}
+    image: ghcr.io/reelbolt/reelbolt-workflow-engine:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.5.0}
     pull_policy: missing
     build: !reset null
 
   import-worker:
-    image: ghcr.io/reelbolt/reelbolt-import-worker:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.4.0-alpha}
+    image: ghcr.io/reelbolt/reelbolt-import-worker:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.5.0}
     pull_policy: missing
     build: !reset null
 
   mcp:
-    image: ghcr.io/reelbolt/reelbolt-mcp:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.4.0-alpha}
+    image: ghcr.io/reelbolt/reelbolt-mcp:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.5.0}
     pull_policy: missing
     build: !reset null
 
   web:
-    image: ghcr.io/reelbolt/reelbolt-web:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.4.0-alpha}
+    image: ghcr.io/reelbolt/reelbolt-web:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.5.0}
     pull_policy: missing
     build: !reset null
 
   site:
-    image: ghcr.io/reelbolt/reelbolt-site:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.4.0-alpha}
+    image: ghcr.io/reelbolt/reelbolt-site:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.5.0}
     pull_policy: missing
     build: !reset null
 
   docs:
-    image: ghcr.io/reelbolt/reelbolt-docs-site:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.4.0-alpha}
+    image: ghcr.io/reelbolt/reelbolt-docs-site:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.5.0}
     pull_policy: missing
     build: !reset null
 
   nginx:
-    image: ghcr.io/reelbolt/reelbolt-nginx:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.4.0-alpha}
+    image: ghcr.io/reelbolt/reelbolt-nginx:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.5.0}
     pull_policy: missing
     build: !reset null
 
@@ -69,20 +69,20 @@ services:
   # sandbox-executor `docker run`s it by name and never pulls. Here the same one-shot pulls the published image
   # (its `image:` is the ghcr name), so the image is on the daemon under that name before the executor starts.
   sandbox-runtime:
-    image: ghcr.io/reelbolt/reelbolt-sandbox-runtime:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.4.0-alpha}
+    image: ghcr.io/reelbolt/reelbolt-sandbox-runtime:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.5.0}
     pull_policy: missing
     build: !reset null
 
   sandbox-executor:
-    image: ghcr.io/reelbolt/reelbolt-sandbox-executor:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.4.0-alpha}
+    image: ghcr.io/reelbolt/reelbolt-sandbox-executor:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.5.0}
     pull_policy: missing
     build: !reset null
     environment:
       # The executor starts sandboxes from this image name: point it at the pulled ghcr image (see above).
-      SANDBOX_IMAGE: ghcr.io/reelbolt/reelbolt-sandbox-runtime:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.4.0-alpha}
+      SANDBOX_IMAGE: ghcr.io/reelbolt/reelbolt-sandbox-runtime:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.5.0}
 
   # Profile fabric (off by default).
   runner-gateway:
-    image: ghcr.io/reelbolt/reelbolt-runner-gateway:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.4.0-alpha}
+    image: ghcr.io/reelbolt/reelbolt-runner-gateway:${REELBOLT_IMAGE_TAG:?set REELBOLT_IMAGE_TAG, for example 0.5.0}
     pull_policy: missing
     build: !reset null

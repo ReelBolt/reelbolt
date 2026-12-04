@@ -19,8 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 	"github.com/gorilla/mux"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
 )
 
 type testCA struct {

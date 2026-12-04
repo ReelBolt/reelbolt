@@ -9,6 +9,7 @@ import { Section } from '@/components/layout/Section';
 const LEGAL_NAV = [
   { label: 'Terms of service', href: '/legal/terms' },
   { label: 'Privacy policy', href: '/legal/privacy' },
+  { label: 'DPA', href: '/legal/privacy#dpa' },
   { label: 'Acceptable use', href: '/legal/acceptable-use' },
   { label: 'Refunds', href: '/legal/refunds' },
   { label: 'Runner EULA', href: '/legal/runner-eula' },

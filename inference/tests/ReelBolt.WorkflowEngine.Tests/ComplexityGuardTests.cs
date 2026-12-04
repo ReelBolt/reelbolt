@@ -12,46 +12,65 @@ public sealed class ComplexityGuardTests
 {
     private static long sink;
 
-    private static Action Linear(int n) => () =>
+    private static (Action Run, Func<long> Steps) Linear(int n)
     {
-        long acc = 0;
-        for (int i = 0; i < n; i++)
+        long steps = 0;
+        return (() =>
         {
-            acc += (i * 31L) ^ (acc >> 3);
-        }
-
-        sink = acc;
-    };
-
-    private static Action Quadratic(int n) => () =>
-    {
-        long acc = 0;
-        for (int i = 0; i < n; i++)
-        {
-            for (int j = 0; j < n; j++)
+            steps = 0;
+            long acc = 0;
+            for (int i = 0; i < n; i++)
             {
-                acc += (i ^ j) + (acc >> 3);
+                acc += (i * 31L) ^ (acc >> 3);
+                steps++;
             }
-        }
 
-        sink = acc;
-    };
+            sink = acc;
+        }, () => steps);
+    }
+
+    private static (Action Run, Func<long> Steps) Quadratic(int n)
+    {
+        long steps = 0;
+        return (() =>
+        {
+            steps = 0;
+            long acc = 0;
+            for (int i = 0; i < n; i++)
+            {
+                for (int j = 0; j < n; j++)
+                {
+                    acc += (i ^ j) + (acc >> 3);
+                    steps++;
+                }
+            }
+
+            sink = acc;
+        }, () => steps);
+    }
 
     /// <summary>Stand-in for the old quadratic word guard: every close gap scans all words.</summary>
-    private static Action OldQuadraticMerge(int n)
+    private static (Action Run, Func<long> Steps) OldQuadraticMerge(int n)
     {
         (double Start, double End)[] words = ComplexityGuardRegressionTests.GuardWords(n);
         (double Start, double End)[] spans = ComplexityGuardRegressionTests.GuardSpans(n);
-        return () =>
+        long steps = 0;
+        return (() =>
         {
+            steps = 0;
             var merged = new List<(double Start, double End)>();
             foreach ((double s, double e) in spans.OrderBy(x => x.Start))
             {
+                steps++;
                 bool join = false;
                 if (merged.Count > 0)
                 {
                     double prevEnd = merged[^1].End;
-                    join = s <= prevEnd || (s - prevEnd < ProposalCuts.MinKeepSec && !words.Any(w => w.Start < s && w.End > prevEnd));
+                    join = s <= prevEnd || (s - prevEnd < ProposalCuts.MinKeepSec && !words.Any(w =>
+                    {
+                        steps++;
+                        return w.Start < s && w.End > prevEnd;
+                    }));
                 }
 
                 if (join) merged[^1] = (merged[^1].Start, Math.Max(merged[^1].End, e));
@@ -59,7 +78,7 @@ public sealed class ComplexityGuardTests
             }
 
             sink = merged.Count;
-        };
+        }, () => steps);
     }
 
     [Fact]

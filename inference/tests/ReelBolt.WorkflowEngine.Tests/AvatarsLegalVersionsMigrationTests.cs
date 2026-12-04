@@ -52,8 +52,8 @@ public class AvatarsLegalVersionsMigrationTests
     [Fact]
     public void FreshInstalls_StartAtTheSameVersions()
     {
-        LegalDocumentSeeder.DefaultTermsVersion.Should().Be("2026-11-17");
-        // AvatarLibraryLegalVersions moved both to 2026-11-17 (objects, pictures, workspace library).
-        LegalDocumentSeeder.DefaultPrivacyVersion.Should().Be("2026-11-17");
+        LegalDocumentSeeder.DefaultTermsVersion.Should().Be("2026-11-27");
+        // AvatarLibraryLegalVersions moved both to 2026-11-17 (and DpaLegalVersions then to 2026-11-27) (objects, pictures, workspace library).
+        LegalDocumentSeeder.DefaultPrivacyVersion.Should().Be("2026-11-30");
     }
 }

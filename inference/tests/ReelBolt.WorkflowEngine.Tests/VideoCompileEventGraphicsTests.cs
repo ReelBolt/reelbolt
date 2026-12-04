@@ -63,7 +63,7 @@ public class VideoCompileEventGraphicsTests
     {
         VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-        VideoCompileStepExecutor.ResetPerspectiveAvailabilityCacheForTests();
+        ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
 
         string artifactJson = JsonSerializer.Serialize(artifact, Json());

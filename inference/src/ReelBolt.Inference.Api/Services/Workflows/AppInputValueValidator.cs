@@ -291,13 +291,15 @@ public sealed class AppInputValueValidator(
 
         // The permission: required when a step the run reaches cannot run without it and has its own switch off; and a grant
         // counts only from a caller that may give it (fail closed). An estimate is never refused for either.
-        IReadOnlySet<int> reach = StaticBranchResolver.ReachableStepOrders(bindingSteps, check.Values);
+        // The refusals and the permission receipt judge the strict reach (a superset of reach): where the engine reads a step's
+        // output into a Conditional it may take the branch the input-only reach rules out, and such a step must still count.
+        IReadOnlySet<int> strictReach = StrictReach(bindingSteps, check.Values);
         bool grantsMediaEgress = MediaEgressPermission.IsRequested(check.Values);
         if (!forEstimate)
         {
             if (grantsMediaEgress && !MediaEgressPermission.IsGrantor(mediaEgress?.GrantedBy))
                 return AppInputGateResult.Refuse(AppInputValueProblem.Invalid, MediaEgressPermission.NotAllowedHereMessage, MediaEgressPermission.InputId);
-            if (!grantsMediaEgress && MediaEgressPermission.Describe(bindingSteps, avatarNow, reach).Required)
+            if (!grantsMediaEgress && MediaEgressPermission.Describe(bindingSteps, avatarNow, strictReach).Required)
                 return AppInputGateResult.Refuse(AppInputValueProblem.Missing, MediaEgressPermission.RequiredMessage, MediaEgressPermission.InputId);
         }
 
@@ -352,15 +354,15 @@ public sealed class AppInputValueValidator(
             boundSteps.Add(copy);
         }
 
-        if (FirstUnfitStep(effective, ordered, boundSteps, bound, logger, saveValidate) is { } unfit)
+        if (FirstUnfitStep(effective, ordered, boundSteps, bound, strictReach, forEstimate ? check.Values : null, logger, saveValidate) is { } unfit)
             return AppInputGateResult.Refuse(AppInputValueProblem.Invalid, unfit.Message, unfit.InputId);
 
         IReadOnlySet<int> reachable = StaticBranchResolver.ReachableStepOrders(bindingSteps, check.Values);
-        if (plan is not null && FirstModelNotInPlan(effective, bindingSteps, check.Values, reachable, plan) is { } notInPlan)
+        if (plan is not null && FirstModelNotInPlan(effective, bindingSteps, check.Values, strictReach, plan) is { } notInPlan)
         {
             return AppInputGateResult.Refuse(
                 ModelNotInPlanCode,
-                $"{AppModelRules.PlanSentence(notInPlan.Feature)}, so the model chosen for “{LabelOf(effective, notInPlan.InputId)}” cannot be used. Upgrade your plan to use it.",
+                $"{AppModelRules.PlanSentence(notInPlan.Feature)}, so the model chosen for “{LabelOf(effective, notInPlan.InputId)}” cannot be used. {ReelBolt.Shared.Billing.PurchaseWording.UpgradeToUseIt}",
                 notInPlan.InputId, notInPlan.Feature);
         }
 
@@ -374,7 +376,8 @@ public sealed class AppInputValueValidator(
             reachable,
             AgentModels: agentModels is { Count: > 0 } ? agentModels : null,
             StepModels: AppModelRules.StepModelChoices(effective, check.Values),
-            MediaEgress: grantsMediaEgress ? MediaEgressPermission.Describe(bindingSteps, avatarNow, reach) : null,
+            // The receipt lists what the binder grants: every step that needs the permission, reached or not.
+            MediaEgress: grantsMediaEgress ? MediaEgressPermission.Describe(bindingSteps, avatarNow) : null,
             MediaEgressBy: grantsMediaEgress ? mediaEgress?.GrantedBy : null);
     }
 
@@ -407,7 +410,7 @@ public sealed class AppInputValueValidator(
     }
 
     /// <summary>True when the manifest has a <c>model</c> input (the only case the selectable models are read).</summary>
-    private static bool UsesModelInputs(AppManifest? manifest) =>
+    public static bool UsesModelInputs(AppManifest? manifest) =>
         (manifest?.Inputs ?? []).Any(i => i.Kind == AppManifestVocabulary.KindInput
             && AppInputTypes.TryParse(i.Type, out AppInputType type) && type == AppInputType.Model);
 
@@ -421,7 +424,7 @@ public sealed class AppInputValueValidator(
     /// The first save-validator problem the bound values introduce (one present after binding and not before), named by
     /// the inputs that step consumed; null when every bound step is as valid as the authored one.
     /// </summary>
-    private static (string Message, string? InputId)? FirstUnfitStep(AppManifest manifest, List<WorkflowStep> authored, List<WorkflowStep> boundSteps, AppInputBindResult bound, ILogger? logger, Func<IEnumerable<CreateWorkflowStepRequest>, IReadOnlyList<string>>? saveValidate)
+    private static (string Message, string? InputId)? FirstUnfitStep(AppManifest manifest, List<WorkflowStep> authored, List<WorkflowStep> boundSteps, AppInputBindResult bound, IReadOnlySet<int> reach, IReadOnlyDictionary<string, JsonElement>? estimateValues, ILogger? logger, Func<IEnumerable<CreateWorkflowStepRequest>, IReadOnlyList<string>>? saveValidate)
     {
         if (!bound.Steps.Any(s => s.Changed))
             return null;
@@ -445,13 +448,37 @@ public sealed class AppInputValueValidator(
         {
             if (before.Contains(error))
                 continue;
+
+            // A step the values rule out (the other side of a decided Conditional) never runs, so what its bound config
+            // lacks is no reason to refuse; an undecided branch counts both sides as reachable (fail closed).
+            if (UnreachableStepOf(error, reach))
+                continue;
             int index = bound.Steps.ToList().FindIndex(s => s.Changed && error.StartsWith($"Step {s.Step.StepOrder} ", StringComparison.Ordinal));
             List<string> ids = index >= 0 ? [.. bound.Steps[index].Consumed.Keys.Order(StringComparer.Ordinal)] : [];
+
+            // An estimate or lint never refuses for a required value still to be filled (WL028 says so); the empty value it
+            // binds is no reason to call the step unfit.
+            if (estimateValues is not null && ids.Any(id => !estimateValues.ContainsKey(id)
+                && (manifest.Inputs ?? []).Any(i => i.Id == id && i.Required == true)))
+                continue;
             string labels = string.Join(", ", ids.Select(id => $"“{LabelOf(manifest, id)}”"));
             return (labels.Length == 0 ? error : $"The value of {labels} does not fit: {error}", ids.FirstOrDefault());
         }
 
         return null;
+    }
+
+    /// <summary>The reach a refusal may rely on (see <see cref="StaticBranchResolver.StrictReachableStepOrders"/>).</summary>
+    internal static IReadOnlySet<int> StrictReach(IReadOnlyList<AppBindingStep> steps, IReadOnlyDictionary<string, JsonElement> values) =>
+        StaticBranchResolver.StrictReachableStepOrders(steps, values);
+
+    private static bool UnreachableStepOf(string error, IReadOnlySet<int> reach)
+    {
+        if (!error.StartsWith("Step ", StringComparison.Ordinal))
+            return false;
+        int end = error.IndexOf(' ', 5);
+        return end > 5 && int.TryParse(error.AsSpan(5, end - 5), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int order)
+            && !reach.Contains(order);
     }
 
     private static string LabelOf(AppManifest manifest, string inputId)

@@ -10,6 +10,7 @@ using ReelBolt.Inference.Api.Services.Editing;
 using ReelBolt.Inference.Api.Services.Storage;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Editing;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Inference.Api.Services.History;
 
@@ -113,6 +114,18 @@ public sealed class TimelineRestoreKindHandler : IProjectRestoreKindHandler
         string documentJson = JsonSerializer.Serialize(document, EditTimelineJson.Options);
         DateTime now = _clock.GetUtcNow().UtcDateTime;
 
+        // Privacy: the seed record is what the render judges a timeline by. A snapshot taken since seeds are tracked carries it (or says there
+        // was none); an older one does not, and the deleted row's own records are gone. In a project that has used censoring (or when that cannot
+        // be read) such a timeline might have been seeded from a censored run: it is not restored. Soft-deleted and live rows keep their own link.
+        bool seedTracked = root["seedTracked"] is JsonValue tracked && tracked.TryGetValue(out bool isTracked) && isTracked;
+        Guid? snapshotSeed = Guid.TryParse(RestoreDocument.GetString(root, "seedStepResultId"), out Guid parsedSeed) ? parsedSeed : null;
+        if (live is null && !seedTracked
+            && await SeedRunCensorCheck.ProjectCensoredAsync(_db, context.Project.Id, ct) != SeedRunVerdict.Clear)
+        {
+            return ProjectRestoreOutcome.Skipped(
+                item.Kind, item.ItemKey, item.Name, ProjectHistoryRestoreReasons.CensorNotCarried);
+        }
+
         if (live is null)
         {
             // Hard-deleted: a new timeline at revision 1, exactly like a fresh create.
@@ -123,6 +136,7 @@ public sealed class TimelineRestoreKindHandler : IProjectRestoreKindHandler
                 Name = name,
                 DocumentJson = documentJson,
                 Revision = 1,
+                SeedStepResultId = snapshotSeed,
                 CreatedAt = now,
                 UpdatedAt = now
             };

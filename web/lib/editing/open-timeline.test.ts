@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ listEditTimelines: vi.fn(), createEditTimeline: vi.fn() }));
-vi.mock('./sync/api', () => api);
+vi.mock('./sync/api', async (importOriginal) => ({ ...(await importOriginal<object>()), ...api }));
 
 const notif = vi.hoisted(() => ({ show: vi.fn() }));
 vi.mock('@mantine/notifications', () => ({ notifications: notif }));
 
-import { editorHubHref, openTimelineForRender, relativeTime, timelineEditorHref } from './open-timeline';
+import { editorHubHref, parseSeedWarning, relativeTime, timelineEditorHref } from './open-timeline';
+import { openTimelineForRender } from './open-timeline.client';
 import { seedRuleSentence } from './humanize-error';
 import { ApiError } from '@/lib/api/client';
 
@@ -65,15 +66,21 @@ describe('openTimelineForRender', () => {
       { id: 'other', seedStepResultId: 'sr2', updatedAt: '2026-10-09T00:00:00Z' },
       { id: 'new', seedStepResultId: 'sr1', updatedAt: '2026-10-05T00:00:00Z' },
     ]);
-    await expect(openTimelineForRender('p1', 'sr1')).resolves.toBe('new');
+    await expect(openTimelineForRender('p1', 'sr1')).resolves.toEqual({ timelineId: 'new', seedWarning: null });
     expect(api.createEditTimeline).not.toHaveBeenCalled();
   });
 
   it('seeds a new timeline, named after the render, when none exists', async () => {
     api.listEditTimelines.mockResolvedValue([]);
     api.createEditTimeline.mockResolvedValue({ id: 'made' });
-    await expect(openTimelineForRender('p1', 'sr1', 'Teaser, Run 2')).resolves.toBe('made');
+    await expect(openTimelineForRender('p1', 'sr1', 'Teaser, Run 2')).resolves.toEqual({ timelineId: 'made', seedWarning: null });
     expect(api.createEditTimeline).toHaveBeenCalledWith('p1', { name: 'Teaser, Run 2', seedStepResultId: 'sr1' });
+  });
+
+  it('carries the seed warning from the create response', async () => {
+    api.listEditTimelines.mockResolvedValue([]);
+    api.createEditTimeline.mockResolvedValue({ id: 'made', seedWarning: 'TimelineGone' });
+    await expect(openTimelineForRender('p1', 'sr1')).resolves.toEqual({ timelineId: 'made', seedWarning: 'TimelineGone' });
   });
 
   it('passes the seed-invalid body through so the failure names the rule', async () => {
@@ -100,6 +107,12 @@ describe('editor links', () => {
     expect(editorHubHref('p1', 'timelines')).toBe('/editor?project=p1');
     expect(editorHubHref(null, 'pictures')).toBe('/editor?view=pictures');
     expect(timelineEditorHref('p 1', 't1')).toBe('/editor/p%201/timeline/t1');
+    expect(timelineEditorHref('p1', 't1', 'NoTimeline')).toBe('/editor/p1/timeline/t1?seedWarning=NoTimeline');
+    expect(parseSeedWarning('NoTimeline')).toBe('NoTimeline');
+    expect(parseSeedWarning('TimelineGone')).toBe('TimelineGone');
+    expect(parseSeedWarning('NotAvailable')).toBe('NotAvailable');
+    expect(parseSeedWarning('made up')).toBeNull();
+    expect(parseSeedWarning(null)).toBeNull();
   });
 
   it('says how long ago in a few words', () => {

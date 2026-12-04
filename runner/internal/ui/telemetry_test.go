@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/daemon"
-	"github.com/vecchiotom/reelbolt/runner/internal/telemetry"
+	"github.com/ReelBolt/reelbolt/runner/internal/daemon"
+	"github.com/ReelBolt/reelbolt/runner/internal/telemetry"
 )
 
 // collector is a LOCAL FAKE crash-ingest endpoint.

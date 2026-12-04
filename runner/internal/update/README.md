@@ -91,8 +91,8 @@ signature and is never stranded. They are stamped at build time:
 
 ```sh
 go build -tags release -ldflags "\
-  -X github.com/vecchiotom/reelbolt/runner/internal/update.ReleaseKeyCurrentHex=<id>:<hex> \
-  -X github.com/vecchiotom/reelbolt/runner/internal/update.ReleaseKeyNextHex=<id>:<hex>"
+  -X github.com/ReelBolt/reelbolt/runner/internal/update.ReleaseKeyCurrentHex=<id>:<hex> \
+  -X github.com/ReelBolt/reelbolt/runner/internal/update.ReleaseKeyNextHex=<id>:<hex>"
 ```
 
 **This repository holds no release key.** Both slots are empty in every build

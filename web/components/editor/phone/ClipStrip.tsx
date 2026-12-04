@@ -57,6 +57,8 @@ export interface ClipStripProps {
   busyClipIds?: PaintUi['busyClipIds'];
   badgesOf?: PaintUi['badgesOf'];
   jobOf?: PaintUi['jobOf'];
+  /** T-010a: clips whose attached anchor the read flagged unplaced. */
+  unplacedOf?: PaintUi['unplacedOf'];
   /** A tap on a clip's badge: the editor opens the clip sheet at that section. */
   onClipBadge?: (target: { itemId: string; kind: ClipBadgeKind | 'more' }) => void;
   /** A tap on a clip's job chip: review, or the error text. */
@@ -126,10 +128,11 @@ export function ClipStrip(props: ClipStripProps) {
       busyClipIds: props.busyClipIds,
       badgesOf: props.badgesOf,
       jobOf: props.jobOf,
+      unplacedOf: props.unplacedOf,
     }),
     // `artVersion` is a dependency on purpose: the art object is stable, its contents change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [playheadFrame, selectionSet, props.inFrame, props.outFrame, props.trackFlags, props.parityOf, props.rationaleFrames, props.clipArt, props.view, props.isLinked, props.busyClipIds, props.badgesOf, props.jobOf, props.artVersion],
+    [playheadFrame, selectionSet, props.inFrame, props.outFrame, props.trackFlags, props.parityOf, props.rationaleFrames, props.clipArt, props.view, props.isLinked, props.busyClipIds, props.badgesOf, props.jobOf, props.unplacedOf, props.artVersion],
   );
   const scheme = useComputedColorScheme('dark', { getInitialValueInEffect: true });
   const theme = useMemo(() => withClipColors(scheme === 'light' ? LIGHT_THEME : DARK_THEME, readClipColors(scheme === 'light' ? 'light' : 'dark')), [scheme]);

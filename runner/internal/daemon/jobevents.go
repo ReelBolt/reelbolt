@@ -3,8 +3,8 @@ package daemon
 import (
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // The daemon's job notifications, added for the desktop shell (E6).

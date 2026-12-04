@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/governor"
+	"github.com/ReelBolt/reelbolt/runner/internal/governor"
 )
 
 // isolatedCache points the control channel at a temporary directory, so no test

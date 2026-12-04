@@ -78,4 +78,25 @@ public interface IWorkflowExecutionService
         WorkflowDefinitionKind kind,
         Guid? executionId,
         Func<CancellationToken, Task>? beforePublish = null);
+
+    /// <summary>
+    /// The same queue as the overload above, with the calling API key's attribution, so the public start's
+    /// execution row carries <see cref="ReelBolt.Shared.Data.Models.WorkflowExecution.ApiKeyId"/>. The default body
+    /// ignores the origin, keeping simple test doubles compiling.
+    /// </summary>
+    async Task<WorkflowExecutionResponse> QueueAsync(
+        Guid projectId,
+        Guid workflowId,
+        Guid initiatedByUserId,
+        string? userRequest,
+        ExecutionInitiator initiator,
+        CancellationToken ct,
+        bool regenerateVideoClips,
+        RunChoices? runChoices,
+        WorkflowDefinitionKind kind,
+        Guid? executionId,
+        Func<CancellationToken, Task>? beforePublish,
+        ExecutionOrigin origin)
+        => await QueueAsync(projectId, workflowId, initiatedByUserId, userRequest, initiator, ct,
+            regenerateVideoClips, runChoices, kind, executionId, beforePublish);
 }

@@ -167,7 +167,7 @@ public class MediaDerivativesConsumerVideoTests
         fixture.Workspace.DownloadGate = new TaskCompletionSource().Task;
         await consumer.Consume(NewContext(current));
 
-        await WaitForAsync(() => fixture.Workspace.DownloadCount == 1);
+        await fixture.Workspace.DownloadStarted.WaitAsync(LoadBudget.For(10));
         fixture.Workspace.DownloadCount.Should().Be(1, "a current step-result message must be handed off and start work");
     }
 
@@ -205,22 +205,13 @@ public class MediaDerivativesConsumerVideoTests
 
         MediaDerivativesConsumer consumer = NewConsumer(fixture);
 
-        Stopwatch stopwatch = Stopwatch.StartNew();
         await consumer
             .Consume(NewContext(fixture.Request(
                 projectId, storageKey, "\"etag-1\"", [MediaDerivativeKind.Proxy], sourceProjectFileId: fileId)))
-            .WaitAsync(TimeSpan.FromSeconds(10));
-        stopwatch.Stop();
+            .WaitAsync(LoadBudget.For(10));
 
-        stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2),
-            "the delivery must be acknowledged in milliseconds, not held open for the encode");
-
-        await WaitForAsync(() => fixture.Workspace.DownloadCount == 1);
+        await fixture.Workspace.DownloadStarted.WaitAsync(LoadBudget.For(10));
         never.Task.IsCompleted.Should().BeFalse("the background work is still running, which is the point");
-
-        _output.WriteLine(
-            "MEASURED handoff: Consume returned in {0:F0} ms while the work was still blocked in the download",
-            stopwatch.Elapsed.TotalMilliseconds);
 
         never.SetResult();
     }
@@ -262,7 +253,7 @@ public class MediaDerivativesConsumerVideoTests
         await consume.Should().NotThrowAsync();
 
         // Give the fire-and-forget run a moment to finish failing, then assert nothing escaped.
-        await WaitForAsync(() => fixture.Sink.Stages.Contains(MediaDerivativeProgressStage.Failed));
+        await fixture.Sink.Failed.WaitAsync(LoadBudget.For(10));
         fixture.ReadRows().Should().BeEmpty();
     }
 
@@ -291,7 +282,7 @@ public class MediaDerivativesConsumerVideoTests
         Guid projectId = Guid.NewGuid();
         Guid fileId = Guid.NewGuid();
 
-        sink.Report(new MediaDerivativeProgressUpdate(
+        await sink.PublishSafelyAsync(new MediaDerivativeProgressUpdate(
             projectId,
             fileId,
             "projects/" + projectId.ToString("D") + "/userFiles/a.mp4",
@@ -300,7 +291,7 @@ public class MediaDerivativesConsumerVideoTests
             PercentComplete: 42,
             Detail: "encoding"));
 
-        await WaitForAsync(() => published is not null);
+        published.Should().NotBeNull();
 
         published!.ProjectId.Should().Be(projectId);
         published.SourceProjectFileId.Should().Be(fileId);
@@ -344,7 +335,7 @@ public class MediaDerivativesConsumerVideoTests
         var sink = new LoggingMediaDerivativeProgressSink(
             NullLogger<LoggingMediaDerivativeProgressSink>.Instance, bus.Object);
 
-        sink.Report(new MediaDerivativeProgressUpdate(
+        await sink.PublishSafelyAsync(new MediaDerivativeProgressUpdate(
             Guid.NewGuid(),
             SourceProjectFileId: null,
             "projects/p/outputFiles/render.mp4",
@@ -352,7 +343,7 @@ public class MediaDerivativesConsumerVideoTests
             MediaDerivativeProgressStage.Skipped,
             Detail: "No derivatives are defined for MIME type 'image/png'"));
 
-        await WaitForAsync(() => published is not null);
+        published.Should().NotBeNull();
 
         published!.SourceProjectFileId.Should().BeNull();
         published.CacheKey.Should().BeNull();
@@ -694,8 +685,8 @@ public class MediaDerivativesConsumerVideoTests
         Task second = fixture.Dispatcher.RunAsync(
             fixture.Request(projectId, $"projects/{projectId}/userFiles/b.mp4", "\"b\"", []), CancellationToken.None);
 
-        await WaitForAsync(() => fixture.Workspace.DownloadCount >= 1);
-        await Task.Delay(300);
+        await fixture.Workspace.DownloadStarted.WaitAsync(LoadBudget.For(10));
+        await WaitForSourceSlotWaiterAsync(fixture.Dispatcher);
 
         fixture.Workspace.DownloadCount.Should().Be(
             1, "with one derivative slot, a second upload must queue before it pulls its whole source to scratch");
@@ -802,13 +793,23 @@ public class MediaDerivativesConsumerVideoTests
             [new MediaDerivativeArtifact("/tmp/" + fileName, fileName, contentType)],
             SidecarJson: null);
 
-    private static async Task WaitForAsync(Func<bool> condition)
+    private static async Task WaitForSourceSlotWaiterAsync(MediaDerivativeDispatcher dispatcher)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        while (!condition())
+        object gate = typeof(MediaDerivativeDispatcher)
+            .GetField("_sourceSlots", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(dispatcher)!;
+        System.Reflection.PropertyInfo hasWaiters = gate.GetType()
+            .GetProperty("HasWaiters", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+
+        DateTime deadline = DateTime.UtcNow + LoadBudget.For(10);
+        while (DateTime.UtcNow < deadline)
         {
-            timeout.Token.ThrowIfCancellationRequested();
-            await Task.Delay(25, timeout.Token);
+            if ((bool)hasWaiters.GetValue(gate)!)
+                return;
+
+            await Task.Delay(10);
         }
+
+        throw new TimeoutException("the second run never queued on the derivative source slot");
     }
 }

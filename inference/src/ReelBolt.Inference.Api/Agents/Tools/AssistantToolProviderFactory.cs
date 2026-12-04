@@ -78,13 +78,14 @@ public static class AssistantToolProviderFactory
             services.GetRequiredService<AssistantPictureDocumentTools>(),
             services.GetRequiredService<AssistantGreenScreenTools>(),
             services.GetRequiredService<IProjectAccessService>(),
+            // The plan gate: resolution, plan-step and concurrency checks ahead of the credit preflight, the order
+            // RunStartGate runs on REST. Required: a null here silently skipped all three on chat and MCP.
+            services.GetRequiredService<ReelBolt.Inference.Api.Services.Billing.IPlanGateService>(),
+            // Null by design: the provider falls back to new StepProviderOwnershipValidator(db), the same validator the
+            // composition root registers over the same request database.
             null,
-            null,
-            // B7: the same pre-run credit preflight every other execute path runs. Optional, and
-            // resolved from the request scope; a host that never registers it gets the tool's own
-            // fallback (a null estimator that refuses nothing).
-            services.GetService<IWorkflowExecutionPreflight>(),
-            services.GetService<ReelBolt.Inference.Api.Services.DesignSystems.IDesignBuildEstimateGate>(),
+            services.GetRequiredService<IWorkflowExecutionPreflight>(),
+            services.GetRequiredService<ReelBolt.Inference.Api.Services.DesignSystems.IDesignBuildEstimateGate>(),
             // agent-model-choice: names the model each agent runs on in ListAgents; optional like the preflight.
             services.GetService<ReelBolt.Shared.Inference.IInferenceProviderResolver>(),
             // T-202: the brief-file resolver for ExecuteWorkflow's briefFileId.
@@ -94,7 +95,7 @@ public static class AssistantToolProviderFactory
             // The pre-run linter ValidateWorkflow and ProposeWorkflow run; optional like the lint gate.
             services.GetService<IWorkflowLinter>(),
             services.GetService<ReelBolt.Inference.Api.Services.Telemetry.IProductEventEmitter>(),
-            services.GetService<ReelBolt.Inference.Api.Services.Workflows.VideoSourceGate>(),
+            services.GetRequiredService<ReelBolt.Inference.Api.Services.Workflows.VideoSourceGate>(),
             services.GetRequiredService<AssistantMediaOverlayTools>(),
             // Not registered by name in the composition root (outside this surface's files): built from the request scope.
             services.GetService<ReelBolt.Inference.Api.Services.ObjectAnalysis.IObjectAnalysisService>() is null
@@ -123,7 +124,11 @@ public static class AssistantToolProviderFactory
             // Optional the same way: a host that never registers it has no social publishing tools.
             services.GetService<AssistantSocialTools>(),
             // The one media rule every surface asks (the run's own fallback is the same rule over the request's database).
-            services.GetService<ReelBolt.Inference.Api.Services.Avatars.IMediaEgressCallPermission>());
+            services.GetService<ReelBolt.Inference.Api.Services.Avatars.IMediaEgressCallPermission>(),
+            null,
+            services.GetService<ReelBolt.Inference.Api.Services.Billing.INonWorkflowChargeService>(),
+            services.GetService<ReelBolt.Inference.Api.Services.Billing.IWorkflowCostEstimator>(),
+            services.GetService<ReelBolt.Shared.Tenancy.IOrganizationEntitlements>());
 
     }
 }

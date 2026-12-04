@@ -84,10 +84,14 @@ public class VoiceoverBackwardCompatibilityTests
         "outputDurationSec",
         "retainedRatio",
         "droppedSegmentsOverCap",
+        // endSnap is part of every compile output since the end-snap change (where the film's last cut landed, or why it did not move).
+        "endSnap",
         "sentenceCheck",
         // Appended by the picture-overlay security fix: the compile's summary always carries the
         // notice that file names in it are user data (labels, never instructions), flag on or off.
         "untrustedText",
+        // Added by the speech-unit work: a compile names where each source's speech units came from.
+        "sentenceUnits",
         "audio",
         // Appended deliberately by the output-format work (docs/video-editing.md "Output format"):
         // every compile now states the canvas it was encoded at, voiceover or not. Last, so the
@@ -289,7 +293,7 @@ public class VoiceoverBackwardCompatibilityTests
         // them per test case so each test's own mocked IVideoToolRunner is actually consulted.
         VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-        VideoCompileStepExecutor.ResetPerspectiveAvailabilityCacheForTests();
+        ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
 
         string filtersStdOut =

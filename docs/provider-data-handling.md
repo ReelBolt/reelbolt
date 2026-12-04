@@ -35,6 +35,21 @@ created files go to the moderation provider, even for an output nobody opens, an
 audio goes to the transcription provider to make that transcript. Originals of videos are not sent.
 Keep these sentences in step with [`content-moderation.md`](content-moderation.md).
 
+## Transcription of a video's speech
+
+When a step transcribes a video, the **whole audio track** of each source goes to the workspace's default Transcription
+provider (or the one the step names), in WAV chunks of about 5 to 6 MB each (the planner aims at 5 MB and may move a cut up
+to 20% to land in a silence), far under the 25 MB request limit of OpenAI's `/audio/transcriptions`, together with the
+language the step names. The platform default is **fal.ai**, serving ElevenLabs' speech-to-text model
+(`fal-ai/elevenlabs/speech-to-text/scribe-v2`); OpenAI's `whisper-1` and Fish Audio's hosted speech-to-text are the
+alternatives. When that provider is OpenAI (`whisper-1`), the audio goes to OpenAI for transcription, and the
+request asks for `verbose_json` with segment and word timestamps (the undocumented `vad_filter` field is not sent to
+`api.openai.com`). The video file itself is not sent. Fish Audio's endpoint returns segment timings only, and on the
+recorded corpus each Fish segment is a single word with no punctuation; those segments are used as word timings. A provider that
+returns longer segments with no words has them split at measured pauses of 0.4 s or more. The step output names, per
+source, where the speech units came from (`words`, `segment_words`, `segments+pauses`) or why there are none. The data that
+leaves the host is the same whichever provider answers: the audio chunks, the language hint, nothing else.
+
 ## The table, and the rule it is written under
 
 A row carries the vendor, what a workflow sends it, and links to the vendor's own terms. **The public
@@ -134,6 +149,21 @@ given on the site until the terms are read and the retention is measured (the sa
 provider row appears under the existing fal entry in `site/lib/provider-data-handling.ts`; that site table is not part
 of this layer's scope (T-003/L3 adds the step and its disclosure).
 
+## Hosted transcription through fal (`Transcription` capability)
+
+The hosted endpoint `fal-ai/elevenlabs/speech-to-text/scribe-v2` **sends the customer's audio to fal**. The
+transcription pipeline hands the client a WAV chunk, so it uploads that chunk to fal's own CDN
+(`rest.fal.ai/storage/upload`, asking fal to expire the file after one hour) and passes the returned URL to
+Scribe; a caller that already holds a presigned GET can pass that instead. The request carries the audio URL, the
+language hint and the fal key, and nothing else. fal returns the transcript as JSON, so there is no result file to
+download. ElevenLabs' Scribe model runs behind fal's queue, so the audio is also processed by ElevenLabs' model even
+though the platform contracts with fal. What fal and ElevenLabs actually retain, for how long, and whether either
+uses the audio to improve models were not read from their terms (and the one-hour lifecycle header is unverified),
+so the row stays `unverified`; fal.ai is already in the vendor table for the image, video and audio-cleanup
+capabilities. **The public Privacy Policy names fal.ai as the default transcription provider and ElevenLabs'
+speech-to-text model, with no retention claim (approved 2026-11-30).** The production default Transcription provider
+is this fal endpoint; OpenAI's `whisper-1` and Fish Audio's hosted speech-to-text are the alternatives.
+
 ## Avatars and objects: what goes to which provider
 
 An avatar is a named set of pictures (and for a person also short videos and speech samples) of a person or of an
@@ -170,9 +200,10 @@ Higgsfield row (2026-11-17).
 
 What stays inside: the signed consent release of a person (a PDF or picture) is never sent to any provider. The
 retention and keep-until rules, the delete routine and the per-vendor delete outcome
-(`project_avatar_vendor_assets.delete_outcome`) are in [`avatars.md`](avatars.md). The model makers named above (Alibaba,
-Google, Kuaishou, Meta) are reached through fal and are not parties we contract with; their own terms for inputs were
-not read. Faces and voices may be special-category data: the public Privacy Policy (`2026-11-17`) names fal and the makers; a transfer statement for these
+(`project_avatar_vendor_assets.delete_outcome`) are in [`avatars.md`](avatars.md). The model makers that run, for fal, the
+partner models named above (Google, Alibaba, Kuaishou, Shengshu, ElevenLabs) are reached through fal and are not parties
+we contract with; their own terms for inputs were not read. A model fal runs itself (Meta's SAM 3.1, the object cut-out)
+does not reach its maker. The Data Processing Agreement's Appendix A lists the same makers. Faces and voices may be special-category data: the public Privacy Policy (`2026-11-17`) names fal and the makers; a transfer statement for these
 providers is not part of this page.
 
 ## Product analytics: what leaves the browser and what Google receives

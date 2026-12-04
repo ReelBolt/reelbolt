@@ -37,7 +37,7 @@ export const PROVIDER_DATA_HANDLING: ProviderDataHandling[] = [
       'Their API terms state that the developer grants a fully paid, royalty-free, perpetual, irrevocable, worldwide, sublicensable licence over inputs and outputs, and that they may use inputs and outputs to train and improve their models.',
   },
   {
-    vendor: 'fal.ai (subject detection, depth, image generation and editing, reference-to-video, talking-avatar video and lip-sync)',
+    vendor: 'fal.ai (subject detection, depth, image generation and editing, video generation, talking-avatar video and lip-sync, video upscale and frame interpolation, audio cleanup, music and sound effects, speech-to-text)',
     sent:
       'The image you ask to cut a subject out of, measure depth on, edit or extend, together with ' +
       'what you typed (a subject name such as "the person", an instruction, or a description of what to ' +
@@ -49,11 +49,19 @@ export const PROVIDER_DATA_HANDLING: ProviderDataHandling[] = [
       'reference-to-video (a clip that shows avatars), for composing a scene picture, for pictures with ' +
       'avatars in the picture editor, for making a variant of an object, and for talking-avatar video and ' +
       'lip-sync; for cutting an object out of a video, stills of your video go to fal, and only stills that ' +
-      'show no person. The models fal runs for these are made by other companies, and your content reaches ' +
-      'them through fal.ai: Alibaba (Wan) and Google (Veo and the picture-edit model) for reference-to-video, ' +
-      'scene pictures and pictures with avatars; MiniMax for lip-sync; Kuaishou (Kling) for a talking-avatar ' +
-      'video, when the workspace administrator selects that model; Meta (Segment Anything) for cutting an ' +
-      'object out of a video.',
+      'show no person. For a video from a first frame or a prompt, that picture or prompt goes to fal. For ' +
+      'video upscale, frame interpolation and extending a video past its border, your video goes to fal (and, ' +
+      'for the extension, your prompt). For audio cleanup, your audio recording goes to fal; for music and ' +
+      'sound effects, your prompt does. For transcription, the whole audio track of a video or audio file you ' +
+      'ask to transcribe goes to fal, in WAV chunks with a language hint when one is set and without the ' +
+      'picture, and each generated voice-over line goes whole to time its words; ElevenLabs\' ' +
+      'speech-to-text model runs behind fal. The models fal runs for most of these are made by other companies, and ' +
+      'your content reaches them through fal.ai: Alibaba (Wan) and Google (Veo and the picture-edit model) for ' +
+      'reference-to-video, scene pictures and pictures with avatars; MiniMax for lip-sync; Kuaishou (Kling) ' +
+      'for a talking-avatar video, when the workspace administrator selects that model; Shengshu (Vidu) and ' +
+      'Kuaishou (Kling) for a video from a first frame or a prompt; ElevenLabs for audio cleanup, music, ' +
+      'sound effects and speech-to-text. A model fal runs itself, such as the one that cuts an object out of a video, does not ' +
+      'reach its maker.',
     terms: [
       { label: 'Terms of Service', url: 'https://fal.ai/legal/terms-of-service' },
       { label: 'Privacy Policy', url: 'https://fal.ai/legal/privacy-policy' },
@@ -90,6 +98,10 @@ export const PROVIDER_DATA_HANDLING: ProviderDataHandling[] = [
       'Also up to 20 downscaled frames and the text or transcript of your uploads and created files, for ' +
       'automatic safety screening, whichever capabilities a step uses. To make a transcript, up to 10 minutes ' +
       'of the audio goes to a transcription provider. ' +
+      'When you transcribe a video or audio file, the whole audio track goes to the workspace\'s transcription provider, in WAV ' +
+      'chunks with a language hint when one is set, and without the picture; each generated voice-over line goes there too, whole, to time its words. ' +
+      'On a self-hosted voice server, the recording given for a cloned voice is also sent to it, as uploaded and with its file name. ' +
+      'That is OpenAI or Azure OpenAI when one of them is the provider. ' +
       'Also, to check for a person, each picture of an object and one frame of each video of it, and, when you cut an ' +
       'object out of a video, up to six stills of that video and every frame that was cut out; those stills may show ' +
       'people, which is what the check is for. This applies when the workspace\'s vision model provider is this one.',
@@ -119,7 +131,10 @@ export const PROVIDER_DATA_HANDLING: ProviderDataHandling[] = [
   },
   {
     vendor: 'Fish Audio',
-    sent: 'The narration text, and for a cloned voice the reference recording you supply.',
+    sent:
+      'The narration text, and for a cloned voice the reference recording you supply. When you transcribe a video or audio file, ' +
+      'the whole audio track goes here in WAV chunks with a language hint when one is set, and without the picture, and each generated ' +
+      'voice-over line goes here whole to time its words, while Fish Audio is the workspace\'s transcription provider.',
     terms: [{ label: 'Terms', url: 'https://fish.audio/terms/' }],
   },
 ];

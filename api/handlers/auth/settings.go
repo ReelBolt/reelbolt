@@ -10,10 +10,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/ReelBolt/reelbolt/middleware"
+	"github.com/ReelBolt/reelbolt/models"
+	"github.com/ReelBolt/reelbolt/services"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/middleware"
-	"github.com/vecchiotom/reelbolt/models"
-	"github.com/vecchiotom/reelbolt/services"
 )
 
 // The signed-in user's own settings (docs/design/mcp-oauth.md §11).
@@ -35,6 +35,8 @@ type SettingsResponse struct {
 	DisplayName          string `json:"displayName"`
 	// McpMediaEgressEnabled: connected tools (MCP) may allow sending the user's media for a run. Off by default.
 	McpMediaEgressEnabled bool `json:"mcpMediaEgressEnabled"`
+	// McpPaidToolsEnabled: connected tools (MCP) may start paid runs (AskSpecialist). Off by default.
+	McpPaidToolsEnabled bool `json:"mcpPaidToolsEnabled"`
 	// Locale is the saved language code, or null when none is saved (the default applies).
 	Locale *string `json:"locale"`
 	// PendingEmailChange is the open admin-requested email change, or null (issue #1207).
@@ -49,6 +51,8 @@ type SettingsUpdateRequest struct {
 	McpAdminToolsEnabled *bool `json:"mcpAdminToolsEnabled"`
 	// McpMediaEgressEnabled is optional like the others (a pointer: absent is "say nothing", false is "turn it off").
 	McpMediaEgressEnabled *bool `json:"mcpMediaEgressEnabled"`
+	// McpPaidToolsEnabled is optional like the others (a pointer: absent is "say nothing", false is "turn it off").
+	McpPaidToolsEnabled *bool `json:"mcpPaidToolsEnabled"`
 	// DisplayName is optional like the other field. When present it is validated by
 	// validateDisplayName and the session is re-issued so the new name shows without a re-login.
 	DisplayName *string `json:"displayName"`
@@ -104,6 +108,7 @@ type settingsDeps struct {
 	getUser           func(uuid.UUID) (*models.ApplicationUser, error)
 	setMcpAdminTools  func(uuid.UUID, bool) error
 	setMcpMediaEgress func(uuid.UUID, bool) error
+	setMcpPaidTools   func(uuid.UUID, bool) error
 	setDisplayName    func(uuid.UUID, string) error
 	setLocale         func(uuid.UUID, *string) error
 	resolveMember     func(context.Context, *models.ApplicationUser) (*services.ActiveMembership, error)
@@ -115,6 +120,7 @@ var settings = settingsDeps{
 	getUser:           services.GetUserByID,
 	setMcpAdminTools:  services.SetMcpAdminToolsEnabled,
 	setMcpMediaEgress: services.SetMcpMediaEgressEnabled,
+	setMcpPaidTools:   services.SetMcpPaidToolsEnabled,
 	setDisplayName:    services.SetDisplayName,
 	setLocale:         services.SetLocale,
 	resolveMember:     services.ResolveActiveMembership,
@@ -200,7 +206,7 @@ func handlePatchSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.McpAdminToolsEnabled == nil && req.McpMediaEgressEnabled == nil && req.DisplayName == nil && !req.localeSet {
+	if req.McpAdminToolsEnabled == nil && req.McpMediaEgressEnabled == nil && req.McpPaidToolsEnabled == nil && req.DisplayName == nil && !req.localeSet {
 		// Nothing presented: a partial update that names no field is a no-op, and the honest answer is
 		// the value already stored rather than an error the UI would have to interpret.
 		writeSettings(w, user)
@@ -221,6 +227,17 @@ func handlePatchSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := settings.setMcpMediaEgress(userID, *req.McpMediaEgressEnabled); err != nil {
 			log.Printf("settings: set mcp_media_egress_enabled for %s: %v", userID, err)
+			http.Error(w, `{"error":"could not save settings"}`, http.StatusInternalServerError)
+			return
+		}
+	}
+	if req.McpPaidToolsEnabled != nil {
+		if settings.setMcpPaidTools == nil {
+			http.Error(w, `{"error":"could not save settings"}`, http.StatusInternalServerError)
+			return
+		}
+		if err := settings.setMcpPaidTools(userID, *req.McpPaidToolsEnabled); err != nil {
+			log.Printf("settings: set mcp_paid_tools_enabled for %s: %v", userID, err)
 			http.Error(w, `{"error":"could not save settings"}`, http.StatusInternalServerError)
 			return
 		}
@@ -290,7 +307,7 @@ func settingsUserID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 }
 
 func writeSettings(w http.ResponseWriter, u *models.ApplicationUser) {
-	resp := SettingsResponse{McpAdminToolsEnabled: u.McpAdminToolsEnabled, McpMediaEgressEnabled: u.McpMediaEgressEnabled, DisplayName: u.DisplayName, Locale: localePtr(u)}
+	resp := SettingsResponse{McpAdminToolsEnabled: u.McpAdminToolsEnabled, McpMediaEgressEnabled: u.McpMediaEgressEnabled, McpPaidToolsEnabled: u.McpPaidToolsEnabled, DisplayName: u.DisplayName, Locale: localePtr(u)}
 	if settings.pendingEmailChange != nil {
 		// A failed lookup shows no notice rather than failing the whole settings read.
 		p, err := settings.pendingEmailChange(u.ID, time.Now().UTC())

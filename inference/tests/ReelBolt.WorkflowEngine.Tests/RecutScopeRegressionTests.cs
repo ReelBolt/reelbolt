@@ -469,9 +469,10 @@ public class RecutFailClosedRegressionTests
         string brief = string.Concat(Enumerable.Repeat("cut all the speech in a ", 80)) + "Clip 7";
         brief.Length.Should().BeGreaterThan(1900);
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        Run(Doc(clips), brief, Act("cutSpeech", "all"));
+        EditProposal proposal = Run(Doc(clips), brief, Act("cutSpeech", "all"));
         watch.Stop();
-        watch.Elapsed.TotalSeconds.Should().BeLessThan(2);
+        watch.Elapsed.Should().BeLessThan(LoadBudget.For(2));
+        proposal.Summary.Should().Contain("names a part of the video", "the overlong brief is read as a part, not a plain cut of one clip");
     }
 
     [Fact]
@@ -565,7 +566,7 @@ public class RecutFailClosedRegressionTests
             var watch = System.Diagnostics.Stopwatch.StartNew();
             HashSet<string> named = RecutRequestIntent.NamedClipNames(brief, names);
             watch.Stop();
-            watch.ElapsedMilliseconds.Should().BeLessThan(500);
+            watch.Elapsed.Should().BeLessThan(LoadBudget.For(0.5));
             named.Should().Contain("x");
         }
 
@@ -657,7 +658,7 @@ public class RecutFailClosedRegressionTests
             RecutRequestIntent.Classify(brief);
             RecutRequestIntent.NamedClipNames(brief, ["Intro", "Main"]);
             watch.Stop();
-            watch.ElapsedMilliseconds.Should().BeLessThan(1000);
+            watch.Elapsed.Should().BeLessThan(LoadBudget.For(1));
             if (brief.EndsWith("x") || brief.EndsWith("clipz")) unscoped.Should().BeFalse("a flood that names no whole-video noun leaves the locating phrase, so the request is scoped");
         }
     }

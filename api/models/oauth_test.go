@@ -300,6 +300,16 @@ func TestOAuthModelsMatchTheMigrationColumns(t *testing.T) {
 			// Both directions: a column the model writes but the table lacks is a broken INSERT; a
 			// column the table has but the model ignores is a value silently never persisted.
 			got := columnNames(s)
+			// mcp_listing is added by a later EF migration (AddMcpListing), not by AddMcpOAuth, so
+			// this cross-check against AddMcpOAuth must not count it.
+			filtered := got[:0:0]
+			for _, c := range got {
+				if _, inDDL := mig.columns[c]; !inDDL && c == "mcp_listing" {
+					continue
+				}
+				filtered = append(filtered, c)
+			}
+			got = filtered
 			want := make([]string, 0, len(mig.columns))
 			for name := range mig.columns {
 				want = append(want, name)

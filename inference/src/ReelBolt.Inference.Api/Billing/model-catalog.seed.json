@@ -9877,19 +9877,31 @@
       "kind": "FishAudio",
       "models": [
         {
-          "modelCode": "drama-3-preview",
-          "displayName": "Fish Audio Drama 3 (Preview)",
+          "modelCode": "drama-3",
+          "displayName": "Fish Audio Drama 3",
           "lineup": "current",
           "vendor": null,
           "retiresOn": null,
           "replacement": null,
-          "notes": "Preview since 2026-09-23 (changelog): 'Behavior and availability may change while it is in preview.' Selectable in ReelBolt admin form (InferenceProviderForm.tsx:281) with no catalog row.",
+          "notes": "Current POST /v1/tts model-header id. ReelBolt TTS default (FishAudioSpeechSynthesisClient.ResolveEffectiveModel).",
           "capabilities": [
             {
               "capability": "SpeechSynthesis",
-              "priceSource": "Unpriced",
-              "unpricedReason": "In the POST /v1/tts model-header enum (OpenAPI) and documented at https://docs.fish.audio/features/text-to-speech/drama-3, but absent from the pricing page; no official price published as of 2026-10-12.",
-              "prices": []
+              "priceSource": "Table",
+              "unpricedReason": null,
+              "prices": [
+                {
+                  "unit": "TtsInputBytes",
+                  "variant": null,
+                  "costUsdPerUnit": "0.00005",
+                  "effectiveFrom": "2026-10-12",
+                  "effectiveTo": null,
+                  "quoted": "$50.00 / 1M UTF-8 bytes",
+                  "sourceUrl": "https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits",
+                  "retrievedAt": "2026-10-12",
+                  "notes": "Per UTF-8 byte of input text; no character conversion. Durable list price; the launch promotion is not modelled."
+                }
+              ]
             }
           ]
         },
@@ -9958,7 +9970,7 @@
           "vendor": null,
           "retiresOn": null,
           "replacement": null,
-          "notes": "Vendor default for POST /v1/tts (OpenAPI default) and the fallback for missing/unrecognized model headers. ReelBolt TTS default (FishAudioSpeechSynthesisClient.cs:102).",
+          "notes": "Vendor default for POST /v1/tts (OpenAPI default) and the fallback for missing/unrecognized model headers. ReelBolt's TTS default is drama-3.",
           "capabilities": [
             {
               "capability": "SpeechSynthesis",

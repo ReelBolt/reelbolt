@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vecchiotom/reelbolt/config"
+	"github.com/ReelBolt/reelbolt/config"
 )
 
 // swapProcessMailConfig installs cfg as the process configuration and clears the cached mailer,

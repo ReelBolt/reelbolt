@@ -87,20 +87,18 @@ public sealed class DriftCancellationTests
     }
 
     [Fact]
-    public void A_short_deadline_returns_promptly_on_a_huge_merge()
+    public async Task A_short_deadline_returns_promptly_on_a_huge_merge()
     {
         JsonObject big = BigDocument(30_000);
         using CancellationTokenSource deadline = new(TimeSpan.FromMilliseconds(1));
 
-        DateTime started = DateTime.UtcNow;
-        Action act = () =>
+        Func<Task> act = () => Task.Run(() =>
         {
             for (int i = 0; i < 200; i++)
                 DesignDocumentMerger.Merge(big, [big, big], deadline.Token);
-        };
+        });
 
-        act.Should().Throw<OperationCanceledException>();
-        (DateTime.UtcNow - started).Should().BeLessThan(TimeSpan.FromSeconds(20));
+        await act.Should().ThrowAsync<OperationCanceledException>().WaitAsync(LoadBudget.For(20));
     }
 
     private sealed class SelectiveService : IDesignSystemDriftService

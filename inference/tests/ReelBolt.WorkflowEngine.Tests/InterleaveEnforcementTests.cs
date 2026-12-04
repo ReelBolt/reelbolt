@@ -158,6 +158,31 @@ public class InterleaveEnforcementTests
     }
 
     [Fact]
+    public async Task The_interleave_retry_run_is_folded_into_the_step_loop_facts()
+    {
+        var director = new Mock<IReelBoltAgent>();
+        director
+            .Setup(a => a.RunAsync(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgentRunResult
+            {
+                Output = Json(InterleaveFixtures.StagingDecision("the brief asks for no added imagery")),
+                Success = true,
+                ModelCalls = 3,
+                ToolCalls = [new AgentToolCallTrace { ToolName = "t" }]
+            });
+        StepExecutionContext context = RoomContext(
+            "{}", InterleaveFixtures.StagingViewJson(), InterleaveFixtures.StagingBrief);
+        AgentRunResult first = new() { Output = Json(InterleaveFixtures.StagingDecision()), Success = true, ModelCalls = 2 };
+
+        await VideoStoryEditorInterleaveEnforcer.EnforceAsync(
+            context, director.Object, "input", first, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+
+        director.Verify(a => a.RunAsync(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
+        context.LoopFacts.ModelCalls.Should().Be(3, "the retry run is recorded (the first run is recorded by the step executor)");
+        context.LoopFacts.ToolCallCount.Should().Be(1);
+    }
+
+    [Fact]
     public async Task A_verbatim_justification_from_the_brief_is_accepted_without_a_retry()
     {
         EditRoomStepExecutor executor = CreateRoom(out Mock<IAgentChatClientProvider> chatClients, out Mock<IAgentRegistry> registry);

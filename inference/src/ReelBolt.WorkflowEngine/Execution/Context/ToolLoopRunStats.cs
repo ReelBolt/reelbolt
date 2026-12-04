@@ -18,6 +18,8 @@ public sealed class ToolLoopRunStats
     private int _modelCalls;
     private long _inputTokens;
     private long _outputTokens;
+    private long _cachedInputTokens;
+    private bool _cachedInputReported;
     private int _peakContextChars;
     private int _peakForwardedChars;
     private int _maxCharsCompacted;
@@ -31,6 +33,13 @@ public sealed class ToolLoopRunStats
     public long InputTokens { get { lock (_gate) return _inputTokens; } }
 
     public long OutputTokens { get { lock (_gate) return _outputTokens; } }
+
+    /// <summary>
+    /// Cached input tokens summed over every model call, each call's figure clamped to that call's
+    /// input exactly as <c>MeteringChatClient</c> meters it. Null when no call reported a cached
+    /// count (a provider that does not say), never a fabricated zero.
+    /// </summary>
+    public long? CachedInputTokens { get { lock (_gate) return _cachedInputReported ? _cachedInputTokens : null; } }
 
     /// <summary>The largest context, in characters, the loop assembled before compaction.</summary>
     public int PeakContextChars { get { lock (_gate) return _peakContextChars; } }
@@ -84,6 +93,11 @@ public sealed class ToolLoopRunStats
         {
             _inputTokens += usage.InputTokenCount ?? 0;
             _outputTokens += usage.OutputTokenCount ?? 0;
+            if (usage.CachedInputTokenCount is { } cached)
+            {
+                _cachedInputReported = true;
+                _cachedInputTokens += Math.Min(cached, usage.InputTokenCount ?? 0);
+            }
         }
     }
 }

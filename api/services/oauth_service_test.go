@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ReelBolt/reelbolt/models"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/models"
 )
 
 // RFC 7636 Appendix B's published vector, used verbatim so the S256 implementation is checked against

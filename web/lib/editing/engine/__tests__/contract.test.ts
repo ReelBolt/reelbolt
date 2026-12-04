@@ -24,7 +24,9 @@ import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { assertInvariants, EditEngineError, uncheckedMediaClips } from '../apply';
+import { applyAll, assertInvariants, EditEngineError, uncheckedMediaClips } from '../apply';
+import { flattenTimeline } from '../../structure/flatten';
+import type { EditOp } from '../ops';
 import type { EditTimeline } from '../../types';
 
 type Side = 'ts' | 'cs';
@@ -40,6 +42,8 @@ type ContractFixture = {
   /** Segmentation masks: the VideoAnalyze results (and their g{n} tracks) the validation context knows; `projectId` set means another project's, which the same-project lookup never contains. */
   segmentationTracks?: { stepResultId: string; projectId?: string; trackIds: string[] }[];
   knownDrift?: Drift | Drift[];
+  /** T-005: the flatten parity expectation both flatteners are projected onto and compared with. */
+  flatten?: { expected: unknown };
 };
 
 const FIXTURE_DIR = path.resolve(__dirname, '../../__fixtures__/contract');
@@ -118,6 +122,72 @@ describe('contract corpus (TS engine invariants)', () => {
     if (!verdict.valid && fixture.expected.errorPath !== undefined && verdict.errorPath !== undefined) {
       expect(verdict.errorPath, verdict.message).toBe(fixture.expected.errorPath);
     }
+  });
+});
+
+/**
+ * S02 (additive fixture field): `primitive` = `{ call, args, ops, result | refused }`. The C# structural primitives
+ * (`TimelinePrimitives`) are pinned to this engine: `ops` applied by `apply.ts` to `document` must give `result`
+ * (or be refused), and the xUnit runner checks the C# primitive emits the same `ops` and the same document.
+ */
+describe('contract corpus: structural primitives (S02)', () => {
+  const withPrimitive = fixtures.filter(({ fixture }) => (fixture as { primitive?: unknown }).primitive !== undefined);
+  it('has fixtures for all five primitives, and every refusal pins its reason and the engine message', () => {
+    for (const { fixture } of withPrimitive) {
+      const refused = (fixture as unknown as { primitive: { refused?: unknown } }).primitive.refused;
+      if (refused !== undefined) expect(refused, fixture.name).toEqual({ reason: expect.any(String), message: expect.any(String) });
+    }
+    const calls = new Set(withPrimitive.map(({ fixture }) => (fixture as unknown as { primitive: { call: string } }).primitive.call));
+    expect([...calls].sort()).toEqual(['addKeyframes', 'addTransition', 'insertClip', 'rippleRemove', 'setProperty']);
+  });
+  it.each(withPrimitive.map(({ fixture }) => [fixture.name, fixture] as const))('%s', (_name, fixture) => {
+    const primitive = (fixture as unknown as { primitive: { ops: EditOp[]; result?: unknown; refused?: { reason: string; message: string } } }).primitive;
+    const document = structuredClone(fixture.document) as EditTimeline;
+    if (primitive.refused) {
+      expect(() => applyAll(document, primitive.ops)).toThrow(EditEngineError);
+      expect(() => applyAll(document, primitive.ops)).toThrow(primitive.refused.message);
+      return;
+    }
+    expect(applyAll(document, primitive.ops)).toEqual(primitive.result);
+  });
+});
+
+/**
+ * T-005: both flatteners are cast to the same salient projection (the fields a flattened clip must
+ * keep, minus the language-specific id scheme) and compared with the fixture's expectation.
+ */
+const SALIENT: Record<string, string[]> = {
+  caption: ['type', 'name', 'recordIn', 'recordOut', 'enabled', 'text', 'font', 'highlight', 'highlightColor', 'look', 'position'],
+  mediaClip: ['type', 'name', 'recordIn', 'recordOut', 'sourceIn', 'playbackRate', 'enabled', 'assetRef', 'gainDb', 'inputProfile', 'whips', 'fadeInFrames', 'fadeOutFrames'],
+};
+
+function salientItem(item: Record<string, unknown>): Record<string, unknown> {
+  const keys = SALIENT[String(item.type)] ?? ['type', 'name', 'recordIn', 'recordOut', 'enabled'];
+  const out: Record<string, unknown> = {};
+  for (const key of keys) {
+    const value = item[key];
+    if (value === undefined || value === null) continue;
+    if ((key === 'fadeInFrames' || key === 'fadeOutFrames') && value === 0) continue;
+    out[key] = value;
+  }
+  return out;
+}
+
+function projectFlatten(doc: EditTimeline): unknown {
+  return doc.tracks.map((track) => ({
+    kind: track.kind,
+    name: track.name,
+    mute: track.mute === true,
+    items: track.items.map((item) => salientItem(item as unknown as Record<string, unknown>)),
+  }));
+}
+
+describe('contract corpus: flatten parity (T-005)', () => {
+  const withFlatten = fixtures.filter(({ fixture }) => fixture.flatten !== undefined);
+  it('has flatten fixtures', () => expect(withFlatten.length).toBeGreaterThanOrEqual(2));
+  it.each(withFlatten.map(({ fixture }) => [fixture.name, fixture] as const))('%s', (_name, fixture) => {
+    const flat = flattenTimeline(structuredClone(fixture.document) as EditTimeline);
+    expect(projectFlatten(flat)).toEqual(fixture.flatten!.expected);
   });
 });
 

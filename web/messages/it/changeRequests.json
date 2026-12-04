@@ -27,6 +27,7 @@
   "priceAboutOne": "Circa {low} crediti.",
   "priceAboutRange": "Circa da {low} a {high} crediti.",
   "thisPart": "Questa parte: {credits} crediti",
+  "thisPartUpTo": "Fino a {credits} crediti",
   "shortfall": "Potresti non avere abbastanza crediti",
   "shortfallBody": "Questa modifica potrebbe richiedere più crediti di quelli che hai adesso.",
   "topUp": "Ricarica i crediti",

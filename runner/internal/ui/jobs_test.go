@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/daemon"
+	"github.com/ReelBolt/reelbolt/runner/internal/daemon"
 )
 
 func fixedClock(t time.Time) func() time.Time { return func() time.Time { return t } }

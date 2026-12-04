@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.Auth;
+using ReelBolt.Inference.Api.Services.Avatars;
 using ReelBolt.Inference.Api.Services.Billing;
 using ReelBolt.Inference.Api.Services.Moderation;
 using ReelBolt.Inference.Api.Services.PostTexts;
@@ -47,6 +48,7 @@ public class PostTextsController : ControllerBase
     private readonly IAgentChatClientProvider? _chatClients;
     private readonly PostTextOptions _options;
     private readonly PostTextVideoReader? _reader;
+    private readonly IMediaEgressCallPermission _egressPermission;
     private readonly IInferenceProviderResolver? _providers;
     private readonly ILogger<PostTextsController> _logger;
 
@@ -62,8 +64,10 @@ public class PostTextsController : ControllerBase
         IOptions<PostTextOptions>? options = null,
         ILogger<PostTextsController>? logger = null,
         PostTextVideoReader? reader = null,
-        IInferenceProviderResolver? providers = null)
+        IInferenceProviderResolver? providers = null,
+        IMediaEgressCallPermission? egressPermission = null)
     {
+        _egressPermission = egressPermission ?? new MediaEgressCallPermission();
         _reader = reader;
         _providers = providers;
         _db = db;
@@ -92,6 +96,7 @@ public class PostTextsController : ControllerBase
         if (invalid is not null) return invalid;
         PostTextContextBuilder.ResolvedOutput? output = await _contextBuilder.ResolveOutputAsync(projectId, outputId, ct);
         if (output is null || access.Project is null) return NotFound();
+        if (await VideoMediaRefusalAsync(access.Project, request, ct) is { } mediaRefused) return mediaRefused;
 
         PostTextRateState rate = _limiter?.Peek(_currentUser.UserId, projectId) ?? new PostTextRateState(0, int.MaxValue, 0);
         Plan plan;
@@ -141,6 +146,7 @@ public class PostTextsController : ControllerBase
         if (invalid is not null) return invalid;
         PostTextContextBuilder.ResolvedOutput? output = await _contextBuilder.ResolveOutputAsync(projectId, outputId, ct);
         if (output is null || access.Project is null) return NotFound();
+        if (await VideoMediaRefusalAsync(access.Project, request, ct) is { } mediaRefused) return mediaRefused;
 
         Guid userId = _currentUser.UserId;
         if (_limiter?.Peek(userId, projectId) is { Full: true } capped) return RateLimited(capped);
@@ -301,6 +307,25 @@ public class PostTextsController : ControllerBase
     }
 
     public const int PreparingRetryAfterSeconds = 10;
+
+    /// <summary>
+    /// Reading the video sends stills to the vision provider. In a project with avatars or objects and no recorded media consent
+    /// that needs the one rule's grant on this route (the app's own session, or an API key with <c>media.egress</c>); without it
+    /// the request is refused before anything is priced, held or charged.
+    /// </summary>
+    private async Task<ActionResult?> VideoMediaRefusalAsync(Project project, PostTextRequest request, CancellationToken ct)
+    {
+        if (!request.ReadVideo || project.SubjectMediaConsentAt is not null
+            || !await _db.ProjectAvatars.AnyAsync(a => a.ProjectId == project.Id, ct))
+            return null;
+        if (await _egressPermission.GrantorAsync(MediaEgressCall.FromRequest(MediaEgressSurface.PostTextVideo, _currentUser.UserId, project.Id, HttpContext), ct) is not null)
+            return null;
+        return StatusCode(StatusCodes.Status403Forbidden, new
+        {
+            error = "This project has avatars or objects and its media consent is not recorded, so the video was not read. Record the project's media consent in the Avatars tab, or write the text without reading the video.",
+            code = "media_egress_not_allowed"
+        });
+    }
 
     /// <summary>Everything one estimate or write needs, computed once so the two always agree.</summary>
     private sealed record Plan(

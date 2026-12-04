@@ -174,12 +174,12 @@ public class LargeSourceFootageEngineTests
             Microsoft.Extensions.Options.Options.Create(options),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegVideoToolRunner>.Instance);
 
-        System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
-        VideoToolResult result = await runner.RunFfmpegAsync(["30"], TimeSpan.FromMilliseconds(300), CancellationToken.None);
+        VideoToolResult result = await runner
+            .RunFfmpegAsync(["30"], TimeSpan.FromMilliseconds(300), CancellationToken.None)
+            .WaitAsync(LoadBudget.For(20));
 
         result.TimedOut.Should().BeTrue("the deadline killed it; this must never read as a plain exit -1");
         result.Succeeded.Should().BeFalse();
-        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(20));
     }
 
     [Fact]

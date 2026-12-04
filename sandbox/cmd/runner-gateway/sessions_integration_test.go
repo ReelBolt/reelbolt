@@ -16,7 +16,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/gorilla/mux"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // These are D5c's acceptance tests: they drive the real internal API over HTTP

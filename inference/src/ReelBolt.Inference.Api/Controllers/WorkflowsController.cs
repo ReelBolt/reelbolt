@@ -50,12 +50,18 @@ public partial class WorkflowsController : ControllerBase
     private readonly VideoSourceGate? _sourceGate;
     private readonly IWorkflowLinter? _linter;
 
-    // T-202: optional so the tests that construct this controller directly keep compiling; the app registers it.
+    // optional so the tests that construct this controller directly keep compiling; the app registers it.
     private readonly IBriefFileResolver? _briefFiles;
 
     // docs/design/app-inputs.md 6.2: optional so the tests that construct this controller directly keep compiling; the
     // fallback reads no configuration, so app inputs stay off (lane L1's behaviour).
     private readonly AppInputValueValidator _appInputs;
+
+    /// <summary>The new engine switch (<c>Engine:TimelineRender:Enabled</c>); it only decides whether a run starting now is refused or not.</summary>
+    private readonly bool _newEngine;
+
+    /// <summary>The compile-retirement switch (<c>Engine:Compile:Retired</c>): on, a saved workflow's compile converts to the run timeline.</summary>
+    private readonly bool _compileRetired;
 
     public WorkflowsController(
         InferenceApiDbContext db,
@@ -77,8 +83,11 @@ public partial class WorkflowsController : ControllerBase
         IWorkflowLinter? linter = null,
         ReelBolt.Inference.Api.Services.Telemetry.IProductEventEmitter? productEvents = null,
         VideoSourceGate? sourceGate = null,
-        AppInputValueValidator? appInputs = null)
+        AppInputValueValidator? appInputs = null,
+        IConfiguration? configuration = null)
     {
+        _newEngine = configuration is not null && ReelBolt.Shared.Workflows.Apps.NewEngine.IsEnabled(configuration);
+        _compileRetired = configuration is not null && StepCatalog.IsCompileRetired(configuration);
         _appInputs = appInputs ?? new AppInputValueValidator(db);
         _sourceGate = sourceGate;
         _productEvents = productEvents;
@@ -199,7 +208,7 @@ public partial class WorkflowsController : ControllerBase
                         s.CacheMode.HasValue ? s.CacheMode.Value.ToString() : null,
                         s.VideoGenerateConfigJson, s.VoiceoverConfigJson, s.ThumbnailGenerateConfigJson, s.DailiesRoomConfigJson, s.TimelineRenderConfigJson, s.DesignSystemConfigJson,
                         s.ContinueCompositionJson, s.RegisterOutputAsProjectFile, s.ExtractFrameConfigJson, s.AudioGenerateConfigJson, s.PinInsertConfigJson, s.AudioCleanupConfigJson,
-                        s.VideoEnhanceConfigJson, s.ImageGenerateConfigJson)
+                        s.VideoEnhanceConfigJson, s.ImageGenerateConfigJson, s.TeamConfigJson)
                 ).ToList(),
                 w.RequiresUserInput))
             .ToListAsync(ct);
@@ -251,9 +260,11 @@ public partial class WorkflowsController : ControllerBase
             UpdatedAt = DateTime.UtcNow
         };
 
-        foreach (CreateWorkflowStepRequest stepReq in request.Steps)
+        List<WorkflowStep> steps = [.. request.Steps.Select(stepReq => CreateStep(workflow.Id, stepReq))];
+        await ConvertCompilesAsync(workflow.TemplateKey, steps, ct);
+        foreach (WorkflowStep step in steps)
         {
-            workflow.Steps.Add(CreateStep(workflow.Id, stepReq));
+            workflow.Steps.Add(step);
         }
 
         _db.WorkflowDefinitions.Add(workflow);
@@ -306,8 +317,9 @@ public partial class WorkflowsController : ControllerBase
         {
             // Replace the steps in one transaction; steps a past run's results still reference are
             // archived first, so the replacement cannot cascade-delete that run's results.
-            await new WorkflowStepReplacer(_db).ReplaceStepsAsync(
-                workflow, request.Steps.Select(stepReq => CreateStep(workflow.Id, stepReq)), ct);
+            List<WorkflowStep> steps = [.. request.Steps.Select(stepReq => CreateStep(workflow.Id, stepReq))];
+            await ConvertCompilesAsync(workflow.TemplateKey, steps, ct);
+            await new WorkflowStepReplacer(_db).ReplaceStepsAsync(workflow, steps, ct);
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -347,9 +359,12 @@ public partial class WorkflowsController : ControllerBase
         if (authority.Failure is { } denied) return denied;
         Project project = authority.Project!;
 
-        // QA T-102: a stale v1 copy of the profile template is refused before anything is resolved, preflighted or
+        // QA a stale v1 copy of the profile template is refused before anything is resolved, preflighted or
         // held (the shared run-start gate's check).
         if (await RunStartGate.RefuseStaleProfileAsync(projectId, id, ct) is { } outdated) return outdated;
+
+        // The new engine: a recipe whose film it cannot make yet is refused here, after authority and before any credit check or hold.
+        if (await RefuseNewEngineAsync(projectId, id, hasSnapshot: false, ct) is { } unsupported) return unsupported;
 
         // C6: lazy trial-credit provisioning (no-op unless Billing:Enabled; never throws).
         if (_trialCredits is not null) await _trialCredits.EnsureTrialGrantAsync(_currentUser.UserId, _currentUser.OrganizationId, ct);
@@ -365,7 +380,11 @@ public partial class WorkflowsController : ControllerBase
         if (choices.Error is not null)
             return BadRequest(choices.ErrorBody());
 
-        // T-202: a brief file of this project becomes the run's userRequest. A refusal costs nothing.
+        // The same refusal on the steps with this run's app input values bound in: a setting an input sets is named before any hold.
+        if (await RefuseNewEngineAsync(projectId, id, hasSnapshot: false, ct,
+                Services.Workflows.NewEngineStartCheck.StartSettings.From(choices.Choices)) is { } unsupportedBound) return unsupportedBound;
+
+        // a brief file of this project becomes the run's userRequest. A refusal costs nothing.
         BriefResolution brief = await BriefResolutionExtensions.ResolveAsync(_briefFiles, projectId, request?.BriefFileId, choices.UserRequest, ct);
         if (brief.Error is not null)
             return BadRequest(new { message = brief.Error });
@@ -376,9 +395,10 @@ public partial class WorkflowsController : ControllerBase
         // must already have landed so a first-ever run is priced against the credits it has just been given.
         // Advisory only — the per-step gate enforces every credit.
         // An app with inputs is priced, linted and gated on its bound steps, on the branch its inputs choose (app-inputs 8.5).
-        if (await RunStartGate.RefuseAsync(project, id, choices.Choices?.OutputResolution, choices.PricingOr(RunStartPricing.SavedWorkflow), request?.AcceptEstimateCredits, ct, brief: request?.Brief,
-                runHasPace: DynamicsPlannerPricing.HasPace(request?.Brief?.Pace, choices.Choices?.Style?.Config.Dynamics)) is { } refused)
-            return refused;
+        RunStartDecision runStartDecision = await RunStartGate.RefuseAsync(project, id, choices.Choices?.OutputResolution, choices.PricingOr(RunStartPricing.SavedWorkflow), request?.AcceptEstimateCredits, ct, brief: request?.Brief,
+            runHasPace: DynamicsPlannerPricing.HasPace(request?.Brief?.Pace, choices.Choices?.Style?.Config.Dynamics));
+        if (runStartDecision.Outcome.IsRefused)
+            return runStartDecision.Refusal!;
 
         try
         {
@@ -402,6 +422,26 @@ public partial class WorkflowsController : ControllerBase
         {
             return limit.Violation.ToResult();
         }
+    }
+
+    /// <summary>
+    /// The 400 of a run start the new engine switch refuses (<see cref="ReelBolt.Shared.Workflows.Apps.NewEngine.CheckStart"/>): a recipe it cannot make
+    /// yet while the switch is on, or a stored recipe holding the new engine's own steps while it is off. Null when the run may start.
+    /// </summary>
+    private async Task<ActionResult?> RefuseNewEngineAsync(Guid projectId, Guid workflowId, bool hasSnapshot, CancellationToken ct, Services.Workflows.NewEngineStartCheck.StartSettings? settings = null)
+    {
+        if (hasSnapshot)
+            return null;
+        WorkflowDefinition? workflow = await _db.WorkflowDefinitions.AsNoTracking()
+            .Include(w => w.Steps)
+            .FirstOrDefaultAsync(w => w.Id == workflowId && w.ProjectId == projectId && w.Kind == WorkflowDefinitionKind.Standard, ct);
+        if (workflow is null)
+            return null;
+        ReelBolt.Shared.Workflows.Apps.NewEngine.StartRefusal? refusal = await Services.Workflows.NewEngineStartCheck.CheckAsync(
+            _db, _currentUser.OrganizationId, _newEngine, hasSnapshot, workflow, settings, ct);
+        return refusal is not null
+            ? BadRequest(new { code = refusal.Code, message = refusal.Message })
+            : null;
     }
 
     /// <summary>
@@ -712,11 +752,12 @@ public partial class WorkflowsController : ControllerBase
     private RunStartGate? _runStartGate;
 
     /// <summary>
-    /// T-004: the gate sequence Execute, Retry and Resume share (authority, then plan, the estimate gate and the 402), so
+    /// the gate sequence Execute, Retry and Resume share (authority, then plan, the estimate gate and the 402), so
     /// the three cannot drift. Built on first use from the controller's own dependencies.
     /// </summary>
     private RunStartGate RunStartGate =>
-        _runStartGate ??= new RunStartGate(_db, _currentUser, _planGate, _costEstimator, _designBuildGate, lintGate: _lintGate, sourceGate: _sourceGate);
+        _runStartGate ??= new RunStartGate(_db, _currentUser, _planGate!, _costEstimator!, _designBuildGate,
+            _sourceGate ?? new VideoSourceGate(_db, VideoSourceLimits.Default), lintGate: _lintGate);
 
     /// <summary>Millicredits to the whole-credit unit the billing endpoints report.</summary>
     internal static double ToCredits(long millis) => millis / 1000.0;
@@ -784,6 +825,10 @@ public partial class WorkflowsController : ControllerBase
 
         if (execution == null) return NotFound();
 
+        // A run with no snapshot yet takes the switch at its first snapshot; the refusal uses the same rule (NewEngine.Refusal).
+        if (await RefuseNewEngineAsync(projectId, id, hasSnapshot: await ExecutionResumability.HasEngineTakenSnapshotAsync(_db, execution, ct), ct,
+                Services.Workflows.NewEngineStartCheck.StartSettings.Of(execution)) is { } unsupportedRetry) return unsupportedRetry;
+
         // An output that is not served cannot be restarted and watched: refused before any write or gate.
         if (await OutputGate.IsExecutionHeldAsync(_db, execution, ct)) return OutputGate.Unavailable();
 
@@ -795,7 +840,7 @@ public partial class WorkflowsController : ControllerBase
             .Select(w => (WorkflowDefinitionKind?)w.Kind)
             .FirstOrDefaultAsync(ct);
         // a retry runs the run's OWN snapshot when the engine took one. A run whose workflow was deleted
-        // is filed under its snapshot (T-002): with an engine-taken one it is retried from it; with only a legacy
+        // is filed under its snapshot: with an engine-taken one it is retried from it; with only a legacy
         // archive (owned by no run) there is nothing safe to run, which the engine would only mark Failed.
         bool engineTakenSnapshot = await ExecutionResumability.HasEngineTakenSnapshotAsync(_db, execution, ct);
         if (systemKind == WorkflowDefinitionKind.ExecutionSnapshot && !engineTakenSnapshot)
@@ -823,7 +868,7 @@ public partial class WorkflowsController : ControllerBase
         if (systemKind is not null && systemKind != WorkflowDefinitionKind.TimelineRender && systemKind != WorkflowDefinitionKind.ExecutionSnapshot)
             return Conflict(new { code = "REVISION_RETRY_NOT_SUPPORTED", message = "Request the change again from the original video instead." });
 
-        // QA T-102: a stale v1 copy of the profile template is refused before anything is resolved, preflighted or
+        // QA a stale v1 copy of the profile template is refused before anything is resolved, preflighted or
         // held (the shared run-start gate's check).
         if (await RunStartGate.RefuseStaleProfileAsync(projectId, id, ct) is { } outdated) return outdated;
 
@@ -844,7 +889,7 @@ public partial class WorkflowsController : ControllerBase
             return Conflict(new { code = "RUN_STILL_STOPPING", message = "This run is still stopping. Try again in a moment." });
         }
 
-        // T-004: the plan gates, the estimate gate (a retry of the profile-build template re-spends the fallback)
+        // the plan gates, the estimate gate (a retry of the profile-build template re-spends the fallback)
         // and the 402, in Execute's order, through the shared run-start gate. The
         // full estimate, over the steps the retry will run: the run's own engine-taken snapshot, or, for a run
         // without one (a legacy run, or one that never reached a step), the workflow the engine snapshots at start.
@@ -852,6 +897,8 @@ public partial class WorkflowsController : ControllerBase
         List<WorkflowStep> retrySteps = await _db.WorkflowSteps.AsNoTracking()
             .Where(s => s.WorkflowDefinitionId == pricedDefinitionId)
             .ToListAsync(ct);
+        (IReadOnlyList<WorkflowStep> pricedRetrySteps, IReadOnlyCollection<int> retryCharged) =
+            await NewEngineStartCheck.RetryPricingAsync(_db, execution, retrySteps, _newEngine, ct);
         // docs/design/app-inputs.md 6.2: the run's stored app-input values, re-checked against the steps that will run
         // (a 400 that costs nothing, before the plan and credit gates). Off, or an app with no inputs: nothing is read.
         (ActionResult? badInputs, AppInputGateResult? inputs) =
@@ -861,11 +908,12 @@ public partial class WorkflowsController : ControllerBase
         // S-L2: the key this retry charges (the caller's, or the row's only while still usable).
         if (await RefuseRevokedKeyRestartAsync(execution, ct) is { } revoked) return revoked;
         Guid? restartKeyId = await RestartApiKeyAsync(execution, ct);
-        if (await RunStartGate.RefuseAsync(project, id, execution.OutputResolution, RunStartPricing.AllOf(retrySteps) with { AgentModels = inputs?.AgentModels, StepModels = inputs?.StepModels }, request?.AcceptEstimateCredits, ct,
+        RunStartDecision retryDecision = await RunStartGate.RefuseAsync(project, id, execution.OutputResolution, RunStartPricing.Charged(pricedRetrySteps, retryCharged) with { AgentModels = inputs?.AgentModels, StepModels = inputs?.StepModels }, request?.AcceptEstimateCredits, ct,
                 new RunStartRun(execution.Id, execution.SnapshotDefinitionId), WorkflowLintGate.BriefFromStored(execution.RunBriefJson),
                 // A run started by an API key keeps spending against that key's caps when anyone retries or resumes it (null for a dashboard run).
-                apiKeyId: restartKeyId, runHasPace: DynamicsPlannerPricing.HasPaceStored(execution.RunBriefJson, execution.StyleConfigJson)) is { } refused)
-            return refused;
+                apiKeyId: restartKeyId, runHasPace: DynamicsPlannerPricing.HasPaceStored(execution.RunBriefJson, execution.StyleConfigJson));
+        if (retryDecision.Outcome.IsRefused)
+            return retryDecision.Refusal!;
 
         _logger.LogInformation(
             "Workflow execution retry requested via API (ProjectId={ProjectId}, WorkflowId={WorkflowId}, ExecutionId={ExecutionId})",
@@ -961,7 +1009,7 @@ public partial class WorkflowsController : ControllerBase
     }
 
     /// <summary>
-    /// T-004: continues a Failed or Cancelled run from its first missing result, on the same row (plan decisions
+    /// continues a Failed or Cancelled run from its first missing result, on the same row (plan decisions
     /// 5-7). Gates, in order: email verification and Edit on the project (foreign 404, no Edit 403) → the run is
     /// Failed/Cancelled (409 <c>RUN_NOT_RESUMABLE</c>) → it has an engine-taken snapshot with its agents recorded
     /// (409 <c>RESUME_UNAVAILABLE</c>: a legacy run, use Retry) → its lease has lapsed (409 <c>RUN_STILL_STOPPING</c>)
@@ -991,6 +1039,10 @@ public partial class WorkflowsController : ControllerBase
             .Include(e => e.ReviewScores)
             .FirstOrDefaultAsync(e => e.Id == executionId && e.WorkflowDefinitionId == id && e.ProjectId == projectId, ct);
         if (execution == null) return NotFound();
+
+        // A run with no snapshot yet takes the switch at its first snapshot; the refusal uses the same rule (NewEngine.Refusal).
+        if (await RefuseNewEngineAsync(projectId, id, hasSnapshot: await ExecutionResumability.HasEngineTakenSnapshotAsync(_db, execution, ct), ct,
+                Services.Workflows.NewEngineStartCheck.StartSettings.Of(execution)) is { } unsupportedResume) return unsupportedResume;
         // An output that is not served cannot be restarted and watched: refused before any write or gate.
         if (await OutputGate.IsExecutionHeldAsync(_db, execution, ct)) return OutputGate.Unavailable();
 
@@ -1050,7 +1102,10 @@ public partial class WorkflowsController : ControllerBase
         List<WorkflowStep> snapshotSteps = await _db.WorkflowSteps.AsNoTracking()
             .Where(s => s.WorkflowDefinitionId == snapshotId)
             .ToListAsync(ct);
-        IReadOnlyCollection<int> charged = ResumeEstimateFrontier.ChargedStepOrders(snapshotSteps, execution.StepResults);
+        NewEngineStartCheck.EngineConversionPreview? enginePreview =
+            await NewEngineStartCheck.PreviewResumeConversionAsync(_db, execution, snapshotSteps, _newEngine, ct);
+        IReadOnlyList<WorkflowStep> pricedSteps = enginePreview?.ConvertedSteps ?? snapshotSteps;
+        IReadOnlyCollection<int> charged = ResumeEstimateFrontier.ChargedStepOrders(pricedSteps, execution.StepResults, enginePreview?.ReRanFromStepOrder);
         // docs/design/app-inputs.md 6.2, as Retry: the stored values against the run's own snapshot.
         (ActionResult? badInputs, AppInputGateResult? inputs) =
             await RefuseAppInputsAsync(projectId, id, snapshotSteps, snapshotId, execution.RunBriefJson, ct);
@@ -1059,11 +1114,12 @@ public partial class WorkflowsController : ControllerBase
         // S-L2: the key this resume charges (the caller's, or the row's only while still usable).
         if (await RefuseRevokedKeyRestartAsync(execution, ct) is { } revoked) return revoked;
         Guid? restartKeyId = await RestartApiKeyAsync(execution, ct);
-        if (await RunStartGate.RefuseAsync(project, id, execution.OutputResolution, RunStartPricing.Charged(snapshotSteps, charged) with { AgentModels = inputs?.AgentModels, StepModels = inputs?.StepModels }, request?.AcceptEstimateCredits, ct,
+        RunStartDecision resumeDecision = await RunStartGate.RefuseAsync(project, id, execution.OutputResolution, RunStartPricing.Charged(pricedSteps, charged) with { AgentModels = inputs?.AgentModels, StepModels = inputs?.StepModels }, request?.AcceptEstimateCredits, ct,
                 new RunStartRun(execution.Id, execution.SnapshotDefinitionId), WorkflowLintGate.BriefFromStored(execution.RunBriefJson),
                 // A run started by an API key keeps spending against that key's caps when anyone retries or resumes it (null for a dashboard run).
-                apiKeyId: restartKeyId, runHasPace: DynamicsPlannerPricing.HasPaceStored(execution.RunBriefJson, execution.StyleConfigJson)) is { } refused)
-            return refused;
+                apiKeyId: restartKeyId, runHasPace: DynamicsPlannerPricing.HasPaceStored(execution.RunBriefJson, execution.StyleConfigJson));
+        if (resumeDecision.Outcome.IsRefused)
+            return resumeDecision.Refusal!;
 
         _logger.LogInformation(
             "Workflow execution resume requested via API (ProjectId={ProjectId}, WorkflowId={WorkflowId}, ExecutionId={ExecutionId}, ChargedSteps={ChargedSteps})",
@@ -1136,7 +1192,8 @@ public partial class WorkflowsController : ControllerBase
 
         await PublishRunRequestAsync(execution, id, projectId, regenerateVideoClips: false, "resume", ct);
 
-        return StatusCode(202, MapExecutionResponse(execution));
+        EngineConversionResponse? engineConversion = enginePreview is null ? null : new EngineConversionResponse(enginePreview.Converted, enginePreview.ReRanFromStepOrder);
+        return StatusCode(202, MapExecutionResponse(execution) with { EngineConversion = engineConversion });
     }
 
     /// <summary>
@@ -1167,7 +1224,7 @@ public partial class WorkflowsController : ControllerBase
             DesignSystemPinJson = execution.DesignSystemPinJson,
             OutputFormat = execution.OutputFormatOverride?.ToString(),
             OutputResolution = execution.OutputResolution,
-            // T-015: a retry re-queues the SAME row, whose admitted bucket is kept (the engine re-checks it from the row);
+            // a retry re-queues the SAME row, whose admitted bucket is kept (the engine re-checks it from the row);
             // the message copy is a hint for logs.
             AdmittedRunRateBucket = execution.AdmittedRunRateBucket
         };
@@ -1229,6 +1286,8 @@ public partial class WorkflowsController : ControllerBase
                 e.OutputFormatOverride,
                 e.OutputResolution,
                 e.SnapshotDefinitionId,
+                e.Renderer,
+                e.RendererReason,
                 HasAgentSnapshot = e.AgentSnapshotJson != null,
                 e.ResumeCount,
                 // A retry's replaced results stay for audit and billing, not for the run's view.
@@ -1271,7 +1330,7 @@ public partial class WorkflowsController : ControllerBase
             .Where(s => stepDefinitionIds.Contains(s.WorkflowDefinitionId))
             .ToDictionaryAsync(s => s.Id, ct);
 
-        // T-004: canResume needs the snapshot's owner, read in one query for the runs that could resume.
+        // canResume needs the snapshot's owner, read in one query for the runs that could resume.
         IReadOnlySet<Guid> engineTaken = await ExecutionResumability.EngineTakenAsync(_db,
             [.. rows.Where(e => e.SnapshotDefinitionId is not null && e.HasAgentSnapshot && ExecutionResumability.HasResumableStatus(e.Status))
                 .Select(e => (e.Id, e.SnapshotDefinitionId!.Value))], ct);
@@ -1322,6 +1381,8 @@ public partial class WorkflowsController : ControllerBase
             ResumeCount: e.ResumeCount,
             Brief: RunBriefView.Compose(e.RunBriefJson, e.StyleConfigJson, e.OutputFormatOverride, e.OutputResolution),
             NeedsAttention: AttentionOf(e.Status, e.AttentionJson),
+            Renderer: e.Renderer,
+            RendererReason: e.RendererReason,
             AppInputs: appInputs.GetValueOrDefault(e.Id))).ToList());
     }
 
@@ -1522,6 +1583,24 @@ public partial class WorkflowsController : ControllerBase
         return (await _planGate.CheckStepsAsync(organizationId, steps, ct))?.ToResult();
     }
 
+    /// <summary>
+    /// With compile retirement on, a saved compile-bearing workflow is converted through <see cref="SavedWorkflowConverter"/> (the same
+    /// <see cref="ReelBolt.Shared.Workflows.Apps.NewEngine.Assess"/>/<see cref="ReelBolt.Shared.Workflows.Apps.NewEngine.Apply"/> a run's snapshot uses). A shape the
+    /// converter cannot serve keeps its compile: the save succeeds and the run records the fallback.
+    /// </summary>
+    private async Task ConvertCompilesAsync(string? templateKey, IList<WorkflowStep> steps, CancellationToken ct)
+    {
+        if (!_compileRetired || !steps.Any(s => s.StepType == StepType.VideoCompile))
+            return;
+        Guid renderAgentId = await _db.AgentDefinitions.AsNoTracking()
+            .Where(a => a.IsBuiltIn && a.AgentType == AgentType.VideoTransform)
+            .Select(a => a.Id).FirstOrDefaultAsync(ct);
+        if (renderAgentId == Guid.Empty)
+            return;
+        IReadOnlyDictionary<Guid, AgentType> agentTypes = await NewEngineStartCheck.AgentTypesAsync(_db, steps, ct);
+        SavedWorkflowConverter.Convert(templateKey, steps, renderAgentId, agentTypes);
+    }
+
     private static WorkflowStep CreateStep(Guid workflowId, CreateWorkflowStepRequest req)
     {
         var step = new WorkflowStep
@@ -1562,7 +1641,8 @@ public partial class WorkflowsController : ControllerBase
             PinInsertConfigJson = req.PinInsertConfigJson,
             AudioCleanupConfigJson = req.AudioCleanupConfigJson,
             VideoEnhanceConfigJson = req.VideoEnhanceConfigJson,
-            ImageGenerateConfigJson = req.ImageGenerateConfigJson
+            ImageGenerateConfigJson = req.ImageGenerateConfigJson,
+            TeamConfigJson = req.TeamConfigJson
         };
 
         if (req.StepType != null && Enum.TryParse<StepType>(req.StepType, out var stepType))
@@ -1594,7 +1674,7 @@ public partial class WorkflowsController : ControllerBase
                         s.CacheMode?.ToString(), s.VideoGenerateConfigJson, s.VoiceoverConfigJson,
                         s.ThumbnailGenerateConfigJson, s.DailiesRoomConfigJson, s.TimelineRenderConfigJson, s.DesignSystemConfigJson,
                         s.ContinueCompositionJson, s.RegisterOutputAsProjectFile, s.ExtractFrameConfigJson, s.AudioGenerateConfigJson, s.PinInsertConfigJson, s.AudioCleanupConfigJson,
-                        s.VideoEnhanceConfigJson, s.ImageGenerateConfigJson)
+                        s.VideoEnhanceConfigJson, s.ImageGenerateConfigJson, s.TeamConfigJson)
             ).ToList(),
             workflow.RequiresUserInput);
 
@@ -1651,7 +1731,9 @@ public partial class WorkflowsController : ControllerBase
             CanResume: canResume,
             ResumeCount: execution.ResumeCount,
             Brief: RunBriefView.Compose(execution),
-            NeedsAttention: AttentionOf(execution.Status, execution.AttentionJson));
+            NeedsAttention: AttentionOf(execution.Status, execution.AttentionJson),
+            Renderer: execution.Renderer,
+            RendererReason: execution.RendererReason);
 
     /// <summary>Needs-attention view; only a Passed run can carry one.</summary>
     private static ExecutionAttention? AttentionOf(ExecutionStatus status, string? attentionJson) =>

@@ -140,8 +140,9 @@ public sealed class BillingChangeLockTests
     [Fact]
     public async Task Over_cap_attempt_throws_capacity_after_the_wait()
     {
+        const int slotWaitMilliseconds = 150;
         FakeSessions sessions = new();
-        PostgresBillingChangeLock locks = CappedLock(sessions, maxConnections: 1, slotWaitMilliseconds: 150);
+        PostgresBillingChangeLock locks = CappedLock(sessions, maxConnections: 1, slotWaitMilliseconds: slotWaitMilliseconds);
         await using IAsyncDisposable? held = await locks.TryAcquireAsync(Guid.NewGuid(), CancellationToken.None);
         held.Should().NotBeNull();
 
@@ -149,7 +150,8 @@ public sealed class BillingChangeLockTests
         Func<Task> act = () => locks.TryAcquireAsync(Guid.NewGuid(), CancellationToken.None);
 
         await act.Should().ThrowAsync<BillingChangeLockCapacityException>();
-        waited.ElapsedMilliseconds.Should().BeGreaterThanOrEqualTo(100, "the attempt waits for a slot before giving up");
+        waited.Elapsed.Should().BeGreaterThanOrEqualTo(
+            TimeSpan.FromMilliseconds(slotWaitMilliseconds - 10), "the attempt waits for a slot before giving up");
         sessions.Opens.Should().Be(1, "the over-cap attempt never connects");
     }
 

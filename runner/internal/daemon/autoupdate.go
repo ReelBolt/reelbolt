@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/update"
+	"github.com/ReelBolt/reelbolt/runner/internal/update"
 )
 
 // Auto-update timings.

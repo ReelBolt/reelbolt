@@ -37,6 +37,7 @@ public sealed class ProjectFileAddedEffects : IProjectFileAddedEffects
     private readonly IContentModerationEnqueuer? _moderation;
     private readonly IArchiveUnpackScheduler? _unpacks;
     private readonly IUploadAnalysisSetting? _uploadAnalysis;
+    private readonly IUploadAutoAnalysis? _autoAnalysis;
 
     public ProjectFileAddedEffects(
         IPublishEndpoint publishEndpoint,
@@ -47,7 +48,8 @@ public sealed class ProjectFileAddedEffects : IProjectFileAddedEffects
         ICsmaHashMatcher? csamMatcher = null,
         IContentModerationEnqueuer? moderation = null,
         IArchiveUnpackScheduler? unpacks = null,
-        IUploadAnalysisSetting? uploadAnalysis = null)
+        IUploadAnalysisSetting? uploadAnalysis = null,
+        IUploadAutoAnalysis? autoAnalysis = null)
     {
         _publishEndpoint = publishEndpoint;
         _summarizationQueue = summarizationQueue;
@@ -58,6 +60,7 @@ public sealed class ProjectFileAddedEffects : IProjectFileAddedEffects
         _moderation = moderation;
         _unpacks = unpacks;
         _uploadAnalysis = uploadAnalysis;
+        _autoAnalysis = autoAnalysis;
     }
 
     public async Task RunAsync(ProjectFile file, Guid userId, CancellationToken ct)
@@ -111,6 +114,9 @@ public sealed class ProjectFileAddedEffects : IProjectFileAddedEffects
             // and the cloud sync cannot drift into publishing different things.
             await UploadDerivativeRequest.PublishAsync(
                 _publishEndpoint, _fileStorage, _uploadAnalysis, file, file.MimeType!, _logger, ct);
+
+            if (_autoAnalysis is not null)
+                await _autoAnalysis.RunAsync(file, userId, ct);
         }
 
         // Best-effort (docs/notifications.md): a notification failure never breaks the addition.

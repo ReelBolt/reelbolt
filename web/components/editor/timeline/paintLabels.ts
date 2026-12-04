@@ -12,6 +12,8 @@ export interface PaintLabels {
   jobProcessing: string;
   jobReview: string;
   jobFailed: string;
+  /** T-010a: the tag on a clip whose attached anchor was cut away. */
+  unplaced: string;
 }
 
 export const FALLBACK_PAINT_LABELS: PaintLabels = {
@@ -22,4 +24,5 @@ export const FALLBACK_PAINT_LABELS: PaintLabels = {
   jobProcessing: 'Processing',
   jobReview: 'Ready to review',
   jobFailed: 'Did not finish',
+  unplaced: 'Unplaced',
 };

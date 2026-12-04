@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
 )
 
 // The refusals an apply can end in. Every one of them leaves the installed

@@ -12,8 +12,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 
-	"github.com/vecchiotom/reelbolt/models"
-	"github.com/vecchiotom/reelbolt/services"
+	"github.com/ReelBolt/reelbolt/models"
+	"github.com/ReelBolt/reelbolt/services"
 )
 
 // fakeAccounts replaces the account operations and records which users were evicted from the

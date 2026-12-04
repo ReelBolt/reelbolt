@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -68,6 +70,9 @@ public class ExecutionSessionGateTests
         ExecutionSessionGate gate = Gate();
         int active = 0;
         int max = 0;
+        int held = 0;
+        TaskCompletionSource allHeld = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         Guid[] executions = Enumerable.Range(0, 8).Select(i => new Guid($"e0000000-0000-4000-8000-0000000000{i:D2}")).ToArray();
 
@@ -76,11 +81,22 @@ public class ExecutionSessionGateTests
             await using ExecutionSessionLease lease = await gate.AcquireAsync(execution);
             int now = Interlocked.Increment(ref active);
             InterlockedMax(ref max, now);
-            await Task.Delay(20);
+            if (Interlocked.Increment(ref held) == executions.Length)
+                allHeld.TrySetResult();
+            await release.Task;
             Interlocked.Decrement(ref active);
         }
 
-        await Task.WhenAll(executions.Select(execution => Task.Run(() => Worker(execution))));
+        Task workers = Task.WhenAll(executions.Select(execution => Task.Run(() => Worker(execution))));
+        try
+        {
+            await allHeld.Task.WaitAsync(LoadAwareBudget());
+        }
+        finally
+        {
+            release.TrySetResult();
+            await workers;
+        }
 
         max.Should().Be(8, "the key is the execution, so one busy execution must never block another");
         gate.HeldExecutionCount.Should().Be(0);
@@ -255,6 +271,22 @@ public class ExecutionSessionGateTests
         await Task.WhenAll(Task.Run(() => RunOne(ExecutionA)), Task.Run(() => RunOne(ExecutionB)));
 
         maxOpen.Should().Be(2, "different executions have different session rows and must not queue behind each other");
+    }
+
+    private static TimeSpan LoadAwareBudget(double secondsAtRest = 10)
+    {
+        double load;
+        try
+        {
+            string[] parts = File.ReadAllText("/proc/loadavg").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            load = double.Parse(parts[0], CultureInfo.InvariantCulture);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or FormatException or IndexOutOfRangeException)
+        {
+            load = Environment.ProcessorCount;
+        }
+
+        return TimeSpan.FromSeconds(Math.Max(secondsAtRest, load));
     }
 
     private static void InterlockedMax(ref int target, int value)

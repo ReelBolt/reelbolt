@@ -168,7 +168,7 @@ internal static class CompileStage
     internal sealed record Result(
         string Name,
         double Overscan,
-        VideoCompileStepExecutor.SourceCanvasFit Fit,
+        SourceCanvasFit Fit,
         IReadOnlyList<InsertQuadFrame> Keyframes,
         string PerspectiveFilter,
         double OutputStartSec,
@@ -192,8 +192,8 @@ internal static class CompileStage
         var canvas = new VideoAnalysisMedia(duration, fpsNum, fpsDen, canvasW, canvasH);
         var source = new VideoAnalysisMedia(duration, fpsNum, fpsDen, sw, sh);
         var fit = cover
-            ? VideoCompileStepExecutor.SourceCanvasFit.For(source, canvas, cover: true)
-            : VideoCompileStepExecutor.SourceCanvasFit.Identity(canvas);
+            ? SourceCanvasFit.For(source, canvas, cover: true)
+            : SourceCanvasFit.Identity(canvas);
 
         long totalFrames = (long)Math.Round(duration * fps);
         var spans = new List<VideoCompileStepExecutor.ResolvedSpan> { new(0, duration, 0, duration, 0, totalFrames) };
@@ -201,7 +201,7 @@ internal static class CompileStage
         (double Start, double End) window = timeline.MapWindowToOutput(track.StartSec, track.EndSec, track.SourceIndex)
             ?? throw new InvalidOperationException("Track window does not map through the timeline.");
 
-        IReadOnlyList<InsertQuadFrame> keyframes = VideoCompileStepExecutor.BuildInsertKeyframes(
+        IReadOnlyList<InsertQuadFrame> keyframes = ScreenInsertResolver.BuildInsertKeyframes(
             track, timeline, canvas, window, new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1).MaxInsertExprKeyframes,
             overscan, fit);
         string perspective = ScreenInsertFilterBuilder.BuildPerspectiveFilter(keyframes);
@@ -253,7 +253,7 @@ internal static class CompileStage
     }
 
     /// <summary>The compile step's overscan + fit applied to a ground-truth quad: the ideal canvas corners.</summary>
-    private static Quad Ideal(Quad truthSrc, double t, int sw, int sh, VideoCompileStepExecutor.SourceCanvasFit fit, double overscan)
+    private static Quad Ideal(Quad truthSrc, double t, int sw, int sh, SourceCanvasFit fit, double overscan)
     {
         double cx = (truthSrc.X0 + truthSrc.X1 + truthSrc.X2 + truthSrc.X3) / 4.0 / sw;
         double cy = (truthSrc.Y0 + truthSrc.Y1 + truthSrc.Y2 + truthSrc.Y3) / 4.0 / sh;
@@ -262,7 +262,7 @@ internal static class CompileStage
         return new Quad(t, Ex(truthSrc.X0), Ey(truthSrc.Y0), Ex(truthSrc.X1), Ey(truthSrc.Y1), Ex(truthSrc.X2), Ey(truthSrc.Y2), Ex(truthSrc.X3), Ey(truthSrc.Y3));
     }
 
-    private static Quad ToSource(Quad c, VideoCompileStepExecutor.SourceCanvasFit fit, int sw, int sh)
+    private static Quad ToSource(Quad c, SourceCanvasFit fit, int sw, int sh)
     {
         double X(double v) => (v - fit.OffsetX) / fit.Width * sw;
         double Y(double v) => (v - fit.OffsetY) / fit.Height * sh;

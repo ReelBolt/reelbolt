@@ -6,8 +6,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/vecchiotom/reelbolt/config"
-	"github.com/vecchiotom/reelbolt/services"
+	"github.com/ReelBolt/reelbolt/config"
+	"github.com/ReelBolt/reelbolt/services"
 )
 
 // What a sign-in started from a landing page carries through the provider round trip (new-user

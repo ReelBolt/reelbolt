@@ -148,19 +148,31 @@ public class AssistantMcpCatalogTests
     [Fact]
     public void The_mcp_catalog_publishes_the_collapsed_surface_only()
     {
-        (InferenceApiDbContext db, IReadOnlyList<AIFunction> tools) = Catalog();
+        (InferenceApiDbContext db, IReadOnlyList<AIFunction> chatTools) = Catalog();
         using (db)
         {
+            McpTimelineToolFactory timeline = new(db, null!, new McpTimelineSessions(), Microsoft.Extensions.Logging.Abstractions.NullLogger<McpTimelineToolFactory>.Instance);
+            IReadOnlyList<AIFunction> tools = [.. chatTools, .. timeline.Create(new AssistantToolContext(Guid.NewGuid()))];
             IReadOnlyList<McpToolDescriptor> catalog =
                 AssistantMcpToolSurface.Project(tools, new HashSet<string>(StringComparer.Ordinal));
 
             // 152 registered tools: 50 Propose/Apply pairs, of which the 2 social pairs are not on MCP at all and the other
-            // 48 become 47 collapsed calls; the upload protocol keeps two steps under its own names. 152 - 4 - 96 + 47 + 2 = 101.
-            catalog.Should().HaveCount(101);
+            // 48 become 47 collapsed calls; the upload protocol keeps two steps under its own names. 152 - 4 - 96 + 47 + 2 = 101,
+            catalog.Should().HaveCount(132);
+            catalog.Select(t => t.Name).Should().Contain(
+            [
+                "ReadTimeline", "DescribeTimelineItem", "ListTimelineChanges", "CheckTimeline",
+                "GetMediaAnalysis", "ReadProjectTranscript",
+                "CreateEditTimeline", "CreateEditTimelineFromRun", "ApplyTimelineChanges", "RejectTimelineChanges",
+                "KeepSpans", "RemoveSpan", "PlaceMusic",
+                "PlaceSound", "AddTitle", "AddGraphicAsset", "SetLook", "AddMove", "AddRamp", "AddFlash",
+                "FollowSubject", "ApplyRegionEffect", "PinScreen",
+                "ReviseItem", "RemoveItem", "AddNote"
+            ]);
             catalog.Select(t => t.Name).Should().Contain(["ListSocialAccounts", "ListScheduledPosts", "GetPostPerformance"]);
             catalog.Select(t => t.Name).Should().NotContain(["SchedulePost", "CancelScheduledPost"]);
             catalog.Select(t => t.Name).Should().OnlyHaveUniqueItems();
-            catalog.Should().NotContain(t =>
+            catalog.Where(t => !McpTimelineCatalog.Contains(t.Name)).Should().NotContain(t =>
                 t.Name.StartsWith("Propose", StringComparison.Ordinal)
                 || t.Name.StartsWith("Apply", StringComparison.Ordinal));
 
@@ -198,7 +210,8 @@ public class AssistantMcpCatalogTests
             catalog.Select(t => t.Name).Should().BeEquivalentTo(
                 AiToolCatalogNames(tools)
                     .Concat(AssistantMcpToolSurface.Collapsed.Select(p => p.Name))
-                    .Concat([AssistantMcpToolSurface.BeginUpload.Name, AssistantMcpToolSurface.CompleteUpload.Name]));
+                    .Concat([AssistantMcpToolSurface.BeginUpload.Name, AssistantMcpToolSurface.CompleteUpload.Name])
+                    .Concat(McpTimelineCatalog.All.Where(n => n.StartsWith("Apply", StringComparison.Ordinal))));
         }
     }
 

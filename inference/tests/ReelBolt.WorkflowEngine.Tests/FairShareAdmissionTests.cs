@@ -63,8 +63,8 @@ public class FairShareAdmissionTests
         IDisposable a1 = await admission.AcquireAsync(OrgA, 1, CancellationToken.None);
 
         Task<IDisposable> a2 = admission.AcquireAsync(OrgA, 1, CancellationToken.None);
-        await Task.Delay(100);
         a2.IsCompleted.Should().BeFalse("org A is at its cap of 1");
+        admission.WaitingCount.Should().Be(1);
         admission.RunningCount.Should().Be(1);
 
         // Another org still gets in immediately.

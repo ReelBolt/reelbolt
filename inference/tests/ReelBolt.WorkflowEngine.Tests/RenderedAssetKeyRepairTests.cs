@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using ReelBolt.WorkflowEngine.Execution.StepExecutors;
 using Xunit;
+using ReelBolt.WorkflowEngine.Services.Video;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
@@ -31,7 +32,7 @@ public class RenderedAssetKeyRepairTests
         const string mistyped =
             "projects/83d13f94-13ae-444e-a64c-cbbd47742413/outputFiles/3a311b9e-848b-4050-84f1-843b744e12f9/insert-desktop-projects.mp4";
 
-        VideoCompileStepExecutor.NormalizeRenderedAssetKey(mistyped, Prefix)
+        RenderedAssetKeyPolicy.NormalizeRenderedAssetKey(mistyped, Prefix)
             .Should().Be(Prefix + "insert-desktop-projects.mp4");
     }
 
@@ -40,7 +41,7 @@ public class RenderedAssetKeyRepairTests
     {
         string correct = Prefix + "overlay-analyze.webm";
 
-        VideoCompileStepExecutor.NormalizeRenderedAssetKey(correct, Prefix)
+        RenderedAssetKeyPolicy.NormalizeRenderedAssetKey(correct, Prefix)
             .Should().BeSameAs(correct, "the common path must stay byte-identical to the pre-repair behaviour");
     }
 
@@ -54,7 +55,7 @@ public class RenderedAssetKeyRepairTests
     [InlineData("..")]
     public void Nothing_recoverable_yields_null_and_the_caller_drops_it(string? key)
     {
-        VideoCompileStepExecutor.NormalizeRenderedAssetKey(key, Prefix).Should().BeNull();
+        RenderedAssetKeyPolicy.NormalizeRenderedAssetKey(key, Prefix).Should().BeNull();
     }
 
     [Theory]
@@ -63,7 +64,7 @@ public class RenderedAssetKeyRepairTests
     [InlineData("projects/other/outputFiles/x/../../../../etc/shadow")]
     public void A_key_naming_anything_outside_this_execution_can_only_land_inside_it(string hostile)
     {
-        string? resolved = VideoCompileStepExecutor.NormalizeRenderedAssetKey(hostile, Prefix);
+        string? resolved = RenderedAssetKeyPolicy.NormalizeRenderedAssetKey(hostile, Prefix);
 
         // The point of the repair: whatever was named, the result is confined to our own prefix.
         resolved.Should().NotBeNull();
@@ -80,7 +81,7 @@ public class RenderedAssetKeyRepairTests
         const string mistypedWebm =
             "projects/83d13f94-13ae-444e-a64c-cbbd47742413/outputFiles/WRONG-GUID/overlay-render.webm";
 
-        VideoCompileStepExecutor.NormalizeRenderedAssetKey(mistypedWebm, Prefix)
+        RenderedAssetKeyPolicy.NormalizeRenderedAssetKey(mistypedWebm, Prefix)
             .Should().EndWith(".webm");
     }
 }

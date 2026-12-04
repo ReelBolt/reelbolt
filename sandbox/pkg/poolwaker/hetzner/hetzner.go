@@ -20,7 +20,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/poolwaker"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/poolwaker"
 )
 
 // DefaultBaseURL is the Hetzner Cloud API root.

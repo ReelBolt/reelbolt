@@ -49,5 +49,8 @@ app.MapGet("/api/public/v1/openapi.json", async (Swashbuckle.AspNetCore.Swagger.
 // --- Seed database ---
 await DatabaseSeeder.SeedAsync(app.Services);
 
+// Re-cut request regex timeouts are logged (operation name only) through the app logger.
+ReelBolt.Shared.Editing.Proposals.RecutRequestIntent.Logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("ReelBolt.Shared.Editing.Proposals.RecutRequestIntent");
+
 app.Run();
 

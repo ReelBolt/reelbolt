@@ -33,10 +33,10 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/config"
-	"github.com/vecchiotom/reelbolt/runner/internal/identity"
-	"github.com/vecchiotom/reelbolt/runner/internal/telemetry"
-	"github.com/vecchiotom/reelbolt/runner/internal/ui"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/identity"
+	"github.com/ReelBolt/reelbolt/runner/internal/telemetry"
+	"github.com/ReelBolt/reelbolt/runner/internal/ui"
 )
 
 // Version is stamped by the release pipeline, exactly as the headless binary's

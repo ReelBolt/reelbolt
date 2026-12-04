@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using MassTransit;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
@@ -18,14 +19,17 @@ using ReelBolt.Inference.Api.Agents.Tools;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.Assistant;
 using ReelBolt.Inference.Api.Services.Background;
+using ReelBolt.Inference.Api.Services.Billing;
 using ReelBolt.Inference.Api.Services.PlatformDocs;
 using ReelBolt.Inference.Api.Services.Storage;
 using ReelBolt.Inference.Api.Services.Workflows;
 using ReelBolt.Shared.Auth;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Data.Models.Billing;
+using ReelBolt.Shared.Editing;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.IntegrationEvents;
+using ReelBolt.Shared.Tenancy;
 using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests.Agents;
@@ -1057,6 +1061,256 @@ public class AssistantPlatformToolTests
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Func<Task<RunRateBucket>>>(), It.IsAny<string>(), It.IsAny<Func<Task<Guid?>>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData(WorkflowDefinitionKind.Standard)]
+    [InlineData(WorkflowDefinitionKind.CompositionRevision)]
+    public async Task ExecuteWorkflow_over_a_workflow_with_a_timeline_render_step_requires_the_estimate(WorkflowDefinitionKind kind)
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid ownerId = Guid.NewGuid();
+        Project project = SeedProject(db, ownerId);
+        WorkflowDefinition workflow = SeedWorkflow(db, project.Id, "Render pipeline");
+        workflow.Kind = kind;
+        db.SaveChanges();
+
+        Guid timelineId = Guid.NewGuid();
+        EditTimeline document = new(
+            id: timelineId,
+            projectId: project.Id,
+            name: "Cut",
+            settings: new EditTimelineSettings(1920, 1080, new Rational(30, 1), 48000, new Rational(1, 1), AspectPolicy.Fit, 0),
+            tracks:
+            [
+                new Track(EditTimelineSeeder.TrackId("V1"), TrackKind.Video, "Video", null, 100, false, true, false, false, null,
+                    [new MediaClip(Guid.NewGuid(), "Clip", 0, 300, new AssetRef(AssetRefKind.ProjectFile, ProjectFileId: Guid.NewGuid()))])
+            ],
+            markers: []);
+        db.EditTimelines.Add(new EditTimelineEntity
+        {
+            Id = timelineId,
+            ProjectId = project.Id,
+            Name = "Cut",
+            Revision = 1,
+            DocumentJson = JsonSerializer.Serialize(document, EditTimelineJson.Options)
+        });
+        db.CreditAccounts.Add(new CreditAccount { Id = Guid.NewGuid(), OrganizationId = project.OrganizationId, BalanceMillis = 20_000 });
+        TimelineRenderStepConfig config = new(EditTimelineId: timelineId, Revision: 1);
+        db.WorkflowSteps.Add(new WorkflowStep
+        {
+            Id = Guid.NewGuid(),
+            WorkflowDefinitionId = workflow.Id,
+            StepOrder = 1,
+            StepType = StepType.TimelineRender,
+            Label = "Render Cut",
+            TimelineRenderConfigJson = JsonSerializer.Serialize(config, ReelBolt.Inference.Api.Controllers.EditTimelinesController.RenderConfigJsonOptions)
+        });
+        db.SaveChanges();
+
+        var guard = new Mock<IAssistantExecutionGuard>();
+        Mock<IWorkflowCostEstimator> estimator = new();
+        estimator.SetupGet(e => e.BillingEnabled).Returns(true);
+        AssistantToolProvider provider = AssistantToolTestFactory.CreateProvider(
+            db, new FakeCurrentUser(ownerId), executionGuard: guard.Object, costEstimator: estimator.Object,
+            charges: new ReelBolt.WorkflowEngine.Tests.Billing.FakeNonWorkflowCharges { EstimateMillis = 7_500 });
+        AssistantToolContext context = new(ownerId, project.Id);
+
+        string refused = await InvokeAsync(provider, context, "ExecuteWorkflow",
+            ("workflowId", workflow.Id), ("userRequest", null), ("regenerateVideoClips", null), ("acceptEstimateCredits", null));
+
+        using JsonDocument doc = JsonDocument.Parse(refused);
+        doc.RootElement.GetProperty("code").GetString().Should().Be("ESTIMATE_NOT_ACCEPTED");
+        doc.RootElement.GetProperty("status").GetInt32().Should().Be(StatusCodes.Status409Conflict);
+        doc.RootElement.GetProperty("creditsHigh").GetDouble().Should().Be(7.5);
+        doc.RootElement.GetProperty("acceptEstimateCredits").GetDouble().Should().Be(7.5);
+        db.WorkflowExecutions.Should().BeEmpty();
+        guard.Verify(g => g.TryAcquireAsync(
+            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Func<Task<RunRateBucket>>>(), It.IsAny<string>(), It.IsAny<Func<Task<Guid?>>>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        string accepted = await InvokeAsync(provider, context, "ExecuteWorkflow",
+            ("workflowId", workflow.Id), ("userRequest", null), ("regenerateVideoClips", null), ("acceptEstimateCredits", 7.5));
+        accepted.Should().NotContain("ESTIMATE_NOT_ACCEPTED");
+    }
+
+    [Fact]
+    public async Task ExecuteWorkflow_refuses_a_render_step_it_cannot_price_instead_of_running_it_blind()
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid ownerId = Guid.NewGuid();
+        Project project = SeedProject(db, ownerId);
+        WorkflowDefinition workflow = SeedWorkflow(db, project.Id, "Render pipeline");
+        TimelineRenderStepConfig config = new(EditTimelineId: Guid.NewGuid(), Revision: 1);
+        db.WorkflowSteps.Add(new WorkflowStep
+        {
+            Id = Guid.NewGuid(),
+            WorkflowDefinitionId = workflow.Id,
+            StepOrder = 1,
+            StepType = StepType.TimelineRender,
+            Label = "Render a missing timeline",
+            TimelineRenderConfigJson = JsonSerializer.Serialize(config, ReelBolt.Inference.Api.Controllers.EditTimelinesController.RenderConfigJsonOptions)
+        });
+        db.SaveChanges();
+
+        var guard = new Mock<IAssistantExecutionGuard>();
+        Mock<IWorkflowCostEstimator> estimator = new();
+        estimator.SetupGet(e => e.BillingEnabled).Returns(true);
+        AssistantToolProvider provider = AssistantToolTestFactory.CreateProvider(
+            db, new FakeCurrentUser(ownerId), executionGuard: guard.Object, costEstimator: estimator.Object,
+            charges: new ReelBolt.WorkflowEngine.Tests.Billing.FakeNonWorkflowCharges { EstimateMillis = 7_500 });
+
+        string refused = await InvokeAsync(provider, new AssistantToolContext(ownerId, project.Id), "ExecuteWorkflow",
+            ("workflowId", workflow.Id), ("userRequest", null), ("regenerateVideoClips", null), ("acceptEstimateCredits", 7.5));
+
+        using JsonDocument doc = JsonDocument.Parse(refused);
+        doc.RootElement.GetProperty("code").GetString().Should().Be("ESTIMATE_UNAVAILABLE");
+        doc.RootElement.GetProperty("status").GetInt32().Should().Be(StatusCodes.Status503ServiceUnavailable);
+        db.WorkflowExecutions.Should().BeEmpty();
+        guard.Verify(g => g.TryAcquireAsync(
+            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Func<Task<RunRateBucket>>>(), It.IsAny<string>(), It.IsAny<Func<Task<Guid?>>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ExecuteWorkflow_refuses_an_unparseable_render_config_instead_of_running_it_blind()
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid ownerId = Guid.NewGuid();
+        Project project = SeedProject(db, ownerId);
+        WorkflowDefinition workflow = SeedWorkflow(db, project.Id, "Render pipeline");
+        db.WorkflowSteps.Add(new WorkflowStep
+        {
+            Id = Guid.NewGuid(),
+            WorkflowDefinitionId = workflow.Id,
+            StepOrder = 1,
+            StepType = StepType.TimelineRender,
+            Label = "Broken config",
+            TimelineRenderConfigJson = "{ not json"
+        });
+        db.SaveChanges();
+
+        var guard = new Mock<IAssistantExecutionGuard>();
+        Mock<IWorkflowCostEstimator> estimator = new();
+        estimator.SetupGet(e => e.BillingEnabled).Returns(true);
+        AssistantToolProvider provider = AssistantToolTestFactory.CreateProvider(
+            db, new FakeCurrentUser(ownerId), executionGuard: guard.Object, costEstimator: estimator.Object,
+            charges: new ReelBolt.WorkflowEngine.Tests.Billing.FakeNonWorkflowCharges { EstimateMillis = 7_500 });
+
+        string refused = await InvokeAsync(provider, new AssistantToolContext(ownerId, project.Id), "ExecuteWorkflow",
+            ("workflowId", workflow.Id), ("userRequest", null), ("regenerateVideoClips", null), ("acceptEstimateCredits", 7.5));
+
+        using JsonDocument doc = JsonDocument.Parse(refused);
+        doc.RootElement.GetProperty("code").GetString().Should().Be("ESTIMATE_UNAVAILABLE");
+        doc.RootElement.GetProperty("status").GetInt32().Should().Be(StatusCodes.Status503ServiceUnavailable);
+        db.WorkflowExecutions.Should().BeEmpty();
+        guard.Verify(g => g.TryAcquireAsync(
+            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Func<Task<RunRateBucket>>>(), It.IsAny<string>(), It.IsAny<Func<Task<Guid?>>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ExecuteWorkflow_sums_the_estimate_of_every_render_step()
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid ownerId = Guid.NewGuid();
+        Project project = SeedProject(db, ownerId);
+        WorkflowDefinition workflow = SeedWorkflow(db, project.Id, "Two renders");
+        Guid timelineId = SeedRenderTimeline(db, project.Id);
+        for (int order = 1; order <= 2; order++)
+        {
+            TimelineRenderStepConfig config = new(EditTimelineId: timelineId, Revision: 1, OutputFileName: $"cut-{order}.mp4");
+            db.WorkflowSteps.Add(new WorkflowStep
+            {
+                Id = Guid.NewGuid(),
+                WorkflowDefinitionId = workflow.Id,
+                StepOrder = order,
+                StepType = StepType.TimelineRender,
+                Label = $"Render {order}",
+                TimelineRenderConfigJson = JsonSerializer.Serialize(config, ReelBolt.Inference.Api.Controllers.EditTimelinesController.RenderConfigJsonOptions)
+            });
+        }
+        db.SaveChanges();
+
+        var guard = new Mock<IAssistantExecutionGuard>();
+        Mock<IWorkflowCostEstimator> estimator = new();
+        estimator.SetupGet(e => e.BillingEnabled).Returns(true);
+        AssistantToolProvider provider = AssistantToolTestFactory.CreateProvider(
+            db, new FakeCurrentUser(ownerId), executionGuard: guard.Object, costEstimator: estimator.Object,
+            charges: new ReelBolt.WorkflowEngine.Tests.Billing.FakeNonWorkflowCharges { EstimateMillis = 7_500 });
+
+        string refused = await InvokeAsync(provider, new AssistantToolContext(ownerId, project.Id), "ExecuteWorkflow",
+            ("workflowId", workflow.Id), ("userRequest", null), ("regenerateVideoClips", null), ("acceptEstimateCredits", null));
+
+        using JsonDocument doc = JsonDocument.Parse(refused);
+        doc.RootElement.GetProperty("code").GetString().Should().Be("ESTIMATE_NOT_ACCEPTED");
+        doc.RootElement.GetProperty("creditsHigh").GetDouble().Should().Be(15);
+        doc.RootElement.GetProperty("acceptEstimateCredits").GetDouble().Should().Be(15);
+    }
+
+    [Fact]
+    public async Task ExecuteWorkflow_refuses_a_plan_rejected_render_step_with_PLAN_NOT_ENTITLED()
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid ownerId = Guid.NewGuid();
+        Project project = SeedProject(db, ownerId);
+        WorkflowDefinition workflow = SeedWorkflow(db, project.Id, "4K render");
+        Guid timelineId = SeedRenderTimeline(db, project.Id);
+        TimelineRenderStepConfig config = new(EditTimelineId: timelineId, Revision: 1, Preset: TimelineRenderPreset.Uhd4k16x9);
+        db.WorkflowSteps.Add(new WorkflowStep
+        {
+            Id = Guid.NewGuid(),
+            WorkflowDefinitionId = workflow.Id,
+            StepOrder = 1,
+            StepType = StepType.TimelineRender,
+            Label = "Render 4K",
+            TimelineRenderConfigJson = JsonSerializer.Serialize(config, ReelBolt.Inference.Api.Controllers.EditTimelinesController.RenderConfigJsonOptions)
+        });
+        db.SaveChanges();
+
+        var guard = new Mock<IAssistantExecutionGuard>();
+        Mock<IWorkflowCostEstimator> estimator = new();
+        estimator.SetupGet(e => e.BillingEnabled).Returns(true);
+        Mock<IOrganizationEntitlements> entitlements = new();
+        entitlements.Setup(e => e.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Returns(ValueTask.FromResult(new OrganizationEntitlementSet { MaxOutputHeight = 1080 }));
+        AssistantToolProvider provider = AssistantToolTestFactory.CreateProvider(
+            db, new FakeCurrentUser(ownerId), executionGuard: guard.Object, costEstimator: estimator.Object,
+            charges: new ReelBolt.WorkflowEngine.Tests.Billing.FakeNonWorkflowCharges { EstimateMillis = 7_500 },
+            entitlements: entitlements.Object);
+
+        string refused = await InvokeAsync(provider, new AssistantToolContext(ownerId, project.Id), "ExecuteWorkflow",
+            ("workflowId", workflow.Id), ("userRequest", null), ("regenerateVideoClips", null), ("acceptEstimateCredits", 7.5));
+
+        using JsonDocument doc = JsonDocument.Parse(refused);
+        doc.RootElement.GetProperty("code").GetString().Should().Be("PLAN_NOT_ENTITLED");
+        doc.RootElement.GetProperty("status").GetInt32().Should().Be(StatusCodes.Status402PaymentRequired);
+        doc.RootElement.GetProperty("message").GetString().Should().Contain("Your plan renders up to");
+        db.WorkflowExecutions.Should().BeEmpty();
+    }
+
+    private static Guid SeedRenderTimeline(InferenceApiDbContext db, Guid projectId)
+    {
+        Guid timelineId = Guid.NewGuid();
+        EditTimeline document = new(
+            id: timelineId,
+            projectId: projectId,
+            name: "Cut",
+            settings: new EditTimelineSettings(1920, 1080, new Rational(30, 1), 48000, new Rational(1, 1), AspectPolicy.Fit, 0),
+            tracks:
+            [
+                new Track(EditTimelineSeeder.TrackId("V1"), TrackKind.Video, "Video", null, 100, false, true, false, false, null,
+                    [new MediaClip(Guid.NewGuid(), "Clip", 0, 300, new AssetRef(AssetRefKind.ProjectFile, ProjectFileId: Guid.NewGuid()))])
+            ],
+            markers: []);
+        db.EditTimelines.Add(new EditTimelineEntity
+        {
+            Id = timelineId,
+            ProjectId = projectId,
+            Name = "Cut",
+            Revision = 1,
+            DocumentJson = JsonSerializer.Serialize(document, EditTimelineJson.Options)
+        });
+        db.CreditAccounts.Add(new CreditAccount { Id = Guid.NewGuid(), OrganizationId = TestTenancy.OrgOf(db.Projects.Single(p => p.Id == projectId).OwnerId), BalanceMillis = 20_000 });
+        db.SaveChanges();
+        return timelineId;
+    }
+
     // ---------------------------------------------------------------------
     // Workflow deletion
     // ---------------------------------------------------------------------
@@ -1199,7 +1453,9 @@ internal static class AssistantToolTestFactory
         ReelBolt.Inference.Api.Services.Workflows.AppInputValueValidator? appInputs = null,
         ReelBolt.Inference.Api.Services.Billing.IWorkflowExecutionPreflight? executionPreflight = null,
         bool avatarsEnabled = false,
-        ReelBolt.Inference.Api.Services.History.IProjectHistoryEraser? historyEraser = null)
+        ReelBolt.Inference.Api.Services.History.IProjectHistoryEraser? historyEraser = null,
+        ReelBolt.Inference.Api.Services.Billing.INonWorkflowChargeService? charges = null,
+        ReelBolt.Shared.Tenancy.IOrganizationEntitlements? entitlements = null)
     {
         IConfirmationTokenService tokens = confirmationTokens ?? ConfirmationTokenService.CreateEphemeral();
         var readiness = new ReelBolt.Inference.Api.Services.Workflows.ProjectReadinessFacts(db);
@@ -1228,12 +1484,13 @@ internal static class AssistantToolTestFactory
             P2Tools(db, currentUser, tokens, fileStorage).PictureDocuments,
             P2Tools(db, currentUser, tokens, fileStorage).GreenScreen,
             TestTenancy.Access(db, currentUser),
-            null,
+            planGate ?? ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
             null,
             // B7: the execute preflight the ExecuteWorkflow tool runs. A null estimator here is the
             // same "nothing wired" state a host without billing has, so the preflight refuses nothing.
             executionPreflight ?? new ReelBolt.Inference.Api.Services.Billing.WorkflowExecutionPreflight(db, costEstimator),
-            designBuildGate: null,
+            designBuildGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllDesignBuildGate(),
+            sourceGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.SourceGate(db),
             providerResolver: providerResolver,
             briefFiles: briefFiles,
             recipeTools: RecipeTools(db, currentUser, tokens, costEstimator, linter, planGate),
@@ -1258,7 +1515,10 @@ internal static class AssistantToolTestFactory
                 Mock.Of<ReelBolt.Inference.Api.Services.History.IProjectHistoryRestoreService>()),
             postTextTools: new ReelBolt.Inference.Api.Agents.Tools.AssistantPostTextTools(TestTenancy.Access(db, currentUser), Mock.Of<IServiceProvider>()),
             videoEventsTools: VideoEventsTools(db, currentUser),
-            socialTools: SocialTools(db, currentUser, tokens));
+            socialTools: SocialTools(db, currentUser, tokens),
+            costEstimator: costEstimator,
+            charges: charges,
+            entitlements: entitlements);
     }
 
     /// <summary>The social publishing tools over stand-in services (the surface tests only count, classify and describe them).</summary>
@@ -1371,7 +1631,8 @@ internal static class AssistantToolTestFactory
         ReelBolt.Shared.Metering.IModelPriceService? prices = null,
         ReelBolt.Shared.Inference.IChatClientFactory? chatClients = null,
         ReelBolt.Inference.Api.Services.Avatars.IProjectSubjectReader? subjectReader = null,
-        ReelBolt.Inference.Api.Services.Avatars.AvatarOptions? avatarOptions = null)
+        ReelBolt.Inference.Api.Services.Avatars.AvatarOptions? avatarOptions = null,
+        ReelBolt.Inference.Api.Services.Avatars.IMediaEgressCallPermission? mediaEgress = null)
     {
         IFileStorageService storage = fileStorage ?? new FakeFileStorage();
         ReelBolt.Inference.Api.Services.Auth.IProjectAccessService access = TestTenancy.Access(db, currentUser);
@@ -1389,7 +1650,8 @@ internal static class AssistantToolTestFactory
             commands ?? PictureCommands(db, currentUser, storage, providers),
             graphics, providers, storage, prices, costEstimator, chatClients,
             subjectReader: subjectReader,
-            avatarOptions: avatarOptions is null ? null : Microsoft.Extensions.Options.Options.Create(avatarOptions));
+            avatarOptions: avatarOptions is null ? null : Microsoft.Extensions.Options.Options.Create(avatarOptions),
+            mediaEgress: mediaEgress);
     }
 
     /// <summary>

@@ -272,6 +272,7 @@
       "freezeFrame": "Fermo immagine qui ({seconds, number} s)",
       "delete": "Elimina (chiudi il vuoto)",
       "lift": "Solleva (lascia un vuoto)",
+      "silenceTrim": "Taglia il silenzio...",
       "copy": "Copia",
       "cut": "Taglia",
       "paste": "Incolla al cursore",
@@ -297,7 +298,10 @@
       "addEllipseMask": "Aggiungi maschera ellittica",
       "addReframe": "Aggiungi reinquadratura",
       "properties": "Proprietà",
-      "blurObject": "Sfoca o maschera un oggetto..."
+      "blurObject": "Sfoca o maschera un oggetto...",
+      "speedRamp": "Rampa di velocità",
+      "whip": "Whip",
+      "whipNeedsPicture": "I whip servono un clip su una traccia video."
     },
     "points": {
       "pasteHere": "Incolla qui",
@@ -317,6 +321,7 @@
     "jobProcessing": "In elaborazione",
     "jobReview": "Pronto da controllare",
     "jobFailed": "Non completato",
+    "unplaced": "Non posizionato",
     "ariaLabel": "Timeline con {count, plural, one {# traccia} other {# tracce}}",
     "gapLabel": "Vuoto selezionato di {count, plural, one {# frame} other {# frame}}",
     "trimModes": {
@@ -426,5 +431,13 @@
       "choose": "Agisci su questo evento",
       "back": "Indietro"
     }
+  },
+  "seedWarning": {
+    "reason": {
+      "NoTimeline": "Questo film non ha ancora una timeline",
+      "TimelineGone": "La timeline di questo film non esiste più",
+      "NotAvailable": "La timeline di questo film non è disponibile"
+    },
+    "body": "Gli effetti del film non sono stati riportati. Il materiale qui sotto è l'originale, senza effetti."
   }
 }

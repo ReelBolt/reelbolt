@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ReelBolt/reelbolt/models"
+	"github.com/ReelBolt/reelbolt/services"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/models"
-	"github.com/vecchiotom/reelbolt/services"
 )
 
 // useFakeLegalVersions points both session lookups at the in-memory store's

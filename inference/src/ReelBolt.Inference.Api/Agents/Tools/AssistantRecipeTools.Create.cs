@@ -25,6 +25,32 @@ namespace ReelBolt.Inference.Api.Agents.Tools;
 /// </summary>
 public sealed partial class AssistantRecipeTools
 {
+    /// <summary>
+    /// Every <c>WorkflowStep.*ConfigJson</c> column the app cost facts do NOT read, with the reason. The cost class is derived from the step types
+    /// plus four configs (see <see cref="ReelBolt.Shared.Workflows.Apps.AppStepFacts.From(ReelBolt.Shared.Data.Models.StepType, ReelBolt.Shared.Data.Models.AgentType?, string?, string?, string?, string?)"/>);
+    /// the rest never change a card's cost words. The drift guard (<c>StepConfigColumnCoverageTests</c>) fails when a column is neither a parameter of that method nor listed here.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string> ConfigColumnsNotUsedForCostFacts = new Dictionary<string, string>
+    {
+        ["ExtractConfigJson"] = "free step; the type alone says so",
+        ["EditRoomConfigJson"] = "a room always uses credits; the type alone says so",
+        ["GraphicsRoomConfigJson"] = "a room always uses credits; the type alone says so",
+        ["ColorGradeRoomConfigJson"] = "a room always uses credits; the type alone says so",
+        ["DailiesRoomConfigJson"] = "a room always uses credits; the type alone says so",
+        ["ConditionalConfigJson"] = "routing; no cost",
+        ["ReviewLoopConfigJson"] = "the type alone says uses credits",
+        ["VoiceoverConfigJson"] = "the type alone says a voice",
+        ["ThumbnailGenerateConfigJson"] = "free step",
+        ["TimelineRenderConfigJson"] = "free step",
+        ["DesignSystemConfigJson"] = "free step",
+        ["ExtractFrameConfigJson"] = "free step",
+        ["AudioGenerateConfigJson"] = "the type alone says generation",
+        ["PinInsertConfigJson"] = "free step",
+        ["AudioCleanupConfigJson"] = "the type alone says it may use credits",
+        ["VideoEnhanceConfigJson"] = "the type alone says it may use credits",
+        ["TeamConfigJson"] = "the type alone says uses credits (every seat turn is a model call)"
+    };
+
     internal const string OpCreateFromTemplate = "CreateFromTemplate";
     internal const string StaleTokenMessage = "stale confirmationToken, re-propose and try again";
     internal const int MaxNameChars = 200;

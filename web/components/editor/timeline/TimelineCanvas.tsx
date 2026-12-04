@@ -108,6 +108,8 @@ export interface TimelineCanvasProps {
   onClipJob?: (target: { itemId: string; job: NonNullable<ReturnType<NonNullable<PaintUi['jobOf']>>> }) => void;
   /** The adjustment badges per clip (lib/editing/display/clip-badges.ts); see PaintUi.badgesOf. */
   badgesOf?: PaintUi['badgesOf'];
+  /** T-010a: clips whose attached anchor the read flagged unplaced; see PaintUi.unplacedOf. */
+  unplacedOf?: PaintUi['unplacedOf'];
   /** A click or tap on a clip's badge (the clip is selected first): open its section, or the clip's list for the "+N" badge. */
   /** The hover text of a badge (its name, and the parity reason when not faithful); null = none. */
   badgeTitle?: (itemId: string, kind: ClipBadgeKind | 'more') => string | null;
@@ -229,6 +231,7 @@ export function TimelineCanvas(props: TimelineCanvasProps) {
     isLinked,
     busyClipIds,
     badgesOf,
+    unplacedOf,
     jobOf,
     jobsAnimating,
     onClipJob,
@@ -278,7 +281,7 @@ export function TimelineCanvas(props: TimelineCanvasProps) {
 
   const t = useT('editor-timeline.canvas');
   const f = useFormat();
-  const labels = useMemo(() => ({ offline: t('offline'), lengthUnchecked: t('lengthUnchecked'), yours: t('yours'), compound: t('compound'), jobProcessing: t('jobProcessing'), jobReview: t('jobReview'), jobFailed: t('jobFailed') }), [t]);
+  const labels = useMemo(() => ({ offline: t('offline'), lengthUnchecked: t('lengthUnchecked'), yours: t('yours'), compound: t('compound'), jobProcessing: t('jobProcessing'), jobReview: t('jobReview'), jobFailed: t('jobFailed'), unplaced: t('unplaced') }), [t]);
   const selectionSet = useMemo(() => new Set(selection), [selection]);
   // T-020: the words at the snap guide. Null when nothing is snapped, so snapping off paints neither guide nor label.
   const snapGuideLabel = useMemo(
@@ -313,10 +316,10 @@ export function TimelineCanvas(props: TimelineCanvasProps) {
     [eventsLane, hoverEventKey],
   );
   const ui: PaintUi = useMemo(
-    () => ({ labels, playheadFrame, selection: selectionSet, inFrame, outFrame, snapGuideFrame, snapGuideLabel, trackFlags, parityOf, rationaleFrames, beatGrid, events, renderRegions, ghosts, clipArt, view, isLinked, busyClipIds, badgesOf, jobOf }),
+    () => ({ labels, playheadFrame, selection: selectionSet, inFrame, outFrame, snapGuideFrame, snapGuideLabel, trackFlags, parityOf, rationaleFrames, beatGrid, events, renderRegions, ghosts, clipArt, view, isLinked, busyClipIds, badgesOf, unplacedOf, jobOf }),
     // `artVersion` is a dependency on purpose: the art object is stable, its contents change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [playheadFrame, selectionSet, inFrame, outFrame, snapGuideFrame, snapGuideLabel, trackFlags, parityOf, rationaleFrames, beatGrid, events, renderRegions, ghosts, clipArt, view, isLinked, busyClipIds, badgesOf, jobOf, artVersion, labels],
+    [playheadFrame, selectionSet, inFrame, outFrame, snapGuideFrame, snapGuideLabel, trackFlags, parityOf, rationaleFrames, beatGrid, events, renderRegions, ghosts, clipArt, view, isLinked, busyClipIds, badgesOf, unplacedOf, jobOf, artVersion, labels],
   );
 
   // The canvas follows the app's colour scheme like every other surface of the editor.

@@ -374,6 +374,39 @@ public class VoiceoverCrossExecutionArtifactTests
     }
 
     [Fact]
+    public void The_line_key_of_the_old_engine_is_pinned_and_the_new_engines_record_joins_it_only_when_present()
+    {
+        // The key of a line without the record is the value it has always had (pinned); the record only ever adds to it.
+        VoiceoverStepExecutor.ComputeLineContentKey("a", "v", "m", null, "e").Should().Be("41aad84638c2191992c39fbebeae7f4d218efa3cd0b89c16409659e072270930");
+        VoiceoverStepExecutor.ComputeLineContentKey("a", "v", "m", null, "e", null, null, null, null).Should().Be("41aad84638c2191992c39fbebeae7f4d218efa3cd0b89c16409659e072270930");
+        string library = VoiceoverStepExecutor.ComputeLineContentKey("a", "v", "m", null, "e", voiceProject: "library");
+        library.Should().NotBe("41aad84638c2191992c39fbebeae7f4d218efa3cd0b89c16409659e072270930", "an older cached line is never reused for a run that needs the record");
+        VoiceoverStepExecutor.ComputeLineContentKey("a", "v", "m", null, "e", voiceProject: Guid.NewGuid().ToString("D")).Should().NotBe(library);
+    }
+
+    [Fact]
+    public async Task A_run_of_the_new_engine_records_each_lines_voice_and_a_run_of_the_old_engine_writes_exactly_what_it_always_did()
+    {
+        string configJson = JsonSerializer.Serialize(InlineConfig("Buy ReelBolt now"), ConfigJsonOptions);
+        StepExecutionContext oldRun = ContextFor(configJson, Guid.NewGuid(), ProjectId);
+        StepExecutionContext newRun = ContextFor(configJson, Guid.NewGuid(), ProjectId);
+        newRun.AllSteps.Add(new WorkflowStep
+        {
+            Id = Guid.NewGuid(),
+            StepOrder = 2,
+            StepType = StepType.TimelineRender,
+            TimelineRenderConfigJson = """{"version":1,"useRunTimeline":true}"""
+        });
+
+        JsonElement oldLine = ParseOutput(await FreshExecutor(new CountingSpeechSynthesisClient(), new InMemoryObjectStoreWorkspace()).ExecuteAsync(oldRun)).GetProperty("view").GetProperty("lines")[0];
+        JsonElement newLine = ParseOutput(await FreshExecutor(new CountingSpeechSynthesisClient(), new InMemoryObjectStoreWorkspace()).ExecuteAsync(newRun)).GetProperty("view").GetProperty("lines")[0];
+
+        oldLine.TryGetProperty("voiceProject", out _).Should().BeFalse("the old engine's output is byte-for-byte what it was");
+        newLine.GetProperty("voiceProject").GetString().Should().Be("library", "a raw vendor default voice no project voice names is a library voice");
+        newLine.GetProperty("storageKey").GetString().Should().NotBe(oldLine.GetProperty("storageKey").GetString(), "the key covers the record on the new engine only");
+    }
+
+    [Fact]
     public async Task Second_execution_with_different_text_synthesizes_a_second_distinct_object()
     {
         // The mirror image: content-addressing must key on the CONTENT. Different narration is

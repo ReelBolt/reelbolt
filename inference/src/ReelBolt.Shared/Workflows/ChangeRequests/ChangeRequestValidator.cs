@@ -21,10 +21,18 @@ public static class ChangeRequestValidator
     /// <summary>
     /// Validates a request against the capability of the step: its step type, and for an Agent step the agent type it hosts.
     /// </summary>
-    public static IReadOnlyList<ChangeRequestViolation> Validate(StepType type, AgentType? agent, ChangeRequestPayload? payload, string? outputJson)
+    public static IReadOnlyList<ChangeRequestViolation> Validate(StepType type, AgentType? agent, ChangeRequestPayload? payload, string? outputJson) =>
+        Validate(type, agent, payload, outputJson, timelineEdition: false);
+
+    /// <summary>
+    /// <see cref="Validate(StepType, AgentType?, ChangeRequestPayload?, string?)"/> for a run that may be a timeline edition: a lane writer
+    /// there takes a timeline-item request (an instruction, optionally item aliases and a lane). Any other step is judged as before.
+    /// </summary>
+    public static IReadOnlyList<ChangeRequestViolation> Validate(
+        StepType type, AgentType? agent, ChangeRequestPayload? payload, string? outputJson, bool timelineEdition)
     {
         List<ChangeRequestViolation> v = [];
-        StepChangeCapability cap = StepChangeCapabilities.For(type, agent);
+        StepChangeCapability cap = StepChangeCapabilities.For(type, agent, timelineEdition);
         if (!cap.Supported)
         {
             v.Add(new("stepType", cap.NotSupportedReason ?? "change requests are not supported for this step"));
@@ -35,6 +43,9 @@ public static class ChangeRequestValidator
             v.Add(new("", "the request is missing"));
             return v;
         }
+
+        if (cap.ItemKind == StepItemKind.TimelineItem)
+            return ValidateTimelineItem(payload, cap);
 
         string instruction = payload.Instruction ?? string.Empty;
         if (instruction.Length > StepChangeCapabilities.MaxInstructionLength)
@@ -94,6 +105,48 @@ public static class ChangeRequestValidator
     }
 
     private const int MaxViolations = 50;
+
+    private static readonly System.Text.RegularExpressions.Regex Alias = new(
+        "^[A-Za-z0-9][A-Za-z0-9_.:-]*$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>A timeline-item request: words and ids only (an instruction, item aliases, one lane); never a number or raw JSON.</summary>
+    private static List<ChangeRequestViolation> ValidateTimelineItem(ChangeRequestPayload payload, StepChangeCapability cap)
+    {
+        List<ChangeRequestViolation> v = [];
+        string instruction = payload.Instruction ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(instruction))
+            v.Add(new("instruction", "say what to change on the timeline"));
+        if (instruction.Length > StepChangeCapabilities.MaxInstructionLength)
+            v.Add(new("instruction", $"must be at most {StepChangeCapabilities.MaxInstructionLength} characters"));
+        if (instruction.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')))
+            v.Add(new("instruction", "must not contain control characters"));
+
+        IReadOnlyList<string> itemIds = payload.ItemIds ?? [];
+        if (itemIds.Count > StepChangeCapabilities.MaxItems)
+            v.Add(new("itemIds", $"at most {StepChangeCapabilities.MaxItems} items"));
+        for (int i = 0; i < itemIds.Count && i < StepChangeCapabilities.MaxItems; i++)
+        {
+            if (string.IsNullOrEmpty(itemIds[i]) || itemIds[i].Length > StepChangeCapabilities.MaxAliasLength || !Alias.IsMatch(itemIds[i]))
+                v.Add(new($"itemIds[{i}]", "must be an item alias (letters, digits, '.', '_', ':' or '-')"));
+        }
+
+        foreach ((string item, IReadOnlyDictionary<string, JsonElement> keys) in (payload.Overrides ?? new Dictionary<string, IReadOnlyDictionary<string, JsonElement>>()).OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            foreach ((string key, JsonElement value) in (keys ?? new Dictionary<string, JsonElement>()).OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                ChangeOverrideSpec? spec = cap.Overrides.FirstOrDefault(s => s.Key == key);
+                string path = $"overrides.{item}.{key}";
+                if (item != AllItems)
+                    v.Add(new(path, "a timeline request names its lane once, for the whole request"));
+                else if (spec is null)
+                    v.Add(new(path, "unknown override"));
+                else
+                    CheckValue(spec, value, path, v);
+            }
+        }
+
+        return v.Count > MaxViolations ? v.GetRange(0, MaxViolations) : v;
+    }
 
     private static void CheckValue(ChangeOverrideSpec spec, JsonElement value, string path, List<ChangeRequestViolation> v)
     {

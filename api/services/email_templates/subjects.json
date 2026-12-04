@@ -22,7 +22,8 @@
       "marketplace_notice": "An update on your community recipe",
       "email_change_confirm": "Confirm the change of your ReelBolt sign-in email",
       "email_change_done": "Your ReelBolt sign-in email was changed",
-      "operator_digest": "ReelBolt operator digest: {{if .Digest}}{{len .Digest.Groups}} failure group(s), {{.Digest.FeedbackCount}} feedback report(s){{end}}"
+      "operator_digest": "ReelBolt operator digest: {{if .Digest}}{{len .Digest.Groups}} failure group(s), {{.Digest.FeedbackCount}} feedback report(s){{end}}",
+      "operator_alert": "ReelBolt alert: {{if .Alert}}{{if eq .Alert.Kind \"backup_failed\"}}nightly database backup failed{{else if eq .Alert.Kind \"backup_missing\"}}nightly database backup is missing{{else}}nightly database backup could not be checked{{end}}{{end}}"
     },
     "it": {
       "verify_email": "Conferma la tua email di ReelBolt",

@@ -658,8 +658,8 @@ public partial class VideoCompileNarrationAndFormatTests
 
         var source = new VideoAnalysisMedia(10, 30, 1, 1920, 1080);
         var canvas = new VideoAnalysisMedia(10, 30, 1, 1080, 1920);
-        VideoCompileStepExecutor.SourceCanvasFit.For(source, canvas, cover: true, wide)
-            .Should().Be(VideoCompileStepExecutor.SourceCanvasFit.For(source, canvas, cover: false));
+        SourceCanvasFit.For(source, canvas, cover: true, wide)
+            .Should().Be(SourceCanvasFit.For(source, canvas, cover: false));
     }
 
     [Fact]
@@ -703,16 +703,16 @@ public partial class VideoCompileNarrationAndFormatTests
         var source = new VideoAnalysisMedia(10, 30, 1, 1920, 1080);
         var canvas = new VideoAnalysisMedia(10, 30, 1, 1080, 1920);
 
-        VideoCompileStepExecutor.SourceCanvasFit fit = VideoCompileStepExecutor.SourceCanvasFit.For(
+        SourceCanvasFit fit = SourceCanvasFit.For(
             source, canvas, cover: true, new CropFocus(0.33, 0.5, "subject"));
 
         // ffmpeg: iw = 1920 * 1920/1080 = 3413.33, x = clamp(0.33*iw - 540, 0, iw - 1080) = 586.4.
         fit.OffsetX.Should().BeApproximately(-586.4, 1e-6);
         fit.OffsetY.Should().Be(0);
-        VideoCompileStepExecutor.SourceCanvasFit.For(source, canvas, cover: true, new CropFocus(0.99, 0.5, "subject"))
+        SourceCanvasFit.For(source, canvas, cover: true, new CropFocus(0.99, 0.5, "subject"))
             .OffsetX.Should().BeApproximately(-(3413.3333333 - 1080), 1e-4);
-        VideoCompileStepExecutor.SourceCanvasFit.For(source, canvas, cover: true, CropFocus.Centre)
-            .Should().Be(VideoCompileStepExecutor.SourceCanvasFit.For(source, canvas, cover: true));
+        SourceCanvasFit.For(source, canvas, cover: true, CropFocus.Centre)
+            .Should().Be(SourceCanvasFit.For(source, canvas, cover: true));
     }
 
     [Fact]
@@ -766,7 +766,7 @@ public partial class VideoCompileNarrationAndFormatTests
         var source = new VideoAnalysisMedia(10, 30, 1, 1920, 1080);
         var canvas = new VideoAnalysisMedia(10, 30, 1, 1080, 1920);
 
-        VideoCompileStepExecutor.SourceCanvasFit cover = VideoCompileStepExecutor.SourceCanvasFit.For(source, canvas, cover: true);
+        SourceCanvasFit cover = SourceCanvasFit.For(source, canvas, cover: true);
         cover.Height.Should().BeApproximately(1920, 1e-9);
         cover.Width.Should().BeApproximately(1920 * (1920 / 1080.0), 1e-6);
         cover.OffsetX.Should().BeApproximately((1080 - cover.Width) / 2, 1e-6);
@@ -782,7 +782,7 @@ public partial class VideoCompileNarrationAndFormatTests
             .Should().BeNull("a band at the far left edge of a 16:9 frame is cropped out of 9:16");
 
         // Pad keeps the whole picture inside the canvas: a full-frame rect becomes the letterbox.
-        VideoCompileStepExecutor.SourceCanvasFit pad = VideoCompileStepExecutor.SourceCanvasFit.For(source, canvas);
+        SourceCanvasFit pad = SourceCanvasFit.For(source, canvas);
         VideoAnalysisRect full = VideoCompileStepExecutor.MapRectThroughFit(new VideoAnalysisRect(0, 0, 1, 1), pad, canvas)!;
         full.X.Should().Be(0);
         full.W.Should().BeApproximately(1, 1e-9);
@@ -813,6 +813,38 @@ public partial class VideoCompileNarrationAndFormatTests
         VideoCompileStepExecutor.BuildCompileWarnings(
             new VideoCompileStepConfig(Version: 1, Decision: AnyDecision, AnalysisStepOrder: 1), SingleSourceArtifact(10), null, false, 0, false, false, 10.0, out JsonObject? none);
         none.Should().BeNull("no target, no length node");
+    }
+
+    [Fact]
+    public void A_film_over_target_because_it_keeps_whole_sentences_says_so_and_replaces_the_generic_warning()
+    {
+        var config = new VideoCompileStepConfig(Version: 1, Decision: AnyDecision, AnalysisStepOrder: 1, TargetDurationSec: 30);
+
+        List<JsonObject> kept = VideoCompileStepExecutor.BuildCompileWarnings(
+            config, SingleSourceArtifact(60), null, false, 0, false, false, 36.5, out _, keptSentencesOverrunSec: 6.5);
+
+        JsonObject warning = kept.Single();
+        warning["code"]!.GetValue<string>().Should().Be("film_longer_than_asked");
+        warning["actualSec"]!.GetValue<double>().Should().Be(36.5);
+        warning["targetSec"]!.GetValue<int>().Should().Be(30);
+        warning["message"]!.GetValue<string>().Should().Contain("30-second").And.Contain("36.5 seconds").And.Contain("whole sentences").And.Contain("video");
+        warning["message"]!.GetValue<string>().Should().NotContainAny("cap", "unit", "fit", "_");
+
+        // Over target for another reason (no overrun from kept sentences): the generic warning, once.
+        VideoCompileStepExecutor.BuildCompileWarnings(config, SingleSourceArtifact(60), null, false, 0, false, false, 36.5, out _)
+            .Single()["code"]!.GetValue<string>().Should().Be("target_length_missed");
+
+        // Within 20% over: no warning at all.
+        VideoCompileStepExecutor.BuildCompileWarnings(config, SingleSourceArtifact(60), null, false, 0, false, false, 35.0, out _, keptSentencesOverrunSec: 5)
+            .Should().BeEmpty();
+
+        // The fit overran by less than half of the film's excess: the long film has another cause, so the generic warning stays.
+        VideoCompileStepExecutor.BuildCompileWarnings(config, SingleSourceArtifact(60), null, false, 0, false, false, 46.5, out _, keptSentencesOverrunSec: 6.5)
+            .Single()["code"]!.GetValue<string>().Should().Be("target_length_missed");
+
+        // Under target stays as today.
+        VideoCompileStepExecutor.BuildCompileWarnings(config, SingleSourceArtifact(10), null, false, 0, false, false, 10.0, out _, keptSentencesOverrunSec: 6.5)
+            .Single()["code"]!.GetValue<string>().Should().Be("target_length_missed");
     }
 
     [Fact]
@@ -1088,6 +1120,7 @@ public partial class VideoCompileNarrationAndFormatTests
         public string? Voiceover { get; set; }
         public Func<VideoCompileStepConfig, VideoCompileStepConfig> Config { get; set; } = c => c with { PrePaddingMs = 0, PostPaddingMs = 0 };
         public WorkflowEngineDbContext? Db { get; init; }
+        public ReelBolt.Shared.Workflows.RunTimeline.IRunTimelineWriter? TimelineWriter { get; init; }
         public WorkflowExecution? Execution { get; init; }
 
         // Real-ffmpeg mode.
@@ -1147,7 +1180,7 @@ public partial class VideoCompileNarrationAndFormatTests
 
             VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
             VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-            VideoCompileStepExecutor.ResetPerspectiveAvailabilityCacheForTests();
+            ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
             VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
             VideoCompileStepExecutor.ResetXfadeAvailabilityCacheForTests();
 
@@ -1198,10 +1231,13 @@ public partial class VideoCompileNarrationAndFormatTests
             }
 
             IServiceScopeFactory scopeFactory = new Mock<IServiceScopeFactory>().Object;
-            if (Db is not null)
+            if (Db is not null || TimelineWriter is not null)
             {
                 var provider = new Mock<IServiceProvider>();
-                provider.Setup(p => p.GetService(typeof(WorkflowEngineDbContext))).Returns(Db);
+                if (Db is not null)
+                    provider.Setup(p => p.GetService(typeof(WorkflowEngineDbContext))).Returns(Db);
+                if (TimelineWriter is not null)
+                    provider.Setup(p => p.GetService(typeof(ReelBolt.Shared.Workflows.RunTimeline.IRunTimelineWriter))).Returns(TimelineWriter);
                 var scope = new Mock<IServiceScope>();
                 scope.Setup(s => s.ServiceProvider).Returns(provider.Object);
                 var factory = new Mock<IServiceScopeFactory>();

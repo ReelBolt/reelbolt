@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using AwesomeAssertions;
@@ -25,6 +26,16 @@ public class VideoEventsAgentToolsTests
 
     private static WorkflowExecutionContext Context() =>
         new() { ExecutionId = Guid.NewGuid(), ProjectId = Guid.NewGuid(), CorrelationId = "t", StepResultId = Guid.NewGuid() };
+
+    [Fact]
+    public void The_analysis_loader_has_no_receipt_only_switch_so_a_full_view_is_always_read()
+    {
+        // The story editor's order check reads the analysis of a Full run too. A switch that skips a Full run's analysis
+        // would turn that check off silently, so the loader must not offer one.
+        System.Reflection.MethodInfo load = typeof(VideoEventsAgentTools).GetMethod(
+            "LoadAnalysisAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!;
+        load.GetParameters().Select(p => p.Name).Should().BeEquivalentTo(["context", "requireEvents"]);
+    }
 
     [Fact]
     public async Task Outside_a_run_the_tools_refuse()

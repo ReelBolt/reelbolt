@@ -490,7 +490,24 @@ public enum StepType
     /// external_generation_jobs ledger, and optionally registers each result as an image project file. See
     /// ReelBolt.Shared.Workflows.ImageGenerateStepConfig.
     /// </summary>
-    ImageGenerate
+    ImageGenerate,
+    /// <summary>
+    /// A team session over a group of member steps (docs/design/shared-project-engine.md "Team shape one: a group of nodes"):
+    /// members of different crafts, named by StepOrder, take turns on the run timeline with a lead and a reviewer, talk through
+    /// notes, hand-offs, asks and a board, and finish by the four layered done rules. The roster is fixed by the template. Never
+    /// step-cached as a whole; it resumes from the last committed turn. See ReelBolt.Shared.Workflows.Team.TeamStepConfig.
+    /// </summary>
+    [ReelBolt.Shared.Workflows.StepCard("Lets several agents of different crafts work one timeline as a team with a lead and a reviewer, until the film is right or a bound is hit.", ["The member steps named on the step", "A run timeline"], "A finished timeline revision and the team's open notes", ReelBolt.Shared.Workflows.Apps.AppCostClass.UsesCredits, ReadableBy = ["Any later step"], PairsWith = ["TimelineRender: renders the revision the team ends on"])]
+    Team,
+    /// <summary>
+    /// The new engine's run-timeline resolver (design <c>docs/design/new-engine-no-shadow-compile.md</c>): a hidden one-step
+    /// step, never offered by the builder and never authored, inserted by <c>NewEngine.Apply</c> directly before the compile it
+    /// stands in for. It reads the analysis artifact and the story decision from earlier steps, resolves the cut through the shared
+    /// cut planner, and writes one <c>Replace</c> batch for the cut lane plus the kept <c>resolvedSpans</c> in its own output.
+    /// Deterministic and free. Appended (never inserted) because the enum is persisted by name.
+    /// </summary>
+    [ReelBolt.Shared.Workflows.StepCard("Resolves the run timeline's cut from the analysis and the story decision. Run only by the new engine, never authored.", ["A video analysis step", "A story decision"], "The run timeline's cut and the resolved spans the film is laid from", ReelBolt.Shared.Workflows.Apps.AppCostClass.NoCredits, ReadableBy = ["Any later step"], PairsWith = ["TimelineRender: renders the run timeline the resolver writes"])]
+    ResolveRunTimeline
 }
 
 /// <summary>
@@ -520,7 +537,14 @@ public enum AgentInputContextMode
     SelectedPriorSteps,
 
     /// <summary>Uses InputMappingJson to build a custom mapped subset.</summary>
-    CustomMappedSubset
+    CustomMappedSubset,
+
+    /// <summary>
+    /// The same selected prior steps as <see cref="SelectedPriorSteps"/>, handed as receipts (what each output holds and how
+    /// much, no content) with the <c>ReadAnalysisSection</c> tool to read what the step needs. Appended LAST: the enum is
+    /// persisted by name.
+    /// </summary>
+    SelectedPriorStepsReceipts
 }
 
 /// <summary>
@@ -1182,7 +1206,8 @@ public enum InterpKind
     EaseInCubic,
     EaseOutCubic,
     EaseInOutCubic,
-    Step
+    Step,
+    Smoothstep
 }
 
 /// <summary>

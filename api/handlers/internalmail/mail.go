@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ReelBolt/reelbolt/config"
+	"github.com/ReelBolt/reelbolt/database"
+	"github.com/ReelBolt/reelbolt/services"
 	"github.com/gorilla/mux"
-	"github.com/vecchiotom/reelbolt/config"
-	"github.com/vecchiotom/reelbolt/database"
-	"github.com/vecchiotom/reelbolt/services"
 	"gorm.io/gorm"
 )
 
@@ -91,6 +91,8 @@ type mailData struct {
 	Reason       string `json:"reason"`
 	// Digest is the structured body of an operator_digest mail; ignored for every other template.
 	Digest *services.OperatorDigest `json:"digest,omitempty"`
+	// Alert is the structured body of an operator_alert mail; ignored for every other template.
+	Alert *services.OperatorAlert `json:"alert,omitempty"`
 }
 
 // templateAllowed reports whether name is one of the templates this build ships.
@@ -196,7 +198,7 @@ func handleSend(w http.ResponseWriter, r *http.Request) {
 	// pins its only link to the confirm page on a configured origin, so all it can ever say is
 	// "confirm on ReelBolt" — and only a few times per address and a bounded number per hour.
 	exists := tmplAddressesNonAccounts(req.Template)
-	if req.Template == string(services.TemplateOperatorDigest) {
+	if req.Template == string(services.TemplateOperatorDigest) || req.Template == string(services.TemplateOperatorAlert) {
 		// The operator digest carries platform error text, so it goes to exactly one address: the
 		// one this process is configured with. Checked here from the Go API's own environment (the
 		// caller cannot widen it) and before any account lookup, so it is no oracle either.
@@ -206,7 +208,11 @@ func handleSend(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"error":"recipient not permitted"}`, http.StatusForbidden)
 			return
 		}
-		if req.Data.Digest == nil {
+		if req.Template == string(services.TemplateOperatorDigest) && req.Data.Digest == nil {
+			http.Error(w, `{"error":"invalid request body"}`, http.StatusBadRequest)
+			return
+		}
+		if req.Template == string(services.TemplateOperatorAlert) && (req.Data.Alert == nil || !services.ValidAlertKind(req.Data.Alert.Kind)) {
 			http.Error(w, `{"error":"invalid request body"}`, http.StatusBadRequest)
 			return
 		}
@@ -242,9 +248,12 @@ func handleSend(w http.ResponseWriter, r *http.Request) {
 	if tmpl == services.TemplateOperatorDigest {
 		data.Digest = req.Data.Digest
 	}
+	if tmpl == services.TemplateOperatorAlert {
+		data.Alert = req.Data.Alert
+	}
 	// Language: the account's saved locale, else the request body, else Accept-Language, else en.
 	data.Locale = services.LocaleFromRequest(r, req.Locale)
-	if tmpl != services.TemplateOperatorDigest && !tmplAddressesNonAccounts(req.Template) && d.userLocale != nil {
+	if tmpl != services.TemplateOperatorDigest && tmpl != services.TemplateOperatorAlert && !tmplAddressesNonAccounts(req.Template) && d.userLocale != nil {
 		if loc := d.userLocale(to); loc != "" {
 			data.Locale = loc
 		}

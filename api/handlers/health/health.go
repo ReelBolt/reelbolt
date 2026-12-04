@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/ReelBolt/reelbolt/config"
 	"github.com/gorilla/mux"
-	"github.com/vecchiotom/reelbolt/config"
 )
 
 func RegisterHealthRoutes(router *mux.Router) {

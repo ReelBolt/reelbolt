@@ -17,7 +17,7 @@ namespace ReelBolt.WorkflowEngine.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.12")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -146,6 +146,10 @@ namespace ReelBolt.WorkflowEngine.Migrations
                     b.Property<long?>("DailyCapMillis")
                         .HasColumnType("bigint")
                         .HasColumnName("daily_cap_millis");
+
+                    b.Property<DateTime?>("DailyCapWaivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("daily_cap_waived_at");
 
                     b.Property<DateTime?>("ExpiresAt")
                         .HasColumnType("timestamp with time zone")
@@ -331,6 +335,14 @@ namespace ReelBolt.WorkflowEngine.Migrations
                     b.Property<bool>("McpAdminToolsEnabled")
                         .HasColumnType("boolean")
                         .HasColumnName("mcp_admin_tools_enabled");
+
+                    b.Property<bool>("McpMediaEgressEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("mcp_media_egress_enabled");
+
+                    b.Property<bool>("McpPaidToolsEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("mcp_paid_tools_enabled");
 
                     b.Property<bool>("MustChangePassword")
                         .HasColumnType("boolean")
@@ -664,6 +676,10 @@ namespace ReelBolt.WorkflowEngine.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("status");
+
+                    b.Property<string>("TermOpeningTransactionId")
+                        .HasColumnType("text")
+                        .HasColumnName("term_opening_transaction_id");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -2687,6 +2703,15 @@ namespace ReelBolt.WorkflowEngine.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("disclosure_label");
 
+                    b.Property<string>("IdentityFacts")
+                        .HasMaxLength(1200)
+                        .HasColumnType("character varying(1200)")
+                        .HasColumnName("identity_facts");
+
+                    b.Property<Guid?>("LibraryItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("library_item_id");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -2723,6 +2748,20 @@ namespace ReelBolt.WorkflowEngine.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
+                    b.Property<string>("VariantDescription")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("variant_description");
+
+                    b.Property<string>("VariantLabel")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("variant_label");
+
+                    b.Property<Guid?>("VariantOfAvatarId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("variant_of_avatar_id");
+
                     b.HasKey("Id")
                         .HasName("pk_project_avatars");
 
@@ -2736,6 +2775,11 @@ namespace ReelBolt.WorkflowEngine.Migrations
                         .IsUnique()
                         .HasDatabaseName("ux_project_avatars_project_live_name")
                         .HasFilter("consent_revoked_at IS NULL");
+
+                    b.HasIndex("VariantOfAvatarId", "VariantLabel")
+                        .IsUnique()
+                        .HasDatabaseName("ux_project_avatars_variant_live_label")
+                        .HasFilter("variant_of_avatar_id IS NOT NULL AND consent_revoked_at IS NULL");
 
                     b.ToTable("project_avatars", null, t =>
                         {
@@ -3611,6 +3655,191 @@ namespace ReelBolt.WorkflowEngine.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.TeamMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AnchorItemId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("anchor_item_id");
+
+                    b.Property<long?>("AnchorRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("anchor_revision");
+
+                    b.Property<DateTime?>("ConsumedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consumed_at");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("execution_id");
+
+                    b.Property<long?>("ExtensionMillis")
+                        .HasColumnType("bigint")
+                        .HasColumnName("extension_millis");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<long>("Sequence")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sequence");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("text");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_team_messages");
+
+                    b.HasIndex("ExecutionId", "Sequence")
+                        .IsUnique();
+
+                    b.HasIndex("OrganizationId", "CreatedAt");
+
+                    b.HasIndex("UserId", "CreatedAt");
+
+                    b.ToTable("team_messages", null, t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
+
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.TeamTurnRecordEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Asks")
+                        .HasColumnType("integer")
+                        .HasColumnName("asks");
+
+                    b.Property<string>("BoardJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("board_json");
+
+                    b.Property<long>("ControlCursor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("control_cursor");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("execution_id");
+
+                    b.Property<string>("ExtensionHolds")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("extension_holds");
+
+                    b.Property<long>("ExtensionMillis")
+                        .HasColumnType("bigint")
+                        .HasColumnName("extension_millis");
+
+                    b.Property<int>("Extensions")
+                        .HasColumnType("integer")
+                        .HasColumnName("extensions");
+
+                    b.Property<bool>("FactsFailed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("facts_failed");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<bool>("LeadDeclared")
+                        .HasColumnType("boolean")
+                        .HasColumnName("lead_declared");
+
+                    b.Property<int>("MemberStepOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("member_step_order");
+
+                    b.Property<long>("MessageCursor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("message_cursor");
+
+                    b.Property<Guid?>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("revision");
+
+                    b.Property<int?>("Score")
+                        .HasColumnType("integer")
+                        .HasColumnName("score");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("sequence");
+
+                    b.Property<long>("SpentMillis")
+                        .HasColumnType("bigint")
+                        .HasColumnName("spent_millis");
+
+                    b.Property<int>("TeamStepOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("team_step_order");
+
+                    b.Property<Guid>("TurnId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("turn_id");
+
+                    b.Property<bool>("Unmeasured")
+                        .HasColumnType("boolean")
+                        .HasColumnName("unmeasured");
+
+                    b.HasKey("Id")
+                        .HasName("pk_team_turn_records");
+
+                    b.HasIndex("ExecutionId", "TeamStepOrder", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("team_turn_records");
+                });
+
             modelBuilder.Entity("ReelBolt.Shared.Data.Models.UsageEvent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3716,6 +3945,7 @@ namespace ReelBolt.WorkflowEngine.Migrations
             modelBuilder.Entity("ReelBolt.Shared.Data.Models.UserVideoSpendLimit", b =>
                 {
                     b.Property<Guid>("UserId")
+                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("user_id");
 
@@ -3737,8 +3967,7 @@ namespace ReelBolt.WorkflowEngine.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
-                    b.HasKey("UserId")
-                        .HasName("pk_user_video_spend_limits");
+                    b.HasKey("UserId");
 
                     b.ToTable("user_video_spend_limits", null, t =>
                         {
@@ -3917,6 +4146,14 @@ namespace ReelBolt.WorkflowEngine.Migrations
                     b.Property<DateTime?>("QueuedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("queued_at");
+
+                    b.Property<string>("Renderer")
+                        .HasColumnType("text")
+                        .HasColumnName("renderer");
+
+                    b.Property<string>("RendererReason")
+                        .HasColumnType("text")
+                        .HasColumnName("renderer_reason");
 
                     b.Property<string>("ResultJson")
                         .HasColumnType("jsonb")
@@ -4119,6 +4356,10 @@ namespace ReelBolt.WorkflowEngine.Migrations
                         .HasColumnType("text")
                         .HasColumnName("step_type");
 
+                    b.Property<string>("TeamConfigJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("team_config_json");
+
                     b.Property<string>("ThumbnailGenerateConfigJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("thumbnail_generate_config_json");
@@ -4273,13 +4514,25 @@ namespace ReelBolt.WorkflowEngine.Migrations
                         .HasColumnType("text")
                         .HasColumnName("artifact_storage_key");
 
+                    b.Property<long?>("CachedInputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cached_input_tokens");
+
                     b.Property<int?>("CachedTokensSaved")
                         .HasColumnType("integer")
                         .HasColumnName("cached_tokens_saved");
 
+                    b.Property<long?>("CharsCompacted")
+                        .HasColumnType("bigint")
+                        .HasColumnName("chars_compacted");
+
                     b.Property<string>("ChatTranscriptJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("chat_transcript_json");
+
+                    b.Property<int?>("CompactedCalls")
+                        .HasColumnType("integer")
+                        .HasColumnName("compacted_calls");
 
                     b.Property<DateTime?>("CompletedAt")
                         .HasColumnType("timestamp with time zone")
@@ -4329,6 +4582,10 @@ namespace ReelBolt.WorkflowEngine.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("from_runner");
 
+                    b.Property<int?>("InputChars")
+                        .HasColumnType("integer")
+                        .HasColumnName("input_chars");
+
                     b.Property<string>("InputJson")
                         .HasColumnType("text")
                         .HasColumnName("input_json");
@@ -4341,9 +4598,17 @@ namespace ReelBolt.WorkflowEngine.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_pinned");
 
+                    b.Property<bool?>("IterationCapReached")
+                        .HasColumnType("boolean")
+                        .HasColumnName("iteration_cap_reached");
+
                     b.Property<int?>("IterationNumber")
                         .HasColumnType("integer")
                         .HasColumnName("iteration_number");
+
+                    b.Property<int?>("ModelCalls")
+                        .HasColumnType("integer")
+                        .HasColumnName("model_calls");
 
                     b.Property<string>("Output")
                         .IsRequired()
@@ -4361,6 +4626,10 @@ namespace ReelBolt.WorkflowEngine.Migrations
                     b.Property<int?>("OutputTokens")
                         .HasColumnType("integer")
                         .HasColumnName("output_tokens");
+
+                    b.Property<int?>("PeakContextChars")
+                        .HasColumnType("integer")
+                        .HasColumnName("peak_context_chars");
 
                     b.Property<string>("PrimaryModelName")
                         .HasMaxLength(200)
@@ -4387,6 +4656,10 @@ namespace ReelBolt.WorkflowEngine.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("runner_job_id");
 
+                    b.Property<int?>("StationUseIndex")
+                        .HasColumnType("integer")
+                        .HasColumnName("station_use_index");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("text")
@@ -4403,6 +4676,10 @@ namespace ReelBolt.WorkflowEngine.Migrations
                     b.Property<int>("TokensUsed")
                         .HasColumnType("integer")
                         .HasColumnName("tokens_used");
+
+                    b.Property<int?>("ToolCallCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("tool_call_count");
 
                     b.Property<string>("ToolCallsJson")
                         .HasColumnType("jsonb")
@@ -4435,7 +4712,202 @@ namespace ReelBolt.WorkflowEngine.Migrations
                     b.HasIndex("WorkflowStepId")
                         .HasDatabaseName("ix_workflow_step_results_workflow_step_id");
 
+                    b.HasIndex("WorkflowExecutionId", "WorkflowStepId", "StationUseIndex")
+                        .IsUnique()
+                        .HasDatabaseName("ux_workflow_step_results_station_use")
+                        .HasFilter("superseded_at IS NULL AND station_use_index IS NOT NULL");
+
                     b.ToTable("workflow_step_results");
+                });
+
+            modelBuilder.Entity("ReelBolt.WorkflowEngine.Execution.RunTimeline.RunTimelineBatchRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ActionsHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("actions_hash");
+
+                    b.Property<string>("ActionsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("actions_json");
+
+                    b.Property<string>("AppliedKeysJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("applied_keys_json");
+
+                    b.Property<long>("BaseRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("base_revision");
+
+                    b.Property<int>("CompilerRevision")
+                        .HasColumnType("integer")
+                        .HasColumnName("compiler_revision");
+
+                    b.Property<Guid?>("ContainerStepResultId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("container_step_result_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("DropsJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("drops_json");
+
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("execution_id");
+
+                    b.Property<int?>("LoopSlot")
+                        .HasColumnType("integer")
+                        .HasColumnName("loop_slot");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("mode");
+
+                    b.Property<long?>("OriginalSequence")
+                        .HasColumnType("bigint")
+                        .HasColumnName("original_sequence");
+
+                    b.Property<long>("ResultRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("result_revision");
+
+                    b.Property<long>("Sequence")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sequence");
+
+                    b.Property<Guid?>("StationStep")
+                        .HasColumnType("uuid")
+                        .HasColumnName("station_step");
+
+                    b.Property<int?>("StationUseIndex")
+                        .HasColumnType("integer")
+                        .HasColumnName("station_use_index");
+
+                    b.Property<Guid>("StepResultId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("step_result_id");
+
+                    b.Property<DateTime?>("SupersededAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("superseded_at");
+
+                    b.Property<int?>("TurnIndex")
+                        .HasColumnType("integer")
+                        .HasColumnName("turn_index");
+
+                    b.Property<Guid>("WorkflowStepId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("workflow_step_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_run_timeline_batches");
+
+                    b.HasIndex("StepResultId");
+
+                    b.HasIndex("ExecutionId", "Sequence")
+                        .IsUnique();
+
+                    b.HasIndex("ExecutionId", "WorkflowStepId");
+
+                    b.ToTable("run_timeline_batches", (string)null);
+                });
+
+            modelBuilder.Entity("ReelBolt.WorkflowEngine.Execution.RunTimeline.RunTimelineRow", b =>
+                {
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("execution_id");
+
+                    b.Property<int>("CompilerRevision")
+                        .HasColumnType("integer")
+                        .HasColumnName("compiler_revision");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("DocumentJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("document_json");
+
+                    b.Property<long>("NextSequence")
+                        .HasColumnType("bigint")
+                        .HasColumnName("next_sequence");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("SeedDocumentJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("seed_document_json");
+
+                    b.Property<long>("SnapshotChars")
+                        .HasColumnType("bigint")
+                        .HasColumnName("snapshot_chars");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("ExecutionId");
+
+                    b.ToTable("run_timelines", (string)null);
+                });
+
+            modelBuilder.Entity("ReelBolt.WorkflowEngine.Execution.RunTimeline.RunTimelineSnapshotRow", b =>
+                {
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("execution_id");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("revision");
+
+                    b.Property<Guid?>("BatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("batch_id");
+
+                    b.Property<int>("CompilerRevision")
+                        .HasColumnType("integer")
+                        .HasColumnName("compiler_revision");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("DocumentJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("document_json");
+
+                    b.Property<DateTime?>("SupersededAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("superseded_at");
+
+                    b.HasKey("ExecutionId", "Revision");
+
+                    b.ToTable("run_timeline_snapshots", (string)null);
                 });
 
             modelBuilder.Entity("ReelBolt.Shared.Data.Models.AgentDefinition", b =>
@@ -4701,6 +5173,12 @@ namespace ReelBolt.WorkflowEngine.Migrations
                         .WithMany()
                         .HasForeignKey("ProjectVoiceId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ReelBolt.Shared.Data.Models.ProjectAvatar", null)
+                        .WithMany()
+                        .HasForeignKey("VariantOfAvatarId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("FK_project_avatars_project_avatars_variant_of_avatar_id");
                 });
 
             modelBuilder.Entity("ReelBolt.Shared.Data.Models.ProjectAvatarReference", b =>
@@ -4877,6 +5355,33 @@ namespace ReelBolt.WorkflowEngine.Migrations
                     b.Navigation("WorkflowExecution");
 
                     b.Navigation("WorkflowStep");
+                });
+
+            modelBuilder.Entity("ReelBolt.WorkflowEngine.Execution.RunTimeline.RunTimelineBatchRow", b =>
+                {
+                    b.HasOne("ReelBolt.Shared.Data.Models.WorkflowExecution", null)
+                        .WithMany()
+                        .HasForeignKey("ExecutionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ReelBolt.WorkflowEngine.Execution.RunTimeline.RunTimelineRow", b =>
+                {
+                    b.HasOne("ReelBolt.Shared.Data.Models.WorkflowExecution", null)
+                        .WithMany()
+                        .HasForeignKey("ExecutionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ReelBolt.WorkflowEngine.Execution.RunTimeline.RunTimelineSnapshotRow", b =>
+                {
+                    b.HasOne("ReelBolt.Shared.Data.Models.WorkflowExecution", null)
+                        .WithMany()
+                        .HasForeignKey("ExecutionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("ReelBolt.Shared.Data.Models.AgentDefinition", b =>

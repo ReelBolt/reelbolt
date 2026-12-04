@@ -19,6 +19,7 @@ export const DYNAMIC_KEY_PREFIXES: readonly string[] = [
   'apps.permission.mediaEgress.allowedBy',
   // Files tab: the reason a zip could not be unpacked is looked up by the server's failure code.
   'files.unpack.failure',
+  'projects.execution.previousRendererReasons',
   // The run gate's start refusals (START_REFUSALS in AppRunPage): the code picks the key pair.
   'apps.run.page.videoNotChosen',
   'apps.run.page.videoNotChosenNoStep',
@@ -82,6 +83,7 @@ export const DYNAMIC_KEY_PREFIXES: readonly string[] = [
   'marketingContacts.brevoState',
   // Timeline adjustment badges: names are looked up by the badge's label key, menu words through a passed-in translator.
   'editor-timeline.badges',
+  'editor-timeline.seedWarning.reason',
   // Background tool names are looked up by the job kind (`tool.${kind}`).
   'editor-background.tool',
   // editor-a: lookups keyed by an enum or id
@@ -103,6 +105,8 @@ export const DYNAMIC_KEY_PREFIXES: readonly string[] = [
   'editor.panels.timelineSettingsPanel.aspectOptions',
   'editor.panels.editIndexPanel.columns',
   'editor.panels.captionLookPicker.positions',
+  'editor.panels.overlayFields.positions',
+  'editor.panels.overlayFields.audioWords',
   'editor.deliver.captionDelivery.description',
   'editor.phone.phoneEditor.sheetTitles',
   'editor.phone.phoneActionBar.sheetTitles',
@@ -266,7 +270,7 @@ export const DYNAMIC_KEY_PREFIXES: readonly string[] = [
 (DYNAMIC_KEY_PREFIXES as string[]).push('editor-lib.open.unplaced', 'editor-lib.diff.counts', 'editor-lib.pool', 'editor-lib.refusal.fields', 'editor-lib.subtitles.looks', 'editor-lib.dsp.stages', 'editor-lib.mediaAnalysis', 'editor-lib.assist', 'editor-lib.preset', 'editor-lib.frameHandles', 'editor-lib.fader.pan', 'editor-lib.link', 'editor-lib.guest', 'editor-lib.diff', 'editor-lib.vo', 'editor-lib.review', 'editor-lib.history');
 (DYNAMIC_KEY_PREFIXES as string[]).push('editor-lib.names');
 // editor integration: keys built inside Msg helpers (template prefixes) or chosen by a ternary at the call site
-(DYNAMIC_KEY_PREFIXES as string[]).push('editor-helpers-1.deliver', 'editor-helpers-1.panels.versions', 'editor-lib.resultBar', 'editor-lib.maskSave', 'editor-lib.text', 'editor-color.grade', 'editor-audio.cleanVoice', 'editor-audio.vo', 'editor-thumbnail-a.editor.panelTitle', 'editor-thumbnail-a.common.noProvider', 'editor-media.viewer');
+(DYNAMIC_KEY_PREFIXES as string[]).push('editor-helpers-1.deliver', 'editor-helpers-1.panels.versions', 'editor-lib.resultBar', 'editor-lib.maskSave', 'editor-lib.text', 'editor-color.grade', 'editor-audio.cleanVoice', 'editor-audio.vo', 'editor-thumbnail-a.editor.panelTitle', 'editor-thumbnail-a.common.noProvider', 'editor-media.viewer', 'editor.panels.timelineSettingsPanel.gradeLooks', 'editor.panels.timelineSettingsPanel.gradeStrengths', 'editor.panels.timelineSettingsPanel.gradeShadowTones', 'editor.panels.timelineSettingsPanel.gradeHighlightTones', 'editor.panels.inspectorPanel.bandEdges', 'editor.panels.inspectorPanel.sizePolicies', 'editor.phone.lookSheet.bandEdges', 'editor.phone.lookSheet.sizePolicies');
 
 // background-activity: the job type label and the state label are looked up by the type / state string.
 (DYNAMIC_KEY_PREFIXES as string[]).push('activity.types', 'activity.states', 'activity.failure', 'activity.cost', 'activity.editor', 'activity.stages');

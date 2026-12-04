@@ -78,7 +78,8 @@ public static class StepProviderReferences
         string? audioGenerateConfigJson = null,
         string? audioCleanupConfigJson = null,
         string? videoEnhanceConfigJson = null,
-        string? imageGenerateConfigJson = null)
+        string? imageGenerateConfigJson = null,
+        string? dailiesRoomConfigJson = null)
     {
         var references = new List<StepProviderReference>();
 
@@ -188,6 +189,12 @@ public static class StepProviderReferences
             case StepType.ColorGradeRoom:
                 if (Deserialize<ColorGradeRoomStepConfig>(colorGradeRoomConfigJson) is { } colorGradeRoom)
                     Add(references, InferenceProviderCapability.Decision, colorGradeRoom.ConveneProviderId, "conveneProviderId");
+
+                break;
+
+            case StepType.DailiesRoom:
+                if (Deserialize<DailiesRoomStepConfig>(dailiesRoomConfigJson) is { } dailiesRoom)
+                    Add(references, InferenceProviderCapability.Decision, dailiesRoom.ConveneProviderId, "conveneProviderId");
 
                 break;
 

@@ -99,6 +99,32 @@ public class EditorLinkedAvMulticamAudioTests
     }
 
     [Fact]
+    public void A_bad_multicam_gain_is_reported_once()
+    {
+        MulticamClip clip = new(Id(1), "Interview", 0, 100, [new MulticamAngle(AngleA, "Wide", AssetA, 0)], AngleA,
+            Cuts: null, SourceIn: 0, Enabled: true, Provenance: null, GainDb: new Keyframed<double>(60, null), AudioSource: null);
+
+        Paths(Doc(TrackOf(1, TrackKind.Video, clip))).Count(p => p.StartsWith("tracks[0].items[0].gainDb", StringComparison.Ordinal)).Should().Be(1);
+    }
+
+    [Fact]
+    public void An_audio_track_multicam_plays_angle_runs_or_one_program_clip_and_never_a_nested_track()
+    {
+        EditTimeline programRuns = TimelineFlattener.Flatten(Doc(TrackOf(2, TrackKind.Audio, Multicam(null))));
+        programRuns.Tracks.Should().HaveCount(1);
+        programRuns.Tracks[0].Items.Should().HaveCount(2);
+
+        EditTimeline silent = TimelineFlattener.Flatten(Doc(TrackOf(2, TrackKind.Audio, Multicam("none"))));
+        silent.Tracks.Should().HaveCount(1);
+        silent.Tracks[0].Items.Should().BeEmpty();
+
+        EditTimeline oneAngle = TimelineFlattener.Flatten(Doc(TrackOf(2, TrackKind.Audio, Multicam(AngleB.ToString()))));
+        oneAngle.Tracks.Should().HaveCount(1);
+        MediaClip chosen = oneAngle.Tracks[0].Items.Should().ContainSingle().Which.Should().BeOfType<MediaClip>().Subject;
+        (chosen.AssetRef, chosen.SourceIn, chosen.RecordIn, chosen.RecordOut).Should().Be((AssetB, 25L, 0L, 100L));
+    }
+
+    [Fact]
     public void The_render_mixes_the_chosen_angles_audio_and_nothing_for_none()
     {
         static IReadOnlyList<string> Args(string? source)

@@ -88,7 +88,7 @@ public static class PlanGate
     /// <summary>The plan feature a step type needs, or null when every plan may use it.</summary>
     public static string? FeatureFor(StepType stepType) => stepType switch
     {
-        StepType.EditRoom or StepType.GraphicsRoom or StepType.ColorGradeRoom => RoomsFeature,
+        StepType.EditRoom or StepType.GraphicsRoom or StepType.ColorGradeRoom or StepType.Team => RoomsFeature,
         StepType.VideoGenerate => VideoGenerationFeature,
         // music/SFX generation has its own entitlement, never the video one.
         StepType.AudioGenerate => AudioGenerationFeature,
@@ -127,7 +127,7 @@ public static class PlanGate
         return allowed
             ? null
             : new PlanGateViolation(NotEntitledCode, feature!,
-                $"The {set.Tier} plan does not include {what} ({stepType} steps). Upgrade your plan to use it.",
+                $"The {set.Tier} plan does not include {what} ({stepType} steps). {PurchaseWording.UpgradeToUseIt}",
                 402).Unlocking(set);
     }
 
@@ -142,7 +142,7 @@ public static class PlanGate
 
         int limit = set.MaxOutputHeight;
         return new PlanGateViolation(NotEntitledCode, ResolutionFeature,
-            $"Your plan renders up to {OutputResolution.DisplayName(limit)}. Choose {OutputResolution.DisplayName(limit)} or lower, or upgrade your plan to render at {OutputResolution.DisplayName(choice)}.",
+            $"Your plan renders up to {OutputResolution.DisplayName(limit)}. {PurchaseWording.ResolutionUpgrade(OutputResolution.DisplayName(limit), OutputResolution.DisplayName(choice))}",
             402, limit, choice).Unlocking(set, choice);
     }
 
@@ -158,7 +158,7 @@ public static class PlanGate
         if (set.SegmentationAllowed) return null;
 
         return new PlanGateViolation(NotEntitledCode, SegmentationFeature,
-            $"The {set.Tier} plan does not include text-prompted object segmentation (an object followed through the video, so an effect can be applied to just that part of the picture). Upgrade your plan to use it.",
+            $"The {set.Tier} plan does not include text-prompted object segmentation (an object followed through the video, so an effect can be applied to just that part of the picture). {PurchaseWording.UpgradeToUseIt}",
             402).Unlocking(set);
     }
 
@@ -168,7 +168,7 @@ public static class PlanGate
         if (set.ApiAccess) return null;
 
         return new PlanGateViolation(NotEntitledCode, ApiFeature,
-            $"The {set.Tier} plan does not include API access. Upgrade your plan to create API keys.",
+            $"The {set.Tier} plan does not include API access. {PurchaseWording.UpgradeToCreateApiKeys}",
             402).Unlocking(set);
     }
 
@@ -181,7 +181,7 @@ public static class PlanGate
         if (set.ApiAccess) return null;
 
         return new PlanGateViolation(ApiPlanReadOnlyCode, ApiWriteFeature,
-            "Your Trial plan can read through the API but not run apps or upload files. Upgrade to run or upload.",
+            $"Your Trial plan can read through the API but not run apps or upload files. {PurchaseWording.UpgradeToRunOrUpload}",
             402).Unlocking(set);
     }
 
@@ -195,7 +195,7 @@ public static class PlanGate
         if (set.AudioCleanupAllowed) return null;
 
         return new PlanGateViolation(NotEntitledCode, AudioCleanupFeature,
-            $"The {set.Tier} plan does not include AI audio cleanup (voice isolation and music removal). The free targets (hum, wind, hiss, echo, basic voice) still work; upgrade your plan to use the AI ones.",
+            $"The {set.Tier} plan does not include AI audio cleanup (voice isolation and music removal). {PurchaseWording.AudioFreeThenUpgrade}",
             402).Unlocking(set);
     }
 
@@ -209,7 +209,7 @@ public static class PlanGate
         if (set.VideoEnhanceAllowed) return null;
 
         return new PlanGateViolation(NotEntitledCode, VideoEnhanceFeature,
-            $"The {set.Tier} plan does not include AI video enhancement (upscaling and smooth slow motion). The free local operations (upscale, denoise, motion blur and slow motion) still work; upgrade your plan to use the AI ones.",
+            $"The {set.Tier} plan does not include AI video enhancement (upscaling and smooth slow motion). {PurchaseWording.VideoFreeThenUpgrade}",
             402).Unlocking(set);
     }
 
@@ -223,7 +223,7 @@ public static class PlanGate
         if (set.SocialPublishingAllowed) return null;
 
         return new PlanGateViolation(NotEntitledCode, SocialPublishingFeature,
-            $"The {set.Tier} plan does not include publishing to social platforms. Upgrade your plan to publish or schedule posts.",
+            $"The {set.Tier} plan does not include publishing to social platforms. {PurchaseWording.UpgradeToPublish}",
             402).Unlocking(set);
     }
 
@@ -237,7 +237,7 @@ public static class PlanGate
         if (set.AvatarsAllowed) return null;
 
         return new PlanGateViolation(NotEntitledCode, AvatarsFeature,
-            $"The {set.Tier} plan does not include avatars. Upgrade your plan to create one.",
+            $"The {set.Tier} plan does not include avatars. {PurchaseWording.UpgradeToCreateOne}",
             402).Unlocking(set);
     }
 
@@ -251,7 +251,7 @@ public static class PlanGate
         if (set.AvatarObjectsAllowed) return null;
 
         return new PlanGateViolation(NotEntitledCode, AvatarObjectsFeature,
-            $"The {set.Tier} plan does not include object avatars. Upgrade your plan to create one.",
+            $"The {set.Tier} plan does not include object avatars. {PurchaseWording.UpgradeToCreateOne}",
             402);
     }
 
@@ -261,7 +261,7 @@ public static class PlanGate
         int cap = Math.Max(1, set.MaxConcurrentExecutions);
         return running >= cap
             ? new PlanGateViolation(ConcurrencyCode, "concurrent_executions",
-                $"The {set.Tier} plan allows {cap} execution(s) at once and {running} are running. Wait for one to finish or upgrade your plan.",
+                $"The {set.Tier} plan allows {cap} execution(s) at once and {running} are running. {PurchaseWording.WaitOrUpgrade}",
                 429, cap, running)
             : null;
     }
@@ -283,13 +283,13 @@ public static class PlanGate
         if (incomingBytes > quota)
         {
             return new PlanGateViolation(StorageCode, "storage",
-                $"This file is {OneDecimalGigabytes(incomingBytes)} GB and your {PlanLabel(set.Tier)} plan stores up to {set.StorageGb} GB. Export a smaller copy or upgrade.",
+                $"This file is {OneDecimalGigabytes(incomingBytes)} GB and your {PlanLabel(set.Tier)} plan stores up to {set.StorageGb} GB. {PurchaseWording.ExportOrUpgrade}",
                 413, quota, usedBytes, incomingBytes, set.Tier.ToString());
         }
 
         return usedBytes + incomingBytes > quota
             ? new PlanGateViolation(StorageCode, "storage",
-                $"This upload would exceed the {set.Tier} plan's {set.StorageGb} GB storage quota. Delete files or upgrade your plan.",
+                $"This upload would exceed the {set.Tier} plan's {set.StorageGb} GB storage quota. {PurchaseWording.DeleteOrUpgradePlan}",
                 413, quota, usedBytes)
             : null;
     }

@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/telemetrywire"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/telemetrywire"
 )
 
 // The public crash-report collector: POST /telemetry/v1/reports.

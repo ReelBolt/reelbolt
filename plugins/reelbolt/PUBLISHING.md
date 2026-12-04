@@ -26,7 +26,7 @@ Commits in the public mirror are authored as `Tommaso Celano <vecchiotom@users.n
 so a personal mailbox never appears in the public history. Override with
 `REELBOLT_PLUGIN_COMMIT_NAME` and `REELBOLT_PLUGIN_COMMIT_EMAIL` if that is wrong.
 
-A checkout of the mirror made under its old name (`vecchiotom/reelbolt-claude-plugin`) is refused by the
+A checkout of the mirror made under its old name, on the maintainer's personal account, is refused by the
 script. Point it at the new address first:
 `git -C /path/to/reelbolt-claude-plugin remote set-url origin https://github.com/ReelBolt/reelbolt-claude-plugin.git`.
 

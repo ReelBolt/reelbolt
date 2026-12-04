@@ -1,7 +1,7 @@
 package agent
 
 import (
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // LLMSender writes one message on the connection a request arrived on. It

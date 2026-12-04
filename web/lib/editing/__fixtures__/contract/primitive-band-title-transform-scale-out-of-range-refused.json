@@ -1,0 +1,105 @@
+{
+  "name": "primitive-band-title-transform-scale-out-of-range-refused",
+  "description": "A transform channel outside its range is refused on a band title, as on any title.",
+  "document": {
+    "schemaVersion": 2,
+    "id": "3c9a1e7b-0000-4000-8000-000000000011",
+    "projectId": "3c9a1e7b-0000-4000-8000-000000000012",
+    "name": "Parity fields",
+    "settings": {
+      "width": 1920,
+      "height": 1080,
+      "rate": {
+        "num": 30,
+        "den": 1
+      },
+      "sampleRate": 48000,
+      "pixelAspect": {
+        "num": 1,
+        "den": 1
+      },
+      "aspectPolicy": "fit",
+      "startTimecodeFrames": 0
+    },
+    "tracks": [
+      {
+        "id": "3c9a1e7b-0000-4000-8000-0000000000a1",
+        "kind": "video",
+        "name": "Video",
+        "color": null,
+        "height": 100,
+        "locked": false,
+        "enabled": true,
+        "mute": false,
+        "solo": false,
+        "busId": null,
+        "items": [
+          {
+            "id": "3c9a1e7b-0000-4000-8000-0000000000d1",
+            "type": "titleClip",
+            "name": "Title",
+            "recordIn": 0,
+            "recordOut": 100,
+            "text": "Hello",
+            "fontSize": 48,
+            "fontFamily": "Arial",
+            "color": "#FFFFFF",
+            "enabled": true,
+            "provenance": null,
+            "box": {
+              "color": "#000000",
+              "opacity": 0.45,
+              "padding": 0.02,
+              "widthPct": 70,
+              "heightPct": 20
+            },
+            "band": {
+              "x": 0.1,
+              "y": 0.1,
+              "w": 0.5,
+              "h": 0.3,
+              "edge": "center",
+              "textHeight": 0.05
+            },
+            "subtext": "Second line",
+            "fadeMs": 300
+          }
+        ]
+      }
+    ],
+    "markers": []
+  },
+  "primitive": {
+    "call": "setProperty",
+    "args": {
+      "itemId": "3c9a1e7b-0000-4000-8000-0000000000d1",
+      "key": "transform",
+      "value": {
+        "scale": {
+          "value": 1000,
+          "keys": null
+        }
+      }
+    },
+    "ops": [
+      {
+        "type": "setProperty",
+        "itemId": "3c9a1e7b-0000-4000-8000-0000000000d1",
+        "key": "transform",
+        "value": {
+          "scale": {
+            "value": 1000,
+            "keys": null
+          }
+        }
+      }
+    ],
+    "refused": {
+      "reason": "PropertyValueInvalid",
+      "message": "inside its range"
+    }
+  },
+  "expected": {
+    "valid": true
+  }
+}

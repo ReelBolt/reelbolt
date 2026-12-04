@@ -213,7 +213,10 @@ public sealed record VideoAnalysisExtractSource(
     /// Null when the cache is off, the store gave no version, the object changed meanwhile, or the media is a
     /// still's clip or a trimmed window. Never persisted: a resume stages the bytes again and reads it again.
     /// </summary>
-    string? PassSourceVersion = null);
+    string? PassSourceVersion = null,
+    /// <summary>S47: the cursor points derived from this source's frame grid (DeriveCursorTracks); null when none. Appended and defaulted so earlier extracts still deserialize.</summary>
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<VideoCursorPoint>? CursorPoints = null);
 
 /// <summary>The analysis copy a source's pixel passes read: the camera profile it is converted with, or null for none.</summary>
 public sealed record VideoAnalysisCopyPlan(string? InputProfileId = null);
@@ -291,7 +294,10 @@ public sealed record VideoAnalysisExtractDeterministic(
     bool LookGroupingApplied,
     bool LookUniform,
     int SharpnessShotsMeasured,
-    double TotalDurationSec);
+    double TotalDurationSec,
+    /// <summary>S47: the merged cursor tracks (u{n}); null when none. Appended and defaulted.</summary>
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<VideoCursorTrack>? CursorTracks = null);
 
 /// <summary>
 /// One keyframe (or contact sheet) extraction produced for a shot the deterministic

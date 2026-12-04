@@ -136,6 +136,7 @@ public static class PowerBiReadOnlyRoleSql
                 "locale",
                 "mcp_admin_tools_enabled",
                 "mcp_media_egress_enabled",
+                "mcp_paid_tools_enabled",
                 "must_change_password",
                 "tokens_invalidated_at"
             }
@@ -332,7 +333,7 @@ BEGIN
     GRANT SELECT (assistant_auto_approve, auth_provider, created_at, deletion_requested_at,
       display_name, email, email_verified_at, id, is_admin, is_service_account,
       last_active_organization_id, locale, mcp_admin_tools_enabled, mcp_media_egress_enabled,
-      must_change_password, tokens_invalidated_at)
+      mcp_paid_tools_enabled, must_change_password, tokens_invalidated_at)
       ON application_users TO powerbi_ro;
 
     REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER

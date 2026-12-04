@@ -134,10 +134,9 @@ public class ParallelStepExecutor : IStepExecutor
 
         string stepInput = context.BuildAgentInput();
         _logger.LogDebug(
-            "Parallel step {StepOrder} input prepared (Chars={InputChars}, Preview={InputPreview})",
+            "Parallel step {StepOrder} input prepared (Chars={InputChars})",
             context.Step.StepOrder,
-            stepInput.Length,
-            CreateResponsePreview(stepInput, 300));
+            stepInput.Length);
 
         // Execute all agents in parallel
         ParallelAgentOutput[] results = new ParallelAgentOutput[resolved.Count];
@@ -166,10 +165,10 @@ public class ParallelStepExecutor : IStepExecutor
                 sw.Stop();
 
                 _logger.LogInformation(
-                    "Parallel step {StepOrder}: agent {AgentName} responded with preview: {ResponsePreview}",
+                    "Parallel step {StepOrder}: agent {AgentName} responded (Chars={ResponseChars})",
                     context.Step.StepOrder,
                     name,
-                    CreateResponsePreview(agentResult.Output, 250));
+                    agentResult.Output?.Length ?? 0);
 
                 Interlocked.Add(ref totalDurationMs, sw.ElapsedMilliseconds);
                 Interlocked.Add(ref totalTokens, agentResult.TokensUsed);
@@ -223,18 +222,6 @@ public class ParallelStepExecutor : IStepExecutor
 
         // Deduplicate while preserving order
         return ids.Distinct().ToList();
-    }
-
-    private static string CreateResponsePreview(string? response, int maxLength)
-    {
-        if (string.IsNullOrWhiteSpace(response))
-            return string.Empty;
-
-        string normalized = response.Replace("\r", " ").Replace("\n", " ").Trim();
-        if (normalized.Length <= maxLength)
-            return normalized;
-
-        return normalized[..maxLength];
     }
 }
 

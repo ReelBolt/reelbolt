@@ -1,0 +1,12 @@
+ReelBolt alert: {{with .Alert}}{{if eq .Kind "backup_failed"}}the nightly database backup failed{{else if eq .Kind "backup_missing"}}the nightly database backup is missing{{else}}the nightly database backup could not be checked{{end}}{{end}}
+{{with .Alert}}
+What happened: {{if eq .Kind "backup_failed"}}the last nightly backup run failed.{{else if eq .Kind "backup_missing"}}no recent backup was found where one was expected.{{else}}the backup check could not verify the backup state.{{end}}
+Observed at: {{.ObservedAt}}
+Host: {{.Host}}
+Last backup: {{if .LastBackup}}{{.LastBackup}}{{else}}none found{{end}}
+Age: {{if lt .AgeHours 0}}unknown{{else}}{{.AgeHours}} hour(s){{end}}
+Detail: {{.Detail}}
+
+What to do: see docs/postgres-backups.md, section "Missed-run alert".
+{{end}}
+-- {{.FooterNote}}

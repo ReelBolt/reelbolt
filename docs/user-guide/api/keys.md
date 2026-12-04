@@ -44,6 +44,8 @@ A key can do only what its scopes allow. Give a script the smallest set it needs
 | `runs.read` | Estimate a run, list and read runs and run requests |
 | `runs.execute` | Start, stop, resume and retry runs, cancel a queued start |
 | `outputs.read` | List a run's outputs and create output links |
+| `timelines.read` | Read an edit timeline, poll its renders and get a render's output link |
+| `timelines.write` | Create, edit and render edit timelines |
 | `webhooks.manage` | Create, read, test and delete webhooks, rotate a secret |
 | `media.egress` | Lets a run this key starts allow sending your media to AI services (`inputs.allowMediaEgress`). Off unless you tick it; no endpoint needs it |
 

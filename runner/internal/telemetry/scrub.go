@@ -44,7 +44,7 @@ var (
 	jobTypeToken = regexp.MustCompile("^[a-z][a-z0-9._-]{0,63}$")
 	// symbolToken covers a Go type or a stack function name, which is a symbol
 	// from a namespace: "runtime.boundsError",
-	// "github.com/vecchiotom/reelbolt/runner/internal/ui.(*Shell).Start",
+	// "github.com/ReelBolt/reelbolt/runner/internal/ui.(*Shell).Start",
 	// "created by main.main in goroutine 1".
 	symbolToken = regexp.MustCompile(`^[A-Za-z0-9_./*\[\](){}<>$,+ -]{1,160}$`)
 	// baseNameToken is a bare file name: "telemetry.go", "executors_test.go".

@@ -235,7 +235,7 @@ describe('describeGitHubPullError', () => {
 
 describe('describeLastSyncError', () => {
   it('re-words the operator message an older server stored, with the numbers', () => {
-    const stored = 'vecchiotom/ReelBolt@463690a holds 3995 files, over the configured limit of 2000. Link a subdirectory (pathPrefix) or raise GitHub:MaxFilesPerPull.';
+    const stored = 'acme/widget@463690a holds 3995 files, over the configured limit of 2000. Link a subdirectory (pathPrefix) or raise GitHub:MaxFilesPerPull.';
     const sentence = describeLastSyncError(stored)!;
     expect(sentence).toMatch(/3,995.*2,000/);
     expect(sentence).not.toMatch(SETUP_JARGON);

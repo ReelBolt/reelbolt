@@ -8,8 +8,9 @@
  *      run the pure engine (`apply`) and record the engine's inverse PROGRAM. There is no other
  *      write path: a component that wants to change the document issues an op.
  *   2. **History** — an undo/redo stack built on those inverse programs, plus a visible, jump-to-any-
- *      point list. No document snapshot is stored per step; each entry carries the forward program
- *      and the inverse program the engine returned.
+ *      point list. An ordinary step carries only the forward program and the inverse program the
+ *      engine returned; a document the SERVER changed has no client program, so that one step keeps
+ *      its before/after snapshots instead (see {@link EditorStore.adoptServerDocument}).
  *   3. **UI state** — selection, playhead, zoom, scroll, tool, targeted tracks, in/out marks,
  *      snapping, workspace, per-track preview overrides. It lives OUTSIDE the document, so a view
  *      change can never produce an op, a history entry or a revision. `setUi` is the only way to
@@ -129,6 +130,8 @@ export interface HistoryEntry {
   forward: readonly EditOp[];
   /** The program that undoes `forward`, in the order it must be applied. */
   inverse: readonly EditOp[];
+  /** A server-applied change with no engine program: undo and redo restore these documents verbatim. */
+  snapshot?: { before: EditTimeline; after: EditTimeline };
   at: number;
 }
 
@@ -376,7 +379,7 @@ export class EditorStore {
   undo(): boolean {
     if (!this.canUndo()) return false;
     const entry = this.state.history[this.state.cursor - 1];
-    const doc = this.applyProgram(this.state.doc, entry.inverse, true);
+    const doc = entry.snapshot ? entry.snapshot.before : this.applyProgram(this.state.doc, entry.inverse, true);
     if (doc === undefined) return false;
     this.commit({
       ...this.state,
@@ -396,7 +399,7 @@ export class EditorStore {
   redo(): boolean {
     if (!this.canRedo()) return false;
     const entry = this.state.history[this.state.cursor];
-    const doc = this.applyProgram(this.state.doc, entry.forward, false);
+    const doc = entry.snapshot ? entry.snapshot.after : this.applyProgram(this.state.doc, entry.forward, false);
     if (doc === undefined) return false;
     this.commit({
       ...this.state,
@@ -470,6 +473,37 @@ export class EditorStore {
       cursor: 0,
       pendingOps: options?.pendingOps ?? [],
       dirty: options?.markDirty ?? false,
+    });
+  }
+
+  /**
+   * Installs a document the SERVER changed on its own (today the silence-trim route, which plans and
+   * commits the program server-side). Unlike {@link replaceDocument} this keeps the undo stack: the
+   * change becomes ONE history entry that restores the previous document, and undoing it saves the
+   * restored document back through the ordinary PATCH (the server takes the full document, so no op
+   * is needed to describe it). Call it with a clean store: any unsaved `pendingOps` would be dropped.
+   */
+  adoptServerDocument(doc: EditTimeline, revision: number, label: string): void {
+    this.refuseIfReadOnly();
+    const before = this.state.doc;
+    const entry: HistoryEntry = {
+      id: this.nextEntryId++,
+      label,
+      forward: [],
+      inverse: [],
+      snapshot: { before, after: doc },
+      at: this.now(),
+    };
+    const history = [...this.state.history.slice(0, this.state.cursor), entry];
+    this.commit({
+      ...this.state,
+      doc,
+      ui: syncMarks(before, doc, this.state.ui),
+      revision,
+      history,
+      cursor: history.length,
+      pendingOps: [],
+      dirty: false,
     });
   }
 

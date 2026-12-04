@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/container"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/container"
 )
 
 func TestConflictMapsTo409(t *testing.T) {

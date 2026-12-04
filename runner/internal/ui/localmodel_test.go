@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/config"
-	"github.com/vecchiotom/reelbolt/runner/internal/llmrelay"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/llmrelay"
 )
 
 type fakeLocalModel struct {

@@ -18,12 +18,15 @@ import { randomUUID } from "node:crypto";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import type { ReelBoltApiClient } from "./apiClient.js";
-import { makeProxyServer, readBearerToken } from "./bridge.js";
+import { fetchGuidance, makeProxyServer, readBearerToken } from "./bridge.js";
 import { principalOf } from "./runSubscriptions.js";
 import {
   PROTECTED_RESOURCE_METADATA_PATH,
   bearerChallengeValue,
+  buildListingProtectedResourceMetadata,
   buildProtectedResourceMetadata,
+  isListingId,
+  listingMetadataUrl,
   createApiAuthFailureState,
   protectedResourceMetadataUrl,
   runInAuthFailureScope,
@@ -31,6 +34,8 @@ import {
   type ApiAuthFailureState,
   type OAuthResourceConfig,
 } from "./oauth.js";
+
+const MCP_PATH = "/mcp";
 
 /** The one body this layer ever writes itself. */
 export const AUTH_FAILURE_BODY = JSON.stringify({
@@ -339,9 +344,35 @@ export function installAuthAwareResponse(
 /**
  * Build the HTTP server (not yet listening, so a test can bind an ephemeral port).
  */
+/** Where a raw request path goes. Exact matches only, at most one trailing slash. */
+export type Route =
+  | { kind: "mcp"; listing?: string }
+  | { kind: "metadata"; listing?: string }
+  | { kind: "health" }
+  | { kind: "none" };
+
+export function routeOf(rawPath: string): Route {
+  const strip = (p: string): string => (p.length > 1 && p.endsWith("/") ? p.slice(0, -1) : p);
+  const p = strip(rawPath);
+  const under = (prefix: string): string | undefined =>
+    p.startsWith(`${prefix}/`) ? p.slice(prefix.length + 1) : undefined;
+  if (p === "/health") return { kind: "health" };
+  if (p === MCP_PATH) return { kind: "mcp" };
+  const id = under(MCP_PATH);
+  if (id !== undefined) return isListingId(id) ? { kind: "mcp", listing: id } : { kind: "none" };
+  if (p === PROTECTED_RESOURCE_METADATA_PATH || p === `${PROTECTED_RESOURCE_METADATA_PATH}${MCP_PATH}`) {
+    return { kind: "metadata" };
+  }
+  const mid = under(`${PROTECTED_RESOURCE_METADATA_PATH}${MCP_PATH}`);
+  if (mid !== undefined && isListingId(mid)) return { kind: "metadata", listing: mid };
+  return { kind: "none" };
+}
+
 export function createHttpServer(options: HttpTransportOptions): http.Server {
   const challenge = bearerChallengeValue(protectedResourceMetadataUrl(options.oauth));
   const metadataDocument = JSON.stringify(buildProtectedResourceMetadata(options.oauth));
+  const listingChallenge = (listing: string): string =>
+    bearerChallengeValue(listingMetadataUrl(options.oauth, listing));
 
   // Wrapped HERE, not by the caller: the 401 challenge is this transport's behaviour, so
   // "an API 401 marks the request" must not depend on someone remembering to wrap the
@@ -360,12 +391,15 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
   // Session -> principal (hash of the initialize request's bearer token), for the per-principal
   // session cap. Only the hash is kept. Concurrent initializes can briefly overshoot the cap.
   const sessionPrincipals = new Map<string, string>();
+  // Session -> the listing endpoint it was created on (undefined for plain /mcp). A session id
+  // presented on any other path is "Session not found".
+  const sessionListings = new Map<string, string | undefined>();
   const maxSessionsPerPrincipal = (() => {
     const n = Number(process.env.MCP_MAX_SESSIONS_PER_PRINCIPAL);
     return Number.isFinite(n) && n > 0 ? n : 20;
   })();
-  // The per-principal cap is keyed on the token's hash and `initialize` never calls the API,
-  // so a new made-up token per request walks past it. These two do not depend on the token:
+  // The per-principal cap is keyed on the token's hash and `initialize` never calls the API on plain /mcp
+  // (a listing endpoint makes one bounded catalog read, see createSession), so a new made-up token per request walks past it. These two do not depend on the token:
   // one for the whole process (the memory bound) and one per client address (so one address
   // cannot use up the process-wide one). Requests still opening a session hold a slot too,
   // so a burst of concurrent initializes cannot overshoot either cap.
@@ -406,9 +440,18 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
   }, Math.max(1000, Math.min(idleMs, 60_000)));
   reaper.unref();
 
+  function listingClient(listing: string): ReelBoltApiClient {
+    return {
+      catalog: (token) => apiClient.catalog(token, listing),
+      callTool: (name, args, context, token, _listing, client) => apiClient.callTool(name, args, context, token, listing, client),
+    };
+  }
+
   async function createSession(
     principal: string | undefined,
     address: string,
+    listing: string | undefined,
+    bearer: string | undefined,
     onRegistered: () => void
   ): Promise<StreamableHTTPServerTransport> {
     // Assigned before any request can initialize, so the closure below always sees it.
@@ -418,6 +461,7 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
       onsessioninitialized: (sid) => {
         sessions.set(sid, transport);
         if (principal) sessionPrincipals.set(sid, principal);
+        sessionListings.set(sid, listing);
         // The slot the opening request held now belongs to the session, until it closes.
         sessionAddresses.set(sid, address);
         onRegistered();
@@ -426,9 +470,17 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
       },
     });
     const probe: { hasLiveSubscriptions?: () => boolean } = {};
+    // A listing endpoint asks the API for that listing's instructions (it owns the text), sending the path's
+    // listing. Read through the untracked client: a rejected token here must not turn `initialize` into a 401;
+    // tools/list still answers that. Plain /mcp makes no call and keeps the generic text.
+    const guidance = await fetchGuidance(options.apiClient, bearer, listing);
     const server = makeProxyServer({
       probe,
-      apiClient,
+      instructions: guidance.instructions,
+      prompts: guidance.prompts,
+      // Every API call of a listing session (catalog, tool calls, run subscriptions) carries
+      // the listing header; plain /mcp passes the client through untouched.
+      apiClient: listing ? listingClient(listing) : apiClient,
       getAuthToken: (extra) => readBearerToken(extra?.requestInfo?.headers),
     });
     await server.connect(transport);
@@ -441,6 +493,7 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
         if (transport.sessionId) {
           sessions.delete(transport.sessionId);
           sessionPrincipals.delete(transport.sessionId);
+          sessionListings.delete(transport.sessionId);
           const held = sessionAddresses.get(transport.sessionId);
           if (held !== undefined) {
             sessionAddresses.delete(transport.sessionId);
@@ -468,7 +521,8 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
   async function dispatch(
     req: http.IncomingMessage,
     res: http.ServerResponse,
-    raw: string
+    raw: string,
+    listing: string | undefined
   ): Promise<void> {
     let parsedBody: unknown = undefined;
     if (raw) {
@@ -486,7 +540,7 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
     // transport can write anything. `expectedApiCall` decides whether the head has to be
     // held until the API's verdict lands (see installAuthAwareResponse).
     const state = createApiAuthFailureState(expectsApiCall(parsedBody));
-    installAuthAwareResponse(res, state, challenge);
+    installAuthAwareResponse(res, state, listing ? listingChallenge(listing) : challenge);
 
     // Set while this request holds a session slot that no session owns yet.
     let pendingSlot: string | undefined;
@@ -496,6 +550,11 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
       // signal that makes a compliant client re-initialise; only an `initialize` may open a
       // new session, and never an orphan transport for anything else.
       let transport = sessionId ? sessions.get(sessionId) : undefined;
+      if (sessionId && transport && sessionListings.get(sessionId) !== listing) {
+        // Bound to the endpoint it was created on; another path never sees it.
+        sendSessionNotFound(res);
+        return;
+      }
       if (sessionId && transport) lastActivity.set(sessionId, now());
       if (!transport) {
         if (sessionId && !isInitializeBody(parsedBody)) {
@@ -534,7 +593,7 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
         }
         holdSlot(address);
         pendingSlot = address;
-        transport = await createSession(principal, address, () => {
+        transport = await createSession(principal, address, listing, bearer, () => {
           pendingSlot = undefined;
         });
       }
@@ -552,30 +611,40 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
   }
 
   const httpServer = http.createServer((req, res) => {
-    // The request URI arrives unchanged from nginx, so this is the public path verbatim
-    // (one trailing slash tolerated).
-    const path = (req.url ?? "/").split("?")[0];
+    // The request URI arrives from nginx, which routes on the NORMALISED path; this server
+    // compares the RAW path, exactly, and never decodes or normalises into a listing. So
+    // `//mcp/claude`, `/./mcp/claude`, `/x/../mcp/claude` and `/mcp%2Fclaude` match nothing
+    // and are 404s, never the full surface.
+    const route = routeOf((req.url ?? "/").split("?")[0]);
+    const notFound = (): void => sendJson(res, 404, JSON.stringify({ error: "not_found" }));
 
-    // RFC 9728 metadata. Unauthenticated by design: it is what a client fetches when it has
-    // no token yet, so it can discover the authorization server at all. Both the root path
-    // and the path-suffixed form a strict client derives are served (see
-    // isProtectedResourceMetadataPath).
-    if (req.method === "GET" && isProtectedResourceMetadataPath(path)) {
-      sendJson(res, 200, metadataDocument);
+    if (route.kind === "metadata") {
+      // RFC 9728 metadata, unauthenticated by design (a client with no token fetches it).
+      // Root and `/mcp` give the plain document; `/mcp/{id}` that listing's own.
+      if (req.method !== "GET") return notFound();
+      sendJson(
+        res,
+        200,
+        route.listing
+          ? JSON.stringify(buildListingProtectedResourceMetadata(options.oauth, route.listing))
+          : metadataDocument
+      );
       return;
     }
-
-    // Unauthenticated health check for the container healthcheck.
-    if (req.method === "GET" && path === "/health") {
+    if (route.kind === "health") {
+      // Unauthenticated health check for the container healthcheck.
+      if (req.method !== "GET") return notFound();
       sendJson(res, 200, JSON.stringify({ status: "ok" }));
       return;
     }
+    if (route.kind === "none") return notFound();
+    const listing = route.listing;
 
     // Contract §7 (amending mcp-tool-bridge.md §5): asked to do anything with no bearer
     // token at all, the answer is the challenge, never a JSON-RPC error. No session and
     // no transport is created for such a request.
     if (!readBearerToken(req.headers)) {
-      sendUnauthorized(res, challenge, undefined);
+      sendUnauthorized(res, listing ? listingChallenge(listing) : challenge, undefined);
       return;
     }
 
@@ -605,7 +674,7 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
     });
     req.on("end", () => {
       if (refused) return;
-      void dispatch(req, res, Buffer.concat(chunks).toString());
+      void dispatch(req, res, Buffer.concat(chunks).toString(), listing);
     });
     req.on("error", (err) => {
       console.error("Request error:", err);

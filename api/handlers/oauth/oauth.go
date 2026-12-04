@@ -10,12 +10,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ReelBolt/reelbolt/config"
+	"github.com/ReelBolt/reelbolt/middleware"
+	"github.com/ReelBolt/reelbolt/models"
+	"github.com/ReelBolt/reelbolt/services"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
-	"github.com/vecchiotom/reelbolt/config"
-	"github.com/vecchiotom/reelbolt/middleware"
-	"github.com/vecchiotom/reelbolt/models"
-	"github.com/vecchiotom/reelbolt/services"
 )
 
 // The OAuth 2.1 authorization server for MCP clients (docs/design/mcp-oauth.md §4).
@@ -464,6 +464,17 @@ func handleAuthorize(w http.ResponseWriter, r *http.Request) {
 			"Invalid request", "code_challenge is required and must be a base64url string of 43 to 128 characters.")
 		return
 	}
+	// RFC 8707: the resource binds the token to one directory listing. An invalid target is shown
+	// here, not redirected, for the same reason as every other pre-consent failure (RFC 9700 4.11.2).
+	listing, resOK := parseResource(q.Get("resource"), q.Has("resource"))
+	if len(q["resource"]) > 1 {
+		resOK = false
+	}
+	if !resOK {
+		authorizeRefusalPage(w, http.StatusBadRequest,
+			"Invalid request", "invalid_target: the requested resource is not one this server issues tokens for.")
+		return
+	}
 	if len(requestedScope) > maxRequestedScopeLen {
 		authorizeRefusalPage(w, http.StatusBadRequest,
 			"Invalid request", "The requested scope is too long.")
@@ -500,6 +511,7 @@ func handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		State:               state,
 		CodeChallenge:       challenge,
 		CodeChallengeMethod: method,
+		McpListing:          listing,
 	}
 
 	sealed, serr := sealConsent(req)
@@ -708,6 +720,7 @@ func handleAuthorizeDecision(w http.ResponseWriter, r *http.Request) {
 		RedirectURI:    req.RedirectURI,
 		CodeChallenge:  req.CodeChallenge,
 		Scope:          scope,
+		McpListing:     listingPtr(req.McpListing),
 		ExpiresAt:      oauthDeps.now().Add(services.OAuthAuthorizationCodeTTL).UTC(),
 	}
 	if err := oauthDeps.store.CreateCode(r.Context(), row); err != nil {
@@ -894,6 +907,13 @@ func exchangeAuthorizationCode(w http.ResponseWriter, r *http.Request, params ur
 		return
 	}
 
+	// RFC 8707: a resource on the token request must name the same target the code was issued for.
+	// Checked before the code is consumed so a client that sent the wrong value can retry.
+	if !resourceMatches(params, listingValue(row.McpListing)) {
+		oauthError(w, http.StatusBadRequest, "invalid_target", "The requested resource does not match the authorization.")
+		return
+	}
+
 	consumed, err := oauthDeps.store.ConsumeCode(r.Context(), row.ID, now.UTC())
 	if err != nil {
 		log.Printf("oauth token: consume code: %v", err)
@@ -907,7 +927,7 @@ func exchangeAuthorizationCode(w http.ResponseWriter, r *http.Request, params ur
 		return
 	}
 
-	issueTokens(w, r, client, row.UserID, row.OrganizationID, row.Scope, now, nil)
+	issueTokens(w, r, client, row.UserID, row.OrganizationID, row.Scope, listingValue(row.McpListing), now, nil)
 }
 
 // exchangeRefreshToken rotates a refresh token. Presenting a token that was already rotated is treated
@@ -956,6 +976,13 @@ func exchangeRefreshToken(w http.ResponseWriter, r *http.Request, params url.Val
 		return
 	}
 
+	// A refresh keeps the listing; asking for a different resource is invalid_target. Checked before
+	// rotation so the refresh token survives a malformed request.
+	if !resourceMatches(params, listingValue(row.McpListing)) {
+		oauthError(w, http.StatusBadRequest, "invalid_target", "The requested resource does not match the authorization.")
+		return
+	}
+
 	rotated, err := oauthDeps.store.RotateRefreshToken(r.Context(), row.ID, now.UTC())
 	if err != nil {
 		log.Printf("oauth token: rotate refresh token: %v", err)
@@ -973,7 +1000,7 @@ func exchangeRefreshToken(w http.ResponseWriter, r *http.Request, params url.Val
 		return
 	}
 
-	issueTokens(w, r, client, row.UserID, row.OrganizationID, row.Scope, now, &row.ID)
+	issueTokens(w, r, client, row.UserID, row.OrganizationID, row.Scope, listingValue(row.McpListing), now, &row.ID)
 }
 
 // issueTokens mints the access token and the next refresh token. rotatedFrom is nil for the
@@ -987,7 +1014,7 @@ func issueTokens(
 	r *http.Request,
 	client *models.OAuthClient,
 	userID, orgID uuid.UUID,
-	scope string,
+	scope, listing string,
 	now time.Time,
 	rotatedFrom *uuid.UUID,
 ) {
@@ -1030,7 +1057,7 @@ func issueTokens(
 		privacyVersion = v
 	}
 
-	accessToken, expiresAt, err := services.GenerateOAuthAccessToken(user, m, scope, termsVersion, privacyVersion, now)
+	accessToken, expiresAt, err := services.GenerateOAuthAccessTokenForListing(user, m, scope, termsVersion, privacyVersion, listing, now)
 	if err != nil {
 		log.Printf("oauth token: mint access token: %v", err)
 		oauthError(w, http.StatusInternalServerError, "server_error", "Could not issue a token.")
@@ -1050,6 +1077,7 @@ func issueTokens(
 		UserID:         userID,
 		OrganizationID: orgID,
 		Scope:          scope,
+		McpListing:     listingPtr(listing),
 		ExpiresAt:      now.UTC().Add(services.OAuthRefreshTokenTTL),
 		RotatedFromID:  rotatedFrom,
 	}

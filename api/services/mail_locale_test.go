@@ -38,7 +38,7 @@ func TestEveryLocaleHasEveryTemplateSubjectAndSamePlaceholders(t *testing.T) {
 			t.Errorf("%s: no fallbackName", loc)
 		}
 		for _, name := range AllTemplates {
-			if loc != DefaultLocale && name == TemplateOperatorDigest {
+			if loc != DefaultLocale && (name == TemplateOperatorDigest || name == TemplateOperatorAlert) {
 				continue // the operator digest is English only: the operator reads it, not a customer
 			}
 			if mailSubjects[loc][string(name)] == nil {
@@ -99,7 +99,7 @@ func TestMailsAreLocalized(t *testing.T) {
 		if !strings.Contains(it.HTML, c.itHTML) || !strings.Contains(it.HTML, `lang="it"`) {
 			t.Errorf("%s html not localized", c.tmpl)
 		}
-		if !strings.Contains(it.Text, "0.4.0-alpha") || !strings.Contains(it.Text, "alpha pubblica") {
+		if !strings.Contains(it.Text, "0.5.0") || !strings.Contains(it.Text, "alpha pubblica") {
 			t.Errorf("%s italian footer missing", c.tmpl)
 		}
 		if !strings.Contains(it.Text, "https://reelbolt.ai/app/verify") {

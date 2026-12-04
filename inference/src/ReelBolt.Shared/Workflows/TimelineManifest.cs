@@ -3,6 +3,7 @@ namespace ReelBolt.Shared.Workflows;
 using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
+using ReelBolt.Shared.Editing;
 
 /// <summary>
 /// A single point on the background-music ducking envelope in Unified Program Mode / Expanded Studio Tracks.
@@ -242,7 +243,26 @@ public sealed record TimelineItem(
 
     /// <summary>How the tracker tuned itself for this footage — see <see cref="VideoInsertTrackTuning"/>.</summary>
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    VideoInsertTrackTuning? Tuning = null);
+    VideoInsertTrackTuning? Tuning = null,
+
+    /// <summary>The surface the compile actually laid this insert on: the resolver's control grid in canvas fractions, row-major, keyed by insert-relative frame. <c>null</c> is the flat quad.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    InsertSurface? SurfaceMesh = null,
+
+    /// <summary>The matte the compile keyed this insert against. <c>null</c> is an opaque insert.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    ChromaKeyer? Matte = null,
+
+    /// <summary>The reflections the compile transferred onto this insert. <c>null</c> is none.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    InsertReflections? Reflections = null,
+
+    /// <summary>
+    /// The project file this item's own asset is, when the compile knows it. An item carrying a
+    /// resolvable id seeds from that id rather than from a name or storage-key string.
+    /// </summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    Guid? ProjectFileId = null);
 
 /// <summary>
 /// A timeline track containing items of a specific type (video, inserts, graphics, dialogue, sfx, music)

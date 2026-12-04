@@ -47,14 +47,14 @@ public static class RunRateClassifier
     {
         StepType.Extract or StepType.DesignSystem
             or StepType.VideoCompile or StepType.TimelineRender or StepType.ThumbnailGenerate
-            or StepType.ExtractFrame or StepType.PinInsert => true,
+            or StepType.ExtractFrame or StepType.PinInsert or StepType.ResolveRunTimeline => true,
         StepType.Conditional => ParsedCallsNoProvider<ConditionalStepConfig>(step.ConditionalConfigJson, c => c.CallsAnyProvider),
         StepType.VideoAnalyze => ParsedCallsNoProvider<VideoAnalyzeStepConfig>(step.VideoAnalyzeConfigJson, c => c.CallsAnyProvider),
         // AudioCleanup: free only when the config parses and the target is a local one; a hosted target (or no config) is paid.
         StepType.AudioCleanup => ParsedCallsNoProvider<AudioCleanupStepConfig>(step.AudioCleanupConfigJson, c => c.CallsAnyProvider),
         // VideoEnhance: free only when the config parses and names a local operation; a hosted one (or no config) is paid.
         StepType.VideoEnhance => ParsedCallsNoProvider<VideoEnhanceStepConfig>(step.VideoEnhanceConfigJson, c => c.CallsAnyProvider),
-        // Agent, ForEach, ReviewLoop, Parallel, the rooms, VideoGenerate, Voiceover, Revise, DesignGraphic,
+        // Agent, ForEach, ReviewLoop, Parallel, the rooms, Team (a team of agents makes model calls), VideoGenerate, Voiceover, Revise, DesignGraphic,
         // AudioGenerate (every take is a paid music/SFX vendor call), ImageGenerate (every picture is a paid vendor call) and any step type added later.
         _ => false
     };

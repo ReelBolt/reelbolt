@@ -46,7 +46,13 @@ public sealed record ResolvedVoiceoverLine(
     /// <summary>How long the line plays (the line's original duration from the voiceover step).</summary>
     double PlayDurationSec,
     /// <summary>Full gain for voiceover (always 1.0, no attenuation).</summary>
-    double GainLinear = 1.0);
+    double GainLinear = 1.0,
+    /// <summary>The vendor voice id the line was spoken in, when its step output says (the timeline registers the line's file under the voice it belongs to).</summary>
+    string? RemoteVoiceId = null,
+    /// <summary>The project voice the line was spoken in, when the step output names one (the consent of that voice governs the line).</summary>
+    Guid? ProjectVoiceId = null,
+    /// <summary>What the Voiceover step recorded on the line itself (new engine runs only): the project voice id it was spoken in, or <c>library</c>; null on an older output.</summary>
+    string? VoiceProject = null);
 
 /// <summary>
 /// Builds the ffmpeg audio-filter fragments for resolved sound-effect cues (see

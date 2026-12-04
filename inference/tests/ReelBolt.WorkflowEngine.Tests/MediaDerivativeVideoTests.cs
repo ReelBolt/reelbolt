@@ -855,25 +855,30 @@ public class MediaDerivativeVideoTests
 
             using CancellationTokenSource cts = new(TimeSpan.FromMinutes(2));
             string[] probeArgs = FfmpegArgvBuilder.BuildProbeArgs(source);
-            string[] hold = ["-y", "-nostdin", "-hide_banner", "-re", "-i", source, "-f", "null", "-"];
+            string[] hold = HoldArgs(source);
 
             // Normal holds the only interactive slot: a derivative still runs at once.
-            Task<VideoToolResult> normalHolder = runner.RunFfmpegAsync(hold, TimeSpan.FromMinutes(1), cts.Token);
-            await Task.Delay(400, cts.Token);
-            normalHolder.IsCompleted.Should().BeFalse();
-            (await runner.RunFfprobeAsync(probeArgs, TimeSpan.FromMinutes(1), cts.Token, VideoToolPriority.Low))
+            using CancellationTokenSource normalHolderCts = new(TimeSpan.FromMinutes(2));
+            Task<VideoToolResult> normalHolder = runner.RunFfmpegAsync(hold, TimeSpan.FromMinutes(1), normalHolderCts.Token);
+            await WaitForLaneAsync(runner, NormalLane, lane => lane.Available == 0, "the interactive job takes the interactive lane");
+            (await runner.RunFfprobeAsync(probeArgs, TimeSpan.FromMinutes(1), cts.Token, VideoToolPriority.Low)
+                .WaitAsync(LoadAwareBudget()))
                 .Succeeded.Should().BeTrue();
-            normalHolder.IsCompleted.Should().BeFalse("the derivative must not have waited for the interactive job");
-            await normalHolder;
+            LaneState(runner, NormalLane).Available.Should().Be(0,
+                "the derivative must not have waited for the interactive job");
+            await CancelHolderAsync(normalHolderCts, normalHolder);
 
             // A Low derivative holds its lane: a Normal job still runs at once.
-            Task<VideoToolResult> lowHolder = runner.RunFfmpegAsync(hold, TimeSpan.FromMinutes(1), cts.Token, VideoToolPriority.Low);
-            await Task.Delay(400, cts.Token);
-            lowHolder.IsCompleted.Should().BeFalse();
-            (await runner.RunFfprobeAsync(probeArgs, TimeSpan.FromMinutes(1), cts.Token, VideoToolPriority.Normal))
+            using CancellationTokenSource lowHolderCts = new(TimeSpan.FromMinutes(2));
+            Task<VideoToolResult> lowHolder = runner.RunFfmpegAsync(
+                hold, TimeSpan.FromMinutes(1), lowHolderCts.Token, VideoToolPriority.Low);
+            await WaitForLaneAsync(runner, DerivativeLane, lane => lane.Available == 0, "the derivative takes the derivative lane");
+            (await runner.RunFfprobeAsync(probeArgs, TimeSpan.FromMinutes(1), cts.Token, VideoToolPriority.Normal)
+                .WaitAsync(LoadAwareBudget()))
                 .Succeeded.Should().BeTrue();
-            lowHolder.IsCompleted.Should().BeFalse("the interactive job must not have waited for the derivative");
-            await lowHolder;
+            LaneState(runner, DerivativeLane).Available.Should().Be(0,
+                "the interactive job must not have waited for the derivative");
+            await CancelHolderAsync(lowHolderCts, lowHolder);
         }
         finally
         {
@@ -893,25 +898,31 @@ public class MediaDerivativeVideoTests
             FfmpegVideoToolRunner runner = MediaDerivativeFfmpegFixture.BuildRunner(options);
             using CancellationTokenSource cts = new(TimeSpan.FromMinutes(2));
             string[] probeArgs = FfmpegArgvBuilder.BuildProbeArgs(source);
-            string[] hold = ["-y", "-nostdin", "-hide_banner", "-re", "-i", source, "-f", "null", "-"];
+            string[] hold = HoldArgs(source);
 
+            using CancellationTokenSource heavyOneCts = new(TimeSpan.FromMinutes(2));
+            using CancellationTokenSource heavyTwoCts = new(TimeSpan.FromMinutes(2));
             Task<VideoToolResult> heavyOne;
             Task<VideoToolResult> heavyTwo;
             using (SourceTimeoutPolicy.Begin(600, 3840, 2160, 10_000_000_000))
             {
-                heavyOne = runner.RunFfmpegAsync(hold, TimeSpan.FromMinutes(1), cts.Token);
-                await Task.Delay(400, cts.Token);
-                heavyTwo = runner.RunFfprobeAsync(probeArgs, TimeSpan.FromMinutes(1), cts.Token);
+                heavyOne = runner.RunFfmpegAsync(hold, TimeSpan.FromMinutes(1), heavyOneCts.Token);
+                await WaitForLaneAsync(runner, HeavyLane, lane => lane.Available == 0, "the big pass takes the heavy lane");
+                heavyTwo = runner.RunFfmpegAsync(hold, TimeSpan.FromMinutes(1), heavyTwoCts.Token);
+                await WaitForLaneAsync(runner, HeavyLane, lane => lane.Queued == 1, "the second big pass queues behind the first");
             }
 
             // A short job (no scope) takes the normal lane and finishes while the heavy ones queue in order.
-            await Task.Delay(300, cts.Token);
-            (await runner.RunFfprobeAsync(probeArgs, TimeSpan.FromMinutes(1), cts.Token)).Succeeded.Should().BeTrue();
-            heavyOne.IsCompleted.Should().BeFalse();
-            heavyTwo.IsCompleted.Should().BeFalse("a second heavy pass queues behind the first");
+            (await runner.RunFfprobeAsync(probeArgs, TimeSpan.FromMinutes(1), cts.Token).WaitAsync(LoadAwareBudget()))
+                .Succeeded.Should().BeTrue();
+            LaneState(runner, NormalLane).Available.Should().Be(1, "the short job took the normal lane");
+            LaneState(runner, HeavyLane).Should().Be(new LaneCounts(0, 1), "a second heavy pass queues behind the first");
 
-            await Task.WhenAll(heavyOne, heavyTwo);
-            heavyTwo.Result.Succeeded.Should().BeTrue();
+            heavyOneCts.Cancel();
+            await WaitForLaneAsync(runner, HeavyLane, lane => lane.Available == 0 && lane.Queued == 0,
+                "the second big pass starts once the first is cancelled");
+            await CancelHolderAsync(heavyTwoCts, heavyTwo);
+            await SwallowCancellationAsync(heavyOne);
         }
         finally
         {
@@ -936,26 +947,26 @@ public class MediaDerivativeVideoTests
             using CancellationTokenSource cts = new(TimeSpan.FromMinutes(2));
             string[] probeArgs = FfmpegArgvBuilder.BuildProbeArgs(source);
 
+            using CancellationTokenSource firstCts = new(TimeSpan.FromMinutes(2));
             Task<VideoToolResult> first = runner.RunFfmpegAsync(
-                ["-y", "-nostdin", "-hide_banner", "-re", "-i", source, "-f", "null", "-"],
+                HoldArgs(source),
                 TimeSpan.FromMinutes(1),
-                cts.Token,
+                firstCts.Token,
                 VideoToolPriority.Low);
 
-            await Task.Delay(400, cts.Token);
-            first.IsCompleted.Should().BeFalse();
+            await WaitForLaneAsync(runner, DerivativeLane, lane => lane.Available == 0, "the first derivative takes the only derivative slot");
 
             Task<VideoToolResult> second = runner.RunFfprobeAsync(
                 probeArgs, TimeSpan.FromMinutes(1), cts.Token, VideoToolPriority.Low);
 
-            Task finished = await Task.WhenAny(second, Task.Delay(TimeSpan.FromSeconds(1.5), cts.Token));
-
-            finished.Should().NotBeSameAs(second,
+            await WaitForLaneAsync(runner, DerivativeLane, lane => lane.Queued == 1,
                 "a second derivative must not start while the derivative cap of 1 is taken, even though " +
                 "MaxConcurrentJobs left a free slot");
+            LaneState(runner, DerivativeLane).Available.Should().Be(0);
 
-            await first;
-            VideoToolResult secondResult = await second;
+            firstCts.Cancel();
+            await SwallowCancellationAsync(first);
+            VideoToolResult secondResult = await second.WaitAsync(LoadAwareBudget());
             secondResult.Succeeded.Should().BeTrue();
         }
         finally
@@ -979,19 +990,19 @@ public class MediaDerivativeVideoTests
 
             using CancellationTokenSource holderCts = new(TimeSpan.FromMinutes(2));
             Task<VideoToolResult> holder = runner.RunFfmpegAsync(
-                ["-y", "-nostdin", "-hide_banner", "-re", "-i", source, "-f", "null", "-"],
+                HoldArgs(source),
                 TimeSpan.FromMinutes(1),
                 holderCts.Token);
 
-            await Task.Delay(400, holderCts.Token);
+            await WaitForLaneAsync(runner, NormalLane, lane => lane.Available == 0, "the holder takes the interactive lane");
 
             using CancellationTokenSource waiterCts = new(TimeSpan.FromMilliseconds(200));
             Func<Task> waiting = () => runner.RunFfprobeAsync(
                 probeArgs, TimeSpan.FromMinutes(1), waiterCts.Token, VideoToolPriority.Normal);
 
-            await waiting.Should().ThrowAsync<OperationCanceledException>();
+            await waiting.Should().ThrowAsync<OperationCanceledException>().WaitAsync(LoadAwareBudget());
 
-            await holder;
+            await CancelHolderAsync(holderCts, holder);
         }
         finally
         {
@@ -1013,27 +1024,26 @@ public class MediaDerivativeVideoTests
             string[] probeArgs = FfmpegArgvBuilder.BuildProbeArgs(source);
 
             using CancellationTokenSource cts = new(TimeSpan.FromMinutes(2));
+            using CancellationTokenSource holderCts = new(TimeSpan.FromMinutes(2));
             Task<VideoToolResult> holder = runner.RunFfmpegAsync(
-                ["-y", "-nostdin", "-hide_banner", "-re", "-i", source, "-f", "null", "-"],
+                HoldArgs(source),
                 TimeSpan.FromMinutes(1),
-                cts.Token);
+                holderCts.Token);
 
-            await Task.Delay(300, cts.Token);
+            await WaitForLaneAsync(runner, NormalLane, lane => lane.Available == 0, "the holder takes the interactive lane");
 
             using CancellationTokenSource waiterCts = new(TimeSpan.FromMilliseconds(100));
             Func<Task> waiting = () => runner.RunFfprobeAsync(
                 probeArgs, TimeSpan.FromMinutes(1), waiterCts.Token, VideoToolPriority.Normal);
-            await waiting.Should().ThrowAsync<OperationCanceledException>();
+            await waiting.Should().ThrowAsync<OperationCanceledException>().WaitAsync(LoadAwareBudget());
 
-            await holder;
+            await CancelHolderAsync(holderCts, holder);
 
             // If the cancelled waiter had leaked a permit, this probe would never be admitted.
             Task<VideoToolResult> afterCancel = runner.RunFfprobeAsync(
                 probeArgs, TimeSpan.FromSeconds(20), cts.Token, VideoToolPriority.Normal);
 
-            Task completed = await Task.WhenAny(afterCancel, Task.Delay(TimeSpan.FromSeconds(10), cts.Token));
-            completed.Should().BeSameAs(afterCancel);
-            (await afterCancel).Succeeded.Should().BeTrue();
+            (await afterCancel.WaitAsync(LoadAwareBudget())).Succeeded.Should().BeTrue();
         }
         finally
         {
@@ -1073,6 +1083,80 @@ public class MediaDerivativeVideoTests
     }
 
     // =========================================================================================
+
+    private const string NormalLane = "_normalLane";
+    private const string DerivativeLane = "_derivativeLane";
+    private const string HeavyLane = "_heavyLane";
+
+    private readonly record struct LaneCounts(int Available, int Queued);
+
+    private static string[] HoldArgs(string source) =>
+        ["-y", "-nostdin", "-hide_banner", "-re", "-stream_loop", "-1", "-i", source, "-f", "null", "-"];
+
+    private static LaneCounts LaneState(FfmpegVideoToolRunner runner, string laneField)
+    {
+        object lane = typeof(FfmpegVideoToolRunner)
+            .GetField(laneField, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(runner)!;
+        Type type = lane.GetType();
+
+        lock (lane)
+        {
+            int available = (int)type
+                .GetProperty("Available", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .GetValue(lane)!;
+            int queued = ((System.Collections.ICollection)type
+                .GetProperty("Waiters", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .GetValue(lane)!).Count;
+            return new LaneCounts(available, queued);
+        }
+    }
+
+    private static async Task WaitForLaneAsync(
+        FfmpegVideoToolRunner runner, string laneField, Func<LaneCounts, bool> reached, string because)
+    {
+        DateTime deadline = DateTime.UtcNow + LoadAwareBudget();
+        while (!reached(LaneState(runner, laneField)))
+        {
+            if (DateTime.UtcNow >= deadline)
+                throw new TimeoutException("the gate never reached the expected state: " + because);
+
+            await Task.Delay(10);
+        }
+    }
+
+    private static async Task CancelHolderAsync(CancellationTokenSource holderCts, Task<VideoToolResult> holder)
+    {
+        holderCts.Cancel();
+        await SwallowCancellationAsync(holder);
+    }
+
+    private static async Task SwallowCancellationAsync(Task<VideoToolResult> holder)
+    {
+        try
+        {
+            await holder;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private static TimeSpan LoadAwareBudget(double secondsAtRest = 10)
+    {
+        double load;
+        try
+        {
+            string[] parts = File.ReadAllText("/proc/loadavg").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            load = double.Parse(parts[0], CultureInfo.InvariantCulture);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or FormatException or IndexOutOfRangeException)
+        {
+            load = Environment.ProcessorCount;
+        }
+
+        return TimeSpan.FromSeconds(Math.Max(secondsAtRest, load));
+    }
 
     private static byte[] BuildPcm(int frames, int channels, Func<int, int, short> sample)
     {

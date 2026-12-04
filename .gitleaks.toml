@@ -51,6 +51,20 @@ paths = [
   '''^api/config/config_test\.go$''',
 ]
 
+# The edit-timeline tests build a fake signing key from the literal placeholder `0123456789abcdef`.
+# This allows ONLY that placeholder in these two files (the shape of a synthetic test key), so a real
+# key added to either file later is still reported.
+[[allowlists]]
+description = "Edit-timeline tests: the literal placeholder 0123456789abcdef is synthetic, never a credential."
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = [
+  '''^inference/tests/ReelBolt\.WorkflowEngine\.Tests/EditTimelinesControllerTests\.cs$''',
+  '''^inference/tests/ReelBolt\.WorkflowEngine\.Tests/PublicApi/PublicEditTimelinesTests\.cs$''',
+]
+regexTarget = "match"
+regexes = ['''0123456789abcdef''']
+
 [[allowlists]]
 description = "Synthetic test inputs: a fake bearer token against a local test proxy, and a curl against a loopback URL (no credential in either)."
 targetRules = ["curl-auth-header", "curl-auth-user"]
@@ -64,4 +78,16 @@ description = "False positive: tuple deconstruction of a test helper result, no 
 targetRules = ["linkedin-client-id"]
 paths = [
   '''^inference/tests/ReelBolt\.WorkflowEngine\.Tests/SocialPublishing/SocialLinkedInAdapterTests\.cs$''',
+]
+
+[[allowlists]]
+description = "Lint message keys in the step-graph linter: 'messageKey: \"WL035.undeclared\"' is a translation key, not a credential (entropy hit). Bound to this one file AND this exact shape; any other value on that path is still scanned."
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = [
+  '''^inference/src/ReelBolt\.Shared/Workflows/Lint/StepGraphLinter\.cs$''',
+]
+regexTarget = "match"
+regexes = [
+  '''^messageKey: "WL[0-9]{3}\.[A-Za-z]+"$''',
 ]

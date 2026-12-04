@@ -13,15 +13,15 @@ import (
 	"os"
 	"strings"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/telemetry"
-	"github.com/vecchiotom/reelbolt/runner/internal/update"
+	"github.com/ReelBolt/reelbolt/runner/internal/telemetry"
+	"github.com/ReelBolt/reelbolt/runner/internal/update"
 )
 
 // The -ldflags a release build is stamped with.
 //
 // A MAIN PACKAGE IS ADDRESSED AS "main.X", NOT BY ITS IMPORT PATH. This is the
 // trap that cost an afternoon here: "-X main.Version=1.4.2" sets the daemon's
-// version, and "-X github.com/vecchiotom/reelbolt/runner/cmd/reelbolt-runner
+// version, and "-X github.com/ReelBolt/reelbolt/runner/cmd/reelbolt-runner
 // .Version=1.4.2" is accepted, recorded in the binary's build settings, and
 // silently ignored - the binary still reports "dev". A library package is the
 // other way round: the update keys below are addressed by full path and that is
@@ -35,10 +35,10 @@ import (
 const (
 	mainVersionVar = "main.Version"
 	mainFontsetVar = "main.FontsetVersion"
-	currentVar     = "github.com/vecchiotom/reelbolt/runner/internal/update.ReleaseKeyCurrentHex"
-	nextVar        = "github.com/vecchiotom/reelbolt/runner/internal/update.ReleaseKeyNextHex"
+	currentVar     = "github.com/ReelBolt/reelbolt/runner/internal/update.ReleaseKeyCurrentHex"
+	nextVar        = "github.com/ReelBolt/reelbolt/runner/internal/update.ReleaseKeyNextHex"
 	// telemetryVar is the crash collector's address (runner/internal/telemetry).
-	telemetryVar = "github.com/vecchiotom/reelbolt/runner/internal/telemetry.CollectorEndpoint"
+	telemetryVar = "github.com/ReelBolt/reelbolt/runner/internal/telemetry.CollectorEndpoint"
 )
 
 // TelemetryStampEnv overrides the collector address "ldflags" stamps when no

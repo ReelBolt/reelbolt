@@ -192,6 +192,67 @@ public class GreenScreenToolsTests
         rig.Db.WorkflowExecutions.Should().BeEmpty("ExecuteWorkflow stays the run gate");
     }
 
+    private static readonly JsonSerializerOptions FitJson = new(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
+
+    [Theory]
+    [InlineData(null, InsertContentFit.Cover)]
+    [InlineData("cover", InsertContentFit.Cover)]
+    [InlineData("contain", InsertContentFit.Contain)]
+    [InlineData("Stretch", InsertContentFit.Stretch)]
+    public async Task Apply_writes_the_fit_with_cover_as_the_default(string? fit, InsertContentFit expected)
+    {
+        using Rig rig = new();
+        Dictionary<string, object?> propose = rig.Args(rig.Plate.Id, rig.ScreenContent);
+        if (fit is not null) propose["fit"] = fit;
+        string token = (await rig.CallAsync("ProposeGreenScreenInsert", propose)).GetProperty("confirmationToken").GetString()!;
+        Dictionary<string, object?> apply = rig.Args(rig.Plate.Id, rig.ScreenContent, token: token);
+        if (fit is not null) apply["fit"] = fit;
+
+        await rig.CallAsync("ApplyGreenScreenInsert", apply);
+
+        VideoCompileStepConfig compile = JsonSerializer.Deserialize<VideoCompileStepConfig>(rig.Db.WorkflowSteps.Single(s => s.StepType == StepType.VideoCompile).VideoCompileConfigJson!, FitJson)!;
+        compile.InsertFit.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task A_token_for_one_fit_is_refused_for_another()
+    {
+        using Rig rig = new();
+        Dictionary<string, object?> propose = rig.Args(rig.Plate.Id, rig.ScreenContent);
+        propose["fit"] = "contain";
+        string token = (await rig.CallAsync("ProposeGreenScreenInsert", propose)).GetProperty("confirmationToken").GetString()!;
+
+        JsonElement result = await rig.CallAsync("ApplyGreenScreenInsert", rig.Args(rig.Plate.Id, rig.ScreenContent, token: token));
+
+        result.GetProperty("error").GetString().Should().NotBeNullOrWhiteSpace();
+        rig.Db.WorkflowDefinitions.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_unknown_fit_is_refused_with_the_valid_choices_and_writes_nothing()
+    {
+        using Rig rig = new();
+        Dictionary<string, object?> args = rig.Args(rig.Plate.Id, rig.ScreenContent);
+        args["fit"] = "zoom";
+
+        JsonElement result = await rig.CallAsync("ProposeGreenScreenInsert", args);
+
+        result.GetProperty("error").GetString().Should().Contain("\"zoom\"").And.Contain("cover").And.Contain("contain").And.Contain("stretch");
+        result.GetProperty("code").GetString().Should().Be("INVALID_REQUEST");
+        rig.Db.WorkflowDefinitions.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Propose_summary_says_the_fit_in_words()
+    {
+        using Rig rig = new();
+        Dictionary<string, object?> args = rig.Args(rig.Plate.Id, rig.ScreenContent);
+        args["fit"] = "contain";
+
+        (await rig.CallAsync("ProposeGreenScreenInsert", args)).GetProperty("summary").GetString().Should().Contain("whole picture is kept, with black bars");
+        (await rig.CallAsync("ProposeGreenScreenInsert", rig.Args(rig.Plate.Id, rig.ScreenContent))).GetProperty("summary").GetString().Should().Contain("fills the whole screen");
+    }
+
     [Fact]
     public async Task Apply_records_the_workflow_as_made_by_the_assistant_in_this_thread()
     {

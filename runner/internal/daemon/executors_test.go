@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/governor"
-	"github.com/vecchiotom/reelbolt/runner/internal/runtime"
+	"github.com/ReelBolt/reelbolt/runner/internal/governor"
+	"github.com/ReelBolt/reelbolt/runner/internal/runtime"
 )
 
 // The media package's container runner sets no resource flags of its own, so

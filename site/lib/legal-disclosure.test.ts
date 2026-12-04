@@ -349,7 +349,7 @@ test('the Privacy Policy and the provider table cover objects, pictures, the lib
   const fal = PROVIDER_DATA_HANDLING.find((row) => row.vendor.startsWith('fal.ai'));
   assert.ok(fal);
   for (const need of ['reference-to-video', 'composing a scene picture', 'picture editor', 'cutting an object out of a video', 'lip-sync',
-    'Alibaba (Wan)', 'Google (Veo and the picture-edit model)', 'MiniMax for lip-sync', 'Kuaishou (Kling)', 'Meta (Segment Anything)', 'through fal.ai']) {
+    'Alibaba (Wan)', 'Google (Veo and the picture-edit model)', 'MiniMax for lip-sync', 'Kuaishou (Kling)', 'Shengshu (Vidu)', 'ElevenLabs', 'through fal.ai']) {
     assert.ok(fal.sent.includes(need), `the fal.ai row says: ${need}`);
   }
   assert.ok(PROVIDER_DATA_HANDLING.find((row) => row.vendor.startsWith('OpenAI'))?.sent.includes('up to six stills of that video and every frame that was cut out'));
@@ -675,11 +675,11 @@ test('the storage inventory lists the visit marker and withdrawal removes it', (
 });
 
 test('the legal documents carry their own current revision date', () => {
-  // Both moved together on November 17th, 2026 (avatars of objects, pictures, the workspace avatar library).
-  // The Terms page's visible date then moved to November 24th, 2026 for the AGPL clarification;
-  // its stored version stays 2026-11-17.
-  assert.equal(LAST_UPDATED, 'November 17th, 2026');
-  assert.equal(TERMS_LAST_UPDATED, 'November 24th, 2026');
+  // Both moved together on November 27th, 2026 (the Data Processing Agreement: Privacy Section 15, Terms Section 10).
+  // Before that: both 2026-11-17, and the Terms page's visible date November 24th, 2026 for the AGPL clarification.
+  // The Privacy Policy alone moved on November 28th, 2026 (transcription sends the whole audio track).
+  assert.equal(LAST_UPDATED, 'November 30th, 2026');
+  assert.equal(TERMS_LAST_UPDATED, 'November 27th, 2026');
   assert.match(termsPage, /\{TERMS_LAST_UPDATED\}/);
   assert.match(privacyPage, /\{LAST_UPDATED\}/);
 });
@@ -941,4 +941,37 @@ test('the footer and the Terms link both new legal pages', () => {
     assert.ok(siteFooter.includes(`href="${href}"`), `footer missing ${href}`);
     assert.ok(termsPage.includes(`href="${href}"`), `terms missing ${href}`);
   }
+});
+
+test('the Privacy Policy and the vendor table disclose what goes to the transcription provider', () => {
+  const flat = privacyPage.replace(/\s+/g, ' ');
+  // Transcripts of video and audio files: the whole track.
+  assert.match(flat, /whole audio track, not just/);
+  assert.match(flat, /Today that is fal\.ai, which serves ElevenLabs&apos; speech-to-text model; it can also be OpenAI&apos;s Whisper or Fish Audio\./);
+  assert.match(flat, /Each provider processes that audio under its own terms, including how long it keeps a copy — we do not control that retention and we name each provider we use in Section 6\./);
+  assert.match(flat, /A transcript&apos;s audio goes in WAV chunks, with a language hint when one is set/);
+  assert.match(flat, /The picture and the original video file are not sent/);
+  // Voice-over lines, for word timing.
+  assert.match(flat, /each generated voice-over line, which may be a cloned voice, to the same provider to time its words/);
+  assert.match(flat, /a voice-over line goes whole/);
+  // Recordings for a cloned voice on a self-hosted voice server.
+  assert.match(flat, /on a self-hosted voice server the recordings you give for a cloned voice/);
+  assert.match(flat, /a cloned-voice recording goes as you uploaded it, with its file name/);
+
+  const rows = (name: string) => PROVIDER_DATA_HANDLING.find((r) => r.vendor.startsWith(name))!.sent;
+  const openai = rows('OpenAI');
+  assert.match(openai, /whole audio track goes to the workspace's transcription provider/);
+  assert.match(openai, /language hint when one is set/);
+  assert.match(openai, /each generated voice-over line goes there too, whole, to time its words/);
+  assert.match(openai, /On a self-hosted voice server, the recording given for a cloned voice is also sent to it/);
+  assert.match(openai, /OpenAI or Azure OpenAI when one of them is the provider/);
+  const fish = rows('Fish Audio');
+  assert.match(fish, /whole audio track goes here in WAV chunks with a language hint when one is set/);
+  assert.match(fish, /each generated voice-over line goes here whole to time its words/);
+  assert.match(fish, /for a cloned voice the reference recording you supply/);
+  const fal = rows('fal.ai');
+  assert.match(fal, /For transcription, the whole audio track of a video or audio file you ask to transcribe goes to fal/);
+  assert.match(fal, /in WAV chunks with a language hint when one is set and without the picture/);
+  assert.match(fal, /each generated voice-over line goes whole to time its words/);
+  assert.match(fal, /ElevenLabs' speech-to-text model runs behind fal/);
 });

@@ -206,8 +206,11 @@ export function respanItem(item: Item, shift: number, start: number, end: number
     case 'titleClip':
       // A cut title keeps everything it carries (text, template, pad position, transform); only its time moves.
       return { ...item, id, recordIn: newIn, recordOut: newOut, ...(item.transform ? { transform: shiftTransform(item.transform, shift) } : {}) };
+    case 'generatorClip':
+      // C2: the opacity keys are timeline frames, so they move with the clip like the C# flattener's.
+      return { ...item, id, recordIn: newIn, recordOut: newOut, ...(item.opacity ? { opacity: shiftKeys(item.opacity, shift) } : {}) };
     case 'insertClip':
-      return { ...item, id, recordIn: newIn, recordOut: newOut, quad: shiftKeys(item.quad, shift) };
+      return { ...item, id, recordIn: newIn, recordOut: newOut, quad: shiftKeys(item.quad, shift), ...(item.plates ? { plates: item.plates.map((p) => ({ ...p, quad: shiftKeys(p.quad, shift) })) } : {}) };
     case 'transition':
       // Half a transition is not a transition: a clipped one is dropped and the cut stays hard.
       if (headTrim !== 0 || tailTrim !== 0) return null;

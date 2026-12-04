@@ -84,17 +84,18 @@ public sealed class AssistantVideoEventsTools
         if (!allowance.TryTake())
             return VideoEventReadAllowance.LimitJson;
 
-        VideoAnalysisArtifact? artifact = await LoadAsync(project.Id, executionId, ct);
+        VideoAnalysisArtifact? artifact = await LoadArtifactAsync(_db, _storage, _logger, project.Id, executionId, ct);
         return artifact is null ? System.Text.Json.JsonSerializer.Serialize(new { error = NoEventsMessage }) : read(artifact);
     }
 
     /// <summary>The newest VideoAnalyze artifact with events of the project (or of one of its runs), or null.</summary>
-    private async Task<VideoAnalysisArtifact?> LoadAsync(Guid projectId, Guid? executionId, CancellationToken ct)
+    internal static async Task<VideoAnalysisArtifact?> LoadArtifactAsync(
+        InferenceApiDbContext db, IFileStorageService storage, ILogger? logger, Guid projectId, Guid? executionId, CancellationToken ct)
     {
         string prefix = $"projects/{projectId}/agentFiles/video-analysis/";
         try
         {
-            IQueryable<WorkflowStepResult> query = _db.WorkflowStepResults.AsNoTracking()
+            IQueryable<WorkflowStepResult> query = db.WorkflowStepResults.AsNoTracking()
                 .Where(r => r.WorkflowExecution.ProjectId == projectId &&
                             r.WorkflowStep.StepType == StepType.VideoAnalyze &&
                             r.SupersededAt == null &&
@@ -112,9 +113,9 @@ public sealed class AssistantVideoEventsTools
             // The newest analysis that actually found events (a run with the events switched off has none).
             foreach (string? key in keys)
             {
-                if (string.IsNullOrEmpty(key) || await Services.Outputs.OutputGate.IsKeyHeldAsync(_db, projectId, key, ct))
+                if (string.IsNullOrEmpty(key) || await Services.Outputs.OutputGate.IsKeyHeldAsync(db, projectId, key, ct))
                     continue;
-                await using Stream stream = await _storage.DownloadAsync(projectId, key, ct);
+                await using Stream stream = await storage.DownloadAsync(projectId, key, ct);
                 VideoAnalysisArtifact? artifact = await System.Text.Json.JsonSerializer.DeserializeAsync<VideoAnalysisArtifact>(
                     stream, VideoEventReader.ArtifactJsonOptions, ct);
                 if (artifact?.Events is { Count: > 0 })
@@ -123,7 +124,7 @@ public sealed class AssistantVideoEventsTools
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(ex, "Could not read a video-analysis artifact for project {ProjectId}", projectId);
+            logger?.LogWarning(ex, "Could not read a video-analysis artifact for project {ProjectId}", projectId);
         }
 
         return null;

@@ -105,6 +105,14 @@ export function readOAuthResourceConfig(
         `${JSON.stringify(issuer.origin)}.`
     );
   }
+  // The listing endpoints are `{resource}/{id}` and the server routes the literal `/mcp`.
+  if (resource.pathname.replace(/\/+$/, "") !== "/mcp" || resource.search || resource.hash) {
+    throw new OAuthConfigError(
+      `${MCP_PUBLIC_URL_ENV} must have the path /mcp (e.g. https://host/mcp), got ` +
+        `${JSON.stringify(resource.origin + resource.pathname)}. The per-listing endpoints ` +
+        `are /mcp/{listingId} and the server only serves that path.`
+    );
+  }
   return {
     // One trailing slash is not part of the identifier: RFC 9728 comparison and the
     // SDK's own resource comparison both ignore it, so it is dropped here rather than
@@ -226,8 +234,42 @@ export function withAuthFailureTracking(client: ReelBoltApiClient): ReelBoltApiC
     }
   }
   return {
-    catalog: (token) => track(() => client.catalog(token)),
-    callTool: (name, toolArguments, context, token) =>
-      track(() => client.callTool(name, toolArguments, context, token)),
+    catalog: (token, listing) => track(() => client.catalog(token, listing)),
+    callTool: (name, toolArguments, context, token, listing) =>
+      track(() => client.callTool(name, toolArguments, context, token, listing)),
   };
+}
+
+/** The closed set of connector-directory listing ids; each has its own `/mcp/{id}` endpoint. */
+export const MCP_LISTING_IDS = [
+  "claude",
+  "chatgpt",
+  "microsoft",
+  "gemini",
+  "cursor",
+  "vscode",
+  "community",
+] as const;
+
+export function isListingId(id: string): boolean {
+  return (MCP_LISTING_IDS as readonly string[]).includes(id);
+}
+
+/** Resource identifier of one listing endpoint: `{public MCP URL}/{listingId}`. */
+export function listingResourceUrl(config: OAuthResourceConfig, listing: string): string {
+  return `${config.resourceUrl}/${listing}`;
+}
+
+/** The RFC 9728 document of one listing endpoint; only `resource` differs from the root one. */
+export function buildListingProtectedResourceMetadata(
+  config: OAuthResourceConfig,
+  listing: string
+): ProtectedResourceMetadata {
+  return { ...buildProtectedResourceMetadata(config), resource: listingResourceUrl(config, listing) };
+}
+
+/** Metadata URL a listing endpoint's 401 challenge points at (path-suffixed per RFC 9728 §3.1). */
+export function listingMetadataUrl(config: OAuthResourceConfig, listing: string): string {
+  const { origin, pathname } = new URL(listingResourceUrl(config, listing));
+  return new URL(`${PROTECTED_RESOURCE_METADATA_PATH}${pathname}`, origin).href;
 }

@@ -2,8 +2,8 @@
 
 import { Alert, List, Text } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
-import { warningTitle, type RunWarning } from '@/lib/utils/run-summary';
-import { useT } from '@/i18n';
+import { warningMessage, warningTitle, type RunWarning } from '@/lib/utils/run-summary';
+import { useFormat, useT } from '@/i18n';
 
 /**
  * A run's customer warnings (contract C1) as one yellow alert: a run can finish "successfully" and
@@ -12,8 +12,10 @@ import { useT } from '@/i18n';
  */
 export function RunWarningsAlert({ warnings, compact = false }: { warnings: RunWarning[]; compact?: boolean }) {
   const t = useT('outputs.warnings');
+  const tr = useT();
+  const { locale } = useFormat();
   if (warnings.length === 0) return null;
-  const title = warnings.length === 1 ? warningTitle(warnings[0].code) : t('many', { count: warnings.length });
+  const title = warnings.length === 1 ? warningTitle(warnings[0].code, tr) : t('many', { count: warnings.length });
   return (
     <Alert
       color="yellow"
@@ -24,13 +26,13 @@ export function RunWarningsAlert({ warnings, compact = false }: { warnings: RunW
       p={compact ? 'xs' : undefined}
     >
       {warnings.length === 1 ? (
-        <Text size="sm">{warnings[0].message}</Text>
+        <Text size="sm">{warningMessage(warnings[0], tr, locale)}</Text>
       ) : (
         <List size="sm" spacing={4}>
           {warnings.map((w) => (
             <List.Item key={`${w.code}:${w.message}`}>
-              <Text span size="sm" fw={600}>{warningTitle(w.code)}: </Text>
-              <Text span size="sm">{w.message}</Text>
+              <Text span size="sm" fw={600}>{warningTitle(w.code, tr)}: </Text>
+              <Text span size="sm">{warningMessage(w, tr, locale)}</Text>
             </List.Item>
           ))}
         </List>

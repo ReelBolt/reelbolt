@@ -322,7 +322,8 @@ public class FalAiImageCatalogTests
             // Appended by the video-enhance vendor layer: hosted upscaling and frame interpolation on the same queue contract.
             InferenceProviderCapability.VideoUpscale, InferenceProviderCapability.FrameInterpolation, InferenceProviderCapability.VideoOutpaint,
             // Appended by the avatar-lipsync-capability initiative: talking-head lip-sync on the same queue contract.
-            InferenceProviderCapability.LipSync
+            InferenceProviderCapability.LipSync,
+            InferenceProviderCapability.Transcription
         ];
 
         ProviderCapabilityUsage.ServableByKind[InferenceProviderKind.FalAi].Should().BeEquivalentTo(expected);

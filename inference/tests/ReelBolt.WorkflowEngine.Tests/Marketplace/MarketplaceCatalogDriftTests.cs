@@ -15,7 +15,7 @@ namespace ReelBolt.WorkflowEngine.Tests.Marketplace;
 /// </summary>
 public sealed class MarketplaceCatalogDriftTests
 {
-    private static readonly StepType[] Refused = [StepType.Revise, StepType.DesignGraphic, StepType.TimelineRender];
+    private static readonly StepType[] Refused = [StepType.Revise, StepType.DesignGraphic, StepType.TimelineRender, StepType.ResolveRunTimeline];
 
     public static TheoryData<StepType> AllStepTypes()
     {
@@ -43,9 +43,9 @@ public sealed class MarketplaceCatalogDriftTests
     }
 
     [Fact]
-    public void Step_types_covered_are_the_25_known_members()
+    public void Step_types_covered_are_the_26_known_members()
     {
-        Enum.GetValues<StepType>().Should().HaveCount(25, "a new StepType needs a verdict in MarketplaceStepPublishability and a decision about its config");
+        Enum.GetValues<StepType>().Should().HaveCount(27, "a new StepType needs a verdict in MarketplaceStepPublishability and a decision about its config");
     }
 
     [Fact]

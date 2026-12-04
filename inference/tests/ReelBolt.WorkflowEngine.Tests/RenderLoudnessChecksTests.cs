@@ -57,7 +57,7 @@ public sealed class RenderLoudnessChecksTests
     [Fact]
     public void TimelineRender_has_a_revision_tag()
     {
-        DeterministicStepRevisions.For(StepType.TimelineRender).Should().Be("2026-11-10.loudness-checks-1");
+        DeterministicStepRevisions.For(StepType.TimelineRender).Should().Be("2026-11-10.loudness-checks-1+motion-timeline-carry-1");
     }
 
     [Fact]

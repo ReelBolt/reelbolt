@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using ReelBolt.Shared.Editing;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.WorkflowEngine.Execution.StepExecutors;
 
 namespace ReelBolt.WorkflowEngine.Services.Video.TimelineRender;
 
@@ -43,6 +44,9 @@ public static class AudioMixBuilder
 {
     public const string MixFileName = "program-mix.wav";
 
+    /// <summary>A mix graph longer than this goes to <c>-filter_complex_script</c> (one argv element is capped near 128 KB).</summary>
+    public const int MaxInlineGraphChars = 60_000;
+
     private static readonly Regex LoudnormJson = new(@"\{[^{}]*""input_i""[^{}]*\}", RegexOptions.Compiled | RegexOptions.Singleline);
 
     /// <summary>Builds the mix argv. <paramref name="outputPath"/> receives 16-bit PCM WAV.</summary>
@@ -53,7 +57,9 @@ public static class AudioMixBuilder
         string outputPath,
         int threads,
         IReadOnlyList<Track>? tracks = null,
-        IReadOnlyList<AudioBus>? buses = null)
+        IReadOnlyList<AudioBus>? buses = null,
+        ProgramFades? fades = null,
+        string? audioLayout = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(target);
@@ -64,6 +70,8 @@ public static class AudioMixBuilder
         List<string> args = ["-y", "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", Num(threads)];
         List<string> graph = [];
 
+        string layout = EffectiveLayout(audioLayout, plan, assets, tracks, buses);
+        string layoutName = ProgramAudioLayout.FfmpegName(layout);
         MixRouting routing = Route(plan, assets, tracks, buses);
         List<AudioClipPlan> clips = routing.Clips;
         Dictionary<int, Track> processedTracks = routing.ProcessedTracks;
@@ -88,14 +96,15 @@ public static class AudioMixBuilder
             string retime = Atempo(rate);
             string gain = GainFilter(clip, fps);
             string channels = ChannelMapFilter(clip.Clip.ChannelMap);
+            string delay = layout == ProgramAudioLayout.Stereo ? $"adelay={delayMs}|{delayMs}" : $"adelay={delayMs}:all=1";
             graph.Add(
                 $"[{i}:a]atrim=duration={Num(sourceSpanSec)},asetpts=PTS-STARTPTS,{reverse}aresample={target.SampleRate}," +
-                $"aformat=channel_layouts=stereo,{channels}{retime}{gain}adelay={delayMs}|{delayMs},apad=whole_dur={Num(programSec)}[a{i}]");
+                $"aformat=channel_layouts={layoutName},{channels}{retime}{gain}{delay},apad=whole_dur={Num(programSec)}[a{i}]");
         }
 
         if (clips.Count == 0)
         {
-            graph.Add($"anullsrc=r={target.SampleRate}:cl=stereo,atrim=duration={Num(programSec)}[aout]");
+            graph.Add($"anullsrc=r={target.SampleRate}:cl={layoutName},atrim=duration={Num(programSec)}[aout]");
         }
         else if (!useBuses)
         {
@@ -146,8 +155,41 @@ public static class AudioMixBuilder
             graph.Add($"{busMix},atrim=duration={Num(programSec)},asetpts=PTS-STARTPTS[aout]");
         }
 
-        args.AddRange(["-filter_complex", string.Join(';', graph), "-map", "[aout]", "-c:a", "pcm_s16le", "-ar", Num(target.SampleRate), "-ac", "2", outputPath]);
+        // The program's own start and end fades are the last stage of the mix (the compile's are, too), before any loudness target.
+        if (ProgramFadeStages.Audio(fades, programSec) is { Length: > 0 } fadeStages)
+        {
+            graph[^1] = graph[^1][..^"[aout]".Length] + "[aprog]";
+            graph.Add($"[aprog]{fadeStages}[aout]");
+        }
+
+        string graphText = string.Join(';', graph);
+        if (graphText.Length > MaxInlineGraphChars)
+        {
+            // A dense duck curve makes the graph too long for one argv element: ffmpeg reads it from a script beside the output.
+            string scriptPath = outputPath + ".filtergraph";
+            File.WriteAllText(scriptPath, graphText);
+            args.AddRange(["-filter_complex_script", scriptPath]);
+        }
+        else
+        {
+            args.AddRange(["-filter_complex", graphText]);
+        }
+
+        args.AddRange(["-map", "[aout]", "-c:a", "pcm_s16le", "-ar", Num(target.SampleRate), "-ac", Num(ProgramAudioLayout.Channels(layout)), outputPath]);
         return args;
+    }
+
+    /// <summary>
+    /// The layout the mix and the final encode use: the program's own word when the sound has nothing that needs two channels (a clip's channel
+    /// map, a track or bus pan), stereo otherwise. A document with no word is delivered as stereo, as it always was.
+    /// </summary>
+    public static string EffectiveLayout(
+        string? audioLayout, RenderPlan plan, IReadOnlyDictionary<AssetRef, LocalAsset> assets, IReadOnlyList<Track>? tracks, IReadOnlyList<AudioBus>? buses)
+    {
+        if (audioLayout is null or ProgramAudioLayout.Stereo || !ProgramAudioLayout.Words.Contains(audioLayout)) return ProgramAudioLayout.Stereo;
+        bool needsTwo = (tracks ?? []).Any(t => t.Pan != 0) || (buses ?? []).Any(b => b.Pan != 0)
+            || Route(plan, assets, tracks, buses).Clips.Any(c => c.Clip.ChannelMap is not null and not "stereo");
+        return needsTwo ? ProgramAudioLayout.Stereo : audioLayout;
     }
 
     /// <summary>
@@ -230,7 +272,7 @@ public static class AudioMixBuilder
 
     private static int KeyframedGainCount(MixRouting routing, IReadOnlyList<Track>? tracks) =>
         routing.Clips.Count(c => c.Clip.GainDb?.Keys is { Count: > 1 })
-        + (routing.UseBuses ? routing.Clips.Select(c => c.TrackIndex).Distinct().Count(i => tracks![i].GainDb?.Keys is { Count: > 1 }) : 0)
+        + (routing.UseBuses ? routing.Clips.Select(c => c.TrackIndex).Distinct().Count(i => tracks![i].GainDb?.Keys is { Count: > 1 }) + routing.Clips.Select(c => c.TrackIndex).Distinct().Count(i => tracks![i].Duck?.Keys is { Count: > 1 }) : 0)
         + (routing.RoutedTracks.Count > 0 ? routing.BusById.Values.Count(b => b.GainDb?.Keys is { Count: > 1 }) : 0);
 
     /// <summary>
@@ -262,6 +304,8 @@ public static class AudioMixBuilder
         if (track.Pan != 0) return true;
         if (track.Eq is { } eq && (eq.LowCutHz is not null || eq.HighCutHz is not null || eq.Bands is { Count: > 0 })) return true;
         if (track.GainDb is { } gain && (gain.Value != 0 || gain.Keys is { Count: > 0 })) return true;
+        if (track.Duck is { } duck && (duck.Value != 0 || duck.Keys is { Count: > 0 })) return true;
+        if (track.MutedSpans is { Count: > 0 }) return true;
         if (HasChannelProcessing(track.Dynamics, track.Denoise, track.Leveler)) return true;
         return false;
     }
@@ -278,10 +322,10 @@ public static class AudioMixBuilder
     /// padding filters.
     /// </summary>
     public static string TrackChain(Track track, long rangeStartFrame, double fps) =>
-        ChannelChain(track.GainDb, track.Pan, track.Eq, track.Dynamics, track.Denoise, track.Leveler, rangeStartFrame, fps);
+        ChannelChain(track.GainDb, track.Pan, track.Eq, track.Dynamics, track.Denoise, track.Leveler, rangeStartFrame, fps, track.Duck, track.MutedSpans);
 
     /// <summary>P8: the chain of a track or a bus — one definition for both.</summary>
-    public static string ChannelChain(Keyframed<double>? gainDb, double pan, TrackEq? eq, AudioDynamics? dynamics, AudioDenoise? denoise, AudioLeveler? leveler, long rangeStartFrame, double fps)
+    public static string ChannelChain(Keyframed<double>? gainDb, double pan, TrackEq? eq, AudioDynamics? dynamics, AudioDenoise? denoise, AudioLeveler? leveler, long rangeStartFrame, double fps, Keyframed<double>? duck = null, IReadOnlyList<MutedSpan>? mutedSpans = null)
     {
         List<string> parts = [];
 
@@ -298,6 +342,31 @@ public static class AudioMixBuilder
             {
                 parts.Add($"volume={Num(Math.Clamp(gain.Value, -60.0, 20.0))}dB");
             }
+        }
+
+        // voice-duck keys (dB) are a second automation curve on the same bus, kept apart from the fader.
+        if (duck?.Keys is { Count: > 0 } duckKeys)
+        {
+            // A duck curve may carry up to MaxDenseKeyframes keys (the balanced tree is log2 deep); the graph then goes to a script file.
+            // At the -60 dB floor the gain is true silence (a mute), not a very quiet signal: st/ld keep the curve in the graph once.
+            string db = KeyframeExpressionBuilder.Build(duckKeys, duck.Value, rangeStartFrame, fps, maxKeys: EditTimelineValidator.MaxDenseKeyframes);
+            parts.Add($"volume='st(0,{db});if(lte(ld(0),{Num(DuckSolver.MuteDb + 0.1)}),0,{KeyframeExpressionBuilder.DbToLinear("ld(0)")})':eval=frame");
+        }
+        else if (duck is { Value: not 0 } staticDuck)
+        {
+            parts.Add(staticDuck.Value <= DuckSolver.MuteDb + 0.1 ? "volume=0" : $"volume={Num(Math.Clamp(staticDuck.Value, -60.0, 0.0))}dB");
+        }
+
+        if (mutedSpans is { Count: > 0 })
+        {
+            double rangeStartSec = rangeStartFrame / fps;
+            IReadOnlyList<(double StartSec, double EndSec)> spans =
+                [.. mutedSpans
+                    .Where(m => m is not null && m.StartFrame >= 0 && m.EndFrame > m.StartFrame)
+                    .Take(EditTimelineValidator.MaxMutedSpansPerTrack)
+                    .Select(m => (m.StartFrame / fps - rangeStartSec, m.EndFrame / fps - rangeStartSec))];
+            if (spans.Count > 0)
+                parts.Add($"volume='{VideoCompileStepExecutor.BuildSilenceTrimMuteExpression(spans)}':eval=frame");
         }
 
         if (pan != 0)
@@ -438,51 +507,40 @@ public static class AudioMixBuilder
     /// The <c>volume</c> filter for a clip's static or keyframed gain times its fade ramps (P5), or
     /// empty at unity with no fades.
     /// </summary>
-    public static string GainFilter(AudioClipPlan clip, double fps)
+    public static string GainFilter(AudioClipPlan clip, double fps) =>
+        // a ducked media overlay sums in at VideoCompile's Balanced mixed level (-6 dB).
+        (clip.Duck ? "volume=-6dB," : string.Empty) + GainFilterCore(clip, fps);
+
+    private static string GainFilterCore(AudioClipPlan clip, double fps)
     {
+        List<string> parts = [];
         Keyframed<double>? gain = clip.Clip.GainDb;
-        string? fades = FadeExpression(clip, fps);
-
-        if (gain is null && fades is null) return string.Empty;
-
         if (gain?.Keys is { Count: > 0 } keys)
         {
             // t = 0 is the clip's own first sample (after atrim/asetpts), which is timeline frame
             // clip.StartFrame; keyframes are authored in timeline frames.
             string db = KeyframeExpressionBuilder.Build(keys, gain.Value, clip.StartFrame, fps);
-            string linear = KeyframeExpressionBuilder.DbToLinear(db);
-            return fades is null ? $"volume='{linear}':eval=frame," : $"volume='{linear}*{fades}':eval=frame,";
+            parts.Add($"volume='{KeyframeExpressionBuilder.DbToLinear(db)}':eval=frame");
         }
-
-        double value = gain is null ? 0.0 : Math.Clamp(gain.Value, -60.0, 20.0);
-        if (fades is null)
+        else if (gain is { } staticGain && Math.Clamp(staticGain.Value, -60.0, 20.0) != 0)
         {
-            return value == 0.0 ? string.Empty : $"volume={Num(value)}dB,";
+            parts.Add($"volume={Num(Math.Clamp(staticGain.Value, -60.0, 20.0))}dB");
         }
 
-        string linearStatic = value == 0.0 ? "1" : KeyframeExpressionBuilder.DbToLinear(Num(value));
-        return $"volume='{linearStatic}*{fades}':eval=frame,";
-    }
-
-    /// <summary>The fade-in × fade-out ramps of a planned clip as a clip-local expression in <c>t</c>, or null when there are none.</summary>
-    private static string? FadeExpression(AudioClipPlan clip, double fps)
-    {
-        List<string> factors = [];
         if (clip.FadeIn is { } fi && fi.EndFrame > fi.StartFrame)
         {
-            double t0 = (fi.StartFrame - clip.StartFrame) / fps;
-            double d = (fi.EndFrame - fi.StartFrame) / fps;
-            factors.Add($"clip((t-({Num(t0)}))/{Num(d)},0,1)");
+            double st = (fi.StartFrame - clip.StartFrame) / fps, d = (fi.EndFrame - fi.StartFrame) / fps;
+            parts.Add($"afade=t=in:st={Num(st)}:d={Num(d)}");
         }
 
         if (clip.FadeOut is { } fo && fo.EndFrame > fo.StartFrame)
         {
-            double t1 = (fo.EndFrame - clip.StartFrame) / fps;
-            double d = (fo.EndFrame - fo.StartFrame) / fps;
-            factors.Add($"clip(({Num(t1)}-t)/{Num(d)},0,1)");
+            double end = (fo.EndFrame - clip.StartFrame) / fps;
+            double d = fo.Seconds ?? (fo.EndFrame - fo.StartFrame) / fps;
+            parts.Add($"afade=t=out:st={Num(Math.Max(0, end - d))}:d={Num(d)}");
         }
 
-        return factors.Count == 0 ? null : string.Join("*", factors);
+        return parts.Count == 0 ? string.Empty : string.Join(",", parts) + ",";
     }
 
     /// <summary>First <c>loudnorm</c> pass: measure only (writes nothing).</summary>
@@ -541,7 +599,8 @@ public static class AudioMixBuilder
         $"loudnorm=I={Num(targets.TargetLufs)}:TP={Num(targets.TruePeakDbtp)}:LRA={Num(targets.LoudnessRange)}:" +
         $"measured_I={Num(measured.InputIntegratedLufs)}:measured_TP={Num(measured.InputTruePeakDbtp)}:" +
         $"measured_LRA={Num(measured.InputLoudnessRange)}:measured_thresh={Num(measured.InputThreshold)}:" +
-        $"offset={Num(measured.TargetOffset)}:linear=true:print_format=summary",
+        $"offset={Num(measured.TargetOffset)}:linear=true:print_format=summary" +
+        $",alimiter=limit={Num(LoudnessNormalizer.LimiterCeiling(targets.TruePeakDbtp))}:level=false:latency=true",
         "-ar", Num(sampleRate), "-c:a", "pcm_s16le", outputPath
     ];
 

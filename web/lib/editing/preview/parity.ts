@@ -77,6 +77,8 @@ export interface ParitySummary {
   worst: ParityClass;
   renderRequiredCount: number;
   approximateCount: number;
+  /** C2: findings that belong to the document, not an item (track duck keys, program settings). */
+  documentFindings?: ParityFinding[];
 }
 
 const RANK: Record<ParityClass, number> = { faithful: 0, approximate: 1, renderRequired: 2 };
@@ -92,7 +94,7 @@ export const BLEND_MODE_REASON = "The blend mode is previewed with the render's 
 export type ParityFeature =
   | 'speed' | 'retime' | 'channelMap' | 'audioProcessing' | 'stabilize' | 'cornerPin' | 'crop' | 'shapeMask' | 'segmentationMask'
   | 'regionEffects' | 'keyer' | 'reframe' | 'effects' | 'secondaries' | 'hdr' | 'inputProfile' | 'curvesLut' | 'gradeNodes'
-  | 'transform' | 'title' | 'caption' | 'generator' | 'insert' | 'adjustment' | 'transition' | 'compound' | 'multicam' | 'unknown';
+  | 'transform' | 'title' | 'caption' | 'generator' | 'insert' | 'speedRamp' | 'whips' | 'border' | 'overlay' | 'duck' | 'program' | 'adjustment' | 'transition' | 'compound' | 'multicam' | 'unknown';
 
 /** One thing the preview does not show exactly about an item. */
 export interface ParityFinding {
@@ -175,6 +177,11 @@ export function classifyItem(item: Item, doc?: EditTimeline, options: ParityOpti
           if (item.retimeQuality === 'opticalFlow') add('retime', 'approximate', OPTICAL_FLOW_REASON);
         }
       }
+      // C2: variable speed and the picture border are render-only.
+      if (item.speedRamp) add('speedRamp', 'renderRequired', 'A speed ramp is applied only in the render; the preview plays the clip at its average speed.');
+      if (item.whips && item.whips.length > 0) add('whips', 'renderRequired', 'A whip is applied only in the render; the preview shows the cut.');
+      if (item.overlay) add('overlay', 'renderRequired', 'A media overlay (card or picture-in-picture) is composed only in the render.');
+      if (item.border) add('border', 'renderRequired', 'A border around the picture is drawn only in the render.');
       // The channel map is heard in the live preview: the audio graph routes the channels as the render's `pan` filter does.
       // R08.6: bus routing and the dynamics stages are heard when the preview graph implements them.
       const processing = doc ? audioProcessingParity(doc, item.id, dsp) : null;
@@ -204,6 +211,8 @@ export function classifyItem(item: Item, doc?: EditTimeline, options: ParityOpti
       }
       // Region effects draw through their matte: faithful with the mask video, a box while it is made, nothing without box data.
       const regionOn = item.regionEffects?.filter((e) => e.enabled) ?? [];
+      if (regionOn.some((e) => e.effect === 'flash' || e.effect === 'glow')) add('regionEffects', 'renderRequired', 'Flash and glow region effects are applied only in the render.');
+      if (regionOn.some((e) => e.fromId || e.toId)) add('regionEffects', 'renderRequired', 'A region effect limited to a window is applied only in the render.');
       if (regionOn.length > 0 && !regionOn.every((e) => hasBoxData(e.mask, tracksFor) || outlineReady(e.mask, tracksFor))) add('regionEffects', 'renderRequired', 'The object is not loaded yet, so the preview shows the clip without its effects; the export applies them.');
       else if (regionOn.length > 0) {
         // Never faithful: the blur runs on a reduced copy, the colour maths is RGB (the render's is YUV) and the outline is a 640 px mask.
@@ -259,23 +268,28 @@ export function classifyItem(item: Item, doc?: EditTimeline, options: ParityOpti
       return conclude(found, item.blendMode !== undefined && item.blendMode !== null && item.blendMode !== 'normal' ? BLEND_MODE_REASON : 'Cut, stacking, gain, fades, reverse and hold are previewed as rendered.');
     }
     case 'titleClip':
+      if (item.box || (item.sizePolicy && item.sizePolicy !== 'fixed') || item.legibilityFloor) return single('title', 'renderRequired', 'A title box and size policy are applied only in the render; the preview shows the plain title.');
       return item.template && item.template !== 'plain'
         ? single('title', 'approximate', `The "${item.template}" template is previewed with its position, box and border; the text is rasterised by the browser, not by drawtext, so metrics may differ.`)
         : single('title', 'approximate', 'Title text is rasterised by the browser, not by drawtext; metrics may differ.');
     case 'caption':
       return single('caption', 'approximate', 'Caption text is rasterised by the browser; styling is approximate.');
     case 'generatorClip':
+      if (item.generatorType === 'flash' || item.generatorType === 'tint') return single('generator', 'renderRequired', 'A flash or tint is drawn only in the render; the preview shows a flat colour.');
       return item.generatorType === 'color'
         ? single('generator', 'faithful', 'A colour generator previews as its colour, as rendered.')
         : item.generatorType === 'bars'
           ? single('generator', 'faithful', "The bars generator draws the render's HD colour bars; the grey ramp's steps can sit a pixel off.")
           : single('generator', 'approximate', 'Bars/test generators preview as a flat colour; the render draws the real pattern.');
     case 'insertClip':
+      if (item.plates && item.plates.length > 0) return single('insert', 'renderRequired', 'Extra insert plates are composited only in the render; the preview shows the main plate.');
+      if (item.surface?.kind === 'mesh' || item.reflections) return single('insert', 'renderRequired', 'A mesh surface and reflections are drawn only in the render; the preview warps the flat quad.');
       // The insert's chroma matte runs in the live grade pass with the keyer's own maths, before the warp, as in the export.
       return single('insert', 'approximate', 'The insert is previewed as a perspective warp; edges may differ by a pixel.');
     case 'adjustmentClip':
       return unpreviewableEffectsOf(item.effects).length > 0 ? single('adjustment', 'renderRequired', 'An adjustment clip grades the layers below it only in the render.') : single('adjustment', 'faithful', "An adjustment clip grades and applies its effects to everything below it, as rendered.");
     case 'transition':
+      if (item.audioRamp && item.audioRamp !== 'none') return single('transition', 'renderRequired', 'The audio ramp across a seam is applied only in the render.');
       if (item.transitionType === 'fade') return single('transition', 'faithful', 'A dissolve is previewed as the same opacity ramp the render applies.');
       // T-008b: every word with an xfade kernel is previewed with the render's own maths; a word we do not know stays a dissolve.
       if (xfadeIndexOf(item.transitionType) < 0) return single('transition', 'approximate', `A ${item.transitionType} transition previews as a dissolve; the render applies the real wipe.`);
@@ -339,6 +353,21 @@ function audioProcessingParity(doc: EditTimeline, itemId: string, dsp: DspSuppor
   return null;
 }
 
+/** C2: what belongs to the document itself and the viewer cannot show: track duck keys and the program's grade, loudness and voice-over settings. */
+export function documentFindings(doc: EditTimeline): ParityFinding[] {
+  const found: ParityFinding[] = [];
+  if (doc.tracks.some((t) => t.duck !== undefined && t.duck !== null)) found.push({ feature: 'duck', parity: 'renderRequired', reason: 'Voice-duck keys on a track are applied only in the render.' });
+  const p = doc.settings.program;
+  if (p && (p.grade || p.loudness || p.voiceOverMode || (p.audioLayout && p.audioLayout !== 'stereo'))) found.push({ feature: 'program', parity: 'renderRequired', reason: 'Program grade, loudness, voice-over and sound layout settings are applied only in the render.' });
+  return found;
+}
+
+function withDocumentFindings(doc: EditTimeline, summary: ParitySummary): ParitySummary {
+  const found = documentFindings(doc);
+  if (found.length === 0) return summary;
+  return { ...summary, worst: 'renderRequired', renderRequiredCount: summary.renderRequiredCount + found.length, documentFindings: found };
+}
+
 export function classifyParity(doc: EditTimeline, options: ParityOptions = {}): ParitySummary {
   const dsp = options.dsp ?? detectDspSupport();
   const items: ItemParity[] = [];
@@ -356,7 +385,7 @@ export function classifyParity(doc: EditTimeline, options: ParityOptions = {}): 
     }
   }
 
-  return { items, worst, renderRequiredCount, approximateCount };
+  return withDocumentFindings(doc, { items, worst, renderRequiredCount, approximateCount });
 }
 
 /** The parity of what is on screen at one frame — the badge reads this, not the whole document. */
@@ -376,5 +405,5 @@ export function parityAtFrame(doc: EditTimeline, frame: number, options: ParityO
       if (parity === 'approximate') approximateCount++;
     }
   }
-  return { items, worst, renderRequiredCount, approximateCount };
+  return withDocumentFindings(doc, { items, worst, renderRequiredCount, approximateCount });
 }

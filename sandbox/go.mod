@@ -1,4 +1,4 @@
-module github.com/vecchiotom/reelbolt/sandbox
+module github.com/ReelBolt/reelbolt/sandbox
 
 go 1.26.0
 

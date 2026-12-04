@@ -127,4 +127,42 @@ public enum ToolGroup
     /// VideoStoryEditor, MotionDirector). Appended LAST: the enum is append-only and its members are persisted by name.
     /// </summary>
     MomentLook,
+
+    /// <summary>
+    /// GetVideoOutline, ListVideoShots, ListVideoPlacements, ListInsertRegions, ListTrackedObjects, ListOverlayWindows,
+    /// ListGeneratedClips: free, read-only windows onto the run's video analysis for a run whose VideoAnalyze step hands a
+    /// receipt (view mode Receipt). Never in a static grant: <c>ToolGroupCatalog.ReceiptGroupsFor</c> adds it, with EventsRead
+    /// and FootageRead, only while the run's newest analysis is a receipt. Appended LAST: the enum is append-only and its
+    /// members are persisted by name.
+    /// </summary>
+    AnalysisRead,
+    /// <summary>
+    /// ReadAnalysisSection: a free, read-only window onto the outputs of the prior steps a step in context mode
+    /// <c>SelectedPriorStepsReceipts</c> selected. Never in a static grant: the engine adds it, per running step, only to a step
+    /// in that mode. Appended LAST: the enum is append-only and its members are persisted by name.
+    /// </summary>
+    StepOutputRead,
+
+    /// <summary>
+    /// KeepSpans, RemoveSpan, PlaceMusic, PlaceSound, AddTitle, AddGraphicAsset, PinScreen, SetLook, AddMove, FollowSubject,
+    /// AddRamp, AddFlash, ApplyRegionEffect, ReviseItem, RemoveItem, AddNote: the word-and-id write tools of the shared project
+    /// engine (docs/design/shared-project-engine.md "Write tools"). Never in a static grant: the engine adds it, per running step,
+    /// only to a step that declares lanes, so a step without lanes is byte-identical to before. Appended LAST: the enum is
+    /// append-only and its members are persisted by name.
+    /// </summary>
+    TimelineWrite,
+
+    /// <summary>
+    /// ReadTimeline, DescribeTimelineItem, ListTimelineChanges, CheckTimeline: the read side of <see cref="TimelineWrite"/>; text
+    /// read back is fenced as untrusted. Granted with it. Appended LAST: the enum is append-only and its members are persisted by name.
+    /// </summary>
+    TimelineRead,
+
+    /// <summary>
+    /// ResolveNote, HandOff, AskTeammate, PostToTeam, ReadTeamBoard, DeclareDone, AskCustomer: the team session's tools (docs/design/
+    /// shared-project-engine.md "Four ways to communicate"). Ids and words only; text from other agents is fenced as untrusted. Never
+    /// in a static grant: the engine adds it, per member turn, only inside a StepType.Team session. Appended LAST: the enum is
+    /// append-only and its members are persisted by name.
+    /// </summary>
+    Team,
 }

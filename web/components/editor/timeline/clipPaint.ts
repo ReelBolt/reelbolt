@@ -295,11 +295,40 @@ export interface ClipPaintArgs {
   nowMs?: number;
   /** The adjustment badges to draw under the label band (absent or empty: none). */
   badges?: readonly ClipBadgePaint[];
+  /** T-010a: the clip's attached anchor was cut away; a warning tag says so without moving the clip. */
+  unplaced?: boolean;
   art?: ClipArt;
   view: ClipView;
   theme: PaintTheme;
   /** Words painted on the canvas; absent = the English fallback. */
   labels?: PaintLabels;
+}
+
+function paintUnplacedTag(
+  ctx: PaintContext,
+  x0: number,
+  w: number,
+  bodyY: number,
+  bodyH: number,
+  words: PaintLabels,
+  theme: PaintTheme,
+): void {
+  const tagY = bodyY + bodyH - 16;
+  if (w >= 70) {
+    ctx.font = 'bold 12px system-ui, sans-serif';
+    const measured = ctx.measureText?.(words.unplaced)?.width;
+    const labelWidth = typeof measured === 'number' && Number.isFinite(measured) ? measured : words.unplaced.length * 7;
+    const tagW = Math.min(w - 4, Math.round(labelWidth) + 10);
+    ctx.fillStyle = theme.approximate;
+    ctx.fillRect(x0 + w - tagW - 2, tagY, tagW, 14);
+    ctx.fillStyle = '#16171b';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(words.unplaced, x0 + w - tagW + 3, tagY + 7, tagW - 6);
+    return;
+  }
+  ctx.fillStyle = theme.approximate;
+  ctx.fillRect(x0 + w - 8, bodyY + 2, 6, 6);
 }
 
 /** Draws a clip's content over its already-filled body. Returns the art kinds drawn (for tests / stats). */
@@ -477,6 +506,8 @@ export function paintClipContent(ctx: PaintContext, a: ClipPaintArgs): { thumbs:
 
   // Adjustment badges: a right-aligned row under the label band.
   if (a.badges && a.badges.length > 0) paintClipBadges(ctx, badgeRectsFor(a.badges, x0, w, bodyY, bodyH), a.badges, theme);
+
+  if (a.unplaced) paintUnplacedTag(ctx, x0, w, bodyY, bodyH, words, theme);
 
   // A background job: the body dims, a strip along the foot shows progress, a chip names the state.
   if (a.job) paintClipJob(ctx, a.job, words, x0, w, bodyY, bodyH, a.nowMs, theme);

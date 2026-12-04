@@ -91,7 +91,9 @@ public sealed class ExecutionSnapshotVisibilityTests : IDisposable
             Mock.Of<IPublishEndpoint>(),
             new WorkflowTemplateProvisioningService(_db, NullLogger<WorkflowTemplateProvisioningService>.Instance, new ConfigurationBuilder().Build()),
             new WorkflowExecutionService(_db, Mock.Of<IPublishEndpoint>(), NullLogger<WorkflowExecutionService>.Instance),
-            NullLogger<WorkflowsController>.Instance);
+            NullLogger<WorkflowsController>.Instance,
+            planGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
+            costEstimator: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.BillingOffEstimator());
     }
 
     private async Task<string> InvokeToolAsync(Guid ownerId, Guid projectId, string name, params (string Key, object? Value)[] arguments)

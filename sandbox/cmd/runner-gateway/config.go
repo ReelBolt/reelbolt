@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // appConfig is the gateway's configuration. Every value has a default except

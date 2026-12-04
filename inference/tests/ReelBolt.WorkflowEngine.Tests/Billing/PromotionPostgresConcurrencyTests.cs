@@ -850,20 +850,31 @@ public sealed class PromotionPostgresConcurrencyTests
         PromotionOptions options = new() { CheckoutLockWaitMilliseconds = 1000 };
 
         IActionResult result;
-        System.Diagnostics.Stopwatch elapsed;
-        await using (await pg.HoldPromotionLockAsync(discount))
+        Task<IAsyncDisposable>? queued = null;
+        IAsyncDisposable holder = await pg.HoldPromotionLockAsync(discount);
+        try
         {
-            await using InferenceApiDbContext db = pg.NewDb();
-            elapsed = System.Diagnostics.Stopwatch.StartNew();
-            // The bound the fix must keep, well inside the guard that stops a hung checkout hanging the suite.
-            result = await pg.Billing(db, user, org, options).Checkout(new CheckoutRequestDto("creator", null, null), CancellationToken.None)
-                .WaitAsync(TimeSpan.FromSeconds(10));
-            elapsed.Stop();
+            await using (InferenceApiDbContext db = pg.NewDb())
+            {
+                Task<IActionResult> pending = pg.Billing(db, user, org, options).Checkout(new CheckoutRequestDto("creator", null, null), CancellationToken.None);
+                await WaitForLockWaiterAsync(pg);
+                pending.IsCompleted.Should().BeFalse("the checkout queues on the other replica's promotion lock");
+                result = await pending.WaitAsync(LoadBudget.For(10));
+            }
+
+            queued = pg.HoldPromotionLockAsync(discount);
+            await WaitForLockWaiterAsync(pg);
+            queued.IsCompleted.Should().BeFalse("the busy answer came while the other replica still held the lock, so it did not wait the lock free");
         }
+        finally
+        {
+            await holder.DisposeAsync();
+        }
+
+        await (await queued!).DisposeAsync();
 
         ((ObjectResult)result).StatusCode.Should().Be(429);
         ErrorOf(result).Should().Be("checkout_busy");
-        elapsed.Elapsed.Should().BeLessThan(TimeSpan.FromMilliseconds(options.CheckoutLockWaitMilliseconds + 1000));
         await using InferenceApiDbContext check = pg.NewDb();
         (await check.PromotionCheckouts.CountAsync()).Should().Be(0, "a busy checkout inserts no reservation");
     }
@@ -915,6 +926,16 @@ public sealed class PromotionPostgresConcurrencyTests
         outcomes.Should().AllSatisfy(o => o.Error.Should().BeNull());
         await using InferenceApiDbContext check = pg.NewDb();
         (await check.PromotionCheckouts.CountAsync(c => c.DiscountPromotionId == discount && c.SupersededAt == null)).Should().Be(n);
+    }
+
+    private static async Task WaitForLockWaiterAsync(Pg pg)
+    {
+        DateTime deadline = DateTime.UtcNow.Add(LoadBudget.For(10));
+        while (await pg.LockWaitersAsync() == 0)
+        {
+            (DateTime.UtcNow < deadline).Should().BeTrue("a waiter queues on the database lock");
+            await Task.Delay(2);
+        }
     }
 
     /// <summary>The checkout service over the real Postgres C2/C5 counters, as Program.cs wires it.</summary>
@@ -989,17 +1010,31 @@ public sealed class PromotionPostgresConcurrencyTests
 
         // Another replica holds this buyer's hourly counter lock (the C5 bucket). The promotion locks are free.
         PromotionOutcome<CheckoutReservation> busy;
-        System.Diagnostics.Stopwatch elapsed = System.Diagnostics.Stopwatch.StartNew();
-        await using (await pg.HoldAdvisoryLockAsync(bucket))
+        Task<IAsyncDisposable>? queued = null;
+        IAsyncDisposable holder = await pg.HoldAdvisoryLockAsync(bucket);
+        try
         {
-            await using InferenceApiDbContext db = pg.NewDb();
-            busy = await CountedService(pg, db, options).ReserveCheckoutAsync(org, user, target, resolved.Value!, CancellationToken.None)
-                .WaitAsync(TimeSpan.FromSeconds(10));
-            elapsed.Stop();
+            await using (InferenceApiDbContext db = pg.NewDb())
+            {
+                Task<PromotionOutcome<CheckoutReservation>> pending = CountedService(pg, db, options)
+                    .ReserveCheckoutAsync(org, user, target, resolved.Value!, CancellationToken.None);
+                await WaitForLockWaiterAsync(pg);
+                pending.IsCompleted.Should().BeFalse("the checkout queues on the other replica's hourly counter lock");
+                busy = await pending.WaitAsync(LoadBudget.For(10));
+            }
+
+            queued = pg.HoldAdvisoryLockAsync(bucket);
+            await WaitForLockWaiterAsync(pg);
+            queued.IsCompleted.Should().BeFalse("the busy answer came while the other replica still held the counter lock, so it did not wait the lock free");
+        }
+        finally
+        {
+            await holder.DisposeAsync();
         }
 
+        await (await queued!).DisposeAsync();
+
         busy.Error.Should().Be(PromotionErrors.CheckoutBusy);
-        elapsed.Elapsed.Should().BeLessThan(TimeSpan.FromMilliseconds(options.CheckoutLockWaitMilliseconds + 1000));
         (await CountedCheckoutsAsync(pg, bucket)).Should().Be(0, "a checkout answered busy is not counted");
 
         PromotionOutcome<CheckoutReservation> allowed;

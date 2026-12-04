@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ReelBolt/reelbolt/models"
+	"github.com/ReelBolt/reelbolt/services"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
-	"github.com/vecchiotom/reelbolt/models"
-	"github.com/vecchiotom/reelbolt/services"
 )
 
 // T-007 (forensics): every sign-in, switch-org and password change/reset leaves one structured

@@ -129,7 +129,14 @@ public sealed class MediaAnalysisFinishedConsumer(
                 }
             }
 
-            if (!stored)
+            bool notApplicable = outcome is { NotApplicable: true };
+            if (notApplicable)
+            {
+                row.State = MediaAnalysisStates.NotApplicable;
+                row.Reason = outcome!.Reason;
+            }
+
+            if (!stored && !notApplicable)
             {
                 row.State = MediaAnalysisStates.Failed;
                 row.Reason = outcome?.Reason ?? "The analysis didn't finish. Try again in a moment.";
@@ -145,7 +152,10 @@ public sealed class MediaAnalysisFinishedConsumer(
                     RequestId = row.Id
                 };
                 // Settle only a result this run produced; a cache hit or a failure releases the hold.
-                closes.Add((hold, stored && !alreadyCached && outcome is { FromCache: false } ? SettleAmount(outcome, row.HoldMillis) : null));
+                long? settle = stored && !alreadyCached && outcome is { FromCache: false } ? SettleAmount(outcome, row.HoldMillis) : null;
+                // The shot captions were priced for a fixed number of calls: what is taken never exceeds the hold.
+                if (settle is { } amount && row.Kind == MediaAnalysisKinds.ShotCaptions) settle = Math.Min(amount, row.HoldMillis);
+                closes.Add((hold, settle));
             }
         }
 

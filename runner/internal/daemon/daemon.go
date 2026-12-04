@@ -33,16 +33,16 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent/media"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent/srccache"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent/media"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent/srccache"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/config"
-	"github.com/vecchiotom/reelbolt/runner/internal/governor"
-	"github.com/vecchiotom/reelbolt/runner/internal/identity"
-	"github.com/vecchiotom/reelbolt/runner/internal/llmrelay"
-	"github.com/vecchiotom/reelbolt/runner/internal/runtime"
-	"github.com/vecchiotom/reelbolt/runner/internal/update"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/governor"
+	"github.com/ReelBolt/reelbolt/runner/internal/identity"
+	"github.com/ReelBolt/reelbolt/runner/internal/llmrelay"
+	"github.com/ReelBolt/reelbolt/runner/internal/runtime"
+	"github.com/ReelBolt/reelbolt/runner/internal/update"
 )
 
 // Errors a caller maps to an exit message.

@@ -9,9 +9,9 @@ import (
 	"log"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/config"
-	"github.com/vecchiotom/reelbolt/runner/internal/pairing"
-	"github.com/vecchiotom/reelbolt/runner/internal/telemetry"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/pairing"
+	"github.com/ReelBolt/reelbolt/runner/internal/telemetry"
 )
 
 // DefaultOrigin is the ReelBolt origin pairing, the device API and job links use when nothing

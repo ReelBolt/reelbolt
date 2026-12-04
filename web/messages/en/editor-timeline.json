@@ -272,6 +272,7 @@
       "freezeFrame": "Freeze frame here ({seconds, number} s)",
       "delete": "Delete (close the gap)",
       "lift": "Lift (leave a gap)",
+      "silenceTrim": "Trim silence...",
       "copy": "Copy",
       "cut": "Cut",
       "paste": "Paste at playhead",
@@ -297,7 +298,10 @@
       "addEllipseMask": "Add ellipse mask",
       "addReframe": "Add reframe",
       "properties": "Properties",
-      "blurObject": "Blur or mask an object..."
+      "blurObject": "Blur or mask an object...",
+      "speedRamp": "Speed ramp",
+      "whip": "Whip",
+      "whipNeedsPicture": "Whips need a clip on a video track."
     },
     "points": {
       "pasteHere": "Paste here",
@@ -317,6 +321,7 @@
     "jobProcessing": "Processing",
     "jobReview": "Ready to review",
     "jobFailed": "Did not finish",
+    "unplaced": "Unplaced",
     "ariaLabel": "Timeline with {count, plural, one {# track} other {# tracks}}",
     "gapLabel": "Selected gap of {count, plural, one {# frame} other {# frames}}",
     "trimModes": {
@@ -426,5 +431,13 @@
       "choose": "Act on this event",
       "back": "Back"
     }
+  },
+  "seedWarning": {
+    "reason": {
+      "NoTimeline": "This film has no timeline yet",
+      "TimelineGone": "This film's timeline is gone",
+      "NotAvailable": "This film's timeline is not available"
+    },
+    "body": "The film's effects were not carried over. The footage below is the original, without them."
   }
 }

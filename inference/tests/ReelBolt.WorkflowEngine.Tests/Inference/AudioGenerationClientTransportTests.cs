@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Inference;
+using ReelBolt.WorkflowEngine.Tests.TestSupport;
 using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests.Inference;
@@ -20,21 +21,10 @@ namespace ReelBolt.WorkflowEngine.Tests.Inference;
 /// </summary>
 public class AudioGenerationClientTransportTests
 {
-    private static int FreeLoopbackPort()
-    {
-        TcpListener probe = new(IPAddress.Loopback, 0);
-        probe.Start();
-        int port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-        return port;
-    }
-
     /// <summary>Serves until stopped: every path is recorded; anything but /internal answers a 302 to /internal.</summary>
-    private static (HttpListener Listener, ConcurrentQueue<string> Paths, Task Loop) RedirectingServer(int port)
+    private static (ConcurrentQueue<string> Paths, Task Loop) RedirectingServer(LoopbackHttpListener bound)
     {
-        HttpListener listener = new();
-        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-        listener.Start();
+        HttpListener listener = bound.Listener;
         ConcurrentQueue<string> paths = new();
         Task loop = Task.Run(async () =>
         {
@@ -62,13 +52,13 @@ public class AudioGenerationClientTransportTests
                 else
                 {
                     context.Response.StatusCode = 302;
-                    context.Response.Headers["Location"] = $"http://127.0.0.1:{port}/internal";
+                    context.Response.Headers["Location"] = $"http://127.0.0.1:{bound.Port}/internal";
                 }
 
                 context.Response.Close();
             }
         });
-        return (listener, paths, loop);
+        return (paths, loop);
     }
 
     private static ResolvedAudioGenerationProvider Row(InferenceProviderKind kind, string endpoint, Guid? org) =>
@@ -80,8 +70,9 @@ public class AudioGenerationClientTransportTests
     // ElevenLabs is dormant (decision 7): the factory refuses to build its client at all.
     public async Task A_platform_row_client_does_not_follow_a_redirect(InferenceProviderKind kind)
     {
-        int port = FreeLoopbackPort();
-        (HttpListener listener, ConcurrentQueue<string> paths, Task loop) = RedirectingServer(port);
+        using LoopbackHttpListener bound = LoopbackHttpListener.Start();
+        int port = bound.Port;
+        (ConcurrentQueue<string> paths, Task loop) = RedirectingServer(bound);
         try
         {
             IAudioGenerationClient client = new AudioGenerationClientFactory().Get(Row(kind, $"http://127.0.0.1:{port}", org: null));
@@ -95,7 +86,7 @@ public class AudioGenerationClientTransportTests
         }
         finally
         {
-            listener.Stop();
+            bound.Stop();
             await loop;
         }
     }
@@ -105,8 +96,9 @@ public class AudioGenerationClientTransportTests
     // ElevenLabs is dormant (decision 7): the factory refuses to build its client at all.
     public async Task An_org_row_client_never_connects_to_a_non_public_address(InferenceProviderKind kind)
     {
-        int port = FreeLoopbackPort();
-        (HttpListener listener, ConcurrentQueue<string> paths, Task loop) = RedirectingServer(port);
+        using LoopbackHttpListener bound = LoopbackHttpListener.Start();
+        int port = bound.Port;
+        (ConcurrentQueue<string> paths, Task loop) = RedirectingServer(bound);
         try
         {
             IAudioGenerationClient client = new AudioGenerationClientFactory().Get(
@@ -119,7 +111,7 @@ public class AudioGenerationClientTransportTests
         }
         finally
         {
-            listener.Stop();
+            bound.Stop();
             await loop;
         }
     }

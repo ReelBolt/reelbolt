@@ -12,7 +12,9 @@ public sealed record ResolvedCensorRegion(
     int FpsNum,
     int FpsDen,
     /// <summary>Margin added on every side, as a fraction of the region's LONGER side — see <c>VideoCompileStepConfig.CensorPadding</c>.</summary>
-    double Padding = 0);
+    double Padding = 0,
+    /// <summary>The source the tracked region lives in (appended; recorded in the compile's <c>censorWindows</c>).</summary>
+    int SourceIndex = 0);
 
 /// <summary>
 /// Builds the ffmpeg chain that obscures tracked regions — licence plates, signs — following each

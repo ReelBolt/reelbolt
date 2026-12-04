@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ReelBolt/reelbolt/middleware"
+	"github.com/ReelBolt/reelbolt/models"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
-	"github.com/vecchiotom/reelbolt/middleware"
-	"github.com/vecchiotom/reelbolt/models"
 )
 
 // routerAsPlatformAdmin registers the real routes with the session check replaced by one that

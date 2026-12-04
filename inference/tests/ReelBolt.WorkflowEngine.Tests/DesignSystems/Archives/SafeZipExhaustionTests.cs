@@ -26,7 +26,7 @@ public class SafeZipExhaustionTests
 
     private (SafeZipResult? Result, long AllocatedBytes, TimeSpan Elapsed, bool TimedOut) Measure(byte[] zip, SafeZipLimits? limits = null)
     {
-        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(90));
+        using CancellationTokenSource timeout = new(LoadBudget.For(90));
         long before = GC.GetAllocatedBytesForCurrentThread();
         Stopwatch sw = Stopwatch.StartNew();
         SafeZipResult? result = null;
@@ -73,7 +73,7 @@ public class SafeZipExhaustionTests
         result!.Aborted.Should().BeTrue();
         result.Entries.Should().BeEmpty();
         allocated.Should().BeLessThan(320 * MiB, "inflate work is bounded by the 64 MiB total budget");
-        elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10));
+        elapsed.Should().BeLessThan(LoadBudget.For(10));
     }
 
     [Fact]

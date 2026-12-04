@@ -43,7 +43,7 @@ public class RunStateCopySiteDriftGuardTests
         nameof(WorkflowExecution.ResumeCount), nameof(WorkflowExecution.AutoResumeCount), nameof(WorkflowExecution.WorkflowDefinition),
         nameof(WorkflowExecution.Project), nameof(WorkflowExecution.CurrentStep), nameof(WorkflowExecution.StepResults),
         nameof(WorkflowExecution.ReviewScores), nameof(WorkflowExecution.AttentionJson), nameof(WorkflowExecution.FirstStartedAt),
-        nameof(WorkflowExecution.ApiKeyId),
+        nameof(WorkflowExecution.ApiKeyId), nameof(WorkflowExecution.Renderer), nameof(WorkflowExecution.RendererReason),
     ];
 
     private static string SrcRoot()

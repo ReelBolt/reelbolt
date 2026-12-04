@@ -278,6 +278,43 @@ public partial class VideoCompileStepExecutorTests
     }
 
     [Fact]
+    public async Task End_snap_lands_a_mid_sentence_last_cut_on_a_unit_boundary_and_keeps_the_chosen_footage()
+    {
+        // Two spoken units (1.0-2.4 and 4.0-5.6, a long pause between). The editor's last segment stops at 5.5, inside the second and within the 0.30 s forward reach of its end (5.6 plus the tail).
+        VideoAnalysisArtifact artifact = BuildArtifact(
+            shots: new[] { ("s0", 0.0, 10.0) },
+            segments: new[] { ("t0", 1.0, 5.5) },
+            segmentTexts: new[] { "no closing punctuation" },
+            words: new[] { ("w0", 1.0, 1.4), ("w1", 1.5, 1.9), ("w2", 2.0, 2.4), ("w3", 4.0, 4.4), ("w4", 4.4, 4.8), ("w5", 4.8, 5.2), ("w6", 5.2, 5.6) },
+            offeredIds: new[] { "s0", "t0" });
+        StepExecutionContext context = CreateContext(artifact, BuildDecisionJson(("s0", "t0", "keep")), out Mock<IProjectFileWorkspace> workspace);
+
+        StepExecutionResult result = await CreateExecutor(workspace).ExecuteAsync(context);
+
+        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
+        using JsonDocument doc = JsonDocument.Parse(result.Output);
+        doc.RootElement.GetProperty("endSnap").GetProperty("onBoundary").GetBoolean().Should().BeTrue();
+        doc.RootElement.GetProperty("sentenceCheck").GetProperty("endsAtSentenceBoundary").GetBoolean().Should().BeTrue();
+        doc.RootElement.GetProperty("segments").GetInt32().Should().Be(1);
+        doc.RootElement.GetProperty("outputDurationSec").GetDouble().Should().BeGreaterThanOrEqualTo(4.6, "the chosen footage up to the end of the sentence is kept");
+    }
+
+    [Fact]
+    public async Task End_snap_reports_why_it_did_not_apply_at_top_level_even_for_a_shot_id_ending()
+    {
+        VideoAnalysisArtifact artifact = BuildArtifact(shots: new[] { ("s0", 0.0, 10.0) }, offeredIds: new[] { "s0" });
+        StepExecutionContext context = CreateContext(artifact, BuildDecisionJson(("s0", "s0", "keep")), out Mock<IProjectFileWorkspace> workspace);
+
+        StepExecutionResult result = await CreateExecutor(workspace).ExecuteAsync(context);
+
+        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
+        using JsonDocument doc = JsonDocument.Parse(result.Output);
+        JsonElement snap = doc.RootElement.GetProperty("endSnap");
+        snap.GetProperty("status").GetString().Should().Be("not_applicable");
+        snap.GetProperty("reason").GetString().Should().Be("no_transcript");
+    }
+
+    [Fact]
     public async Task SentenceCheck_flags_a_mid_sentence_cut_and_notices_the_next_segment_continues()
     {
         VideoAnalysisArtifact artifact = BuildArtifact(
@@ -1987,7 +2024,7 @@ public partial class VideoCompileStepExecutorTests
         // ResolveInsertsAsync/IsPerspectiveAvailableAsync).
         VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-        VideoCompileStepExecutor.ResetPerspectiveAvailabilityCacheForTests();
+        ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
         VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
 
         string filtersStdOut =
@@ -5028,6 +5065,10 @@ public partial class VideoCompileStepExecutorTests
         ((List<StepOutputHistoryEntry>)context.StepOutputHistory)
             .Add(new StepOutputHistoryEntry(5, "Render", "{}", OutputStorageKey: stepOutputKey));
         workspace.Setup(w => w.ListFilesAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(files);
+        workspace.Setup(w => w.RegisterStoredObjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<long>(),
+                It.IsAny<SummaryStatus>(), It.IsAny<FileIndexingStatus>(), It.IsAny<CancellationToken>(), It.IsAny<string>()))
+            .ReturnsAsync((Guid projectId, string key, string name, string mime, long size, SummaryStatus summary, FileIndexingStatus indexing, CancellationToken _, string category) =>
+                new ProjectWorkspaceFile(Guid.NewGuid(), projectId, name, null, category, key, mime, size, DateTime.UtcNow, null));
         foreach (string key in new[] { resultKey, stepOutputKey }.OfType<string>().Concat(files.Select(f => f.StorageKey)))
             MockAssetDownload(workspace, key);
         return (context, workspace, ScopeFactoryFor(db, resolver: null));
@@ -5048,6 +5089,8 @@ public partial class VideoCompileStepExecutorTests
         inserts.GetProperty("appliedInserts")[0].GetProperty("contentOrigin").GetString().Should().Be("config");
         inserts.GetProperty("appliedInserts")[0].GetProperty("contentProjectFileId").ValueKind.Should().Be(JsonValueKind.Null,
             "a reference names a stored render, not a project file");
+        Guid.TryParse(inserts.GetProperty("appliedInserts")[0].GetProperty("contentFileId").GetString(), out Guid contentFileId).Should().BeTrue();
+        contentFileId.Should().NotBe(Guid.Empty, "the stored render is registered as a project file the run timeline can name");
         workspace.Verify(w => w.DownloadStorageKeyToFileAsync(It.IsAny<Guid>(), key, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -5200,7 +5243,7 @@ public partial class VideoCompileStepExecutorTests
     {
         var spans = new List<VideoCompileStepExecutor.ResolvedSpan> { new(0, 10, 0, 10, 0, 300) };
         OutputTimeline timeline = OutputTimeline.Build(spans, VideoCompileStepExecutor.BuildHardCutSeamsForFallback(spans.Count));
-        return VideoCompileStepExecutor.SampleInsertKeyframes(
+        return ScreenInsertResolver.SampleInsertKeyframes(
             track, timeline, new VideoAnalysisMedia(10, 30, 1, 1920, 1080), (2.0, 8.0), maxKeyframes: 96);
     }
 
@@ -5209,7 +5252,7 @@ public partial class VideoCompileStepExecutorTests
     {
         // A flat plate must produce NO mesh even when the mesh path is asked for, so that the
         // original single-perspective filter string is what actually reaches ffmpeg.
-        VideoCompileStepExecutor.BuildInsertMeshPlan(
+        ScreenInsertResolver.BuildInsertMeshPlan(
             SampleOf(BuildInsertTrack()), new VideoAnalysisMedia(10, 30, 1, 1920, 1080),
             overscan: 0, tolerancePx: 0.6, maxCells: 24)
             .Should().BeNull();
@@ -5218,7 +5261,7 @@ public partial class VideoCompileStepExecutorTests
     [Fact]
     public void BuildInsertMeshPlan_subdivides_along_the_axis_the_measured_bow_needs()
     {
-        InsertMeshPlan? plan = VideoCompileStepExecutor.BuildInsertMeshPlan(
+        InsertMeshPlan? plan = ScreenInsertResolver.BuildInsertMeshPlan(
             SampleOf(BuildCurvedInsertTrack()), new VideoAnalysisMedia(10, 30, 1, 1920, 1080),
             overscan: 0, tolerancePx: 0.6, maxCells: 24);
 
@@ -5237,7 +5280,7 @@ public partial class VideoCompileStepExecutorTests
     [Fact]
     public void BuildInsertMeshPlan_bows_the_interior_but_pins_the_tracked_corners()
     {
-        InsertMeshPlan plan = VideoCompileStepExecutor.BuildInsertMeshPlan(
+        InsertMeshPlan plan = ScreenInsertResolver.BuildInsertMeshPlan(
             SampleOf(BuildCurvedInsertTrack()), new VideoAnalysisMedia(10, 30, 1, 1920, 1080),
             overscan: 0, tolerancePx: 0.6, maxCells: 24)!;
 
@@ -5254,10 +5297,10 @@ public partial class VideoCompileStepExecutorTests
     [Fact]
     public void BuildInsertMeshPlan_scales_the_whole_surface_with_the_overscan()
     {
-        InsertMeshPlan plain = VideoCompileStepExecutor.BuildInsertMeshPlan(
+        InsertMeshPlan plain = ScreenInsertResolver.BuildInsertMeshPlan(
             SampleOf(BuildCurvedInsertTrack()), new VideoAnalysisMedia(10, 30, 1, 1920, 1080),
             overscan: 0, tolerancePx: 0.6, maxCells: 24)!;
-        InsertMeshPlan overscanned = VideoCompileStepExecutor.BuildInsertMeshPlan(
+        InsertMeshPlan overscanned = ScreenInsertResolver.BuildInsertMeshPlan(
             SampleOf(BuildCurvedInsertTrack()), new VideoAnalysisMedia(10, 30, 1, 1920, 1080),
             overscan: 0.10, tolerancePx: 0.6, maxCells: 24)!;
 
@@ -5276,7 +5319,7 @@ public partial class VideoCompileStepExecutorTests
         var good = new InsertPlateBows(new InsertEdgeBow(0.05, 0), InsertEdgeBow.Flat, new InsertEdgeBow(0.05, 0), InsertEdgeBow.Flat);
         var rogue = new InsertPlateBows(new InsertEdgeBow(0.20, 0), InsertEdgeBow.Flat, new InsertEdgeBow(-0.20, 0), InsertEdgeBow.Flat);
 
-        InsertPlateBows median = VideoCompileStepExecutor.MedianBows([good, good, rogue, good, good]);
+        InsertPlateBows median = ScreenInsertResolver.MedianBows([good, good, rogue, good, good]);
 
         median.Top.Bow.Should().BeApproximately(0.05, 1e-9, "one clipped frame must not bend the whole surface");
         median.Bottom.Bow.Should().BeApproximately(0.05, 1e-9);
@@ -5442,7 +5485,7 @@ public partial class VideoCompileStepExecutorTests
         window!.Value.Start.Should().BeApproximately(2.0, 1e-9);
         window.Value.End.Should().BeApproximately(4.0, 1e-9, "the insert is clipped to the FIRST kept portion");
 
-        IReadOnlyList<InsertQuadFrame> keyframes = VideoCompileStepExecutor.BuildInsertKeyframes(
+        IReadOnlyList<InsertQuadFrame> keyframes = ScreenInsertResolver.BuildInsertKeyframes(
             track, timeline, media, window.Value, maxKeyframes: 96, overscan: 0);
 
         keyframes.Should().HaveCount(1, "only the t=2 keyframe survives the cut AND the clipped window");
@@ -5464,7 +5507,7 @@ public partial class VideoCompileStepExecutorTests
             Keyframes: [new VideoInsertQuadKeyframe(2.0, 0.4, 0.4, 0.6, 0.4, 0.4, 0.6, 0.6, 0.6)],
             Confidence: 0.9, MeanAreaRatio: 0.04, MeanAspectRatio: 1.0, MotionClass: "Static", ColorName: "green");
 
-        IReadOnlyList<InsertQuadFrame> keyframes = VideoCompileStepExecutor.BuildInsertKeyframes(
+        IReadOnlyList<InsertQuadFrame> keyframes = ScreenInsertResolver.BuildInsertKeyframes(
             track, timeline, media, (2.0, 8.0), maxKeyframes: 96, overscan: 0.10);
 
         // TL corner: 0.5 + (0.4 - 0.5) * 1.1 = 0.39 -> 390px.

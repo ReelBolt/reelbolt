@@ -33,10 +33,18 @@ const WORD_PARTS: Readonly<Record<string, string>> = {
   br: 'bottom right',
 };
 
-/** A plain name for any of the 44 catalogue types (`wipetl` becomes "Wipe top left"). */
+/** The twelve words with a name of their own (a cover or a reveal slides one picture over the other; a wind sweeps it away in streaks). */
+const OWN_LABELS: Readonly<Record<string, string>> = {
+  coverleft: 'Cover left', coverright: 'Cover right', coverup: 'Cover up', coverdown: 'Cover down',
+  revealleft: 'Reveal left', revealright: 'Reveal right', revealup: 'Reveal up', revealdown: 'Reveal down',
+  hlwind: 'Wind left', hrwind: 'Wind right', vuwind: 'Wind up', vdwind: 'Wind down',
+};
+
+/** A plain name for any of the 56 catalogue types (`wipetl` becomes "Wipe top left"). */
 export function transitionLabel(type: string): string {
   const word = TRANSITION_WORDS.find((w) => w.type === type);
   if (word) return word.label;
+  if (OWN_LABELS[type]) return OWN_LABELS[type];
   const match = /^(fade|wipe|slide|smooth|diag|circle|rect|vert|horz|hl|hr|vu|vd|squeeze)(.*)$/.exec(type);
   if (!match) return type.charAt(0).toUpperCase() + type.slice(1);
   const base: Record<string, string> = { fade: 'Fade', wipe: 'Wipe', slide: 'Slide', smooth: 'Smooth', diag: 'Diagonal', circle: 'Circle', rect: 'Rectangle', vert: 'Vertical', horz: 'Horizontal', hl: 'Slice left', hr: 'Slice right', vu: 'Slice up', vd: 'Slice down', squeeze: 'Squeeze' };

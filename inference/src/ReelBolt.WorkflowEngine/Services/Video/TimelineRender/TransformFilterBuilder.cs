@@ -40,7 +40,7 @@ public static class TransformFilterBuilder
 
     /// <summary>True when the clip renders through the P4 chain unchanged.</summary>
     public static bool IsIdentity(MediaClip clip) =>
-        clip.Transform is null && clip.Crop is null && clip.FadeInFrames <= 0 && clip.FadeOutFrames <= 0 && SourceRotationFilter(clip).Length == 0;
+        clip.Transform is null && clip.ReframeZoompan is null && clip.Crop is null && clip.FadeInFrames <= 0 && clip.FadeOutFrames <= 0 && SourceRotationFilter(clip).Length == 0;
 
     /// <summary>
     /// The filter for the clip's extra clockwise quarter turn of the source picture (empty when none).
@@ -70,8 +70,10 @@ public static class TransformFilterBuilder
         ArgumentNullException.ThrowIfNull(clip);
         ArgumentNullException.ThrowIfNull(context);
         ResolvedRenderTarget target = context.Target;
+        ClipTransform? transform = clip.ReframeZoompan is not null ? null : clip.Transform;
 
-        if (clip.Transform is null && clip.Crop is null && fadeInFrames <= 0 && fadeOutFrames <= 0)
+        // S12: a bordered clip takes the depth chain (fit without padding), so its border can be drawn around the fitted picture.
+        if (transform is null && clip.Crop is null && clip.Border is null && fadeInFrames <= 0 && fadeOutFrames <= 0)
         {
             return new LayerChain(
                 $"scale={target.Width}:{target.Height}:force_original_aspect_ratio=decrease,pad={target.Width}:{target.Height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p",
@@ -80,7 +82,7 @@ public static class TransformFilterBuilder
                 UsesP4Fit: true);
         }
 
-        return BuildDepth(clip.Transform, clip.Crop, fadeInFrames, fadeOutFrames, clip.RecordIn, clip.RecordOut, context);
+        return BuildDepth(transform, clip.Crop, fadeInFrames, fadeOutFrames, clip.RecordIn, clip.RecordOut, context);
     }
 
     /// <summary>
@@ -97,6 +99,20 @@ public static class TransformFilterBuilder
     /// <summary>The chain for a generator layer, which has no crop and no fades but may be transformed in a later wave.</summary>
     public static LayerChain BuildGenerator(LayerContext context) =>
         new($"setsar=1,format=yuv420p", string.Empty, 0, UsesP4Fit: true);
+
+    /// <summary>
+    /// S13: a generator with an <c>opacity</c> channel (a flash cue is a colour generator whose opacity keys fade it) carries that alpha
+    /// over the layer below; a generator without one is exactly <see cref="BuildGenerator(LayerContext)"/>.
+    /// </summary>
+    public static LayerChain BuildGenerator(GeneratorClip generator, LayerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(generator);
+        string? alphaExpr = AlphaExpression(generator.Opacity, 0, 0, generator.RecordIn, generator.RecordOut, context.RegionStartFrame, context.Target.Fps, context.RegionEndFrame, out bool animated);
+        if (alphaExpr is null) return BuildGenerator(context);
+        return animated
+            ? new($"setsar=1,format=gbrap,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*clip({TimeVariable.Replace(alphaExpr, "T")},0,1)'", string.Empty, 1, UsesP4Fit: true)
+            : new($"setsar=1,format=rgba,colorchannelmixer=aa={alphaExpr}", string.Empty, 0, UsesP4Fit: true);
+    }
 
     private static LayerChain BuildDepth(
         ClipTransform? transform, ClipCrop? crop, long fadeIn, long fadeOut, long recordIn, long recordOut, LayerContext context)

@@ -112,9 +112,11 @@ public static class ColdStartHoldPlan
 /// <param name="UsedFallback">True when the cold plan could not be computed and every cold step holds B0's default low.</param>
 /// <param name="RendersOutput">One flag per step: whether it renders the run's output (<see cref="ResolutionHoldScaling.RendersOutput"/>).</param>
 /// <param name="SourceAddOnsMillis">Per step: the part of its hold that comes from known source footage (<see cref="SourceFootageCredits"/>); null when none.</param>
+/// <param name="TeamSeatHolds">The hold each team seat would have as an ordinary step, by StepOrder (its own hold in <paramref name="HoldsMillis"/> is 0); null when the run has no team.</param>
 public sealed record RunHoldPlan(
     IReadOnlyList<long> HoldsMillis, long ColdLowMillis, bool UsedFallback, IReadOnlyList<bool> RendersOutput,
-    IReadOnlyList<long>? SourceAddOnsMillis = null)
+    IReadOnlyList<long>? SourceAddOnsMillis = null,
+    IReadOnlyDictionary<int, long>? TeamSeatHolds = null)
 {
     /// <summary>Σ of the per-step holds: what a run must be able to afford to start (on a cold start, at least the old Σ default and the low edge).</summary>
     public long RequiredMillis => HoldsMillis.Sum();
@@ -199,7 +201,9 @@ public static class RunCreditHolds
             final[i] = ResolutionHoldScaling.HoldAt(reference.HoldsMillis[i], renders[i], outputResolution, native);
         }
 
-        return reference with { HoldsMillis = final };
+        // A Team step holds the sum of its seats' turn worst cases under its ceiling; its seats hold nothing of their own.
+        IReadOnlyDictionary<int, long>? teamSeats = ReelBolt.Shared.Workflows.Team.TeamHoldPlan.Apply(steps, final);
+        return reference with { HoldsMillis = final, TeamSeatHolds = teamSeats };
     }
 
     /// <summary>The plan at the 1080p reference: render steps read reference samples only (see this class's summary).</summary>

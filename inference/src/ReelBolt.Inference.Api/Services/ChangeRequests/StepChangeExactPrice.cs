@@ -42,7 +42,10 @@ public static class StepChangeExactPriceCalculator
                 StepType.AudioGenerate => "the re-made takes",
                 _ => "the re-made lines"
             };
-            return new StepChangeExactPrice(m, $"Priced from {what} at the current rate.");
+            string note = step.StepType == StepType.Voiceover && MayResynthesize(step.VoiceoverConfigJson)
+                ? $"Up to, from {what} at the current rate: a line that does not fit its slot may be shortened and synthesized again."
+                : $"Priced from {what} at the current rate.";
+            return new StepChangeExactPrice(m, note);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -52,6 +55,24 @@ public static class StepChangeExactPriceCalculator
         {
             // UnpricedUsageException, an unreadable config, a provider row that will not decrypt: not exactly computable.
             return null;
+        }
+    }
+
+    private static bool MayResynthesize(string? voiceoverConfigJson)
+    {
+        if (string.IsNullOrWhiteSpace(voiceoverConfigJson))
+        {
+            return false;
+        }
+
+        try
+        {
+            VoiceoverStepConfig? config = VoiceoverStepConfig.Parse(voiceoverConfigJson);
+            return config is not null && config.NarrationFitPolicy != NarrationFitPolicy.Report;
+        }
+        catch (JsonException)
+        {
+            return false;
         }
     }
 

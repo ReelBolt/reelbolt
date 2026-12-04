@@ -84,7 +84,9 @@ public class WorkflowAssistantRunRateLimitTests
         {
             var user = new FakeCurrentUser(User);
             return new WorkflowAssistantController(
-                Db, user, TestTenancy.Access(Db, user), new WorkflowEditDiffService(Db), GuardOverride ?? Guard, Executions.Object)
+                Db, user, TestTenancy.Access(Db, user), new WorkflowEditDiffService(Db), GuardOverride ?? Guard, Executions.Object,
+                planGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
+                costEstimator: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.BillingOffEstimator())
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
             };

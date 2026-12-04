@@ -12,6 +12,40 @@ namespace ReelBolt.WorkflowEngine.Execution.StepExecutors;
 /// </summary>
 internal static class RobustJsonExtractor
 {
+    [System.ThreadStatic]
+    private static StepProbe? _probe;
+
+    /// <summary>
+    /// Counts the characters the verdict scan walks, so a test can assert the scan's growth without a clock.
+    /// </summary>
+    internal sealed class StepProbe
+    {
+        internal long Steps { get; private set; }
+
+        internal void Step() => Steps++;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> with a fresh step probe active and returns both the result and the steps counted.
+    /// The probe is thread-static: it observes only synchronous work on the calling thread, so async work that resumes on
+    /// another thread would undercount.
+    /// </summary>
+    internal static T Measured<T>(Func<T> work, out long steps)
+    {
+        StepProbe probe = new();
+        StepProbe? previous = _probe;
+        _probe = probe;
+        try
+        {
+            T result = work();
+            steps = probe.Steps;
+            return result;
+        }
+        finally
+        {
+            _probe = previous;
+        }
+    }
     /// <summary>
     /// Finds the first <c>{</c> in <paramref name="raw"/> and returns the substring through its
     /// matching balanced <c>}</c> (brace depth tracked with string-literal/escape awareness, so a
@@ -310,6 +344,7 @@ internal static class RobustJsonExtractor
         int pos = 0;
         while (pos < raw.Length)
         {
+            _probe?.Step();
             if (IsLineStart(raw, pos))
             {
                 int tick = FenceTickAt(raw, pos);
@@ -498,6 +533,7 @@ internal static class RobustJsonExtractor
         bool escape = false;
         for (int i = start; i < raw.Length; i++)
         {
+            _probe?.Step();
             char c = raw[i];
             if (inString)
             {
@@ -761,6 +797,7 @@ internal static class RobustJsonExtractor
 
         for (int i = start; i < limit; i++)
         {
+            _probe?.Step();
             char c = text[i];
             if (inString)
             {

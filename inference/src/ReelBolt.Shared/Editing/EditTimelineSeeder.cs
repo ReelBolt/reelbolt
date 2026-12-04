@@ -91,8 +91,41 @@ public static class EditTimelineSeeder
             ["graphics"] = ("V3", "Graphics", TrackKind.Video),
             ["dialogue"] = ("S1", "Captions", TrackKind.Video),
             ["sfx"] = ("A2", "SFX", TrackKind.Audio),
-            ["music"] = ("A3", "Music", TrackKind.Audio)
+            ["music"] = ("A3", "Music", TrackKind.Audio),
+            ["voice"] = ("A4", "Voice", TrackKind.Audio)
         };
+
+    /// <summary>
+    /// The manifest track's lane — the one place a track is classified. A run-timeline manifest
+    /// writes every audio track as type <c>music</c> and names the lane on the track, so the whole
+    /// name decides: <c>Voice</c> and its producer overflow tracks <c>Voice 2</c> … <c>Voice 8</c>
+    /// are the voice lane; <c>Music</c>, <c>Sfx</c>, <c>Media Overlay Sound</c>,
+    /// <c>Generated Audio</c> and <c>Insert Sound</c> keep the lanes the producer gives them. An
+    /// unrecognised audio name falls to <c>sfx</c>: a sound filed as an effect is harmless, while
+    /// one filed as narration would change the mix.
+    /// </summary>
+    internal static string LaneOf(TimelineTrack track)
+    {
+        string type = track.Type ?? string.Empty;
+        if (type != "music")
+        {
+            return type;
+        }
+
+        string name = track.Name ?? string.Empty;
+        if (name.Equals("Voice", StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("Voice ", StringComparison.OrdinalIgnoreCase))
+        {
+            return "voice";
+        }
+
+        return name.ToLowerInvariant() switch
+        {
+            "music" => "music",
+            "sfx" or "media overlay sound" or "generated audio" or "insert sound" => "sfx",
+            _ => "sfx"
+        };
+    }
 
     /// <summary>
     /// Frame rate used when the manifest's own <c>OutputVideo.Fps</c> is unusable (zero, negative,
@@ -164,8 +197,10 @@ public static class EditTimelineSeeder
         Func<string, AssetRef?> resolveAsset,
         Func<string, bool>? sourceHasAudio = null,
         Func<TimelineSource, AssetRef?>? resolveSourceIdentity = null,
-        Func<AssetRef, string?>? inputProfileFor = null) =>
-        SeedWithReport(manifest, newTimelineId, resolveAsset, sourceHasAudio, resolveSourceIdentity, inputProfileFor).Document;
+        Func<AssetRef, string?>? inputProfileFor = null,
+        IReadOnlyList<MutedSpan>? dialogueMutes = null,
+        Func<TimelineItem, AssetRef?>? resolveItemIdentity = null) =>
+        SeedWithReport(manifest, newTimelineId, resolveAsset, sourceHasAudio, resolveSourceIdentity, inputProfileFor, dialogueMutes, resolveItemIdentity).Document;
 
     /// <summary>
     /// <see cref="Seed"/> plus the honest list of manifest items that could not be placed because
@@ -180,19 +215,21 @@ public static class EditTimelineSeeder
         Func<string, AssetRef?> resolveAsset,
         Func<string, bool>? sourceHasAudio = null,
         Func<TimelineSource, AssetRef?>? resolveSourceIdentity = null,
-        Func<AssetRef, string?>? inputProfileFor = null)
+        Func<AssetRef, string?>? inputProfileFor = null,
+        IReadOnlyList<MutedSpan>? dialogueMutes = null,
+        Func<TimelineItem, AssetRef?>? resolveItemIdentity = null)
     {
         ArgumentNullException.ThrowIfNull(manifest);
         ArgumentNullException.ThrowIfNull(resolveAsset);
 
         double fps = EffectiveFps(manifest.OutputVideo.Fps);
-        var context = new SeedContext(manifest, fps, resolveAsset, sourceHasAudio, resolveSourceIdentity, inputProfileFor);
+        var context = new SeedContext(manifest, fps, resolveAsset, sourceHasAudio, resolveSourceIdentity, inputProfileFor, resolveItemIdentity);
         CollectCensorWindows(manifest, context);
 
         var tracks = new List<Track>();
         foreach (TimelineTrack manifestTrack in manifest.Tracks ?? [])
         {
-            if (manifestTrack is null || !TrackMap.TryGetValue(manifestTrack.Type ?? string.Empty, out var mapped))
+            if (manifestTrack is null || !TrackMap.TryGetValue(LaneOf(manifestTrack), out var mapped))
             {
                 // An unknown track type is a v1 addition this seeder does not know how to
                 // represent; dropping it beats guessing a kind for it.
@@ -235,6 +272,14 @@ public static class EditTimelineSeeder
                     BusId: null,
                     Items: context.CameraAudio.Select(companion => (Item)companion.Clip).ToList()));
             }
+        }
+
+        if (dialogueMutes is { Count: > 0 })
+        {
+            int existing = tracks.FindIndex(t => t.Id == TrackId(CameraAudioLabel));
+            Track muted = new(TrackId(CameraAudioLabel), TrackKind.Audio, CameraAudioName, null, 100, false, true, false, false, null, [], MutedSpans: dialogueMutes);
+            if (existing >= 0) tracks[existing] = tracks[existing] with { MutedSpans = dialogueMutes };
+            else tracks.Add(muted);
         }
 
         var document = new EditTimeline(
@@ -331,6 +376,7 @@ public static class EditTimelineSeeder
     {
         var mapped = new List<Item>();
         var mappedSource = new List<TimelineItem>();
+        string lane = LaneOf(manifestTrack);
 
         foreach (TimelineItem item in manifestTrack.Items ?? [])
         {
@@ -339,7 +385,7 @@ public static class EditTimelineSeeder
                 continue;
             }
 
-            Item? seed = manifestTrack.Type switch
+            Item? seed = lane switch
             {
                 "video" => MapVideoItem(item, context),
                 "inserts" => MapInsertItem(item, context),
@@ -347,6 +393,7 @@ public static class EditTimelineSeeder
                 "dialogue" => MapDialogueItem(item, context),
                 "sfx" => MapSfxItem(item, context),
                 "music" => MapMusicItem(item, context),
+                "voice" => MapVoiceItem(item, context, manifestTrack),
                 _ => null
             };
 
@@ -357,13 +404,13 @@ public static class EditTimelineSeeder
             }
         }
 
-        if (manifestTrack.Type == "dialogue")
+        if (lane == "dialogue")
         {
-            TrimOverlappingCaptions(mapped, mappedSource, manifestTrack.Type, context);
+            TrimOverlappingCaptions(mapped, mappedSource, lane, context);
         }
         else
         {
-            ResolveTrackOverlaps(mapped, mappedSource, manifestTrack.Type, context);
+            ResolveTrackOverlaps(mapped, mappedSource, lane, context);
         }
 
         if (context.CensorWindows.Count > 0 && manifestTrack.Type is "video" or "inserts" or "graphics")
@@ -484,7 +531,7 @@ public static class EditTimelineSeeder
                     clip.Enabled, clip.Provenance, clip.GainDb, clip.Transform, clip.Crop, clip.Reverse, clip.Hold,
                     clip.FadeInFrames, clip.FadeOutFrames, clip.Grade, clip.Mask, clip.Keyer, clip.Effects,
                     clip.Stabilize, clip.Reframe, clip.RetimeQuality, clip.CornerPin, clip.ChannelMap, clip.LinkId,
-                    clip.RegionEffects, clip.InputProfile));
+                    clip.RegionEffects, clip.InputProfile, FadeOutSec: clip.FadeOutSec, ReframeZoompan: clip.ReframeZoompan));
                 resultSource.Add(mappedSource[i] with { TransitionOut = null });
             }
         }
@@ -504,6 +551,15 @@ public static class EditTimelineSeeder
     /// source in-point advances by the trimmed frames so it still shows the right footage; an item wholly
     /// inside the previous range cannot be shown at all and is reported instead of silently dropped.
     /// </summary>
+    /// <summary>The insert re-based to <paramref name="end"/>, carrying its opaque document values (intent included).</summary>
+    internal static InsertClip TrimInsertStart(InsertClip insert, long end) => new InsertClip(
+        insert.Id, insert.Name, end, insert.RecordOut, insert.AssetRef, insert.Quad,
+        insert.Enabled, insert.Provenance, insert.Matte, insert.Surface, insert.Reflections, insert.Plates,
+        insert.ContentFit, insert.ContentDips, insert.InsertIntent)
+    {
+        Intent = insert.Intent
+    };
+
     private static void ResolveTrackOverlaps(
         List<Item> mapped,
         List<TimelineItem> mappedSource,
@@ -535,13 +591,12 @@ public static class EditTimelineSeeder
                 Item trimmed = item switch
                 {
                     MediaClip clip => WithRange(clip, end, clip.SourceIn + trim),
-                    InsertClip insert => new InsertClip(
-                        insert.Id, insert.Name, end, insert.RecordOut, insert.AssetRef, insert.Quad,
-                        insert.Enabled, insert.Provenance, insert.Matte),
+                    InsertClip insert => TrimInsertStart(insert, end),
                     TitleClip title => new TitleClip(
                         title.Id, title.Name, end, title.RecordOut, title.Text, title.FontSize,
                         title.FontFamily, title.Color, title.Enabled, title.Provenance, title.Template,
-                        title.Position, title.Transform),
+                        title.Position, title.Transform, title.Box, title.SizePolicy, title.LegibilityFloor, title.Band, title.Subtext, title.FadeMs)
+                    { Intent = title.Intent },
                     _ => item
                 };
                 mapped[i] = trimmed;
@@ -573,7 +628,9 @@ public static class EditTimelineSeeder
             clip.Enabled, clip.Provenance, clip.GainDb, clip.Transform, clip.Crop, clip.Reverse, clip.Hold,
             clip.FadeInFrames, clip.FadeOutFrames, clip.Grade, clip.Mask, clip.Keyer, clip.Effects,
             clip.Stabilize, clip.Reframe, clip.RetimeQuality, clip.CornerPin, clip.ChannelMap, clip.LinkId,
-            clip.RegionEffects, clip.InputProfile, clip.SourceRotation, clip.BlendMode);
+            clip.RegionEffects, clip.InputProfile, clip.SourceRotation, clip.BlendMode, clip.SpeedRamp, clip.Border, clip.Purpose, clip.Overlay, clip.FadeOutSec,
+            ReframeZoompan: clip.ReframeZoompan)
+        { Intent = clip.Intent };
 
     /// <summary>
     /// A track's items may not overlap, but transcript cues do (a cue mapped across cuts, or ASR timing). Sorts by start,
@@ -594,7 +651,9 @@ public static class EditTimelineSeeder
                 }
                 else
                 {
-                    kept[^1] = (new Caption(prev.Id, prev.Name, prev.RecordIn, item.RecordIn, prev.Text, prev.Language, prev.Enabled, prev.Provenance, prev.Look, prev.Position), kept[^1].Source);
+                    kept[^1] = (new Caption(prev.Id, prev.Name, prev.RecordIn, item.RecordIn, prev.Text, prev.Language, prev.Enabled, prev.Provenance, prev.Look, prev.Position,
+                        prev.Style, prev.FontSizePx, prev.FontColor, prev.BoxColor, prev.BoxX, prev.BoxY, prev.BoxW, prev.BoxH, prev.TextPadX)
+                    { Intent = prev.Intent }, kept[^1].Source);
                 }
             }
 
@@ -736,6 +795,9 @@ public static class EditTimelineSeeder
             RecordOut: recordOut,
             AssetRef: assetRef,
             Quad: BuildQuad(item.QuadKeyframes, context),
+            Matte: item.Matte,
+            Surface: item.SurfaceMesh,
+            Reflections: item.Reflections,
             Provenance: new Provenance(ProvenanceOrigin.Analyzed));
     }
 
@@ -822,7 +884,7 @@ public static class EditTimelineSeeder
         }
 
         string? assetName = !string.IsNullOrWhiteSpace(item.ClipName) ? item.ClipName : item.SfxId;
-        AssetRef? assetRef = context.Resolve(assetName);
+        AssetRef? assetRef = ResolveAudioItem(item, context, assetName);
         if (assetRef is null)
         {
             context.ReportUnplaced("sfx", item, UnplacedReasons.AssetUnresolved);
@@ -861,7 +923,7 @@ public static class EditTimelineSeeder
             return null;
         }
 
-        AssetRef? assetRef = context.Resolve(item.TrackName);
+        AssetRef? assetRef = ResolveAudioItem(item, context, item.TrackName);
         if (assetRef is null)
         {
             context.ReportUnplaced("music", item, UnplacedReasons.AssetUnresolved);
@@ -878,6 +940,48 @@ public static class EditTimelineSeeder
             AssetRef: assetRef,
             Provenance: AgentProvenance(item, item.TrackId),
             GainDb: BuildGainDb(item.BedDbfs, item.DuckingEnvelope, context.Fps));
+    }
+
+    /// <summary>
+    /// A voice lane item → one <see cref="MediaClip"/> on <c>A4</c>. Every line is mapped: unlike the
+    /// single music bed, a program has many narration lines, and each names its own published file.
+    /// </summary>
+    private static Item? MapVoiceItem(TimelineItem item, SeedContext context, TimelineTrack manifestTrack)
+    {
+        if (!TryRecordRange(item, context, out long recordIn, out long recordOut))
+        {
+            return null;
+        }
+
+        AssetRef? assetRef = ResolveAudioItem(item, context, item.TrackName ?? item.ClipName);
+        if (assetRef is null)
+        {
+            context.ReportUnplacedAs(manifestTrack.Name, item, UnplacedReasons.AssetUnresolved);
+            return null;
+        }
+
+        return new MediaClip(
+            Id: DeterministicItemId($"voice:{item.Id}:{recordIn}"),
+            Name: ItemName(item),
+            RecordIn: recordIn,
+            RecordOut: recordOut,
+            AssetRef: assetRef,
+            Provenance: AgentProvenance(item));
+    }
+
+    /// <summary>
+    /// An audio item's asset: its own project-file id first (when this project owns it), then its
+    /// storage key, then the name the manifest carries (<c>ClipName</c>, <c>TrackName</c>). The id
+    /// is what a run-timeline manifest records for a voice line whose name is only a line id.
+    /// </summary>
+    private static AssetRef? ResolveAudioItem(TimelineItem item, SeedContext context, string? fallbackName)
+    {
+        if (context.ResolveItemIdentity(item) is { } byIdentity)
+        {
+            return byIdentity;
+        }
+
+        return context.Resolve(item.AssetStorageKey) ?? context.Resolve(fallbackName);
     }
 
     /// <summary>
@@ -1044,7 +1148,8 @@ public static class EditTimelineSeeder
         Func<string, AssetRef?> resolveAsset,
         Func<string, bool>? sourceHasAudio,
         Func<TimelineSource, AssetRef?>? resolveSourceIdentity,
-        Func<AssetRef, string?>? inputProfileFor = null)
+        Func<AssetRef, string?>? inputProfileFor = null,
+        Func<TimelineItem, AssetRef?>? resolveItemIdentity = null)
     {
         /// <summary>The camera profile a clip of this asset is seeded with (a High detector hint), or null for none.</summary>
         public string? InputProfileFor(AssetRef asset) => inputProfileFor?.Invoke(asset) is { Length: > 0 } p ? p : null;
@@ -1114,8 +1219,12 @@ public static class EditTimelineSeeder
         }
 
         public void ReportUnplaced(string manifestTrackType, TimelineItem item, string reason) =>
+            ReportUnplacedAs(TrackLabelFor(manifestTrackType) ?? manifestTrackType, item, reason);
+
+        /// <summary>Reports an unplaced item under the manifest track's own lane name.</summary>
+        public void ReportUnplacedAs(string lane, TimelineItem item, string reason) =>
             Unplaced.Add(new UnplacedItem(
-                TrackLabelFor(manifestTrackType) ?? manifestTrackType,
+                string.IsNullOrWhiteSpace(lane) ? "voice" : lane,
                 item.Id ?? string.Empty,
                 string.IsNullOrWhiteSpace(item.Label) ? null : item.Label,
                 reason));
@@ -1141,6 +1250,30 @@ public static class EditTimelineSeeder
         /// A source's asset: its verified identity first (a trimmed or still source's key is an
         /// analysis scratch key no row owns), else the storage-key lookup (old manifests).
         /// </summary>
+        /// <summary>
+        /// An audio item's own identity: the id it carries, else the identity of the manifest source
+        /// its <see cref="TimelineItem.SourceIndex"/> names (which a run-timeline manifest records for
+        /// every audio clip). Only the caller's ownership check can return a ref.
+        /// </summary>
+        public AssetRef? ResolveItemIdentity(TimelineItem item)
+        {
+            if (resolveItemIdentity?.Invoke(item) is { } byItem)
+            {
+                return byItem;
+            }
+
+            if (item.SourceIndex is not { } index || Manifest.Sources is not { } sources ||
+                index < 0 || index >= sources.Count)
+            {
+                return null;
+            }
+
+            TimelineSource source = sources[index];
+            return source.ProjectFileId is null && source.StepResultId is null
+                ? null
+                : resolveSourceIdentity?.Invoke(source);
+        }
+
         public AssetRef? ResolveSource(TimelineSource source)
         {
             if ((source.ProjectFileId is not null || source.StepResultId is not null) &&

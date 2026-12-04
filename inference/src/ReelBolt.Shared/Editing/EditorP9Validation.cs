@@ -151,7 +151,7 @@ public static partial class EditorPreferencesValidator
             {
                 if (layout.ValueKind != JsonValueKind.Object || !layout.TryGetProperty("name", out JsonElement name) || name.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(name.GetString()) || name.GetString()!.Length > 80)
                     errors.Add($"layouts[{i}] must be an object with a name of 1..80 characters");
-                if (layout.GetRawText().Length > MaxLayoutBytes) errors.Add($"layouts[{i}] is larger than {MaxLayoutBytes} bytes");
+                if (System.Text.Encoding.UTF8.GetByteCount(layout.GetRawText()) > MaxLayoutBytes) errors.Add($"layouts[{i}] is larger than {MaxLayoutBytes} bytes");
                 i++;
             }
         }

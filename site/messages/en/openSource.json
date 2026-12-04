@@ -75,7 +75,7 @@
   "start": {
     "title": "Three steps",
     "step": "Step {n}",
-    "guide": "Everything is in the <guide>self-hosting guide</guide>. Prebuilt images are published with the v0.4.0-alpha release; the <images>release images guide</images> explains how to use them.",
+    "guide": "Everything is in the <guide>self-hosting guide</guide>. Prebuilt images are published with the v0.5.0 release; the <images>release images guide</images> explains how to use them.",
     "steps": {
       "0": {
         "title": "Check you can run it",

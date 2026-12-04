@@ -125,7 +125,7 @@ public class AssistantOutputToolsTests
     private InMemoryCopier? _copier;
     private OutputLinkService Links(OutputsWorld w) => new(_tokens, new ConfigurationBuilder().Build(), w.Clock);
 
-    private AssistantOutputTools Tools(OutputsWorld w, ReelBolt.Inference.Api.Services.Telemetry.IProductEventEmitter? productEvents = null)
+    private AssistantOutputTools Tools(OutputsWorld w, ReelBolt.Inference.Api.Services.Telemetry.IProductEventEmitter? productEvents = null, Microsoft.Extensions.Configuration.IConfiguration? configuration = null)
     {
         var publish = new Mock<IPublishEndpoint>();
         publish.Setup(p => p.Publish(It.IsAny<MediaDerivativesRequested>(), It.IsAny<CancellationToken>()))
@@ -147,7 +147,8 @@ public class AssistantOutputToolsTests
             _summaries,
             _planGate.Object,
             productEvents: productEvents,
-            csamScans: _csamScans);
+            csamScans: _csamScans,
+            configuration: configuration);
     }
 
     private static async Task<JsonElement> Invoke(AssistantOutputTools tools, OutputsWorld w, string name, params (string Key, object? Value)[] args)
@@ -188,6 +189,65 @@ public class AssistantOutputToolsTests
     }
 
     // ---------------------------------------------------------------- GetOutput
+
+    [Fact]
+    public async Task GetOutput_real_results_and_refusals_validate_against_the_published_output_schema()
+    {
+        using OutputsWorld w = new();
+        w.AddRenderDerivatives();
+        IConfiguration config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["OutputLinks:PublicBaseUrl"] = "https://app.example.com" }).Build();
+
+        JsonElement render = await Invoke(Tools(w, configuration: config), w, "GetOutput", ("outputId", w.Render.Id));
+        JsonElement file = await Invoke(Tools(w, configuration: config), w, "GetOutput", ("outputId", w.File.Id));
+        JsonElement missing = await Invoke(Tools(w, configuration: config), w, "GetOutput", ("outputId", Guid.NewGuid()));
+
+        foreach (JsonElement result in new[] { render, file, missing })
+            McpOutputSchemas.TryBuildStructured("GetOutput", result.GetRawText(), out _).Should().BeTrue(result.GetRawText());
+    }
+
+    [Fact]
+    public async Task GetOutput_carries_a_lasting_app_link_to_the_run_page_with_no_token()
+    {
+        using OutputsWorld w = new();
+        w.AddRenderDerivatives();
+        IConfiguration config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["OutputLinks:PublicBaseUrl"] = "https://app.example.com/app/" }).Build();
+
+        JsonElement r = await Invoke(Tools(w, configuration: config), w, "GetOutput", ("outputId", w.Render.Id));
+
+        string app = r.GetProperty("appLink").GetString()!;
+        app.Should().StartWith($"https://app.example.com/app/projects/{w.Project.Id}/workflows/")
+            .And.EndWith($"/executions/{w.Render.WorkflowExecutionId}");
+        app.Should().NotContain("?").And.NotContain(r.GetProperty("link").GetProperty("url").GetString()!.Split('/').Last());
+    }
+
+    [Fact]
+    public async Task GetOutput_app_link_adds_the_app_path_to_a_bare_origin_and_names_the_files_page_for_a_file()
+    {
+        using OutputsWorld w = new();
+        w.AddRenderDerivatives();
+        IConfiguration config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["OutputLinks:PublicBaseUrl"] = "https://app.example.com" }).Build();
+
+        JsonElement render = await Invoke(Tools(w, configuration: config), w, "GetOutput", ("outputId", w.Render.Id));
+        JsonElement file = await Invoke(Tools(w, configuration: config), w, "GetOutput", ("outputId", w.File.Id));
+
+        render.GetProperty("appLink").GetString().Should().StartWith($"https://app.example.com/app/projects/{w.Project.Id}/workflows/");
+        file.GetProperty("appLink").GetString().Should().Be($"https://app.example.com/app/projects/{w.Project.Id}/files");
+    }
+
+    [Fact]
+    public async Task GetOutput_without_a_public_app_base_has_no_app_link()
+    {
+        using OutputsWorld w = new();
+        w.AddRenderDerivatives();
+
+        JsonElement r = await Invoke(Tools(w), w, "GetOutput", ("outputId", w.Render.Id));
+
+        // Null properties are omitted from the answer.
+        r.TryGetProperty("appLink", out _).Should().BeFalse();
+    }
 
     [Fact]
     public async Task GetOutput_minting_a_link_records_output_shared_once_per_user()

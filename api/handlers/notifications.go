@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ReelBolt/reelbolt/middleware"
+	"github.com/ReelBolt/reelbolt/services"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
-	"github.com/vecchiotom/reelbolt/middleware"
-	"github.com/vecchiotom/reelbolt/services"
 )
 
 // RegisterNotificationsRoutes mounts the caller's own notification endpoints on

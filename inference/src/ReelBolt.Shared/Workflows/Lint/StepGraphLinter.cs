@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Workflows.Team;
 using ReelBolt.Shared.Workflows.Replay;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Shared.Workflows.Lint;
 
@@ -21,6 +23,7 @@ public static class StepGraphLinter
         List<WorkflowStep> ordered = [.. steps.OrderBy(s => s.StepOrder)];
         Context context = new(ordered, ordered.Any(s => s.StepType == StepType.Conditional));
         List<LintFinding> findings = [];
+        HashSet<int> seatsTaken = [];
 
         foreach (WorkflowStep step in ordered)
         {
@@ -34,6 +37,14 @@ public static class StepGraphLinter
                     break;
                 case StepType.VideoCompile:
                     Compile(context, step, findings);
+                    break;
+                case StepType.Agent:
+                case StepType.Parallel:
+                case StepType.ForEach:
+                    Lanes(context, step, findings);
+                    break;
+                case StepType.Team:
+                    Team(context, step, seatsTaken, findings);
                     break;
             }
         }
@@ -140,6 +151,90 @@ public static class StepGraphLinter
     /// </summary>
     private static bool CanImproveOnRepeat(WorkflowStep s) =>
         WorkflowStepDependencyGraph.IsModelStep(s) || s.StepType is StepType.DailiesRoom or StepType.VideoGenerate;
+
+    // ------------------------------------------------------------------
+    // WL039 team-roster-invalid
+    // ------------------------------------------------------------------
+
+    private static void Team(Context context, WorkflowStep step, HashSet<int> seatsTaken, List<LintFinding> findings)
+    {
+        if (TeamStepConfig.Parse(step.TeamConfigJson) is not { } cfg)
+            return;
+        if (cfg.IsWorkflow)
+        {
+            TeamWorkflowFindings(context, step, cfg, findings);
+            return;
+        }
+
+        StepCompatibilityRule rule = StepCompatibilityRules.Get("WL039");
+        if (TeamSeatPlacement.Check(cfg, step.StepOrder, context.Steps.Select(s => s.StepOrder)) is { } placement)
+        {
+            findings.Add(new LintFinding(rule.Id, rule.Severity, step.StepOrder,
+                rule.Format(("step", StepPart(step)), ("member", LintPart.Of("its seats")), ("problem", LintPart.Of(placement))),
+                new LintFix(LintFixKind.RetargetReference, "Move the seats directly after the team step", LabelId: "WL039.retargetMember")));
+        }
+
+        foreach (int seat in cfg.MemberStepOrders.Concat(cfg.AdviserStepOrders).Concat(cfg.ReviewerStepOrder is { } r ? [r] : []))
+        {
+            WorkflowStep? member = context.Steps.FirstOrDefault(s => s.StepOrder == seat);
+            string? problem = member is null ? "no such step exists"
+                : seat == step.StepOrder || member.StepType == StepType.Team ? "a team cannot be a seat of a team"
+                : !TeamStepConfig.IsSeatType(member.StepType) ? "that step is not an agent step (only agent steps take a seat)"
+                : !seatsTaken.Add(seat) ? "that step already belongs to a team"
+                : null;
+            if (problem is null)
+                continue;
+            findings.Add(new LintFinding(rule.Id, rule.Severity, step.StepOrder,
+                rule.Format(
+                    ("step", StepPart(step)),
+                    ("member", LintPart.Of(Named(seat))),
+                    ("problem", LintPart.Of(problem))),
+                new LintFix(LintFixKind.RetargetReference, "Point the seat at an agent step", LabelId: "WL039.retargetMember")));
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // WL039 team-workflow-invalid (shape two: the whole workflow is the team)
+    // ------------------------------------------------------------------
+
+    private static void TeamWorkflowFindings(Context context, WorkflowStep step, TeamStepConfig cfg, List<LintFinding> findings)
+    {
+        StepCompatibilityRule rule = StepCompatibilityRules.Get("WL040");
+        void Add(string problem) => findings.Add(new LintFinding(rule.Id, rule.Severity, step.StepOrder,
+            rule.Format(("step", StepPart(step)), ("problem", LintPart.Of(problem))),
+            new LintFix(LintFixKind.ChangeSetting, "Fix the team's setting", LabelId: "WL040.changeSetting")));
+
+        List<TeamNode> nodes = [.. context.Steps.Select(s => new TeamNode(s.StepOrder, s.StepType, s.TrueBranchStepOrder, s.FalseBranchStepOrder))];
+        TeamWorkflowPlan plan = TeamWorkflow.Plan(cfg, step.StepOrder, nodes, _ => null);
+        if (plan.MemberStepOrders.Count == 0)
+            Add("there is no agent node to seat");
+        else if (plan.MemberStepOrders.Count > TeamStepConfig.HardMaxMembers)
+            Add($"it has {plan.MemberStepOrders.Count} agent nodes and a team holds at most {TeamStepConfig.HardMaxMembers}");
+        if (cfg.SessionCeilingMillis <= 0)
+            Add("the session credit ceiling is not set");
+        if (context.Steps.Any(s => s.StepOrder < step.StepOrder))
+            Add("it must be the first step, because the whole workflow is the team");
+        foreach (int asked in cfg.StationUses?.Keys.OrderBy(k => k) ?? Enumerable.Empty<int>())
+        {
+            WorkflowStep? node = context.Steps.FirstOrDefault(s => s.StepOrder == asked);
+            if (node is null || !TeamWorkflow.IsStationType(node.StepType))
+                Add($"{Named(asked)} is not a station that exists");
+        }
+
+        // Every lane a declared node reads must have a writer among the nodes in play. An undeclared node writes every lane, so it
+        // satisfies any reader; only a declared node's explicit reads can be left without a writer.
+        List<WorkflowStep> inPlay = [.. plan.MemberStepOrders.Concat(plan.Stations.Select(st => st.StepOrder))
+            .Select(o => context.Steps.FirstOrDefault(x => x.StepOrder == o)).OfType<WorkflowStep>()];
+        HashSet<TimelineLane> written = [.. inPlay.SelectMany(n => StepLaneDeclaration.Read(n).Writes)];
+        foreach (WorkflowStep reader in inPlay)
+        {
+            StepLaneDeclaration declared = StepLaneDeclaration.Read(reader);
+            if (!declared.Declared)
+                continue;
+            foreach (TimelineLane lane in declared.ExplicitReads.Where(l => !written.Contains(l)).OrderBy(l => l))
+                Add($"{Named(reader.StepOrder)} reads the {lane.ToString().ToLowerInvariant()} lane and no node writes it");
+        }
+    }
 
     private static void ReviewLoop(Context context, WorkflowStep step, List<LintFinding> findings)
     {
@@ -596,6 +691,121 @@ public static class StepGraphLinter
             or StepType.ExtractFrame or StepType.PinInsert or StepType.AudioCleanup or StepType.VideoEnhance => false,
         _ => true
     };
+
+    // ------------------------------------------------------------------
+    // WL035 parallel-lanes-conflict, WL036 timeline-writer-without-analysis, WL037 timeline-lane-never-written
+    // ------------------------------------------------------------------
+
+    private static void Lanes(Context context, WorkflowStep step, List<LintFinding> findings)
+    {
+        StepLaneDeclaration declared = StepLaneDeclaration.Read(step);
+        if (!declared.Declared)
+        {
+            // Once any step declares lanes, a Parallel that declares none could hide an overlap or a cut-class write.
+            if (step.StepType == StepType.Parallel && context.Steps.Any(s => StepLaneDeclaration.Read(s).Declared))
+            {
+                StepCompatibilityRule undeclared = StepCompatibilityRules.Get("WL035");
+                // Args: stepOrder, stepLabel?.
+                findings.Add(new LintFinding(undeclared.Id, undeclared.Severity, step.StepOrder,
+                    undeclared.Format(("step", StepPart(step))),
+                    messageKey: "WL035.undeclared"));
+            }
+
+            return;
+        }
+
+        if (declared.Unknown.Count > 0 && step.StepType is StepType.Agent or StepType.Parallel)
+        {
+            StepCompatibilityRule unknownRule = StepCompatibilityRules.Get("WL038");
+            // Args: stepOrder, stepLabel?.
+            findings.Add(new LintFinding(unknownRule.Id, unknownRule.Severity, step.StepOrder, unknownRule.Format(("step", StepPart(step)))));
+        }
+
+        if (step.StepType == StepType.Parallel)
+        {
+            StepCompatibilityRule rule = StepCompatibilityRules.Get("WL035");
+            int? agents = ParallelAgentCount(step);
+            if (agents is { } count && declared.Members.Count != count)
+            {
+                // Args: stepOrder, stepLabel?.
+                findings.Add(new LintFinding(rule.Id, rule.Severity, step.StepOrder,
+                    rule.Format(("step", StepPart(step))),
+                    messageKey: "WL035.members"));
+            }
+
+            IReadOnlyList<IReadOnlySet<TimelineLane>> writers = declared.Members.Count > 0
+                ? [.. declared.Members.Select(m => m.Writes)]
+                : [declared.Writes];
+
+            TimelineLane? shared = null;
+            for (int i = 0; i < writers.Count && shared is null; i++)
+            {
+                for (int j = i + 1; j < writers.Count && shared is null; j++)
+                {
+                    foreach (TimelineLane lane in writers[i].Where(writers[j].Contains))
+                    {
+                        shared = lane;
+                        break;
+                    }
+                }
+            }
+
+            if (shared is { } overlap)
+            {
+                // Args: stepOrder, stepLabel?, lane.
+                findings.Add(new LintFinding(rule.Id, rule.Severity, step.StepOrder,
+                    rule.Format(
+                        ("step", StepPart(step)),
+                        ("lane", overlap.ToString().ToLowerInvariant())),
+                    messageKey: "WL035.overlap"));
+            }
+            else if (writers.Any(w => w.Any(TimelineLanes.IsCutClass)))
+            {
+                // Args: stepOrder, stepLabel?.
+                findings.Add(new LintFinding(rule.Id, rule.Severity, step.StepOrder,
+                    rule.Format(("step", StepPart(step))),
+                    messageKey: "WL035.cutClass"));
+            }
+        }
+
+        List<WorkflowStep> earlier = [.. context.Steps.Where(s => s.StepOrder < step.StepOrder)];
+
+        if (declared.Writes.Count > 0 && !earlier.Any(s => s.StepType == StepType.VideoAnalyze))
+        {
+            StepCompatibilityRule rule = StepCompatibilityRules.Get("WL036");
+            // Args: stepOrder, stepLabel?.
+            findings.Add(new LintFinding(rule.Id, rule.Severity, step.StepOrder, rule.Format(("step", StepPart(step)))));
+        }
+
+        // The cut is the film itself (the analysis and the compile seed it), so a reader of it is never orphaned.
+        foreach (TimelineLane lane in declared.ExplicitReads.Where(l => l != TimelineLane.Cut).OrderBy(l => (int)l))
+        {
+            bool written = earlier.Any(s =>
+                LaneWriters.IsWriterType(s.StepType) && StepLaneDeclaration.Read(s).Writes.Contains(lane));
+            if (written)
+                continue;
+
+            StepCompatibilityRule rule = StepCompatibilityRules.Get("WL037");
+            // Args: stepOrder, stepLabel?, lane.
+            findings.Add(new LintFinding(rule.Id, rule.Severity, step.StepOrder,
+                rule.Format(
+                    ("step", StepPart(step)),
+                    ("lane", lane.ToString().ToLowerInvariant()))));
+        }
+    }
+
+    private static int? ParallelAgentCount(WorkflowStep step)
+    {
+        try
+        {
+            // No list, or one that cannot be read, is no agents: a declared Parallel must still match.
+            return JsonNode.Parse(step.ParallelAgentIdsJson ?? "[]") is JsonArray array ? array.Count : 0;
+        }
+        catch (JsonException)
+        {
+            return 0;
+        }
+    }
 
     // ------------------------------------------------------------------
     // WL013 paid-step-in-loop

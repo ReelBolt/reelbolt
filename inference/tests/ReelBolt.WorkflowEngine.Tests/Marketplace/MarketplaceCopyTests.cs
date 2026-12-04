@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using ReelBolt.Inference.Api.Controllers;
@@ -133,12 +134,12 @@ public sealed class MarketplaceCopyTests
             return id;
         }
 
-        public MarketplaceCopyService Service(InferenceApiDbContext? db = null, FakeUser? user = null, FakeAccess? access = null)
+        public MarketplaceCopyService Service(InferenceApiDbContext? db = null, FakeUser? user = null, FakeAccess? access = null, Microsoft.Extensions.Configuration.IConfiguration? configuration = null)
         {
             db ??= Db;
             return new MarketplaceCopyService(
                 db, user ?? User, access ?? Access, new FakeReadiness(), new StepProviderOwnershipValidator(db),
-                Microsoft.Extensions.Options.Options.Create(Options), NullLogger<MarketplaceCopyService>.Instance, null, Events);
+                Microsoft.Extensions.Options.Options.Create(Options), NullLogger<MarketplaceCopyService>.Instance, null, Events, configuration);
         }
     }
 
@@ -158,6 +159,88 @@ public sealed class MarketplaceCopyTests
 
     private static async Task<List<WorkflowStep>> StepsOf(InferenceApiDbContext db, Guid workflowId) =>
         await db.WorkflowSteps.Where(s => s.WorkflowDefinitionId == workflowId).Include(s => s.AgentDefinition).OrderBy(s => s.StepOrder).ToListAsync();
+
+    private static Microsoft.Extensions.Configuration.IConfiguration EngineSwitch(bool on) =>
+        new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [NewEngine.EnabledKey] = on ? "true" : "false" }).Build();
+
+    private static Microsoft.Extensions.Configuration.IConfiguration CompileSwitch(bool on) =>
+        new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [StepCatalog.CompileRetiredKey] = on ? "true" : "false" }).Build();
+
+    private static PortableRecipeResult BuildCompileRecipe()
+    {
+        WorkflowTemplateDefinition template = WorkflowTemplateCatalog.GetByKey(WorkflowTemplateCatalog.SoundEffectsTemplateKey)!;
+        WorkflowDefinition src = SnapshotFixtures.Workflow();
+        src.Steps = SnapshotFixtures.FromTemplate(template);
+        return PortableRecipeBuilder.Build(src, [.. src.Steps], SnapshotFixtures.BuiltIns(), null);
+    }
+
+    [Fact]
+    public async Task With_compile_retirement_on_a_copied_compile_bearing_recipe_converts_through_the_saved_workflow_converter()
+    {
+        Harness h = new(build: BuildCompileRecipe);
+        CopyOutcome o = Ok(await h.Service(configuration: CompileSwitch(true)).CopyAsync(h.Project, h.RecipeId, new CopyRecipeRequest("X"), default));
+
+        List<WorkflowStep> steps = await StepsOf(h.Db, o.Body.WorkflowId);
+        NewEngine.IsConverted(steps).Should().BeTrue();
+        steps.Should().Contain(s => s.StepType == StepType.TimelineRender);
+    }
+
+    [Fact]
+    public async Task With_compile_retirement_off_a_copied_compile_bearing_recipe_keeps_its_compile()
+    {
+        Harness h = new(build: BuildCompileRecipe);
+        CopyOutcome o = Ok(await h.Service(configuration: CompileSwitch(false)).CopyAsync(h.Project, h.RecipeId, new CopyRecipeRequest("X"), default));
+
+        List<WorkflowStep> steps = await StepsOf(h.Db, o.Body.WorkflowId);
+        NewEngine.IsConverted(steps).Should().BeFalse();
+        steps.Should().Contain(s => s.StepType == StepType.VideoCompile);
+    }
+
+    [Fact]
+    public async Task Copy_response_is_byte_identical_while_the_new_engine_is_off()
+    {
+        Harness plain = new();
+        Harness off = new();
+        string a = JsonSerializer.Serialize(Ok(await plain.Service().CopyAsync(plain.Project, plain.RecipeId, new CopyRecipeRequest("X"), default)).Body with { WorkflowId = Guid.Empty });
+        string b = JsonSerializer.Serialize(Ok(await off.Service(configuration: EngineSwitch(false)).CopyAsync(off.Project, off.RecipeId, new CopyRecipeRequest("X"), default)).Body with { WorkflowId = Guid.Empty });
+        b.Should().Be(a);
+        b.Should().NotContain(NewEngine.RefusalCode);
+    }
+
+    /// <summary>A recipe that holds video edit steps (a shareable template with a compile, else the default one with a compile appended).</summary>
+    private static PortableRecipeResult BuildWithFilm()
+    {
+        WorkflowTemplateDefinition t = Shareable().FirstOrDefault(x => x.Steps.Any(s => s.StepType == StepType.VideoCompile)) ?? Shareable().First();
+        WorkflowDefinition src = SnapshotFixtures.Workflow();
+        src.Steps = SnapshotFixtures.FromTemplate(t);
+        if (!src.Steps.Any(s => s.StepType == StepType.VideoCompile))
+        {
+            WorkflowStep extra = SnapshotFixtures.Step(src.Steps.Max(s => s.StepOrder) + 1, StepType.VideoCompile);
+            extra.VideoCompileConfigJson = "{}";
+            src.Steps.Add(extra);
+        }
+
+        return PortableRecipeBuilder.Build(src, src.Steps.ToList(), SnapshotFixtures.BuiltIns(), null);
+    }
+
+    [Fact]
+    public async Task With_the_new_engine_on_a_copy_with_video_edit_steps_is_made_and_lists_the_step_orders_it_cannot_make()
+    {
+        Harness h = new(build: BuildWithFilm);
+        CopyOutcome o = Ok(await h.Service(configuration: EngineSwitch(true)).CopyAsync(h.Project, h.RecipeId, new CopyRecipeRequest("X"), default));
+
+        WorkflowDefinition wf = await h.Db.WorkflowDefinitions.Include(w => w.Steps).SingleAsync(w => w.Id == o.Body.WorkflowId);
+        int[] film = [.. wf.Steps.Where(s => s.StepType is StepType.VideoCompile or StepType.EditRoom or StepType.GraphicsRoom
+            or StepType.ColorGradeRoom or StepType.DailiesRoom or StepType.VideoEnhance).Select(s => s.StepOrder).Order()];
+        film.Should().NotBeEmpty();
+        o.Body.Needs.Where(n => n.Need == NewEngine.RefusalCode).Select(n => n.StepOrder!.Value).Order().Should().Equal(film);
+
+        Harness off = new(build: BuildWithFilm);
+        Ok(await off.Service(configuration: EngineSwitch(false)).CopyAsync(off.Project, off.RecipeId, new CopyRecipeRequest("X"), default))
+            .Body.Needs.Should().NotContain(n => n.Need == NewEngine.RefusalCode);
+    }
 
     // ---------------------------------------------------------------- flag
 

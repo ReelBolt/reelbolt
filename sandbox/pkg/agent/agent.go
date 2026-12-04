@@ -33,7 +33,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // Logger is the subset of *log.Logger the agent uses. Config.Logger injects it

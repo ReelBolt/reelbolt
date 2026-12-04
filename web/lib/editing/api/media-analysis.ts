@@ -19,7 +19,7 @@ import type { ResolvedAnalysis } from './analysis';
 
 export type AnalysisKind = 'silence' | 'shots' | 'motion' | 'transcript' | 'beats' | 'events';
 export const ANALYSIS_KINDS: readonly AnalysisKind[] = ['silence', 'shots', 'motion', 'transcript', 'beats', 'events'];
-export type AnalysisState = 'none' | 'queued' | 'running' | 'ready' | 'failed';
+export type AnalysisState = 'none' | 'queued' | 'running' | 'ready' | 'failed' | 'not_applicable';
 
 export interface KindStatus {
   state: AnalysisState;
@@ -115,6 +115,8 @@ export function describeKind(kind: AnalysisKind, status: KindStatus): string {
       return 'Working on it';
     case 'failed':
       return status.reason && status.reason.length > 0 ? status.reason : 'It did not work. Try again.';
+    case 'not_applicable':
+      return status.reason && status.reason.length > 0 ? status.reason : 'This kind cannot apply to this file.';
     case 'ready':
       if (kind === 'silence') return `${n('rangeCount')} quiet stretch${n('rangeCount') === 1 ? '' : 'es'}`;
       if (kind === 'shots') return `${n('shotCount')} shot${n('shotCount') === 1 ? '' : 's'}`;
@@ -347,6 +349,24 @@ export function useDocumentSourceStatuses(projectId: string, mediaRefs: readonly
     ([, p, , ids]: readonly [string, string, string, string]) => Promise.all(ids.split(',').map((r) => fetchMediaAnalysisStatus(p, r).catch(() => null))),
     { refreshInterval: (latest) => ((latest ?? []).some((s) => isWorking(s ?? undefined)) ? 2000 : 0), revalidateOnFocus: true },
   );
+}
+
+/**
+ * The plain sentence when every source that answered says this kind cannot apply to its file
+ * (no audio, no picture); null when one can, when nothing answered or when none is known yet.
+ */
+export function notApplicableReason(statuses: ReadonlyArray<MediaAnalysisStatus | null> | undefined, kind: AnalysisKind): string | null {
+  const answered = (statuses ?? []).filter((s): s is MediaAnalysisStatus => s !== null);
+  if (answered.length === 0 || answered.length < (statuses ?? []).length) return null;
+  const reasons = answered.map((s) => (s.kinds[kind]?.state === 'not_applicable' ? (s.kinds[kind]?.reason ?? '') : null));
+  if (reasons.some((r) => r === null)) return null;
+  return reasons[0] ?? '';
+}
+
+/** The sentence to show for a kind that cannot apply to any of the sources, or null. */
+export function useKindNotApplicable(projectId: string, mediaRefs: readonly string[], kind: AnalysisKind): string | null {
+  const { data } = useDocumentSourceStatuses(projectId, mediaRefs);
+  return notApplicableReason(data, kind);
 }
 
 /** The same results for project files only (callers that key by file id). */

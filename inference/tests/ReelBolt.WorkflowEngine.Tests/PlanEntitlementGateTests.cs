@@ -245,7 +245,8 @@ public class PlanEntitlementGateTests
         WorkflowsController controller = new(
             db, user, TestTenancy.Access(db, user), Mock.Of<IPublishEndpoint>(),
             new WorkflowTemplateProvisioningService(db, NullLogger<WorkflowTemplateProvisioningService>.Instance, new ConfigurationBuilder().Build()),
-            exec, NullLogger<WorkflowsController>.Instance, planGate: gate);
+            exec, NullLogger<WorkflowsController>.Instance, planGate: gate,
+            costEstimator: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.BillingOffEstimator());
         return (controller, db, project, agent);
     }
 

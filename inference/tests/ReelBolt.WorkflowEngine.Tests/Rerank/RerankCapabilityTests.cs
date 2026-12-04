@@ -15,6 +15,7 @@ using ReelBolt.Inference.Api.Controllers;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.Metering;
+using ReelBolt.WorkflowEngine.Tests.TestSupport;
 using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests.Rerank;
@@ -468,18 +469,10 @@ public sealed class RerankClientFactoryEgressTests
         Guid.NewGuid(), "r", InferenceProviderKind.OpenAICompatible, endpoint, "bge", "sk-secret", 3,
         OrganizationId: platform ? null : Guid.NewGuid(), IsPlatformManaged: platform);
 
-    private static (System.Net.HttpListener Listener, string Url, List<string> Paths) Serve(Func<System.Net.HttpListenerContext, Task> handle)
+    private static (LoopbackHttpListener Server, string Url, List<string> Paths) Serve(Func<System.Net.HttpListenerContext, Task> handle)
     {
-        int port;
-        using (System.Net.Sockets.TcpListener probe = new(System.Net.IPAddress.Loopback, 0))
-        {
-            probe.Start();
-            port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
-        }
-
-        System.Net.HttpListener listener = new();
-        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-        listener.Start();
+        LoopbackHttpListener bound = LoopbackHttpListener.Start();
+        System.Net.HttpListener listener = bound.Listener;
         List<string> paths = [];
         _ = Task.Run(async () =>
         {
@@ -498,7 +491,7 @@ public sealed class RerankClientFactoryEgressTests
                 }
             }
         });
-        return (listener, $"http://127.0.0.1:{port}", paths);
+        return (bound, bound.BaseUrl, paths);
     }
 
     private static Task Ok(System.Net.HttpListenerContext ctx)
@@ -511,8 +504,8 @@ public sealed class RerankClientFactoryEgressTests
     [Fact]
     public async Task An_org_row_pointing_at_a_private_address_is_refused_fail_soft_and_never_connects()
     {
-        (System.Net.HttpListener listener, string url, List<string> paths) = Serve(Ok);
-        using (listener)
+        (LoopbackHttpListener server, string url, List<string> paths) = Serve(Ok);
+        using (server)
         {
             using IRerankClientDisposable client = new(new RerankClientFactory().Create(Provider(url, platform: false), 3));
 
@@ -526,8 +519,8 @@ public sealed class RerankClientFactoryEgressTests
     [Fact]
     public async Task A_platform_row_reaches_its_private_endpoint()
     {
-        (System.Net.HttpListener listener, string url, _) = Serve(Ok);
-        using (listener)
+        (LoopbackHttpListener server, string url, _) = Serve(Ok);
+        using (server)
         {
             using IRerankClientDisposable client = new(new RerankClientFactory().Create(Provider(url, platform: true), 3));
 
@@ -538,7 +531,7 @@ public sealed class RerankClientFactoryEgressTests
     [Fact]
     public async Task A_redirect_is_not_followed()
     {
-        (System.Net.HttpListener listener, string url, List<string> paths) = Serve(ctx =>
+        (LoopbackHttpListener server, string url, List<string> paths) = Serve(ctx =>
         {
             if (ctx.Request.Url!.AbsolutePath == "/v1/rerank")
             {
@@ -549,7 +542,7 @@ public sealed class RerankClientFactoryEgressTests
 
             return Ok(ctx);
         });
-        using (listener)
+        using (server)
         {
             using IRerankClientDisposable client = new(new RerankClientFactory().Create(Provider(url + "/v1", platform: true), 3));
 

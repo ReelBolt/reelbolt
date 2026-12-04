@@ -136,6 +136,13 @@ public sealed class SourcePassCacheOptions
     /// the ask. Nothing is filled while <see cref="Enabled"/> is false.
     /// </summary>
     public bool WarmOnUpload { get; set; } = true;
+
+    /// <summary>
+    /// When true, a source whose digest is known also has its passes written under the digest address (one address per
+    /// source), and a read that misses the by-key entry tries it. False (the default) writes and reads the by-key
+    /// entries only, exactly as before. Existing entries are never moved or deleted.
+    /// </summary>
+    public bool AddressByDigest { get; set; }
 }
 
 /// <summary>Uncalibrated thresholds for <see cref="VoiceoverSourceSpeechGuard"/>. Values are clamped to 0..1 when read.</summary>

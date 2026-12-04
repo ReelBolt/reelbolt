@@ -1,3 +1,4 @@
+using ReelBolt.Shared.Workflows.RunTimeline.Tools;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -56,7 +57,10 @@ public class AgentToolProvider : IAgentToolProvider
     private readonly WebSearchAgentTools _webSearchTools;
     private readonly BlockAgentTools _blockTools;
     private readonly VideoEventsAgentTools _videoEventsTools;
+    private readonly StepOutputReadAgentTools? _stepOutputReadTools;
     private readonly MomentLookAgentTools _momentLookTools;
+    private readonly TimelineAgentTools? _timelineTools;
+    private readonly TeamAgentTools? _teamTools;
     private readonly IGuardrailScreener? _guardrailScreener;
     private readonly int _guardrailStateMaxChars;
 
@@ -102,8 +106,14 @@ public class AgentToolProvider : IAgentToolProvider
         VideoEventsAgentTools videoEventsTools,
         MomentLookAgentTools momentLookTools,
         IGuardrailScreener? guardrailScreener = null,
-        IOptions<GuardrailConfig>? guardrailConfig = null)
+        IOptions<GuardrailConfig>? guardrailConfig = null,
+        StepOutputReadAgentTools? stepOutputReadTools = null,
+        TimelineAgentTools? timelineTools = null,
+        TeamAgentTools? teamTools = null)
     {
+        _timelineTools = timelineTools;
+        _teamTools = teamTools;
+        _stepOutputReadTools = stepOutputReadTools;
         _projectFileTools = projectFileTools;
         _sandboxTools = sandboxTools;
         _workflowControlTools = workflowControlTools;
@@ -142,6 +152,34 @@ public class AgentToolProvider : IAgentToolProvider
         return tools;
     }
 
+    /// <inheritdoc />
+    public IReadOnlyList<AIFunction> GetReceiptTools(AgentType agentType)
+    {
+        IReadOnlyList<ToolGroup> groups = ToolGroupCatalog.ReceiptGroupsFor(agentType);
+        if (groups.Count == 0)
+            return [];
+        HashSet<string> held = [.. GetTools(agentType).Select(t => t.Name)];
+        List<AIFunction> extra = [];
+        foreach (AIFunction function in groups.SelectMany(BuildGroup))
+        {
+            if (held.Add(function.Name))
+                extra.Add(function);
+        }
+
+        return extra;
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<AIFunction> GetStepOutputReadTools() => [.. BuildGroup(ToolGroup.StepOutputRead)];
+
+    /// <inheritdoc />
+    public IReadOnlyList<AIFunction> GetTimelineTools() =>
+        [.. BuildGroup(ToolGroup.TimelineWrite), .. BuildGroup(ToolGroup.TimelineRead)];
+
+    /// <inheritdoc />
+    public IReadOnlyList<AIFunction> GetTimelineReviewTools() =>
+        [.. BuildGroup(ToolGroup.TimelineRead), .. BuildGroup(ToolGroup.TimelineWrite).Where(f => f.Name == nameof(TimelineAgentTools.AddNote))];
+
     /// <summary>
     /// Wraps a member of <see cref="ScreenedToolNames"/> in a <see cref="ScreenedAIFunction"/> and
     /// returns every other tool untouched — the wrapper set is exactly the six above, never more.
@@ -152,6 +190,44 @@ public class AgentToolProvider : IAgentToolProvider
         _guardrailScreener is null || !ScreenedToolNames.Contains(function.Name)
             ? function
             : new ScreenedAIFunction(function, _guardrailScreener, _guardrailStateMaxChars);
+
+    private IEnumerable<AIFunction> TimelineWriteTools()
+    {
+        TimelineAgentTools t = _timelineTools ?? throw new InvalidOperationException("The timeline tools are not registered.");
+        return
+        [
+            AIFunctionFactory.Create(t.KeepSpans), AIFunctionFactory.Create(t.RemoveSpan), AIFunctionFactory.Create(t.PlaceMusic),
+            AIFunctionFactory.Create(t.PlaceSound), AIFunctionFactory.Create(t.AddTitle), AIFunctionFactory.Create(t.AddGraphicAsset),
+            AIFunctionFactory.Create(t.PinScreen), AIFunctionFactory.Create(t.SetLook), AIFunctionFactory.Create(t.AddMove),
+            AIFunctionFactory.Create(t.FollowSubject), AIFunctionFactory.Create(t.AddRamp), AIFunctionFactory.Create(t.AddFlash),
+            AIFunctionFactory.Create(t.ApplyRegionEffect), AIFunctionFactory.Create(t.ReviseItem), AIFunctionFactory.Create(t.RemoveItem),
+            AIFunctionFactory.Create(t.AddNote)
+        ];
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<AIFunction> GetTeamTools() => [.. BuildGroup(ToolGroup.Team)];
+
+    private IEnumerable<AIFunction> TeamTools()
+    {
+        TeamAgentTools t = _teamTools ?? throw new InvalidOperationException("The team tools are not registered.");
+        return
+        [
+            AIFunctionFactory.Create(t.ResolveNote), AIFunctionFactory.Create(t.HandOff),
+            AIFunctionFactory.Create(t.AskTeammate), AIFunctionFactory.Create(t.PostToTeam), AIFunctionFactory.Create(t.ReadTeamBoard),
+            AIFunctionFactory.Create(t.DeclareDone), AIFunctionFactory.Create(t.AskCustomer), AIFunctionFactory.Create(t.RequestStation)
+        ];
+    }
+
+    private IEnumerable<AIFunction> TimelineReadTools()
+    {
+        TimelineAgentTools t = _timelineTools ?? throw new InvalidOperationException("The timeline tools are not registered.");
+        return
+        [
+            AIFunctionFactory.Create(t.ReadTimeline), AIFunctionFactory.Create(t.DescribeTimelineItem),
+            AIFunctionFactory.Create(t.ListTimelineChanges), AIFunctionFactory.Create(t.CheckTimeline)
+        ];
+    }
 
     private IEnumerable<AIFunction> BuildGroup(ToolGroup group) => group switch
     {
@@ -298,6 +374,27 @@ public class AgentToolProvider : IAgentToolProvider
             AIFunctionFactory.Create(_momentLookTools.LookAtMoment)
         ],
 
+        ToolGroup.AnalysisRead =>
+        [
+            AIFunctionFactory.Create(_videoEventsTools.GetVideoOutline),
+            AIFunctionFactory.Create(_videoEventsTools.ListVideoShots),
+            AIFunctionFactory.Create(_videoEventsTools.ListVideoPlacements),
+            AIFunctionFactory.Create(_videoEventsTools.ListInsertRegions),
+            AIFunctionFactory.Create(_videoEventsTools.ListTrackedObjects),
+            AIFunctionFactory.Create(_videoEventsTools.ListOverlayWindows),
+            AIFunctionFactory.Create(_videoEventsTools.ListGeneratedClips)
+        ],
+
+        ToolGroup.StepOutputRead =>
+        [
+            AIFunctionFactory.Create((_stepOutputReadTools
+                ?? throw new InvalidOperationException("The step output read tool is not registered.")).ReadAnalysisSection)
+        ],
+
+        // Never in a static grant: GetTimelineTools adds them per running step that declares lanes. Appended slices add tools here.
+        ToolGroup.TimelineWrite => TimelineWriteTools(),
+        ToolGroup.TimelineRead => TimelineReadTools(),
+        ToolGroup.Team => TeamTools(),
         _ => throw new ArgumentOutOfRangeException(nameof(group), group, "Unknown ToolGroup.")
     };
 

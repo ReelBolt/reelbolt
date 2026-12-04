@@ -114,7 +114,7 @@
  * Every op is pure: it clones on write and never touches its input document.
  */
 
-import type { AudioBus, AudioDenoise, AudioDynamics, AudioLeveler, EditSequence, MulticamAngle, MulticamCut, AssetRef, ChromaKeyer, ClipCrop, ClipEffect, ClipTransform, ColorGroup, EditRange, EditTimelineSettings, GradeStack, Item, Keyframed, Marker, QuadCorners, ReframeTarget, RegionClipEffect, ShapeMask, Track, TrackEq, Transition } from '../types';
+import type { AudioBus, AudioDenoise, AudioDynamics, AudioLeveler, EditSequence, MulticamAngle, MulticamCut, AssetRef, ChromaKeyer, ClipBorder, ClipCrop, ClipEffect, ClipTransform, ClipWhip, ColorGroup, InsertPlate, InsertReflections, InsertSurface, MediaOverlay, ItemIntent, SpeedRamp, TitleBox, EditRange, EditTimelineSettings, GradeStack, Item, Keyframed, Marker, QuadCorners, ReframeTarget, RegionClipEffect, ShapeMask, Track, TrackEq, Transition } from '../types';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Small unions used by the ops
@@ -175,6 +175,23 @@ export type PropertyKey =
   | 'channelMap'
   | 'inputProfile'
   | 'blendMode'
+  | 'intent'
+  | 'speedRamp'
+  | 'whips'
+  | 'border'
+  | 'box'
+  | 'band'
+  | 'subtext'
+  | 'fadeMs'
+  | 'sizePolicy'
+  | 'legibilityFloor'
+  | 'opacity'
+  | 'surface'
+  | 'reflections'
+  | 'purpose'
+  | 'overlay'
+  | 'plates'
+  | 'audioRamp'
   | 'sequenceId'
   | 'activeAngleId'
   | 'cuts'
@@ -203,6 +220,15 @@ export type PropertyValue =
   | ReframeTarget
   | QuadCorners
   | Keyframed<QuadCorners>
+  | ItemIntent
+  | SpeedRamp
+  | ClipWhip[]
+  | ClipBorder
+  | TitleBox
+  | InsertSurface
+  | InsertReflections
+  | MediaOverlay
+  | InsertPlate[]
   | MulticamCut[]
   | MulticamAngle[]
   | Record<string, unknown>
@@ -232,16 +258,17 @@ export const TRANSITION_TYPES: readonly string[] = [
   'diagtl', 'diagtr', 'diagbl', 'diagbr',
   'hlslice', 'hrslice', 'vuslice', 'vdslice',
   'radial', 'zoomin', 'squeezev', 'squeezeh', 'hblur',
+  'coverleft', 'coverright', 'coverup', 'coverdown', 'revealleft', 'revealright', 'revealup', 'revealdown', 'hlwind', 'hrwind', 'vuwind', 'vdwind',
 ];
 
 /** P5: the closed generator catalogue — mirrors `EditTimelineValidator.GeneratorTypes`. */
-export const GENERATOR_TYPES: readonly string[] = ['color', 'bars', 'testsrc'];
+export const GENERATOR_TYPES: readonly string[] = ['color', 'bars', 'testsrc', 'flash', 'tint'];
 
 /** P7: the closed effects catalogue — mirrors `EditTimelineValidator.EffectTypes`. */
 export const EFFECT_TYPES: readonly string[] = ['blur', 'sharpen', 'vignette', 'grain', 'pixelate', 'mono'];
 
 /** The closed region-effect words (`EditTimelineValidator.RegionEffectWords`). */
-export const REGION_EFFECT_TYPES: readonly string[] = ['blur', 'pixelate', 'highlight', 'spotlight', 'colorpop', 'outline'];
+export const REGION_EFFECT_TYPES: readonly string[] = ['blur', 'pixelate', 'highlight', 'spotlight', 'colorpop', 'outline', 'flash', 'glow'];
 
 /** P7: the closed title-template catalogue — mirrors `EditTimelineValidator.TitleTemplates`. */
 export const TITLE_TEMPLATES: readonly string[] = ['plain', 'lowerThird', 'boxed', 'outline', 'card'];
@@ -258,7 +285,7 @@ export const RETIME_QUALITIES: readonly string[] = ['frame', 'opticalFlow'];
 /** P7: the mask shapes — mirrors `EditTimelineValidator.MaskKinds`. */
 export const MASK_KINDS: readonly string[] = ['rect', 'ellipse'];
 /** The segmentation mask variant's limits (the server validator is the trusted check). */
-export const SEGMENTATION_MASK_MAX_TRACKS = 8;
+export const SEGMENTATION_MASK_MAX_TRACKS = 16;
 export const SEGMENTATION_MASK_MAX_FEATHER_PX = 64;
 
 /** P8: the channel maps — mirrors `EditTimelineValidator.ChannelMaps`. */
@@ -611,7 +638,7 @@ export type SetColorGroup = {
 };
 
 /** Every track field {@link SetTrackProperty} may address. See {@link TRACK_PROPERTY_ALLOWLIST}. */
-export type TrackPropertyKey = 'name' | 'color' | 'height' | 'locked' | 'enabled' | 'mute' | 'solo' | 'busId' | 'gainDb' | 'pan' | 'eq' | 'dynamics' | 'denoise' | 'leveler';
+export type TrackPropertyKey = 'name' | 'color' | 'height' | 'locked' | 'enabled' | 'mute' | 'solo' | 'busId' | 'gainDb' | 'pan' | 'eq' | 'dynamics' | 'denoise' | 'leveler' | 'duck';
 
 /**
  * A settable track field's value. `null` is legal only for `color` and `busId`, and so is
@@ -808,7 +835,7 @@ export type EditOp =
  * nullable strings may be cleared to `null`.
  */
 export const TRACK_PROPERTY_ALLOWLIST: Readonly<
-  Record<TrackPropertyKey, 'string' | 'nullableString' | 'positiveNumber' | 'boolean' | 'keyframedNumber' | 'pan' | 'eq' | 'dynamics' | 'denoise' | 'leveler'>
+  Record<TrackPropertyKey, 'string' | 'nullableString' | 'positiveNumber' | 'boolean' | 'keyframedNumber' | 'pan' | 'eq' | 'dynamics' | 'denoise' | 'leveler' | 'duck'>
 > = {
   name: 'string',
   color: 'nullableString',
@@ -824,6 +851,7 @@ export const TRACK_PROPERTY_ALLOWLIST: Readonly<
   dynamics: 'dynamics',
   denoise: 'denoise',
   leveler: 'leveler',
+  duck: 'duck',
 };
 
 /** The settings keys {@link SetTimelineSettings} may patch — the whole record, nothing outside it. */
@@ -835,6 +863,7 @@ export const TIMELINE_SETTINGS_KEYS: readonly (keyof EditTimelineSettings)[] = [
   'pixelAspect',
   'aspectPolicy',
   'startTimecodeFrames',
+  'program',
 ];
 
 /** The aspect policies the schema spells. */
@@ -853,15 +882,15 @@ export type EditOpType = EditOp['type'];
  * whole after the write, so a cut can never land outside the clip or name an unknown angle).
  */
 export const SET_PROPERTY_ALLOWLIST: Readonly<Record<Item['type'], readonly PropertyKey[]>> = {
-  mediaClip: ['name', 'enabled', 'playbackRate', 'sourceIn', 'gainDb', 'transform', 'crop', 'reverse', 'sourceRotation', 'hold', 'fadeInFrames', 'fadeOutFrames', 'assetRef', 'grade', 'mask', 'keyer', 'effects', 'regionEffects', 'stabilize', 'reframe', 'retimeQuality', 'cornerPin', 'channelMap', 'linkId', 'inputProfile', 'blendMode'],
-  titleClip: ['name', 'enabled', 'text', 'fontSize', 'fontFamily', 'color', 'template', 'position', 'transform'],
-  generatorClip: ['name', 'enabled', 'generatorType', 'generatorConfig'],
-  insertClip: ['name', 'enabled', 'matte', 'quad'],
-  caption: ['name', 'enabled', 'text', 'language', 'look', 'position'],
-  transition: ['name', 'enabled', 'transitionType', 'easing'],
-  compoundClip: ['name', 'enabled', 'sourceIn', 'sequenceId'],
-  multicamClip: ['name', 'enabled', 'sourceIn', 'gainDb', 'activeAngleId', 'cuts', 'angles', 'audioSource'],
-  adjustmentClip: ['name', 'enabled', 'grade', 'effects'],
+  mediaClip: ['name', 'enabled', 'playbackRate', 'sourceIn', 'gainDb', 'transform', 'crop', 'reverse', 'sourceRotation', 'hold', 'fadeInFrames', 'fadeOutFrames', 'assetRef', 'grade', 'mask', 'keyer', 'effects', 'regionEffects', 'stabilize', 'reframe', 'retimeQuality', 'cornerPin', 'channelMap', 'linkId', 'inputProfile', 'blendMode', 'intent', 'speedRamp', 'whips', 'border', 'purpose', 'overlay'],
+  titleClip: ['name', 'enabled', 'text', 'fontSize', 'fontFamily', 'color', 'template', 'position', 'transform', 'intent', 'box', 'sizePolicy', 'legibilityFloor', 'band', 'subtext', 'fadeMs'],
+  generatorClip: ['name', 'enabled', 'generatorType', 'generatorConfig', 'intent', 'opacity', 'purpose'],
+  insertClip: ['name', 'enabled', 'matte', 'quad', 'intent', 'surface', 'reflections', 'plates'],
+  caption: ['name', 'enabled', 'text', 'language', 'look', 'position', 'intent'],
+  transition: ['name', 'enabled', 'transitionType', 'easing', 'intent', 'audioRamp'],
+  compoundClip: ['name', 'enabled', 'sourceIn', 'sequenceId', 'intent'],
+  multicamClip: ['name', 'enabled', 'sourceIn', 'gainDb', 'activeAngleId', 'cuts', 'angles', 'audioSource', 'intent'],
+  adjustmentClip: ['name', 'enabled', 'grade', 'effects', 'intent'],
 };
 
 /**

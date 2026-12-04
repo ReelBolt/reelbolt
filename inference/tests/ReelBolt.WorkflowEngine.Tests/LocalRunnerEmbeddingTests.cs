@@ -15,6 +15,7 @@ using ReelBolt.Inference.Api.Controllers;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.Metering;
+using ReelBolt.WorkflowEngine.Tests.TestSupport;
 using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests;
@@ -35,39 +36,16 @@ public class LocalRunnerEmbeddingTests
 
     private sealed class FakeGateway : IDisposable
     {
+        private readonly LoopbackHttpListener _bound;
         private readonly HttpListener _listener;
         public ConcurrentQueue<Seen> Requests { get; } = new();
         public string BaseUrl { get; }
 
         public FakeGateway(Func<HttpListenerContext, Task> respond)
         {
-            // A free port picked and released leaves a window another parallel test can take ("Address already in use"), so
-            // the port is only a candidate: bind the real listener to it and, when somebody got there first, take a fresh one.
-            HttpListener? bound = null;
-            string? baseUrl = null;
-            for (int attempt = 0; bound is null; attempt++)
-            {
-                TcpListener l = new(IPAddress.Loopback, 0);
-                l.Start();
-                int port = ((IPEndPoint)l.LocalEndpoint).Port;
-                l.Stop();
-                string url = $"http://127.0.0.1:{port}/";
-                HttpListener candidate = new();
-                candidate.Prefixes.Add(url);
-                try
-                {
-                    candidate.Start();
-                    bound = candidate;
-                    baseUrl = url;
-                }
-                catch (HttpListenerException) when (attempt < 25)
-                {
-                    candidate.Close();
-                }
-            }
-
-            _listener = bound;
-            BaseUrl = baseUrl!;
+            _bound = LoopbackHttpListener.Start();
+            _listener = _bound.Listener;
+            BaseUrl = _bound.Prefix;
             _ = Task.Run(async () =>
             {
                 while (_listener.IsListening)
@@ -88,7 +66,7 @@ public class LocalRunnerEmbeddingTests
             });
         }
 
-        public void Dispose() { try { _listener.Close(); } catch { /* already closed */ } }
+        public void Dispose() => _bound.Dispose();
     }
 
     private static async Task Reply(HttpListenerContext ctx, int status, string body, string? relayError = null)

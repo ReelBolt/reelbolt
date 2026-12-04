@@ -9,14 +9,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/config"
-	"github.com/vecchiotom/reelbolt/database"
-	"github.com/vecchiotom/reelbolt/handlers"
-	"github.com/vecchiotom/reelbolt/services"
-	"github.com/vecchiotom/reelbolt/telemetry"
+	"github.com/ReelBolt/reelbolt/config"
+	"github.com/ReelBolt/reelbolt/database"
+	"github.com/ReelBolt/reelbolt/handlers"
+	"github.com/ReelBolt/reelbolt/services"
+	"github.com/ReelBolt/reelbolt/telemetry"
 )
 
-var Version = "0.4.0-alpha"
+var Version = "0.5.0"
 
 func main() {
 	os.Exit(run())

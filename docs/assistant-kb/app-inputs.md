@@ -98,6 +98,7 @@ Generated from the step catalog; do not edit by hand.
 - `offerSfxClips` (Offer the project sound effects): true or false (a switch, or a choice mapping its values).
 - `trackObjects[].label` (What to follow): text, through a {{input.id}} placeholder; type shortText; at most 160 characters.
 - `sceneDetection` (Scene detection): whole value (appInputs); type choice; one of Standard, Sensitive, Soft.
+- `deriveCursorTracks` (Follow the cursor): true or false (a switch, or a choice mapping its values).
 - `maxDescribedEvents` (Most looks at the picture): whole value (appInputs); type number; from 0 to 40.
 - `sfxOnFootage` (Sounds on filmed footage too): true or false (a switch, or a choice mapping its values).
 - `@visionModel` (Picture model): whole value (appInputs); type model; a Vision model.
@@ -189,3 +190,13 @@ Generated from the step catalog; do not edit by hand.
 - `outputWidth` (Output width (px)): whole value (appInputs); type number; from 64 to 8192.
 - `outputHeight` (Output height (px)): whole value (appInputs); type number; from 64 to 8192.
 <!-- bindable:end ImageGenerate -->
+
+## Settings a field can fill: TimelineRender
+
+<!-- bindable:begin TimelineRender -->
+Generated from the step catalog; do not edit by hand.
+
+- `preset` (Format): whole value (appInputs); type choice; one of Hd1080p16x9, Uhd4k16x9, Vertical9x16, Square1x1, Portrait4x5, Master, AudioOnly, Preview.
+- `captions` (Captions): whole value (appInputs); type choice; one of None, BurnIn, Sidecar, Both.
+- `loudnessTarget` (Loudness): whole value (appInputs); type choice; one of Voice, Streaming, Broadcast.
+<!-- bindable:end TimelineRender -->

@@ -72,7 +72,7 @@ export function RunCostEstimate({ projectId, workflowId, showBreakdown = true, o
   const fixedLine = fixedMsg ? t.msg(fixedMsg) : null;
   // The reasons are only worth reading when the range is wide enough to raise the question.
   const wideReasons =
-    data.highCredits >= 2 * data.lowCredits ? spreadReasonMsgs(data.spreadReasons).map((m) => t.msg(m)) : [];
+    data.highCredits > 0 && data.highCredits >= 2 * data.lowCredits ? spreadReasonMsgs(data.spreadReasons).map((m) => t.msg(m)) : [];
   // Enough to start, but below what such a run typically costs.
   const runOutRisk = mayRunOutPartway(data);
 

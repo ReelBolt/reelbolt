@@ -38,7 +38,7 @@ export FAKE_APK_LIST=$'ffmpeg-libs-8.1.3-r0 x86_64 {ffmpeg} (GPL-2.0-or-later) [
 rm -rf "$out"
 if "$script" --out "$out" alpineimg >/dev/null 2>"$work/err"; then ok "alpine image: exit 0"; else ko "alpine image failed: $(cat "$work/err")"; fi
 t2="$(ls "$out"/*.tar.gz 2>/dev/null | head -1)"
-[ -n "$t2" ] && tar -xzOf "$t2" --wildcards '*/source-packages.tsv' | grep -q 'ffmpeg	8.1.3-r0' && ok "alpine: origin package and version parsed" || ko "alpine: source list wrong"
+[ -n "$t2" ] && grep -q 'ffmpeg	8.1.3-r0' < <(tar -xzOf "$t2" --wildcards '*/source-packages.tsv') && ok "alpine: origin package and version parsed" || ko "alpine: source list wrong"
 
 # a source package that cannot be found makes the bundle fail (an incomplete offer is worse than none)
 rm -rf "$out"
@@ -52,8 +52,8 @@ export FAKE_DPKG='ffmpeg\t7:5.1.9-0+deb12u1\tffmpeg\t7:5.1.9-0+deb12u1\ndocker-c
 rm -rf "$out"
 if FAKE_COPYRIGHT="Licensed under the Apache License, Version 2.0" "$script" --out "$out" debimg >/dev/null 2>"$work/err"; then ok "exempt package: bundle succeeds"; else ko "exempt package: failed: $(cat "$work/err")"; fi
 t3="$(ls "$out"/*.tar.gz 2>/dev/null | head -1)"
-[ -n "$t3" ] && ! tar -xzOf "$t3" --wildcards '*/source-packages.tsv' | grep -q 'docker-ce' && ok "exempt package: no source is looked up for it" || ko "exempt package: still in the source list"
-[ -n "$t3" ] && tar -xzOf "$t3" --wildcards '*/exempt.tsv' | grep -q 'docker-ce-cli.*Apache-2.0' && ok "exempt package: recorded in exempt.tsv" || ko "exempt package: not recorded"
+[ -n "$t3" ] && ! grep -q 'docker-ce' < <(tar -xzOf "$t3" --wildcards '*/source-packages.tsv') && ok "exempt package: no source is looked up for it" || ko "exempt package: still in the source list"
+[ -n "$t3" ] && grep -q 'docker-ce-cli.*Apache-2.0' < <(tar -xzOf "$t3" --wildcards '*/exempt.tsv') && ok "exempt package: recorded in exempt.tsv" || ko "exempt package: not recorded"
 rm -rf "$out"
 if FAKE_COPYRIGHT="This program is free software under the GNU General Public License" "$script" --out "$out" debimg >/dev/null 2>"$work/err"; then ko "exempt package with a copyleft copyright file: expected failure"; else
   grep -q "copyleft" "$work/err" && ok "exempt package with a copyleft copyright file: fails" || ko "wrong message: $(cat "$work/err")"; fi
@@ -70,7 +70,7 @@ export FAKE_APK_LIST=$'ffmpeg-libs-8.1.3-r0 x86_64 {ffmpeg} (GPL-2.0-or-later) [
 rm -rf "$out"
 if "$script" --out "$out" alpineimg >/dev/null 2>"$work/err"; then ok "alpine exempt package: bundle succeeds"; else ko "alpine exempt package failed: $(cat "$work/err")"; fi
 t4="$(ls "$out"/*.tar.gz 2>/dev/null | head -1)"
-[ -n "$t4" ] && ! tar -xzOf "$t4" --wildcards '*/source-packages.tsv' | grep -q '^nginx' && ok "alpine exempt package: not in the source list" || ko "alpine exempt package: still in the source list"
+[ -n "$t4" ] && ! grep -q '^nginx' < <(tar -xzOf "$t4" --wildcards '*/source-packages.tsv') && ok "alpine exempt package: not in the source list" || ko "alpine exempt package: still in the source list"
 export FAKE_APK_LIST=$'ffmpeg-libs-8.1.3-r0 x86_64 {ffmpeg} (GPL-2.0-or-later) [installed]\nnginx-1.31.9-r1 x86_64 {nginx} (GPL-2.0-or-later) [installed]'
 rm -rf "$out"
 if "$script" --out "$out" alpineimg >/dev/null 2>"$work/err"; then ko "alpine exempt package with another licence: expected failure"; else
@@ -85,7 +85,7 @@ stage_b="$(grep -- '--network none' "$FAKE_DOCKER_LOG" | head -1 || true)"
 case "$stage_b" in *--user*--read-only*--cap-drop\ ALL*) ok "alpine: evaluation is non-root, read-only, no capabilities" ;; *) ko "alpine: evaluation flags: $stage_b" ;; esac
 [ "$(grep -o -- ' -v ' <<<"$stage_b" | wc -l)" -eq 1 ] && grep -q -- ':/work:ro ' <<<"$stage_b" && ok "alpine: evaluation mounts only the scratch dir, read-only" || ko "alpine: evaluation mounts: $stage_b"
 grep -q 'alpine:3.24@sha256:[0-9a-f]\{64\}' "$FAKE_DOCKER_LOG" && ok "alpine: helper image pinned by digest" || ko "alpine: helper image not digest-pinned"
-grep -- ' run ' "$FAKE_DOCKER_LOG" | grep -- '-v ' | grep -q -- '--user ' && ok "alpine: network helpers run non-root" || ko "alpine: a helper runs as root"
+grep -q -- '--user ' < <(grep -- ' run ' "$FAKE_DOCKER_LOG" | grep -- '-v ') && ok "alpine: network helpers run non-root" || ko "alpine: a helper runs as root"
 : > "$FAKE_DOCKER_LOG"; rm -rf "$out"
 FAKE_OS_RELEASE=$'ID=debian\nVERSION_ID="12"\nVERSION_CODENAME=bookworm' "$script" --out "$out" debimg >/dev/null 2>&1
 grep -q 'debian:bookworm-slim@sha256:[0-9a-f]\{64\}' "$FAKE_DOCKER_LOG" && ok "debian: helper image pinned by digest" || ko "debian: helper image not digest-pinned"

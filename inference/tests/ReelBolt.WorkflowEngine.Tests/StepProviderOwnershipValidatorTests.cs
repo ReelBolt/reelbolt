@@ -58,6 +58,38 @@ public class StepProviderOwnershipValidatorTests : IDisposable
     // ------------------------------------------------------------------------------------------
 
     [Fact]
+    public async Task A_dailies_rooms_convene_provider_owned_by_another_organization_is_refused_like_every_other_rooms()
+    {
+        ModelCapabilityView theirs = Provider("org-b-decision", InferenceProviderCapability.Decision, OrgB);
+        ModelCapabilityView ours = Provider("org-a-decision", InferenceProviderCapability.Decision, OrgA);
+        _db.AddFlat(theirs, ours);
+        await _db.SaveChangesAsync();
+        List<CreateWorkflowStepRequest> Room(Guid id) =>
+        [
+            new(Guid.NewGuid(), 1, null, "Dailies", StepType: nameof(StepType.DailiesRoom), DailiesRoomConfigJson: $$"""{"conveneProviderId":"{{id}}"}""")
+        ];
+
+        (await ValidateAsync(OrgA, Room(ours.Id))).Should().BeEmpty();
+        (await ValidateAsync(OrgA, Room(theirs.Id))).Should().ContainSingle().Which.Should().Contain("conveneProviderId").And.Contain("not available to this organization");
+    }
+
+    [Fact]
+    public async Task A_team_config_cannot_name_a_provider_or_an_agent_so_a_smuggled_foreign_id_is_ignored_not_followed()
+    {
+        ModelCapabilityView theirs = Provider("org-b-decision", InferenceProviderCapability.Decision, OrgB);
+        _db.AddFlat(theirs);
+        await _db.SaveChangesAsync();
+        string cfg = $$"""{"memberStepOrders":[2],"sessionCeilingMillis":1000,"providerId":"{{theirs.Id}}","conveneProviderId":"{{theirs.Id}}","agentDefinitionId":"{{Guid.NewGuid()}}"}""";
+
+        ReelBolt.Shared.Workflows.StepProviderReferences.Extract(StepType.Team, imageGenerateConfigJson: cfg, dailiesRoomConfigJson: cfg).Should().BeEmpty();
+        ReelBolt.Shared.Workflows.StepAgentReferences.Extract(new WorkflowStep { StepType = StepType.Team, TeamConfigJson = cfg }).Should().BeEmpty();
+        (await ValidateAsync(OrgA, [new(Guid.NewGuid(), 1, null, "Team", StepType: nameof(StepType.Team), TeamConfigJson: cfg)])).Should().BeEmpty();
+        typeof(ReelBolt.Shared.Workflows.Team.TeamStepConfig).GetProperties()
+            .Select(p => p.Name).Should().NotContain(n => n.Contains("Provider") || n.Contains("Agent") || n.Contains("Model") || n.Contains("Capability"),
+                "a team config names steps by order only; adding a provider or agent field needs ownership coverage first");
+    }
+
+    [Fact]
     public async Task A_provider_owned_by_another_organization_is_refused()
     {
         ModelCapabilityView theirs = Provider("org-b-transcription", InferenceProviderCapability.Transcription, OrgB);
@@ -153,12 +185,14 @@ public class StepProviderOwnershipValidatorTests : IDisposable
             new(Guid.NewGuid(), 6, null, "GraphicsRoom", StepType: nameof(StepType.GraphicsRoom),
                 GraphicsRoomConfigJson: $$"""{"version":1,"conveneProviderId":"{{foreign.Id}}"}"""),
             new(Guid.NewGuid(), 7, null, "ColorGradeRoom", StepType: nameof(StepType.ColorGradeRoom),
-                ColorGradeRoomConfigJson: $$"""{"version":1,"conveneProviderId":"{{foreign.Id}}"}""")
+                ColorGradeRoomConfigJson: $$"""{"version":1,"conveneProviderId":"{{foreign.Id}}"}"""),
+            new(Guid.NewGuid(), 8, null, "DailiesRoom", StepType: nameof(StepType.DailiesRoom),
+                DailiesRoomConfigJson: $$"""{"version":1,"conveneProviderId":"{{foreign.Id}}"}""")
         ];
 
         IReadOnlyList<string> errors = await ValidateAsync(OrgA, steps);
 
-        errors.Should().HaveCount(7);
+        errors.Should().HaveCount(8);
         errors.Should().ContainMatch("Step 1 (Conditional)*");
         errors.Should().ContainMatch("Step 2 (ReviewLoop)*");
         errors.Should().ContainMatch("Step 3 (Voiceover)*");
@@ -166,6 +200,7 @@ public class StepProviderOwnershipValidatorTests : IDisposable
         errors.Should().ContainMatch("Step 5 (EditRoom)*");
         errors.Should().ContainMatch("Step 6 (GraphicsRoom)*");
         errors.Should().ContainMatch("Step 7 (ColorGradeRoom)*");
+        errors.Should().ContainMatch("Step 8 (DailiesRoom)*");
     }
 
     /// <summary>

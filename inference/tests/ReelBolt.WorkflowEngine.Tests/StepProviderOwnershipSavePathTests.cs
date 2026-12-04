@@ -191,6 +191,62 @@ public sealed class StepProviderOwnershipSavePathTests : IDisposable
         result.Errors.Should().ContainMatch("Step 1 (Voiceover): providerId references an inference provider*");
     }
 
+    private static List<CreateWorkflowStepRequest> DailiesSteps(Guid agentId, Guid providerId) =>
+    [
+        new(agentId, 1, null, "Dailies", StepType: nameof(StepType.DailiesRoom),
+            DailiesRoomConfigJson: $$"""{"version":1,"conveneProviderId":"{{providerId}}"}""")
+    ];
+
+    [Fact]
+    public async Task Create_refuses_a_dailies_room_naming_another_organizations_provider()
+    {
+        (Project project, AgentDefinition agent, ModelCapabilityView theirs) = await SeedAsync();
+
+        ActionResult<WorkflowDefinitionResponse> result = await WorkflowsController()
+            .Create(project.Id, new CreateWorkflowRequest("wf", DailiesSteps(agent.Id, theirs.Id)), CancellationToken.None);
+
+        BadRequestObjectResult bad = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
+        bad.Value!.ToString().Should().Contain("Step 1 (DailiesRoom): conveneProviderId references an inference provider");
+        (await _db.WorkflowDefinitions.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Create_accepts_a_dailies_room_naming_a_platform_provider()
+    {
+        (Project project, AgentDefinition agent, _) = await SeedAsync();
+        ModelCapabilityView platform = Provider("platform-decision", organizationId: null);
+        _db.AddFlat(platform);
+        await _db.SaveChangesAsync();
+
+        ActionResult<WorkflowDefinitionResponse> result = await WorkflowsController()
+            .Create(project.Id, new CreateWorkflowRequest("wf", DailiesSteps(agent.Id, platform.Id)), CancellationToken.None);
+
+        ((ObjectResult)result.Result!).StatusCode.Should().Be(201);
+    }
+
+    [Fact]
+    public async Task Assistant_propose_and_apply_refuse_a_dailies_room_naming_another_organizations_provider()
+    {
+        (Project project, AgentDefinition agent, ModelCapabilityView theirs) = await SeedAsync();
+        List<CreateWorkflowStepRequest> steps = DailiesSteps(agent.Id, theirs.Id);
+
+        new WorkflowEditDiffService(_db).ValidateProposedSteps(project.Id, steps).Errors
+            .Should().ContainMatch("Step 1 (DailiesRoom): conveneProviderId references an inference provider*");
+
+        WorkflowAssistantController controller = AssistantController();
+        ActionResult<WorkflowEditDiff> proposed = await controller.Propose(
+            project.Id, new ProposeWorkflowRequest(WorkflowId: null, Name: "wf", Steps: steps), CancellationToken.None);
+        var diff = ((OkObjectResult)proposed.Result!).Value.Should().BeOfType<WorkflowEditDiff>().Subject;
+
+        ActionResult<WorkflowAssistantApplyResponse> result = await controller.Apply(
+            project.Id,
+            new ApplyWorkflowRequest(WorkflowId: null, Name: "wf", Steps: steps, ConfirmationToken: diff.ConfirmationToken),
+            CancellationToken.None);
+
+        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        (await _db.WorkflowDefinitions.CountAsync()).Should().Be(0);
+    }
+
     // ------------------------------------------------------------------------------------------
     // SQFU-S3: agents named inside a step's config (a Parallel step's extra agents, a room's seat and
     // director agents) obey the same platform-or-own-organization rule as step providers.

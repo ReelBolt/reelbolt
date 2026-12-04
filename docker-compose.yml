@@ -469,6 +469,11 @@ services:
       # Avatars kill switch (docs/design/avatars.md). Avatars of people are live (the Terms and Privacy
       # versions that cover objects, pictures and the workspace avatar library are published: 2026-11-17). Off by default: while false every /api/v1/projects/{id}/avatars route answers 404 and writes nothing.
       Avatars__Enabled: ${AVATARS_ENABLED:-false}
+      Engine__TimelineRender__Enabled: ${ENGINE_TIMELINE_RENDER_ENABLED:-false}
+      # Retire VideoCompile from new work (docs/design/shared-project-engine.md "The new engine switch"). Off (default) changes
+      # nothing. On: the step leaves the catalogue, and a saved or copied compile-bearing workflow converts to the run timeline;
+      # a guard shape keeps its compile, and its run records renderer=video_compile with the reason. Read by the Inference API.
+      Engine__Compile__Retired: ${ENGINE_COMPILE_RETIRED:-false}
       # Avatars of objects (products, vehicles, places; docs/design/avatar-objects.md): their own switch, so they can
       # be switched on or off apart from avatars of people. Off by default. With either switch on the
       # avatar routes answer; a row of the kind that is off is treated as absent.
@@ -803,6 +808,7 @@ services:
       # Avatars (docs/design/avatars.md, phase 2). The same kill switch the Inference API reads, plus who may generate
       # a clip with an avatar: Off (default), PlatformAdminOnly (the live smoke run) or On. Both must be on to generate.
       Avatars__Enabled: ${AVATARS_ENABLED:-false}
+      Engine__TimelineRender__Enabled: ${ENGINE_TIMELINE_RENDER_ENABLED:-false}
       Avatars__Generation: ${AVATARS_GENERATION:-Off}
       # Avatars of objects (docs/design/avatar-objects.md): a clip that shows an object needs only this switch, not
       # the two above (those gate avatars of people).
@@ -1061,6 +1067,8 @@ services:
       # Keyed recipient reference in mail logs; shared with inference's Mail__LogRefKey.
       MAIL_LOG_REF_KEY: ${MAIL_LOG_REF_KEY:-}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost}
+      # The RFC 8707 resource the OAuth server accepts: must equal the mcp service value above.
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-http://localhost/mcp}
       # The wss:// address pairing hands a desktop runner. With every ReelBolt address on one
       # host it is wss://<that host>/runner/v1/connect (nginx/runner-locations.conf.template).
       # Empty: pairing is refused, because a runner with nowhere to connect is not paired.

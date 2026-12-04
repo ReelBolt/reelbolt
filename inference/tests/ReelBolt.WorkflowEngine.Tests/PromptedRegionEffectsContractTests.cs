@@ -401,14 +401,21 @@ public class PromptedRegionEffectsContractTests
     // ---- Cache discipline -------------------------------------------------------------------------
 
     [Fact]
+    public void The_story_editor_agent_step_cache_key_does_not_move_with_the_compile_revisions()
+    {
+        // The in-step order correction changes what a story-editor run may do, not its cache key: an Agent step has no revision tag.
+        ReelBolt.WorkflowEngine.Execution.Caching.DeterministicStepRevisions.For(StepType.Agent).Should().BeEmpty();
+    }
+
+    [Fact]
     public void The_bumped_revisions_are_the_two_deterministic_video_types()
     {
         ReelBolt.WorkflowEngine.Execution.Caching.DeterministicStepRevisions
             .For(StepType.VideoAnalyze)
-            .Should().Be("2026-10-17.insert-smoothing-content-sub-shots-6+prompted-region-effects-1+mask-gap-check-2+reacquire-slots-3+match-scope-4+mask-scope-key-5+source-identity-6+run-brief-source-1+display-rotation-7+display-upright-9+hdr-tonemap-2+analysis-copy-3+untrusted-view-names-1+events-1+outline-1+view-coverage-1+speech-outline-1+edit-moments-1+tap-seed-1",
+            .Should().Be("2026-10-17.insert-smoothing-content-sub-shots-6+prompted-region-effects-1+mask-gap-check-2+reacquire-slots-3+match-scope-4+mask-scope-key-5+source-identity-6+run-brief-source-1+display-rotation-7+display-upright-9+hdr-tonemap-2+analysis-copy-3+untrusted-view-names-1+events-1+outline-1+view-coverage-1+speech-outline-1+edit-moments-1+tap-seed-1+word-source-index-1+word-timings-1",
                 "the mask gap self-check, the slot-merged selection, MatchScope and the scope-segmented mask cache all change the analyze step's output for the same inputs");
         ReelBolt.WorkflowEngine.Execution.Caching.DeterministicStepRevisions
-            .For(StepType.VideoCompile).Should().Be("2026-10-19.whole-shots-target-length-27+prompted-region-effects-1+reframe-knots-28+mask-gap-check-2+run-brief-length-1+transcript-captions-1+voiceover-speech-guard-1+display-rotation-8+hdr-tonemap-2+stream-copy-reencode-1+vfr-sync-1+media-overlays-1+untrusted-view-names-1+follow-subject-1+reframe-visible-anchor-1+reframe-owns-safe-area-1+region-mask-span-fit-1+explicit-output-fit-1+region-effect-object-radius-1+follow-keep-inside-1+canvas-overlays-1+region-mask-crop-geometry-1+event-moves-1+flash-glow-1+speed-ramps-1+event-cut-1+event-graphics-1+sfx-events-1+speech-safe-cuts-1+speech-coverage-1+overlay-geometry-1+film-quality-2+take-shot-numbering-1+beat-lock-bounded-1",
+            .For(StepType.VideoCompile).Should().Be("2026-10-19.whole-shots-target-length-27+prompted-region-effects-1+reframe-knots-28+mask-gap-check-2+run-brief-length-1+transcript-captions-1+voiceover-speech-guard-1+display-rotation-8+hdr-tonemap-2+stream-copy-reencode-1+vfr-sync-1+media-overlays-1+untrusted-view-names-1+follow-subject-1+reframe-visible-anchor-1+reframe-owns-safe-area-1+region-mask-span-fit-1+explicit-output-fit-1+region-effect-object-radius-1+follow-keep-inside-1+canvas-overlays-1+region-mask-crop-geometry-1+event-moves-1+flash-glow-1+speed-ramps-1+event-cut-1+event-graphics-1+sfx-events-1+speech-safe-cuts-1+speech-coverage-1+overlay-geometry-1+film-quality-2+take-shot-numbering-1+beat-lock-bounded-1+sentence-cuts-1+speech-node-1+motion-reason-1+sentence-end-snap-1+speech-units-1+snap-cuts-1+length-at-units-2+end-snap-reach-2+editor-list-order-1+inverted-span-2+dipcut-windowed-1+length-fill-1+motion-timeline-carry-1",
                 "the launch-film-residuals QA-P1-13 reframe-knot geometry, the mask gap self-check, the voiceover source-speech guard, followSubject expansion and visible-anchored reframes all change this step's bytes, so the tag carries every revision");
         ReelBolt.WorkflowEngine.Execution.Caching.DeterministicStepRevisions
             .For(StepType.Voiceover).Should().NotBe("2026-10-18.prompted-region-effects-1",

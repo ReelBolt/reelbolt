@@ -150,6 +150,20 @@ public class ReframePlannerTests
     }
 
     [Fact]
+    public void A_padded_span_carries_the_uniform_scale_that_puts_it_in_the_safe_box()
+    {
+        VideoAnalysisArtifact artifact = Artifact([Shot("s0", 0, 0, 10, "Title")], (0, Landscape, false));
+        List<VideoCompileStepExecutor.ResolvedSpan> spans = [Span(0, 0, 4)];
+
+        ReframePlan plan = Plan(Config(VideoOutputFit.Subject, safeArea: 0.1), artifact, spans);
+
+        plan.SafePads(spans[0]).Should().BeTrue();
+        plan.SafePadScaleFor(spans[0], 1080, 1920).Should().BeApproximately(0.8, 1e-9,
+            "a 1920x1080 picture fitted into the 864x1536 safe box is 0.8 of its 1080x1920 canvas fit");
+        plan.SafePadScaleFor(Span(1, 0, 4), 1080, 1920).Should().BeNull("a span the safe area does not pad carries no pad");
+    }
+
+    [Fact]
     public void Every_span_of_a_designed_composition_is_text_bearing()
     {
         VideoAnalysisArtifact artifact = Artifact([Shot("s0", 0, 0, 10)], (0, Landscape, true));
@@ -223,7 +237,7 @@ public class ReframePlannerTests
         yielded.Select(n => n!["shot"]!.GetValue<string>()).Should().Equal("s0", "s1");
         yielded[0]!["reason"]!.GetValue<string>().Should().Be("text_unknown");
         yielded[1]!["reason"]!.GetValue<string>().Should().Be("on_screen_text");
-        var cover = VideoCompileStepExecutor.SourceCanvasFit.For(Landscape, Vertical, cover: true);
+        var cover = SourceCanvasFit.For(Landscape, Vertical, cover: true);
         plan.TimelineFor(0)!.Apply(cover, 2.0).Width.Should().BeGreaterThan(1080, "the clip stays cover-fitted, not padded into the safe box");
     }
 
@@ -270,10 +284,10 @@ public class ReframePlannerTests
         VideoAnalysisArtifact artifact = Artifact([Shot("s0", 0, 0, 10, "Title")], (0, Landscape, false));
         List<VideoCompileStepExecutor.ResolvedSpan> spans = [Span(0, 2, 4)];
         ReframePlan plan = Plan(Config(VideoOutputFit.Subject), artifact, spans);
-        var cover = VideoCompileStepExecutor.SourceCanvasFit.For(Landscape, Vertical, cover: true);
+        var cover = SourceCanvasFit.For(Landscape, Vertical, cover: true);
 
-        VideoCompileStepExecutor.SourceCanvasFit inside = plan.TimelineFor(0)!.Apply(cover, 3.0);
-        VideoCompileStepExecutor.SourceCanvasFit outside = plan.TimelineFor(0)!.Apply(cover, 5.0);
+        SourceCanvasFit inside = plan.TimelineFor(0)!.Apply(cover, 3.0);
+        SourceCanvasFit outside = plan.TimelineFor(0)!.Apply(cover, 5.0);
 
         // 1920x1080 into the 972x1728 safe box: 972 wide, centred on 1080x1920.
         inside.Width.Should().BeApproximately(972, 1e-9);
@@ -335,7 +349,7 @@ public class ReframePlannerTests
         // filter's crop window edges exactly onto the edges of the fitted picture.
         var random = new Random(104);
         VideoAnalysisArtifact artifact = Artifact([Shot("s0", 0, 0, 10)], (0, Landscape, false));
-        var cover = VideoCompileStepExecutor.SourceCanvasFit.For(Landscape, Vertical, cover: true);
+        var cover = SourceCanvasFit.For(Landscape, Vertical, cover: true);
         for (int trial = 0; trial < 200; trial++)
         {
             var keys = new List<ReframeKeyframe>();
@@ -352,7 +366,7 @@ public class ReframePlannerTests
             double t = random.NextDouble() * 10;
 
             ReframePixelWindow px = ReframeGeometry.PixelWindow(ReframeGeometry.WindowAt(v.Normalized, t), 1920, 1080);
-            VideoCompileStepExecutor.SourceCanvasFit fit = plan.TimelineFor(0)!.Apply(cover, t);
+            SourceCanvasFit fit = plan.TimelineFor(0)!.Apply(cover, t);
 
             (fit.OffsetX + px.X / 1920.0 * fit.Width).Should().BeApproximately(cover.OffsetX, 1e-6);
             (fit.OffsetX + (px.X + px.Width) / 1920.0 * fit.Width).Should().BeApproximately(cover.OffsetX + cover.Width, 1e-6);

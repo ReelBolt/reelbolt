@@ -68,4 +68,6 @@ public sealed record AssistantToolContext(
     ExecutionInitiator Initiator = ExecutionInitiator.Assistant,
     bool ChatApproved = false,
     Guid? ThreadId = null,
-    bool FromWake = false);
+    bool FromWake = false,
+    Guid? EditTimelineId = null,
+    string? ClientLabel = null);

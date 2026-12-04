@@ -9,7 +9,7 @@ import "strings"
 //
 // It is a variable so a build can be stamped for another deployment:
 //
-//	go build -ldflags '-X github.com/vecchiotom/reelbolt/runner/internal/config.ServiceOrigin=https://...'
+//	go build -ldflags '-X github.com/ReelBolt/reelbolt/runner/internal/config.ServiceOrigin=https://...'
 //
 // The default is the deployment that exists today. Every ReelBolt page, API and the runner
 // gateway live under this single host. A release build also accepts its subdomains (for

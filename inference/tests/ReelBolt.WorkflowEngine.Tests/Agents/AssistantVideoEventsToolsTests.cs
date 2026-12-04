@@ -62,6 +62,20 @@ public class AssistantVideoEventsToolsTests
     }
 
     [Fact]
+    public async Task ListVideoEvents_results_and_refusals_validate_against_the_published_output_schema()
+    {
+        (OutputsWorld w, AssistantVideoEventsTools tools) = Rig();
+        using (w)
+        {
+            (JsonElement _, string listed) = await Call(tools.GetTools(new AssistantToolContext(w.UserId, w.Project.Id)), "ListVideoEvents", ("limit", 10));
+            (JsonElement _, string bad) = await Call(tools.GetTools(new AssistantToolContext(w.UserId, w.Project.Id)), "ListVideoEvents", ("types", "nonsense"));
+
+            McpOutputSchemas.TryBuildStructured("ListVideoEvents", listed, out _).Should().BeTrue(listed);
+            McpOutputSchemas.TryBuildStructured("ListVideoEvents", bad, out _).Should().BeTrue(bad);
+        }
+    }
+
+    [Fact]
     public async Task It_lists_the_strongest_events_as_words_and_ids_with_no_time()
     {
         (OutputsWorld w, AssistantVideoEventsTools tools) = Rig();

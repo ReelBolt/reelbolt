@@ -14,19 +14,18 @@ public class DerivativeSourceGateTests
     // Simulates a producer taking one tick per source: each started run is recorded, then released by hand.
     private static async Task<List<string>> DrainAsync(DerivativeSourceGate gate, List<(string Key, bool Interactive)> arrivals)
     {
+        var pending = arrivals
+            .Select(a => (a.Key, Task: gate.WaitAsync(a.Key, a.Interactive, CancellationToken.None)))
+            .ToList();
+        List<Task> tasks = pending.Select(p => p.Task).ToList();
         var started = new List<string>();
-        var tasks = new List<Task>();
-        foreach ((string key, bool interactive) in arrivals)
-        {
-            string k = key;
-            Task t = gate.WaitAsync(k, interactive, CancellationToken.None);
-            tasks.Add(t.ContinueWith(_ => started.Add(k), TaskScheduler.Default));
-        }
 
-        for (int i = 0; i < arrivals.Count; i++)
+        while (pending.Count > 0)
         {
-            await Task.Delay(20);
             gate.Release();
+            Task granted = await Task.WhenAny(pending.Select(p => p.Task));
+            started.Add(pending.First(p => ReferenceEquals(p.Task, granted)).Key);
+            pending.RemoveAll(p => ReferenceEquals(p.Task, granted));
         }
 
         await Task.WhenAll(tasks);
@@ -58,7 +57,11 @@ public class DerivativeSourceGateTests
 
         List<string> order = await DrainAsync(gate, arrivals);
 
-        Assert.Equal(new[] { "i1", "i2", "s1", "s2" }, order);
+        int lastInteractive = order.FindLastIndex(k => k.StartsWith("i", StringComparison.Ordinal));
+        int firstSweep = order.FindIndex(k => k.StartsWith("s", StringComparison.Ordinal));
+        Assert.True(lastInteractive < firstSweep, "every interactive waiter is granted before any sweep");
+        Assert.Equal(new[] { "i1", "i2" }, order.Where(k => k.StartsWith("i", StringComparison.Ordinal)));
+        Assert.Equal(new[] { "s1", "s2" }, order.Where(k => k.StartsWith("s", StringComparison.Ordinal)));
     }
 
     [Fact]

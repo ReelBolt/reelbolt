@@ -97,8 +97,8 @@ if [ -f "$exempt_file" ]; then
   while IFS="$(printf '\t')" read -r bpkg lic note _; do
     case "$bpkg" in ""|\#*) continue ;; esac
     case "$bpkg" in *[!a-z0-9.+-]*) die "unusable package name '$bpkg' in $exempt_file" ;; esac
-    awk -F'\t' -v p="$bpkg" '$3 == p' "$work/packages.tsv" | grep -q . || continue
-    if printf '%s' "$lic" | grep -q -i -E 'GPL|General Public|Mozilla Public|\bMPL\b|Eclipse Public|Common Development and Distribution'; then
+    grep -q . < <(awk -F'\t' -v p="$bpkg" '$3 == p' "$work/packages.tsv") || continue
+    if grep -q -i -E 'GPL|General Public|Mozilla Public|\bMPL\b|Eclipse Public|Common Development and Distribution' <<<"$lic"; then
       die "the exempt entry for $bpkg names a copyleft licence ($lic)"
     fi
     if [ "$os_id" = alpine ]; then
@@ -114,7 +114,7 @@ if [ -f "$exempt_file" ]; then
     if [ -z "$cr" ] && [ "$note" != no-copyright-file ]; then
       die "$bpkg is listed as exempt ($lic) but the image has no copyright file for it, and the entry does not say no-copyright-file"
     fi
-    if printf '%s' "$cr" | grep -q -i -E 'GNU (Affero |Lesser |Library )?General Public|\b(A|L)?GPL|Mozilla Public|\bMPL\b|Eclipse Public|Common Development and Distribution'; then
+    if grep -q -i -E 'GNU (Affero |Lesser |Library )?General Public|\b(A|L)?GPL|Mozilla Public|\bMPL\b|Eclipse Public|Common Development and Distribution' <<<"$cr"; then
       die "$bpkg is listed as exempt ($lic) but its copyright file in the image names a copyleft licence"
     fi
     awk -F'\t' -v p="$bpkg" -v l="$lic" '$3 == p { print p "\t" $4 "\t" l }' "$work/packages.tsv" >> "$work/exempt.tsv"

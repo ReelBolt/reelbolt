@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // opOutcome is one op's result, kept so that a repeated opId after a reconnect

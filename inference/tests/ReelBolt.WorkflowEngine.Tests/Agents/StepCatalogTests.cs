@@ -27,13 +27,21 @@ public class StepCatalogTests
 {
     public static IEnumerable<object[]> AllStepTypes() => Enum.GetValues<StepType>().Select(t => new object[] { t });
 
+    public static IEnumerable<object[]> VisibleStepTypes() =>
+        Enum.GetValues<StepType>().Where(t => StepCatalog.Get(t) is not null).Select(t => new object[] { t });
+
+    [Fact]
+    public void Every_step_type_still_has_an_attribute_even_when_compile_retirement_hides_it() =>
+        Enum.GetValues<StepType>().Should().OnlyContain(t => StepCatalog.AttributeFor(t) != null,
+            "a hidden step type keeps its card so old runs and guard shapes can still read it");
+
     [Theory]
-    [MemberData(nameof(AllStepTypes))]
+    [MemberData(nameof(VisibleStepTypes))]
     public void Every_step_type_has_a_card(StepType stepType)
     {
         StepCatalog.AttributeFor(stepType).Should().NotBeNull(
             $"{stepType} needs a [StepCard] on its config type (or on the StepType member when it has no config record)");
-        StepCard card = StepCatalog.Get(stepType);
+        StepCard card = StepCatalog.Get(stepType)!;
         card.StepType.Should().Be(stepType.ToString());
         card.Purpose.Should().NotBeNullOrWhiteSpace();
         card.Produces.Shape.Should().NotBeNullOrWhiteSpace();
@@ -43,22 +51,23 @@ public class StepCatalogTests
     [Fact]
     public void GetAll_returns_one_card_per_step_type_in_enum_order()
     {
-        StepCatalog.GetAll().Select(c => c.StepType).Should().Equal(Enum.GetValues<StepType>().Select(t => t.ToString()));
+        StepCatalog.GetAll().Select(c => c.StepType).Should().Equal(
+            Enum.GetValues<StepType>().Where(t => StepCatalog.Get(t) is not null).Select(t => t.ToString()));
     }
 
     [Theory]
-    [MemberData(nameof(AllStepTypes))]
+    [MemberData(nameof(VisibleStepTypes))]
     public void Card_cost_class_is_the_derived_one(StepType stepType)
     {
         StepCatalog.AttributeFor(stepType)!.CostClass.Should().Be(StepCatalog.DeriveCostClass(stepType));
-        StepCatalog.Get(stepType).CostClass.Should().Be(StepCatalog.DeriveCostClass(stepType));
+        StepCatalog.Get(stepType)!.CostClass.Should().Be(StepCatalog.DeriveCostClass(stepType));
     }
 
     [Theory]
-    [MemberData(nameof(AllStepTypes))]
+    [MemberData(nameof(VisibleStepTypes))]
     public void Card_needs_come_from_the_linter_rule_table_and_mistakes_name_real_rules(StepType stepType)
     {
-        StepCard card = StepCatalog.Get(stepType);
+        StepCard card = StepCatalog.Get(stepType)!;
         foreach (StepCardMistake mistake in card.CommonMistakes)
         {
             StepCompatibilityRule rule = StepCompatibilityRules.All.Single(r => r.Id == mistake.RuleId);
@@ -71,11 +80,11 @@ public class StepCatalogTests
     }
 
     [Theory]
-    [MemberData(nameof(AllStepTypes))]
+    [MemberData(nameof(VisibleStepTypes))]
     public void Every_rule_that_applies_to_a_step_type_is_on_its_card_and_nothing_else(StepType stepType)
     {
         string[] expected = StepCompatibilityRules.All.Where(r => StepCompatibilityRules.AppliesTo(r.Id).Contains(stepType)).Select(r => r.Id).ToArray();
-        StepCatalog.Get(stepType).CommonMistakes.Select(m => m.RuleId).Should().Equal(expected);
+        StepCatalog.Get(stepType)!.CommonMistakes.Select(m => m.RuleId).Should().Equal(expected);
     }
 
     [Fact]
@@ -101,10 +110,10 @@ public class StepCatalogTests
     [Fact]
     public void Needs_are_conditional_where_the_config_allows_another_path_and_never_repeat()
     {
-        StepCatalog.Get(StepType.Voiceover).Needs.Select(n => n.Description)
+        StepCatalog.Get(StepType.Voiceover)!.Needs.Select(n => n.Description)
             .Should().Contain(d => d.Contains("inline")).And.Contain(d => d.Contains("project voice"));
-        StepCatalog.Get(StepType.VideoGenerate).Needs.Select(n => n.Description).Should().Contain(d => d.Contains("inline"));
-        StepCatalog.Get(StepType.VideoAnalyze).Needs.Select(n => n.Description).Should().Contain(d => d.Contains("Optional"));
+        StepCatalog.Get(StepType.VideoGenerate)!.Needs.Select(n => n.Description).Should().Contain(d => d.Contains("inline"));
+        StepCatalog.Get(StepType.VideoAnalyze)!.Needs.Select(n => n.Description).Should().Contain(d => d.Contains("Optional"));
         foreach (StepCard card in StepCatalog.GetAll())
             card.Needs.Select(n => n.Description).Should().OnlyHaveUniqueItems(card.StepType);
     }
@@ -127,7 +136,7 @@ public class StepCatalogTests
             (StepType.EditRoom, "VideoEditDecisionOutput"), (StepType.DailiesRoom, "TakeSelectionOutput")
         ];
         foreach ((StepType step, string contract) in expected)
-            StepCatalog.Get(step).Produces.OutputContract.Should().Be(contract);
+            StepCatalog.Get(step)!.Produces.OutputContract.Should().Be(contract);
     }
 
     [Fact]
@@ -137,11 +146,11 @@ public class StepCatalogTests
     }
 
     [Theory]
-    [MemberData(nameof(AllStepTypes))]
+    [MemberData(nameof(VisibleStepTypes))]
     public void Reads_from_run_match_the_brief_field_registry(StepType stepType)
     {
         HashSet<string> registry = BriefFieldConsumers.FieldsReadBy(new AppStepFacts(stepType)).ToHashSet();
-        StepCatalog.Get(stepType).ReadsFromRun.Should().BeEquivalentTo(registry);
+        StepCatalog.Get(stepType)!.ReadsFromRun.Should().BeEquivalentTo(registry);
     }
 
     [Fact]
@@ -159,8 +168,8 @@ public class StepCatalogTests
     [Fact]
     public void Config_fields_are_included_for_a_single_card_and_left_out_of_the_full_list()
     {
-        StepCatalog.Get(StepType.VideoCompile).ConfigFields.Should().NotBeNull();
-        StepCatalog.Get(StepType.Agent).ConfigFields.Should().BeNull("Agent has no config record");
+        StepCatalog.Get(StepType.VideoCompile)?.ConfigFields.Should().NotBeNull();
+        StepCatalog.Get(StepType.Agent)!.ConfigFields.Should().BeNull("Agent has no config record");
         StepCatalog.GetAll().Should().OnlyContain(c => c.ConfigFields == null);
     }
 
@@ -180,7 +189,8 @@ public class StepCatalogTests
     public void Template_facts_cover_every_template_with_a_cost_class()
     {
         IReadOnlyList<TemplateFact> facts = StepCatalog.GetTemplateFacts();
-        facts.Select(f => f.Key).Should().Equal(WorkflowTemplateCatalog.GetAll().Select(t => t.Key));
+        // The hidden receipt editions are measurement-only and left out of the assistant's corpus.
+        facts.Select(f => f.Key).Should().Equal(WorkflowTemplateCatalog.GetAll().Select(t => t.Key).Where(k => !ReceiptEditions.Keys.Contains(k) && !TimelineRenderEditions.Keys.Contains(k)));
         facts.Should().OnlyContain(f => f.StepTypes.Count > 0);
         string[] classes = [AppCostClass.NoCredits, AppCostClass.UsesCredits, AppCostClass.UsesCreditsAndVoice, AppCostClass.UsesCreditsAndAiShots];
         facts.Select(f => f.CostClass).Should().OnlyContain(c => classes.Contains(c));
@@ -190,13 +200,13 @@ public class StepCatalogTests
     public void Generated_fact_chunks_are_one_per_step_type_and_per_template_with_metadata()
     {
         IReadOnlyList<PlatformDocsChunk> chunks = PlatformDocsGeneratedFacts.Build();
-        chunks.Count.Should().Be(Enum.GetValues<StepType>().Length + WorkflowTemplateCatalog.GetAll().Count);
+        chunks.Count.Should().Be(StepCatalog.GetAll().Count + WorkflowTemplateCatalog.GetAll().Count(t => !ReceiptEditions.Keys.Contains(t.Key) && !TimelineRenderEditions.Keys.Contains(t.Key)));
         chunks.Should().OnlyContain(c => c.Meta.Kind == "generated-fact" && c.Audience == PlatformDocsAudience.Developer && c.Url == "");
         chunks.Select(c => c.Id).Should().OnlyHaveUniqueItems();
         chunks.Count(c => c.Meta.StepTypes.Count == 1 && c.Meta.TemplateKeys.Count == 0)
-            .Should().Be(Enum.GetValues<StepType>().Length);
+            .Should().Be(StepCatalog.GetAll().Count);
         chunks.Where(c => c.Meta.TemplateKeys.Count == 1).SelectMany(c => c.Meta.TemplateKeys)
-            .Should().Equal(WorkflowTemplateCatalog.GetAll().Select(t => t.Key));
+            .Should().Equal(WorkflowTemplateCatalog.GetAll().Select(t => t.Key).Where(k => !ReceiptEditions.Keys.Contains(k) && !TimelineRenderEditions.Keys.Contains(k)));
         chunks.Select(c => c.Meta.CostClass).Should().OnlyContain(k => PlatformDocsMetadata.CostClasses.Contains(k!));
         chunks.Single(c => c.Meta.StepTypes.SequenceEqual(new[] { "Voiceover" }) && c.Meta.TemplateKeys.Count == 0)
             .Text.Should().Contain("Uses credits and a voice");
@@ -236,7 +246,7 @@ public class StepCatalogTests
 
         string all = JsonSerializer.Serialize(await tool.InvokeAsync(new AIFunctionArguments()));
         using (JsonDocument doc = JsonDocument.Parse(all))
-            doc.RootElement.GetProperty("steps").GetArrayLength().Should().Be(Enum.GetValues<StepType>().Length);
+            doc.RootElement.GetProperty("steps").GetArrayLength().Should().Be(StepCatalog.GetAll().Count);
 
         string one = JsonSerializer.Serialize(await tool.InvokeAsync(new AIFunctionArguments { ["stepType"] = "voiceover" }));
         using (JsonDocument doc = JsonDocument.Parse(one))

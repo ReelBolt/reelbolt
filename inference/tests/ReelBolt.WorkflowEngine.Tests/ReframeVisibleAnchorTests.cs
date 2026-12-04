@@ -24,15 +24,15 @@ public class ReframeVisibleAnchorTests
 
     private static VideoReframe Visible(params ReframeKeyframe[] keys) => new(0, null, null, keys, ReframeAnchor.Visible);
 
-    private static VideoCompileStepExecutor.SourceCanvasFit CoverFit(IReadOnlyList<VideoReframe> reframes)
+    private static SourceCanvasFit CoverFit(IReadOnlyList<VideoReframe> reframes)
     {
-        var fit = VideoCompileStepExecutor.SourceCanvasFit.For(
+        var fit = SourceCanvasFit.For(
             new VideoAnalysisMedia(10, 30, 1, SourceW, SourceH), new VideoAnalysisMedia(10, 30, 1, CanvasW, CanvasH), cover: true);
         return fit with { Timeline = new ReframeFitTimeline(SourceW, SourceH, reframes, [], CanvasW, CanvasH) };
     }
 
     /// <summary>Canvas x of the source column at fraction <paramref name="p"/> of the frame.</summary>
-    private static double CanvasX(VideoCompileStepExecutor.SourceCanvasFit fit, double p) => fit.OffsetX + p * fit.Width;
+    private static double CanvasX(SourceCanvasFit fit, double p) => fit.OffsetX + p * fit.Width;
 
     [Theory]
     [InlineData(1.0, 0.5)]
@@ -43,7 +43,7 @@ public class ReframeVisibleAnchorTests
     public void A_point_at_the_visible_centre_lands_on_the_canvas_centre(double zoom, double centre)
     {
         VideoReframe reframe = Visible(new ReframeKeyframe(0, zoom, centre));
-        VideoCompileStepExecutor.SourceCanvasFit fit = CoverFit([reframe]).At(1);
+        SourceCanvasFit fit = CoverFit([reframe]).At(1);
 
         CanvasX(fit, centre).Should().BeApproximately(CanvasW / 2.0, 2.0 * zoom + 2);
     }
@@ -176,7 +176,7 @@ public class ReframeVisibleAnchorTests
                 bytes[row * cw].Should().BeLessThan(4, $"zoom {zoom}: the first frame's left column is the source's left edge");
                 ((int)bytes[(frames - 1) * frameBytes + row * cw + cw - 1]).Should().BeGreaterThan((int)(sw - 1 - 16 * zoom), $"zoom {zoom}: the last frame's right column nears the source's right edge");
 
-                var fit = VideoCompileStepExecutor.SourceCanvasFit.For(
+                var fit = SourceCanvasFit.For(
                     new VideoAnalysisMedia(10, 30, 1, sw, sh), new VideoAnalysisMedia(10, 30, 1, cw, ch), cover: true);
                 fit = fit with { Timeline = new ReframeFitTimeline(sw, sh, [reframe], [], cw, ch) };
                 for (int k = 0; k < frames; k++)

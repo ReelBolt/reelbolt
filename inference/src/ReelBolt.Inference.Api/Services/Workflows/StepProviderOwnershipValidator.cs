@@ -55,6 +55,23 @@ public sealed record DanglingProviderReference(
 /// </summary>
 public sealed class StepProviderOwnershipValidator
 {
+    /// <summary>
+    /// Every <c>WorkflowStep.*ConfigJson</c> column that names no provider, with the reason: the drift guard
+    /// (<c>StepConfigColumnCoverageTests</c>) fails when a column is neither a parameter of
+    /// <see cref="StepProviderReferences.Extract"/> nor listed here, so a new config column cannot be added without deciding whether it can reference a provider.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string> ConfigColumnsWithoutProviderReference = new Dictionary<string, string>
+    {
+        ["ExtractConfigJson"] = "extracts fields from earlier output; no provider",
+        ["VideoCompileConfigJson"] = "a deterministic local render; carries no provider id",
+        ["ThumbnailGenerateConfigJson"] = "a local frame grab and composition; no provider",
+        ["TimelineRenderConfigJson"] = "a local render of an edit timeline; no provider",
+        ["DesignSystemConfigJson"] = "a design-system token set; no provider",
+        ["ExtractFrameConfigJson"] = "a local ffmpeg frame grab; no provider",
+        ["PinInsertConfigJson"] = "pins an insert on the picture; no provider",
+        ["TeamConfigJson"] = "step orders and numeric bounds only; a seat is a step of the same workflow, whose own agent and providers are checked on that step"
+    };
+
     private readonly InferenceApiDbContext _db;
 
     public StepProviderOwnershipValidator(InferenceApiDbContext db)
@@ -272,7 +289,8 @@ public sealed class StepProviderOwnershipValidator
                 step.AudioGenerateConfigJson,
                 step.AudioCleanupConfigJson,
                 step.VideoEnhanceConfigJson,
-                step.ImageGenerateConfigJson))
+                step.ImageGenerateConfigJson,
+                step.DailiesRoomConfigJson))
             {
                 // A talking head's provider is a Lip-sync row: a video-generation row (or any other) is refused under the same message.
                 if (visible.Contains(reference.ProviderId)
@@ -302,5 +320,6 @@ public sealed class StepProviderOwnershipValidator
             step.AudioGenerateConfigJson,
             step.AudioCleanupConfigJson,
             step.VideoEnhanceConfigJson,
-            step.ImageGenerateConfigJson);
+            step.ImageGenerateConfigJson,
+            step.DailiesRoomConfigJson);
 }

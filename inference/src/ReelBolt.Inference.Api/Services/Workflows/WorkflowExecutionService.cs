@@ -101,6 +101,23 @@ public class WorkflowExecutionService : IWorkflowExecutionService
         => QueueCoreAsync(projectId, workflowId, initiatedByUserId, userRequest, initiator, ct,
             regenerateVideoClips, runChoices, kind, executionId, beforePublish, origin: null);
 
+    /// <inheritdoc />
+    public Task<WorkflowExecutionResponse> QueueAsync(
+        Guid projectId,
+        Guid workflowId,
+        Guid initiatedByUserId,
+        string? userRequest,
+        ExecutionInitiator initiator,
+        CancellationToken ct,
+        bool regenerateVideoClips,
+        RunChoices? runChoices,
+        WorkflowDefinitionKind kind,
+        Guid? executionId,
+        Func<CancellationToken, Task>? beforePublish,
+        ExecutionOrigin origin)
+        => QueueCoreAsync(projectId, workflowId, initiatedByUserId, userRequest, initiator, ct,
+            regenerateVideoClips, runChoices, kind, executionId, beforePublish, origin);
+
     private async Task<WorkflowExecutionResponse> QueueCoreAsync(
         Guid projectId,
         Guid workflowId,

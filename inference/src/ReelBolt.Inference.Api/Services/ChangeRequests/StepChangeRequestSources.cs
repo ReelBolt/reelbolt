@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Workflows.Apps;
 using ReelBolt.Shared.Workflows.Replay;
 
 namespace ReelBolt.Inference.Api.Services.ChangeRequests;
@@ -26,6 +27,9 @@ public sealed record StepChangeSource(
 {
     /// <summary>Each step order's latest Completed/Skipped result id, as the planner takes it.</summary>
     public IReadOnlyDictionary<int, Guid> ResultIds => Results.ToDictionary(p => p.Key, p => p.Value.StepResultId);
+
+    /// <summary>The order every original step moved to when the source was converted for the new engine; null when it was not converted.</summary>
+    public IReadOnlyDictionary<int, int>? OrderMap { get; init; }
 
     /// <summary>
     /// True for the step that made the film: a Revise step, or an Agent step whose output is a rendered
@@ -112,7 +116,7 @@ public static class StepChangeRequestSources
     /// target a Completed result of it (404 unknown, 409 did not complete).
     /// </summary>
     public static async Task<StepChangeSourceResolution> ResolveAsync(
-        InferenceApiDbContext db, Guid projectId, Guid executionId, StepChangeTarget target, CancellationToken ct)
+        InferenceApiDbContext db, Guid projectId, Guid executionId, StepChangeTarget target, CancellationToken ct, bool? enabled = null)
     {
         StepChangeSourceResolution loaded = await LoadAsync(db, projectId, executionId, ct);
         if (!loaded.Found)
@@ -125,22 +129,94 @@ public static class StepChangeRequestSources
         if (await RunChangeGate.IsClosedAsync(db, projectId, source.Execution, ct))
             return Refuse(RunChangeGate.StatusCode, RunChangeGate.Code, RunChangeGate.Message);
 
-        return ResolveTarget(source, target);
+        StepChangeSourceResolution found = ResolveTarget(source, target);
+        if (!found.Found)
+            return found;
+
+        StepChangeSourceResolution converted;
+        try
+        {
+            converted = await ConvertForNewEngineAsync(db, projectId, source, found.Target!, ct, enabled ?? NewEngine.SwitchOn);
+        }
+        catch (NewEngineNotSupportedException ex)
+        {
+            return Refuse(409, ex.Code, ex.Message);
+        }
+        return converted;
+    }
+
+    private static async Task<StepChangeSourceResolution> ConvertForNewEngineAsync(
+        InferenceApiDbContext db, Guid projectId, StepChangeSource source, StepChangeResult target, CancellationToken ct, bool enabled)
+    {
+        if (!enabled || NewEngine.IsConverted(source.Steps))
+            return new StepChangeSourceResolution(source, target, 200, null, null);
+        WorkflowDefinition? definition = await db.WorkflowDefinitions.AsNoTracking()
+            .FirstOrDefaultAsync(w => w.Id == source.Execution.WorkflowDefinitionId && w.ProjectId == projectId, ct);
+        if (definition?.Kind == WorkflowDefinitionKind.CompositionReplay)
+            return new StepChangeSourceResolution(source, target, 200, null, null);
+
+        Guid renderAgentId = await db.AgentDefinitions.AsNoTracking()
+            .Where(a => a.IsBuiltIn && a.AgentType == AgentType.VideoTransform)
+            .Select(a => a.Id).FirstOrDefaultAsync(ct);
+        if (renderAgentId == Guid.Empty)
+            return new StepChangeSourceResolution(source, target, 200, null, null);
+
+        List<WorkflowStep> steps = [.. source.Steps];
+        Dictionary<Guid, AgentType> agentTypes = [];
+        foreach (WorkflowStep step in steps.Where(s => s.AgentDefinition is not null))
+            agentTypes[step.AgentDefinitionId] = step.AgentDefinition!.AgentType;
+        NewEngine.StoredRunConversion conversion = NewEngine.ConvertStoredRun(
+            definition?.TemplateKey, steps, agentTypes, RunContext(source.Execution), renderAgentId, runFileName: null);
+        if (!conversion.Converted)
+            return new StepChangeSourceResolution(source, target, 200, null, null);
+
+        Dictionary<Guid, WorkflowStep> byId = steps.ToDictionary(s => s.Id);
+        Dictionary<int, StepChangeResult> results = [];
+        foreach (StepChangeResult result in source.Results.Values)
+        {
+            if (!byId.TryGetValue(result.Step.Id, out WorkflowStep? step))
+                continue;
+            results[step.StepOrder] = result with { StepOrder = step.StepOrder, Step = step };
+        }
+
+        StepChangeSource convertedSource = source with
+        {
+            Steps = steps,
+            Results = results,
+            OrderMap = conversion.OrderMap
+        };
+        StepChangeResult convertedTarget = byId.TryGetValue(target.Step.Id, out WorkflowStep? targetStep)
+            ? target with { StepOrder = targetStep.StepOrder, Step = targetStep }
+            : target;
+        return new StepChangeSourceResolution(convertedSource, convertedTarget, 200, null, null);
+    }
+
+    private static RunSettingContext RunContext(WorkflowExecution execution)
+    {
+        bool forces = execution.OutputFormatOverride is { } format && format != ReelBolt.Shared.Styles.RunOutputFormat.Original || execution.OutputResolution is not null;
+        return new RunSettingContext(
+            ReelBolt.Inference.Api.Services.Workflows.NewEngineStartCheck.StyleOf(execution.StyleConfigJson)?.Config,
+            ReelBolt.Shared.Briefs.RunBriefJson.TryParse(execution.RunBriefJson),
+            forces,
+            execution.OutputFormatOverride);
     }
 
     /// <summary>The target step of an already loaded, finished <paramref name="source"/> (404 unknown, 409 did not complete, 400 ambiguous).</summary>
     public static StepChangeSourceResolution ResolveTarget(StepChangeSource source, StepChangeTarget target)
     {
+        int? requestedOrder = target.StepOrder is { } given && source.OrderMap is { } map && map.TryGetValue(given, out int moved)
+            ? moved
+            : target.StepOrder;
         StepChangeResult? result;
         if (target.StepResultId is { } resultId)
         {
             result = source.Results.Values.FirstOrDefault(r => r.StepResultId == resultId);
             if (result is null)
                 return Refuse(404, null, "That step result is not a finished result of this run.");
-            if (target.StepOrder is { } order && order != result.StepOrder)
+            if (requestedOrder is { } order && order != result.StepOrder)
                 return Refuse(400, null, "stepOrder and stepResultId name different steps.");
         }
-        else if (target.StepOrder is { } order)
+        else if (requestedOrder is { } order)
         {
             if (source.Steps.All(s => s.StepOrder != order))
                 return Refuse(404, null, "That step is not part of this run.");

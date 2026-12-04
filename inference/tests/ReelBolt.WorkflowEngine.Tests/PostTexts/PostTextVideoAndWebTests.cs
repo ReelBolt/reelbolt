@@ -192,17 +192,36 @@ public class PostTextVideoAndWebTests
         public required Billing.FakeNonWorkflowCharges Charges { get; init; }
         public required Mock<IOutputDescriber> Describer { get; init; }
         public required List<PostTextWriteRequest> Written { get; init; }
+        public required ICurrentUser User { get; init; }
+        public required IPostTextWriter Writer { get; init; }
+        public required PostTextVideoReader Reader { get; init; }
         public void Dispose() => Db.Dispose();
     }
 
-    private static Rig Build(bool vision = true, bool storedTranscript = false, bool stills = true, bool asr = true, bool web = false, IStoredCopyGate? gate = null)
+    private static Rig Build(bool vision = true, bool storedTranscript = false, bool stills = true, bool asr = true, bool web = false, IStoredCopyGate? gate = null, bool avatar = false, bool consent = false, ReelBolt.Inference.Api.Services.Avatars.IMediaEgressCallPermission? egress = null)
     {
         Guid owner = Guid.NewGuid();
         var db = new InferenceApiDbContext(new DbContextOptionsBuilder<InferenceApiDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         var project = new Project { Id = Guid.NewGuid(), Name = "Trip", OwnerId = owner, OrganizationId = TestTenancy.OrgOf(owner) };
         var file = new ProjectFile { Id = Guid.NewGuid(), ProjectId = project.Id, OriginalFileName = "r.mp4", MimeType = "video/mp4", StorageKey = $"projects/{project.Id}/r.mp4" };
+        if (consent) project.SubjectMediaConsentAt = DateTime.UtcNow;
         db.Projects.Add(project);
         db.ProjectFiles.Add(file);
+        if (avatar)
+        {
+            db.ProjectAvatars.Add(new ProjectAvatar
+            {
+                Id = Guid.NewGuid(),
+                ProjectId = project.Id,
+                Name = "Anna",
+                ConsentAttestedByUserId = owner,
+                ConsentAttestedAt = DateTime.UtcNow,
+                ConsentSubjectAdult = true,
+                RetentionUntil = DateTime.UtcNow.AddDays(90),
+                CreatedByUserId = owner
+            });
+        }
+
         if (storedTranscript)
         {
             var result = new MediaAnalysisResult
@@ -267,9 +286,145 @@ public class PostTextVideoAndWebTests
         var controller = new PostTextsController(
             db, user.Object, TestTenancy.Access(db, user.Object), writer.Object, new PostTextContextBuilder(db),
             new PostTextRateLimiter(Microsoft.Extensions.Options.Options.Create(new PostTextOptions())), charges,
-            null, null, null, reader, providers.Object);
+            null, null, null, reader, providers.Object, egress);
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
-        return new Rig { Db = db, Controller = controller, ProjectId = project.Id, OutputId = file.Id, Charges = charges, Describer = describer, Written = written };
+        return new Rig { Db = db, Controller = controller, ProjectId = project.Id, OutputId = file.Id, Charges = charges, Describer = describer, Written = written, User = user.Object, Writer = writer.Object, Reader = reader };
+    }
+
+    private static Mock<ReelBolt.Inference.Api.Services.Avatars.IMediaEgressCallPermission> Grant(string? grantor)
+    {
+        var permission = new Mock<ReelBolt.Inference.Api.Services.Avatars.IMediaEgressCallPermission>();
+        permission.Setup(p => p.GrantorAsync(It.IsAny<ReelBolt.Inference.Api.Services.Avatars.MediaEgressCall>(), It.IsAny<CancellationToken>()))
+            .Returns(new ValueTask<string?>(grantor));
+        return permission;
+    }
+
+    [Fact]
+    public async Task Reading_the_video_of_an_avatar_project_without_consent_or_a_grant_is_refused_and_nothing_is_held()
+    {
+        using Rig r = Build(storedTranscript: true, avatar: true, egress: Grant(null).Object);
+        ObjectResult write = (await r.Controller.Write(r.ProjectId, r.OutputId, new PostTextRequest(["x"], ReadVideo: true), CancellationToken.None))
+            .Result.Should().BeOfType<ObjectResult>().Subject;
+        write.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        string json = JsonSerializer.Serialize(write.Value);
+        json.Should().Contain("media_egress_not_allowed").And.Contain("media consent").And.NotContain(r.ProjectId.ToString());
+        r.Written.Should().BeEmpty();
+        r.Charges.Holds.Should().BeEmpty();
+        var estimate = (await r.Controller.Estimate(r.ProjectId, r.OutputId, new PostTextRequest(["x"], ReadVideo: true), CancellationToken.None)).Result;
+        estimate.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+    }
+
+    [Fact]
+    public async Task Reading_the_video_of_an_avatar_project_with_a_grant_on_the_post_text_surface_is_allowed()
+    {
+        var grant = Grant("app");
+        using Rig r = Build(storedTranscript: true, avatar: true, egress: grant.Object);
+        (await r.Controller.Write(r.ProjectId, r.OutputId, new PostTextRequest(["x"], ReadVideo: true), CancellationToken.None))
+            .Result.Should().BeOfType<OkObjectResult>();
+        r.Written.Should().ContainSingle();
+        grant.Verify(p => p.GrantorAsync(
+            It.Is<ReelBolt.Inference.Api.Services.Avatars.MediaEgressCall>(c =>
+                c.Surface == ReelBolt.Inference.Api.Services.Avatars.MediaEgressSurface.PostTextVideo
+                && c.Via == ReelBolt.Inference.Api.Services.Avatars.MediaEgressVia.Request),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Reading_the_video_of_an_avatar_project_with_recorded_consent_never_asks_the_rule()
+    {
+        var grant = Grant(null);
+        using Rig r = Build(storedTranscript: true, avatar: true, consent: true, egress: grant.Object);
+        (await r.Controller.Write(r.ProjectId, r.OutputId, new PostTextRequest(["x"], ReadVideo: true), CancellationToken.None))
+            .Result.Should().BeOfType<OkObjectResult>();
+        grant.Verify(p => p.GrantorAsync(It.IsAny<ReelBolt.Inference.Api.Services.Avatars.MediaEgressCall>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_project_with_no_avatars_reads_the_video_unchanged_and_the_text_only_call_is_never_gated()
+    {
+        var grant = Grant(null);
+        using Rig r = Build(storedTranscript: true, egress: grant.Object);
+        (await r.Controller.Write(r.ProjectId, r.OutputId, new PostTextRequest(["x"], ReadVideo: true), CancellationToken.None))
+            .Result.Should().BeOfType<OkObjectResult>();
+        using Rig avatars = Build(avatar: true, egress: grant.Object);
+        (await avatars.Controller.Write(avatars.ProjectId, avatars.OutputId, new PostTextRequest(["x"]), CancellationToken.None))
+            .Result.Should().BeOfType<OkObjectResult>("the tool path (WritePostText) never reads the video, so it is not gated");
+        grant.Verify(p => p.GrantorAsync(It.IsAny<ReelBolt.Inference.Api.Services.Avatars.MediaEgressCall>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task The_WritePostText_tool_sends_readVideo_false_so_it_never_reads_frames_or_asks_the_rule()
+    {
+        var rule = Grant(null);
+        using Rig r = Build(storedTranscript: true, avatar: true, egress: rule.Object);
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, r.Db);
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, r.User);
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, TestTenancy.Access(r.Db, r.User));
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, r.Writer);
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, new PostTextContextBuilder(r.Db));
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, r.Reader);
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, rule.Object);
+        var tools = new ReelBolt.Inference.Api.Agents.Tools.AssistantPostTextTools(TestTenancy.Access(r.Db, r.User), Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services));
+        AIFunction tool = tools.GetTools(new ReelBolt.Inference.Api.Agents.Tools.AssistantToolContext(r.User.UserId, r.ProjectId)).Single();
+
+        object? raw = await tool.InvokeAsync(new AIFunctionArguments { ["outputId"] = r.OutputId, ["platforms"] = new[] { "x" } });
+
+        JsonDocument.Parse(JsonSerializer.SerializeToElement(raw).GetString()!).RootElement.GetProperty("httpStatus").GetInt32().Should().Be(200);
+        r.Written.Should().ContainSingle().Which.Context.FrameDescription.Should().BeNull();
+        r.Describer.Verify(d => d.FindStillsAsync(It.IsAny<Guid>(), It.IsAny<OutputSource>(), It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()), Times.Never);
+        rule.Verify(p => p.GrantorAsync(It.IsAny<ReelBolt.Inference.Api.Services.Avatars.MediaEgressCall>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task The_post_text_own_route_grants_an_API_key_only_with_the_media_egress_scope()
+    {
+        using var db = new InferenceApiDbContext(new DbContextOptionsBuilder<InferenceApiDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        Guid org = Guid.NewGuid(), withScope = Guid.NewGuid(), without = Guid.NewGuid(), project = Guid.NewGuid(), output = Guid.NewGuid();
+        db.ApiKeys.Add(new ApiKey { Id = withScope, OrganizationId = org, Name = "with", Scopes = [ApiScopes.OutputsRead, ApiScopes.MediaEgress] });
+        db.ApiKeys.Add(new ApiKey { Id = without, OrganizationId = org, Name = "without", Scopes = [ApiScopes.OutputsRead] });
+        await db.SaveChangesAsync();
+        var rule = new ReelBolt.Inference.Api.Services.Avatars.MediaEgressCallPermission(db);
+
+        async Task<string?> Ask(Guid key, string route)
+        {
+            var http = new DefaultHttpContext();
+            http.Request.Method = "POST";
+            http.Request.Path = route.Replace("{p}", project.ToString()).Replace("{o}", output.ToString());
+            http.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                [new System.Security.Claims.Claim("sub", Guid.NewGuid().ToString()), new System.Security.Claims.Claim(AuthClaims.Scope, "outputs.read"),
+                 new System.Security.Claims.Claim(AuthClaims.ApiKeyId, key.ToString())], "test"));
+            return await rule.GrantorAsync(ReelBolt.Inference.Api.Services.Avatars.MediaEgressCall.FromRequest(
+                ReelBolt.Inference.Api.Services.Avatars.MediaEgressSurface.PostTextVideo, Guid.NewGuid(), project, http), CancellationToken.None);
+        }
+
+        (await Ask(withScope, "/api/v1/projects/{p}/outputs/{o}/post-texts")).Should().NotBeNull();
+        (await Ask(withScope, "/api/v1/projects/{p}/outputs/{o}/post-texts/estimate")).Should().NotBeNull();
+        (await Ask(without, "/api/v1/projects/{p}/outputs/{o}/post-texts")).Should().BeNull();
+        (await Ask(withScope, "/api/v1/projects/{p}/outputs/{o}/other")).Should().BeNull("only the surface's own route counts");
+    }
+
+    [Fact]
+    public async Task With_the_real_rule_the_app_session_grants_on_its_own_route_but_a_chat_or_other_route_does_not()
+    {
+        foreach ((string path, bool signedIn, bool allowed) in new[]
+                 {
+                     ("/api/v1/projects/{p}/outputs/{o}/post-texts", true, true),
+                     ("/api/v1/projects/{p}/outputs/{o}/post-texts/estimate", true, true),
+                     ("/api/v1/assistant/chat", true, false),
+                     ("/api/v1/projects/{p}/outputs/{o}/post-texts", false, false)
+                 })
+        {
+            using Rig r = Build(storedTranscript: true, avatar: true, egress: new ReelBolt.Inference.Api.Services.Avatars.MediaEgressCallPermission());
+            var http = new DefaultHttpContext();
+            http.Request.Method = "POST";
+            http.Request.Path = path.Replace("{p}", r.ProjectId.ToString()).Replace("{o}", r.OutputId.ToString());
+            if (signedIn)
+                http.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("sub", Guid.NewGuid().ToString())], "test"));
+            r.Controller.ControllerContext = new ControllerContext { HttpContext = http };
+            var result = (await r.Controller.Write(r.ProjectId, r.OutputId, new PostTextRequest(["x"], ReadVideo: true), CancellationToken.None)).Result;
+            (result is OkObjectResult).Should().Be(allowed, path);
+        }
     }
 
     [Fact]

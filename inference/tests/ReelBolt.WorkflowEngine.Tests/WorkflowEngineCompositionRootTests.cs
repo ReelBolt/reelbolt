@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
 using ReelBolt.Shared.Metering;
+using ReelBolt.WorkflowEngine.Agents.Tools;
 using ReelBolt.WorkflowEngine.Execution;
 using ReelBolt.WorkflowEngine.Execution.StepExecutors;
 using Xunit;
@@ -55,6 +56,16 @@ public class WorkflowEngineCompositionRootTests
             .ToArray();
         expected.Should().Contain(typeof(VideoGenerateStepExecutor));
         executors.Select(e => e.GetType()).Should().BeEquivalentTo(expected);
+    }
+
+    [Fact]
+    public void The_footage_tools_service_the_receipt_order_check_looks_up_resolves()
+    {
+        using CompositionRootHarness root = BuildEngine();
+        using IServiceScope scope = root.Services.CreateScope();
+
+        // AgentStepExecutor skips the order retry silently when this lookup returns null.
+        scope.ServiceProvider.GetService(typeof(VideoEventsAgentTools)).Should().BeOfType<VideoEventsAgentTools>();
     }
 
     /// <summary>Collects the names of the metrics the engine's OpenTelemetry meter provider exports.</summary>

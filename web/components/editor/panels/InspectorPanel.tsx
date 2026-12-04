@@ -2,10 +2,12 @@
 
 import { OverlayTextInput } from './OverlayTextInput';
 import React, { useRef, useState } from 'react';
-import { Badge, Button, Collapse, Divider, Group, NumberInput, SegmentedControl, Select, Stack, Switch, Text, TextInput, Tooltip } from '@mantine/core';
-import { IconDiamond, IconDiamondFilled, IconPointer, IconRotateClockwise } from '@tabler/icons-react';
+import { Alert, Badge, Button, Collapse, Divider, Group, NumberInput, SegmentedControl, Select, Stack, Switch, Text, TextInput, Tooltip } from '@mantine/core';
+import { IconAlertTriangle, IconDiamond, IconDiamondFilled, IconPointer, IconRotateClockwise } from '@tabler/icons-react';
+import { bandFontSize } from '@/lib/editing/engine/band-title';
 import { framesToTimecode } from '@/lib/editing/time';
-import type { AssetRef, EditTimeline, Item, Keyframed, MediaClip, Rational } from '@/lib/editing/types';
+import type { AssetRef, AspectPolicy, EditTimeline, Item, Keyframed, MediaClip, Rational, TitleBand, TitleBox, TitleClip } from '@/lib/editing/types';
+import { TITLE_BAND_EDGES, TITLE_SIZE_POLICIES } from '@/lib/editing/types';
 import {
   TITLE_TEMPLATES,
   GENERATOR_TYPES,
@@ -34,16 +36,22 @@ import { ColorSwatchPicker } from '../place/ColorSwatchPicker';
 import { TitlePositionPad } from '../place/TitlePositionPad';
 import { MaskReframeFields, type MaskReframeTool } from './MaskReframeFields';
 import { ObjectEffectsSection } from './ObjectEffectsSection';
+import { OverlayFields } from './OverlayFields';
 import { EnhanceSection } from '../enhance/EnhanceSection';
 import { FollowSection } from './FollowSection';
 import { AnimateSection } from './clip-depth/AnimateSection';
 import { AutoFadeButton, BlendControl, FadeControls, OpacityControl, ResetButton, SpeedControl, VolumeControl } from './clip-depth/ClipControls';
+import { SpeedRampControl, WhipControl } from './clip-depth/RampWhipControls';
 import { TransitionEditor, TransitionPicker } from './clip-depth/TransitionPicker';
 import { MUTE_DB, transitionLabel } from '@/lib/editing/clip-depth';
 import { itemTypeLabel } from './itemTypeLabel';
+import { anchorFamilyOf, unplacedAnchorFor } from '@/lib/editing/unplaced-anchors';
+import type { UnplacedAnchor } from '@/lib/editing/sync/api';
 import { EditorIcon } from '../ui';
 import { EditorEmpty } from '../ui';
 import { EditorPanel } from '../ui/EditorPanel';
+import { PinScreenControl } from '../place/PinScreenControl';
+import { AnchorAttachPicker } from './AnchorAttachPicker';
 import { useT } from '@/i18n';
 
 export interface InspectorPanelProps {
@@ -81,6 +89,8 @@ export interface InspectorPanelProps {
   probeFor?: (clip: MediaClip) => MediaProbe | null;
   /** §7.3: the mask/reframe fields activate the matching viewer tool (pauses playback and focuses the picture). */
   onActivateViewerTool?: (tool: MaskReframeTool) => void;
+  /** T-010a: the read's unplaced anchors; the selected item's notice is derived from it, never stored. */
+  unplacedAnchors?: readonly UnplacedAnchor[];
 }
 
 /** The short side of a probed source (the plan cap is checked on it). */
@@ -124,6 +134,136 @@ const TRANSFORM_CHANNELS: { param: KeyframeParam; step: number; identity: number
   { param: 'opacity', step: 0.05, identity: 1 },
 ];
 
+/** N2: a title's band, second line, box, size policy and legibility, each one undoable `setProperty`. */
+function TitleBandFields({ item, readOnly, onSetProperty }: { item: TitleClip; readOnly: boolean; onSetProperty: (id: string, key: PropertyKey, value: PropertyValue) => void }) {
+  const tx = useT('editor.panels.inspectorPanel');
+  const band = item.band ?? null;
+  const box: TitleBox = item.box ?? {};
+  const set = (key: PropertyKey, value: PropertyValue) => onSetProperty(item.id, key, value);
+  const setBand = (patch: Partial<TitleBand>) => {
+    if (band === null) return;
+    set('band', { ...band, ...patch });
+  };
+  const setBox = (patch: Partial<TitleBox>) => set('box', { ...box, ...patch });
+  return (
+    <>
+      <Divider label={tx('bandAndLayout')} labelPosition="left" />
+      {band !== null ? (
+        <>
+          <OverlayTextInput
+            size="xs"
+            label={tx('subtext')}
+            value={item.subtext ?? ''}
+            key={`${item.id}-subtext-${item.subtext ?? ''}`}
+            disabled={readOnly}
+            onCommit={(text) => set('subtext', text.trim().length > 0 ? text : null)}
+            data-testid="inspector-title-subtext"
+          />
+          <Select
+            size="xs"
+            label={tx('bandEdge')}
+            data={TITLE_BAND_EDGES.map((edge) => ({ value: edge, label: tx(`bandEdges.${edge}`) }))}
+            value={band.edge ?? 'center'}
+            allowDeselect={false}
+            disabled={readOnly}
+            onChange={(v) => v && setBand({ edge: v as (typeof TITLE_BAND_EDGES)[number] })}
+            data-testid="inspector-title-band-edge"
+          />
+          <CommitNumberInput
+            size="xs"
+            label={tx('fadeMs')}
+            value={item.fadeMs ?? 0}
+            min={0}
+            max={5000}
+            disabled={readOnly}
+            onCommit={(n) => set('fadeMs', n > 0 ? Math.round(n) : null)}
+            data-testid="inspector-title-fade"
+          />
+        </>
+      ) : null}
+      <Select
+        size="xs"
+        label={tx('sizePolicy')}
+        data={TITLE_SIZE_POLICIES.map((policy) => ({ value: policy, label: tx(`sizePolicies.${policy}`) }))}
+        value={item.sizePolicy ?? 'fixed'}
+        allowDeselect={false}
+        disabled={readOnly}
+        onChange={(v) => v && set('sizePolicy', v === 'fixed' ? null : (v as (typeof TITLE_SIZE_POLICIES)[number]))}
+        data-testid="inspector-title-size-policy"
+      />
+      <CommitNumberInput
+        size="xs"
+        label={tx('legibilityFloor')}
+        value={Math.round((item.legibilityFloor ?? 0) * 100)}
+        min={0}
+        max={20}
+        disabled={readOnly}
+        onCommit={(n) => set('legibilityFloor', n > 0 ? n / 100 : null)}
+        data-testid="inspector-title-legibility"
+      />
+      <Group grow>
+        <TextInput
+          size="xs"
+          label={tx('boxColour')}
+          defaultValue={box.color ?? '#000000'}
+          key={`${item.id}-boxcolor-${box.color ?? ''}`}
+          disabled={readOnly}
+          onBlur={(e) => {
+            const value = e.currentTarget.value.trim();
+            if (/^#[0-9a-fA-F]{6}$/.test(value) && value !== box.color) setBox({ color: value });
+          }}
+          onKeyDown={(e) => e.stopPropagation()}
+          data-testid="inspector-title-box-color"
+        />
+        <CommitNumberInput
+          size="xs"
+          label={tx('boxOpacity')}
+          value={Math.round((box.opacity ?? 1) * 100)}
+          min={0}
+          max={100}
+          disabled={readOnly}
+          onCommit={(n) => setBox({ opacity: n / 100 })}
+          data-testid="inspector-title-box-opacity"
+        />
+      </Group>
+      <CommitNumberInput
+        size="xs"
+        label={tx('boxPadding')}
+        value={Math.round((box.padding ?? 0.04) * 100)}
+        min={0}
+        max={20}
+        disabled={readOnly}
+        onCommit={(n) => setBox({ padding: n / 100 })}
+        data-testid="inspector-title-box-padding"
+      />
+      {band !== null ? (
+        <Group grow>
+          <CommitNumberInput
+            size="xs"
+            label={tx('boxWidthPct')}
+            value={box.widthPct ?? 82}
+            min={30}
+            max={100}
+            disabled={readOnly}
+            onCommit={(n) => setBox({ widthPct: Math.round(n) })}
+            data-testid="inspector-title-box-width"
+          />
+          <CommitNumberInput
+            size="xs"
+            label={tx('boxHeightPct')}
+            value={box.heightPct ?? 16}
+            min={6}
+            max={40}
+            disabled={readOnly}
+            onCommit={(n) => setBox({ heightPct: Math.round(n) })}
+            data-testid="inspector-title-box-height"
+          />
+        </Group>
+      ) : null}
+    </>
+  );
+}
+
 /**
  * The inspector — wired to REAL ops. Every field writes through `setProperty`, which the engine
  * validates against the per-kind allowlist; nothing here mutates the document directly. P5 adds
@@ -131,7 +271,7 @@ const TRANSFORM_CHANNELS: { param: KeyframeParam; step: number; identity: number
  * with a keyframe toggle: with no keys the field edits the static value; once a channel has keys
  * the field writes a key AT THE PLAYHEAD (`setKeyframe`), and the lane under it is the curve editor.
  */
-export function InspectorPanel({ doc, selection, rate, readOnly, onSetProperty, playheadFrame = 0, onOp, onBatch, newId, onSeek, relinkOptions, projectId = null, mediaClipActions, onNumericTrim, transformMirror = null, hdrKindFor, gradeLutStatus, stabilizeFor, probeFor, onActivateViewerTool }: InspectorPanelProps) {
+export function InspectorPanel({ doc, selection, rate, readOnly, onSetProperty, playheadFrame = 0, onOp, onBatch, newId, onSeek, relinkOptions, projectId = null, mediaClipActions, onNumericTrim, transformMirror = null, hdrKindFor, gradeLutStatus, stabilizeFor, probeFor, onActivateViewerTool, unplacedAnchors }: InspectorPanelProps) {
   const tx = useT('editor.panels.inspectorPanel');
   const { showRefusalMessage } = useRefusalToast();
   const [lane, setLane] = useState<KeyframeParam | null>(null);
@@ -156,9 +296,24 @@ export function InspectorPanel({ doc, selection, rate, readOnly, onSetProperty, 
   const activeId = groupIds ? (groupIds.includes(focusId ?? '') ? (focusId as string) : groupIds[0]) : selection[0];
   if (selection.length > 1 && !groupIds) {
     return surface(
-      <Text size="xs" c="dimmed">
-        {tx('itemsSelectedEditThem', { length: selection.length })}
-      </Text>,
+      <Stack gap="sm">
+        <Text size="xs" c="dimmed">
+          {tx('itemsSelectedEditThem', { length: selection.length })}
+        </Text>
+        {projectId && doc.id && (onBatch || onOp) && (
+          <AnchorAttachPicker
+            projectId={projectId}
+            timelineId={doc.id}
+            doc={doc}
+            selection={selection}
+            readOnly={readOnly}
+            onApply={(ops, label) => {
+              if (onBatch) onBatch(ops, label);
+              else for (const op of ops) onOp?.(op, label);
+            }}
+          />
+        )}
+      </Stack>,
     );
   }
 
@@ -172,6 +327,8 @@ export function InspectorPanel({ doc, selection, rate, readOnly, onSetProperty, 
   }
 
   const { item, trackName, next } = located;
+  const unplacedAnchor = unplacedAnchorFor(unplacedAnchors, activeId);
+  const unplacedFamily = unplacedAnchor ? anchorFamilyOf(unplacedAnchor.anchorId) ?? 'other' : 'other';
   // S7: a clip's controls follow the track it sits on. A picture track shows the picture (transform, crop,
   // freeze frame) and no sound controls - the sound of a clip on a picture track is neither previewed nor
   // rendered (SegmentPlanner mixes only audio tracks); a sound track shows the sound controls and no picture ones.
@@ -330,6 +487,27 @@ export function InspectorPanel({ doc, selection, rate, readOnly, onSetProperty, 
           </Text>
         </Group>
       )}
+      {unplacedAnchor && (
+        <Alert color="yellow" variant="light" icon={<IconAlertTriangle size={16} />} title={tx('unplacedAnchor')} data-testid="inspector-unplaced-anchor">
+          <Stack gap={4}>
+            <Text size="xs">{tx('unplacedFamily', { family: unplacedFamily })}</Text>
+            <Text size="xs">{tx('unplacedStays')}</Text>
+            <Text size="xs" ff="monospace">
+              {tx('unplacedAnchorId', { anchorId: unplacedAnchor.anchorId })}
+            </Text>
+          </Stack>
+        </Alert>
+      )}
+      {projectId && doc.id && (onBatch || onOp) && (
+        <AnchorAttachPicker
+          projectId={projectId}
+          timelineId={doc.id}
+          doc={doc}
+          selection={selection}
+          readOnly={readOnly}
+          onApply={batch}
+        />
+      )}
       {/* eslint-disable-next-line i18next/no-literal-string -- ids and symbols, not copy */}
       {allowed.includes('enabled') && (
         <Switch
@@ -351,6 +529,26 @@ export function InspectorPanel({ doc, selection, rate, readOnly, onSetProperty, 
           <Text size="xs">{trackName}</Text>
         </Stack>
       </Group>
+
+      {onOp && !readOnly && (
+        <Stack gap={2} data-testid="inspector-output-fit-section">
+          <SegmentedControl
+            size="xs"
+            fullWidth
+            value={doc.settings.aspectPolicy}
+            onChange={(value) => onOp({ type: 'setTimelineSettings', patch: { aspectPolicy: value as AspectPolicy } }, tx('outputFit'))}
+            data={[
+              { value: 'fit', label: tx('outputFits.fit') },
+              { value: 'fill', label: tx('outputFits.fill') },
+              { value: 'stretch', label: tx('outputFits.stretch') },
+            ]}
+            data-testid="inspector-output-fit"
+          />
+          <Text size="xs" c="dimmed">
+            {tx('outputFitHint')}
+          </Text>
+        </Stack>
+      )}
 
       {onNumericTrim ? (
         <ClipTimingFields item={item} rate={rate} readOnly={readOnly} onApply={(field, frames) => onNumericTrim(item.id, field, frames)} />
@@ -380,6 +578,7 @@ export function InspectorPanel({ doc, selection, rate, readOnly, onSetProperty, 
               onOp({ type: 'retime', itemId: item.id, playbackRate: plan.playbackRate, recordOut: item.recordIn + plan.durationFrames }, `Retime ${plan.playbackRate}x`);
             }}
           />
+          <SpeedRampControl clip={item} readOnly={readOnly} onSet={(key, value, label) => onSetProperty(item.id, key, value, label)} />
           <Group gap="md">
             <Switch size="xs" label={tx('reverse')} checked={item.reverse === true} disabled={readOnly || item.hold === true} onChange={(e) => onSetProperty(item.id, 'reverse', e.currentTarget.checked ? true : undefined)} data-testid="inspector-reverse" />
             {onPictureTrack && (
@@ -396,6 +595,12 @@ export function InspectorPanel({ doc, selection, rate, readOnly, onSetProperty, 
               </Tooltip>
               <Text size="xs" c="dimmed" aria-label={tx('orientation')} data-testid="inspector-orientation-readout">{item.sourceRotation ? `${item.sourceRotation}°` : tx('upright')}</Text>
             </Group>
+          )}
+          {onPictureTrack && (
+            <>
+              <Divider />
+              <WhipControl clip={item} readOnly={readOnly} onSet={(key, value, label) => onSetProperty(item.id, key, value, label)} />
+            </>
           )}
 
           {!onPictureTrack && (
@@ -533,6 +738,19 @@ export function InspectorPanel({ doc, selection, rate, readOnly, onSetProperty, 
           <Divider label={tx('objects')} labelPosition="left" />
           <ObjectEffectsSection key={item.id} clip={item} projectId={projectId} readOnly={readOnly} onSetProperty={onSetProperty} />
           {onBatch && <EnhanceSection key={`enhance-${item.id}`} clip={item} projectId={projectId ?? null} readOnly={readOnly} doc={doc} onBatch={onBatch} sourceHeight={shortSide(probeFor?.(item))} />}
+
+          {onPictureTrack && (
+            <>
+              <Divider label={tx('overlay')} labelPosition="left" />
+              <OverlayFields
+                key={`overlay-${item.id}`}
+                overlay={item.overlay}
+                readOnly={readOnly}
+                onChange={(next, label) => onSetProperty(item.id, 'overlay', next, label)}
+                testPrefix="inspector"
+              />
+            </>
+          )}
             </>
           )}
 
@@ -577,6 +795,9 @@ export function InspectorPanel({ doc, selection, rate, readOnly, onSetProperty, 
             </>
           )}
           {mediaClipActions?.(item, trackKind)}
+          {projectId && onBatch && trackKind === 'video' && (
+            <PinScreenControl doc={doc} clip={item} projectId={projectId} readOnly={readOnly} onApply={(ops, label) => onBatch([...ops], label)} playheadFrame={playheadFrame} testPrefix="inspector-" />
+          )}
 
           {relinkOptions && relinkOptions.length > 0 && (
             <>
@@ -736,7 +957,7 @@ export function InspectorPanel({ doc, selection, rate, readOnly, onSetProperty, 
               onBlur={revertOnBlur('font-size')}
               size="xs"
               label={tx('fontSize')}
-              value={item.fontSize ?? 48}
+              value={item.band ? bandFontSize(item.band) : (item.fontSize ?? 48)}
               min={6}
               max={400}
               disabled={readOnly}
@@ -757,6 +978,7 @@ export function InspectorPanel({ doc, selection, rate, readOnly, onSetProperty, 
               data-testid="inspector-title-color"
             />
           </Group>
+          <TitleBandFields item={item} readOnly={readOnly} onSetProperty={onSetProperty} />
         </>
       )}
 

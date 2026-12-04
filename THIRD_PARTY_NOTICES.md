@@ -147,6 +147,7 @@ SOFTWARE.
 |---|---|---|
 | `api/services/disposable_domains.txt` | `github.com/disposable-email-domains/disposable-email-domains`, revision `1aac72a0` | CC0 1.0 Universal (text in `api/services/disposable_domains.LICENSE.txt`) |
 | `inference/tests/.../TestData/PdqParity/bridge-1-original.jpg` | Meta's ThreatExchange PDQ regression image (`pdq/data/reg-test-input/dih/bridge-1-original.jpg`, byte-identical, SHA-256 checked); notice in the folder's `README.md` | BSD-3-Clause, Copyright (c) Meta Platforms, Inc. and affiliates |
+| `inference/tests/.../TestData/sentence-cuts-corpus/films.json` | Timing measurements (no text, no media) of three Wikimedia Commons recordings: Gautam John (Subhashish Panigrahi), How to make a wikilink (Psypherium), A WIKI MINUTE (Wikimedia Foundation); URLs and the film-to-recording map in the folder's `README.md` | CC BY-SA 3.0, CC BY 3.0, CC BY-SA 4.0 (share-alike where it applies) |
 | Recorded SAM 3.1 responses in `TestData/prompted-region-effects/` | Output returned to ReelBolt by fal.ai for clips made by ReelBolt | Data; no third-party content |
 | Other fixtures (`silence.mp3`, `testsrc2`/`sine` clips) | Generated with ffmpeg | n/a |
 

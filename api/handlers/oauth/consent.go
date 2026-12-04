@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/config"
-	"github.com/vecchiotom/reelbolt/services"
+	"github.com/ReelBolt/reelbolt/config"
+	"github.com/ReelBolt/reelbolt/services"
 )
 
 // The consent step. `/oauth/authorize` renders a page listing what the client is asking for; the page
@@ -39,6 +39,8 @@ type consentRequest struct {
 	State               string `json:"state"`
 	CodeChallenge       string `json:"code_challenge"`
 	CodeChallengeMethod string `json:"code_challenge_method"`
+	// McpListing is the validated connector-directory listing id from the RFC 8707 resource, or empty.
+	McpListing string `json:"mcp_listing,omitempty"`
 }
 
 // sealConsent signs the request. The key is the deployment's JWT signing key, which is already
@@ -322,6 +324,7 @@ var consentTemplate = template.Must(template.New("consent").Parse(`<!DOCTYPE htm
     <p class="wordmark"><b>ReelBolt</b></p>
 
     <h1>Connect {{.ClientName}}</h1>
+    {{if .ListingName}}<p class="lede">Connecting through the {{.ListingName}} connector directory.</p>{{end}}
     <p class="lede">This application is asking to connect to ReelBolt. It will act as you, and everything it does is recorded against your account.</p>
 
     <section class="org" aria-labelledby="org-label">
@@ -396,7 +399,9 @@ func (o consentOrg) RoleLabel() string {
 
 // consentPage is the template's data.
 type consentPage struct {
-	ClientName   string
+	ClientName string
+	// ListingName is the directory the connection comes through ("Claude", ...), empty when none.
+	ListingName  string
 	UserEmail    string
 	RedirectHost string
 	Org          consentOrg
@@ -430,6 +435,7 @@ func renderConsent(w http.ResponseWriter, req consentRequest, sealed, userEmail 
 
 	page := consentPage{
 		ClientName:     req.ClientName,
+		ListingName:    listingDisplayName(req.McpListing),
 		UserEmail:      userEmail,
 		RedirectHost:   redirectHost(req.RedirectURI),
 		Org:            org,

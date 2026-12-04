@@ -260,14 +260,14 @@ check_pin() { # <package> <pin variable>
   [ -n "$want" ] || { fail "$1 is installed ($have) but $2 is not pinned in $pins"; return 0; }
   if [ "$have" = "$want" ]; then pass "$1 $have equals pin $2"; else fail "$1 is $have, pin $2 is $want"; fi
 }
-if printf '%s\n' "$probe" | grep -q '^PKG ffmpeg '; then
+if grep -q '^PKG ffmpeg ' <<<"$probe"; then
   # Debian and Alpine name different pins; pick by which package manager answered.
   if in_image 'command -v dpkg-query' >/dev/null 2>&1; then check_pin ffmpeg FFMPEG_DEBIAN_VERSION; else check_pin ffmpeg FFMPEG_ALPINE_VERSION; fi
 fi
 check_pin poppler-utils POPPLER_ALPINE_VERSION
 # An ffmpeg that no package manager reports and that is not the compositor's is unpinned.
-if printf '%s\n' "$probe" | grep -q '^\(FREE\|NONFREE\) ' && ! printf '%s\n' "$probe" | grep -q '^PKG ffmpeg ' \
-   && ! printf '%s\n' "$probe" | grep -q '^COMPOSITOR '; then
+if grep -q '^\(FREE\|NONFREE\) ' <<<"$probe" && ! grep -q '^PKG ffmpeg ' <<<"$probe" \
+   && ! grep -q '^COMPOSITOR ' <<<"$probe"; then
   fail "an ffmpeg binary is in the image but no package pins it"
 fi
 while read -r kind path ver; do

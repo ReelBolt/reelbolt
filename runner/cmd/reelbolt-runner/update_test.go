@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/config"
-	"github.com/vecchiotom/reelbolt/runner/internal/update"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/update"
 )
 
 // isolateConfig points config.Path() at a temporary directory, so a test never

@@ -41,6 +41,7 @@ public static class EditTimelineCommit
     /// <param name="opsJson">The op-log entry for the new revision.</param>
     /// <param name="restore">True when the ops carry a restore marker (the replaced revision is kept as <c>beforeRestore</c>).</param>
     /// <param name="createdByUserId">Recorded on snapshots; null for a server-side edit with no signed-in person.</param>
+    /// <param name="inTransaction">Runs inside the transaction after the document write succeeded and before it commits.</param>
     public static async Task<EditCommitResult> CommitAsync(
         InferenceApiDbContext db,
         EditTimelineEntity timeline,
@@ -51,7 +52,8 @@ public static class EditTimelineCommit
         DateTime now,
         Guid? createdByUserId,
         TimeSpan autoCheckpointWindow,
-        CancellationToken ct)
+        CancellationToken ct,
+        Func<CancellationToken, Task>? inTransaction = null)
     {
         Guid id = timeline.Id;
         int newRevision = baseRevision + 1;
@@ -113,6 +115,8 @@ public static class EditTimelineCommit
                 : new EditCommitResult(EditCommitStatus.Conflict, current.Value);
         }
 
+        // Other writes that must land with this one or not at all (a staged change set marked accepted): same transaction.
+        if (inTransaction is not null) await inTransaction(ct);
         await transaction.CommitAsync(ct);
         return new EditCommitResult(EditCommitStatus.Committed, newRevision);
     }

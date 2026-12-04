@@ -125,14 +125,17 @@ public class EditRoomStepExecutor : RoomStepExecutorBase<VideoEditDecisionOutput
         ReactRemotionSandboxTools sandboxTools,
         IDecisionGate? decisionGate = null,
         IInferenceProviderResolver? decisionResolver = null,
-        IDecisionClientFactory? decisionClientFactory = null)
+        IDecisionClientFactory? decisionClientFactory = null,
+        RoomTeamEventPublisher? teamEvents = null)
         : base(chatClients, toolProvider, agentRegistry, workspace, executionContextAccessor, logger,
-            decisionGate, decisionResolver, decisionClientFactory)
+            decisionGate, decisionResolver, decisionClientFactory, teamEvents)
     {
         _sandboxTools = sandboxTools;
     }
 
     public override StepType StepType => StepType.EditRoom;
+
+    protected override bool RunsAsDecisionSourceOnNewEngine => true;
 
     protected override string RoomKind => "EditRoom";
 

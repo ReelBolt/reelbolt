@@ -222,10 +222,10 @@ public partial class VideoCompileNarrationAndFormatTests
         var config = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1, Reframes: v.Normalized);
         SourceFitPlan fits = SourceFitPlanner.Plan(config, artifact, [(0, 0.0, 10.0)], _ => media, media, fixedFormat: false);
         ReframePlan plan = ReframePlanner.Build(config, v.Normalized, v.Clamps, artifact, spans, _ => media, media, fits, _ => false);
-        VideoCompileStepExecutor.SourceCanvasFit fit = VideoCompileStepExecutor.SourceCanvasFit.Identity(media) with
+        SourceCanvasFit fit = SourceCanvasFit.Identity(media) with
         {
             Timeline = plan.TimelineFor(0),
-            ReframeBreakpoints = VideoCompileStepExecutor.ReframeBreakpointsFor(config, 0)
+            ReframeBreakpoints = ScreenInsertResolver.ReframeBreakpointsFor(config, 0)
         };
 
         var keys = Enumerable.Range(0, 60)
@@ -236,7 +236,7 @@ public partial class VideoCompileNarrationAndFormatTests
             Id: "r0", ShotId: "s0", StartSec: 0, EndSec: 9, Keyframes: keys, Confidence: 0.9, MeanAreaRatio: 0.03,
             MeanAspectRatio: 0.75, MotionClass: "static", ColorName: "green", SourceIndex: 0);
 
-        IReadOnlyList<InsertQuadFrame> frames = VideoCompileStepExecutor.BuildInsertKeyframes(
+        IReadOnlyList<InsertQuadFrame> frames = ScreenInsertResolver.BuildInsertKeyframes(
             track, Timeline((0, 0, 10)), media, (0, 9), int.MaxValue, 0, fit);
 
         // The plate is the same quad at every tracked keyframe, so the expected corner is that quad
@@ -352,16 +352,16 @@ public partial class VideoCompileNarrationAndFormatTests
     // applies to the picture, not only the tracker's own keyframes.
     // ==========================================================================================
 
-    private static VideoCompileStepExecutor.SourceCanvasFit ReframedFit(
+    private static SourceCanvasFit ReframedFit(
         VideoCompileStepConfig config, VideoReframeValidation validation, VideoAnalysisArtifact artifact,
         List<VideoCompileStepExecutor.ResolvedSpan> spans, VideoAnalysisMedia media, int sourceIndex)
     {
         SourceFitPlan fits = SourceFitPlanner.Plan(config, artifact, [(sourceIndex, 0.0, media.DurationSec)], _ => media, media, fixedFormat: false);
         ReframePlan plan = ReframePlanner.Build(config, validation.Normalized, validation.Clamps, artifact, spans, _ => media, media, fits, _ => false);
-        return VideoCompileStepExecutor.SourceCanvasFit.Identity(media) with
+        return SourceCanvasFit.Identity(media) with
         {
             Timeline = plan.TimelineFor(sourceIndex),
-            ReframeBreakpoints = VideoCompileStepExecutor.ReframeBreakpointsFor(config, sourceIndex)
+            ReframeBreakpoints = ScreenInsertResolver.ReframeBreakpointsFor(config, sourceIndex)
         };
     }
 
@@ -396,10 +396,10 @@ public partial class VideoCompileNarrationAndFormatTests
         List<VideoCompileStepExecutor.ResolvedSpan> spans = [new(0, 10, 0, 10, 0, 300, 0, ["x"])];
         VideoReframeValidation v = VideoReframe.Validate([new VideoReframe(0, 0, 8, [RKey(0, 2), RKey(4, 1)])]);
         var config = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1, Reframes: v.Normalized);
-        VideoCompileStepExecutor.SourceCanvasFit fit = ReframedFit(config, v, artifact, spans, media, 0);
+        SourceCanvasFit fit = ReframedFit(config, v, artifact, spans, media, 0);
 
         // ONE tracked keyframe: a static plate the tracker sampled once.
-        IReadOnlyList<InsertQuadFrame> frames = VideoCompileStepExecutor.BuildInsertKeyframes(
+        IReadOnlyList<InsertQuadFrame> frames = ScreenInsertResolver.BuildInsertKeyframes(
             StaticTrack(0), Timeline((0, 0, 10)), media, (0, 9), int.MaxValue, 0, fit);
 
         frames.Should().HaveCountGreaterThan(1, "a one-keyframe track must still follow the reframe, not stay fixed");
@@ -427,9 +427,9 @@ public partial class VideoCompileNarrationAndFormatTests
         VideoReframeValidation v = VideoReframe.Validate(
             [new VideoReframe(0, 0, 8, [RKey(0, 2, 0.5, 0.5, ReframeEasing.Hold), RKey(4, 1)])]);
         var config = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1, Reframes: v.Normalized);
-        VideoCompileStepExecutor.SourceCanvasFit fit = ReframedFit(config, v, artifact, spans, media, 0);
+        SourceCanvasFit fit = ReframedFit(config, v, artifact, spans, media, 0);
 
-        IReadOnlyList<InsertQuadFrame> frames = VideoCompileStepExecutor.BuildInsertKeyframes(
+        IReadOnlyList<InsertQuadFrame> frames = ScreenInsertResolver.BuildInsertKeyframes(
             StaticTrack(0, 8), Timeline((0, 0, 10)), media, (0, 9), int.MaxValue, 0, fit);
 
         // ffmpeg interpolates linearly between the perspective keyframes. Across the hold

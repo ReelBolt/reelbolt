@@ -10,17 +10,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/daemon"
-	"github.com/vecchiotom/reelbolt/runner/internal/runtime"
-	"github.com/vecchiotom/reelbolt/runner/internal/runtimeimage"
+	"github.com/ReelBolt/reelbolt/runner/internal/daemon"
+	"github.com/ReelBolt/reelbolt/runner/internal/runtime"
+	"github.com/ReelBolt/reelbolt/runner/internal/runtimeimage"
 )
 
 // dockerTranscript is "docker pull" with its output going to a pipe: no
 // progress bars, one line per state change of each layer. Captured from Docker
 // 27 pulling a node-based image; the ids are shortened by Docker itself.
-const dockerTranscript = `ghcr.io/reelbolt/reelbolt-sandbox-runtime@sha256:4f1c0aa1b0f3: Pulling from vecchiotom/reelbolt-sandbox-runtime
+const dockerTranscript = `ghcr.io/acme/widget-runtime@sha256:4f1c0aa1b0f3: Pulling from acme/widget-runtime
 2d429b9e73a6: Pulling fs layer
 5a7e8c3a4b1d: Pulling fs layer
 9c2f1e0d7a6b: Pulling fs layer
@@ -35,12 +35,12 @@ c1d2e3f4a5b6: Already exists
 9c2f1e0d7a6b: Download complete
 9c2f1e0d7a6b: Pull complete
 Digest: sha256:4f1c0aa1b0f3e2d1c0b9a8f7e6d5c4b3a2918f7e6d5c4b3a2918f7e6d5c4b3a2
-Status: Downloaded newer image for ghcr.io/reelbolt/reelbolt-sandbox-runtime@sha256:4f1c0aa1b0f3
-ghcr.io/reelbolt/reelbolt-sandbox-runtime@sha256:4f1c0aa1b0f3`
+Status: Downloaded newer image for ghcr.io/acme/widget-runtime@sha256:4f1c0aa1b0f3
+ghcr.io/acme/widget-runtime@sha256:4f1c0aa1b0f3`
 
 // podmanTranscript is "podman pull" with no terminal: a line when each blob
 // starts, the same line with "done" or "skipped" when it finishes.
-const podmanTranscript = `Trying to pull ghcr.io/reelbolt/reelbolt-sandbox-runtime@sha256:4f1c0aa1b0f3...
+const podmanTranscript = `Trying to pull ghcr.io/acme/widget-runtime@sha256:4f1c0aa1b0f3...
 Getting image source signatures
 Copying blob sha256:2d429b9e73a6f1c0b9a8f7e6d5c4b3a2918f7e6d5c4b3a2918f7e6d5c4b3a2
 Copying blob sha256:5a7e8c3a4b1d0c9b8a7f6e5d4c3b2a1908f7e6d5c4b3a2918f7e6d5c4b3a2
@@ -197,7 +197,7 @@ func TestParseImageInspect(t *testing.T) {
 
 // ---- the state machine, with a scripted CLI ----
 
-const testImage = "ghcr.io/reelbolt/reelbolt-sandbox-runtime@sha256:4f1c0aa1b0f3"
+const testImage = "ghcr.io/acme/widget-runtime@sha256:4f1c0aa1b0f3"
 
 // scriptedCLI is a container CLI that pulls from a transcript.
 type scriptedCLI struct {
@@ -450,9 +450,9 @@ func TestImageDownloadableOnlyForAPinnedPublishedImage(t *testing.T) {
 		ref  string
 		want bool
 	}{
-		{"ghcr.io/reelbolt/reelbolt-sandbox-runtime@sha256:abc", true},
+		{"ghcr.io/acme/widget-runtime@sha256:abc", true},
 		{"reelbolt-sandbox-runtime:local", false},
-		{"ghcr.io/reelbolt/reelbolt-sandbox-runtime:0.1.0", false},
+		{"ghcr.io/acme/widget-runtime:0.1.0", false},
 		{"", false},
 	} {
 		ref, want := c.ref, c.want

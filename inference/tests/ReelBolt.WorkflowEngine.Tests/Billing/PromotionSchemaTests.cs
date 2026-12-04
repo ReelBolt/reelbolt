@@ -107,10 +107,10 @@ public sealed class PromotionSchemaTests : IDisposable
 
         await LegalDocumentSeeder.SeedAsync(db, empty, NullLogger.Instance);
 
-        // AvatarLibraryLegalVersions moved both to 2026-11-17 (Terms = re-acceptance: objects, pictures, workspace library).
+        // AvatarLibraryLegalVersions moved both to 2026-11-17 and DpaLegalVersions then to 2026-11-27 (Terms = re-acceptance: objects, pictures, workspace library).
         (await db.LegalDocumentVersions.SingleAsync(d => d.Document == LegalDocument.Privacy)).Version
-            .Should().Be("2026-11-17");
+            .Should().Be("2026-11-30");
         (await db.LegalDocumentVersions.SingleAsync(d => d.Document == LegalDocument.Terms)).Version
-            .Should().Be("2026-11-17");
+            .Should().Be("2026-11-27");
     }
 }

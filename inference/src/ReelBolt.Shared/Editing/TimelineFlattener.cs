@@ -118,7 +118,20 @@ public static class TimelineFlattener
     {
         ArgumentNullException.ThrowIfNull(clip);
         ArgumentNullException.ThrowIfNull(host);
-        if (clip.AudioSource == "none" || clip.Angles is not { Count: > 0 } angles) return null;
+        IReadOnlyList<MediaClip> audio = ExpandMulticamAudioClips(clip);
+        if (audio.Count == 0) return null;
+        return new Track(DeriveId(clip.Id, "audio"), TrackKind.Audio, $"{clip.Name} / audio", null, host.Height, false, host.Enabled, host.Mute, false, null, audio);
+    }
+
+    /// <summary>
+    /// The one media clip a multicam clip plays on an audio track (or that its derived video audio
+    /// track carries): <c>audioSource</c> absent or <c>program</c> is the first angle's sound, an
+    /// angle id is that angle's sound, <c>none</c> or a disabled clip is silent.
+    /// </summary>
+    public static IReadOnlyList<MediaClip> ExpandMulticamAudioClips(MulticamClip clip)
+    {
+        ArgumentNullException.ThrowIfNull(clip);
+        if (clip.AudioSource == "none" || clip.Enabled == false || clip.Angles is not { Count: > 0 } angles) return [];
         MulticamAngle? source = null;
         if (clip.AudioSource is not (null or "program") && Guid.TryParse(clip.AudioSource, out Guid angleId))
         {
@@ -126,20 +139,22 @@ public static class TimelineFlattener
         }
 
         source ??= angles.FirstOrDefault(a => a is not null);
-        if (source is null || clip.RecordOut <= clip.RecordIn) return null;
-        MediaClip audio = new(
-            DeriveId(clip.Id, "audio0"),
-            $"{clip.Name} · {source.Name}",
-            clip.RecordIn,
-            clip.RecordOut,
-            source.AssetRef,
-            Math.Max(0, source.OffsetFrames + clip.SourceIn),
-            1.0,
-            clip.Enabled,
-            clip.Provenance,
-            clip.GainDb,
-            InputProfile: source.InputProfile);
-        return new Track(DeriveId(clip.Id, "audio"), TrackKind.Audio, $"{clip.Name} / audio", null, host.Height, false, host.Enabled, host.Mute, false, null, [audio]);
+        if (source is null) return [];
+        return
+        [
+            new MediaClip(
+                DeriveId(clip.Id, "audio0"),
+                $"{clip.Name} · {source.Name}",
+                clip.RecordIn,
+                clip.RecordOut,
+                source.AssetRef,
+                Math.Max(0, source.OffsetFrames + clip.SourceIn),
+                1.0,
+                true,
+                clip.Provenance,
+                clip.GainDb,
+                InputProfile: source.InputProfile),
+        ];
     }
 
     /// <summary>A stable id for an expanded element: a hash of its scope (the host clip) and its own id or role.</summary>
@@ -165,6 +180,12 @@ public static class TimelineFlattener
                         continue;
                     case MulticamClip multicam:
                         if (!multicam.Enabled) continue;
+                        if (track.Kind == TrackKind.Audio)
+                        {
+                            items.AddRange(multicam.AudioSource is null ? ExpandMulticam(multicam) : ExpandMulticamAudioClips(multicam));
+                            continue;
+                        }
+
                         items.AddRange(ExpandMulticam(multicam));
                         if (ExpandMulticamAudio(multicam, track) is { } audioTrack) nested.Add(audioTrack);
                         break;
@@ -242,22 +263,26 @@ public static class TimelineFlattener
                     return new MediaClip(id, clip.Name, newIn, newOut, clip.AssetRef, Math.Max(0, sourceIn), clip.PlaybackRate, clip.Enabled, clip.Provenance,
                         ShiftKeys(clip.GainDb, shift), ShiftTransform(clip.Transform, shift), clip.Crop, clip.Reverse, clip.Hold,
                         Math.Max(0, Math.Min(clip.FadeInFrames - headTrim, newOut - newIn)), Math.Max(0, Math.Min(clip.FadeOutFrames - tailTrim, newOut - newIn)),
-                        clip.Grade, clip.Mask, clip.Keyer, clip.Effects, clip.Stabilize, clip.Reframe, clip.RetimeQuality, clip.CornerPin, clip.ChannelMap, clip.LinkId, clip.RegionEffects, clip.InputProfile, clip.SourceRotation, clip.BlendMode);
+                        clip.Grade, clip.Mask, clip.Keyer, clip.Effects, clip.Stabilize, clip.Reframe, clip.RetimeQuality, clip.CornerPin, clip.ChannelMap, clip.LinkId, clip.RegionEffects, clip.InputProfile, clip.SourceRotation, clip.BlendMode, clip.SpeedRamp, clip.Border, clip.Purpose, clip.Overlay, clip.FadeOutSec, clip.ReframeZoompan, clip.Whips)
+                    { Intent = clip.Intent };
                 }
             case TitleClip title:
-                return new TitleClip(id, title.Name, newIn, newOut, title.Text, title.FontSize, title.FontFamily, title.Color, title.Enabled, title.Provenance, title.Template, title.Position, ShiftTransform(title.Transform, shift));
+                return new TitleClip(id, title.Name, newIn, newOut, title.Text, title.FontSize, title.FontFamily, title.Color, title.Enabled, title.Provenance, title.Template, title.Position, ShiftTransform(title.Transform, shift), title.Box, title.SizePolicy, title.LegibilityFloor, title.Band, title.Subtext, title.FadeMs) { Intent = title.Intent };
             case Caption caption:
-                return new Caption(id, caption.Name, newIn, newOut, caption.Text, caption.Language, caption.Enabled, caption.Provenance);
+                return new Caption(id, caption.Name, newIn, newOut, caption.Text, caption.Language, caption.Enabled, caption.Provenance, caption.Look, caption.Position,
+                    caption.Style, caption.FontSizePx, caption.FontColor, caption.BoxColor, caption.BoxX, caption.BoxY, caption.BoxW, caption.BoxH, caption.TextPadX,
+                    caption.Highlight, caption.HighlightColor, caption.Font)
+                { Intent = caption.Intent };
             case GeneratorClip generator:
-                return new GeneratorClip(id, generator.Name, newIn, newOut, generator.GeneratorType, generator.GeneratorConfig, generator.Enabled, generator.Provenance);
+                return new GeneratorClip(id, generator.Name, newIn, newOut, generator.GeneratorType, generator.GeneratorConfig, generator.Enabled, generator.Provenance, ShiftKeys(generator.Opacity, shift), generator.Purpose) { Intent = generator.Intent };
             case InsertClip insert:
-                return new InsertClip(id, insert.Name, newIn, newOut, insert.AssetRef, ShiftKeys(insert.Quad, shift), insert.Enabled, insert.Provenance, insert.Matte);
+                return new InsertClip(id, insert.Name, newIn, newOut, insert.AssetRef, ShiftKeys(insert.Quad, shift), insert.Enabled, insert.Provenance, insert.Matte, insert.Surface, insert.Reflections, insert.Plates?.Select(p => new InsertPlate(p.AssetRef, ShiftKeys(p.Quad, shift))).ToList(), insert.ContentFit, insert.ContentDips, insert.InsertIntent) { Intent = insert.Intent };
             case AdjustmentClip adjustment:
-                return new AdjustmentClip(id, adjustment.Name, newIn, newOut, adjustment.Provenance, adjustment.Grade, adjustment.Effects, adjustment.Enabled);
+                return new AdjustmentClip(id, adjustment.Name, newIn, newOut, adjustment.Provenance, adjustment.Grade, adjustment.Effects, adjustment.Enabled) { Intent = adjustment.Intent };
             case Transition transition:
                 // Half a transition is not a transition: a clipped one is dropped and the cut stays hard.
                 if (headTrim != 0 || tailTrim != 0) return null;
-                return new Transition(id, transition.Name, newIn, newOut, transition.TransitionType, transition.Easing, transition.Enabled, transition.Provenance);
+                return new Transition(id, transition.Name, newIn, newOut, transition.TransitionType, transition.Easing, transition.Enabled, transition.Provenance, transition.AudioRamp) { Intent = transition.Intent };
             default:
                 // A compound or multicam clip never reaches here (the nested tracks were flattened first).
                 return null;

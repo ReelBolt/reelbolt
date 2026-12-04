@@ -20,7 +20,7 @@ public partial class VideoCompileNarrationAndFormatTests
 
     private static string MotionPlanJson(params (string Id, string Action, string Intensity)[] cues) => JsonSerializer.Serialize(new
     {
-        cues = cues.Select(c => new { eventId = c.Id, action = c.Action, intensity = c.Intensity, length = "", colour = "", kind = "", text = "", reason = "stub" }),
+        cues = cues.Select(c => new { eventId = c.Id, action = c.Action, intensity = c.Intensity, length = "", colour = "", kind = "", text = "", reason = "stub", reasonKind = "event", reasonRef = "" }),
         planRationale = "stub"
     });
 
@@ -53,6 +53,122 @@ public partial class VideoCompileNarrationAndFormatTests
         on.Output.ContainsKey("speedRamps").Should().BeTrue();
         on.Output!["flashCues"]!["dropped"]!.AsArray().Select(d => d!["reason"]!.GetValue<string>()).Should().Equal("anchor_cut_away");
         on.Edl!.ContainsKey("motion").Should().BeTrue();
+    }
+
+    private const string MotionOffGoldenGraph =
+        "[0:v]fps=30/1:start_time=0,tpad=stop=-1:stop_mode=clone,trim=end=10.066667,select='gte(t,0)*lt(t,10)',setpts=N/FRAME_RATE/TB[vout];[0:a]aselect='gte(t,0)*lt(t,10)',asetpts=N/SR/TB[aout]";
+
+    [Fact]
+    public async Task Hand_written_moves_ramps_and_flashes_are_exempt_from_reasons()
+    {
+        var hand = new CompileFixture(WithEvents(SingleSourceArtifact(10.0), ("e0", 4.0), ("e1", 6.5), ("e2", 12.0)))
+        {
+            Config = c => c with
+            {
+                PrePaddingMs = 0,
+                PostPaddingMs = 0,
+                EnableMotion = false,
+                EventMoves = [new EventMoveRequest("e1")],
+                SpeedRamps = [new SpeedRampRequest("e1", SpeedRampKind.SlowMo)],
+                FlashCues = [new FlashCueRequest("e0")]
+            }
+        };
+
+        (await hand.RunAsync(BuildDecisionJson("s0"))).Status.Should().Be(StepStatus.Completed);
+
+        hand.Output!["eventMoves"]!["movesApplied"]!.AsArray().Should().HaveCount(1);
+        hand.Output.ContainsKey("speedRamps").Should().BeTrue();
+        hand.Output.ContainsKey("flashCues").Should().BeTrue();
+    }
+
+    private static string FollowPlanJson(params (string Kind, string Ref, string Action)[] cues) => JsonSerializer.Serialize(new
+    {
+        cues = cues.Select(c => new { eventId = "", action = c.Action, intensity = "Normal", length = "", colour = "", kind = "", text = "", reason = "stub", reasonKind = c.Kind, reasonRef = c.Ref }),
+        planRationale = "stub"
+    });
+
+    private static VideoAnalysisArtifact FollowArtifact(double cursorFrom, double cursorTo) => WithEvents(SingleSourceArtifact(10.0), ("e1", 6.5)) with
+    {
+        Words = [new VideoAnalysisWord("w0", 3.5, 3.9, "never")],
+        CursorTracks = [new VideoCursorTrack("u0", 0, cursorFrom, cursorTo,
+            Enumerable.Range(0, 19).Select(i => new VideoCursorPoint(cursorFrom + i * (cursorTo - cursorFrom) / 18.0, 0.2 + i * 0.03, 0.5)).ToList())],
+        InsertRegions = [new VideoInsertRegionTrack("r0", "s0", 0, 3,
+            Enumerable.Range(0, 7).Select(i => new VideoInsertQuadKeyframe(i * 0.5, 0.3 + i * 0.02, 0.4, 0.38 + i * 0.02, 0.4, 0.3 + i * 0.02, 0.5, 0.38 + i * 0.02, 0.5)).ToList(),
+            0.2, 0.01, 1, "Moving", "none", 0, Method: "feature")]
+    };
+
+    [Fact]
+    public async Task One_subject_follow_one_cursor_follow_and_one_emphasis_cue_all_apply_through_the_compile()
+    {
+        var fx = new CompileFixture(FollowArtifact(5.0, 9.0))
+        {
+            Voiceover = FollowPlanJson(("followSubject", "r0", "PushIn"), ("followCursor", "u0", "PushIn"), ("emphasis", "w0", "PunchIn")),
+            Config = c => c with
+            {
+                PrePaddingMs = 0,
+                PostPaddingMs = 0,
+                EnableMotion = true,
+                MotionPlan = new ExtractInputRef(ExtractInputSource.Step, StepOrder: MotionPlanStepOrder)
+            }
+        };
+
+        StepExecutionResult result = await fx.RunAsync(BuildDecisionJson("s0"));
+
+        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
+        fx.Output!["motion"]!["cuesApplied"]!.AsArray().Should().HaveCount(3);
+        fx.Output["motion"]!["dropped"]!.AsArray().Should().BeEmpty();
+        fx.Output["followSubject"]!.AsArray().Select(e => (e!["trackId"]!.GetValue<string>(), e["applied"]!.GetValue<bool>()))
+            .Should().BeEquivalentTo([("r0", true), ("u0", true)]);
+        fx.Output["eventMoves"]!["movesApplied"]!.AsArray().Should().HaveCount(1, fx.Output["eventMoves"]!.ToJsonString());
+    }
+
+    [Fact]
+    public async Task A_hand_written_event_move_wins_over_an_agent_follow_on_the_same_stretch()
+    {
+        var fx = new CompileFixture(FollowArtifact(5.0, 9.0))
+        {
+            Voiceover = FollowPlanJson(("followCursor", "u0", "PushIn")),
+            Config = c => c with
+            {
+                PrePaddingMs = 0,
+                PostPaddingMs = 0,
+                EnableMotion = true,
+                MotionPlan = new ExtractInputRef(ExtractInputSource.Step, StepOrder: MotionPlanStepOrder),
+                EventMoves = [new EventMoveRequest("e1")]
+            }
+        };
+
+        (await fx.RunAsync(BuildDecisionJson("s0"))).Status.Should().Be(StepStatus.Completed);
+
+        fx.Output!["eventMoves"]!["movesApplied"]!.AsArray().Should().HaveCount(1, "the author's move is kept");
+        fx.Output["motion"]!["dropped"]!.AsArray().Select(d => d!["reason"]!.GetValue<string>()).Should().Equal("overlaps_author_move");
+        fx.Output.ContainsKey("followSubject").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task With_motion_off_a_plan_renders_no_zoom_or_motion_filters()
+    {
+        var off = MotionFixture(MotionPlanJson(("e0", "Flash", "Normal"), ("e1", "PunchIn", "Normal"), ("e1", "SlowMo", "Normal")), enable: false);
+
+        (await off.RunAsync(BuildDecisionJson("s0"))).Status.Should().Be(StepStatus.Completed);
+
+        // Pinned byte for byte; captured with this fixture on master d6683c3e9 (before S47), so motion off is the pre-change graph.
+        off.FilterGraph.Should().Be(MotionOffGoldenGraph);
+        off.FilterGraph.Should().NotContain("zoompan").And.NotContain("drawbox").And.NotContain("crop=").And.NotContain("scale=");
+        off.Output!.ContainsKey("eventMoves").Should().BeFalse();
+        off.Output.ContainsKey("speedRamps").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_plan_cue_without_a_reason_renders_no_motion()
+    {
+        string json = JsonSerializer.Serialize(new { cues = new[] { new { eventId = "e1", action = "PunchIn", intensity = "Normal", length = "", colour = "", kind = "", text = "", reason = "stub", reasonKind = "", reasonRef = "" } }, planRationale = "x" });
+        var on = MotionFixture(json);
+
+        (await on.RunAsync(BuildDecisionJson("s0"))).Status.Should().Be(StepStatus.Completed);
+
+        on.Output!["motion"]!["dropped"]!.AsArray().Select(d => d!["reason"]!.GetValue<string>()).Should().Equal("motion_without_reason");
+        on.Output.ContainsKey("eventMoves").Should().BeFalse();
     }
 
     [Fact]

@@ -88,6 +88,9 @@ public class OAuthAuthorizationCode
 
     /// <summary>Set the moment the code is exchanged. Single use.</summary>
     public DateTime? ConsumedAt { get; set; }
+
+    /// <summary>The MCP directory listing id the grant was authorized for (RFC 8707 resource); null for the bare resource.</summary>
+    public string? McpListing { get; set; }
 }
 
 /// <summary>
@@ -118,6 +121,9 @@ public class OAuthRefreshToken
     public DateTime ExpiresAt { get; set; }
 
     public DateTime? RevokedAt { get; set; }
+
+    /// <summary>The MCP directory listing id this token chain is bound to; kept across rotation. Null for the bare resource.</summary>
+    public string? McpListing { get; set; }
 
     /// <summary>The row this token replaced, when it was minted by a rotation; null for a first issue.</summary>
     public Guid? RotatedFromId { get; set; }

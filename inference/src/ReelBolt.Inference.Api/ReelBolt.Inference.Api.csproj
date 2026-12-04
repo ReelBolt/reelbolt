@@ -57,6 +57,8 @@
     <!-- Vendored copy of api/services/disposable_domains.txt (Go and .NET must agree; see docs/billing.md "The first-video grant"). -->
     <EmbeddedResource Include="Services\Billing\FirstVideoAbuse\disposable_domains.txt" LogicalName="FirstVideoAbuse.disposable_domains.txt" />
     <EmbeddedResource Include="Assets\samples\first-film.mp4" LogicalName="Samples.first-film.mp4" />
+    <EmbeddedResource Include="Services\Assistant\McpListings\mcp-tool-classification.json" LogicalName="McpListings.mcp-tool-classification.json" />
+    <EmbeddedResource Include="Services\Assistant\McpListings\mcp-listings.json" LogicalName="McpListings.mcp-listings.json" />
   </ItemGroup>
 
 </Project>

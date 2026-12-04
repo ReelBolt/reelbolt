@@ -175,7 +175,7 @@ public sealed class PlanUnlockRefusalTests
             designBuild
                 .Setup(g => g.CheckRunAsync(It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<double?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(DesignBuildGateResult.NotApplicable);
-            Gate = new RunStartGate(Db, new FakeUser(userId, orgId), new PlanGateService(Db, entitlements.Object), null, designBuild.Object);
+            Gate = new RunStartGate(Db, new FakeUser(userId, orgId), new PlanGateService(Db, entitlements.Object), SpendGateTestDoubles.BillingOffEstimator(), designBuild.Object, SpendGateTestDoubles.SourceGate(Db));
         }
 
         public Start Step(int order, StepType type, string? condition = null, string? whenTrue = null, string? whenFalse = null)
@@ -196,7 +196,7 @@ public sealed class PlanUnlockRefusalTests
         public async Task<ActionResult?> RunAsync(RunStartPricing? pricing = null, RunStartRun? run = null)
         {
             await Db.SaveChangesAsync();
-            return await Gate.RefuseAsync(Project, WorkflowId, null, pricing ?? RunStartPricing.SavedWorkflow, null, CancellationToken.None, run);
+            return (await Gate.RefuseAsync(Project, WorkflowId, null, pricing ?? RunStartPricing.SavedWorkflow, null, CancellationToken.None, run)).Refusal;
         }
     }
 
@@ -347,7 +347,7 @@ public sealed class PlanUnlockRefusalTests
         await s.Db.SaveChangesAsync();
 
         // This project's route, the other workflow's id: exactly what it was before (no plan answer, the caller's 404 follows).
-        (await s.Gate.RefuseAsync(s.Project, foreign, null, RunStartPricing.SavedWorkflow, null, CancellationToken.None)).Should().BeNull();
+        (await s.Gate.RefuseAsync(s.Project, foreign, null, RunStartPricing.SavedWorkflow, null, CancellationToken.None)).Outcome.IsAllowed.Should().BeTrue();
     }
 
     [Fact]

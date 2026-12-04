@@ -1,4 +1,5 @@
 using System;
+using ReelBolt.Shared.Workflows.RunTimeline;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -26,7 +27,7 @@ using Xunit;
 namespace ReelBolt.WorkflowEngine.Tests.Moderation;
 
 /// <summary>
-/// T-006: generated text is screened immediately before it reaches drawtext/TTS. A high-confidence
+/// generated text is screened immediately before it reaches drawtext/TTS. A high-confidence
 /// Block fails the step with <c>CONTENT_BLOCKED</c> (UserInput) and nothing is rendered or spoken;
 /// the mid band and an unavailable call both fail open on this surface, and an Allow changes nothing.
 /// </summary>
@@ -127,7 +128,7 @@ public sealed class GeneratedTextModerationTests
         {
             VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
             VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-            VideoCompileStepExecutor.ResetPerspectiveAvailabilityCacheForTests();
+            ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
             VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
 
             var toolRunner = new Mock<IVideoToolRunner>();
@@ -352,7 +353,8 @@ public sealed class GeneratedTextModerationTests
             ModerationSurface.GeneratedText, ModerationContentKind.Text);
         var env = new TimelineRenderEnvironment(
             runner.Object, scratch, "/fonts/missing.ttf", TimeSpan.FromMinutes(1), 1,
-            NullRegionCache.Instance, projectId, Moderation: attribution);
+            NullRegionCache.Instance, projectId, Moderation: attribution)
+        { Clearance = ReelBolt.WorkflowEngine.Tests.StoredClearance.For(document) };
 
         Func<Task> act = () => new TimelineRenderer(NullLogger.Instance, gate).RenderAsync(
             document, new TimelineRenderStepConfig(document.Id), new Dictionary<AssetRef, LocalAsset>(),

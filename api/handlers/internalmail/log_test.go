@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vecchiotom/reelbolt/services"
+	"github.com/ReelBolt/reelbolt/services"
 )
 
 // captureLog redirects the standard logger into a buffer for one test.

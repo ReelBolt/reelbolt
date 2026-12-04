@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/vecchiotom/reelbolt/config"
+	"github.com/ReelBolt/reelbolt/config"
 )
 
 // MailerProvider names the transport the process will send mail through. It is chosen once,

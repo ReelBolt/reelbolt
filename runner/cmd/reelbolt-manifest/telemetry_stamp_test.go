@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/telemetry"
+	"github.com/ReelBolt/reelbolt/runner/internal/telemetry"
 )
 
 func TestLdflagsStampsTheProductionCollectorByDefault(t *testing.T) {

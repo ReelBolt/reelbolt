@@ -6,13 +6,33 @@ namespace ReelBolt.Inference.Api.Services.Billing;
 /// <summary>The HTTP answers and plain-words texts of a refused non-workflow charge.</summary>
 public static class NonWorkflowChargeResults
 {
+    /// <summary>The one sentence that tells a customer where to add credits; held with the other purchase sentences.</summary>
+    public const string PurchaseSentence = ReelBolt.Shared.Billing.PurchaseWording.AddCreditsOnBillingPage;
+
+    /// <summary>What a listing that bars purchase wording says instead: the need, never where or how to pay.</summary>
+    public const string NeutralCreditsSentence = ReelBolt.Shared.Billing.PurchaseWording.NeutralCreditsSentence;
+
+    /// <summary>The storage-limit warning's clause that points at upgrading a plan.</summary>
+    public const string StorageUpgradeClause = ReelBolt.Shared.Billing.PurchaseWording.StorageUpgradeClause;
+
+    /// <summary>The neutral form of <see cref="StorageUpgradeClause"/>.</summary>
+    public const string StorageNeutralClause = ReelBolt.Shared.Billing.PurchaseWording.StorageNeutralClause;
+
+    /// <summary>
+    /// Rewrites every known purchase sentence in a tool result's text to its neutral form, for the listings that bar
+    /// purchase wording (chatgpt, microsoft): exact whole sentences only, raw or JSON-escaped, and the plan-gate body's
+    /// <c>unlockPlan</c> / <c>unlockPlanName</c> fields (the plan to buy) are dropped from a JSON result. Anything else is unchanged.
+    /// </summary>
+    public static string WithoutPurchaseWording(string text) =>
+        ReelBolt.Shared.Billing.PurchaseWording.Neutralize(ReelBolt.Shared.Billing.PurchaseWording.WithoutPlanUnlock(text));
+
     /// <summary>
     /// What the assistant (and an MCP tool call) says when the month's included assistant credits are used up and
     /// the workspace has nothing left. Plain words, no ids, no jargon.
     /// </summary>
     public const string AssistantOutOfCreditsText =
         "You've used this month's included assistant credits and your workspace has no credits left. "
-        + "Add credits on the Plan & billing page to keep going.";
+        + PurchaseSentence;
 
     /// <summary>What the assistant (and an MCP tool call) says when credits could not be checked at all.</summary>
     public const string AssistantGateUnavailableText =
@@ -34,26 +54,39 @@ public static class NonWorkflowChargeResults
     /// <summary>What the assistant (and an MCP tool call) says when the workspace ran out of credits mid-turn.</summary>
     public const string AssistantTurnOutOfCreditsText =
         "I stopped here because your workspace ran out of assistant credits. Nothing more was run. "
-        + "Add credits on the Plan & billing page to keep going.";
+        + PurchaseSentence;
 
     /// <summary>What the assistant (and an MCP tool call) says when a turn ran past its wall-clock ceiling.</summary>
     public const string AssistantTurnTooLongText =
         "This took too long, so I stopped it. Please try again, perhaps with a smaller request.";
 
-    /// <summary>The plain words for a refused <see cref="TurnHold"/>.</summary>
-    public static string AssistantRefusalText(TurnHold turn) => turn.Code switch
+    /// <summary>What an MCP call says on a listing that bars purchase wording, when the month's credits are used up.</summary>
+    public const string AssistantOutOfCreditsNoPurchaseText =
+        "You've used this month's included assistant credits and your workspace has no credits left. "
+        + "The workspace needs more credits to keep going.";
+
+    /// <summary>The no-purchase-wording form of <see cref="AssistantTurnOutOfCreditsText"/>.</summary>
+    public const string AssistantTurnOutOfCreditsNoPurchaseText =
+        "I stopped here because your workspace ran out of assistant credits. Nothing more was run. "
+        + "The workspace needs more credits to keep going.";
+
+    /// <summary>
+    /// The plain words for a refused <see cref="TurnHold"/>. <paramref name="barsPurchaseWording"/> (an MCP listing whose
+    /// store rules bar starting a checkout) says the workspace needs more credits and nothing about where to add them.
+    /// </summary>
+    public static string AssistantRefusalText(TurnHold turn, bool barsPurchaseWording = false) => turn.Code switch
     {
-        NonWorkflowChargeCodes.InsufficientCredits => AssistantOutOfCreditsText,
+        NonWorkflowChargeCodes.InsufficientCredits => barsPurchaseWording ? AssistantOutOfCreditsNoPurchaseText : AssistantOutOfCreditsText,
         NonWorkflowChargeCodes.NoOrganization => AssistantNoWorkspaceText,
         NonWorkflowChargeCodes.TurnConcurrencyLimit => AssistantTurnConcurrencyText,
         _ => AssistantGateUnavailableText
     };
 
-    /// <summary>The plain words for a turn the in-turn cut-off stopped (<see cref="TurnCheck.Code"/>).</summary>
-    public static string AssistantStopText(string? code) => code switch
+    /// <summary>The plain words for a turn the in-turn cut-off stopped (<see cref="TurnCheck.Code"/>); see <see cref="AssistantRefusalText"/> for the flag.</summary>
+    public static string AssistantStopText(string? code, bool barsPurchaseWording = false) => code switch
     {
         NonWorkflowChargeCodes.TurnLimit => AssistantTurnLimitText,
-        NonWorkflowChargeCodes.InsufficientCredits => AssistantTurnOutOfCreditsText,
+        NonWorkflowChargeCodes.InsufficientCredits => barsPurchaseWording ? AssistantTurnOutOfCreditsNoPurchaseText : AssistantTurnOutOfCreditsText,
         NonWorkflowChargeCodes.TurnConcurrencyLimit => AssistantTurnConcurrencyText,
         _ => AssistantGateUnavailableText
     };
@@ -195,7 +228,7 @@ public static class NonWorkflowChargeResults
         {
             code = NonWorkflowChargeCodes.InsufficientCredits,
             message = $"This {action} needs about {required:0.##} credits and the workspace has {Math.Max(0, balance):0.##} available. "
-                      + "Add credits on the Plan & billing page to keep going.",
+                      + PurchaseSentence,
             required,
             balance
         })

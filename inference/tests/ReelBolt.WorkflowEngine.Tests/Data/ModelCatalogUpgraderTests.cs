@@ -52,11 +52,12 @@ public sealed class ModelCatalogUpgraderTests : IAsyncLifetime
 
     private ModelCatalogUpgrader Upgrader(
         InferenceApiDbContext? db = null, string? consolidation = null, IInferenceProviderResolver? resolver = null,
-        IModelPriceService? prices = null, ILogger<ModelCatalogUpgrader>? logger = null) =>
+        IModelPriceService? prices = null, ILogger<ModelCatalogUpgrader>? logger = null, string? fishKey = null) =>
         new(db ?? _db, _secrets,
             new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             {
-                [ModelCatalogUpgrader.ConsolidationKey] = consolidation
+                [ModelCatalogUpgrader.ConsolidationKey] = consolidation,
+                ["FishAudio:ApiKey"] = fishKey
             }).Build(),
             logger ?? NullLogger<ModelCatalogUpgrader>.Instance, resolver, prices);
 
@@ -176,6 +177,57 @@ public sealed class ModelCatalogUpgraderTests : IAsyncLifetime
         (capability.Id, capability.Capability, capability.OrganizationId).Should().Be(
             (WellKnownModelCatalog.ComputeCapabilityId, InferenceProviderCapability.Compute, (Guid?)null));
     }
+
+    [Fact]
+    public async Task A_fresh_workspace_resolves_drama_3_as_the_platform_speech_default()
+    {
+        (await Upgrader(fishKey: "fish-key-1234").EnsurePlatformSpeechDefaultAsync()).Should().BeTrue();
+
+        await using InferenceApiDbContext db = NewContext();
+        ModelCapability capability = await db.ModelCapabilities.IgnoreQueryFilters()
+            .Include(c => c.Model).ThenInclude(m => m.Provider)
+            .SingleAsync(c => c.OrganizationId == null && c.Capability == InferenceProviderCapability.SpeechSynthesis);
+        capability.IsDefault.Should().BeTrue();
+        capability.Model.ModelCode.Should().Be(WellKnownModelCatalog.SpeechModelCode);
+
+        ModelCapabilityView platform = View(capability, null, isDefault: true);
+        ProviderHealthSelector.Select([platform], InferenceProviderCapability.SpeechSynthesis, null)
+            .Provider.Should().BeSameAs(platform);
+
+        ModelCapabilityView orgChoice = new()
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = Guid.NewGuid(),
+            Name = "org pick",
+            Kind = InferenceProviderKind.FishAudio,
+            Capability = InferenceProviderCapability.SpeechSynthesis,
+            Endpoint = "https://api.fish.audio",
+            ModelName = "s2.1-pro",
+            IsDefault = false,
+            IsEnabled = true,
+            ProviderId = Guid.NewGuid(),
+            ProviderName = "org account",
+            ModelId = Guid.NewGuid()
+        };
+        ProviderHealthSelector.Select([platform, orgChoice], InferenceProviderCapability.SpeechSynthesis, orgChoice.Id)
+            .Provider.Should().BeSameAs(orgChoice, "an explicit workspace choice keeps winning");
+    }
+
+    private static ModelCapabilityView View(ModelCapability capability, Guid? organizationId, bool isDefault) => new()
+    {
+        Id = capability.Id,
+        OrganizationId = organizationId,
+        Name = capability.Model.DisplayName,
+        Kind = capability.Model.Provider.Kind,
+        Capability = capability.Capability,
+        Endpoint = capability.Model.Provider.Endpoint,
+        ModelName = capability.Model.ModelCode,
+        IsDefault = isDefault,
+        IsEnabled = true,
+        ProviderId = capability.Model.ProviderId,
+        ProviderName = capability.Model.Provider.Name,
+        ModelId = capability.ModelId
+    };
 
     // ------------------------------------------------------------------ 2. the one-time price port
 

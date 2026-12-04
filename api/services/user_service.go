@@ -11,10 +11,10 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/ReelBolt/reelbolt/config"
+	"github.com/ReelBolt/reelbolt/database"
+	"github.com/ReelBolt/reelbolt/models"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/config"
-	"github.com/vecchiotom/reelbolt/database"
-	"github.com/vecchiotom/reelbolt/models"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
@@ -337,6 +337,16 @@ func SetMcpMediaEgressEnabled(userID uuid.UUID, enabled bool) error {
 		Where("id = ?", userID).
 		Updates(map[string]interface{}{
 			"mcp_media_egress_enabled": enabled,
+		}).Error
+}
+
+// SetMcpPaidToolsEnabled writes the per-user opt-in that lets connected tools (MCP) start paid runs
+// (AskSpecialist). One column, nothing else: the Inference API reads it live on every call.
+func SetMcpPaidToolsEnabled(userID uuid.UUID, enabled bool) error {
+	return database.DB.Model(&models.ApplicationUser{}).
+		Where("id = ?", userID).
+		Updates(map[string]interface{}{
+			"mcp_paid_tools_enabled": enabled,
 		}).Error
 }
 

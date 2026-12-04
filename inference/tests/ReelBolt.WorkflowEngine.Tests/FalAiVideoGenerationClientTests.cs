@@ -850,7 +850,8 @@ public class FalAiVideoGenerationClientTests
             InferenceProviderCapability.MusicGeneration, InferenceProviderCapability.SoundEffectGeneration,
             InferenceProviderCapability.AudioIsolation,
             InferenceProviderCapability.VideoUpscale, InferenceProviderCapability.FrameInterpolation, InferenceProviderCapability.VideoOutpaint,
-            InferenceProviderCapability.LipSync
+            InferenceProviderCapability.LipSync,
+            InferenceProviderCapability.Transcription
         ];
 
         ProviderCapabilityUsage.ServableByKind[InferenceProviderKind.FalAi].Should().BeEquivalentTo(expected);
@@ -888,7 +889,7 @@ public class FalAiVideoGenerationClientTests
         InferenceProvidersController.IsUnsupportedCombination(
             InferenceProviderKind.FalAi, InferenceProviderCapability.Chat, out _).Should().BeTrue();
         InferenceProvidersController.IsUnsupportedCombination(
-            InferenceProviderKind.FalAi, InferenceProviderCapability.Transcription, out _).Should().BeTrue();
+            InferenceProviderKind.FalAi, InferenceProviderCapability.Transcription, out _).Should().BeFalse();
         InferenceProvidersController.IsUnsupportedCombination(
             InferenceProviderKind.FalAi, InferenceProviderCapability.VideoGeneration, out _).Should().BeFalse();
     }

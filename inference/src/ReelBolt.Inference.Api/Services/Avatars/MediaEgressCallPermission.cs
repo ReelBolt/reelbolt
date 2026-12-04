@@ -40,7 +40,34 @@ public enum MediaEgressSurface
     /// <c>allowSourceMediaEgress</c> from off to on. Appended. Like <see cref="WorkflowRun"/> it has no route: only the
     /// chat card the person allowed grants it; the MCP setting never does (it allows one run at a time).
     /// </summary>
-    WorkflowEdit
+    WorkflowEdit,
+
+    /// <summary>
+    /// The assistant's and MCP's <c>LookAtOutput</c> on a project with avatars and no recorded media consent. Appended. It has
+    /// no route: nothing is granted to a request, and chat has no card for it, so only the MCP setting grants it.
+    /// </summary>
+    OutputLook,
+
+    /// <summary>
+    /// The assistant's <c>LookAtPicture</c> on a project with avatars and no recorded media consent. Appended. It has no route:
+    /// nothing is granted to a request, and chat has no card for it, so only the MCP setting grants it.
+    /// </summary>
+    PictureLook,
+
+    /// <summary>
+    /// <c>POST .../outputs/{id}/post-texts</c> and its <c>/estimate</c> with <c>readVideo</c> (stills of the video go to the vision
+    /// provider). Appended. The app's own session grants it on that route; an API key needs <c>media.egress</c>.
+    /// </summary>
+    PostTextVideo,
+
+    /// <summary>
+    /// <c>LookAtOutput</c> over MCP returning frames of a project's media to the connected assistant, with
+    /// <c>allowMediaEgress: true</c> on the call. Appended. It has no route: only MCP, under the user's own switch, grants it.
+    /// </summary>
+    OutputFrames,
+
+    /// <summary>MCP's AskSpecialist turn: project media (frames, audio) goes to the provider only while the user's own MCP media setting is on. Appended; no route.</summary>
+    SpecialistTurn
 }
 
 /// <summary>How a call reached the surface.</summary>
@@ -247,6 +274,16 @@ public sealed class MediaEgressCallPermission : IMediaEgressCallPermission
             // The run start reads its grantor in the run gate; nothing is granted to a request through this surface.
             MediaEgressSurface.WorkflowRun => false,
             MediaEgressSurface.WorkflowEdit => false,
+            MediaEgressSurface.OutputLook => false,
+            // Frames go to the connected assistant over MCP only; no request route grants them.
+            MediaEgressSurface.OutputFrames => false,
+            MediaEgressSurface.PictureLook => false,
+            // The specialist turn is an MCP tool only; no request route grants it.
+            MediaEgressSurface.SpecialistTurn => false,
+            // /api/v1/projects/{projectId}/outputs/{outputId}/post-texts and /post-texts/estimate
+            MediaEgressSurface.PostTextVideo =>
+                segments.Length is 7 or 8 && Is(segments[4], "outputs") && Guid.TryParse(segments[5], out _) && Is(segments[6], "post-texts")
+                && (segments.Length == 7 || Is(segments[7], "estimate")),
             _ => false
         };
     }

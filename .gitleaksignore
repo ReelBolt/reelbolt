@@ -1,0 +1,15 @@
+# Public-history fingerprints for the secret scan.
+#
+# These are the SAME synthetic fixtures already allowed in the current tree by
+# overlay/.gitleaks.toml: the edit-timeline test placeholder (the AND-bound entry) and the
+# StepGraphLinter message key (its AND-bound entry). They appear here only because two OLDER
+# sync commits of the public repository were exported before those allowlist entries existed,
+# so the full-history scan still reports them. Commit:file:rule:line, no values.
+14875c385c9825b3a141ee1047897e5162c433e7:inference/src/ReelBolt.Shared/Workflows/Lint/StepGraphLinter.cs:generic-api-key:711
+14875c385c9825b3a141ee1047897e5162c433e7:inference/tests/ReelBolt.WorkflowEngine.Tests/EditTimelinesControllerTests.cs:generic-api-key:1601
+14875c385c9825b3a141ee1047897e5162c433e7:inference/tests/ReelBolt.WorkflowEngine.Tests/EditTimelinesControllerTests.cs:generic-api-key:1651
+14875c385c9825b3a141ee1047897e5162c433e7:inference/tests/ReelBolt.WorkflowEngine.Tests/PublicApi/PublicEditTimelinesTests.cs:generic-api-key:745
+5acd96e06a3c01ca1bd56aebe7840d1360460519:inference/src/ReelBolt.Shared/Workflows/Lint/StepGraphLinter.cs:generic-api-key:711
+5acd96e06a3c01ca1bd56aebe7840d1360460519:inference/tests/ReelBolt.WorkflowEngine.Tests/EditTimelinesControllerTests.cs:generic-api-key:1601
+5acd96e06a3c01ca1bd56aebe7840d1360460519:inference/tests/ReelBolt.WorkflowEngine.Tests/EditTimelinesControllerTests.cs:generic-api-key:1651
+5acd96e06a3c01ca1bd56aebe7840d1360460519:inference/tests/ReelBolt.WorkflowEngine.Tests/PublicApi/PublicEditTimelinesTests.cs:generic-api-key:745

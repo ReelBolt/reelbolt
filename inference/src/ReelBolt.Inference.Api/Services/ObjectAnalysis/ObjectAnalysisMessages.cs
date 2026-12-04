@@ -29,7 +29,7 @@ public static class ObjectAnalysisMessages
         ["SEGMENTATION_NO_PROVIDER"] = "Object detection is not set up for this workspace.",
         ["SEGMENTATION_PROVIDER_ERROR"] = "The object-detection service had a problem. Nothing was lost; try again in a few minutes.",
         ["SEGMENTATION_BAD_RESPONSE"] = "The object-detection service returned something we could not use. Try again in a few minutes.",
-        ["PLAN_NOT_ENTITLED"] = "Your plan does not include object detection. Upgrade to use it.",
+        ["PLAN_NOT_ENTITLED"] = "Your plan does not include object detection. " + ReelBolt.Shared.Billing.PurchaseWording.ObjectDetectionUpgrade,
         ["INSUFFICIENT_CREDITS"] = "There were not enough credits to analyse this video.",
         ["SOURCE_UNRESOLVED"] = "We could not open that video. It may have been removed.",
         ["SOURCE_NOT_FOUND"] = "We could not open that video. It may have been removed.",

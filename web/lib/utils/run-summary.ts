@@ -11,11 +11,18 @@ import type { WorkflowExecution, WorkflowStep, WorkflowStepResult } from '../typ
 export interface RunWarning {
   code: string;
   message: string;
+  /** Lengths a warning names (the engine sends them next to the English text), so the web can say the sentence in the user's language. */
+  values?: { actualSec: number; targetSec: number };
+  /** The line a `narration_line_shortened` warning names (`voN`), read from the warning text. */
+  lineId?: string;
+  /** That line's spoken text when the same step output still carries it. */
+  lineText?: string;
 }
 
 const WARNING_CODES = [
   'design_system', 'narration_dropped', 'narration_mostly_dropped', 'no_program_audio', 'music_no_tracks',
-  'sfx_no_clips', 'target_length_missed', 'voice_provider_unhealthy', 'voice_provider_fallback',
+  'sfx_no_clips', 'target_length_missed', 'film_longer_than_asked', 'voice_provider_unhealthy', 'voice_provider_fallback',
+  'inverted_span_normalized', 'narration_line_shortened',
 ] as const;
 
 /** English headline per known warning code (catalogue: `libLabels.runSummary.warnings`). */
@@ -28,6 +35,42 @@ export function warningTitle(code: string, t: T = enT): string {
   return labelOf(t, 'runSummary.warnings', code, t('libLabels.runSummary.warningFallback'));
 }
 
+/** The warning's sentence: in the user's language where the catalogue has one for the code, else the engine's text. */
+export function warningMessage(w: RunWarning, t: T = enT, locale: string = 'en'): string {
+  if (w.code === 'film_longer_than_asked' && w.values) {
+    // Numbers go through Intl with the active locale (docs/i18n-glossary.md): "36.5" in English, "36,5" in Italian.
+    const intl = locale === 'en' || locale === 'en-XA' ? 'en-GB' : locale;
+    const round = (n: number) => new Intl.NumberFormat(intl, { maximumFractionDigits: 1 }).format(n);
+    return t('libLabels.runSummary.warningBodies.filmLongerThanAsked', { actual: round(w.values.actualSec), target: round(w.values.targetSec) });
+  }
+  if (w.code === 'inverted_span_normalized') return t('libLabels.runSummary.warningBodies.invertedSpanNormalized');
+  if (w.code === 'narration_line_shortened') {
+    const line = w.lineText || w.lineId;
+    if (line) return t('libLabels.runSummary.warningBodies.narrationLineShortened', { line });
+  }
+  return w.message;
+}
+
+/** `vo3` from "Line vo3 did not fit its slot…" — the engine writes the id, never a free-form line. */
+function shortenedLineId(message: string): string | undefined {
+  return /\b(vo\d+)\b/.exec(message)?.[1];
+}
+
+/** `view.lines[].id` -> its spoken text, for naming a shortened line the way the customer knows it. */
+function lineTextsById(parsed: Record<string, unknown>): Map<string, string> {
+  const out = new Map<string, string>();
+  const view = parsed.view;
+  if (!view || typeof view !== 'object') return out;
+  const lines = (view as { lines?: unknown }).lines;
+  if (!Array.isArray(lines)) return out;
+  for (const line of lines) {
+    if (!line || typeof line !== 'object') continue;
+    const { id, text } = line as { id?: unknown; text?: unknown };
+    if (typeof id === 'string' && typeof text === 'string' && text.trim()) out.set(id, text.trim());
+  }
+  return out;
+}
+
 /** Reads `warnings` from one OutputJson string; tolerant of anything malformed. */
 export function readWarnings(outputJson: string | null | undefined): RunWarning[] {
   if (!outputJson || !outputJson.includes('warnings')) return [];
@@ -36,11 +79,22 @@ export function readWarnings(outputJson: string | null | undefined): RunWarning[
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return [];
     const list = (parsed as { warnings?: unknown }).warnings;
     if (!Array.isArray(list)) return [];
+    const texts = lineTextsById(parsed as Record<string, unknown>);
     return list.flatMap((w) => {
       if (!w || typeof w !== 'object') return [];
-      const { code, message } = w as { code?: unknown; message?: unknown };
+      const { code, message, actualSec, targetSec } = w as { code?: unknown; message?: unknown; actualSec?: unknown; targetSec?: unknown };
       if (typeof message !== 'string' || !message.trim()) return [];
-      return [{ code: typeof code === 'string' && code ? code : 'warning', message }];
+      const values = typeof actualSec === 'number' && typeof targetSec === 'number' ? { actualSec, targetSec } : undefined;
+      const warning: RunWarning = { code: typeof code === 'string' && code ? code : 'warning', message, ...(values ? { values } : {}) };
+      if (warning.code === 'narration_line_shortened') {
+        const lineId = shortenedLineId(message);
+        if (lineId) {
+          warning.lineId = lineId;
+          const lineText = texts.get(lineId);
+          if (lineText) warning.lineText = lineText;
+        }
+      }
+      return [warning];
     });
   } catch {
     return [];

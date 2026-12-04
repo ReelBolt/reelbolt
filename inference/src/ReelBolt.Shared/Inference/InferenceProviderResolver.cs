@@ -140,6 +140,7 @@ public sealed class InferenceProviderResolver : IInferenceProviderResolver
         Snapshot snapshot = await GetSnapshotAsync(ct);
 
         ModelCapabilityView? provider = null;
+        ModelCapabilityView? namedRow = null;
 
         // Explicit ids resolve only inside this organization's snapshot (platform rows plus its own);
         // anything else is treated as missing, warned about and counted (D3).
@@ -151,10 +152,18 @@ public sealed class InferenceProviderResolver : IInferenceProviderResolver
             // provider id authored directly into VideoAnalyzeStepConfig.TranscriptionProviderId
             // (bypassing the UI, which only offers Transcription rows) must not be sent through
             // the transcription client factory.
-            provider = explicitProvider;
+            namedRow = explicitProvider;
+            provider = UsableTranscription(explicitProvider);
         }
 
-        provider ??= snapshot.DefaultTranscriptionProvider;
+        ModelCapabilityView? defaultRow = snapshot.DefaultTranscriptionProvider;
+        provider ??= UsableTranscription(defaultRow);
+        if (provider is null && (namedRow is not null || defaultRow is not null))
+        {
+            provider = NextConstructibleTranscription(snapshot, InferenceProviderCapability.Transcription);
+            if (provider is not null) LogSubstituteTranscription(provider);
+        }
+
         if (provider is null) ThrowIfUnpriced(snapshot, InferenceProviderCapability.Transcription, explicitProviderId);
 
         return provider != null ? ResolveTranscriptionFromProvider(provider) : null;
@@ -472,10 +481,51 @@ public sealed class InferenceProviderResolver : IInferenceProviderResolver
     public async Task<ResolvedTranscriptionProvider?> ResolvePlatformTranscriptionAsync(CancellationToken ct)
     {
         Snapshot snapshot = await GetSnapshotAsync(ct);
-        ModelCapabilityView? provider = PlatformRow(snapshot, InferenceProviderCapability.Transcription, null);
+        ModelCapabilityView? defaultRow = PlatformRow(snapshot, InferenceProviderCapability.Transcription, null);
+        ModelCapabilityView? provider = UsableTranscription(defaultRow);
+        if (provider is null && defaultRow is not null)
+        {
+            provider = NextConstructibleTranscription(snapshot, InferenceProviderCapability.Transcription, platformOnly: true);
+            if (provider is not null) LogSubstituteTranscription(provider);
+        }
+
         if (provider is null) ThrowIfUnpriced(snapshot, InferenceProviderCapability.Transcription, null);
         return provider is null ? null : ResolveTranscriptionFromProvider(provider);
     }
+
+    /// <summary>
+    /// <paramref name="row"/> unless its kind has no <see cref="TranscriptionClientFactory"/> arm. A stale row of
+    /// an unsupported kind is logged and treated as absent, so it can neither become the default ASR provider nor
+    /// the moderation transcriber and fail at its first call.
+    /// </summary>
+    private ModelCapabilityView? UsableTranscription(ModelCapabilityView? row)
+    {
+        if (row is null || TranscriptionClientFactory.CanConstruct(row.Kind)) return row;
+        _logger.LogWarning(
+            "Transcription provider '{ProviderName}' ({ProviderId}) is of kind {ProviderKind}, which no transcription client can be built for; it is skipped.",
+            row.Name, row.Id, row.Kind);
+        return null;
+    }
+
+    private void LogSubstituteTranscription(ModelCapabilityView substitute) =>
+        _logger.LogWarning(
+            "Using transcription provider '{SubstituteName}' ({SubstituteId}) because the configured row's kind has no transcription client. No credential is logged.",
+            substitute.Name, substitute.Id);
+
+    /// <summary>
+    /// The next constructible transcription row after the configured default was skipped: healthy rows first, then
+    /// the default, then by name, matching the resolver's normal preference for a row whose last test passed.
+    /// </summary>
+    private static ModelCapabilityView? NextConstructibleTranscription(
+        Snapshot snapshot, InferenceProviderCapability capability, bool platformOnly = false) =>
+        snapshot.ProvidersById.Values
+            .Where(p => p.Capability == capability
+                && (!platformOnly || p.OrganizationId is null)
+                && TranscriptionClientFactory.CanConstruct(p.Kind))
+            .OrderByDescending(p => p.LastTestOk == true)
+            .ThenByDescending(p => p.IsDefault)
+            .ThenBy(p => p.Name, StringComparer.Ordinal)
+            .FirstOrDefault();
 
     /// <summary>The explicit platform row when named, else the platform's default row of the capability; never an organization row.</summary>
     private static ModelCapabilityView? PlatformRow(Snapshot snapshot, InferenceProviderCapability capability, Guid? explicitProviderId)

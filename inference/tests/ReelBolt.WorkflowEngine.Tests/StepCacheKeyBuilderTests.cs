@@ -55,7 +55,7 @@ public class StepCacheKeyBuilderTests
     [Fact]
     public void A_Standard_VideoAnalyze_key_is_unchanged_by_the_scene_detection_revision()
     {
-        Builder.Build(AnalyzeInputs("""{"sceneDetection":"Standard"}""")).Should().StartWith("2bb65ef94ede74b0e795260bb5a5daf99fa4d7b955681e998c", "pinned: this golden moves only with a deliberate VideoAnalyze revision bump (display-upright-9, hdr-tonemap-2, analysis-copy-3, events-1, outline-1, view-coverage-1, speech-outline-1, edit-moments-1); re-recorded on purpose for tap-seed-1 (earlier 8869f6f0...), for edit-moments-1 (earlier 72f94c6e...), for speech-outline-1 (earlier 9b285f2c...), for outline-1 (earlier 89c09703...) and events-1 (earlier fc66993a...); and for SchemaVersion v12 (earlier 78179f4b...; only the version string moved; v11 was earlier c5142871...)").And.HaveLength(64);
+        Builder.Build(AnalyzeInputs("""{"sceneDetection":"Standard"}""")).Should().StartWith("6d6ca474380a58c8545f4712f64ae963f657f470335859cb18", "pinned: this golden moves only with a deliberate VideoAnalyze revision bump (word-timings-1, display-upright-9, hdr-tonemap-2, analysis-copy-3, events-1, outline-1, view-coverage-1, speech-outline-1, edit-moments-1); re-recorded on purpose for word-source-index-1 (S48) and tap-seed-1 (earlier 8869f6f0...), for edit-moments-1 (earlier 72f94c6e...), for speech-outline-1 (earlier 9b285f2c...), for outline-1 (earlier 89c09703...) and events-1 (earlier fc66993a...); and for SchemaVersion v12 (earlier 78179f4b...; only the version string moved; v11 was earlier c5142871...)").And.HaveLength(64);
     }
 
     [Fact]

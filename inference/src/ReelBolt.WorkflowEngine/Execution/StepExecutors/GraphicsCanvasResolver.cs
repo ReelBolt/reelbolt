@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.WorkflowEngine.Services.Styles;
+using ReelBolt.WorkflowEngine.Services.Video;
 
 namespace ReelBolt.WorkflowEngine.Execution.StepExecutors;
 
@@ -115,7 +116,7 @@ public static class GraphicsCanvasResolver
         if (source.Width == canvas.Width && source.Height == canvas.Height)
             return placement.Rect;
 
-        VideoCompileStepExecutor.SourceCanvasFit fit = VideoCompileStepExecutor.SourceCanvasFit.For(source, canvasMedia, canvas.Cover);
+        SourceCanvasFit fit = SourceCanvasFit.For(source, canvasMedia, canvas.Cover);
         return VideoCompileStepExecutor.MapRectThroughFit(placement.Rect, fit, canvasMedia);
     }
 

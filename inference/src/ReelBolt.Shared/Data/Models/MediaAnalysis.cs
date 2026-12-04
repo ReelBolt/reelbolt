@@ -12,10 +12,22 @@ public static class MediaAnalysisKinds
     /// <summary>Typed, frame-anchored events (layer-1 detector): deterministic and free.</summary>
     public const string Events = "events";
 
-    public static readonly IReadOnlyList<string> All = [Silence, Shots, Motion, Transcript, Beats, Events];
+    /// <summary>Per-shot colour and brightness words (deterministic, free). Appended: existing kinds keep their order.</summary>
+    public const string ShotLook = "shot_look";
 
-    /// <summary>Only the transcript calls a paid provider; the rest is deterministic ffmpeg and free.</summary>
-    public static bool IsMetered(string kind) => kind == Transcript;
+    /// <summary>The caption lines the file itself carries as a subtitle track (deterministic, free).</summary>
+    public const string SubtitleTrack = "subtitle_track";
+
+    /// <summary>
+    /// Vision descriptions of what each shot shows (VideoAnalyze's phase 2 captions). METERED: it calls the Vision provider, so it
+    /// gets an estimate and never starts without the person's agreement.
+    /// </summary>
+    public const string ShotCaptions = "shot_captions";
+
+    public static readonly IReadOnlyList<string> All = [Silence, Shots, Motion, Transcript, Beats, Events, ShotLook, SubtitleTrack, ShotCaptions];
+
+    /// <summary>The transcript and the shot captions call a paid provider; the rest is deterministic ffmpeg and free.</summary>
+    public static bool IsMetered(string kind) => kind is Transcript or ShotCaptions;
 }
 
 /// <summary>The states a kind moves through. Stored as the lower-case word.</summary>
@@ -25,6 +37,21 @@ public static class MediaAnalysisStates
     public const string Running = "running";
     public const string Ready = "ready";
     public const string Failed = "failed";
+
+    /// <summary>The kind cannot apply to this file (no audio, no picture). Informational, never a failure and never charged.</summary>
+    public const string NotApplicable = "not_applicable";
+
+    /// <summary>
+    /// An upload-time transcript whose media length is not stored yet. It is durable: a later sweep makes the decision
+    /// once the derivative probe lands, or records a visible failure at the deadline.
+    /// </summary>
+    public const string Pending = "pending";
+
+    /// <summary>
+    /// One replica has atomically claimed the pending transcript and is deciding it. The claim carries the
+    /// <c>UpdatedAt</c> lease: a crashed claimant's row is reclaimed once the lease lapses.
+    /// </summary>
+    public const string Claimed = "claimed";
 }
 
 /// <summary>

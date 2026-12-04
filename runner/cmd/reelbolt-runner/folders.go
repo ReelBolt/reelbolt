@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/config"
-	"github.com/vecchiotom/reelbolt/runner/internal/deviceapi"
-	"github.com/vecchiotom/reelbolt/runner/internal/foldersync"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/deviceapi"
+	"github.com/ReelBolt/reelbolt/runner/internal/foldersync"
 )
 
 // Folder sync from the command line.

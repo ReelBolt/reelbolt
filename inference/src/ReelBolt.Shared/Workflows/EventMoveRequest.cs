@@ -50,7 +50,8 @@ public sealed record EventMoveRequest(
     EventMoveKind Move = EventMoveKind.PunchIn,
     EventMoveIntensity Intensity = EventMoveIntensity.Normal,
     EventMoveHold Hold = EventMoveHold.Medium,
-    ReframeEasing Easing = ReframeEasing.EaseInOut)
+    ReframeEasing Easing = ReframeEasing.EaseInOut,
+    string? WordId = null)
 {
     /// <summary>The most event moves one compile may carry.</summary>
     public const int MaxRequests = 16;
@@ -69,7 +70,7 @@ public sealed record EventMoveRequest(
         for (int i = 0; i < moves.Count; i++)
         {
             EventMoveRequest? m = moves[i];
-            if (m is null || !IsEventId(m.EventId))
+            if (m is null || (m.WordId is null ? !IsEventId(m.EventId) : !MotionReasons.IsWordId(m.WordId)))
                 return VideoReframeValidation.Error(EventMoveCodes.EventIdInvalid, $"EventMoves {i}: EventId must look like e0 or e12 (an event id from the analysis).");
             if (!Enum.IsDefined(m.Move) || !Enum.IsDefined(m.Intensity) || !Enum.IsDefined(m.Hold) || !Enum.IsDefined(m.Easing))
                 return VideoReframeValidation.Error(EventMoveCodes.WordUnknown, $"EventMoves {i}: Move, Intensity, Hold or Easing is not a known word.");

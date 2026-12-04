@@ -55,12 +55,13 @@ public class Project
 
     /// <summary>
     /// The project's choice to analyse each new video when it is uploaded: the engine then keeps what the silence, shot,
-    /// frame grid and event passes find, so a later workflow does not decode the video again. Off by default. Changed
-    /// through the project update route (Edit access). Read in one place, <c>UploadAnalysisSetting</c>, together with
-    /// the global switch <c>MediaAnalysis:OnUpload:Enabled</c>. Column <c>analyze_on_upload</c> (API-owned; the engine
-    /// does not map it).
+    /// frame grid and event passes find, so a later workflow does not decode the video again, and the upload asks for
+    /// the free analysis kinds and the affordable transcript. On for every project created from now on; a row stored
+    /// before that keeps its own value. Changed through the project update route (Edit access). Read in one place,
+    /// <c>UploadAnalysisSetting</c>, together with the global switch <c>MediaAnalysis:OnUpload:Enabled</c>. Column
+    /// <c>analyze_on_upload</c> (API-owned; the engine does not map it).
     /// </summary>
-    public bool AnalyzeOnUpload { get; set; }
+    public bool AnalyzeOnUpload { get; set; } = true;
 
     /// <summary>
     /// When the project last gained a file with a CSAM verdict. Written by the API in the same save as the verdict,

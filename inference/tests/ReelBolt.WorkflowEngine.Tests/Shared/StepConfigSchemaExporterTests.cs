@@ -284,6 +284,7 @@ public class StepConfigSchemaExporterTests
                 "VideoAnalyze:$.properties.segmentationDetectionThreshold.description",
                 "VideoAnalyze:$.properties.segmentationProviderId.description",
                 "VideoAnalyze:$.properties.segmentationTimeoutSeconds.description",
+                "VideoCompile:$.properties.allowEditorOrder.description",
                 "VideoCompile:$.properties.captionSource.description",
                 "VideoCompile:$.properties.captionTranslationStepOrder.description",
                 "VideoCompile:$.properties.cutOnEvents.description",
@@ -298,6 +299,9 @@ public class StepConfigSchemaExporterTests
                 "VideoCompile:$.properties.minOverlayCapHeightPct.description",
                 "VideoCompile:$.properties.motionPlan.description",
                 "VideoCompile:$.properties.regionEffects.description",
+                "VideoCompile:$.properties.shadowOnly.description",
+                "VideoCompile:$.properties.shadowTimeline.description",
+                "VideoCompile:$.properties.silenceTrim.description",
                 "VideoCompile:$.properties.snapCutsToSpeech.description",
                 "VideoCompile:$.properties.speedRamps.description",
                 // T-105: GENERATED (per-model resolution catalogue), not a [Description] attribute.

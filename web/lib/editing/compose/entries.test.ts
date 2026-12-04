@@ -19,7 +19,8 @@ describe('composeEntries', () => {
   });
   it('lists adjustment and insert clips, and nothing for other items', () => {
     expect(composeEntries({ id: 'a', type: 'adjustmentClip', grade: null, effects: null } as unknown as AdjustmentClip).map((x) => x.id)).toEqual(['grade', 'effects', 'chain']);
-    expect(composeEntries({ id: 'i', type: 'insertClip', matte: null, quad: null } as unknown as InsertClip).map((x) => x.id)).toEqual(['matte', 'quad']);
+    expect(composeEntries({ id: 'i', type: 'insertClip', matte: null, quad: null } as unknown as InsertClip).map((x) => x.id)).toEqual(['matte', 'surface', 'reflections', 'plates', 'quad']);
+    expect(composeEntries({ id: 'i', type: 'insertClip', matte: null, quad: null, insertIntent: { mediaRef: 'file:x', regionId: 'r1', content: { from: 'ProjectFile', projectFileId: 'x' } } } as unknown as InsertClip).map((x) => x.id)).toEqual(['matte', 'quad']);
     expect(composeEntries({ id: 't', type: 'caption' } as never)).toEqual([]);
     expect(composeEntries(null)).toEqual([]);
   });

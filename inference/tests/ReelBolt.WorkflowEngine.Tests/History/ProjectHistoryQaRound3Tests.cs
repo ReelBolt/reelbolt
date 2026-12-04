@@ -193,11 +193,15 @@ public class ProjectHistoryQaRound3Tests
         using InferenceApiDbContext db = NewDb("qa3-rest");
         Guid owner = Guid.NewGuid();
         Project project = SeedProject(db, owner);
-        RunStartGate gate = new(db, new Caller(owner), null, null, new Mock<IDesignBuildEstimateGate>().Object);
+        RunStartGate gate = new(db, new Caller(owner),
+            ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
+            ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.BillingOffEstimator(),
+            new Mock<IDesignBuildEstimateGate>().Object,
+            ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.SourceGate(db));
 
         using IDisposable held = RestoreRunGate.HoldForTests(project.Id);
-        ActionResult? refused = await gate.RefuseAsync(
-            project, Guid.NewGuid(), null, RunStartPricing.SavedWorkflow, null, CancellationToken.None);
+        ActionResult? refused = (await gate.RefuseAsync(
+            project, Guid.NewGuid(), null, RunStartPricing.SavedWorkflow, null, CancellationToken.None)).Refusal;
 
         refused.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(409);
     }

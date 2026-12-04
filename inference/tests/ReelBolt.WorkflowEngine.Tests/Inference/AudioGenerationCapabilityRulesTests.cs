@@ -72,7 +72,7 @@ public class AudioGenerationCapabilityRulesTests
     public void The_capability_table_lists_the_audio_routes_and_their_units()
     {
         ProviderCapabilityUsage.ServableByKind[InferenceProviderKind.ElevenLabs].Should().BeEmpty("the kind is dormant (decision 7)");
-        ProviderCapabilityUsage.ServableByKind[InferenceProviderKind.FalAi].Should().EndWith([.. Audio, InferenceProviderCapability.AudioIsolation, InferenceProviderCapability.VideoUpscale, InferenceProviderCapability.FrameInterpolation, InferenceProviderCapability.VideoOutpaint, InferenceProviderCapability.LipSync]);
+        ProviderCapabilityUsage.ServableByKind[InferenceProviderKind.FalAi].Should().EndWith([.. Audio, InferenceProviderCapability.AudioIsolation, InferenceProviderCapability.VideoUpscale, InferenceProviderCapability.FrameInterpolation, InferenceProviderCapability.VideoOutpaint, InferenceProviderCapability.LipSync, InferenceProviderCapability.Transcription]);
         ProviderCapabilityUsage.ByCapability[InferenceProviderCapability.MusicGeneration]
             .Should().Equal(UsageKind.MusicGenMinutes);
         ProviderCapabilityUsage.ByCapability[InferenceProviderCapability.SoundEffectGeneration]

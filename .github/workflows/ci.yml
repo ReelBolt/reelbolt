@@ -767,7 +767,7 @@ jobs:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: infra/scripts/check-image-publish-gate.sh --post-push "${IMAGE}@${DIGEST}" --platform linux/arm64
 
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Sign the pushed digest
         env:
@@ -879,6 +879,11 @@ jobs:
           bash infra/scripts/tests/sandbox-compositor-guard.test.sh
           bash infra/scripts/tests/image-release-matrix.test.sh
           bash infra/scripts/tests/release-compose.test.sh
+
+      - name: Backup alert self-test
+        # Private-operations test: the public tree does not ship the file, so the step is skipped there.
+        if: hashFiles('infra/scripts/tests/backup-alert.test.sh') != ''
+        run: bash infra/scripts/tests/backup-alert.test.sh
 
       - name: Pool node image and stage 0 kit self-test
         # Private-operations test: the public tree does not ship the file, so the step is skipped there.

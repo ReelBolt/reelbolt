@@ -9,6 +9,7 @@
 
 import type { Caption, EditTimeline, Item, MediaClip, TextPosition, TitleClip } from '@/lib/editing/types';
 import type { EditOp } from '@/lib/editing/engine';
+import { bandAccentBox, bandTitleWrites } from '@/lib/editing/engine/band-title';
 import type { EditorStore } from '@/lib/editing/store/editor-store';
 import { positionAnchor, titleTemplateLayout, TEXT_LINE_HEIGHT } from '@/lib/editing/preview/title-template';
 import { SCALE_MAX, SCALE_MIN, baseSize, canvasToLocal, clamp, clampValues, frameFor, localToCanvas, rotateVec, scaleYOf, type Frame, type HandleSpec, type TransformValues, type Vec } from './geometry';
@@ -34,6 +35,11 @@ const lineCount = (text: string): number => Math.max(1, text.split('\n').length)
 
 /** The box a title occupies, in canvas pixels (`fontSize` overrides the stored size, for a live resize; `position` overrides the stored pad cell, for a live ghost). */
 export function titleFrame(item: TitleClip, canvas: Canvas, overrides: { fontSize?: number; position?: TextPosition | null } = {}): Frame {
+  if (item.band) {
+    const placed = overrides.position === undefined ? item : bandAtPosition(item, overrides.position);
+    const box = bandAccentBox(placed.band!, placed.box, canvas.width, canvas.height);
+    return { cx: box.x + box.w / 2, cy: box.y + box.h / 2, w: box.w, h: box.h, rotation: 0 };
+  }
   const size = overrides.fontSize ?? (typeof item.fontSize === 'number' && item.fontSize > 0 ? item.fontSize : DEFAULT_FONT_SIZE);
   const fontPx = Math.max(8, Math.round((size / 1080) * canvas.height));
   const position = overrides.position === undefined ? item.position : overrides.position;
@@ -42,6 +48,32 @@ export function titleFrame(item: TitleClip, canvas: Canvas, overrides: { fontSiz
   const h = fontPx * TEXT_LINE_HEIGHT * lineCount(item.text);
   const left = layout.align === 'center' ? layout.x - w / 2 : layout.align === 'right' ? layout.x - w : layout.x;
   return { cx: left + w / 2, cy: layout.y + h / 2, w, h, rotation: 0 };
+}
+
+/** A band title with its band moved to a spot on the pad (a live ghost, or the pad magnet's target). */
+function bandAtPosition(item: TitleClip, position: TextPosition | null): TitleClip {
+  const edit = bandTitleWrites(item as unknown as Record<string, unknown>, 'position', position);
+  const band = 'writes' in edit ? edit.writes.find(([key]) => key === 'band')?.[1] : undefined;
+  return band ? ({ ...item, band } as TitleClip) : item;
+}
+
+/** A band title's box under a drag: moved and scaled about its own centre (the band edit applies the same offsets and scales). */
+export function bandBoxFor(base: Frame, v: TransformValues, canvas: Canvas): Frame {
+  return { cx: base.cx + v.positionX * canvas.width, cy: base.cy + v.positionY * canvas.height, w: base.w * v.scale, h: base.h * scaleYOf(v), rotation: v.rotation };
+}
+
+/** The inverse of {@link bandBoxFor}: the transform values that put a band title's box at `box`. */
+export function bandValuesForBox(base: Frame, box: Frame, previous: TransformValues, canvas: Canvas): TransformValues {
+  const sx = box.w / base.w;
+  const sy = box.h / base.h;
+  const uniform = previous.scaleY === undefined && Math.abs(sx - sy) < 1e-9;
+  return clampValues({
+    positionX: (box.cx - base.cx) / canvas.width,
+    positionY: (box.cy - base.cy) / canvas.height,
+    scale: sx,
+    ...(uniform ? {} : { scaleY: sy }),
+    rotation: box.rotation,
+  });
 }
 
 /** The box a caption occupies (`position` overrides the stored pad cell, for a live ghost). */

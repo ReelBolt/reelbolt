@@ -921,9 +921,9 @@ public sealed class MarketplacePublishTests
         Guid org = Guid.NewGuid();
         IAsyncDisposable first = await gate.AcquireAsync(h.Db, org, default);
         Task<IAsyncDisposable> second = gate.AcquireAsync(h.Db, org, default);
-        await Task.Delay(100);
-        second.IsCompleted.Should().BeFalse("a second publish of the same organization waits for the first to finish");
+        second.IsCompleted.Should().BeFalse("a second publish of the same organization is queued behind the first");
         await (await gate.AcquireAsync(h.Db, Guid.NewGuid(), default)).DisposeAsync();
+        second.IsCompleted.Should().BeFalse("another organization's release does not unblock it");
         await first.DisposeAsync();
         await (await second).DisposeAsync();
     }

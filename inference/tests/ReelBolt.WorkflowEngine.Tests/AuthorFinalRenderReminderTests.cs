@@ -150,7 +150,7 @@ public class AuthorFinalRenderReminderTests
         prompt.Length.Should().BeLessThan(AgentStepExecutor.FinalRenderReminderAnswerChars + 2_000);
     }
 
-    private static IReelBoltAgent Agent(AgentType type, Func<string, int, AgentRunResult> run)
+    internal static IReelBoltAgent Agent(AgentType type, Func<string, int, AgentRunResult> run)
     {
         var agent = new Mock<IReelBoltAgent>();
         agent.Setup(a => a.Name).Returns(type.ToString());
@@ -162,7 +162,7 @@ public class AuthorFinalRenderReminderTests
         return agent.Object;
     }
 
-    private static AgentStepExecutor Executor(IReelBoltAgent agent, WorkflowExecutionContextAccessor accessor)
+    internal static AgentStepExecutor Executor(IReelBoltAgent agent, WorkflowExecutionContextAccessor accessor)
     {
         var registry = new Mock<IAgentRegistry>();
         registry.Setup(r => r.GetByType(It.IsAny<AgentType>(), It.IsAny<Guid?>())).Returns(agent);
@@ -175,7 +175,7 @@ public class AuthorFinalRenderReminderTests
             NullLogger<AgentStepExecutor>.Instance);
     }
 
-    private static StepExecutionContext Context(AgentType agentType)
+    internal static StepExecutionContext Context(AgentType agentType)
     {
         WorkflowStep step = new()
         {

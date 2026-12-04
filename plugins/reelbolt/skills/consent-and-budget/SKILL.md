@@ -24,12 +24,22 @@ the step and switching on the option that allows sending their footage.
 - That flag is the step's saved switch. A single run can be given the permission another way: an app whose steps send
   media has a field `allowMediaEgress` (shown by `GetWorkflow`). Pass `brief.inputs.allowMediaEgress: true` to
   `ExecuteWorkflow` only when the customer asked for a run that needs it. Over MCP this works only after the customer
-  switched on "Let connected tools (MCP) allow sending my media to AI services" in ReelBolt's Settings; otherwise the
-  tool answers `media_egress_not_allowed` and starts nothing. Relay that message; do not look for another way. Never
+  switched on the "Let connected tools (MCP) allow sending my media to outside AI model providers (other companies)"
+  switch on the "Media and connected tools (MCP)" card in Settings > Security (the refusal text may say "Settings >
+  Assistant"; that is the same card); otherwise the tool answers `media_egress_not_allowed` and starts nothing. Relay
+  that message; do not look for another way. Never
   create, bind or remove that field, and never say media was not sent for a run that allowed it: the result's
   `mediaEgress` lists what was allowed to leave.
 - A cloned voice (made from someone's recordings) needs that person's consent, attested by the customer
   in the project's Voices tab; there is no tool for it. A library voice needs none: `AddLibraryVoice`.
+- An avatar's, an object's or a picture subject's media can be sent to a service only under the
+  project's recorded consent (given in the editor), or for one call with `allowMediaEgress: true`
+  while the account has let connected tools send media: Settings > Security > "Media and connected
+  tools (MCP)", the switch "Let connected tools (MCP) allow sending my media to outside AI model
+  providers (other companies)". The per-call flag records nothing and is taken on
+  `GenerateSubjectClip`, `ExtractObjectFromVideo`, `CreateAvatarVariant`, `RunPictureTool`,
+  `LookAtPicture` and `LookAtOutput`. If neither the project's consent nor that per-call grant
+  applies, the call is refused; relay it and send the person to the editor or that setting.
 
 ## Writes are one MCP call
 

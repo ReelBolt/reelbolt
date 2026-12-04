@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/update"
+	"github.com/ReelBolt/reelbolt/runner/internal/update"
 )
 
 // artifactList collects repeated -artifact flags.

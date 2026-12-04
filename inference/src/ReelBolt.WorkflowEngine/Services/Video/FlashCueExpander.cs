@@ -40,7 +40,7 @@ internal static class FlashCueExpander
     private const double GateEpsilonSeconds = 0.001;
 
     // Share of the flash spent at full strength; the rest fades at half strength.
-    private const double PeakShare = 0.4;
+    internal const double PeakShare = 0.4;
 
     // ---- Word tables. ----
     internal static string ColourHex(FlashColour c) => c switch

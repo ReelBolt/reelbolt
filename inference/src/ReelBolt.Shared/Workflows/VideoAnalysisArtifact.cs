@@ -230,7 +230,19 @@ public sealed record VideoAnalysisArtifact(
     /// Null (the default, and every run that kept none) is omitted from the persisted JSON. Appended last.
     /// </summary>
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<string>? EventStripIds = null);
+    IReadOnlyList<string>? EventStripIds = null,
+    /// <summary>
+    /// Screen-recording cursor tracks (<c>u{n}</c>, S47), derived by <see cref="Follow.CursorTrackDeriver"/> from the frame
+    /// analysis. A followable subject like <c>r{n}</c>/<c>g{n}</c>; none found means no cursor-follow motion. Null is omitted.
+    /// </summary>
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<VideoCursorTrack>? CursorTracks = null);
+
+/// <summary>A derived screen-recording cursor track: id <c>u{n}</c>, the source it is on, and per-frame normalised points.</summary>
+public sealed record VideoCursorTrack(string Id, int SourceIndex, double StartSec, double EndSec, IReadOnlyList<VideoCursorPoint> Points);
+
+/// <summary>One cursor position (fractions of the frame, 0..1) on the source timeline.</summary>
+public sealed record VideoCursorPoint(double TimeSec, double X, double Y);
 
 /// <summary>
 /// One offered picture or video the run may show over the film (initiative "picture-overlay",

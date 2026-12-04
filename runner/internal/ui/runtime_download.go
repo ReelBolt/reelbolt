@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/runtime"
-	"github.com/vecchiotom/reelbolt/runner/internal/telemetry"
+	"github.com/ReelBolt/reelbolt/runner/internal/runtime"
+	"github.com/ReelBolt/reelbolt/runner/internal/telemetry"
 )
 
 // The in-app download of the video toolkit.

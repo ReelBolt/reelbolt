@@ -195,6 +195,39 @@ describe('EditorStore UI state', () => {
   });
 });
 
+describe('EditorStore.adoptServerDocument', () => {
+  it('keeps a server-applied change as one undo step through undo, redo and jumpTo', () => {
+    const store = make();
+    const before = structuredClone(store.getState().doc);
+    const server = structuredClone(before);
+    server.tracks[0].items = server.tracks[0].items.filter((item) => item.id !== 'c2');
+    expect(server.tracks[0].items.length).toBe(before.tracks[0].items.length - 1);
+
+    store.adoptServerDocument(server, 8, 'Trim silence');
+
+    expect(store.getState().revision).toBe(8);
+    expect(store.getState().history).toHaveLength(1);
+    expect(store.getState().cursor).toBe(1);
+    expect(store.getState().dirty).toBe(false);
+    expect(store.getState().doc).toEqual(server);
+
+    expect(store.undo()).toBe(true);
+    expect(store.getState().doc).toEqual(before);
+    expect(store.getState().doc.tracks[0].items.length).toBe(before.tracks[0].items.length);
+    expect(store.getState().dirty).toBe(true);
+    expect(store.getState().pendingOps).toEqual([]);
+
+    expect(store.redo()).toBe(true);
+    expect(store.getState().doc).toEqual(server);
+
+    store.undo();
+    store.jumpTo(1);
+    expect(store.getState().doc).toEqual(server);
+    store.jumpTo(0);
+    expect(store.getState().doc).toEqual(before);
+  });
+});
+
 describe('EditorStore read-only (eng D12, ui1 D7)', () => {
   it('while read-only, no document write path changes the document; view state still moves', () => {
     const store = make();

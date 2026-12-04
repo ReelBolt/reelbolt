@@ -29,46 +29,68 @@ public static class PlainSeedCensorGuard
 
     /// <summary>
     /// True when a plain seed of <paramref name="seed"/> could show picture that the run (or the editor render's own
-    /// timeline) hides. Two kinds of seed step are judged, each from what the RUN used (its snapshot definition's step
-    /// when the run has one, the live step only for a legacy run):
-    /// a compile with region effects (or unreadable settings), and an editor render (<c>TimelineRender</c>) whose rendered
-    /// document carried a mask or region effect, because the render's manifest drops both. An editor render whose document
-    /// cannot be read is refused too (fail closed); a render of a timeline with no mask or region effect still seeds.
+    /// timeline) hides. See <see cref="InspectAsync"/> for what each seed step is judged on.
     /// </summary>
-    public static async Task<bool> PlainSeedWouldRevealAsync(InferenceApiDbContext db, Guid projectId, WorkflowStepResult seed, CancellationToken ct)
+    public static async Task<bool> PlainSeedWouldRevealAsync(InferenceApiDbContext db, Guid projectId, WorkflowStepResult seed, CancellationToken ct) =>
+        (await InspectAsync(db, projectId, seed, ct)).Reveals;
+
+    /// <summary>
+    /// Judges a plain seed of <paramref name="seed"/>. Two kinds of seed step are judged, each from what the RUN used (its
+    /// snapshot definition's step when the run has one, the live step only for a legacy run): a compile with region effects
+    /// (or unreadable settings), and an editor render (<c>TimelineRender</c>). A render of the run timeline
+    /// (<c>useRunTimeline</c>) is judged on the folded run timeline document the render drew, its head and every stored
+    /// revision; a render of a stored edit timeline is judged on the document at its pinned revision (an unpinned render on
+    /// the current document AND every stored revision, because which one it drew is unknown). A document that hides a mask or a
+    /// region effect is <see cref="PlainSeedVerdict.HidesPicture"/> and refuses; a document that EXISTS but cannot be read is
+    /// <see cref="PlainSeedVerdict.Unreadable"/> and refuses too. The three ABSENCES (no settings to judge on an old-engine
+    /// compile, a stored timeline deleted or purged, a run timeline not available) are
+    /// <see cref="PlainSeedVerdict.OpenWithWarning"/>: editing proceeds with the effects not carried over, and the reason
+    /// travels to the client. A render whose timeline hides nothing seeds.
+    /// </summary>
+    public static async Task<PlainSeedCensorVerdict> InspectAsync(InferenceApiDbContext db, Guid projectId, WorkflowStepResult seed, CancellationToken ct)
     {
+        PlainSeedCensorVerdict? warning = null;
         foreach (WorkflowStep step in await RunStepsAsync(db, seed, ct))
         {
-            if (await StepWouldRevealAsync(db, projectId, step, ct))
+            PlainSeedCensorVerdict verdict = await StepVerdictAsync(db, projectId, seed.WorkflowExecutionId, step, ct);
+            if (verdict.Reveals)
             {
-                return true;
+                return verdict;
             }
+
+            warning ??= verdict.OpensWithWarning ? verdict : null;
         }
 
-        return false;
+        return warning ?? PlainSeedCensorVerdict.Seeds;
     }
 
-    private static async Task<bool> StepWouldRevealAsync(InferenceApiDbContext db, Guid projectId, WorkflowStep step, CancellationToken ct)
+    private static async Task<PlainSeedCensorVerdict> StepVerdictAsync(InferenceApiDbContext db, Guid projectId, Guid executionId, WorkflowStep step, CancellationToken ct)
     {
         if (step.StepType == StepType.TimelineRender)
         {
-            return await RenderedDocumentHidesPictureAsync(db, projectId, step.TimelineRenderConfigJson, ct);
+            return await RenderedDocumentVerdictAsync(db, projectId, executionId, step.TimelineRenderConfigJson, ct);
         }
 
-        if (step is not { StepType: StepType.VideoCompile, VideoCompileConfigJson: { Length: > 0 } json })
+        if (step.StepType != StepType.VideoCompile)
         {
-            return false;
+            return PlainSeedCensorVerdict.Seeds;
+        }
+
+        if (step.VideoCompileConfigJson is not { Length: > 0 } json)
+        {
+            return OpenWithWarning(PlainSeedWarningReason.NoTimeline, "the old-engine compile has no settings to judge the effects it applied");
         }
 
         try
         {
             VideoCompileStepConfig? config = JsonSerializer.Deserialize<VideoCompileStepConfig>(json, ConfigJson);
-            return config?.RegionEffects is { Count: > 0 };
+            return config?.RegionEffects is { Count: > 0 }
+                ? new PlainSeedCensorVerdict(PlainSeedVerdict.HidesPicture, "the run's compile applies region effects the plain seed cannot carry")
+                : PlainSeedCensorVerdict.Seeds;
         }
         catch (JsonException)
         {
-            // Cannot prove the step applied no region effect: fail closed.
-            return true;
+            return Unreadable("the run's compile settings could not be read");
         }
     }
 
@@ -102,75 +124,150 @@ public static class PlainSeedCensorGuard
     }
 
     /// <summary>
-    /// The render's manifest drops masks and effects, so the plain seed of an editor render would show the original.
-    /// Refuse when the rendered timeline (its pinned revision; an unpinned render is judged on the current document AND
-    /// every stored revision, because which one it drew is unknown) has any censor-shaped clip anywhere, including inside
-    /// nested sequences, or when a document cannot be read.
+    /// The render's manifest drops masks and effects, so the plain seed of an editor render would show the original. A render of
+    /// the run timeline is judged on the folded run timeline document (see <see cref="RunTimelineVerdictAsync"/>); a render of a
+    /// stored timeline on the document at its pinned revision, or on the current document AND every stored revision when unpinned.
     /// </summary>
-    private static async Task<bool> RenderedDocumentHidesPictureAsync(InferenceApiDbContext db, Guid projectId, string? configJson, CancellationToken ct)
+    private static async Task<PlainSeedCensorVerdict> RenderedDocumentVerdictAsync(
+        InferenceApiDbContext db, Guid projectId, Guid executionId, string? configJson, CancellationToken ct)
     {
+        TimelineRenderStepConfig? config;
         try
         {
-            TimelineRenderStepConfig? config = string.IsNullOrWhiteSpace(configJson)
+            config = string.IsNullOrWhiteSpace(configJson)
                 ? null
                 : JsonSerializer.Deserialize<TimelineRenderStepConfig>(configJson, ConfigJson);
-            if (config is null)
-            {
-                return true;
-            }
-
-            EditTimelineEntity? timeline = await db.EditTimelines.AsNoTracking()
-                .FirstOrDefaultAsync(t => t.Id == config.EditTimelineId && t.ProjectId == projectId, ct);
-            if (timeline is null)
-            {
-                return true;
-            }
-
-            if (config.Revision is null)
-            {
-                List<string> stored = await db.EditTimelineSnapshots.AsNoTracking()
-                    .Where(s => s.TimelineId == timeline.Id)
-                    .Select(s => s.DocumentJson)
-                    .ToListAsync(ct);
-                return stored.Append(timeline.DocumentJson).Any(DocumentHidesPicture);
-            }
-
-            int revision = config.Revision.Value;
-            string? documentJson = revision == timeline.Revision
-                ? timeline.DocumentJson
-                : await db.EditTimelineSnapshots.AsNoTracking()
-                    .Where(s => s.TimelineId == timeline.Id && s.Revision == revision)
-                    .Select(s => s.DocumentJson)
-                    .FirstOrDefaultAsync(ct);
-            return documentJson is null || DocumentHidesPicture(documentJson);
         }
         catch (JsonException)
         {
-            return true;
+            return Unreadable("the render's settings could not be read");
         }
+
+        if (config is null)
+        {
+            return Unreadable("the render's settings could not be read");
+        }
+
+        if (config.UseRunTimeline)
+        {
+            return await RunTimelineVerdictAsync(db, projectId, executionId, ct);
+        }
+
+        EditTimelineEntity? timeline = await db.EditTimelines.AsNoTracking()
+            .FirstOrDefaultAsync(t => t.Id == config.EditTimelineId && t.ProjectId == projectId, ct);
+        if (timeline is null)
+        {
+            return OpenWithWarning(PlainSeedWarningReason.TimelineGone, $"the rendered timeline {config.EditTimelineId} was deleted or purged");
+        }
+
+        if (config.Revision is null)
+        {
+            List<string> stored = await db.EditTimelineSnapshots.AsNoTracking()
+                .Where(s => s.TimelineId == timeline.Id)
+                .Select(s => s.DocumentJson)
+                .ToListAsync(ct);
+            return Judge(stored.Append(timeline.DocumentJson), "the rendered timeline's stored revisions");
+        }
+
+        int revision = config.Revision.Value;
+        string? documentJson = revision == timeline.Revision
+            ? timeline.DocumentJson
+            : await db.EditTimelineSnapshots.AsNoTracking()
+                .Where(s => s.TimelineId == timeline.Id && s.Revision == revision)
+                .Select(s => s.DocumentJson)
+                .FirstOrDefaultAsync(ct);
+        return documentJson is null
+            ? OpenWithWarning(PlainSeedWarningReason.TimelineGone, $"revision {revision} of the rendered timeline was deleted or purged")
+            : Judge([documentJson], "the rendered timeline's document");
     }
 
-    /// <summary>True for a censor-shaped document, or one that cannot be read (fail closed).</summary>
-    private static bool DocumentHidesPicture(string documentJson)
+    /// <summary>
+    /// The folded run timeline the render drew: the head <c>run_timelines</c> document and every stored
+    /// <c>run_timeline_snapshots</c> revision. No head for this run is the ABSENCE
+    /// <see cref="PlainSeedWarningReason.NotAvailable"/> (open with a warning); a head that exists but cannot be read, and any
+    /// stored revision that cannot be read, is <see cref="PlainSeedVerdict.Unreadable"/> and refuses; a document that hides a
+    /// mask or a region effect is <see cref="PlainSeedVerdict.HidesPicture"/> and refuses.
+    /// </summary>
+    private static async Task<PlainSeedCensorVerdict> RunTimelineVerdictAsync(
+        InferenceApiDbContext db, Guid projectId, Guid executionId, CancellationToken ct)
+    {
+        List<string> documents = await db.RunTimelines.AsNoTracking()
+            .Where(r => r.ExecutionId == executionId && r.ProjectId == projectId)
+            .Select(r => r.DocumentJson)
+            .ToListAsync(ct);
+        if (documents.Count == 0)
+        {
+            return OpenWithWarning(PlainSeedWarningReason.NotAvailable, $"the run timeline of run {executionId} is not available");
+        }
+
+        List<string> snapshots = await db.RunTimelineSnapshots.AsNoTracking()
+            .Where(s => s.ExecutionId == executionId)
+            .Select(s => s.DocumentJson)
+            .ToListAsync(ct);
+        return Judge(documents.Concat(snapshots), $"the run timeline of run {executionId}");
+    }
+
+    private static PlainSeedCensorVerdict Judge(IEnumerable<string> documents, string subject)
+    {
+        bool unreadable = false;
+        bool hides = false;
+        foreach (string documentJson in documents)
+        {
+            switch (ReadDocument(documentJson))
+            {
+                case DocumentVerdict.Hides:
+                    hides = true;
+                    break;
+                case DocumentVerdict.Unreadable:
+                    unreadable = true;
+                    break;
+            }
+        }
+
+        if (hides)
+        {
+            return new PlainSeedCensorVerdict(PlainSeedVerdict.HidesPicture, $"{subject} applies a mask or a region effect the plain seed cannot carry");
+        }
+
+        return unreadable
+            ? Unreadable($"{subject} could not be read")
+            : PlainSeedCensorVerdict.Seeds;
+    }
+
+    private enum DocumentVerdict
+    {
+        Clear,
+        Hides,
+        Unreadable
+    }
+
+    private static DocumentVerdict ReadDocument(string documentJson)
     {
         try
         {
             EditTimeline? document = JsonSerializer.Deserialize<EditTimeline>(documentJson, EditTimelineJson.Options);
             if (document is null || document.Tracks is null)
             {
-                return true;
+                return DocumentVerdict.Unreadable;
             }
 
             // AllTracks covers the top-level tracks and every sequence's tracks (compound and nested clips are flattened by the render).
             return TimelineAssetReferences.AllTracks(document)
                 .SelectMany(t => t.Items ?? [])
-                .Any(IsCensorShaped);
+                .Any(IsCensorShaped)
+                ? DocumentVerdict.Hides
+                : DocumentVerdict.Clear;
         }
         catch (Exception ex) when (ex is JsonException or NullReferenceException)
         {
-            return true;
+            return DocumentVerdict.Unreadable;
         }
     }
+
+    private static PlainSeedCensorVerdict Unreadable(string reason) => new(PlainSeedVerdict.Unreadable, reason);
+
+    private static PlainSeedCensorVerdict OpenWithWarning(PlainSeedWarningReason warning, string reason) =>
+        new(PlainSeedVerdict.OpenWithWarning, reason, warning);
 
     private static bool IsCensorShaped(Item item) => item switch
     {
@@ -181,4 +278,52 @@ public static class PlainSeedCensorGuard
 
     private static bool HasObscuringEffect(IReadOnlyList<ClipEffect>? effects) =>
         effects?.Any(e => e is not null && (e.Type == "blur" || e.Type == "pixelate")) == true;
+}
+
+/// <summary>What a plain seed was judged to be.</summary>
+public enum PlainSeedVerdict
+{
+    /// <summary>Every document the seed would draw from was read and hides nothing: the plain seed matches what was shown.</summary>
+    Seeds,
+
+    /// <summary>A document that was read hides picture the plain seed cannot carry: refuse.</summary>
+    HidesPicture,
+
+    /// <summary>An absence (no settings, deleted timeline, unavailable run timeline): open, with the reason shown.</summary>
+    OpenWithWarning,
+
+    /// <summary>A document that EXISTS cannot be read (corrupt or unparseable): a fault, refused.</summary>
+    Unreadable
+}
+
+/// <summary>The absence that makes a seed open with a warning instead of refusing; the client shows it.</summary>
+public enum PlainSeedWarningReason
+{
+    /// <summary>Not a warning: the seed either matched or was refused.</summary>
+    None,
+
+    /// <summary>An old-engine compile whose settings, and so the effects it applied, cannot be judged.</summary>
+    NoTimeline,
+
+    /// <summary>The stored timeline (or the pinned revision) the render drew was deleted or purged.</summary>
+    TimelineGone,
+
+    /// <summary>The run timeline the render drew is not available for this run.</summary>
+    NotAvailable
+}
+
+/// <summary>The guard's verdict and the plain reason it logs: why the seed hides picture, what could not be read, or which absence opens it.</summary>
+public sealed record PlainSeedCensorVerdict(PlainSeedVerdict Verdict, string Reason, PlainSeedWarningReason Warning = PlainSeedWarningReason.None)
+{
+    /// <summary>The seeds that hide nothing: the plain seed matches what was shown.</summary>
+    public static PlainSeedCensorVerdict Seeds { get; } = new(PlainSeedVerdict.Seeds, string.Empty);
+
+    /// <summary>True for the verdicts that refuse the plain seed: a hidden picture, or a corrupt existing document.</summary>
+    public bool Reveals => Verdict is PlainSeedVerdict.HidesPicture or PlainSeedVerdict.Unreadable;
+
+    /// <summary>True when the seed opens although its effects could not be carried over.</summary>
+    public bool OpensWithWarning => Verdict == PlainSeedVerdict.OpenWithWarning;
+
+    /// <summary>The reason code the client shows (<c>NoTimeline</c>, <c>TimelineGone</c>, <c>NotAvailable</c>), or null when no warning applies.</summary>
+    public string? WarningCode => OpensWithWarning ? Warning.ToString() : null;
 }

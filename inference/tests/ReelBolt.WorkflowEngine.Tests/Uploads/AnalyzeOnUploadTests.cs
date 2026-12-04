@@ -18,6 +18,7 @@ using ReelBolt.Inference.Api.Controllers.Dto;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.Auth;
 using ReelBolt.Inference.Api.Services.Background;
+using ReelBolt.Inference.Api.Services.Projects;
 using ReelBolt.Inference.Api.Services.Storage;
 using ReelBolt.Inference.Api.Services.Uploads;
 using ReelBolt.Inference.Api.Services.Workflows;
@@ -183,6 +184,25 @@ public sealed class AnalyzeOnUploadTests : IDisposable
     }
 
     // --- the read DTO and the update route --------------------------------------------------------
+
+    [Fact]
+    public async Task A_new_project_created_from_now_on_defaults_the_analysis_on()
+    {
+        _tenant.ActAsOrganization(OrgA);
+        IConfiguration config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["WorkflowTemplates:EnableAutoStarter"] = "false" })
+            .Build();
+        ProjectCreationService creation = new(
+            _db,
+            new FakeCurrentUser(_userId, OrgA, OrganizationRole.Owner),
+            new WorkflowTemplateProvisioningService(_db, NullLogger<WorkflowTemplateProvisioningService>.Instance, config));
+
+        ProjectCreationResult result = await creation.CreateAsync(new ProjectCreationInput("new", null), CancellationToken.None);
+
+        result.Failure.Should().BeNull();
+        result.Project!.AnalyzeOnUpload.Should().BeTrue();
+        Stored(result.Project.Id).Should().BeTrue();
+    }
 
     [Fact]
     public async Task A_new_project_reads_as_off_and_the_update_route_turns_it_on_and_off()

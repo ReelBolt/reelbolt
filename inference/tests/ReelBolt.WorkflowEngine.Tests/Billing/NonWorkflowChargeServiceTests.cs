@@ -85,6 +85,26 @@ public abstract class NonWorkflowChargeServiceTestsBase : IAsyncLifetime
     }
 
     [DatabaseFact]
+    public async Task Settling_the_same_hold_again_from_a_stored_copy_is_a_quiet_no_op_with_one_ledger_entry()
+    {
+        if (!Available) return;
+        Guid org = await H.AddOrgAsync("pro");
+        await H.GrantAsync(org, 50_000);
+        ChargeHold hold = await H.Charges.BeginHoldAsync(org, UsageSource.TimelineAssist, 10_000, Guid.NewGuid(), Ctx);
+
+        // E1: a finished proposal's hold is stored as JSON so any replica can settle it on first read; the replica that ran the
+        // job may still settle its in-memory copy afterwards. Both must end in one ledger entry and no error.
+        System.Text.Json.JsonSerializerOptions web = new(System.Text.Json.JsonSerializerDefaults.Web);
+        ChargeHold stored = System.Text.Json.JsonSerializer.Deserialize<ChargeHold>(System.Text.Json.JsonSerializer.Serialize(hold, web), web)!;
+
+        (await H.Charges.SettleAsync(stored, 7_000)).Should().BeTrue("the replica that read first settles");
+        (await H.Charges.SettleAsync(hold, 7_000)).Should().BeTrue("the owner settling its own copy later is a no-op, not an error");
+
+        (await H.BalanceAsync(org)).BalanceMillis.Should().Be(43_000, "charged once");
+        (await H.EntriesAsync(org)).Count(e => e.Kind == CreditLedgerEntryKind.Settle).Should().Be(1);
+    }
+
+    [DatabaseFact]
     public async Task Hold_IsRefused_WhenTheBalanceCannotCoverTheEstimatePlusTolerance()
     {
         if (!Available) return;

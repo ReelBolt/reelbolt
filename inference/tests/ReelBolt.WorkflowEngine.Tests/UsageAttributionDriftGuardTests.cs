@@ -35,6 +35,8 @@ public class UsageAttributionDriftGuardTests
         ["ReelBolt.WorkflowEngine/Services/Video/MediaAnalysisService.cs"] =
             "its caller MediaAnalysisConsumer opens an Editor scope",
         ["ReelBolt.Shared/Inference/LocalRunnerEmbeddingGenerator.cs"] = "client decorator; callers own the scope",
+        ["ReelBolt.Shared/Inference/FalScribeStreamTranscriptionClient.cs"] =
+            "constructed only by TranscriptionClientFactory, whose MeteringTranscriptionClient records AsrAudioSeconds in the caller's UsageScope",
     };
 
     [Fact]

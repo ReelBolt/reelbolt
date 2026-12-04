@@ -229,7 +229,7 @@ internal static class InsertQualityMeasurement
                 var hom = InsertSurfaceMesh.UnitSquareHomography.Solve(P(0), P(1), P(2), P(3));
                 if (hom is not null)
                 {
-                    InsertPlateBows bows = meshed ? VideoCompileStepExecutor.FromDto(kf.Bows) : InsertPlateBows.Flat;
+                    InsertPlateBows bows = meshed ? ScreenInsertResolver.FromDto(kf.Bows) : InsertPlateBows.Flat;
                     gridDump.Append(CultureInfo.InvariantCulture, $"{f}");
                     for (int p = 0; p < 25; p++)
                     {
@@ -433,7 +433,7 @@ internal static class InsertQualityMeasurement
             double overscan = InsertCompositeGeometry.EffectiveOverscan(Math.Clamp(compile.InsertOverscan, 0, 0.1), matte is not null);
             if (double.TryParse(Environment.GetEnvironmentVariable("REELBOLT_INSERT_OVERSCAN"), NumberStyles.Float, CultureInfo.InvariantCulture, out double forced))
                 overscan = forced;
-            IReadOnlyList<InsertQuadFrame> keyframes = VideoCompileStepExecutor.BuildInsertKeyframes(
+            IReadOnlyList<InsertQuadFrame> keyframes = ScreenInsertResolver.BuildInsertKeyframes(
                 t, timeline, media, window.Value, compile.MaxInsertExprKeyframes, overscan);
             if (keyframes.Count == 0)
                 continue;
@@ -446,13 +446,13 @@ internal static class InsertQualityMeasurement
             if (matte is not null && overscan > 0 && !smear)
                 prefilter = InsertContentFitFilter.Append(prefilter, InsertContentFitFilter.OverscanPad(overscan));
             IReadOnlyList<InsertQuadFrame>? plate = smear
-                ? VideoCompileStepExecutor.BuildInsertKeyframes(t, timeline, media, window.Value, compile.MaxInsertExprKeyframes, 0)
+                ? ScreenInsertResolver.BuildInsertKeyframes(t, timeline, media, window.Value, compile.MaxInsertExprKeyframes, 0)
                 : null;
             // Same surface decision the compile step makes under InsertSurface = Auto: a track whose
             // measured curvature clears MinInsertCurvature gets the mesh warp, any other a corner pin.
             InsertMeshPlan? mesh = !Baseline && t.MeanCurvature >= compile.MinInsertCurvature
-                ? VideoCompileStepExecutor.BuildInsertMeshPlan(
-                    VideoCompileStepExecutor.SampleInsertKeyframes(t, timeline, media, window.Value, compile.MaxInsertExprKeyframes),
+                ? ScreenInsertResolver.BuildInsertMeshPlan(
+                    ScreenInsertResolver.SampleInsertKeyframes(t, timeline, media, window.Value, compile.MaxInsertExprKeyframes),
                     media, overscan, compile.InsertMeshTolerancePx, compile.MaxInsertMeshCells)
                 : null;
             if (mesh is not null)
@@ -508,7 +508,7 @@ internal static class InsertQualityMeasurement
         {
 
             InsertPlateGuardPlanner.Plan plan = InsertPlateGuardPlanner.Build(
-                tracks, timeline, media, inserts, _ => VideoCompileStepExecutor.SourceCanvasFit.Identity(media),
+                tracks, timeline, media, inserts, _ => SourceCanvasFit.Identity(media),
                 compile.EnableInsertMatte, compile.MinInsertConfidence, compile.MaxInsertExprKeyframes);
             inserts.AddRange(plan.Guards);
             guardCount = plan.Guards.Count;

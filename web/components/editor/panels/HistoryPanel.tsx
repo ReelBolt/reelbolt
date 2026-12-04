@@ -74,9 +74,11 @@ export function HistoryPanel({ history, cursor, onUndo, onRedo, onJumpTo }: Hist
                   <Text size="xs" truncate>
                     {position}. {show(entry.label)}
                   </Text>
-                  <Text size="xs" c="dimmed">
-                    {t('opCount', { count: entry.forward.length })}
-                  </Text>
+                  {entry.forward.length > 0 && (
+                    <Text size="xs" c="dimmed">
+                      {t('opCount', { count: entry.forward.length })}
+                    </Text>
+                  )}
                 </Group>
               </UnstyledButton>
             );

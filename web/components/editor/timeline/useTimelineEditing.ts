@@ -63,6 +63,8 @@ export interface TimelineEditingDeps {
   getPlace?: () => ((mode: PlaceMode) => void) | null;
   /** Selects the clip and opens the section of one of its adjustments (the "Adjustments" part of the menu). */
   revealAdjustment?: (itemId: string, kind: ClipBadgeKind) => void;
+  /** Opens the silence-trim dialog for the selection's sources (the Full shell's entry to it). */
+  openSilenceTrim?: () => void;
 }
 
 /** Where a menu was opened: on a clip, on empty lane space (a gap is part of it), or on the ruler and marker lane. */
@@ -76,7 +78,7 @@ const CLIP_TARGET: MenuTarget = { area: 'clip', frame: 0 };
 
 /** Menu entries that do not change the timeline, or (placements) are how Source writes forward: they leave the viewer on Source. */
 const KEEPS_SOURCE: ReadonlySet<string> = new Set([
-  'copy', 'speed', 'properties', 'edit-separately', 'select-forward', 'select-backward', 'select-forward-all', 'select-backward-all',
+  'copy', 'speed', 'properties', 'edit-separately', 'select-forward', 'select-backward', 'select-forward-all', 'select-backward-all', 'silence-trim',
   'point-mark-in', 'point-mark-out', 'point-clear-marks', 'point-insert', 'point-overwrite', 'point-append', 'point-placeOnTop',
 ]);
 
@@ -89,7 +91,7 @@ function recordFirstItems(store: EditorStore, items: ClipMenuItem[]): ClipMenuIt
  * the keyboard, the right-click menu, the "..." button and the buttons. Each builds its ops with the
  * pure builders in `lib/editing/timeline-edit` and applies them as ONE undo step.
  */
-export function useTimelineEditing({ store, readOnly, doc, pool, split, openInspector, openReplace, getPasteChord, setMarks, addMarkerAt, getPlace, revealAdjustment }: TimelineEditingDeps) {
+export function useTimelineEditing({ store, readOnly, doc, pool, split, openInspector, openReplace, getPasteChord, setMarks, addMarkerAt, getPlace, revealAdjustment, openSilenceTrim }: TimelineEditingDeps) {
   const t = useT('editor-timeline.edit');
   const tp = useT('editor-misc.place');
   const tBadges = useT('editor-timeline.badges');
@@ -365,6 +367,7 @@ export function useTimelineEditing({ store, readOnly, doc, pool, split, openInsp
         return found && found.type === 'mediaClip' ? (found as MediaClip) : null;
       };
       const maskWhy = locked ?? (sel.length === 0 ? t('selectClipFirst') : sel.length > 1 ? t('selectOneClip') : maskClip() ? undefined : t('maskNeedsMediaClip'));
+      const whipWhy = maskWhy ?? (s.doc.tracks.some((tr) => tr.kind === 'video' && tr.items.some((it) => it.id === sel[0])) ? undefined : t('items.whipNeedsPicture'));
       const addMask = (kind: 'rect' | 'ellipse') => {
         const clip = maskClip();
         if (!clip) return;
@@ -382,6 +385,14 @@ export function useTimelineEditing({ store, readOnly, doc, pool, split, openInsp
         enterViewerTool(store, 'reframe');
         openInspector(false);
       };
+      const focusInspector = (id: string) => {
+        openInspector(false);
+        window.setTimeout(() => {
+          const el = document.getElementById(id);
+          el?.scrollIntoView?.({ block: 'center' });
+          el?.querySelector<HTMLElement>('input')?.focus();
+        }, 80);
+      };
       // Every adjustment the one selected clip carries, with open / turn off / remove (the same actions as its badges).
       const only1 = sel.length === 1 ? s.doc.tracks.flatMap((tr) => tr.items).find((i) => i.id === sel[0]) : undefined;
       const adjustments: ClipMenuItem[] = only1 ? adjustmentsMenuItems(only1, s.doc, { t: tBadges, readOnly, open: (id, kind) => revealAdjustment?.(id, kind), apply: (ops, label) => void apply(ops, label) }) : [];
@@ -390,6 +401,7 @@ export function useTimelineEditing({ store, readOnly, doc, pool, split, openInsp
         { id: 'freeze-frame', label: t('items.freezeFrame', { seconds: 2 }), unavailable: locked ?? freezeBlocker(s.doc, sel.length === 1 ? sel[0] : null, playhead) ?? undefined, run: freezeFrame },
         { id: 'delete', label: t('items.delete'), action: 'deleteSelection', unavailable: locked ?? (none && !liveGap ? none : undefined), danger: true, run: deleteSelection },
         { id: 'lift', label: t('items.lift'), action: 'liftSelection', unavailable: locked ?? none, run: liftSelection },
+        { id: 'silence-trim', label: t('items.silenceTrim'), unavailable: locked ?? none, run: () => openSilenceTrim?.() },
         { id: 'copy', label: t('items.copy'), action: 'copyClips', unavailable: none, dividerBefore: true, run: () => void copy() },
         { id: 'cut', label: t('items.cut'), action: 'cutClips', unavailable: locked ?? none, run: cut },
         { id: 'paste', label: t('items.paste'), action: 'pasteClips', unavailable: locked ?? (hasClipboard ? undefined : t('copyFirst')), run: paste },
@@ -400,6 +412,7 @@ export function useTimelineEditing({ store, readOnly, doc, pool, split, openInsp
         { id: 'move-up', sub: 'arrange', label: t('items.moveUp'), action: 'moveTrackUp', unavailable: locked ?? none, run: () => moveToTrack(-1) },
         { id: 'move-down', sub: 'arrange', label: t('items.moveDown'), action: 'moveTrackDown', unavailable: locked ?? none, run: () => moveToTrack(1) },
         { id: 'speed', sub: 'arrange', label: t('items.speed'), unavailable: none ?? one, run: () => openInspector(true) },
+        { id: 'speed-ramp', sub: 'arrange', label: t('items.speedRamp'), unavailable: maskWhy, run: () => focusInspector('inspector-speed-ramp') },
         { id: 'toggle-enabled', sub: 'arrange', label: t('items.toggleEnabled'), unavailable: locked ?? none, run: toggleEnabled },
         { id: 'link', sub: 'link', label: t('items.link'), action: 'linkClips', unavailable: locked ?? none ?? (linkOps(s.doc, sel).length > 0 ? undefined : t('linkReason')), dividerBefore: true, run: linkSelected },
         { id: 'unlink', sub: 'link', label: t('items.unlink'), action: 'unlinkClips', unavailable: locked ?? none ?? (sel.some((id) => isLinked(s.doc, id)) ? undefined : t('notLinked')), run: unlinkSelected },
@@ -412,12 +425,13 @@ export function useTimelineEditing({ store, readOnly, doc, pool, split, openInsp
         { id: 'add-mask', sub: 'picture', label: t('items.addMask'), unavailable: maskWhy, dividerBefore: true, run: () => addMask('rect') },
         { id: 'add-ellipse-mask', sub: 'picture', label: t('items.addEllipseMask'), unavailable: maskWhy, run: () => addMask('ellipse') },
         { id: 'add-reframe', sub: 'picture', label: t('items.addReframe'), unavailable: maskWhy, run: addReframe },
+        { id: 'whip', sub: 'picture', label: t('items.whip'), unavailable: whipWhy, run: () => focusInspector('inspector-whips') },
         { id: 'blur-object', sub: 'picture', label: t('items.blurObject'), unavailable: maskWhy, run: () => { openInspector(false); window.setTimeout(() => { const el = document.getElementById('object-effects-section'); el?.scrollIntoView?.({ block: 'center' }); el?.querySelector<HTMLElement>('input')?.focus(); }, 80); } },
         { id: 'properties', label: t('items.properties'), unavailable: none, dividerBefore: true, run: () => openInspector(false) },
         ...adjustments,
       ]);
     },
-    [store, readOnly, linkSelected, unlinkSelected, toggleSeparately, split, freezeFrame, deleteSelection, liftSelection, copy, cut, paste, duplicate, fitToFill, join, moveToTrack, toggleEnabled, selectScope, closeAllGaps, openInspector, openReplace, pasteTrackId, liveGap, apply, t, tBadges, revealAdjustment],
+    [store, readOnly, linkSelected, unlinkSelected, toggleSeparately, split, freezeFrame, deleteSelection, liftSelection, copy, cut, paste, duplicate, fitToFill, join, moveToTrack, toggleEnabled, selectScope, closeAllGaps, openInspector, openReplace, pasteTrackId, liveGap, apply, t, tBadges, revealAdjustment, openSilenceTrim],
   );
 
   /** T-018: the menu for empty lane space, a gap and the ruler: what can be done at the frame under the pointer. */

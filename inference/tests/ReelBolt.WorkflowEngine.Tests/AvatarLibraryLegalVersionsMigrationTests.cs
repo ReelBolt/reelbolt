@@ -52,7 +52,7 @@ public class AvatarLibraryLegalVersionsMigrationTests
     [Fact]
     public void FreshInstalls_StartAtTheSameVersions()
     {
-        LegalDocumentSeeder.DefaultTermsVersion.Should().Be("2026-11-17");
-        LegalDocumentSeeder.DefaultPrivacyVersion.Should().Be("2026-11-17");
+        LegalDocumentSeeder.DefaultTermsVersion.Should().Be("2026-11-27");
+        LegalDocumentSeeder.DefaultPrivacyVersion.Should().Be("2026-11-30");
     }
 }

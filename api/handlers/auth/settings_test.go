@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ReelBolt/reelbolt/middleware"
+	"github.com/ReelBolt/reelbolt/models"
+	"github.com/ReelBolt/reelbolt/services"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/middleware"
-	"github.com/vecchiotom/reelbolt/models"
-	"github.com/vecchiotom/reelbolt/services"
 )
 
 // settingsHarness installs the settings fakes and returns the signed-in user plus the writes the
@@ -132,8 +132,8 @@ func TestGetSettingsUsesCamelCaseJSON(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if len(raw) != 5 {
-		t.Fatalf("the response must carry exactly five fields (mcpAdminToolsEnabled, mcpMediaEgressEnabled, displayName, locale, pendingEmailChange), got %v", raw)
+	if len(raw) != 6 {
+		t.Fatalf("the response must carry exactly six fields (mcpAdminToolsEnabled, mcpMediaEgressEnabled, mcpPaidToolsEnabled, displayName, locale, pendingEmailChange), got %v", raw)
 	}
 	if _, ok := raw["mcpMediaEgressEnabled"]; !ok {
 		t.Fatalf("the field must be mcpMediaEgressEnabled (camelCase), got %v", raw)
@@ -548,6 +548,61 @@ func TestPatchSettingsMcpMediaEgress(t *testing.T) {
 	rec = httptest.NewRecorder()
 	handlePatchSettings(rec, h.sessionRequest(http.MethodPatch, `{"mcpMediaEgressEnabled":false}`))
 	if got := decodeSettings(t, rec.Body.String()); got.McpMediaEgressEnabled {
+		t.Fatalf("the setting must be switched off again, got %+v", got)
+	}
+}
+
+// The per-user "connected tools may start paid runs" switch: off by default, written only by its own
+// field, and a PATCH that omits it leaves it unchanged.
+func TestPatchSettingsMcpPaidTools(t *testing.T) {
+	h := newSettingsHarness(t, false)
+	paidWrites := map[uuid.UUID]bool{}
+	settings.setMcpPaidTools = func(id uuid.UUID, value bool) error {
+		paidWrites[id] = value
+		h.user.McpPaidToolsEnabled = value
+		return nil
+	}
+
+	rec := httptest.NewRecorder()
+	handleGetSettings(rec, h.sessionRequest(http.MethodGet, ""))
+	if got := decodeSettings(t, rec.Body.String()); got.McpPaidToolsEnabled {
+		t.Fatalf("the setting must be off by default, got %+v", got)
+	}
+	if !strings.Contains(rec.Body.String(), `"mcpPaidToolsEnabled":false`) {
+		t.Fatalf("the response must carry mcpPaidToolsEnabled in camelCase: %s", rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	handlePatchSettings(rec, h.sessionRequest(http.MethodPatch, `{"mcpPaidToolsEnabled":true}`))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	if got := decodeSettings(t, rec.Body.String()); !got.McpPaidToolsEnabled {
+		t.Fatalf("the response must show the stored value, got %+v", got)
+	}
+	if v, ok := paidWrites[h.user.ID]; !ok || !v {
+		t.Fatalf("the setting was not written for the session user: %v", paidWrites)
+	}
+	if len(h.writes) != 0 {
+		t.Fatalf("the admin-tools setting must not be touched: %v", h.writes)
+	}
+
+	rec = httptest.NewRecorder()
+	handleGetSettings(rec, h.sessionRequest(http.MethodGet, ""))
+	if got := decodeSettings(t, rec.Body.String()); !got.McpPaidToolsEnabled {
+		t.Fatalf("GET must show true after the PATCH, got %+v", got)
+	}
+
+	// Omitted field leaves it unchanged.
+	rec = httptest.NewRecorder()
+	handlePatchSettings(rec, h.sessionRequest(http.MethodPatch, `{"mcpAdminToolsEnabled":true}`))
+	if got := decodeSettings(t, rec.Body.String()); !got.McpPaidToolsEnabled {
+		t.Fatalf("a PATCH of another field switched the setting off: %+v", got)
+	}
+
+	rec = httptest.NewRecorder()
+	handlePatchSettings(rec, h.sessionRequest(http.MethodPatch, `{"mcpPaidToolsEnabled":false}`))
+	if got := decodeSettings(t, rec.Body.String()); got.McpPaidToolsEnabled {
 		t.Fatalf("the setting must be switched off again, got %+v", got)
 	}
 }

@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/ReelBolt/reelbolt/config"
+	"github.com/ReelBolt/reelbolt/models"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/config"
-	"github.com/vecchiotom/reelbolt/models"
 )
 
 // The runner token is a deliberately narrow credential: a paired desktop machine
@@ -57,6 +57,9 @@ type TokenClaims struct {
 	// which is why it is omitted when empty: a consumer must read an absent claim as
 	// "not an OAuth token", never as "granted nothing".
 	Scope string `json:"scope,omitempty"`
+	// McpListing is the connector-directory listing id an MCP access token is bound to (the RFC 8707
+	// resource it was authorized for). Omitted when the token is not bound to a listing.
+	McpListing string `json:"mcpListing,omitempty"`
 	jwt.RegisteredClaims
 }
 

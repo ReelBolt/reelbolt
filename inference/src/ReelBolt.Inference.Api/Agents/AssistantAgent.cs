@@ -248,7 +248,7 @@ public class AssistantAgent : ReelBoltAgentBase
           picture in the picture editor, ready for text layers and graphics. A video must first become a still
           with an ExtractFrame step.
         - ProposeGreenScreenInsert / ApplyGreenScreenInsert: set up a workflow that puts a screen recording or image onto a
-          green screen in a clip, from the plate video and the content. It runs without an AI model (only processing time
+          green screen in a clip, from the plate video and the content. fit: cover (default), contain, stretch. It runs without an AI model (only processing time
           is charged) and starts nothing; run it with ExecuteWorkflow.
         - ProposeSetMediaOverlay / ApplySetMediaOverlay: show a picture or video of the project over the film at a
           chosen moment: a full-screen card or a corner inset, with the size, opacity and the sound choice (the film

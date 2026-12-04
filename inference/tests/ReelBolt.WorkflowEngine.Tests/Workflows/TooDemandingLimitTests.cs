@@ -55,7 +55,10 @@ public sealed class TooDemandingLimitTests
                 .Setup(g => g.CheckAsync(It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<double?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(DesignBuildGateResult.NotApplicable);
             Source = new VideoSourceGate(Db, VideoSourceLimits.Default, limit);
-            Gate = new RunStartGate(Db, new FakeUser(userId, orgId), null, null, designBuild.Object, sourceGate: Source);
+            Gate = new RunStartGate(Db, new FakeUser(userId, orgId),
+                ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
+                ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.BillingOffEstimator(),
+                designBuild.Object, sourceGate: Source);
         }
 
         public WorkflowStep Analyze(string name, long size, double? durationSec = null, int height = 2160)
@@ -104,7 +107,7 @@ public sealed class TooDemandingLimitTests
         public async Task<ActionResult?> RefuseAsync(RunStartPricing pricing)
         {
             await Db.SaveChangesAsync();
-            return await Gate.RefuseAsync(Project, WorkflowId, null, pricing, null, CancellationToken.None);
+            return (await Gate.RefuseAsync(Project, WorkflowId, null, pricing, null, CancellationToken.None)).Refusal;
         }
     }
 

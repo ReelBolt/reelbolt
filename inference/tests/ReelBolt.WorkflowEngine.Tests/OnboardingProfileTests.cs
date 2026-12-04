@@ -102,6 +102,14 @@ public class OnboardingProfileTests
 
     private static SaveOnboardingProfileRequest Skip() => new() { Skipped = true };
 
+    private static async Task WaitPastAsync(DateTime first)
+    {
+        DateTime deadline = DateTime.UtcNow.Add(LoadBudget.For(5));
+        while (DateTime.UtcNow <= first && DateTime.UtcNow < deadline)
+            await Task.Delay(1);
+        DateTime.UtcNow.Should().BeAfter(first, "the wall clock is past the first write, so a rewritten time is visible");
+    }
+
     [Fact]
     public async Task Get_returns_a_profile_of_nulls_for_a_person_nothing_is_known_about()
     {
@@ -234,7 +242,7 @@ public class OnboardingProfileTests
         r.StarterTemplateKey.Should().BeNull("with no material there is nothing to choose a recipe from");
 
         // Skipping again keeps the first time.
-        await Task.Delay(20);
+        await WaitPastAsync(r.Profile.SkippedAt!.Value);
         Saved(await rig.Controller().PutProfile(Skip(), default)).Profile.SkippedAt.Should().Be(r.Profile.SkippedAt);
     }
 
@@ -247,7 +255,7 @@ public class OnboardingProfileTests
         first.StarterTemplateKey.Should().Be("quick-win-promo");
         DateTime firstUpdate = rig.Stored()!.UpdatedAt;
 
-        await Task.Delay(20);
+        await WaitPastAsync(firstUpdate);
         OnboardingProfileResponse second = Saved(await rig.Controller().PutProfile(Answer("creator", "footage"), default));
 
         second.Profile.Persona.Should().Be("creator");

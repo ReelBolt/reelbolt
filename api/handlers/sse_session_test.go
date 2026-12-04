@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ReelBolt/reelbolt/middleware"
+	"github.com/ReelBolt/reelbolt/models"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/middleware"
-	"github.com/vecchiotom/reelbolt/models"
 )
 
 // streamUntilClosed runs an SSE handler with a caller whose session check is `valid` and whose

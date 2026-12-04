@@ -404,6 +404,7 @@ public static class RecipePatches
             AudioCleanupConfigJson = Json(step.AudioCleanupConfigJson, at, by),
             VideoEnhanceConfigJson = Json(step.VideoEnhanceConfigJson, at, by),
             ImageGenerateConfigJson = Json(step.ImageGenerateConfigJson, at, by),
+            TeamConfigJson = Json(step.TeamConfigJson, at, by),
         };
     }
 

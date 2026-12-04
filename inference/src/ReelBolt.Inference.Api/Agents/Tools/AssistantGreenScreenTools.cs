@@ -82,25 +82,25 @@ public sealed class AssistantGreenScreenTools
     {
         ArgumentNullException.ThrowIfNull(context);
         const string shape =
-            " plateFileId is the project file id of the clip with the green screen (a video; find it with ListProjectFiles). content says what to show on the screen: {\"from\":\"ProjectFile\",\"projectFileId\":\"<id>\"} for an uploaded screen recording, video or picture, or {\"from\":\"StepResult\",\"stepResultId\":\"<outputId>\"} for a render of an earlier run of this project (the outputId from GetWorkflowExecution); give exactly the one id of its kind. name is optional (default \"Green-screen insert v1\"); a workflow with that name that this tool made has its steps replaced, any other workflow with that name is left alone and a new one with a numbered name is created.";
+            " plateFileId is the project file id of the clip with the green screen (a video; find it with ListProjectFiles). content says what to show on the screen: {\"from\":\"ProjectFile\",\"projectFileId\":\"<id>\"} for an uploaded screen recording, video or picture, or {\"from\":\"StepResult\",\"stepResultId\":\"<outputId>\"} for a render of an earlier run of this project (the outputId from GetWorkflowExecution); give exactly the one id of its kind. fit is optional: \"cover\" (the default) fills the whole screen and may crop the edges of the content, \"contain\" keeps the whole picture and leaves black bars when its shape differs from the screen, \"stretch\" fills the screen by squashing the picture. name is optional (default \"Green-screen insert v1\"); a workflow with that name that this tool made has its steps replaced, any other workflow with that name is left alone and a new one with a numbered name is created.";
         return new List<AIFunction>
         {
             AIFunctionFactory.Create(
-                (Guid plateFileId, GreenScreenContentArg content, string? name = null, Guid? projectId = null)
-                    => ProposeAsync(context, plateFileId, content, name, projectId),
+                (Guid plateFileId, GreenScreenContentArg content, string? fit = null, string? name = null, Guid? projectId = null)
+                    => ProposeAsync(context, plateFileId, content, fit, name, projectId),
                 name: "ProposeGreenScreenInsert",
                 description: "Proposes a workflow that puts a screen recording, video or picture onto a tracked green screen in a clip (a phone, a monitor; it follows the screen as it moves and stays behind anything passing in front). It uses no AI model; only processing time is charged. Checks the clip and the content and returns a confirmationToken, the workflow name, whether it would be created or updated, and a plain-language summary, WITHOUT writing anything or running anything." + shape + " " + AssistantProjectScope.ProjectIdNote + " The proposal's confirmationToken is accepted by ApplyGreenScreenInsert."),
             AIFunctionFactory.Create(
-                (Guid plateFileId, GreenScreenContentArg content, string confirmationToken, string? name = null, Guid? projectId = null)
-                    => ApplyAsync(context, plateFileId, content, confirmationToken, name, projectId),
+                (Guid plateFileId, GreenScreenContentArg content, string confirmationToken, string? fit = null, string? name = null, Guid? projectId = null)
+                    => ApplyAsync(context, plateFileId, content, confirmationToken, fit, name, projectId),
                 name: "ApplyGreenScreenInsert",
-                description: "Creates (or replaces the steps of a same-named one this tool made) the green-screen workflow a prior ProposeGreenScreenInsert call proposed. confirmationToken is verified against the proposal's plateFileId, content and name; a fabricated or stale token, or a changed argument, is refused and nothing is written. It does NOT run the workflow; ExecuteWorkflow runs it (workflowId from the result)." + shape + " " + AssistantProjectScope.ProjectIdNote + " Returns {workflowId, workflowName, projectName, action, steps, hint}."),
+                description: "Creates (or replaces the steps of a same-named one this tool made) the green-screen workflow a prior ProposeGreenScreenInsert call proposed. confirmationToken is verified against the proposal's plateFileId, content, fit and name; a fabricated or stale token, or a changed argument, is refused and nothing is written. It does NOT run the workflow; ExecuteWorkflow runs it (workflowId from the result)." + shape + " " + AssistantProjectScope.ProjectIdNote + " Returns {workflowId, workflowName, projectName, action, steps, hint}."),
         };
     }
 
-    private async Task<string> ProposeAsync(AssistantToolContext context, Guid plateFileId, GreenScreenContentArg? content, string? name, Guid? projectId)
+    private async Task<string> ProposeAsync(AssistantToolContext context, Guid plateFileId, GreenScreenContentArg? content, string? fit, string? name, Guid? projectId)
     {
-        Prepared prepared = await PrepareAsync(context, ProjectPermission.Edit, plateFileId, content, name, projectId);
+        Prepared prepared = await PrepareAsync(context, ProjectPermission.Edit, plateFileId, content, fit, name, projectId);
         if (prepared.Error is not null)
             return prepared.Error;
 
@@ -117,12 +117,12 @@ public sealed class AssistantGreenScreenTools
         }, Json);
     }
 
-    private async Task<string> ApplyAsync(AssistantToolContext context, Guid plateFileId, GreenScreenContentArg? content, string? confirmationToken, string? name, Guid? projectId)
+    private async Task<string> ApplyAsync(AssistantToolContext context, Guid plateFileId, GreenScreenContentArg? content, string? confirmationToken, string? fit, string? name, Guid? projectId)
     {
         if (!_currentUser.EmailVerified)
             return Error(EmailVerificationGate.Message, EmailVerificationGate.ErrorCode);
 
-        Prepared prepared = await PrepareAsync(context, ProjectPermission.Edit, plateFileId, content, name, projectId);
+        Prepared prepared = await PrepareAsync(context, ProjectPermission.Edit, plateFileId, content, fit, name, projectId);
         if (prepared.Error is not null)
             return prepared.Error;
 
@@ -173,7 +173,7 @@ public sealed class AssistantGreenScreenTools
 
     /// <summary>Everything both tools decide the same way, so a token can only be minted for a workflow Apply would save.</summary>
     private async Task<Prepared> PrepareAsync(
-        AssistantToolContext context, ProjectPermission permission, Guid plateFileId, GreenScreenContentArg? content, string? name, Guid? projectId)
+        AssistantToolContext context, ProjectPermission permission, Guid plateFileId, GreenScreenContentArg? content, string? fit, string? name, Guid? projectId)
     {
         Project? project = AssistantProjectScope.Resolve(_projectAccess, context, permission, projectId, out string scopeError);
         if (project is null)
@@ -186,6 +186,9 @@ public sealed class AssistantGreenScreenTools
         if (reference.Validate() is { } malformed)
             return Prepared.Fail(Error("content is not valid: " + malformed.Replace("insertContentRef from", "content from", StringComparison.Ordinal), "INVALID_REQUEST"));
         reference = reference with { From = reference.Kind! };
+
+        if (!TryReadFit(fit, out InsertContentFit insertFit, out string? fitError))
+            return Prepared.Fail(Error(fitError!, "INVALID_REQUEST"));
 
         string? workflowName = ResolveName(name, out string? nameError);
         if (nameError is not null)
@@ -230,7 +233,7 @@ public sealed class AssistantGreenScreenTools
         for (int i = 0; i < template.Steps.Count; i++)
             steps.Add(AssistantStepShapes.FromTemplateStep(template.Steps[i], i + 1, ids));
         steps[0] = steps[0] with { VideoAnalyzeConfigJson = WithPlate(steps[0].VideoAnalyzeConfigJson!, plate.Id) };
-        steps[1] = steps[1] with { VideoCompileConfigJson = WithContent(steps[1].VideoCompileConfigJson!, reference) };
+        steps[1] = steps[1] with { VideoCompileConfigJson = WithContent(steps[1].VideoCompileConfigJson!, reference, insertFit) };
 
         // The normal save path: the shape and order rules, the project-scoped reference lookups (a step result of
         // another project never passes) and the plan gate, exactly as ApplyWorkflow runs them.
@@ -263,12 +266,13 @@ public sealed class AssistantGreenScreenTools
             plateFileId = plate.Id,
             content = new { from = reference.From, projectFileId = reference.ProjectFileId, stepOrder = reference.StepOrder, stepResultId = reference.StepResultId },
             workflowName,
+            fit = insertFit.ToString(),
             action = existing is null ? "create" : "update",
             existingWorkflowId = existing?.Id,
             existingStepsHash = target.StepsHash,
         });
         string summary = $"{(existing is null ? "Create the workflow" : "Replace the steps of the existing workflow")} \"{workflowName}\" in project \"{project.Name}\": it puts {contentLabel} "
-            + $"onto the green screen in \"{plate.OriginalFileName}\", following the screen as it moves. It uses no AI model; only processing time is charged. "
+            + $"onto the green screen in \"{plate.OriginalFileName}\", following the screen as it moves. {DescribeFit(insertFit)} It uses no AI model; only processing time is charged. "
             + "The clip needs a screen or panel filled with one flat colour, such as green or blue, that stays in view and is mostly uncovered. "
             + "It does not run yet: run it with ExecuteWorkflow once it is saved.";
         return new Prepared(null, project, workflowName, steps, existing, payload, summary);
@@ -361,7 +365,38 @@ public sealed class AssistantGreenScreenTools
         return root.ToJsonString();
     }
 
-    private static string WithContent(string compileJson, InsertContentRef reference)
+    /// <summary>The tool's fit choice: absent means Cover (the engine's own Auto is left alone for every other caller).</summary>
+    internal static bool TryReadFit(string? fit, out InsertContentFit value, out string? error)
+    {
+        error = null;
+        switch (fit?.Trim().ToLowerInvariant())
+        {
+            case null or "":
+            case "cover":
+                value = InsertContentFit.Cover;
+                return true;
+            case "contain":
+                value = InsertContentFit.Contain;
+                return true;
+            case "stretch":
+                value = InsertContentFit.Stretch;
+                return true;
+            default:
+                value = InsertContentFit.Cover;
+                error = $"fit \"{fit}\" is not valid: use \"cover\" (fill the screen, may crop), \"contain\" (keep the whole picture, with bars) or \"stretch\" (fill the screen, squashing the picture).";
+                return false;
+        }
+    }
+
+    /// <summary>The fit in words, for the tool summary and the approval card.</summary>
+    internal static string DescribeFit(InsertContentFit fit) => fit switch
+    {
+        InsertContentFit.Contain => "Fit: the whole picture is kept, with black bars where its shape differs from the screen.",
+        InsertContentFit.Stretch => "Fit: the picture is stretched to fill the screen, which can squash it.",
+        _ => "Fit: the picture fills the whole screen, and its edges may be cropped.",
+    };
+
+    private static string WithContent(string compileJson, InsertContentRef reference, InsertContentFit fit)
     {
         JsonObject root = JsonNode.Parse(compileJson)!.AsObject();
         JsonObject node = new() { ["from"] = reference.From };
@@ -369,6 +404,7 @@ public sealed class AssistantGreenScreenTools
         if (reference.StepOrder is { } order) node["stepOrder"] = order;
         if (reference.StepResultId is { } result) node["stepResultId"] = result;
         root["insertContentRef"] = node;
+        root["insertFit"] = fit.ToString();
         root.Remove("placeholders");
         return root.ToJsonString();
     }

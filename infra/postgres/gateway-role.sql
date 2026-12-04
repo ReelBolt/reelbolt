@@ -287,6 +287,11 @@ DECLARE
     'workflow_step_cache_entries: SELECT, INSERT, UPDATE, DELETE',
     'decision_observations: SELECT, INSERT, UPDATE',
     'external_generation_jobs: SELECT, INSERT, UPDATE',
+    -- Run timeline (docs/design/shared-project-engine.md): RunTimelineService reads, inserts and updates (supersede); never deletes (cascade off the run).
+    'run_timelines: SELECT, INSERT, UPDATE',
+    'run_timeline_batches: SELECT, INSERT, UPDATE',
+    'run_timeline_snapshots: SELECT, INSERT, UPDATE',
+    'team_turn_records: SELECT, INSERT, UPDATE (member_step_order, turn_id, created_at)',
     'runner_jobs: SELECT',
     'runner_sessions: SELECT',
     '__EFMigrationsHistory_Workflow: SELECT',
@@ -302,8 +307,8 @@ DECLARE
     'credit_ledger_entries: SELECT, INSERT',
     'credit_grants: SELECT, INSERT, UPDATE',
     'api_key_spend: SELECT, INSERT, UPDATE',
-    'application_users: SELECT (id, email, display_name, created_at, is_admin, must_change_password, last_active_organization_id, email_verified_at, tokens_invalidated_at, deletion_requested_at, auth_provider, mcp_admin_tools_enabled, assistant_auto_approve, locale, is_service_account)',
-    'api_keys: SELECT (id, organization_id, created_by_user_id, service_user_id, name, key_id, last_four, scopes, project_ids, expires_at, revoked_at, revoked_by_user_id, daily_cap_millis, weekly_cap_millis, monthly_cap_millis, created_at, last_used_at, expiry_warned_7d_at, expiry_warned_1d_at)',
+    'application_users: SELECT (id, email, display_name, created_at, is_admin, must_change_password, last_active_organization_id, email_verified_at, tokens_invalidated_at, deletion_requested_at, auth_provider, mcp_admin_tools_enabled, mcp_paid_tools_enabled, assistant_auto_approve, locale, is_service_account, mcp_media_egress_enabled)',
+    'api_keys: SELECT (id, organization_id, created_by_user_id, service_user_id, name, key_id, last_four, scopes, project_ids, expires_at, revoked_at, revoked_by_user_id, daily_cap_millis, weekly_cap_millis, monthly_cap_millis, created_at, last_used_at, expiry_warned_7d_at, expiry_warned_1d_at, daily_cap_waived_at)',
     'projects: SELECT',
     'agent_definitions: SELECT',
     'data_protection_keys: SELECT',
@@ -334,6 +339,7 @@ DECLARE
     'design_system_libraries: SELECT',
     'design_system_versions: SELECT',
     'step_change_requests: SELECT',
+    'team_messages: SELECT',
     'platform_settings: SELECT',
     'runner_devices: SELECT'
   ];
@@ -366,6 +372,10 @@ DECLARE
     'workflow_step_cache_entries',
     'decision_observations',
     'external_generation_jobs',
+    'run_timelines',
+    'run_timeline_batches',
+    'run_timeline_snapshots',
+    'team_turn_records',
     'runner_jobs',
     'runner_sessions',
     '__EFMigrationsHistory_Workflow'

@@ -90,6 +90,7 @@ One term per concept across the Italian catalogues; the banned variants are not 
 | founder price | Prezzo di lancio | Prezzo fondatore |
 | lower thirds | sottopancia | terzi inferiori |
 | pickup (re-record a line) | correggere una battuta registrandola di nuovo | ripescaggio |
+| pickup (short label: a badge or a file name) | Correzione | Battuta corretta (too long for a badge) |
 | workflow template | template | modello |
 | voiceover step | Voce narrante | Voce fuori campo |
 | imperative "say" | Di' (with apostrophe) | Dì |

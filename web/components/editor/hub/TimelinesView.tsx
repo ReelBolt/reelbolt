@@ -78,7 +78,8 @@ import {
   groupRenderRuns,
 } from './timeline-list';
 import { GuestActivityBadge } from '../review/GuestActivityBadge';
-import { notifyUnplaced, openTimelineForRender, timelineEditorHref, timelineReviewHref } from '@/lib/editing/open-timeline';
+import { timelineEditorHref, timelineReviewHref } from '@/lib/editing/open-timeline';
+import { notifyUnplaced, openTimelineForRender } from '@/lib/editing/open-timeline.client';
 import { useProjectTimelines } from '@/lib/hooks/use-timelines';
 import { useOutputVideos } from '@/lib/hooks/use-outputs';
 import { RENDER_STAGE_LABEL, renderStage, renderTitle } from '@/lib/utils/run-summary';
@@ -387,9 +388,9 @@ export function TimelinesView({ projectId }: TimelinesViewProps) {
     setOpeningRender(stepResultId);
     setError(null);
     try {
-      const id = await openTimelineForRender(projectId, stepResultId, renderLabel(stepResultId));
+      const opened = await openTimelineForRender(projectId, stepResultId, renderLabel(stepResultId));
       await mutate();
-      router.push(timelineEditorHref(projectId, id));
+      router.push(timelineEditorHref(projectId, opened.timelineId, opened.seedWarning));
     } catch (e) {
       setError(humanizeErrorT(tx, e, tx('thisRenderCouldNot')));
       setOpeningRender(null);

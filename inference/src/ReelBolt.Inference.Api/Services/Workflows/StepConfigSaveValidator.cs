@@ -46,6 +46,18 @@ namespace ReelBolt.Inference.Api.Services.Workflows;
 public static class StepConfigSaveValidator
 {
     /// <summary>
+    /// Every <c>WorkflowStep.*ConfigJson</c> column that <see cref="ConfigJsonFor"/> does not hand to the shared required-config check, with where it is
+    /// validated instead. The drift guard (<c>StepConfigColumnCoverageTests</c>) fails when a column is neither returned by <see cref="ConfigJsonFor"/>
+    /// for some step type nor listed here.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string> ConfigColumnsNotInConfigJsonFor = new Dictionary<string, string>
+    {
+        ["ConditionalConfigJson"] = "optional; an absent config means the default expression mode, and a present one is parsed where the Conditional step is validated",
+        ["VideoGenerateConfigJson"] = "validated by its own dedicated check (ValidateVideoGenerateConfig) (required, valid JSON, bounds), not through ConfigJsonFor",
+        ["ReviewLoopConfigJson"] = "optional; an absent config means the defaults, and a present one is parsed where the ReviewLoop step is validated"
+    };
+
+    /// <summary>
     /// Returns one "Step &lt;order&gt; (VideoGenerate): &lt;error&gt;" line per failure across
     /// <paramref name="steps"/>; empty when every step is savable. Step types are parsed exactly as
     /// the save paths parse them, so a step saved as VideoGenerate is always the one checked.
@@ -67,6 +79,7 @@ public static class StepConfigSaveValidator
         errors.AddRange(ValidateDesignSystemComposeReferences(stepList));
         errors.AddRange(InsertContentRefSaveValidator.Validate(stepList));
         errors.AddRange(ValidateAppInputBindings(stepList));
+        errors.AddRange(ValidateTeamMembers(stepList));
 
         return errors;
     }
@@ -109,7 +122,27 @@ public static class StepConfigSaveValidator
     /// VideoGenerate's own domain rules.
     /// </summary>
     public static IReadOnlyList<string> ValidateStep(CreateWorkflowStepRequest step, bool allowSeededTargets = false) =>
-        [.. StepOptionsSaveValidator.ValidateShape(step), .. ValidateStepConfig(step, allowSeededTargets)];
+        ValidateStep(step, allowSeededTargets, NewEngine.SwitchOn);
+
+    /// <summary>
+    /// <see cref="ValidateStep(CreateWorkflowStepRequest, bool)"/> with the new engine switch passed in, so a test (or a caller that already holds
+    /// the setting) never depends on, or changes, the process-wide value the host read at startup.
+    /// </summary>
+    public static IReadOnlyList<string> ValidateStep(CreateWorkflowStepRequest step, bool allowSeededTargets, bool newEngineEnabled) =>
+        [.. StepOptionsSaveValidator.ValidateShape(step), .. ValidateStepConfig(step, allowSeededTargets), .. ValidateNewEngineSwitch(step, newEngineEnabled)];
+
+    /// <summary>
+    /// With the new engine switched off, a step that is the new engine's own (a render of the run timeline, a compile that only plans)
+    /// cannot be saved, so a saved, cloned or copied recipe can never carry the new rendering in past the switch.
+    /// </summary>
+    private static IReadOnlyList<string> ValidateNewEngineSwitch(CreateWorkflowStepRequest step, bool newEngineEnabled)
+    {
+        if (newEngineEnabled || !TryParseStepType(step.StepType, out StepType type))
+            return [];
+        return NewEngine.UsesNewEngineConfig(type, step.TimelineRenderConfigJson, step.VideoCompileConfigJson)
+            ? [$"Step {step.StepOrder} ({type}): {NewEngine.OffMessage}"]
+            : [];
+    }
 
     /// <summary>
     /// A tapped target (<c>seedPoint</c>, or <c>noWords</c>) is refunded when it finds nothing and is capped only on the hidden
@@ -198,6 +231,14 @@ public static class StepConfigSaveValidator
         {
             return ValidateImageGenerateConfig(step.ImageGenerateConfigJson)
                 .Select(error => $"Step {step.StepOrder} ({StepType.ImageGenerate}): {error}")
+                .ToList();
+        }
+
+        // Team: the roster and every bound are checked here; that each member names a real step is checked across the whole save.
+        if (stepType == StepType.Team)
+        {
+            return ValidateTeamConfig(step.TeamConfigJson)
+                .Select(error => $"Step {step.StepOrder} ({StepType.Team}): {error}")
                 .ToList();
         }
 
@@ -898,7 +939,7 @@ public static class StepConfigSaveValidator
     /// (used verbatim in the error, so it always matches the field the caller must populate). An
     /// empty <c>PropertyName</c> means this step type carries no config blob.
     /// </summary>
-    private static (string? ConfigJson, string PropertyName) ConfigJsonFor(
+    internal static (string? ConfigJson, string PropertyName) ConfigJsonFor(
         CreateWorkflowStepRequest step, StepType stepType) => stepType switch
         {
             StepType.Extract => (step.ExtractConfigJson, nameof(CreateWorkflowStepRequest.ExtractConfigJson)),
@@ -918,6 +959,7 @@ public static class StepConfigSaveValidator
             StepType.AudioCleanup => (step.AudioCleanupConfigJson, nameof(CreateWorkflowStepRequest.AudioCleanupConfigJson)),
             StepType.VideoEnhance => (step.VideoEnhanceConfigJson, nameof(CreateWorkflowStepRequest.VideoEnhanceConfigJson)),
             StepType.ImageGenerate => (step.ImageGenerateConfigJson, nameof(CreateWorkflowStepRequest.ImageGenerateConfigJson)),
+            StepType.Team => (step.TeamConfigJson, nameof(CreateWorkflowStepRequest.TeamConfigJson)),
             _ => (null, string.Empty)
         };
 
@@ -1136,6 +1178,38 @@ public static class StepConfigSaveValidator
         }
 
         return config is null ? ["VideoEnhanceConfigJson must be a JSON object."] : config.Validate();
+    }
+
+    /// <summary>The raw (unprefixed) errors for a Team config: missing, invalid JSON, or <see cref="ReelBolt.Shared.Workflows.Team.TeamStepConfig.Validate"/>.</summary>
+    public static IReadOnlyList<string> ValidateTeamConfig(string? configJson)
+    {
+        if (string.IsNullOrWhiteSpace(configJson))
+            return ["TeamConfigJson is required."];
+        ReelBolt.Shared.Workflows.Team.TeamStepConfig? config = ReelBolt.Shared.Workflows.Team.TeamStepConfig.Parse(configJson);
+        return config is null ? ["TeamConfigJson is not a valid team config."] : config.Validate();
+    }
+
+    /// <summary>Every member, adviser and the reviewer of a team names another step of the same workflow, and never the team itself.</summary>
+    private static IEnumerable<string> ValidateTeamMembers(IReadOnlyList<CreateWorkflowStepRequest> steps)
+    {
+        HashSet<int> orders = [.. steps.Select(s => s.StepOrder)];
+        foreach (CreateWorkflowStepRequest team in steps.Where(s => Enum.TryParse(s.StepType, out StepType t) && t == StepType.Team))
+        {
+            ReelBolt.Shared.Workflows.Team.TeamStepConfig? cfg = ReelBolt.Shared.Workflows.Team.TeamStepConfig.Parse(team.TeamConfigJson);
+            if (cfg is null)
+                continue;
+            IEnumerable<int> named = cfg.MemberStepOrders.Concat(cfg.AdviserStepOrders).Concat(cfg.ReviewerStepOrder is { } r ? [r] : []);
+            foreach (int o in named.Where(o => !orders.Contains(o) || o == team.StepOrder))
+                yield return $"Step {team.StepOrder} ({StepType.Team}): member step {o} is not another step of this workflow.";
+            if (ReelBolt.Shared.Workflows.Team.TeamSeatPlacement.Check(cfg, team.StepOrder, steps.Select(s => s.StepOrder)) is { } placement)
+                yield return $"Step {team.StepOrder} ({StepType.Team}): {placement}.";
+            foreach (int o in named.Where(o => o != team.StepOrder))
+            {
+                CreateWorkflowStepRequest? seat = steps.FirstOrDefault(s => s.StepOrder == o);
+                if (seat is not null && !(Enum.TryParse(seat.StepType, out StepType seatType) && ReelBolt.Shared.Workflows.Team.TeamStepConfig.IsSeatType(seatType)))
+                    yield return $"Step {team.StepOrder} ({StepType.Team}): step {o} is not an agent step, so it cannot take a seat in a team.";
+            }
+        }
     }
 
     /// <summary>

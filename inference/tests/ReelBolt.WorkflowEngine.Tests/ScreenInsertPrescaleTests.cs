@@ -334,13 +334,13 @@ public class ScreenInsertPrescaleTests
         var spans = new List<VideoCompileStepExecutor.ResolvedSpan> { new(0, n / fps, 0, n / fps, 0, n) };
         OutputTimeline timeline = OutputTimeline.Build(spans, VideoCompileStepExecutor.BuildHardCutSeamsForFallback(spans.Count));
         (double Start, double End) window = timeline.MapWindowToOutput(0, n / fps, 0)!.Value;
-        var fit = VideoCompileStepExecutor.SourceCanvasFit.Identity(media);
+        var fit = SourceCanvasFit.Identity(media);
 
-        IReadOnlyList<InsertQuadFrame> thinned = VideoCompileStepExecutor.BuildInsertKeyframes(track, timeline, media, window, cap, 0, fit);
+        IReadOnlyList<InsertQuadFrame> thinned = ScreenInsertResolver.BuildInsertKeyframes(track, timeline, media, window, cap, 0, fit);
         thinned.Should().HaveCount(cap);
         thinned.Max(k => k.X1 - k.X0).Should().BeApproximately(0.30 * W, 0.01, "the spike keyframe was dropped by the uniform downsample");
 
-        InsertPrescale prescale = VideoCompileStepExecutor.ComputeInsertPrescale(track, timeline, media, window, 0, smearOverscan: false, fit);
+        InsertPrescale prescale = ScreenInsertResolver.ComputeInsertPrescale(track, timeline, media, window, 0, smearOverscan: false, fit);
 
         prescale.MaskWidth.Should().Be(ScreenInsertFilterBuilder.PrescaleSize([Rect(0, 0, 0, 0.45 * W, 0.4 * H)], W, H).W);
         prescale.MaskWidth.Should().BeGreaterThan(864 - 2, "sized from the 0.45 x 1920 = 864 px spike");

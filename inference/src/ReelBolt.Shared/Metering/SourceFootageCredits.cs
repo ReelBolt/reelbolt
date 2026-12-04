@@ -161,7 +161,7 @@ public static class SourceFootageCredits
             long profileMillis = Quote(pricer, UsageKind.AnalyzeMediaSeconds, ProfilePriceTarget.Compute, ProfileAnalyzeSeconds);
             long analyzeMillis = Quote(pricer, UsageKind.AnalyzeMediaSeconds, ProfilePriceTarget.Compute, referenceSeconds);
             long asrMillis = transcribes && audioSeconds > 0
-                ? Quote(pricer, UsageKind.AsrAudioSeconds, ProfilePriceTarget.Transcription, audioSeconds)
+                ? Quote(pricer, UsageKind.AsrAudioSeconds, ProfilePriceTarget.Transcription, audioSeconds, config?.TranscriptionProviderId)
                 : 0;
             return Math.Max(0, analyzeMillis - profileMillis) + asrMillis;
         }
@@ -236,9 +236,9 @@ public static class SourceFootageCredits
         return footage with { DurationSec = Math.Max(0, to - from), Trimmed = true };
     }
 
-    private static long Quote(IProfileQuantityPricer pricer, UsageKind kind, ProfilePriceTarget target, decimal quantity)
+    private static long Quote(IProfileQuantityPricer pricer, UsageKind kind, ProfilePriceTarget target, decimal quantity, Guid? providerId = null)
     {
-        ProfileQuote quote = pricer.Price(new ProfileQuantity(kind, target, quantity), AgentType.Custom, null);
+        ProfileQuote quote = pricer.Price(new ProfileQuantity(kind, target, quantity, providerId), AgentType.Custom, null);
         return quote.OwnProvider ? 0 : Math.Max(0, quote.CreditsMillis);
     }
 
@@ -260,9 +260,10 @@ public static class SourceFootageCredits
     }
 
     /// <summary>
-    /// The known footage of every VideoAnalyze step whose sources are project files, by step order: the stored probe
-    /// of the file, else its size. A step with any unknown source is left out (it holds today's figure). Never
-    /// throws except on cancellation: a resolver that fails leaves the steps at today's hold.
+    /// The known footage of each VideoAnalyze step, by step order: its project files, including the brief's files for an
+    /// open slot or a BriefFiles source, each from the stored probe of the file, else its size. An unknown source adds
+    /// nothing, while the step's other known files still count; a step with no known file is left out (it holds today's
+    /// figure). Never throws except on cancellation: a resolver that fails leaves the steps at today's hold.
     /// A file counts only inside the step's own project and the given organization: a step config can name any
     /// id, so a file elsewhere is unknown, adds nothing and reveals nothing. No organization means no footage.
     /// </summary>

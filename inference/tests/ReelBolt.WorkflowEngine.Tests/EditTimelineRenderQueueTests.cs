@@ -1,7 +1,9 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
@@ -12,21 +14,26 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using ReelBolt.Inference.Api.Agents.Tools;
 using ReelBolt.Inference.Api.Controllers;
 using ReelBolt.Inference.Api.Controllers.Dto;
 using ReelBolt.Inference.Api.Data;
+using ReelBolt.Inference.Api.Services.Assistant;
 using ReelBolt.Inference.Api.Services.Billing;
 using ReelBolt.Inference.Api.Services.Storage;
 using ReelBolt.Inference.Api.Services.Workflows;
 using ReelBolt.Shared.Auth;
 using ReelBolt.Shared.Billing;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Data.Models.Billing;
 using ReelBolt.Shared.Editing;
 using ReelBolt.Shared.IntegrationEvents;
 using ReelBolt.Shared.Tenancy;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.WorkflowEngine.Tests.Billing;
 using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests;
@@ -117,8 +124,124 @@ public class EditTimelineRenderQueueTests
         (await h.Db.WorkflowExecutions.CountAsync()).Should().Be(0);
     }
 
+    [Fact]
+    public async Task An_explicit_size_above_the_plan_is_a_402_and_queues_nothing()
+    {
+        Harness h = await Harness.CreateAsync(new OrganizationEntitlementSet { Tier = "trial", MaxOutputHeight = 720 });
+
+        ActionResult<RenderEditTimelineResponse> result =
+            await h.RenderAsync(new RenderEditTimelineRequest(Preset: TimelineRenderPreset.Uhd4k16x9));
+
+        ObjectResult refused = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        refused.StatusCode.Should().Be(StatusCodes.Status402PaymentRequired);
+        JsonElement body = JsonSerializer.SerializeToElement(refused.Value);
+        body.GetProperty("code").GetString().Should().Be("PLAN_NOT_ENTITLED");
+        body.GetProperty("feature").GetString().Should().Be("resolution");
+        (await h.Db.WorkflowDefinitions.CountAsync()).Should().Be(0);
+        (await h.Db.WorkflowExecutions.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Too_few_credits_is_a_402_before_anything_is_written()
+    {
+        Mock<IWorkflowCostEstimator> estimator = new();
+        estimator.SetupGet(e => e.BillingEnabled).Returns(true);
+        Harness h = await Harness.CreateAsync(
+            balanceMillis: 1_000, charges: new FakeNonWorkflowCharges { EstimateMillis = 4_000 },
+            costEstimator: estimator.Object, contentFrames: 300);
+
+        ActionResult<RenderEditTimelineResponse> result =
+            await h.RenderAsync(new RenderEditTimelineRequest(Preset: TimelineRenderPreset.Hd1080p16x9));
+
+        ObjectResult refused = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        refused.StatusCode.Should().Be(StatusCodes.Status402PaymentRequired);
+        JsonElement body = JsonSerializer.SerializeToElement(refused.Value);
+        body.GetProperty("code").GetString().Should().Be("INSUFFICIENT_CREDITS");
+        (await h.Db.WorkflowDefinitions.CountAsync()).Should().Be(0);
+        (await h.Db.WorkflowExecutions.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_restore_hold_refuses_the_render_start_with_409_and_queues_nothing()
+    {
+        Harness h = await Harness.CreateAsync();
+        using IDisposable held = RestoreRunGate.HoldForTests(h.ProjectId);
+
+        ActionResult<RenderEditTimelineResponse> result = await h.RenderAsync(new RenderEditTimelineRequest());
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status409Conflict);
+        h.Publish.Verify(p => p.Publish(It.IsAny<WorkflowExecutionRequested>(), It.IsAny<CancellationToken>()), Times.Never);
+        (await h.Db.WorkflowDefinitions.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task The_MCP_render_start_refuses_with_409_while_a_restore_holds_the_project()
+    {
+        Harness h = await Harness.CreateAsync();
+        using IDisposable held = RestoreRunGate.HoldForTests(h.ProjectId);
+
+        JsonObject answer = await h.McpRenderAsync(new Dictionary<string, object?> { ["baseRevision"] = 1 });
+
+        answer["ok"]!.GetValue<bool>().Should().BeFalse();
+        answer["status"]!.GetValue<int>().Should().Be(StatusCodes.Status409Conflict,
+            "the MCP start has no REST pre-check, so this is the shared queue's own restore gate");
+        answer["code"]!.ToString().Should()
+            .Be(ReelBolt.Inference.Api.Services.History.ProjectHistoryRestoreCodes.RestoreInProgress);
+        (await h.Db.WorkflowDefinitions.CountAsync()).Should().Be(0);
+        (await h.Db.WorkflowExecutions.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_revision_with_no_stored_document_is_a_400_and_queues_nothing()
+    {
+        Harness h = await Harness.CreateAsync();
+
+        ActionResult<RenderEditTimelineResponse> result =
+            await h.RenderAsync(new RenderEditTimelineRequest(Revision: 9));
+
+        ActionResult refused = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
+        JsonSerializer.SerializeToElement(((ObjectResult)refused).Value).GetProperty("message").GetString()
+            .Should().Contain("Revision 9");
+        (await h.Db.WorkflowDefinitions.CountAsync()).Should().Be(0);
+        (await h.Db.WorkflowExecutions.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_missing_VideoTransform_placeholder_is_a_500_and_queues_nothing()
+    {
+        Harness h = await Harness.CreateAsync(seedPlaceholder: false);
+
+        ActionResult<RenderEditTimelineResponse> result = await h.RenderAsync(new RenderEditTimelineRequest());
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status500InternalServerError);
+        (await h.Db.WorkflowDefinitions.CountAsync()).Should().Be(0);
+        (await h.Db.WorkflowExecutions.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task The_REST_and_MCP_starts_refuse_the_same_request_with_the_same_code()
+    {
+        Harness h = await Harness.CreateAsync(new OrganizationEntitlementSet { Tier = "trial", MaxOutputHeight = 720 });
+
+        ActionResult<RenderEditTimelineResponse> rest =
+            await h.RenderAsync(new RenderEditTimelineRequest(Preset: TimelineRenderPreset.Uhd4k16x9));
+        JsonObject mcp = await h.McpRenderAsync(new Dictionary<string, object?>
+        {
+            ["baseRevision"] = 1,
+            ["preset"] = "uhd4k16x9"
+        });
+
+        ObjectResult refused = rest.Result.Should().BeOfType<ObjectResult>().Subject;
+        JsonElement body = JsonSerializer.SerializeToElement(refused.Value);
+        mcp["ok"]!.GetValue<bool>().Should().BeFalse();
+        mcp["status"]!.GetValue<int>().Should().Be(refused.StatusCode, "one shared queue answers both surfaces");
+        mcp["code"]!.ToString().Should().Be(body.GetProperty("code").GetString());
+        mcp["code"]!.ToString().Should().Be("PLAN_NOT_ENTITLED");
+        (await h.Db.WorkflowDefinitions.CountAsync()).Should().Be(0);
+        (await h.Db.WorkflowExecutions.CountAsync()).Should().Be(0);
+    }
+
     [Theory]
-    [InlineData("\"Uhd4k16x9\"", TimelineRenderPreset.Uhd4k16x9)]
     [InlineData("\"hd1080p16x9\"", TimelineRenderPreset.Hd1080p16x9)]
     [InlineData("\"audioOnly\"", TimelineRenderPreset.AudioOnly)]
     public void Render_request_binds_the_preset_by_name(string json, TimelineRenderPreset expected)
@@ -248,14 +371,39 @@ public class EditTimelineRenderQueueTests
         public required Guid ProjectId { get; init; }
         public required Guid TimelineId { get; init; }
         public required Guid UserId { get; init; }
+        public required Guid OrgId { get; init; }
         public required string ConnectionString { get; init; }
+        public required Mock<ICurrentUser> CurrentUser { get; init; }
+        public IOrganizationEntitlements? Entitlements { get; init; }
+        public INonWorkflowChargeService? Charges { get; init; }
+        public IWorkflowCostEstimator? CostEstimator { get; init; }
 
         public Task<ActionResult<RenderEditTimelineResponse>> RenderAsync(RenderEditTimelineRequest request) =>
             Controller.RenderEditTimeline(ProjectId, TimelineId, request, CancellationToken.None);
 
+        public async Task<JsonObject> McpRenderAsync(Dictionary<string, object?> args)
+        {
+            McpTimelineToolFactory factory = new(
+                Db, TestTenancy.Access(Db, CurrentUser.Object), new McpTimelineSessions(),
+                NullLogger<McpTimelineToolFactory>.Instance, null, null, null, Charges, null, null, null, null,
+                Service, Entitlements, CostEstimator);
+            AIFunction fn = factory.Create(new AssistantToolContext(UserId, ProjectId, Initiator: ExecutionInitiator.Mcp))
+                .Single(f => f.Name == McpTimelineCatalog.RenderTimeline);
+            object? raw = await fn.InvokeAsync(new AIFunctionArguments(args));
+            string text = raw switch
+            {
+                string s => s,
+                JsonElement e when e.ValueKind == JsonValueKind.String => e.GetString()!,
+                JsonElement e => e.GetRawText(),
+                _ => raw?.ToString() ?? ""
+            };
+            return JsonNode.Parse(text)!.AsObject();
+        }
+
         public static async Task<Harness> CreateAsync(
             OrganizationEntitlementSet? plan = null, bool emailVerified = true, IPlanGateService? planGate = null,
-            string timelineName = "doc")
+            string timelineName = "doc", long balanceMillis = 0, INonWorkflowChargeService? charges = null,
+            IWorkflowCostEstimator? costEstimator = null, bool seedPlaceholder = true, long contentFrames = 0)
         {
             // SQLite (shared in-memory, kept alive by the context's open connection) rather than
             // InMemory: the render start is one transaction, and InMemory ignores transactions.
@@ -287,9 +435,19 @@ public class EditTimelineRenderQueueTests
             db.Projects.Add(project);
 
             Guid timelineId = Guid.NewGuid();
+            List<Item> items = contentFrames > 0
+                ?
+                [
+                    new MediaClip(Guid.NewGuid(), "clip", 0, contentFrames,
+                        new AssetRef(AssetRefKind.ProjectFile, Guid.NewGuid()))
+                ]
+                : [];
             EditTimeline document = new(timelineId, project.Id, timelineName,
                 new EditTimelineSettings(1920, 1080, new Rational(30, 1), 48000, new Rational(1, 1), AspectPolicy.Fit, 0),
-                [], [], null, null);
+                contentFrames > 0
+                    ? [new Track(Guid.NewGuid(), TrackKind.Video, "V1", null, 64, false, true, false, false, null, items)]
+                    : [],
+                [], null, null);
             db.EditTimelines.Add(new EditTimelineEntity
             {
                 Id = timelineId,
@@ -298,7 +456,9 @@ public class EditTimelineRenderQueueTests
                 DocumentJson = JsonSerializer.Serialize(document, EditTimelineJson.Options),
                 Revision = 1
             });
-            db.AgentDefinitions.Add(new AgentDefinition { Id = Guid.NewGuid(), Name = "VideoTransform", AgentType = AgentType.VideoTransform, IsBuiltIn = true });
+            db.CreditAccounts.Add(new CreditAccount { Id = Guid.NewGuid(), OrganizationId = orgId, BalanceMillis = balanceMillis });
+            if (seedPlaceholder)
+                db.AgentDefinitions.Add(new AgentDefinition { Id = Guid.NewGuid(), Name = "VideoTransform", AgentType = AgentType.VideoTransform, IsBuiltIn = true });
             await db.SaveChangesAsync();
 
             Mock<ICurrentUser> currentUser = new();
@@ -323,7 +483,8 @@ public class EditTimelineRenderQueueTests
 
             EditTimelinesController controller = new(
                 db, currentUser.Object, TestTenancy.Access(db, currentUser.Object),
-                new Mock<IFileStorageService>().Object, service, entitlements: entitlements);
+                new Mock<IFileStorageService>().Object, service, charges: charges, entitlements: entitlements,
+                costEstimator: costEstimator);
 
             return new Harness
             {
@@ -334,7 +495,12 @@ public class EditTimelineRenderQueueTests
                 ProjectId = project.Id,
                 TimelineId = timelineId,
                 UserId = userId,
-                ConnectionString = connectionString
+                OrgId = orgId,
+                ConnectionString = connectionString,
+                CurrentUser = currentUser,
+                Entitlements = entitlements,
+                Charges = charges,
+                CostEstimator = costEstimator
             };
         }
     }

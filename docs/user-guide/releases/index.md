@@ -10,6 +10,7 @@ These pages describe what each ReelBolt release contains. The user guide itself 
 released version: use the version menu in the documentation header to switch between the current working
 copy and a release.
 
+- [ReelBolt 0.5.0](./0.5.0.md) — 3 December 2026. A timeline you can keep editing, the timeline API and new editor tools.
 - [ReelBolt 0.4.0-alpha](./0.4.0-alpha.md) — 26 November 2026. The first open-source release, annual plans and phone fixes.
 - [ReelBolt 0.3.1-alpha](./0.3.1-alpha.md) — 10 November 2026. A point release: the public API and better footage edits.
 - [ReelBolt 0.3.0-alpha](./0.3.0-alpha.md) — 10 November 2026. The third alpha release.

@@ -241,6 +241,10 @@
     "noAccess": "You do not have access to this project.",
     "openFailed": "This video could not be opened in the editor.",
     "censoredSeed": "This video hides part of the picture, and the editor cannot carry that over, so no timeline was made.",
+    "timelineGoneTitle": "The timeline behind this film is gone",
+    "timelineGoneBody": "This film came from step {order} of the run, and that timeline no longer exists. Open the step before it to keep working.",
+    "sourceUnavailableBody": "The editor could not find the timeline behind this film. Try again from the run.",
+    "openStepBefore": "Open the step before",
     "failedTitle": "This video can't be opened in the editor",
     "allTimelines": "All timelines",
     "runWorkflow": "Run an app",
@@ -302,6 +306,13 @@
     "deleteMessage": "This will permanently delete this workflow and all its executions."
   },
   "execution": {
+    "openRunInEditor": {
+      "button": "Open in editor",
+      "opening": "Opening…",
+      "closed": "This run can no longer be opened in the editor.",
+      "noAccess": "You do not have access to this project.",
+      "failed": "This run could not be opened in the editor."
+    },
     "node": {
       "done": "Done",
       "working": "Working",
@@ -376,7 +387,16 @@
     "selectStep": "Select a step to see what it did.",
     "activity": "Activity",
     "activityOpenStep": "Open a step above to see what it did.",
-    "activityUpdates": "Updates appear here as each step works…"
+    "activityUpdates": "Updates appear here as each step works…",
+    "previousRenderer": "This run used the previous renderer because {reason}.",
+    "previousRendererReasons": {
+      "branch_shape": "its steps branch in a way the new renderer cannot follow",
+      "promo_missing_agents": "the promo is missing its scriptwriter or author",
+      "room_without_compile": "it has an editing room but no video compile",
+      "media_beside_film": "it cleans or enhances media beside the film, which the new renderer would drop",
+      "uncovered": "its recipe has a shape the new renderer does not cover yet",
+      "off": "the new renderer was not in use when it started"
+    }
   },
   "organization": {
     "rail": {

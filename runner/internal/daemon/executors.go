@@ -10,14 +10,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent/media"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent/remotion"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/container"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent/media"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent/remotion"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/container"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 
-	"github.com/vecchiotom/reelbolt/runner/internal/governor"
-	"github.com/vecchiotom/reelbolt/runner/internal/runtime"
+	"github.com/ReelBolt/reelbolt/runner/internal/governor"
+	"github.com/ReelBolt/reelbolt/runner/internal/runtime"
 )
 
 // Container posture. Every resource number now comes from the governor

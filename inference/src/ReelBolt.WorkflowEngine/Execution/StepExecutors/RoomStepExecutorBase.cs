@@ -9,8 +9,11 @@ using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.AI;
 using ReelBolt.Shared.Agents;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Workflows.RunTimeline.Tools;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.IntegrationEvents;
+using ReelBolt.Shared.Workflows.Team;
 using ReelBolt.WorkflowEngine.Agents;
 using ReelBolt.WorkflowEngine.Agents.Rooms;
 using ReelBolt.WorkflowEngine.Agents.Tools;
@@ -93,6 +96,12 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
     protected readonly IAgentRegistry AgentRegistry;
     protected readonly IProjectFileWorkspace Workspace;
     protected readonly IWorkflowExecutionContextAccessor ExecutionContextAccessor;
+
+    /// <summary>
+    /// Called with what the director wrote onto the timeline during a synthesis attempt (the step's buffered actions), to turn it into the
+    /// room's decision output. Default: unchanged. Seats never write: only the director's synthesis run is a write-granted agent.
+    /// </summary>
+    protected virtual AgentRunResult ReconcileDirectWrite(AgentRunResult result, IReadOnlyList<ReelBolt.Shared.Workflows.RunTimeline.TimelineAction> written) => result;
     protected readonly ILogger Logger;
 
     /// <summary>
@@ -115,6 +124,9 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
     /// <summary>Builds the concrete <see cref="IDecisionClient"/> for a resolved Decision provider. Null disables decision scheduling, same as <see cref="DecisionResolver"/>.</summary>
     protected readonly IDecisionClientFactory? DecisionClientFactory;
 
+    /// <summary>Publishes WorkflowTeamEvents for a room run in TeamMode; null publishes nothing.</summary>
+    protected readonly RoomTeamEventPublisher? TeamEvents;
+
     protected RoomStepExecutorBase(
         IAgentChatClientProvider chatClients,
         IAgentToolProvider toolProvider,
@@ -124,8 +136,10 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
         ILogger logger,
         IDecisionGate? decisionGate = null,
         IInferenceProviderResolver? decisionResolver = null,
-        IDecisionClientFactory? decisionClientFactory = null)
+        IDecisionClientFactory? decisionClientFactory = null,
+        RoomTeamEventPublisher? teamEvents = null)
     {
+        TeamEvents = teamEvents;
         ChatClients = chatClients;
         ToolProvider = toolProvider;
         AgentRegistry = agentRegistry;
@@ -142,6 +156,13 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
     // ---------------------------------------------------------------------
 
     public abstract StepType StepType { get; }
+
+    /// <summary>
+    /// Whether this room runs on the new engine as a decision source instead of being refused. False (the
+    /// default) keeps every room refused on a new-engine snapshot, byte for byte as before; a room overrides
+    /// it only once its own real-ffmpeg parity with the solo agent has passed.
+    /// </summary>
+    protected virtual bool RunsAsDecisionSourceOnNewEngine => false;
 
     /// <summary>Log/name token for this room's step type, e.g. "EditRoom".</summary>
     protected abstract string RoomKind { get; }
@@ -517,8 +538,18 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
     public async Task<StepExecutionResult> ExecuteAsync(StepExecutionContext context)
     {
         Stopwatch sw = Stopwatch.StartNew();
-        var usage = new RoomUsage();
+        var usage = new RoomUsage(context.LoopFacts);
         WorkflowStep step = context.Step;
+        if (ReelBolt.Shared.Workflows.Apps.NewEngine.RunsOnNewEngine(context.AllSteps) && !RunsAsDecisionSourceOnNewEngine)
+        {
+            string refusal = ReelBolt.Shared.Workflows.Apps.NewEngine.RefusalMessage(StepType);
+            return Failure(context, sw, ReelBolt.Shared.Workflows.Apps.NewEngine.RefusalCode, refusal, retryable: false, userMessage: refusal);
+        }
+
+        // The step may hold a timeline host (it declares lanes). Seats and the solo fallback never write: the host is hidden for the whole
+        // room and entered again only around the director's synthesis run.
+        ITimelineHost? writeHost = ReelBolt.Shared.Workflows.Apps.NewEngine.RunsOnNewEngine(context.AllSteps) ? null : TimelineStepAmbient.Host;
+        using IDisposable noSeatWrites = TimelineStepAmbient.Suspend();
 
         // Every agent tool invoked during the room (each seat's ProjectFileAgentTools calls) and
         // during the solo fallback resolves its WorkflowExecutionContext via this AsyncLocal-backed
@@ -559,18 +590,26 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
 
             ExtractInputRef viewRef = config.View ?? new ExtractInputRef(ExtractInputSource.Previous);
             (string? viewJson, string? viewError) = ResolveViewJson(context, viewRef);
+            if (viewJson is not null)
+                context.LoopFacts.RecordInputChars(viewJson.Length);
             if (viewJson is null)
                 return Failure(context, sw, "VIEW_UNRESOLVED", viewError ?? "Could not resolve the bounded analysis view input.");
 
             JsonNode? viewRoot;
             try
             {
-                viewRoot = JsonNode.Parse(viewJson);
+                // A receipt (view mode Receipt) has no ids: the offered rows come from its meta, as the full view's would.
+                viewRoot = ReelBolt.Shared.Workflows.VideoEvents.ReceiptOffers.Normalize(JsonNode.Parse(viewJson));
             }
             catch (JsonException ex)
             {
                 return Failure(context, sw, "VIEW_UNRESOLVED", $"View input is not valid JSON: {ex.Message}");
             }
+
+            // The id checks above read the full output; whatever text a model is handed from here on (the opening message, a seat or
+            // director prompt, the synthesis input, the solo fallback) is the view without meta.receipt, which holds the offered-id
+            // lists, the sources' names and their lengths in seconds.
+            viewJson = ReelBolt.Shared.Workflows.VideoEvents.ReceiptOffers.WithoutOffers(viewJson);
 
             HashSet<string> offeredIds = ExtractOfferedIds(viewRoot);
             // What the room's agents are told about the view beyond the view itself (the dailies room: which project
@@ -713,8 +752,10 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
                     // `conveneAgenda` is the gate's disagreement, carried into the opening message
                     // when the gate ESCALATED, and null whenever it did not — in which case the
                     // opening message is byte-for-byte what it was before this arm existed.
-                    RoomRunResult roomResult = await RunRoomAsync(
-                        context, config, viewJson, offeredIds, conveneAgenda: conveneAgenda, usage: usage);
+                    RoomRunResult roomResult = config.TeamMode
+                        ? await RunRoomAsTeamAsync(context, config, viewJson, offeredIds, conveneAgenda, usage)
+                        : await RunRoomAsync(
+                            context, config, viewJson, offeredIds, conveneAgenda: conveneAgenda, usage: usage);
                     observedTurnCount = roomResult.Transcript.Count;
                     terminationReason = roomResult.TerminationReason;
                     roomTranscript = roomResult.Transcript;
@@ -740,7 +781,7 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
                     else
                     {
                         (decision, synthesisAttempts, string? synthesisError, policyRetried) =
-                            await SynthesizeDecisionAsync(context, config, viewJson, roomResult.Transcript, viewRoot, offeredIds, usage);
+                            await SynthesizeDecisionAsync(context, config, viewJson, roomResult.Transcript, viewRoot, offeredIds, usage, writeHost);
 
                         if (decision is null)
                         {
@@ -1272,9 +1313,20 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
     /// </summary>
     internal sealed class RoomUsage
     {
+        private readonly StepLoopFacts? _facts;
         private int _input;
         private int _output;
         private bool _observed;
+
+        public RoomUsage(StepLoopFacts? facts = null) => _facts = facts;
+
+        /// <summary>Folds in one seat/director turn: its tokens, and one model call when it was not a fallback.</summary>
+        public void Add(RoomTurnResult turn)
+        {
+            Add(turn.InputTokens, turn.OutputTokens);
+            if (!turn.IsError)
+                _facts?.RecordModelCall(turn.CachedInputTokens);
+        }
 
         public void Add(int? input, int? output)
         {
@@ -1292,6 +1344,7 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
         public void Add(AgentRunResult result)
         {
             Add(result.InputTokens, result.OutputTokens);
+            _facts?.RecordRun(result);
             if (PrimaryModelName is null && result.PrimaryModelName is not null)
             {
                 PrimaryProviderId = result.PrimaryProviderId;
@@ -1352,7 +1405,7 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
             int percent = (int)Math.Clamp(Math.Round(100.0 * (idx + 1) / Math.Max(1, config.ClampedMaxTurns)), 0, 100);
 
             capturedTurns.Add(result);
-            usage?.Add(result.InputTokens, result.OutputTokens);
+            usage?.Add(result);
 
             if (result.InputTokens.HasValue || result.OutputTokens.HasValue)
             {
@@ -1510,6 +1563,145 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
     }
 
     /// <summary>
+    /// The opt-in team path (<c>TeamMode</c>): the room as a group of one craft on S17's team machinery. The persona seats are the
+    /// director's advisers (asked once each, read-only), the director opens and closes, and the transcript it leaves goes through
+    /// the same synthesis as a group-chat room, so the structured decision (and VideoCompile) is unchanged. A failed session
+    /// degrades exactly as a failed room does (the caller's FallbackToSolo handling).
+    /// </summary>
+    private async Task<RoomRunResult> RunRoomAsTeamAsync(
+        StepExecutionContext context, IRoomStepConfig config, string viewJson, HashSet<string> offeredIds,
+        string? conveneAgenda, RoomUsage? usage)
+    {
+        CancellationToken ct = context.CancellationToken;
+        List<EditRoomSeat> seats = config.EffectiveSeats.ToList();
+        int turnCounter = 0;
+        int maxTurns = Math.Max(2, seats.Count + 2);
+        long? hold = context.CreditHoldMillis;
+
+        TeamRoster rosterForNames = RoomTeamPlan.BuildRoster(seats.Select(s => s.Name).ToList());
+        Dictionary<string, string> names = new(StringComparer.Ordinal) { [RoomTeamPlan.DirectorRole] = DirectorSeatName };
+        for (int i = 0; i < seats.Count; i++)
+            names[rosterForNames.Advisers[i].Role] = seats[i].Name;
+        long eventSequence = RoomTeamPlan.EventSequenceBase(context.Step.StepOrder);
+
+        async Task PublishTeamEventAsync(WorkflowTeamEventKind kind, string author, string text)
+        {
+            if (TeamEvents is null)
+                return;
+            await TeamEvents.PublishAsync(
+                context.Execution.Id, Interlocked.Increment(ref eventSequence), kind, author, text, names, ct);
+        }
+
+        int cumulativeInputTokens = 0;
+        int cumulativeOutputTokens = 0;
+        bool anyUsageObserved = false;
+
+        async Task OnTurn(RoomTurnResult result)
+        {
+            string role = string.Equals(result.SeatName, DirectorSeatName, StringComparison.Ordinal)
+                ? RoomTeamPlan.DirectorRole
+                : names.FirstOrDefault(kv => kv.Value == result.SeatName).Key ?? result.SeatName;
+            await PublishTeamEventAsync(WorkflowTeamEventKind.Turn, role, result.Text);
+            int idx = turnCounter++;
+            bool isDirector = string.Equals(result.SeatName, DirectorSeatName, StringComparison.Ordinal);
+            usage?.Add(result);
+
+            if (result.InputTokens.HasValue || result.OutputTokens.HasValue)
+            {
+                anyUsageObserved = true;
+                cumulativeInputTokens += result.InputTokens ?? 0;
+                cumulativeOutputTokens += result.OutputTokens ?? 0;
+            }
+
+            await context.ReportProgressAsync(
+                BuildTurnProgressLabel(isDirector, result.SeatName, idx + 1, maxTurns),
+                (int)Math.Clamp(Math.Round(100.0 * (idx + 1) / maxTurns), 0, 100),
+                tokensUsedSoFar: anyUsageObserved ? cumulativeInputTokens + cumulativeOutputTokens : null,
+                inputTokensSoFar: anyUsageObserved ? cumulativeInputTokens : null,
+                outputTokensSoFar: anyUsageObserved ? cumulativeOutputTokens : null);
+            if (config.StreamTurns)
+            {
+                await context.ReportChatTurnAsync(
+                    idx, maxTurns, result.SeatName, isDirector ? "director" : "editor", result.Text,
+                    ExtractIdMentions(result.Text, offeredIds));
+            }
+        }
+
+        string openingMessage = context.WithRetryGuidance(context.WithUserRequest(BuildOpeningMessage(viewJson)));
+        if (!string.IsNullOrWhiteSpace(conveneAgenda))
+            openingMessage = $"{openingMessage}\n\n{conveneAgenda}";
+
+        RoomTurnResult? lastResult = null;
+        Task Capture(RoomTurnResult r)
+        {
+            lastResult = r;
+            return Task.CompletedTask;
+        }
+
+        AIAgent directorInner = await BuildInnerAgentAsync(DirectorAgentType, config.DirectorAgentDefinitionId, ct);
+        RoomSeatAgent director = new(
+            directorInner, DirectorSeatName, DirectorTurnDirective, config.DirectorTemperature,
+            Math.Max(16, config.MaxTurnTokens), config.ReasoningEffort, Capture);
+        List<RoomSeatAgent> seatAgents = [];
+        foreach (EditRoomSeat seat in seats)
+        {
+            AIAgent inner = await BuildInnerAgentAsync(SeatAgentType, seat.AgentDefinitionId, ct);
+            seatAgents.Add(new RoomSeatAgent(
+                inner, seat.Name, BuildSeatDirective(seat), config.Temperature, Math.Max(16, config.MaxTurnTokens),
+                config.ReasoningEffort, Capture));
+        }
+
+        async Task<RoomTurnResult> TurnAsync(RoomSeatAgent agent, string seatName, string prompt, IReadOnlyList<ChatMessage> transcript, CancellationToken token)
+        {
+            lastResult = null;
+            List<ChatMessage> messages = [new ChatMessage(ChatRole.User, openingMessage)];
+            messages.AddRange(transcript);
+            messages.Add(new ChatMessage(ChatRole.User, prompt));
+            await agent.RunAsync(messages, cancellationToken: token);
+            return lastResult ?? new RoomTurnResult(seatName, string.Empty, true, TimeSpan.Zero);
+        }
+
+        TeamRoster roster = RoomTeamPlan.BuildRoster(seats.Select(s => s.Name).ToList());
+        TeamStepConfig teamConfig = RoomTeamPlan.BuildConfig(seats.Count, config.ClampedMaxTurns, hold, config.MaxSynthesisAttempts);
+
+        var runner = new RoomTeamTurnRunner(
+            (kind, transcript, token) => TurnAsync(
+                director, DirectorSeatName,
+                kind == TeamTurnKind.Close
+                    ? "Close the room now: state the decision you will take, using the advisers' views above."
+                    : "Open the room: state the plan, then wait for your advisers' views.",
+                transcript, token),
+            (index, question, transcript, token) => TurnAsync(seatAgents[index], seats[index].Name, question, transcript, token),
+            OnTurn, TeamTurnRunner.ReadSpend, metered: hold is > 0,
+            ceilingMillis: teamConfig.SessionCeilingMillis < RoomTeamPlan.UnmeteredCeilingMillis ? teamConfig.SessionCeilingMillis : null,
+            askWorstMillis: hold is > 0 ? RoomTeamPlan.CallShareMillis(hold.Value, seats.Count, config.MaxSynthesisAttempts) : 0);
+
+        using CancellationTokenSource roomCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        roomCts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(config.RoomTimeoutSeconds, 1, MaxRoomTimeoutSeconds)));
+        await context.ReportProgressAsync($"Starting {RoomDisplayName.ToLowerInvariant()}", 0);
+
+        string terminationReason = "team-done";
+        if (RoomTeamPlan.HoldEndsSession(hold))
+            return new RoomRunResult([], "credit_ceiling", []);
+        try
+        {
+            TeamSessionResult result = await new TeamSessionRunner(teamConfig, roster, runner).RunAsync([], roomCts.Token);
+            if (result.Verdict != TeamVerdict.Done)
+                terminationReason = result.Reason;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            terminationReason = "timeout";
+        }
+
+        return new RoomRunResult(runner.Transcript, terminationReason, runner.Turns);
+    }
+
+    /// <summary>
     /// Resolves this run's advisory decision client — the exact pattern
     /// <see cref="Decision.DecisionGate"/> uses (resolver, then client factory, both keyed on the
     /// Decision capability) — or null when the room did not opt in, no provider is configured, or
@@ -1570,19 +1762,19 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
     private async Task<AIAgent> BuildInnerAgentAsync(AgentType agentType, Guid? agentDefinitionId, CancellationToken ct)
     {
         IChatClient chatClient = await ChatClients.GetAsync(agentType, agentDefinitionId, ct);
-        IReadOnlyList<AIFunction> tools = GetRoomTurnTools(agentType);
+        IReadOnlyList<AIFunction> tools = AnalysisReadAmbient.Augment(GetRoomTurnTools(agentType), agentType);
         // The run's editing style reaches every room participant too (docs/editing-styles.md):
         // the charter is unchanged when the run has no style. The pinned design and product
         // profile (docs/design-system.md) follow the style in that order.
         // The dailies room's judges are also told which project subjects the takes show (docs/design/avatar-objects.md).
         return chatClient.AsAIAgent(
-            instructions: Services.Avatars.ProjectSubjectsAmbient.Decorate(
+            instructions: AnalysisReadAmbient.Decorate(Services.Avatars.ProjectSubjectsAmbient.Decorate(
                 DesignSystemAmbient.Decorate(
                     Services.Styles.StyleNudgeService.Append(
                         RunStyleAmbient.Decorate(RunBriefAmbient.Decorate(RoomCharterPrompt, agentType), agentType),
                         RoomRunNudge(agentType)),
                     agentType),
-                agentType),
+                agentType), agentType),
             name: agentType.ToString(),
             tools: tools.Cast<AITool>().ToList());
     }
@@ -1593,7 +1785,7 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
 
     private async Task<(TDecision? Decision, int Attempts, string? Error, bool PolicyRetried)> SynthesizeDecisionAsync(
         StepExecutionContext context, IRoomStepConfig config, string viewJson, IReadOnlyList<ChatMessage> transcript,
-        JsonNode? viewRoot, HashSet<string> offeredIds, RoomUsage usage)
+        JsonNode? viewRoot, HashSet<string> offeredIds, RoomUsage usage, ITimelineHost? writeHost = null)
     {
         IReelBoltAgent? director = AgentRegistry.GetByType(DirectorAgentType, config.DirectorAgentDefinitionId);
         if (director is null)
@@ -1621,7 +1813,16 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
             AgentRunResult result;
             try
             {
-                result = await director.RunAsync(prompt, config.DirectorAgentDefinitionId, context.CancellationToken);
+                // Only this run may write, and only what it writes counts: whatever the host buffered before (a seat that somehow
+                // wrote, an earlier attempt) is dropped first, so a retry never lands on top of the attempt before it.
+                using (IDisposable? write = writeHost is null ? null : TimelineStepAmbient.Enter(writeHost))
+                {
+                    writeHost?.ResetPending();
+                    result = await director.RunAsync(prompt, config.DirectorAgentDefinitionId, context.CancellationToken);
+                    if (await RunTimeline.ColoristDirectWrite.WrittenAsync() is { Count: > 0 } written)
+                        result = ReconcileDirectWrite(result, written);
+                }
+
                 usage.Add(result);
             }
             catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
@@ -1946,7 +2147,8 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
 
     private StepExecutionResult Failure(
         StepExecutionContext context, Stopwatch sw, string code, string message,
-        string? artifactStorageKey = null, string? chatTranscriptJson = null, RoomUsage? usage = null)
+        string? artifactStorageKey = null, string? chatTranscriptJson = null, RoomUsage? usage = null, bool retryable = true,
+        string? userMessage = null)
     {
         Logger.LogWarning("{RoomKind} step {StepOrder} failed: [{Code}] {Message}", RoomKind, context.Step.StepOrder, code, message);
 
@@ -1969,8 +2171,10 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
             PrimaryModelName = usage?.PrimaryModelName,
             Status = StepStatus.Failed,
             ErrorDetails = message,
+            UserMessage = userMessage,
             ArtifactStorageKey = artifactStorageKey,
-            ChatTranscriptJson = chatTranscriptJson
+            ChatTranscriptJson = chatTranscriptJson,
+            Retryable = retryable
         };
     }
 

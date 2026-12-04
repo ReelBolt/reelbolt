@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ReelBolt.Shared.Editing;
+using ReelBolt.Shared.Editing.Silence;
 
 namespace ReelBolt.Inference.Api.Controllers.Dto;
 
@@ -35,10 +36,20 @@ public sealed record CreateEditTimelineRequest(
 /// TypeScript on the client (initiative editor-v2-123, frontend E-202).
 /// </param>
 /// <param name="Document">The complete post-edit document, replacing the stored one on success.</param>
+/// <param name="ChangeSetId">
+/// Optional: the staged AI-assist change set this save applies. It is marked accepted in the SAME transaction, and only when this
+/// write commits on the change set's own base revision (so the set was applied, not merely clicked).
+/// </param>
+/// <param name="ChangeSetSeen">
+/// Optional, with <paramref name="ChangeSetId"/>: for a set an assistant staged over MCP, how many actions it held when the person loaded
+/// it. Only those are accepted; actions added after are kept as a new pending set.
+/// </param>
 public sealed record PatchEditTimelineRequest(
     int BaseRevision,
     JsonElement? Ops,
-    EditTimeline? Document);
+    EditTimeline? Document,
+    Guid? ChangeSetId = null,
+    int? ChangeSetSeen = null);
 
 /// <summary>
 /// One entry of the lightweight list response — deliberately WITHOUT the document, which is the
@@ -78,6 +89,9 @@ public sealed record EditTimelineResponse(
     // (the Edit permission PATCH checks). A viewer-role member reads false; the document still loads.
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     bool? CanEdit = null,
+    /// <summary>GET/PATCH only: attached items whose catalogue anchor no enabled clip plays right now, derived on read; the item stays at its own frame. <c>null</c> (omitted) elsewhere, <c>[]</c> when every attachment is placed.</summary>
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<UnplacedAnchorResponse>? UnplacedAnchors = null,
     // Import only (omitted elsewhere): clips whose media is not in this project, left as a hole + an "Offline: name" marker
     // (itemId = that marker's id). JSON: offline: [{ itemId, name, reason }], [] when none. Always [] under ?strict=true.
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -89,7 +103,18 @@ public sealed record EditTimelineResponse(
     // Import only (R12.3): names several project files share and nothing tells apart, left offline rather than guessed.
     // JSON: ambiguous: [{ name, candidates: [{ fileId, name, durationSec?, sizeBytes }] }].
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<EditTimelineAmbiguousMedia>? Ambiguous = null);
+    IReadOnlyList<EditTimelineAmbiguousMedia>? Ambiguous = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    int? SourceRevision = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? SourceVersion = null,
+    /// <summary>
+    /// POST only: set when the seed opened although the film's effects could not be carried over. <c>NoTimeline</c> (an
+    /// old-engine compile has no settings to judge), <c>TimelineGone</c> (the stored timeline or revision was deleted or
+    /// purged) or <c>NotAvailable</c> (the run timeline is not available). The editor shows it; the footage is the original.
+    /// </summary>
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? SeedWarning = null);
 
 /// <summary>
 /// One clip an OTIO import left offline. <paramref name="Reason"/> is <c>notFound</c>, <c>ambiguous</c> or
@@ -140,6 +165,9 @@ public static class InterchangeScope
 
 /// <summary>One manifest item the seeder left off: <paramref name="Reason"/> is <c>source_unresolved</c> or <c>asset_unresolved</c>.</summary>
 public sealed record UnplacedTimelineItemResponse(string Track, string ItemId, string? Label, string Reason);
+
+/// <summary>An attached item whose catalogue anchor has no placement at read time; the item is still at its own frame.</summary>
+public sealed record UnplacedAnchorResponse(Guid ItemId, string AnchorId, string Reason);
 
 /// <summary>
 /// Body of a <c>409 Conflict</c>: the revision the caller must rebase onto. Carried by both the
@@ -373,7 +401,7 @@ public sealed record ImportEditTimelineRequest(string? Name, System.Text.Json.Js
 public sealed record EditTimelineImportRefusedResponse(string Message, IReadOnlyList<string> Errors, IReadOnlyList<string> UnresolvedUrls);
 
 /// <summary>P8: body of <c>POST …/edit-timelines/{id}/proposals</c> — which assist agent, over which range (defaults to the in/out marks, then the whole timeline), with an optional brief.</summary>
-public sealed record EditProposalRequest(string Agent, EditRange? Range, string? Brief);
+public sealed record EditProposalRequest(string Agent, EditRange? Range, string? Brief, JsonElement? Launch = null);
 
 /// <summary>P8: one accept-or-reject unit of a proposal: the TS-engine ops it compiles to and the items it touches.</summary>
 public sealed record EditProposalGroupResponse(
@@ -399,7 +427,12 @@ public sealed record EditProposalResponse(
     Guid ProposalId, string Agent, string Summary, IReadOnlyList<EditProposalGroupResponse> Groups, IReadOnlyList<string> Rejected,
     string? ModelLabel = null, EditProposalDisclosure? Disclosure = null,
     EditProposalGroundingResponse? Grounding = null, bool AnalysisAvailable = false,
-    EditProposalDidResponse? Did = null, EditProposalAskedResponse? Asked = null, int SwapsRefused = 0, EditProposalNeedsAnalysisResponse? NeedsAnalysis = null);
+    EditProposalDidResponse? Did = null, EditProposalAskedResponse? Asked = null, int SwapsRefused = 0, EditProposalNeedsAnalysisResponse? NeedsAnalysis = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    EditProposalHostResponse? EditorHost = null);
+
+/// <summary>The editor-host disclosure (only when a helper ran as the real agent): what it may read before, and counts of what it read and staged after. Words and counts, never ids.</summary>
+public sealed record EditProposalHostResponse(string MayRead, int Rounds, int Reads, int Writes, int Refused);
 
 /// <summary>R11.2: how much of the range the model's facts cover. <c>Level</c>: transcriptAndShots | transcriptOnly | shotsOnly | namesOnly; <c>Note</c> is one plain sentence.</summary>
 public sealed record EditProposalGroundingResponse(string Level, int ClipsWithFacts, int ClipsTotal, string Note);
@@ -485,3 +518,102 @@ public sealed record NameEditTimelineVersionRequest(string? Name);
 
 /// <summary>Body of the <c>409 HANDOFF_TOO_LARGE</c> a hand-off with media answers over the size or file cap.</summary>
 public sealed record HandOffTooLargeResponse(string Code, string Message, long TotalBytes, long CapBytes);
+
+/// <summary>
+/// Body of <c>POST edit-timelines/{id}/silence-trim</c>: the revision the trim was made from, the shared
+/// silence policy, and an optional scope narrowing which sources it may touch.
+/// </summary>
+public sealed record SilenceTrimTimelineRequest(
+    int BaseRevision,
+    SilenceTrimPolicyRequest? Policy,
+    SilenceTrimScopeRequest? Scope = null);
+
+/// <summary>
+/// The shared <see cref="SilencePolicy"/> as the wire carries it: the mode and the three millisecond
+/// bounds, with the shared defaults applied when a bound is absent. <c>Mode</c> and <c>Sides</c>
+/// stay unstructured JSON so the boundary can refuse an integer or an unknown name with the field
+/// that failed, instead of letting a number reach the planner.
+/// </summary>
+public sealed record SilenceTrimPolicyRequest(
+    JsonElement? Mode = null,
+    int? MinSilenceMs = null,
+    int? PadMs = null,
+    int? MaxGapMs = null,
+    JsonElement? Sides = null)
+{
+    /// <summary>Reads the policy, refusing any mode or side that is not a defined enum member name.</summary>
+    public bool TryToPolicy(out SilencePolicy policy, out string? field, out string? message)
+    {
+        if (!TryReadEnum(Mode, "policy.mode", SilenceTrimMode.Remove, out SilenceTrimMode mode, out message))
+        {
+            policy = new SilencePolicy();
+            field = "policy.mode";
+            return false;
+        }
+
+        if (!TryReadEnum(Sides, "policy.sides", SilenceSides.Both, out SilenceSides sides, out message))
+        {
+            policy = new SilencePolicy();
+            field = "policy.sides";
+            return false;
+        }
+
+        field = null;
+        policy = new SilencePolicy(
+            mode,
+            MinSilenceMs ?? 300,
+            PadMs ?? 0,
+            MaxGapMs ?? 0,
+            sides);
+        return true;
+    }
+
+    private static bool TryReadEnum<TEnum>(
+        JsonElement? element,
+        string field,
+        TEnum fallback,
+        out TEnum value,
+        out string? message)
+        where TEnum : struct, Enum
+    {
+        value = fallback;
+        message = null;
+        if (element is not { } json) return true;
+
+        string names = string.Join(", ", Enum.GetNames<TEnum>());
+        if (json.ValueKind != JsonValueKind.String || json.GetString() is not { } text)
+        {
+            message = $"{field} must be one of {names} as a string";
+            return false;
+        }
+
+        string? name = Enum.GetNames<TEnum>()
+            .FirstOrDefault(candidate => string.Equals(candidate, text, StringComparison.OrdinalIgnoreCase));
+        if (name is null)
+        {
+            message = $"{field} must be one of {names}";
+            return false;
+        }
+
+        value = Enum.Parse<TEnum>(name, ignoreCase: true);
+        return true;
+    }
+}
+
+/// <summary>Which sources the trim may touch. A null or empty <c>mediaRefs</c> means every source the timeline uses.</summary>
+public sealed record SilenceTrimScopeRequest(IReadOnlyList<string>? MediaRefs = null);
+
+/// <summary>What the silence trim wrote: the new revision, whether anything changed, and the planner's honest report.</summary>
+public sealed record SilenceTrimTimelineResponse(
+    int Revision,
+    bool Applied,
+    SilenceTrimReport Report);
+
+/// <summary>
+/// A staged AI-assist change set (<c>GET …/proposals/change-sets</c>). <c>State</c>: pending | accepted | rejected | failed |
+/// expired | running. <c>Proposal</c> is the exact body the proposal route answers (what the client hands to <c>applyProposal</c>);
+/// it is present for pending change sets only. <c>Stale</c> is true when the timeline moved on since <c>BaseRevision</c>: the client must review, never apply in one click.
+/// </summary>
+public sealed record EditChangeSetResponse(
+    Guid Id, string Agent, int BaseRevision, string State, DateTime CreatedAt, DateTime? ExpiresAt,
+    System.Text.Json.JsonElement? Proposal, bool Stale = false, System.Text.Json.JsonElement? Launch = null, string? ClientLabel = null);

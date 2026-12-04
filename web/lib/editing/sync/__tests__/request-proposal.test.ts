@@ -28,7 +28,7 @@ describe('requestEditProposal', () => {
     fetchMock.mockResolvedValueOnce(json(202, RUNNING)).mockResolvedValueOnce(json(202, RUNNING)).mockResolvedValueOnce(json(200, PROPOSAL));
     const r = run();
     await vi.advanceTimersByTimeAsync(4000);
-    expect(await r).toEqual({ v: PROPOSAL });
+    expect(await r).toEqual({ v: { ...PROPOSAL, changeSetId: 'j1' } });
     expect(String(fetchMock.mock.calls[0][0])).toContain('/proposals?background=true');
     expect(String(fetchMock.mock.calls[2][0])).toContain('/proposals/jobs/j1');
   });
@@ -53,7 +53,7 @@ describe('requestEditProposal', () => {
     fetchMock.mockResolvedValueOnce(json(202, RUNNING)).mockRejectedValueOnce(new TypeError('net')).mockResolvedValueOnce(json(503, {})).mockResolvedValueOnce(json(200, PROPOSAL));
     const r = run();
     await vi.advanceTimersByTimeAsync(6000);
-    expect(await r).toEqual({ v: PROPOSAL });
+    expect(await r).toEqual({ v: { ...PROPOSAL, changeSetId: 'j1' } });
   });
 
   it('rejects after three consecutive poll failures', async () => {

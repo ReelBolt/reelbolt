@@ -46,6 +46,7 @@ public static class GradeFilterBuilder
         {
             if (!node.Enabled) continue;
             List<string> correction = [];
+            if (ProgramChain(node) is { } programChain) correction.Add(programChain);
             if (node.Primaries is { } p && !p.IsIdentity()) correction.AddRange(Primaries(p));
             if (node.Curves is { } c && !c.IsIdentity()) correction.Add(Curves(c));
             if (node.Lut is { } lut && lut.Intensity > 0)
@@ -173,7 +174,7 @@ public static class GradeFilterBuilder
     public static bool IsActive(GradeStack? stack)
     {
         if (stack is null || !stack.Enabled || stack.Nodes is not { Count: > 0 } nodes) return false;
-        return nodes.Any(n => n.Enabled && ((n.Primaries is { } p && !p.IsIdentity()) || (n.Curves is { } c && !c.IsIdentity()) || (n.Lut is { } l && l.Intensity > 0)));
+        return nodes.Any(n => n.Enabled && (ProgramChain(n) is not null || (n.Primaries is { } p && !p.IsIdentity()) || (n.Curves is { } c && !c.IsIdentity()) || (n.Lut is { } l && l.Intensity > 0)));
     }
 
     private static IEnumerable<string> Primaries(GradePrimaries p)
@@ -279,7 +280,7 @@ public static class GradeFilterBuilder
         foreach (ClipEffect effect in effects)
         {
             if (!effect.Enabled) continue;
-            double a = Math.Clamp(double.IsFinite(effect.Amount) ? effect.Amount : 0, 0, effect.Type == "blur" ? EditTimelineValidator.MaxBlurAmount : 1);
+            double a = RegionFilterGraphBuilder.ClampEffectAmount(effect);
             if (a == 0) continue;
             switch (effect.Type)
             {
@@ -407,6 +408,35 @@ public static class GradeFilterBuilder
             "card" => ("x=(w-text_w)/2:y=(h-text_h)/2", $"box=1:boxcolor=black@0.8:boxborderw={pad * 3}"),
             _ => ("x=(w-text_w)/2:y=(h-text_h)/2", "borderw=2:bordercolor=black@0.6"),
         };
+    }
+
+    private const string ProgramNodePrefix = "program-grade|";
+
+    /// <summary>
+    /// S12: the program grade words (<c>settings.program.grade</c>: Look/Strength/ShadowTone/HighlightTone, capitalised as the
+    /// compile spells them) as a marker grade node. It carries no primaries: <see cref="Build"/> renders it with the compile's
+    /// own <c>ColorGradeFilterBuilder.BuildFilterChain</c>, so the filters are the compile's byte for byte, and the node's name
+    /// (the four words) is what the region hash sees. Null for "None" or an unknown look, where the compile applies nothing.
+    /// </summary>
+    public static GradeNode? ProgramNode(string? look, string? strength, string? shadowTone, string? highlightTone)
+    {
+        if (ColorGradeFilterBuilder.BuildFilterChain(look, strength, shadowTone, highlightTone) is null) return null;
+        string name = $"{ProgramNodePrefix}{look}|{ColorGradeFilterBuilder.NormalizeStrength(strength)}|{ColorGradeFilterBuilder.NormalizeShadowTone(shadowTone)}|{ColorGradeFilterBuilder.NormalizeHighlightTone(highlightTone)}";
+        return new GradeNode(ProgramNodeId(name), name);
+    }
+
+    private static Guid ProgramNodeId(string name) =>
+        new(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(name)).AsSpan(0, 16));
+
+    /// <summary>True for a program-grade marker node (its id matches its words).</summary>
+    public static bool IsProgramNode(GradeNode node) => ProgramChain(node) is not null;
+
+    /// <summary>The compile's filter chain when <paramref name="node"/> is a program-grade marker (its id must match its words), else null.</summary>
+    private static string? ProgramChain(GradeNode node)
+    {
+        if (!node.Name.StartsWith(ProgramNodePrefix, StringComparison.Ordinal) || node.Id != ProgramNodeId(node.Name)) return null;
+        string[] words = node.Name[ProgramNodePrefix.Length..].Split('|');
+        return words.Length == 4 ? ColorGradeFilterBuilder.BuildFilterChain(words[0], words[1], words[2], words[3]) : null;
     }
 
     private static string EscapePath(string path) => path.Replace("\\", "/").Replace("'", @"'\''").Replace(":", @"\:");

@@ -39,6 +39,7 @@ import {
 import { motionRankForClips, sourceFramesFromProbe, type MotionByFileId, type ProbeDurationsByFileId } from '@/lib/editing/beats/feeds';
 import { beatSecondsToRecordFrames } from '@/lib/editing/beats/map-to-record';
 import { fileMediaRef } from '@/lib/editing/api/media-analysis';
+import { analysisTextMsg } from '@/lib/editing/api/labels-msg';
 import { setBeatCorrection, setBeatMusicClip, useBeatChoice } from '@/lib/editing/beats/beat-choice-store';
 import { useBeatAnalysis } from '@/lib/editing/beats/use-beat-analysis';
 import { useFormat, useT } from '@/i18n';
@@ -329,6 +330,12 @@ export function CutToBeatDialog({
               </Group>
             </Stack>
           </Alert>
+        )}
+
+        {music && beat.state === 'not_applicable' && (
+          <Text size="xs" c="dimmed" role="status" data-testid="cut-to-beat-not-applicable">
+            {beat.reason && beat.reason.length > 0 ? at.msg(analysisTextMsg(beat.reason)) : tx('notApplicable')}
+          </Text>
         )}
 
         {music && (beat.state === 'queued' || beat.state === 'running') && (

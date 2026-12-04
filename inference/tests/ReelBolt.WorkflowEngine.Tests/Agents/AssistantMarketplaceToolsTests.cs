@@ -602,7 +602,7 @@ public sealed class AssistantMarketplaceToolsTests
         string c = AssistantMarketplaceTools.Clean(spaces);
         clock.Stop();
 
-        clock.ElapsedMilliseconds.Should().BeLessThan(500);
+        clock.Elapsed.Should().BeLessThan(LoadBudget.For(0.5));
         a.Length.Should().BeLessThanOrEqualTo(AssistantMarketplaceTools.MaxCleanChars + 1);
         a.Should().EndWith("…");
         b.Length.Should().BeLessThanOrEqualTo(AssistantMarketplaceTools.MaxCleanChars + 1);

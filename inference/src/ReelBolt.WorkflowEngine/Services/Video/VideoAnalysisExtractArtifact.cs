@@ -171,7 +171,8 @@ public sealed record VideoAnalysisExtractArtifact(
                     InputProfileSource: source.InputProfileSource,
                     InputProfileIgnoredHdr: source.InputProfileIgnoredHdr,
                     InputProfileNotAppliedReason: source.InputProfileNotAppliedReason,
-                    AnalysisCopy: source.AnalysisCopy))
+                    AnalysisCopy: source.AnalysisCopy,
+                    CursorPoints: source.CursorPoints))
                 .ToList(),
             Deterministic: extract.Deterministic,
             MusicCandidates: extract.MusicCandidates,
@@ -304,6 +305,7 @@ public sealed record VideoAnalysisExtractArtifact(
                 InputProfileIgnoredHdr: source.InputProfileIgnoredHdr,
                     InputProfileNotAppliedReason: source.InputProfileNotAppliedReason,
                 AnalysisCopy: source.AnalysisCopy,
+                CursorPoints: source.CursorPoints,
                 // Not in the document: the version of the bytes this attempt staged.
                 PassSourceVersion: media[source.SourceIndex].PassSourceVersion));
         }
@@ -363,7 +365,10 @@ public sealed record VideoAnalysisExtractArtifactSource(
     bool InputProfileIgnoredHdr = false,
     string? InputProfileNotAppliedReason = null,
     /// <summary>The analysis copy this source's pixel passes read, by policy (see <see cref="VideoAnalysisExtractSource.AnalysisCopy"/>). Appended and defaulted so earlier documents still deserialize.</summary>
-    VideoAnalysisCopyPlan? AnalysisCopy = null);
+    VideoAnalysisCopyPlan? AnalysisCopy = null,
+    /// <summary>S47: derived cursor points (null when none). Appended and defaulted so earlier documents still deserialize.</summary>
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<VideoCursorPoint>? CursorPoints = null);
 
 /// <summary>
 /// A silence span, persisted flat. See <see cref="VideoAnalysisExtractArtifact"/>'s remarks: the

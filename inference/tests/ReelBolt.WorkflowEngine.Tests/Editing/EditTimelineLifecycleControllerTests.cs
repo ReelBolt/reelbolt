@@ -545,13 +545,13 @@ public class EditTimelineLifecycleControllerTests
         (await Controller(db, project.OwnerId, access: updateAccess)
             .UpdateComment(project.Id, row.Id, comment.Id, new UpdateEditTimelineCommentRequest(null, true), CancellationToken.None))
             .Result.Should().BeOfType<OkObjectResult>();
-        updateAccess.Calls.Should().Equal(ProjectPermission.View);
+        updateAccess.Calls.Should().Equal(ProjectPermission.Edit);
 
         CountingAccess deleteAccess = new(TestTenancy.Access(db, User(project.OwnerId, OrganizationRole.Member)));
         (await Controller(db, project.OwnerId, access: deleteAccess)
             .DeleteComment(project.Id, row.Id, comment.Id, CancellationToken.None))
             .Should().BeOfType<NoContentResult>();
-        deleteAccess.Calls.Should().Equal(ProjectPermission.View);
+        deleteAccess.Calls.Should().Equal(ProjectPermission.Edit);
     }
 
     // ─── The access service is consulted exactly once per action ──────────────────

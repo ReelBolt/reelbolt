@@ -312,7 +312,7 @@ export function modelSuggestions(kind: InferenceProviderKind, capability: Infere
       // Both lists come from the vendor's own OpenAPI document (api.fish.audio/openapi.json).
       return capability === 'Transcription'
         ? ['transcribe-1', 'transcribe-1-pro']
-        : ['s2.1-pro', 's2.1-pro-free', 's2-pro', 's1', 'drama-3-preview'];
+        : ['s2.1-pro', 's2.1-pro-free', 's2-pro', 's1', 'drama-3'];
     case 'FalAi':
       // fal names a model as the endpoint path itself ('fal-ai/evf-sam'), so these ids are the real
       // ones from the vendor's catalogue — a wrong one is a 404 at run time and nothing else catches
@@ -322,6 +322,7 @@ export function modelSuggestions(kind: InferenceProviderKind, capability: Infere
       if (isImageToolCapability(capability)) return [...FALAI_IMAGE_MODELS[capability]];
       if (capability === 'VideoGeneration') return [...FALAI_VIDEO_MODELS];
       if (capability === 'AudioIsolation') return ['fal-ai/elevenlabs/audio-isolation'];
+      if (capability === 'Transcription') return ['fal-ai/elevenlabs/speech-to-text/scribe-v2'];
       if (capability === 'VideoUpscale') return ['fal-ai/topaz/upscale/video', 'fal-ai/bytedance-upscaler/upscale/video'];
       if (capability === 'FrameInterpolation') return ['fal-ai/rife/video', 'fal-ai/film/video'];
       if (capability === 'VideoOutpaint') return ['fal-ai/wan-vace-14b/outpainting', 'fal-ai/luma-dream-machine/ray-2/reframe'];
@@ -463,7 +464,7 @@ export const CAPABILITIES_SERVED_BY_KIND: Record<InferenceProviderKind, readonly
     'Segmentation', 'Depth', 'VideoSegmentation', 'VideoGeneration', 'ImageGeneration', 'ImageEdit',
     ...IMAGE_JOB_CAPABILITIES,
     'MusicGeneration', 'SoundEffectGeneration', 'AudioIsolation',
-    'VideoUpscale', 'FrameInterpolation', 'VideoOutpaint', 'LipSync',
+    'VideoUpscale', 'FrameInterpolation', 'VideoOutpaint', 'LipSync', 'Transcription',
   ],
   Higgsfield: ['VideoGeneration'],
   ComfyUI: ['VideoGeneration'],
@@ -515,6 +516,7 @@ export function modelPlaceholderFor(kind: InferenceProviderKind, capability: Inf
   if (kind === 'FishAudio' && capability === 'Transcription') return 'transcribe-1';
   if (kind === 'MiniMax' && (capability === 'ImageGeneration' || capability === 'ImageEdit')) return 'image-01';
   if (kind === 'FalAi' && capability === 'VideoGeneration') return FALAI_VIDEO_MODELS[0];
+  if (kind === 'FalAi' && capability === 'Transcription') return 'fal-ai/elevenlabs/speech-to-text/scribe-v2';
   if (kind === 'FalAi' && capability === 'Depth') return DEPTH_MODELS[0];
   if (kind === 'FalAi' && isImageToolCapability(capability)) return FALAI_IMAGE_MODELS[capability][0];
   return kindModelPlaceholder;

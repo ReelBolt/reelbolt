@@ -313,6 +313,8 @@ public class ResolvedProviderFingerprintTests
             .Should().ContainSingle().Which.Capability.Should().Be(InferenceProviderCapability.Decision);
         StepProviderReferences.Extract(StepType.ColorGradeRoom, colorGradeRoomConfigJson: $$"""{"conveneProviderId":"{{quoted}}"}""")
             .Should().ContainSingle().Which.Capability.Should().Be(InferenceProviderCapability.Decision);
+        StepProviderReferences.Extract(StepType.DailiesRoom, dailiesRoomConfigJson: $$"""{"conveneProviderId":"{{quoted}}"}""")
+            .Should().ContainSingle().Which.Capability.Should().Be(InferenceProviderCapability.Decision);
 
         // An Agent step's provider is its AgentDefinition's, not any config field; a config that
         // names nothing and a config that will not parse both yield no references rather than

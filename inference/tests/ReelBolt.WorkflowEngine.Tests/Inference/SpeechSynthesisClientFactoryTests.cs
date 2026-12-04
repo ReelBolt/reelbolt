@@ -7,6 +7,7 @@ using System.Net.Http;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
+using ReelBolt.WorkflowEngine.Tests.TestSupport;
 using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests.Inference;
@@ -91,14 +92,12 @@ public class SpeechSynthesisClientFactoryTests
     [Fact]
     public async Task Get_produces_a_client_that_does_not_follow_a_302_redirect()
     {
-        int port = ReserveFreeLoopbackPort();
-        using HttpListener listener = new();
-        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-        listener.Start();
+        using LoopbackHttpListener bound = LoopbackHttpListener.Start();
+        int port = bound.Port;
 
         Task server = Task.Run(async () =>
         {
-            HttpListenerContext context = await listener.GetContextAsync();
+            HttpListenerContext context = await bound.Listener.GetContextAsync();
             context.Response.StatusCode = 302;
             context.Response.Headers["Location"] = "http://169.254.169.254/";
             context.Response.Close();
@@ -127,22 +126,8 @@ public class SpeechSynthesisClientFactoryTests
         }
         finally
         {
-            listener.Stop();
+            bound.Stop();
         }
-    }
-
-    /// <summary>
-    /// Binds an ephemeral loopback port and releases it, so HttpListener can be given a port the
-    /// OS is not otherwise handing out. The window between release and rebind is a few
-    /// microseconds and the port is on the loopback interface only.
-    /// </summary>
-    private static int ReserveFreeLoopbackPort()
-    {
-        TcpListener probe = new(IPAddress.Loopback, 0);
-        probe.Start();
-        int port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-        return port;
     }
 
     private static ResolvedSpeechSynthesisProvider MakeProvider(

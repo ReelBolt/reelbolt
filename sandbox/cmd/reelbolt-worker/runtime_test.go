@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // TestRuntimeRefusesAJobTypeItDidNotAdvertise pins the two refusals New can

@@ -16,6 +16,7 @@ using Moq;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.IntegrationEvents;
+using ReelBolt.Shared.Workflows;
 using ReelBolt.WorkflowEngine.Consumers;
 using ReelBolt.WorkflowEngine.Data;
 using ReelBolt.WorkflowEngine.Services.Storage;
@@ -64,6 +65,68 @@ public class MediaAnalysisEngineTests
     }
 
     [Fact]
+    public void Measured_confidence_and_gaps_round_trip_through_the_stored_transcript()
+    {
+        MediaAnalysisKindOutcome outcome = MediaAnalysisService.TranscriptOutcome(
+            [],
+            [new TranscriptWord("hi", 0.1, 0.4, Confidence: 0.82), new TranscriptWord("there", 0.5, 0.9)],
+            "en", 60, [new TranscriptGap(1.0, 1.5), new TranscriptGap(2.0, 2.5)]);
+
+        AnalysisTranscriptResult stored = JsonSerializer.Deserialize<AnalysisTranscriptResult>(outcome.ResultJson!, MediaAnalysisJson.Options)!;
+        stored.Words.Select(w => w.Confidence).Should().Equal(new double?[] { 0.82, null });
+        stored.Gaps.Should().Equal(new AnalysisGap(1.0, 1.5), new AnalysisGap(2.0, 2.5));
+        stored.Gaps![0].DurationSec.Should().Be(0.5);
+        outcome.SummaryJson.Should().Contain("\"gapCount\":2");
+
+        AnalysisTranscriptResult again = JsonSerializer.Deserialize<AnalysisTranscriptResult>(
+            MediaAnalysisJson.Serialize(stored), MediaAnalysisJson.Options)!;
+        again.Words.Should().Equal(stored.Words);
+        again.Gaps.Should().Equal(stored.Gaps);
+    }
+
+    [Fact]
+    public void A_transcript_row_written_before_confidence_and_gaps_reads_both_as_absent()
+    {
+        const string old =
+            """{"language":"en","truncated":false,"words":[{"text":"hi","startSec":0.1,"endSec":0.4,"estimated":false}]}""";
+
+        AnalysisTranscriptResult stored = JsonSerializer.Deserialize<AnalysisTranscriptResult>(old, MediaAnalysisJson.Options)!;
+
+        stored.Words.Should().ContainSingle();
+        stored.Words[0].Confidence.Should().BeNull();
+        stored.Gaps.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Chunked_measured_gaps_are_stored_at_absolute_times()
+    {
+        string dir = Directory.CreateTempSubdirectory("analysis-test").FullName;
+        try
+        {
+            Rig rig = new(new MediaProbeResult(18, 30, 1, 1280, 720, "h264", "aac", 48000));
+            rig.Audio.Setup(a => a.ExtractWavAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Returns<string, string, CancellationToken>((_, wav, _) => { File.WriteAllBytes(wav, new byte[10_000_000]); return Task.CompletedTask; });
+            rig.Audio.Setup(a => a.ExtractWavRangeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<double>(), It.IsAny<double>(), It.IsAny<CancellationToken>()))
+                .Returns<string, string, double, double, CancellationToken>((_, chunk, _, _, _) => { File.WriteAllBytes(chunk, new byte[1000]); return Task.CompletedTask; });
+            rig.Client.SetupSequence(c => c.TranscribeAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string?>(), true, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TranscriptResult("a", [], [new TranscriptWord("a", 0.2, 0.8)], "en", [new TranscriptGap(1.0, 1.5)]))
+                .ReturnsAsync(new TranscriptResult("b", [], [new TranscriptWord("b", 0.2, 0.8)], "en", [new TranscriptGap(1.0, 1.25)]));
+
+            MediaAnalysisKindOutcome outcome = (await rig.Service.AnalyseAsync(
+                Path.Combine(dir, "s.mp4"), ["transcript"], "en", null, null, default)).Single();
+
+            AnalysisTranscriptResult stored = JsonSerializer.Deserialize<AnalysisTranscriptResult>(outcome.ResultJson!, MediaAnalysisJson.Options)!;
+            stored.Gaps.Should().Equal(new AnalysisGap(1.0, 1.5), new AnalysisGap(10.0, 10.25));
+            rig.Audio.Verify(a => a.ExtractWavRangeAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<double>(), It.IsAny<double>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public async Task Free_kinds_run_the_detectors_and_never_touch_the_transcription_provider()
     {
         Rig rig = new(VideoWithAudio);
@@ -87,12 +150,37 @@ public class MediaAnalysisEngineTests
     [InlineData("silent", "silence", MediaAnalysisService.NoAudio)]
     [InlineData("silent", "transcript", MediaAnalysisService.NoAudio)]
     [InlineData("silent", "beats", MediaAnalysisService.NoAudio)]
-    public async Task A_file_without_the_stream_fails_with_a_plain_sentence(string shape, string kind, string expected)
+    public async Task A_file_without_the_stream_is_not_applicable_with_a_plain_sentence(string shape, string kind, string expected)
     {
         Rig rig = new(shape == "audio" ? AudioOnly : SilentVideo);
         MediaAnalysisKindOutcome outcome = (await rig.Service.AnalyseAsync("/tmp/x.mp4", [kind], null, null, null, default)).Single();
         outcome.Ok.Should().BeFalse();
+        outcome.NotApplicable.Should().BeTrue();
         outcome.Reason.Should().Be(expected);
+        outcome.MeasuredSeconds.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_silent_clip_makes_the_audio_kinds_not_applicable_and_never_calls_the_transcription_provider()
+    {
+        Rig rig = new(SilentVideo);
+        IReadOnlyList<MediaAnalysisKindOutcome> outcomes = await rig.Service.AnalyseAsync(
+            "/tmp/x.mp4", ["transcript", "silence", "beats"], "en", 90, null, default);
+
+        outcomes.Should().OnlyContain(o => o.NotApplicable && !o.Ok && o.Reason == MediaAnalysisService.NoAudio);
+        rig.Providers.Verify(p => p.ResolveTranscriptionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
+        rig.Audio.Verify(a => a.ExtractWavAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        rig.Client.Verify(c => c.TranscribeAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_pictureless_clip_makes_every_picture_kind_not_applicable()
+    {
+        Rig rig = new(AudioOnly);
+        IReadOnlyList<MediaAnalysisKindOutcome> outcomes = await rig.Service.AnalyseAsync(
+            "/tmp/x.mp4", ["shots", "motion", "events", "shot_look", "shot_captions"], null, null, null, default);
+
+        outcomes.Should().OnlyContain(o => o.NotApplicable && !o.Ok && o.Reason == MediaAnalysisService.NoVideo);
     }
 
     [Fact]
@@ -194,10 +282,12 @@ public class MediaAnalysisEngineTests
     }
 
     [Fact]
-    public async Task The_events_kind_on_an_audio_only_file_fails_with_a_plain_sentence()
+    public async Task The_events_kind_on_an_audio_only_file_is_not_applicable_with_a_plain_sentence()
     {
         Rig rig = new(AudioOnly);
         MediaAnalysisKindOutcome outcome = (await rig.Service.AnalyseAsync("/tmp/x.mp4", ["events"], null, null, null, default)).Single();
+        outcome.NotApplicable.Should().BeTrue();
+        outcome.Ok.Should().BeFalse();
         outcome.Reason.Should().Be(MediaAnalysisService.NoVideo);
     }
 
@@ -545,6 +635,192 @@ public class MediaAnalysisEngineTests
         return stream.ToArray();
     }
 
+    // ---- shot captions: a run never makes more Vision calls than were held ----
+
+    private static string NewLocalVideo() => Path.Combine(Path.GetTempPath(), "shot-captions-tests", Guid.NewGuid().ToString("N"), "x.mp4");
+
+    private static readonly Guid CaptionOrg = Guid.NewGuid();
+
+    private static readonly ResolvedInferenceProvider PlatformVision = new(
+        Guid.NewGuid(), "vision", InferenceProviderKind.OpenAICompatible, "http://x", "m", "k", 60, IsPlatformManaged: true);
+
+    /// <summary>What the API would send for the platform model with a credit hold taken.</summary>
+    private static ShotCaptionRun HeldRun(ResolvedInferenceProvider? provider = null, Guid? org = null, Guid? ambient = null, bool held = true, bool billing = true)
+    {
+        ResolvedInferenceProvider p = provider ?? PlatformVision;
+        Guid o = org ?? CaptionOrg;
+        return new ShotCaptionRun(o, ambient ?? o, new ShotCaptionPricing(billing, held, p.ProviderId, p.ModelName, p.IsPlatformManaged));
+    }
+
+    private static Rig CaptionRig(int shotCount)
+    {
+        Rig rig = new(VideoWithAudio);
+        rig.Providers.Setup(p => p.ResolveVisionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PlatformVision);
+        rig.Shots.Setup(s => s.DetectShotsAsync(It.IsAny<string>(), It.IsAny<double>(), It.IsAny<double>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<(double StartSec, double EndSec)>)Enumerable.Range(0, shotCount).Select(i => ((double)i * 5, (double)i * 5 + 5)).ToList());
+        rig.Captioner.Setup(c => c.CaptionAsync(It.IsAny<ResolvedInferenceProvider>(), It.IsAny<ShotCaptionRequest>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ResolvedInferenceProvider _, ShotCaptionRequest r, int _, CancellationToken _) =>
+                new VideoShotCaption(r.ShotId, "A person talks.", ["person"], "talks", "room", "calm", "Medium", "Eye", [], [], "Day", "Soft", "Plain", "Centered", []));
+        return rig;
+    }
+
+    [Fact]
+    public async Task Shot_captions_with_no_held_calls_make_no_vision_calls()
+    {
+        Rig rig = CaptionRig(20);
+        foreach (int? held in new int?[] { null, 0, -3 })
+        {
+            MediaAnalysisKindOutcome outcome = (await rig.Service.AnalyseAsync(
+                NewLocalVideo(), ["shot_captions"], null, null, null, default, held, HeldRun())).Single();
+            outcome.Ok.Should().BeFalse();
+        }
+
+        rig.Captioner.Verify(c => c.CaptionAsync(It.IsAny<ResolvedInferenceProvider>(), It.IsAny<ShotCaptionRequest>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+        rig.Providers.Verify(p => p.ResolveVisionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never, "not even the provider is asked");
+    }
+
+    [Theory]
+    [InlineData(3, 20, 3)]
+    [InlineData(500, 60, 50)]
+    [InlineData(10, 4, 4)]
+    public async Task Shot_captions_never_make_more_calls_than_were_held_or_than_the_cap(int held, int shots, int expectedCalls)
+    {
+        Rig rig = CaptionRig(shots);
+        MediaAnalysisKindOutcome outcome = (await rig.Service.AnalyseAsync(
+            NewLocalVideo(), ["shot_captions"], null, null, null, default, held, HeldRun())).Single();
+
+        outcome.Ok.Should().BeTrue();
+        rig.Captioner.Invocations.Count(i => i.Method.Name == nameof(IShotCaptioner.CaptionAsync)).Should().Be(expectedCalls);
+    }
+
+    // ---- the run resolves Vision in the organization that was priced ----
+
+    private static ResolvedInferenceProvider Vision(Guid? org) => new(
+        Guid.NewGuid(), org is null ? "platform" : "byo", InferenceProviderKind.OpenAICompatible, "http://x", "m", "k", 60,
+        OrganizationId: org, IsPlatformManaged: org is null, Capability: InferenceProviderCapability.Vision);
+
+    private static void CaptionAnything(ConsumerRig rig) =>
+        rig.Captioner.Setup(c => c.CaptionAsync(It.IsAny<ResolvedInferenceProvider>(), It.IsAny<ShotCaptionRequest>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ResolvedInferenceProvider _, ShotCaptionRequest r, int _, CancellationToken _) =>
+                new VideoShotCaption(r.ShotId, "A person talks.", ["person"], "talks", "room", "calm", "Medium", "Eye", [], [], "Day", "Soft", "Plain", "Centered", []));
+
+    [Fact]
+    public async Task The_run_resolves_vision_inside_the_requests_organization_and_runs_on_the_organizations_own_model()
+    {
+        using ConsumerRig rig = new("bytes");
+        Guid org = Guid.NewGuid();
+        Guid? seenOrg = null;
+        ResolvedInferenceProvider byo = Vision(org);
+        rig.Providers.Setup(p => p.ResolveVisionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .Returns(() => { seenOrg = rig.Accessor.Current?.OrganizationId; return Task.FromResult<ResolvedInferenceProvider?>(byo); });
+        CaptionAnything(rig);
+
+        MediaAnalysisFinished finished = await rig.RunAsync(org, ["shot_captions"], heldCalls: 3, pricing: new ShotCaptionPricing(true, false, byo.ProviderId, byo.ModelName, false));
+
+        seenOrg.Should().Be(org, "the same ambient organization the API priced in");
+        finished.Outcomes.Single().Ok.Should().BeTrue();
+        rig.Captioner.Verify(c => c.CaptionAsync(byo, It.IsAny<ShotCaptionRequest>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.AtLeastOnce);
+        rig.Captioner.Verify(c => c.CaptionAsync(It.Is<ResolvedInferenceProvider>(p => p != byo), It.IsAny<ShotCaptionRequest>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+        rig.Accessor.Current.Should().BeNull("the scope is closed when the run ends");
+    }
+
+    // ---- the run refuses to spend what was not priced: one test per case ----
+
+    private static async Task<MediaAnalysisKindOutcome> RunCaptions(Rig rig, ShotCaptionRun? run) =>
+        (await rig.Service.AnalyseAsync(NewLocalVideo(), ["shot_captions"], null, null, null, default, 5, run)).Single();
+
+    private static void NothingWasAsked(Rig rig) =>
+        rig.Captioner.Verify(c => c.CaptionAsync(It.IsAny<ResolvedInferenceProvider>(), It.IsAny<ShotCaptionRequest>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+
+    [Fact]
+    public async Task A_platform_model_with_no_hold_is_refused_when_billing_is_on()
+    {
+        Rig rig = CaptionRig(4);
+        MediaAnalysisKindOutcome outcome = await RunCaptions(rig, HeldRun(held: false));
+        (outcome.Ok, outcome.Reason).Should().Be((false, MediaAnalysisService.RefusedUnheld));
+        NothingWasAsked(rig);
+    }
+
+    [Fact]
+    public async Task A_provider_other_than_the_one_priced_is_refused()
+    {
+        Rig rig = CaptionRig(4);
+        ResolvedInferenceProvider byoPriced = PlatformVision with { ProviderId = Guid.NewGuid(), IsPlatformManaged = false, OrganizationId = CaptionOrg };
+        MediaAnalysisKindOutcome outcome = await RunCaptions(rig, HeldRun(byoPriced, held: false));
+        (outcome.Ok, outcome.Reason).Should().Be((false, MediaAnalysisService.RefusedProviderChanged), "priced as the org's own key, resolved to the platform model");
+        NothingWasAsked(rig);
+
+        MediaAnalysisKindOutcome otherModel = await RunCaptions(rig, HeldRun(PlatformVision with { ModelName = "other" }));
+        otherModel.Reason.Should().Be(MediaAnalysisService.RefusedProviderChanged);
+        NothingWasAsked(rig);
+    }
+
+    [Fact]
+    public async Task An_empty_organization_is_refused()
+    {
+        Rig rig = CaptionRig(4);
+        MediaAnalysisKindOutcome outcome = await RunCaptions(rig, HeldRun(org: Guid.Empty, ambient: Guid.Empty));
+        (outcome.Ok, outcome.Reason).Should().Be((false, MediaAnalysisService.RefusedNoOrganization));
+        NothingWasAsked(rig);
+    }
+
+    [Fact]
+    public async Task A_run_with_no_ambient_organization_or_a_different_one_is_refused()
+    {
+        Rig rig = CaptionRig(4);
+        ShotCaptionRun run = HeldRun();
+        (await RunCaptions(rig, run with { AmbientOrganizationId = null })).Reason.Should().Be(MediaAnalysisService.RefusedNoTenancy);
+        (await RunCaptions(rig, run with { AmbientOrganizationId = Guid.NewGuid() })).Reason.Should().Be(MediaAnalysisService.RefusedNoTenancy);
+        NothingWasAsked(rig);
+        rig.Providers.Verify(p => p.ResolveVisionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never, "not even resolved");
+    }
+
+    [Fact]
+    public async Task A_request_that_carries_no_pricing_is_refused()
+    {
+        Rig rig = CaptionRig(4);
+        (await RunCaptions(rig, null)).Reason.Should().Be(MediaAnalysisService.RefusedNotPriced);
+        (await RunCaptions(rig, HeldRun() with { Pricing = null })).Reason.Should().Be(MediaAnalysisService.RefusedNotPriced);
+        NothingWasAsked(rig);
+    }
+
+    [Fact]
+    public async Task An_unheld_platform_model_is_allowed_when_billing_is_off()
+    {
+        Rig rig = CaptionRig(4);
+        (await RunCaptions(rig, HeldRun(held: false, billing: false))).Ok.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_consumer_with_no_execution_context_accessor_is_refused_and_asks_nothing()
+    {
+        using ConsumerRig rig = new("bytes") { NoAccessor = true };
+        rig.Providers.Setup(p => p.ResolveVisionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(PlatformVision);
+        CaptionAnything(rig);
+
+        MediaAnalysisFinished finished = await rig.RunAsync(Guid.NewGuid(), ["shot_captions"], heldCalls: 3,
+            pricing: new ShotCaptionPricing(true, true, PlatformVision.ProviderId, PlatformVision.ModelName, true));
+
+        finished.Outcomes.Single().Reason.Should().Be(MediaAnalysisService.RefusedNoTenancy);
+        rig.Captioner.Verify(c => c.CaptionAsync(It.IsAny<ResolvedInferenceProvider>(), It.IsAny<ShotCaptionRequest>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_platform_vision_model_is_what_runs_when_the_organization_has_none_of_its_own()
+    {
+        using ConsumerRig rig = new("bytes");
+        Guid org = Guid.NewGuid();
+        ResolvedInferenceProvider platform = Vision(null);
+        rig.Providers.Setup(p => p.ResolveVisionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(platform);
+        CaptionAnything(rig);
+
+        MediaAnalysisFinished finished = await rig.RunAsync(org, ["shot_captions"], heldCalls: 3, pricing: new ShotCaptionPricing(true, true, platform.ProviderId, platform.ModelName, true));
+
+        finished.Outcomes.Single().Ok.Should().BeTrue();
+        rig.Captioner.Verify(c => c.CaptionAsync(platform, It.IsAny<ShotCaptionRequest>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.AtLeastOnce);
+    }
+
     private sealed class Rig
     {
         public Mock<IMediaProbe> Probe { get; } = new();
@@ -553,6 +829,8 @@ public class MediaAnalysisEngineTests
         public Mock<IAudioExtractor> Audio { get; } = new();
         public Mock<IInferenceProviderResolver> Providers { get; } = new();
         public Mock<ITranscriptionClient> Client { get; } = new();
+        public Mock<IShotCaptioner> Captioner { get; } = new();
+        public Mock<IKeyframeExtractor> Keyframes { get; } = new();
         public bool ProviderResolved { get; init; } = true;
         public ReelBolt.WorkflowEngine.Services.Video.Events.IVideoEventDetector? Events { get; init; }
         private readonly MediaProbeResult? _probe;
@@ -578,7 +856,8 @@ public class MediaAnalysisEngineTests
                 factory.Setup(f => f.Get(It.IsAny<ResolvedTranscriptionProvider>())).Returns(Client.Object);
                 return new MediaAnalysisService(
                     Probe.Object, Silence.Object, Shots.Object, new Mock<IVideoToolRunner>().Object, Audio.Object,
-                    Providers.Object, factory.Object, Options.Create(new VideoEditingOptions()), NullLogger<MediaAnalysisService>.Instance, Events);
+                    Providers.Object, factory.Object, Options.Create(new VideoEditingOptions()), NullLogger<MediaAnalysisService>.Instance, Events,
+                    captioner: Captioner.Object, keyframes: Keyframes.Object);
             }
         }
     }
@@ -592,6 +871,9 @@ public class MediaAnalysisEngineTests
         public int SilenceCalls { get; private set; }
         public int ShotCalls { get; private set; }
         public bool DownloadFails { get; init; }
+        public Mock<IInferenceProviderResolver> Providers { get; } = new();
+        public Mock<IShotCaptioner> Captioner { get; } = new();
+        public ReelBolt.WorkflowEngine.Execution.WorkflowExecutionContextAccessor Accessor { get; } = new();
 
         public ConsumerRig(string bytes) => _bytes = bytes;
 
@@ -602,7 +884,9 @@ public class MediaAnalysisEngineTests
             db.SaveChanges();
         }
 
-        public async Task<MediaAnalysisFinished> RunAsync(Guid org, string[] kinds)
+        public bool NoAccessor { get; init; }
+
+        public async Task<MediaAnalysisFinished> RunAsync(Guid org, string[] kinds, int? heldCalls = null, ShotCaptionPricing? pricing = null)
         {
             Mock<IProjectFileWorkspace> workspace = new();
             workspace.Setup(w => w.DownloadStorageKeyToFileAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -618,17 +902,19 @@ public class MediaAnalysisEngineTests
                 .Returns(() => { ShotCalls++; return Task.FromResult<IReadOnlyList<(double, double)>>([(0, 60)]); });
             MediaAnalysisService service = new(
                 probe.Object, silence.Object, shots.Object, new Mock<IVideoToolRunner>().Object, new Mock<IAudioExtractor>().Object,
-                new Mock<IInferenceProviderResolver>().Object, new Mock<ITranscriptionClientFactory>().Object,
-                Options.Create(new VideoEditingOptions()), NullLogger<MediaAnalysisService>.Instance);
+                Providers.Object, new Mock<ITranscriptionClientFactory>().Object,
+                Options.Create(new VideoEditingOptions()), NullLogger<MediaAnalysisService>.Instance,
+                captioner: Captioner.Object, keyframes: new Mock<IKeyframeExtractor>().Object);
             Mock<IDbContextFactory<WorkflowEngineDbContext>> factory = new();
             factory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => new WorkflowEngineDbContext(_options));
             MediaAnalysisConsumer consumer = new(
                 factory.Object, workspace.Object, service, new Mock<IMediaDerivativeProgressSink>().Object,
-                Options.Create(new VideoEditingOptions { ScratchPath = _scratch }), NullLogger<MediaAnalysisConsumer>.Instance);
+                Options.Create(new VideoEditingOptions { ScratchPath = _scratch }), NullLogger<MediaAnalysisConsumer>.Instance,
+                executionContext: NoAccessor ? null : Accessor);
 
             MediaAnalysisFinished? finished = null;
             Mock<ConsumeContext<MediaAnalysisRequested>> context = new();
-            context.SetupGet(c => c.Message).Returns(new MediaAnalysisRequested(Guid.NewGuid(), Guid.NewGuid(), org, null, "projects/p/userFiles/a.mp4", kinds, null));
+            context.SetupGet(c => c.Message).Returns(new MediaAnalysisRequested(Guid.NewGuid(), Guid.NewGuid(), org, null, "projects/p/userFiles/a.mp4", kinds, null, HeldCalls: heldCalls, CaptionPricing: pricing));
             context.SetupGet(c => c.CancellationToken).Returns(CancellationToken.None);
             context.Setup(c => c.Publish(It.IsAny<MediaAnalysisFinished>(), It.IsAny<CancellationToken>()))
                 .Callback<MediaAnalysisFinished, CancellationToken>((m, _) => finished = m).Returns(Task.CompletedTask);

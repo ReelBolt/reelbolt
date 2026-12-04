@@ -6,6 +6,7 @@ import { IconCopy, IconCut, IconTrash } from '@tabler/icons-react';
 import type { WorkspaceId } from '@/lib/editing/store';
 import type { Item } from '@/lib/editing/types';
 import { ClipSheetBody } from '../phone/ClipSheet';
+import { AnchorAttachPicker } from '../panels/AnchorAttachPicker';
 import { TitlesSection } from '../phone/LookSheet';
 import type { PhoneActions } from '../phone/phone-actions';
 import phone from '../phone/phone.module.css';
@@ -109,6 +110,16 @@ export function SimpleSelection({ items, actions, onOpenInFull, onCaptions }: Si
       <div className={phone.sheetStack}>
         <Text size="sm" data-testid="simple-many">{t('many', { count: items.length })}</Text>
         <p className={classes.note}>{t('manyHint')}</p>
+        {actions.anchors && (
+          <AnchorAttachPicker
+            projectId={actions.anchors.projectId}
+            timelineId={actions.anchors.timelineId}
+            doc={actions.anchors.doc}
+            selection={actions.selection}
+            readOnly={ro}
+            onApply={actions.anchors.onApply}
+          />
+        )}
       </div>
     </div>
   );

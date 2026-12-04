@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ReelBolt/reelbolt/models"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/models"
 )
 
 // The 7-day avatar retention warning (docs/design/avatars.md): one recipient, the

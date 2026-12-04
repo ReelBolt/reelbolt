@@ -302,6 +302,14 @@ public sealed record StepCacheKeyInputs
     /// </summary>
     public string? QuarantineState { get; init; }
 
+    /// <summary>
+    /// The shared timeline a TIMELINE step reads (see <c>TimelineLaneDigest</c>): the digest of the lanes the step
+    /// declares it reads at its base revision, the analysis digest and the compiler revision. Appended only when set,
+    /// and set only for a step that declares lanes, so every other step keeps its key byte-identical and no
+    /// <see cref="SchemaVersion"/> bump is needed (the precedent of <see cref="QuarantineState"/>).
+    /// </summary>
+    public string? TimelineState { get; init; }
+
     /// <summary>See the class doc comment — metadata only, not part of the hash.</summary>
     public Guid WorkflowDefinitionId { get; init; }
 

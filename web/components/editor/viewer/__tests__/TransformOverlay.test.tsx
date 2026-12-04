@@ -8,7 +8,7 @@ import { MantineProvider } from '@mantine/core';
 import { TransformOverlay } from '../TransformOverlay';
 import { draftFor } from '@/lib/editing/viewer-transform';
 import { createEditorStore } from '@/lib/editing/store';
-import { doc, media, track, TRACKS } from '@/lib/editing/__tests__/fixtures';
+import { doc, media, title, track, TRACKS } from '@/lib/editing/__tests__/fixtures';
 import { buildKeymap, eventToChord, shortcutBlocked } from '@/lib/editing/keymap';
 import { runCommand, type CommandContext } from '@/lib/editing/commands';
 
@@ -90,5 +90,37 @@ describe('TransformOverlay drag', () => {
     expect(draftFor(store).get()).not.toBeNull();
     view.unmount();
     expect(draftFor(store).get()).toBeNull();
+  });
+});
+
+describe('TransformOverlay on a band title', () => {
+  const bandDoc = () =>
+    doc([track(TRACKS.v1, 'video', [{ ...title('b1', 0, 100, 'Hello'), band: { x: 0, y: 0.1, w: 1, h: 0.3, edge: 'top', textHeight: 0.05 } } as never])]);
+
+  function drag(to: { x: number; y: number }) {
+    const store = createEditorStore({ timelineId: 't', projectId: 'p', doc: bandDoc(), revision: 1 });
+    store.setUi({ selection: ['b1'], playheadFrame: 10, playbackSpeed: 0 });
+    render(
+      <MantineProvider>
+        <TransformOverlay store={store} sourceSizeFor={() => ({ width: 1920, height: 1080 })} readOnly={false} />
+      </MantineProvider>,
+    );
+    const body = screen.getByTestId('viewer-xform-body');
+    act(() => {
+      body.dispatchEvent(ptr('pointerdown', 480, 100));
+      body.dispatchEvent(ptr('pointermove', to.x, to.y));
+      body.dispatchEvent(ptr('pointerup', to.x, to.y));
+    });
+    return store;
+  }
+
+  const bandTitleOf = (store: ReturnType<typeof createEditorStore>) => store.getState().doc.tracks[0].items[0] as unknown as { band: { y: number }; transform?: unknown };
+
+  it('shows the handles and a drag moves the band, stores no transform, and one undo puts it back', () => {
+    const store = drag({ x: 480, y: 200 });
+    expect(bandTitleOf(store).band.y).toBeGreaterThan(0.1);
+    expect(bandTitleOf(store).transform).toBeUndefined();
+    act(() => store.undo());
+    expect(bandTitleOf(store).band.y).toBe(0.1);
   });
 });

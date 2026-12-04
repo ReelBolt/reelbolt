@@ -313,6 +313,175 @@ public class ProjectHistoryRestoreWorkflowTimelineTests
             .DocumentJson.Should().Be(before);
     }
 
+    // ──────────────────────────── privacy: a hard-deleted timeline and its seed ────────────────────────────
+
+    /// <summary>A project that has used censoring: a compile step that names labels, with its result, in a run of the project.</summary>
+    private static async Task SeedCensoringCompileAsync(Fixture f)
+    {
+        WorkflowDefinition definition = new() { Id = Guid.NewGuid(), ProjectId = f.Project.Id, Name = "censoring", CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
+        WorkflowStep compile = new()
+        {
+            Id = Guid.NewGuid(),
+            WorkflowDefinitionId = definition.Id,
+            AgentDefinitionId = f.Agent.Id,
+            StepOrder = 1,
+            StepType = StepType.VideoCompile,
+            VideoCompileConfigJson = """{"version":1,"censorLabels":["face"]}"""
+        };
+        WorkflowExecution execution = new() { Id = Guid.NewGuid(), WorkflowDefinitionId = definition.Id, ProjectId = f.Project.Id };
+        f.Db.WorkflowDefinitions.Add(definition);
+        f.Db.WorkflowSteps.Add(compile);
+        f.Db.WorkflowExecutions.Add(execution);
+        f.Db.WorkflowStepResults.Add(new WorkflowStepResult
+        {
+            Id = Guid.NewGuid(),
+            WorkflowExecutionId = execution.Id,
+            WorkflowStepId = compile.Id,
+            ExecutedAt = DateTime.UtcNow,
+            OutputJson = """{"censorRegions":1,"censorWindows":[{"sourceIndex":0,"startSec":1.0,"endSec":2.0}]}"""
+        });
+        await f.Db.SaveChangesAsync();
+    }
+
+    /// <summary>Rewrites the captured document the way a snapshot taken before seeds were tracked looked: no seed marker, no seed id.</summary>
+    private static async Task MakeLegacySnapshotAsync(Fixture f, ProjectVersion version)
+    {
+        string sha = version.Items.Single(i => i.Kind == ProjectVersionItemKind.Timeline).DocumentSha256;
+        ProjectHistoryDocument document = await f.Db.ProjectHistoryDocuments.SingleAsync(d => d.ProjectId == f.Project.Id && d.Sha256 == sha);
+        JsonObject root = JsonNode.Parse(document.Json)!.AsObject();
+        root.Remove("seedTracked");
+        root.Remove("seedStepResultId");
+        document.Json = root.ToJsonString();
+        await f.Db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task A_snapshot_taken_now_records_the_seed_and_the_hard_deleted_timeline_gets_it_back()
+    {
+        using Fixture f = new();
+        EditTimelineEntity timeline = f.SeedTimeline("Seeded");
+        Guid seed = Guid.NewGuid();
+        timeline.SeedStepResultId = seed;
+        await f.Db.SaveChangesAsync();
+        ProjectVersion v1 = await f.CaptureAsync();
+        JsonNode.Parse(await f.DocumentJsonAsync(v1, timeline.Id))!["seedStepResultId"]!.GetValue<string>().Should().Be(seed.ToString("D"));
+        f.Db.EditTimelines.Remove(timeline);
+        await f.Db.SaveChangesAsync();
+
+        ProjectHistoryRestoreResult result = await f.RestoreItemAsync(v1, ProjectVersionItemKind.Timeline, timeline.Id);
+
+        result.Restored.Should().ContainSingle();
+        f.Db.ChangeTracker.Clear();
+        (await f.Db.EditTimelines.AsNoTracking().SingleAsync(t => t.Id == timeline.Id)).SeedStepResultId.Should().Be(seed, "the render judges it by this id");
+    }
+
+    [Fact]
+    public async Task A_snapshot_taken_now_of_an_unseeded_timeline_restores_without_a_seed_even_in_a_project_that_censored()
+    {
+        using Fixture f = new();
+        await SeedCensoringCompileAsync(f);
+        EditTimelineEntity timeline = f.SeedTimeline("Plain");
+        await f.Db.SaveChangesAsync();
+        ProjectVersion v1 = await f.CaptureAsync();
+        f.Db.EditTimelines.Remove(timeline);
+        await f.Db.SaveChangesAsync();
+
+        ProjectHistoryRestoreResult result = await f.RestoreItemAsync(v1, ProjectVersionItemKind.Timeline, timeline.Id);
+
+        result.Restored.Should().ContainSingle();
+        f.Db.ChangeTracker.Clear();
+        (await f.Db.EditTimelines.AsNoTracking().SingleAsync(t => t.Id == timeline.Id)).SeedStepResultId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_legacy_hard_deleted_snapshot_in_a_project_that_censored_is_refused()
+    {
+        using Fixture f = new();
+        await SeedCensoringCompileAsync(f);
+        EditTimelineEntity timeline = f.SeedTimeline("Old");
+        await f.Db.SaveChangesAsync();
+        ProjectVersion v1 = await f.CaptureAsync();
+        await MakeLegacySnapshotAsync(f, v1);
+        f.Db.EditTimelines.Remove(timeline);
+        await f.Db.SaveChangesAsync();
+
+        ProjectHistoryRestoreResult result = await f.RestoreItemAsync(v1, ProjectVersionItemKind.Timeline, timeline.Id);
+
+        result.Restored.Should().BeEmpty();
+        result.Skipped.Should().ContainSingle(s => s.Key == timeline.Id.ToString("D") && s.Reason == ProjectHistoryRestoreReasons.CensorNotCarried);
+        f.Db.ChangeTracker.Clear();
+        (await f.Db.EditTimelines.IgnoreQueryFilters().AnyAsync(t => t.Id == timeline.Id)).Should().BeFalse("nothing was recreated");
+    }
+
+    [Fact]
+    public async Task A_legacy_hard_deleted_snapshot_in_a_project_that_never_censored_restores()
+    {
+        using Fixture f = new();
+        EditTimelineEntity timeline = f.SeedTimeline("Old");
+        await f.Db.SaveChangesAsync();
+        ProjectVersion v1 = await f.CaptureAsync();
+        await MakeLegacySnapshotAsync(f, v1);
+        f.Db.EditTimelines.Remove(timeline);
+        await f.Db.SaveChangesAsync();
+
+        ProjectHistoryRestoreResult result = await f.RestoreItemAsync(v1, ProjectVersionItemKind.Timeline, timeline.Id);
+
+        result.Restored.Should().ContainSingle();
+        f.Db.ChangeTracker.Clear();
+        (await f.Db.EditTimelines.AsNoTracking().SingleAsync(t => t.Id == timeline.Id)).Revision.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_legacy_soft_deleted_snapshot_in_a_project_that_censored_still_restores_because_the_row_keeps_its_link()
+    {
+        using Fixture f = new();
+        await SeedCensoringCompileAsync(f);
+        EditTimelineEntity timeline = f.SeedTimeline("Trashed");
+        await f.Db.SaveChangesAsync();
+        ProjectVersion v1 = await f.CaptureAsync();
+        await MakeLegacySnapshotAsync(f, v1);
+        timeline.DeletedAt = DateTime.UtcNow;
+        await f.Db.SaveChangesAsync();
+
+        ProjectHistoryRestoreResult result = await f.RestoreItemAsync(v1, ProjectVersionItemKind.Timeline, timeline.Id);
+
+        result.Restored.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_compile_result_whose_step_row_is_gone_still_counts_when_it_kept_an_output()
+    {
+        using Fixture f = new();
+        WorkflowDefinition definition = new() { Id = Guid.NewGuid(), ProjectId = f.Project.Id, Name = "gone", CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
+        WorkflowExecution execution = new() { Id = Guid.NewGuid(), WorkflowDefinitionId = definition.Id, ProjectId = f.Project.Id };
+        f.Db.WorkflowDefinitions.Add(definition);
+        f.Db.WorkflowExecutions.Add(execution);
+        f.Db.WorkflowStepResults.Add(new WorkflowStepResult
+        {
+            Id = Guid.NewGuid(),
+            WorkflowExecutionId = execution.Id,
+            WorkflowStepId = Guid.NewGuid(), // no such step: its config cannot be read
+            ExecutedAt = DateTime.UtcNow,
+            OutputJson = """{"censorRegions":1,"censorWindows":[{"sourceIndex":0,"startSec":1.0,"endSec":2.0}]}"""
+        });
+        await f.Db.SaveChangesAsync();
+
+        (await ReelBolt.Inference.Api.Services.EditTimelines.SeedRunCensorCheck.ProjectCensoredAsync(f.Db, f.Project.Id, CancellationToken.None))
+            .Should().Be(ReelBolt.Shared.Workflows.RunTimeline.SeedRunVerdict.Censored);
+    }
+
+    [Fact]
+    public async Task A_check_that_cannot_be_read_is_never_clear()
+    {
+        using Fixture f = new();
+        Guid projectId = f.Project.Id;
+        InferenceApiDbContext db = f.Db;
+        db.Dispose(); // every read now throws
+
+        (await ReelBolt.Inference.Api.Services.EditTimelines.SeedRunCensorCheck.ProjectCensoredAsync(db, projectId, CancellationToken.None))
+            .Should().Be(ReelBolt.Shared.Workflows.RunTimeline.SeedRunVerdict.Unverifiable);
+    }
+
     // ────────────────────────────────────────── project scope ────────────────────────────────────────
 
     [Fact]
@@ -465,6 +634,9 @@ public class ProjectHistoryRestoreWorkflowTimelineTests
 
         public async Task<string> WorkflowDocumentAsync(ProjectVersion version, Guid workflowId) =>
             await DocumentAsync(version, ProjectVersionItemKind.Workflow, workflowId);
+
+        public async Task<string> DocumentJsonAsync(ProjectVersion version, Guid timelineId) =>
+            await DocumentAsync(version, ProjectVersionItemKind.Timeline, timelineId);
 
         public async Task<JsonNode> TimelineDocumentAsync(ProjectVersion version, Guid timelineId) =>
             JsonNode.Parse(await DocumentAsync(version, ProjectVersionItemKind.Timeline, timelineId))!["document"]!;

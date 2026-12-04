@@ -18,6 +18,7 @@ export const XFADE_WORDS: readonly string[] = [
   'diagtl', 'diagtr', 'diagbl', 'diagbr',
   'hlslice', 'hrslice', 'vuslice', 'vdslice',
   'radial', 'zoomin', 'squeezev', 'squeezeh', 'hblur',
+  'coverleft', 'coverright', 'coverup', 'coverdown', 'revealleft', 'revealright', 'revealup', 'revealdown', 'hlwind', 'hrwind', 'vuwind', 'vdwind',
 ];
 
 /**
@@ -25,7 +26,21 @@ export const XFADE_WORDS: readonly string[] = [
  * and the preview's resolution). `approximate`: same idea, but the export runs it in YUV or the GPU cannot reproduce the
  * arithmetic (see the note per word).
  */
+const NO_KERNEL = 'The viewer has no kernel for this word and shows a dissolve; the export applies the real transition.';
 export const XFADE_PARITY: Readonly<Record<string, { parity: XfadeParity; note?: string }>> = {
+  coverleft: { parity: 'approximate', note: NO_KERNEL },
+  coverright: { parity: 'approximate', note: NO_KERNEL },
+  coverup: { parity: 'approximate', note: NO_KERNEL },
+  coverdown: { parity: 'approximate', note: NO_KERNEL },
+  revealleft: { parity: 'approximate', note: NO_KERNEL },
+  revealright: { parity: 'approximate', note: NO_KERNEL },
+  revealup: { parity: 'approximate', note: NO_KERNEL },
+  revealdown: { parity: 'approximate', note: NO_KERNEL },
+  hlwind: { parity: 'approximate', note: NO_KERNEL },
+  hrwind: { parity: 'approximate', note: NO_KERNEL },
+  vuwind: { parity: 'approximate', note: NO_KERNEL },
+  vdwind: { parity: 'approximate', note: NO_KERNEL },
+
   dissolve: { parity: 'approximate', note: 'The grain pattern comes from sin() on huge arguments; GPU sin differs from the CPU, so the speckle differs pixel by pixel.' },
   distance: { parity: 'approximate', note: 'The export measures colour distance in YUV planes; the viewer uses RGB.' },
   fadegrays: { parity: 'approximate', note: 'The export greys by luma in YUV; the viewer averages RGB.' },
@@ -81,6 +96,18 @@ export function xfadePixel(word: string, progress: number, x: number, y: number,
   };
   switch (word) {
     case 'fade':
+    case 'coverleft':
+    case 'coverright':
+    case 'coverup':
+    case 'coverdown':
+    case 'revealleft':
+    case 'revealright':
+    case 'revealup':
+    case 'revealdown':
+    case 'hlwind':
+    case 'hrwind':
+    case 'vuwind':
+    case 'vdwind':
       return per(A, B, (av, bv) => mix(av, bv, P));
     case 'wipeleft':
       return pick(x > trunc(w * P));
@@ -393,5 +420,6 @@ void main() {
     float c = float(taps);
     o = fmix(sa / c, sb / c, P);
   }
+  else if (t >= 44) o = fmix(A, B, P);
   outColor = vec4(o, 1.0);
 }`;

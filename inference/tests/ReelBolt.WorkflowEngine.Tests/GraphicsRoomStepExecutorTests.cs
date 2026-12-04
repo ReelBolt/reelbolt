@@ -137,6 +137,43 @@ public class GraphicsRoomStepExecutorTests
         });
     }
 
+    /// <summary>Golden: every prompt, the synthesis prompt and the output of an ordinary graphics room, captured from the group-chat path.</summary>
+    [Fact]
+    public async Task TeamMode_off_room_is_byte_identical_to_the_golden_capture()
+    {
+        GraphicsRoomStepExecutor executor = CreateExecutor(
+            out Mock<IAgentChatClientProvider> chatClients, out _, out Mock<IAgentRegistry> agentRegistry, out _);
+        var roomClient = new ReelBolt.WorkflowEngine.Tests.Team.GoldenCapturingChatClient("A lower third on p0 reads well.");
+        chatClients
+            .Setup(c => c.GetAsync(It.IsAny<AgentType>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(roomClient);
+        string planJson = JsonSerializer.Serialize(new
+        {
+            overlays = new[]
+            {
+                new { placementId = "p0", kind = "LowerThird", text = "Hello", subtext = "", duration = "Short", emphasis = "Normal", renderedAssetStorageKey = "", reason = "canned" }
+            },
+            planRationale = "canned"
+        });
+        string? synthesisPrompt = null;
+        var director = new Mock<IReelBoltAgent>();
+        director
+            .Setup(a => a.RunAsync(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .Callback<string, Guid?, CancellationToken>((prompt, _, _) => synthesisPrompt = prompt)
+            .ReturnsAsync(new AgentRunResult { Output = planJson, Success = true });
+        agentRegistry.Setup(r => r.GetByType(It.IsAny<AgentType>(), It.IsAny<Guid?>())).Returns(director.Object);
+        string config = JsonSerializer.Serialize(
+            new GraphicsRoomStepConfig(View: new ExtractInputRef(ExtractInputSource.Previous), Rounds: 1, MaxTurns: 2), ConfigOptions);
+        StepExecutionContext context = CreateContext(config, history: [new StepOutputHistoryEntry(1, "Analyze", BuildViewJson("p0", "p1"))]);
+
+        StepExecutionResult result = await executor.ExecuteAsync(context);
+
+        result.Status.Should().Be(StepStatus.Completed);
+        string captured = string.Join("\n=====\n", roomClient.Prompts.Concat(["SYNTHESIS", synthesisPrompt ?? "", "OUTPUT", result.Output]));
+        (bool ok, string message) = ReelBolt.WorkflowEngine.Tests.Team.RoomGolden.Compare("graphicsroom-off.txt", captured);
+        ok.Should().BeTrue(message);
+    }
+
     private static string ErrorCode(StepExecutionResult result)
     {
         using JsonDocument doc = JsonDocument.Parse(result.Output);

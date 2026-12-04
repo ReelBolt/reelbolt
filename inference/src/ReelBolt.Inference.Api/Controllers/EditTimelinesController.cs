@@ -13,17 +13,21 @@ using ReelBolt.Inference.Api.Services.Outputs;
 using ReelBolt.Inference.Api.Services.Auth;
 using ReelBolt.Inference.Api.Services.Background;
 using ReelBolt.Inference.Api.Services.Billing;
+using ReelBolt.Inference.Api.Services.Assistant;
 using ReelBolt.Inference.Api.Services.Editing;
 using ReelBolt.Inference.Api.Services.EditTimelines;
 using ReelBolt.Inference.Api.Services.Moderation;
 using ReelBolt.Inference.Api.Services.Storage;
+using ReelBolt.Inference.Api.Services.Tenancy;
 using ReelBolt.Inference.Api.Services.Workflows;
+using ReelBolt.Shared.Analysis;
 using ReelBolt.Shared.Auth;
 using ReelBolt.Shared.Billing;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Editing;
 using ReelBolt.Shared.Editing.Interchange;
 using ReelBolt.Shared.Editing.Proposals;
+using ReelBolt.Shared.Editing.Silence;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.Metering;
 using ReelBolt.Shared.Moderation;
@@ -184,12 +188,15 @@ public class EditTimelinesController : ControllerBase
     private readonly TimeProvider _clock;
     /// <summary>R11.1: the per user+project hourly proposal cap; null (tests) means no cap.</summary>
     private readonly ReelBolt.Inference.Api.Services.Editing.EditProposalRateLimiter? _proposalLimiter;
+    // The revision of the timeline PrepareProposalAsync loaded for this request (the proposal's base).
+    private int _loadedRevision;
     /// <summary>R12.2: the hand-off package caps (Editing:HandOff:*) and the per-user concurrent stream limiter.</summary>
     private readonly HandOffOptions _handOff;
     private readonly HandOffLimiter _handOffLimiter;
     private readonly int _maxTranscriptChars;
 
     private readonly TimelinePreviewOptions _preview;
+    private readonly SilenceTrimService _silenceTrim;
 
     public EditTimelinesController(
         InferenceApiDbContext db,
@@ -209,7 +216,8 @@ public class EditTimelinesController : ControllerBase
         Microsoft.Extensions.Options.IOptions<HandOffOptions>? handOffOptions = null,
         HandOffLimiter? handOffLimiter = null,
         Microsoft.Extensions.Options.IOptions<TimelinePreviewOptions>? previewOptions = null,
-        Microsoft.Extensions.Options.IOptions<ReelBolt.Inference.Api.Services.Editing.EditProposalGroundingOptions>? proposalGrounding = null)
+        Microsoft.Extensions.Options.IOptions<ReelBolt.Inference.Api.Services.Editing.EditProposalGroundingOptions>? proposalGrounding = null,
+        ISilenceTrimmer? silenceTrimmer = null)
     {
         _preview = previewOptions?.Value ?? new TimelinePreviewOptions();
         _maxTranscriptChars = Math.Max(0, proposalGrounding?.Value.MaxTranscriptChars ?? ProposalFactText.DefaultMaxTranscriptChars);
@@ -232,6 +240,7 @@ public class EditTimelinesController : ControllerBase
         // registers it. Absent means no gate, exactly like an unlimited plan.
         _entitlements = entitlements;
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<EditTimelinesController>.Instance;
+        _silenceTrim = new SilenceTrimService(_db, silenceTrimmer);
     }
 
     /// <summary>
@@ -391,227 +400,38 @@ public class EditTimelinesController : ControllerBase
         [FromBody] CreateEditTimelineRequest request,
         CancellationToken ct)
     {
-        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.Edit, ct);
-        if (access.Failure is { } denied) return denied;
-        Project project = access.Project!;
+        EditTimelineCreateResult result = await EditTimelineCreationService.CreateAsync(
+            _db, _storage, _logger, _projectAccess, projectId, request.Name, request.Settings, request.SeedStepResultId,
+            _currentUser.UserId == Guid.Empty ? null : _currentUser.UserId, _clock, ct);
 
-        if (string.IsNullOrWhiteSpace(request.Name))
+        switch (result.Status)
         {
-            return BadRequest(new { message = "name must not be null or whitespace-only" });
-        }
-
-        string name = request.Name.Trim();
-        if (HasControlCharacter(name))
-        {
-            return BadRequest(new { message = NameHasControlCharacterMessage });
-        }
-
-        if (name.Length > MaxNameLength)
-        {
-            return BadRequest(new { message = NameTooLongMessage });
-        }
-
-        Guid timelineId = Guid.NewGuid();
-        EditTimeline document;
-        IReadOnlyList<UnplacedItem> unplaced = [];
-
-        if (request.SeedStepResultId is { } seedStepResultId)
-        {
-            WorkflowStepResult? stepResult = await _db.WorkflowStepResults
-                .Include(r => r.WorkflowExecution)
-                .FirstOrDefaultAsync(r => r.Id == seedStepResultId, ct);
-
-            // A step result in another project is indistinguishable from one that does not exist.
-            if (stepResult is null || stepResult.WorkflowExecution.ProjectId != projectId)
-            {
+            case EditTimelineCreateStatus.AccessDenied:
+                return result.Access!.Failure!;
+            case EditTimelineCreateStatus.InvalidName:
+                return BadRequest(new { message = result.Message });
+            case EditTimelineCreateStatus.InvalidSettings:
+                return BadRequest(new { message = "The chosen format is not supported: " + result.Message });
+            case EditTimelineCreateStatus.NotFound:
                 return NotFound();
-            }
-
-            if (await OutputGate.IsResultHeldAsync(_db, stepResult.Id, ct)) return OutputGate.Unavailable();
-
-            if (string.IsNullOrWhiteSpace(stepResult.TimelineStorageKey))
-            {
-                return BadRequest(new
-                {
-                    message = $"step result {seedStepResultId} carries no timeline manifest " +
-                              "(timelineStorageKey is null), so it cannot seed a timeline"
-                });
-            }
-
-            string manifestKey = stepResult.TimelineStorageKey;
-            TimelineManifest manifest;
-            try
-            {
-                await using Stream stream = await _storage.DownloadAsync(projectId, manifestKey, ct);
-                manifest = await JsonSerializer.DeserializeAsync<TimelineManifest>(stream, DocumentJsonOptions, ct)
-                    ?? throw new InvalidOperationException(
-                        $"timeline manifest '{manifestKey}' deserialized to null");
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                // The caller supplied a valid step result id and the server could not fetch or read
-                // what that step result points at: a failed dependency, not a client error. Not 502:
-                // Cloudflare replaces a 502/504 body. The storage key and the exception stay in the
-                // log; a response never carries a storage key (security MI-3).
-                _logger.LogWarning(
-                    ex,
-                    "Could not read the timeline manifest {ManifestKey} for step result {StepResultId} in project {ProjectId}",
-                    manifestKey, seedStepResultId, projectId);
-                return StatusCode(StatusCodes.Status424FailedDependency, new
-                {
-                    message = "The timeline saved by that workflow step could not be read, so a timeline " +
-                              "cannot be started from it. Nothing was created."
-                });
-            }
-
-            SeedAssetResolver seedResolver = await SeedAssetResolver.LoadAsync(_db, projectId, ct);
-
-            // Camera audio: a cut whose source the derivative run probed as having sound gets it as
-            // a companion clip. The stored ingest probe wins; a source it never reached falls back to
-            // the VideoAnalyze artifact's audio facts (QA C-323-1); neither -> no camera audio.
-            List<string> sourceKeys = (manifest.Sources ?? []).Select(s => s.StorageKey).OfType<string>().ToList();
-            Dictionary<string, MediaSourceProbe> probes = await StoredMediaProbes.LoadAsync(
-                _db,
-                projectId,
-                sourceKeys,
-                ct);
-            Dictionary<string, bool> analysed = sourceKeys.All(probes.ContainsKey)
-                ? []
-                : await AnalysisAudioFacts.LoadAsync(
-                    _db, _storage, _logger, projectId, stepResult.WorkflowExecutionId, ct);
-            // T-102: the run's compile chain decomposed onto the ORIGINAL sources (cuts replayed, canvas fill and
-            // region effects as editable layers). Null when it adds nothing over the plain seeding below.
-            SeededTimeline? lineageSeeded = await LineageSeedResolver.TrySeedAsync(
-                _db, _storage, _logger, projectId, stepResult, manifest, timelineId, seedResolver, ct);
-            if (lineageSeeded is null && await PlainSeedCensorGuard.PlainSeedWouldRevealAsync(_db, projectId, stepResult, ct))
-            {
-                return RefuseUncensoredSeed(seedStepResultId, projectId);
-            }
-
-            SeededTimeline seededTimeline = lineageSeeded
-                ?? EditTimelineSeeder.SeedWithReport(
-                    manifest,
-                    timelineId,
-                    seedResolver.ResolveKey,
-                    key => probes.TryGetValue(key, out MediaSourceProbe? probe)
-                        ? probe.HasAudio
-                        : analysed.TryGetValue(key, out bool hasAudio) && hasAudio,
-                    seedResolver.ResolveIdentity,
-                    StoredMediaProbes.InputProfileResolver(probes, seedResolver.ResolveKey));
-            unplaced = seededTimeline.Unplaced;
-            if (unplaced.Count > 0)
-            {
-                _logger.LogWarning(
-                    "Seeding edit timeline from step result {StepResultId} in project {ProjectId} left {Count} item(s) unplaced ({Reasons})",
-                    seedStepResultId, projectId, unplaced.Count,
-                    string.Join(", ", unplaced.GroupBy(u => u.Reason).Select(g => $"{g.Key}={g.Count()}")));
-            }
-
-            document = seededTimeline.Document with
-            {
-                // The seeder takes ProjectId (and the name) from the manifest, which is v1 data.
-                // The row is being created in THIS project by THIS caller, so the route's project id
-                // and the caller's name win: a manifest cannot plant a document that claims to
-                // belong somewhere else.
-                ProjectId = projectId,
-                Name = name
-            };
-
-            ValidationResult seeded = EditTimelineValidator.Validate(
-                document, await BuildValidationContextAsync(projectId, document, ct));
-
-            if (!seeded.IsValid)
-            {
-                _logger.LogWarning(
-                    "Seeded edit timeline for step result {StepResultId} failed validation: {Violations}",
-                    seedStepResultId,
-                    string.Join("; ", seeded.Violations.Select(v => $"{v.Path}: {RedactQuotedLabelsForLog(v.Message)}")));
-                // The lineage document is richer but riskier; the plain seed is the proven path, so try it before refusing,
-                // unless the plain seed would show picture the film censors.
-                if (await PlainSeedCensorGuard.PlainSeedWouldRevealAsync(_db, projectId, stepResult, ct))
-                {
-                    return RefuseUncensoredSeed(seedStepResultId, projectId);
-                }
-
-                SeededTimeline plainSeeded = EditTimelineSeeder.SeedWithReport(
-                    manifest,
-                    timelineId,
-                    seedResolver.ResolveKey,
-                    key => probes.TryGetValue(key, out MediaSourceProbe? probe)
-                        ? probe.HasAudio
-                        : analysed.TryGetValue(key, out bool hasAudio) && hasAudio,
-                    seedResolver.ResolveIdentity,
-                    StoredMediaProbes.InputProfileResolver(probes, seedResolver.ResolveKey));
-                EditTimeline plainDocument = plainSeeded.Document with { ProjectId = projectId, Name = name };
-                ValidationResult plainResult = EditTimelineValidator.Validate(
-                    plainDocument, await BuildValidationContextAsync(projectId, plainDocument, ct));
-                if (plainResult.IsValid)
-                {
-                    document = plainDocument;
-                    unplaced = plainSeeded.Unplaced;
-                    seeded = plainResult;
-                }
-                else
-                {
-                    _logger.LogWarning(
-                        "Plain seed for step result {StepResultId} also failed validation: {Violations}",
-                        seedStepResultId,
-                        string.Join("; ", plainResult.Violations.Select(v => $"{v.Path}: {RedactQuotedLabelsForLog(v.Message)}")));
-                    // The plain seed is the last attempt, so ITS violations are the ones the 500 reports.
-                    seeded = plainResult;
-                }
-            }
-
-            if (!seeded.IsValid)
-            {
-                // T-016's self-check proves the seeder's own output is valid, so a violation here is
-                // a server-side defect — the caller did nothing wrong. The redacted rules are handed
-                // back so the run page can say what broke instead of "an error on our side".
-                IReadOnlyList<EditTimelineViolation> violations = seeded.Violations
-                    .Select(violation => new EditTimelineViolation(
-                        violation.Path, RedactQuotedLabelsForLog(violation.Message)))
-                    .ToList();
-                return StatusCode(StatusCodes.Status500InternalServerError, new EditTimelineSeedInvalidResponse(
-                    SeedFailedMessageWithRule(violations),
-                    violations));
-            }
-        }
-        else
-        {
-            document = CreateBlankDocument(projectId, timelineId, name, request.Settings);
-            if (request.Settings is not null && ChosenSettingsProblem(request.Settings) is { } problem)
-            {
-                return BadRequest(new { message = "The chosen format is not supported: " + problem });
-            }
+            case EditTimelineCreateStatus.OutputUnavailable:
+                return OutputGate.Unavailable();
+            case EditTimelineCreateStatus.MissingManifest:
+                return BadRequest(new { message = result.Message });
+            case EditTimelineCreateStatus.ManifestUnreadable:
+                return StatusCode(StatusCodes.Status424FailedDependency, new { message = result.Message });
+            case EditTimelineCreateStatus.StoredVersionNotFound:
+                return NotFound(new { message = result.Message });
+            case EditTimelineCreateStatus.CensoredSeed:
+                return StatusCode(StatusCodes.Status409Conflict, new { message = result.Message, code = result.Code });
+            case EditTimelineCreateStatus.SeedInvalid:
+                return StatusCode(StatusCodes.Status500InternalServerError, new EditTimelineSeedInvalidResponse(result.Message!, result.Violations!));
         }
 
-        DateTime now = _clock.GetUtcNow().UtcDateTime;
-        EditTimelineEntity entity = new()
+        return StatusCode(StatusCodes.Status201Created, ToResponse(result.Entity!, result.Document!) with
         {
-            Id = timelineId,
-            ProjectId = projectId,
-            Name = name,
-            DocumentJson = SerializeDocument(document),
-            Revision = 1,
-            SeedStepResultId = request.SeedStepResultId,
-            CreatedAt = now,
-            UpdatedAt = now,
-            DeletedAt = null
-        };
-
-        _db.EditTimelines.Add(entity);
-
-        // Revision 1 is snapshotted at birth (P3). The PATCH path snapshots every 20th revision
-        // only, so without this row the ORIGINAL document of a timeline would be unrecoverable the
-        // moment the first PATCH landed — the op log holds the client's ops, and the server never
-        // replays them. This is additive: PatchEditTimeline's observable step order is untouched.
-        _db.EditTimelineSnapshots.Add(NewSnapshot(timelineId, 1, entity.DocumentJson, EditTimelineSnapshotCause.Milestone, now));
-
-        await _db.SaveChangesAsync(ct);
-
-        return StatusCode(StatusCodes.Status201Created, ToResponse(entity, document) with
-        {
-            UnplacedItems = unplaced.Select(u => new UnplacedTimelineItemResponse(u.Track, u.ItemId, u.Label, u.Reason)).ToList()
+            UnplacedItems = (result.Unplaced ?? []).Select(u => new UnplacedTimelineItemResponse(u.Track, u.ItemId, u.Label, u.Reason)).ToList(),
+            SeedWarning = result.SeedWarning
         });
     }
 
@@ -642,7 +462,12 @@ public class EditTimelinesController : ControllerBase
         // R02.5: the Edit check PATCH makes, asked rather than enforced, so a viewer-role member's
         // editor can open read-only instead of failing on its first save.
         bool canEdit = (await _projectAccess.GetAsync(projectId, ProjectPermission.Edit, ct)).Failure is null;
-        return Ok(ToResponse(timeline, document) with { CanEdit = canEdit });
+        return Ok(ToResponse(timeline, document) with
+        {
+            CanEdit = canEdit,
+            UnplacedAnchors = await UnplacedAnchorResponsesAsync(projectId, document, ct),
+            SeedWarning = document.Seed?.Warning
+        });
     }
 
     /// <summary>
@@ -744,6 +569,10 @@ public class EditTimelinesController : ControllerBase
             });
         }
 
+        document = PreserveSeedWarning(timeline, document);
+        document = await TimelineAnchorAttachment.ReconcileAsync(_db, projectId, document, ct);
+        documentJson = SerializeDocument(document);
+
         EditTimelineValidationContext context = await BuildValidationContextAsync(projectId, document, ct);
         ValidationResult validation = EditTimelineValidator.Validate(document, context);
 
@@ -769,6 +598,23 @@ public class EditTimelinesController : ControllerBase
             return BadRequest(violations);
         }
 
+        // A set an assistant staged over MCP is accepted only as far as the person saw it: the save must say how far (changeSetSeen).
+        if (request.ChangeSetId is { } mcpSetId && request.ChangeSetSeen is null && await IsMcpSetAsync(projectId, id, mcpSetId, ct))
+            return BadRequest(new { code = "CHANGE_SET_SEEN_REQUIRED", message = "This set was staged by an assistant; say how much of it you loaded (changeSetSeen)." });
+
+        Func<CancellationToken, Task>? onCommit = null;
+        if (request.ChangeSetId is { } changeSetId)
+        {
+            onCommit = async token =>
+            {
+                bool accepted = await EditChangeSets.AcceptOnCommitAsync(_db, projectId, id, _currentUser.UserId, changeSetId, request.BaseRevision, _clock.GetUtcNow().UtcDateTime, token);
+                // An MCP set the assistant went on adding to after the person loaded it: what they saw is accepted here, in this
+                // transaction; the actions that came after are kept as a new pending set of their own.
+                if (accepted && request.ChangeSetSeen is { } seen)
+                    await KeepLaterMcpActionsAsync(projectId, id, changeSetId, seen, _clock.GetUtcNow().UtcDateTime, token);
+            };
+        }
+
         EditCommitResult commit = await EditTimelineCommit.CommitAsync(
             _db,
             timeline,
@@ -779,14 +625,157 @@ public class EditTimelinesController : ControllerBase
             _clock.GetUtcNow().UtcDateTime,
             _currentUser.UserId == Guid.Empty ? null : _currentUser.UserId,
             _retention.AutoCheckpointWindow,
-            ct);
+            ct,
+            onCommit);
 
         // A writer that raced this one (concurrency token or the (timeline_id, revision) unique index) wrote nothing: the caller
         // rebases onto the revision it left. A racing DELETE leaves no current revision to rebase onto: the timeline is gone, 404.
         if (commit.Status == EditCommitStatus.Gone) return NotFound();
         if (commit.Status == EditCommitStatus.Conflict) return Conflict(new EditTimelineConflictResponse(commit.Revision));
 
-        return Ok(ToResponse(timeline, document));
+        return Ok(ToResponse(timeline, document) with { UnplacedAnchors = await UnplacedAnchorResponsesAsync(projectId, document, ct) });
+    }
+
+    /// <summary>
+    /// Applies one silence policy to the stored timeline through the shared planner and writes it as one
+    /// revision: Remove, Cap and Pad ripple the picture, Mute silences the sound in place. The whole edit is
+    /// one op program (one undo step), and the revision is checked against <c>baseRevision</c> first.
+    /// </summary>
+    [HttpPost("{id:guid}/silence-trim")]
+    public async Task<ActionResult<SilenceTrimTimelineResponse>> TrimSilence(
+        Guid projectId,
+        Guid id,
+        [FromBody] SilenceTrimTimelineRequest request,
+        CancellationToken ct)
+    {
+        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.Edit, ct);
+        if (access.Failure is { } denied) return denied;
+
+        EditTimelineEntity? timeline = await FindTimelineAsync(projectId, id, ct);
+        if (timeline is null) return NotFound();
+
+        if (request.Policy is null)
+        {
+            return BadRequest(new[]
+            {
+                new EditTimelineViolation("policy", "policy is required: mode and its bounds")
+            });
+        }
+
+        if (!request.Policy.TryToPolicy(out SilencePolicy policy, out string? policyField, out string? policyMessage))
+        {
+            return BadRequest(new[]
+            {
+                new EditTimelineViolation(policyField!, policyMessage!)
+            });
+        }
+
+        if (request.BaseRevision < 1)
+        {
+            return BadRequest(new[]
+            {
+                new EditTimelineViolation("baseRevision", "baseRevision is required: the revision this trim was made from (1 or more)")
+            });
+        }
+
+        if (timeline.Revision != request.BaseRevision)
+        {
+            return Conflict(new EditTimelineConflictResponse(timeline.Revision));
+        }
+
+        if (!TryDeserializeDocument(timeline, out EditTimeline document))
+        {
+            return StatusCode(StatusCodes.Status500InternalServerError, new
+            {
+                message = $"timeline {id} stores a document that cannot be parsed"
+            });
+        }
+
+        SilenceTrimComputation computation = await _silenceTrim.ComputeAsync(
+            document, policy, request.Scope?.MediaRefs, ct);
+
+        if (computation.Outcome == SilenceTrimOutcome.TooManyGaps)
+        {
+            return StatusCode(StatusCodes.Status422UnprocessableEntity, new
+            {
+                code = "SILENCE_TRIM_TOO_MANY_GAPS",
+                message = computation.Capped
+                    ? $"The silence catalogue is too large to trim: more than {computation.Limit:N0} gaps, the limit is {computation.Limit:N0}."
+                    : $"The silence catalogue is too large to trim: {computation.Count} gaps, the limit is {computation.Limit}.",
+                limit = computation.Limit,
+                count = computation.Capped ? (int?)null : computation.Count
+            });
+        }
+
+        if (computation.Outcome == SilenceTrimOutcome.TooLarge)
+        {
+            return StatusCode(StatusCodes.Status422UnprocessableEntity, new
+            {
+                code = "SILENCE_TRIM_TOO_LARGE",
+                message = $"Trimming this many gaps would grow the timeline past {computation.Limit} bytes; trim a narrower scope.",
+                limit = computation.Limit,
+                count = computation.Count
+            });
+        }
+
+        if (computation.Outcome == SilenceTrimOutcome.NoChange)
+        {
+            return Ok(new SilenceTrimTimelineResponse(timeline.Revision, false, computation.Report));
+        }
+
+        string documentJson = SerializeDocument(computation.Document);
+        if (Encoding.UTF8.GetByteCount(documentJson) > MaxDocumentBytes)
+        {
+            return StatusCode(StatusCodes.Status422UnprocessableEntity, new
+            {
+                code = "SILENCE_TRIM_TOO_LARGE",
+                message = $"Trimming this many gaps would grow the timeline past {MaxDocumentBytes} bytes; trim a narrower scope.",
+                limit = MaxDocumentBytes,
+                count = Encoding.UTF8.GetByteCount(documentJson)
+            });
+        }
+
+        if (Encoding.UTF8.GetByteCount(computation.OpsJson) > MaxOpsBytes)
+        {
+            return StatusCode(StatusCodes.Status413PayloadTooLarge, new
+            {
+                message = $"the serialized ops exceed the {MaxOpsBytes}-byte limit",
+                maxOpsBytes = MaxOpsBytes
+            });
+        }
+
+        EditTimelineValidationContext context = await BuildValidationContextAsync(projectId, computation.Document, ct);
+        List<EditTimelineViolation> violations = EditTimelineValidator.Validate(computation.Document, context)
+            .Violations.Select(v => new EditTimelineViolation(v.Path, v.Message)).ToList();
+
+        if (computation.Document.Id != timeline.Id)
+        {
+            violations.Add(new EditTimelineViolation("id", $"id must be this timeline's id {timeline.Id}, found {computation.Document.Id}"));
+        }
+
+        if (computation.Document.ProjectId != projectId)
+        {
+            violations.Add(new EditTimelineViolation("projectId", $"projectId must be this timeline's project {projectId}, found {computation.Document.ProjectId}"));
+        }
+
+        if (violations.Count > 0) return BadRequest(violations);
+
+        EditCommitResult commit = await EditTimelineCommit.CommitAsync(
+            _db,
+            timeline,
+            request.BaseRevision,
+            documentJson,
+            computation.OpsJson,
+            restore: false,
+            _clock.GetUtcNow().UtcDateTime,
+            _currentUser.UserId == Guid.Empty ? null : _currentUser.UserId,
+            _retention.AutoCheckpointWindow,
+            ct);
+
+        if (commit.Status == EditCommitStatus.Gone) return NotFound();
+        if (commit.Status == EditCommitStatus.Conflict) return Conflict(new EditTimelineConflictResponse(commit.Revision));
+
+        return Ok(new SilenceTrimTimelineResponse(timeline.Revision, true, computation.Report));
     }
 
     /// <summary>
@@ -1100,7 +1089,7 @@ public class EditTimelinesController : ControllerBase
         return _db.EditTimelineSnapshots.Where(s => s.TimelineId == timelineId && (s.ExpiresAt == null || s.ExpiresAt > now));
     }
 
-    private static bool IsUniqueViolation(DbUpdateException ex) =>
+    internal static bool IsUniqueViolation(DbUpdateException ex) =>
         ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }
         || (ex.InnerException?.GetType().Name == "SqliteException"
             && ex.InnerException.Message.Contains("UNIQUE", StringComparison.OrdinalIgnoreCase));
@@ -1123,7 +1112,7 @@ public class EditTimelinesController : ControllerBase
     /// DEL and C1, NUL included). Postgres refuses NUL in text (SQLSTATE 22021, a 500) and C0
     /// characters break the FCPXML export, so every timeline name is checked on the way in.
     /// </summary>
-    private static bool HasControlCharacter(string name) => name.Any(char.IsControl);
+    internal static bool HasControlCharacter(string name) => name.Any(char.IsControl);
 
     /// <summary>
     /// W0.9: deletes a timeline — soft, through the same <c>DeletedAt</c> the query filter already
@@ -1796,7 +1785,7 @@ public class EditTimelinesController : ControllerBase
         EditTimelineEntity? timeline = await FindTimelineAsync(projectId, id, ct);
         if (timeline is null) return (null, null, NotFound());
 
-        List<EditTimelineRenderResponse> jobs = await LoadRendersAsync(projectId, id, c => c.AudioJobKind == PreviewJobKind, ct);
+        List<EditTimelineRenderResponse> jobs = await LoadRendersAsync(_db, projectId, id, c => c.AudioJobKind == PreviewJobKind, ct);
         EditTimelineRenderResponse? job = jobs.FirstOrDefault(j => j.ExecutionId == jobId);
         if (job is null) return (null, null, NotFound());
 
@@ -1822,7 +1811,7 @@ public class EditTimelinesController : ControllerBase
         EditTimelineEntity? timeline = await FindTimelineAsync(projectId, id, ct);
         if (timeline is null) return NotFound();
 
-        List<EditTimelineRenderResponse> jobs = await LoadRendersAsync(projectId, id, c => c.AudioJobKind is not null and not PreviewJobKind, ct);
+        List<EditTimelineRenderResponse> jobs = await LoadRendersAsync(_db, projectId, id, c => c.AudioJobKind is not null and not PreviewJobKind, ct);
         EditTimelineRenderResponse? job = jobs.FirstOrDefault(j => j.ExecutionId == executionId);
         if (job is null) return NotFound();
         return Ok(new AudioJobResponse(
@@ -1851,117 +1840,12 @@ public class EditTimelinesController : ControllerBase
         EditTimelineEntity? timeline = await FindTimelineAsync(projectId, id, ct);
         if (timeline is null) return NotFound();
 
-        (TimelineRenderStepConfig config, int revision, ActionResult? invalid) = await PrepareRenderAsync(timeline, request, ct, audioJobKind);
-        if (invalid is not null) return invalid;
-
-        // Plan gate (before any write): only an EXPLICIT size above the plan is refused — the 4K
-        // preset or an encode width/height. Shape presets and Master are accepted and clamped to
-        // the plan by the engine (TimelineRenderStepExecutor), so a capped plan can still export.
-        if (await CheckRenderPlanAsync(config, access.Project, ct) is { } violation)
-            return violation.ToResult();
-
-        // R06.7: then the credits, also before anything persists (the order every run start shares:
-        // plan entitlement 402, credit 402; the plan's concurrency 429 comes from the queueing below).
-        if (BillingOn && await PriceRenderAsync(timeline, config, revision, access.Project, ct) is { } price
-            && price.BalanceMillis < price.RequiredMillis)
-        {
-            return StatusCode(StatusCodes.Status402PaymentRequired, new
-            {
-                code = "INSUFFICIENT_CREDITS",
-                message = CreditShortfallMessage.Build(price.RequiredMillis, null, price.BalanceMillis),
-                missing = CreditShortfallMessage.MissingCredits(price.RequiredMillis, price.BalanceMillis)
-            });
-        }
-
-        if (audioJobKind == PreviewJobKind && await CheckPreviewRateAsync(projectId, ct) is { } limited)
-            return limited;
-
-        AgentDefinition? placeholder = await _db.AgentDefinitions
-            .Where(a => a.AgentType == AgentType.VideoTransform)
-            .OrderByDescending(a => a.IsBuiltIn)
-            .FirstOrDefaultAsync(ct);
-        if (placeholder is null)
-        {
-            return StatusCode(StatusCodes.Status500InternalServerError, new
-            {
-                message = "The VideoTransform placeholder agent is not seeded, so no deterministic step can be created."
-            });
-        }
-
-        DateTime now = _clock.GetUtcNow().UtcDateTime;
-        await EnsureRenderSnapshotAsync(timeline, revision, now, ct);
-
-        WorkflowDefinition workflow = new()
-        {
-            Id = Guid.NewGuid(),
-            ProjectId = projectId,
-            Name = audioJobKind == PreviewJobKind
-                ? $"{TimelinePreviewSweeper.WorkflowNamePrefix}{timeline.Name}"
-                : $"Render: {timeline.Name}",
-            Kind = WorkflowDefinitionKind.TimelineRender,
-            RequiresUserInput = false,
-            CreatedAt = now,
-            UpdatedAt = now
-        };
-        workflow.Steps.Add(new WorkflowStep
-        {
-            Id = Guid.NewGuid(),
-            WorkflowDefinitionId = workflow.Id,
-            AgentDefinitionId = placeholder.Id,
-            StepOrder = 1,
-            Label = $"Render {config.Preset}",
-            StepType = StepType.TimelineRender,
-            TimelineRenderConfigJson = JsonSerializer.Serialize(config, RenderConfigJsonOptions),
-            CacheMode = StepCacheMode.Never
-        });
-
-        // One transaction for the hidden workflow and its execution: any failure before the commit
-        // (the plan's concurrency cap → 429, a database error, anything else) rolls both back, so a
-        // refused or failed start never leaves an orphan render workflow. QueueAsync commits through
-        // beforePublish — after the execution row is saved, before the bus message — so the engine
-        // only ever sees committed rows. It is queued under its own hidden kind: the public
-        // ExecuteAsync looks workflows up as Standard only (so no execute route can start a render
-        // workflow) and would report this one missing.
-        WorkflowExecutionResponse execution;
-        await using (IDbContextTransaction transaction = await _db.Database.BeginTransactionAsync(ct))
-        {
-            bool committed = false;
-            try
-            {
-                _db.WorkflowDefinitions.Add(workflow);
-                await _db.SaveChangesAsync(ct);
-
-                execution = await _executions.QueueAsync(
-                    projectId, workflow.Id, _currentUser.UserId, userRequest: null, ExecutionInitiator.Human, ct,
-                    regenerateVideoClips: false, runChoices: null, WorkflowDefinitionKind.TimelineRender, executionId: null,
-                    beforePublish: async commitCt =>
-                    {
-                        await transaction.CommitAsync(commitCt);
-                        committed = true;
-                    });
-                if (!committed)
-                {
-                    // An execution service that never reached its publish point still queued the row.
-                    await transaction.CommitAsync(ct);
-                    committed = true;
-                }
-            }
-            catch (Exception ex) when (!committed)
-            {
-                await transaction.RollbackAsync(CancellationToken.None);
-                _db.ChangeTracker.Clear();
-                if (ex is PlanLimitException limit) return limit.Violation.ToResult();
-                throw;
-            }
-        }
-
-        return StatusCode(StatusCodes.Status202Accepted, new RenderEditTimelineResponse(
-            ExecutionId: execution.Id,
-            WorkflowId: workflow.Id,
-            TimelineId: id,
-            Revision: revision,
-            Preset: config.Preset.ToString(),
-            OutputFileName: config.OutputFileName));
+        TimelineRenderQueue.StartResult result = await TimelineRenderQueue.QueueAsync(
+            _db, _executions, _entitlements, _charges, _costEstimator, _clock, _logger, _retention, _preview.Limit,
+            projectId, timeline, access.Project, _currentUser.UserId, ExecutionInitiator.Human, request, audioJobKind, ct);
+        return result.Status == StatusCodes.Status400BadRequest
+            ? BadRequest(result.Body)
+            : StatusCode(result.Status, result.Body);
     }
 
     /// <summary>
@@ -1974,42 +1858,11 @@ public class EditTimelinesController : ControllerBase
         CancellationToken ct,
         string? audioJobKind = null)
     {
-        Guid id = timeline.Id;
-        request ??= new RenderEditTimelineRequest();
-        int revision = request.Revision ?? timeline.Revision;
-        if (revision != timeline.Revision)
-        {
-            bool restorable = await LiveSnapshots(timeline.Id)
-                .AnyAsync(s => s.Revision == revision, ct);
-            if (!restorable)
-            {
-                return (null!, 0, BadRequest(new
-                {
-                    message = $"Revision {revision} has no stored document; restorable revisions are the snapshots and the current revision {timeline.Revision}.",
-                    errors = new[] { "revision: not restorable" }
-                }));
-            }
-        }
-
-        TimelineRenderStepConfig config = new(
-            EditTimelineId: id,
-            Revision: revision,
-            Range: request.Range,
-            Preset: request.Preset ?? TimelineRenderPreset.Hd1080p16x9,
-            Encode: request.Encode,
-            OutputFileName: string.IsNullOrWhiteSpace(request.OutputFileName) ? DefaultRenderFileName(timeline.Name) : request.OutputFileName!,
-            RegisterProjectFile: request.RegisterProjectFile ?? true,
-            Loudness: request.Loudness,
-            AudioJobKind: audioJobKind,
-            Captions: request.Captions);
-
-        List<string> errors = config.Validate();
-        if (errors.Count > 0)
-        {
-            return (null!, 0, BadRequest(new { message = "The render request is invalid.", errors }));
-        }
-
-        return (config, revision, null);
+        (TimelineRenderStepConfig? config, int revision, string? message, IReadOnlyList<string> errors) =
+            await TimelineRenderQueue.PrepareAsync(_db, _clock, timeline, request, ct, audioJobKind);
+        return config is null
+            ? (null!, 0, BadRequest(new { message, errors }))
+            : (config, revision, null);
     }
 
     /// <summary>
@@ -2058,150 +1911,11 @@ public class EditTimelinesController : ControllerBase
             timeline, request, ct, request?.Preview is not null || request?.Preset == TimelineRenderPreset.Preview ? PreviewJobKind : null);
         if (invalid is not null) return invalid;
 
-        (long? sizeBytes, bool? sizeApprox) = await EstimateSizeAsync(timeline, config, revision, ct);
-
-        if (!BillingOn)
-            return Ok(new EditTimelineRenderEstimateResponse(false, null, null, null, null, null, true, null, sizeBytes, sizeApprox));
-
-        if (await CheckRenderPlanAsync(config, access.Project, ct) is { } notEntitled)
-        {
-            return Ok(new EditTimelineRenderEstimateResponse(
-                true, null, null, null, null, null, false, notEntitled.Message, sizeBytes, sizeApprox));
-        }
-
-        RenderPrice? price = await PriceRenderAsync(timeline, config, revision, access.Project, ct);
-        if (price is null)
-        {
-            return Ok(new EditTimelineRenderEstimateResponse(
-                true, null, null, null, null, null, true,
-                "The cost of this render could not be worked out right now. It will still be checked when you start it.",
-                sizeBytes, sizeApprox));
-        }
-
-        double credits = price.RequiredMillis / 1000.0;
-        return Ok(new EditTimelineRenderEstimateResponse(
-            BillingEnabled: true,
-            Credits: credits,
-            CreditsLow: credits,
-            CreditsHigh: credits,
-            EstimateSeconds: EstimateRenderSeconds(price.Seconds, price.Tier),
-            BalanceCredits: price.BalanceMillis / 1000.0,
-            Affordable: price.BalanceMillis >= price.RequiredMillis,
-            UnavailableReason: null,
-            EstimatedSizeBytes: sizeBytes,
-            SizeIsApproximate: sizeApprox));
-    }
-
-    /// <summary>
-    /// A rough delivery file size (<see cref="RenderSizeEstimator"/>), independent of billing. Null when the
-    /// document cannot be read or has no length; the estimate then simply omits it.
-    /// </summary>
-    private async Task<(long? Bytes, bool? Approximate)> EstimateSizeAsync(
-        EditTimelineEntity timeline, TimelineRenderStepConfig config, int revision, CancellationToken ct)
-    {
-        try
-        {
-            string? json = revision == timeline.Revision
-                ? timeline.DocumentJson
-                : await LiveSnapshots(timeline.Id).Where(s => s.Revision == revision).Select(s => s.DocumentJson).FirstOrDefaultAsync(ct);
-            if (json is null) return (null, null);
-
-            EditTimeline? document = JsonSerializer.Deserialize<EditTimeline>(json, DocumentJsonOptions);
-            if (document?.Settings is null) return (null, null);
-
-            double fps = document.Settings.Rate is { Den: > 0 } rate && rate.Num > 0 ? (double)rate.Num / rate.Den : 30;
-            long frames = config.Range is { } range
-                ? range.OutFrame - range.InFrame
-                : document.Tracks.SelectMany(t => t.Items).Select(i => i.RecordOut).DefaultIfEmpty(0).Max();
-            bool audioOnly = config.Preset == TimelineRenderPreset.AudioOnly;
-            (int width, int height) = audioOnly ? (0, 0) : TimelineRenderSizing.Dimensions(config, document.Settings.Width, document.Settings.Height);
-            TimelineRenderEncodeSettings encode = config.Encode ?? new TimelineRenderEncodeSettings();
-
-            return RenderSizeEstimator.Estimate(
-                Math.Max(0, frames) / fps, width, height, fps, audioOnly, encode.Crf, encode.Codec, encode.Speed,
-                encode.AudioBitrateKbps, encode.RateControl, encode.VideoBitrateKbps) is { } estimate
-                ? (estimate.Bytes, estimate.Approximate)
-                : (null, null);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(ex, "Could not estimate the file size of timeline {TimelineId}", timeline.Id);
-            return (null, null);
-        }
+        return Ok(await TimelineRenderQueue.EstimateAsync(
+            _db, _entitlements, _charges, _costEstimator, _clock, timeline, config, revision, access.Project, ct));
     }
 
     private bool BillingOn => _costEstimator is { BillingEnabled: true } && _charges is not null;
-
-    /// <summary>Plan gate: an EXPLICIT size above the plan's cap (the 4K preset or an encode size), else null.</summary>
-    private async Task<PlanGateViolation?> CheckRenderPlanAsync(TimelineRenderStepConfig config, Project? project, CancellationToken ct)
-    {
-        if (_entitlements is null || project?.OrganizationId is not { } organizationId
-            || TimelineRenderSizing.ExplicitShortSide(config) is not { } requestedShortSide)
-            return null;
-
-        OrganizationEntitlementSet plan = await _entitlements.GetAsync(organizationId, ct);
-        return PlanGate.CheckResolution(requestedShortSide, plan);
-    }
-
-    /// <summary>The priced render: its length, its resolution tier, what it needs and what the workspace has.</summary>
-    private sealed record RenderPrice(double Seconds, string Tier, long RequiredMillis, long BalanceMillis);
-
-    /// <summary>
-    /// The compute-metering price of the render at its resolution tier and length, and the workspace's
-    /// available balance. Null when it cannot be worked out (no organization, an unreadable document, a
-    /// pricing failure): the caller then fails open and the engine's own gate still decides.
-    /// </summary>
-    private async Task<RenderPrice?> PriceRenderAsync(
-        EditTimelineEntity timeline, TimelineRenderStepConfig config, int revision, Project? project, CancellationToken ct)
-    {
-        if (_charges is null || project?.OrganizationId is not { } organizationId) return null;
-
-        try
-        {
-            string? json = revision == timeline.Revision
-                ? timeline.DocumentJson
-                : await LiveSnapshots(timeline.Id)
-                    .Where(s => s.Revision == revision)
-                    .Select(s => s.DocumentJson)
-                    .FirstOrDefaultAsync(ct);
-            if (json is null) return null;
-
-            EditTimeline? document = JsonSerializer.Deserialize<EditTimeline>(json, DocumentJsonOptions);
-            if (document?.Settings is null) return null;
-
-            double fps = document.Settings.Rate is { Den: > 0 } rate && rate.Num > 0 ? (double)rate.Num / rate.Den : 30;
-            long frames = config.Range is { } range
-                ? range.OutFrame - range.InFrame
-                : document.Tracks.SelectMany(t => t.Items).Select(i => i.RecordOut).DefaultIfEmpty(0).Max();
-            double seconds = Math.Max(0, frames) / fps;
-
-            (int width, int height) = config.Preset == TimelineRenderPreset.AudioOnly
-                ? (0, 0)
-                : TimelineRenderSizing.Dimensions(config, document.Settings.Width, document.Settings.Height);
-            string tier = ComputeMetering.TierFor(width, height);
-
-            long millis = seconds <= 0
-                ? 0
-                : await _charges.EstimateAsync(new PriceRequest(
-                    WellKnownModelCatalog.ComputeCapabilityId,
-                    WellKnownModelCatalog.ComputeProviderId,
-                    ComputeMetering.ProviderKind,
-                    InferenceProviderCapability.Compute,
-                    WellKnownModelCatalog.ComputeModelCode,
-                    UsageKind.EncodeOutputSeconds,
-                    tier,
-                    UsageBillingMode.Platform,
-                    (decimal)Math.Round(seconds, 3)), ct);
-
-            long available = (await new CreditLedger(_db).GetBalanceAsync(organizationId, ct)).AvailableMillis;
-            return new RenderPrice(seconds, tier, millis, available);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(ex, "Could not price a render of timeline {TimelineId}; failing open", timeline.Id);
-            return null;
-        }
-    }
 
     /// <summary>
     /// A documented heuristic, labelled an estimate everywhere it is shown: a fixed start-up of 10 s
@@ -2247,13 +1961,14 @@ public class EditTimelinesController : ControllerBase
         EditTimelineEntity? timeline = await FindTimelineAsync(projectId, id, ct);
         if (timeline is null) return NotFound();
 
-        return Ok(await LoadRendersAsync(projectId, id, c => c.AudioJobKind is null, ct));
+        return Ok(await LoadRendersAsync(_db, projectId, id, c => c.AudioJobKind is null, ct));
     }
 
-    private async Task<List<EditTimelineRenderResponse>> LoadRendersAsync(
-        Guid projectId, Guid id, Func<TimelineRenderStepConfig, bool> include, CancellationToken ct)
+    /// <summary>The renders of one timeline, read by the editor's list and by the MCP <c>GetTimelineRender</c> poll.</summary>
+    internal static async Task<List<EditTimelineRenderResponse>> LoadRendersAsync(
+        InferenceApiDbContext db, Guid projectId, Guid id, Func<TimelineRenderStepConfig, bool> include, CancellationToken ct)
     {
-        List<WorkflowDefinition> renderWorkflows = await _db.WorkflowDefinitions
+        List<WorkflowDefinition> renderWorkflows = await db.WorkflowDefinitions
             .Include(w => w.Steps)
             .Where(w => w.ProjectId == projectId && w.Kind == WorkflowDefinitionKind.TimelineRender)
             .ToListAsync(ct);
@@ -2270,7 +1985,7 @@ public class EditTimelinesController : ControllerBase
         if (byWorkflow.Count == 0) return [];
 
         List<Guid> workflowIds = byWorkflow.Keys.ToList();
-        List<WorkflowExecution> executions = await _db.WorkflowExecutions
+        List<WorkflowExecution> executions = await db.WorkflowExecutions
             .Include(e => e.StepResults)
             .Where(e => e.ProjectId == projectId && workflowIds.Contains(e.WorkflowDefinitionId))
             .ToListAsync(ct);
@@ -2286,7 +2001,7 @@ public class EditTimelinesController : ControllerBase
             .ToList();
         Dictionary<string, (Guid Id, long SizeBytes, string FileName)> filesByKey = outputKeys.Count == 0
             ? []
-            : (await _db.ProjectFiles
+            : (await db.ProjectFiles
                 .AsNoTracking()
                 .Where(f => f.ProjectId == projectId && outputKeys.Contains(f.StorageKey))
                 .Select(f => new { f.Id, f.StorageKey, f.SizeBytes, FileName = f.OriginalFileName })
@@ -2296,7 +2011,7 @@ public class EditTimelinesController : ControllerBase
 
         // A render whose output is not served lists without its result, so it shows no output, file or caption.
         HashSet<Guid> unavailable = await OutputGate.HeldResultIdsAsync(
-            _db, projectId, executions.SelectMany(e => e.StepResults).Select(r => r.Id).ToList(), ct);
+            db, projectId, executions.SelectMany(e => e.StepResults).Select(r => r.Id).ToList(), ct);
 
         List<EditTimelineRenderResponse> renders = executions
             .OrderByDescending(e => e.StartedAt ?? DateTime.MaxValue)
@@ -2615,10 +2330,7 @@ public class EditTimelinesController : ControllerBase
         }
 
         SeedAssetResolver seedResolver = await SeedAssetResolver.LoadAsync(_db, projectId, ct);
-        var fileRows = await _db.ProjectFiles.AsNoTracking().Where(f => f.ProjectId == projectId
-                && f.CsamStatus != CsamScanStatus.Quarantined
-                && f.ModerationStatus != FileModerationStatus.Quarantined
-                && !f.StorageKey.Contains("/quarantine/"))
+        var fileRows = await _db.ProjectFiles.AsNoTracking().Where(f => f.ProjectId == projectId).Servable()
             .Select(f => new { f.Id, f.OriginalFileName, f.StorageKey, f.SizeBytes }).ToListAsync(ct);
         HashSet<Guid> ownedFiles = fileRows.Select(f => f.Id).ToHashSet();
         HashSet<Guid> ownedStepResults = (await _db.WorkflowStepResults.Where(r => r.WorkflowExecution.ProjectId == projectId).Select(r => r.Id).ToListAsync(ct)).ToHashSet();
@@ -2741,8 +2453,12 @@ public class EditTimelinesController : ControllerBase
         if (request.Brief is { Length: > MaxProposalBriefChars })
             return (BadRequest(new { message = $"The brief can be at most {MaxProposalBriefChars} characters." }), agent, null, null, 0);
 
+        if (request.Launch is { } launch && (launch.ValueKind != JsonValueKind.Object || launch.GetRawText().Length > MaxLaunchChars))
+            return (BadRequest(new { message = $"launch must be a JSON object of at most {MaxLaunchChars} characters." }), agent, null, null, 0);
+
         EditTimelineEntity? timeline = await FindTimelineAsync(projectId, id, ct);
         if (timeline is null) return (NotFound(), agent, null, null, 0);
+        _loadedRevision = timeline.Revision;
         if (!TryDeserializeDocument(timeline, out EditTimeline document))
             return (StatusCode(StatusCodes.Status500InternalServerError, new { message = $"timeline {id} stores a document that cannot be parsed" }), agent, null, null, 0);
 
@@ -2751,6 +2467,7 @@ public class EditTimelinesController : ControllerBase
         {
             offeredAudio = (await _db.ProjectFiles
                 .Where(f => f.ProjectId == projectId && f.MimeType.StartsWith("audio/"))
+                .Servable()
                 .OrderBy(f => f.OriginalFileName)
                 .Take(MaxOfferedAudioFiles)
                 .Select(f => new { f.Id, f.OriginalFileName })
@@ -2807,11 +2524,35 @@ public class EditTimelinesController : ControllerBase
         });
     }
 
-    private ObjectResult NeedsAnalysis(string reason) => StatusCode(StatusCodes.Status409Conflict, new
+    private ObjectResult NeedsAnalysis(string reason, string? agent = null) =>
+        // The grounding gap is a no_analysis answer for the free kinds that ground the agent; the host turns it into the 409.
+        agent is not null && GroundingKindsFor(agent) is { Count: > 0 } kinds
+            ? NeedsAnalysisFromTool(NoAnalysisAnswer.Json(kinds, reason))!
+            : StatusCode(StatusCodes.Status409Conflict, new
+            {
+                code = "PROPOSAL_NEEDS_ANALYSIS",
+                message = reason + " You were not charged."
+            });
+
+    /// <summary>
+    /// The kinds that ground an agent without a workflow run: the free on-demand ones. Grade reads shot looks; Review reads
+    /// shot looks and the file's caption track. Re-cut and the rest need none from here.
+    /// </summary>
+    internal static IReadOnlyList<string> GroundingKindsFor(string agent) => agent switch
     {
-        code = "PROPOSAL_NEEDS_ANALYSIS",
-        message = reason + " You were not charged."
-    });
+        EditProposalAgents.Grade => [MediaAnalysisKinds.ShotLook],
+        EditProposalAgents.Review => [MediaAnalysisKinds.ShotLook, MediaAnalysisKinds.SubtitleTrack],
+        _ => []
+    };
+
+    /// <summary>
+    /// A read tool answered <c>{ok:false, reason:"no_analysis", kinds}</c>: the editor host's answer is today's 409
+    /// <c>PROPOSAL_NEEDS_ANALYSIS</c>, with the kinds to analyse first. Null when the answer is anything else.
+    /// </summary>
+    internal ObjectResult? NeedsAnalysisFromTool(string? toolAnswer) =>
+        NoAnalysisAnswer.TryParse(toolAnswer, out IReadOnlyList<string> kinds, out string? message)
+            ? StatusCode(StatusCodes.Status409Conflict, NoAnalysisAnswer.HostBody(kinds, message))
+            : null;
 
     /// <summary>The most media refs a needs-analysis answer lists.</summary>
     private const int MaxNeedsAnalysisRefs = 8;
@@ -2865,7 +2606,7 @@ public class EditTimelinesController : ControllerBase
             ? new EditProposalAgentAvailability(false, null, why)
             : new EditProposalAgentAvailability(true, null, null);
 
-        bool hasSounds = await _db.ProjectFiles.AnyAsync(f => f.ProjectId == projectId && f.MimeType.StartsWith("audio/"), ct);
+        bool hasSounds = await _db.ProjectFiles.Where(f => f.ProjectId == projectId && f.MimeType.StartsWith("audio/")).Servable().AnyAsync(ct);
         EditProposalAgentAvailability sfx = hasSounds ? new(true, null, null) : new(false, null, "Add a sound file to this project first.");
         return Ok(new EditProposalAvailabilityResponse(
             new EditProposalAgentsAvailability(
@@ -2919,12 +2660,12 @@ public class EditTimelinesController : ControllerBase
         (ActionResult? invalid, string agent, EditTimeline? document, EditProposalView? view, double fps) =
             await PrepareProposalAsync(projectId, id, request, ct);
         if (invalid is not null || view is null) return invalid ?? NotFound();
-        if (NeedsAnalysisReason(agent, view.Grounding) is { } needs) return NeedsAnalysis(needs);
+        if (NeedsAnalysisReason(agent, view.Grounding) is { } needs) return NeedsAnalysis(needs, agent);
         if (RecutGap(agent, view, request.Brief) is { NoneCovered: true } recutGap) return NeedsAnalysis(recutGap);
 
         EditProposalDisclosure disclosure = DescribeProposalContext(view, request.Brief, fps);
         Guid userId = _currentUser.UserId;
-        EditProposalRateState rate = _proposalLimiter?.Peek(userId, projectId) ?? new EditProposalRateState(0, 0, 0);
+        EditProposalRateState rate = (_proposalLimiter is null ? null : await _proposalLimiter.PeekAsync(_db, userId, projectId, ct)) ?? new EditProposalRateState(0, 0, 0);
 
         ResolvedInferenceProvider? provider;
         long? estimated = null;
@@ -2958,6 +2699,9 @@ public class EditTimelinesController : ControllerBase
     /// <summary>The longest brief a proposal accepts; it is sent to the model and sizes the credit hold.</summary>
     public const int MaxProposalBriefChars = 2000;
 
+    /// <summary>The most characters of the client's launch placements a proposal request may carry (stored with the change set).</summary>
+    public const int MaxLaunchChars = 524_288;
+
     /// <summary>
     /// P8: runs one of the five assist agents over a range of the timeline and returns an op batch the
     /// client applies through <c>applyProposal</c> — nothing is written here. Edit permission, since a
@@ -2974,7 +2718,8 @@ public class EditTimelinesController : ControllerBase
         [FromServices] IEditProposalModel model,
         CancellationToken ct,
         [FromQuery] bool background = false,
-        [FromServices] EditProposalJobStore? jobs = null)
+        [FromServices] EditProposalJobStore? jobs = null,
+        [FromServices] Microsoft.Extensions.Options.IOptionsMonitor<EditorAgentsOptions>? editorAgents = null)
     {
         ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.Edit, ct);
         if (access.Failure is { } denied) return denied;
@@ -2985,10 +2730,10 @@ public class EditTimelinesController : ControllerBase
 
         // R11.2 (W4-D4): Grade and Review run only on grounded footage. Before the hourly cap, the hold and the model:
         // a refusal here charges nothing, counts nothing and writes nothing.
-        if (NeedsAnalysisReason(agent, view.Grounding) is { } needsAnalysis) return NeedsAnalysis(needsAnalysis);
+        if (NeedsAnalysisReason(agent, view.Grounding) is { } needsAnalysis) return NeedsAnalysis(needsAnalysis, agent);
         if (RecutGap(agent, view, request.Brief) is { NoneCovered: true } recutGap) return NeedsAnalysis(recutGap);
 
-        if (_proposalLimiter?.Peek(_currentUser.UserId, projectId) is { Full: true } capped) return ProposalRateLimited(capped);
+        if ((_proposalLimiter is null ? null : await _proposalLimiter.PeekAsync(_db, _currentUser.UserId, projectId, ct)) is { Full: true } capped) return ProposalRateLimited(capped);
 
         // Credits: a proposal is charged per call (decision 9). The hold is sized from the request (about a token per
         // four characters of the brief and the serialized view, plus the call's 2000 output tokens, priced on the
@@ -3019,15 +2764,9 @@ public class EditTimelinesController : ControllerBase
         bool reserved = false;
         if (background && jobs is not null)
         {
-            if (!jobs.TryReserve(_currentUser.UserId))
+            if (await RunningElsewhereAsync(jobs, ct) + jobs.RunningFor(_currentUser.UserId) >= Math.Max(1, jobs.Options.MaxRunningPerUser) || !jobs.TryReserve(_currentUser.UserId))
             {
-                Response.Headers.RetryAfter = "10";
-                return StatusCode(StatusCodes.Status429TooManyRequests, new
-                {
-                    code = "PROPOSALS_BUSY",
-                    message = "Suggestions are busy right now. Wait for one to finish, then try again.",
-                    retryAfter = 10
-                });
+                return ProposalsBusy();
             }
 
             reserved = true;
@@ -3037,8 +2776,24 @@ public class EditTimelinesController : ControllerBase
         {
             try
             {
+                long holdMillis = Math.Max(floorMillis, estimateMillis);
+                if (editorAgents?.CurrentValue is { } hostOptions && hostOptions.IsOn(agent))
+                {
+                    if (SpendEnvelope.TryPlanEditorAgent(holdMillis, hostOptions.MaxRounds, hostOptions.HoldCeilingFactor, out SpendEnvelope? envelope) is not null)
+                    {
+                        if (reserved) jobs!.CancelReservation(_currentUser.UserId);
+                        return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+                        {
+                            code = NonWorkflowChargeCodes.GateUnavailable,
+                            message = "Credits could not be checked just now; nothing ran. Try again shortly."
+                        });
+                    }
+
+                    holdMillis = envelope!.HoldMillis;
+                }
+
                 hold = await _charges.BeginHoldAsync(
-                    chargedOrg, UsageSource.TimelineAssist, Math.Max(floorMillis, estimateMillis),
+                    chargedOrg, UsageSource.TimelineAssist, holdMillis,
                     requestId, new CreditLedgerContext(projectId, Note: agent), ct);
             }
             catch
@@ -3055,12 +2810,58 @@ public class EditTimelinesController : ControllerBase
         }
 
         // Counted only now (after the 402 gate, before the model call), so a refused request never uses up a slot.
-        if (_proposalLimiter is not null && !_proposalLimiter.TryAcquire(_currentUser.UserId, projectId, out EditProposalRateState taken))
+        Guid jobId = Guid.NewGuid();
+        DateTime acquiredAt = DateTime.UtcNow;
+        EditProposalOptions jobOptions = jobs?.Options ?? new EditProposalOptions();
+        try
         {
+            if (_proposalLimiter is not null)
+            {
+                EditTimelineChangeSet counted = new()
+                {
+                    Id = jobId,
+                    ProjectId = projectId,
+                    TimelineId = id,
+                    UserId = _currentUser.UserId,
+                    OrganizationId = access.Project?.OrganizationId ?? Guid.Empty,
+                    LaunchJson = request.Launch?.GetRawText(),
+                    Agent = agent.Length > 16 ? agent[..16] : agent,
+                    BaseRevision = _loadedRevision,
+                    Status = background && jobs is not null ? EditChangeSetStatus.Running : EditChangeSetStatus.Expired,
+                    OwnerInstance = EditChangeSets.InstanceId,
+                    DeadlineAt = EditChangeSets.DeadlineFor(acquiredAt, jobOptions, jobOptions.TimeoutSeconds)
+                };
+
+                // CancellationToken.None: the hold is already taken, so the insert must not be abandoned halfway by a dropped request.
+                bool isJob = background && jobs is not null;
+                (bool acquired, EditProposalRateState taken, bool busy) = await _proposalLimiter.TryAcquireAsync(
+                    _db, counted, CancellationToken.None,
+                    mineRunning: isJob ? jobs!.RunningFor(_currentUser.UserId) : 0,
+                    maxRunning: isJob ? Math.Max(1, jobOptions.MaxRunningPerUser) : 0,
+                    staleSeconds: jobOptions.TimeoutSeconds + jobOptions.AbandonAfterSeconds + jobOptions.ChangeSetOrphanGraceSeconds);
+                if (!acquired)
+                {
+                    await NonWorkflowChargeResults.CloseHoldAsync(
+                        _charges, hold, null, HttpContext?.RequestServices?.GetService<ILogger<EditTimelinesController>>());
+                    if (reserved) jobs!.CancelReservation(_currentUser.UserId);
+                    if (busy) return ProposalsBusy();
+                    return ProposalRateLimited(taken);
+                }
+            }
+            else if (background && jobs is not null)
+            {
+                await TryChangeSetAsync(() => EditChangeSets.StartAsync(
+                    _db, jobId, projectId, id, _currentUser.UserId, access.Project?.OrganizationId ?? Guid.Empty, agent, _loadedRevision, acquiredAt,
+                    EditChangeSets.DeadlineFor(acquiredAt, jobOptions, jobOptions.TimeoutSeconds), request.Launch?.GetRawText(), CancellationToken.None));
+            }
+        }
+        catch
+        {
+            // Anything thrown between the hold and the model call must give the hold and the running slot back.
             await NonWorkflowChargeResults.CloseHoldAsync(
                 _charges, hold, null, HttpContext?.RequestServices?.GetService<ILogger<EditTimelinesController>>());
             if (reserved) jobs!.CancelReservation(_currentUser.UserId);
-            return ProposalRateLimited(taken);
+            throw;
         }
 
         Guid callerId = _currentUser.UserId;
@@ -3075,13 +2876,38 @@ public class EditTimelinesController : ControllerBase
             // resolved again from a scope of its own; the hold taken above is closed through it.
             IServiceScopeFactory? scopes = HttpContext?.RequestServices?.GetService<IServiceScopeFactory>();
             INonWorkflowChargeService? requestCharges = _charges;
-            Guid jobId = jobs.Start(callerId, projectId, id, async jobCt =>
+            jobs.Start(callerId, projectId, id, async jobCt =>
             {
+                System.Runtime.CompilerServices.StrongBox<string?> settlement = new();
                 (ObjectResult result, Func<bool, Task>? close) = await RunProposalAsync(
                     requestCharges, scopes, logger, model, agent, document, view, request, fps, chatProvider, hold, requestId, floorMillis,
-                    chargedOrgId, projectId, callerId, jobCt, jobs.Options.TimeoutSeconds, deferClose: true);
-                return (new EditProposalOutcome(result.StatusCode ?? StatusCodes.Status200OK, result.Value!), close);
-            });
+                    chargedOrgId, projectId, callerId, jobCt, jobs.Options.TimeoutSeconds, deferClose: true, settlement);
+                EditProposalOutcome finished = new(result.StatusCode ?? StatusCodes.Status200OK, result.Value!);
+                if (close is null)
+                {
+                    // Nothing pending (timeout, no provider, failure with no charge): the row records the outcome now, not when someone reads it.
+                    await PersistOutcomeAsync(scopes, logger, jobId, projectId, id, callerId, finished, jobs.Options);
+                    return (finished, null);
+                }
+
+                if (!await PersistFinishedAsync(scopes, logger, jobId, finished, settlement.Value, jobs.Options)
+                    && !await IsStoredAsync(scopes, logger, jobId))
+                {
+                    // The finished answer could not be stored (or its row is gone): it cannot be claimed or swept, so the hold is released
+                    // now and nothing is charged. A row left Running would count against the cap until its deadline.
+                    await close(false);
+                    EditProposalOutcome failed = new(StatusCodes.Status424FailedDependency, new
+                    {
+                        code = "PROPOSAL_FAILED",
+                        creditsUsed = 0,
+                        message = "The AI did not answer this time. You were not charged; please try again."
+                    });
+                    await PersistOutcomeAsync(scopes, logger, jobId, projectId, id, callerId, failed, jobs.Options);
+                    return (failed, null);
+                }
+
+                return (finished, GuardClose(scopes, logger, jobId, projectId, id, callerId, finished.Status, jobs.Options, close));
+            }, jobId);
             string location = Url?.Action(nameof(GetProposalJob), new { projectId, id, jobId }) ?? $"proposals/jobs/{jobId}";
             Response.Headers.Location = location;
             return StatusCode(StatusCodes.Status202Accepted, new { jobId, state = "running" });
@@ -3104,6 +2930,9 @@ public class EditTimelinesController : ControllerBase
         if (access.Failure is { } denied) return denied;
         if (jobs is null) return NotFound();
 
+        // Any replica's poll is recorded in the database, so the owner sees the job is still being waited for.
+        await TryChangeSetAsync(() => EditChangeSets.TouchPolledAsync(_db, projectId, id, _currentUser.UserId, jobId, DateTime.UtcNow, CancellationToken.None));
+
         // Charge on delivery: PollAsync settles the pending hold (once) before the final answer is returned.
         EditProposalPoll poll = await jobs.PollAsync(jobId, _currentUser.UserId, projectId, id);
         switch (poll.State)
@@ -3111,18 +2940,383 @@ public class EditTimelinesController : ControllerBase
             case EditProposalPollState.Running:
                 return StatusCode(StatusCodes.Status202Accepted, new { jobId, state = "running" });
             case EditProposalPollState.Expired:
-                return StatusCode(StatusCodes.Status410Gone, new
-                {
-                    code = "PROPOSAL_EXPIRED",
-                    message = "This suggestion expired before it was collected. You were not charged; please ask again."
-                });
+                await TryChangeSetAsync(() => EditChangeSets.ExpireRunningAsync(_db, jobId, DateTime.UtcNow, CancellationToken.None));
+                return ProposalExpired();
             case EditProposalPollState.Ready:
                 EditProposalOutcome outcome = poll.Outcome!;
+                // A hold released elsewhere (another replica's sweep, or this one's drain) was never settled: the answer is not delivered.
+                if (await EditChangeSets.FindAsync(_db, projectId, id, _currentUser.UserId, jobId, CancellationToken.None) is { Status: EditChangeSetStatus.Expired })
+                    return ProposalExpired();
+                // The answer is staged as a pending change set once it is delivered (and charged); a re-read changes nothing.
+                await TryChangeSetAsync(() => EditChangeSets.RecordOutcomeAsync(
+                    _db, projectId, id, _currentUser.UserId, jobId, outcome.Status, outcome.Body, DateTime.UtcNow,
+                    TimeSpan.FromHours(jobs.Options.ChangeSetPendingHours), ProposalJson(), CancellationToken.None));
                 return outcome.Status == StatusCodes.Status200OK ? Ok(outcome.Body) : StatusCode(outcome.Status, outcome.Body);
             default:
-                return NotFound();
+                return await PersistedProposalJobAsync(jobs, projectId, id, jobId, ct);
         }
     }
+
+    private ObjectResult ProposalExpired() => StatusCode(StatusCodes.Status410Gone, new
+    {
+        code = "PROPOSAL_EXPIRED",
+        message = "This suggestion expired before it was collected. You were not charged; please ask again."
+    });
+
+    private System.Text.Json.JsonSerializerOptions? ProposalJson() =>
+        HttpContext?.RequestServices?.GetService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Mvc.JsonOptions>>()?.Value.JsonSerializerOptions;
+
+    private async Task<int> RunningElsewhereAsync(EditProposalJobStore jobs, CancellationToken ct) =>
+        await EditChangeSets.CountRunningElsewhereAsync(
+            _db, _currentUser.UserId, DateTime.UtcNow, jobs.Options.TimeoutSeconds + jobs.Options.AbandonAfterSeconds + jobs.Options.ChangeSetOrphanGraceSeconds, ct);
+
+    // The staged copy is a record of the answer, never the answer itself: a database hiccup here must not fail a proposal
+    // that was already charged and delivered.
+    private async Task TryChangeSetAsync(Func<Task> write)
+    {
+        try
+        {
+            await write();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            HttpContext?.RequestServices?.GetService<ILogger<EditTimelinesController>>()?.LogWarning(ex, "Could not record the staged change set");
+        }
+    }
+
+    private async Task TryChangeSetAsync(Func<Task<bool>> write) => await TryChangeSetAsync((Func<Task>)(async () => { await write(); }));
+
+    /// <summary>
+    /// Wraps a finished job's hold closure so the database row decides, once, across replicas: delivering claims the row (Finished to Pending or
+    /// Failed) before settling, releasing expires it before releasing. A closure that loses the claim does nothing when another replica already
+    /// delivered or released the row, so a released hold is never delivered and a settled one never settled twice. With no database to ask
+    /// (or no row), the in-memory closure stays the authority, as before.
+    /// </summary>
+    private static Func<bool, Task> GuardClose(
+        IServiceScopeFactory? scopes, ILogger? logger, Guid jobId, Guid projectId, Guid timelineId, Guid userId, int outcomeStatus,
+        EditProposalOptions options, Func<bool, Task> inner) =>
+        async deliver =>
+        {
+            bool proceed = true;
+            if (scopes is not null)
+            {
+                try
+                {
+                    using IServiceScope scope = scopes.CreateScope();
+                    InferenceApiDbContext db = scope.ServiceProvider.GetRequiredService<InferenceApiDbContext>();
+                    using IDisposable? system = scope.ServiceProvider.GetService<ITenantContext>()?.System();
+                    DateTime now = DateTime.UtcNow;
+                    bool won = deliver
+                        ? await EditChangeSets.ClaimFinishedAsync(db, projectId, timelineId, userId, jobId, outcomeStatus, now, TimeSpan.FromHours(options.ChangeSetPendingHours), CancellationToken.None)
+                        : await EditChangeSets.ExpireRunningAsync(db, jobId, now, CancellationToken.None);
+                    if (!won)
+                    {
+                        EditTimelineChangeSet? row = await EditChangeSets.FindByIdAsync(db, jobId, CancellationToken.None);
+                        proceed = row is null || row.Status is EditChangeSetStatus.Running or EditChangeSetStatus.Finished;
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger?.LogWarning(ex, "Could not claim the stored proposal {JobId}; settling from memory", jobId);
+                }
+            }
+
+            if (proceed) await inner(deliver);
+        };
+
+    private static readonly JsonSerializerOptions SettlementJson = new(JsonSerializerDefaults.Web);
+
+    /// <summary>What closes a deferred hold: the hold, what the call metered, any unheld charge and its ledger context (stored with a finished answer).</summary>
+    internal sealed record ProposalSettlement(ChargeHold? Hold, long? MeteredMillis, long? UnheldMillis, Guid? Org, Guid RequestId, Guid ProjectId, string Agent);
+
+    // The finished answer (still unread, hold open) is stored so ANY replica can deliver and settle it once, and the sweep can release it.
+    // Runs on the job's background task: its own scope, never the request's. Tried twice; false means it could not be stored.
+    private static async Task<bool> PersistFinishedAsync(
+        IServiceScopeFactory? scopes, ILogger? logger, Guid jobId, EditProposalOutcome outcome, string? settlementJson, EditProposalOptions options)
+    {
+        if (scopes is null) return true;
+        for (int attempt = 1; attempt <= 2; attempt++)
+        {
+            try
+            {
+                using IServiceScope scope = scopes.CreateScope();
+                InferenceApiDbContext db = scope.ServiceProvider.GetRequiredService<InferenceApiDbContext>();
+                using IDisposable? system = scope.ServiceProvider.GetService<ITenantContext>()?.System();
+                JsonSerializerOptions? json = scope.ServiceProvider.GetService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Mvc.JsonOptions>>()?.Value.JsonSerializerOptions;
+                return await EditChangeSets.RecordFinishedAsync(db, jobId, outcome.Status, outcome.Body, settlementJson, DateTime.UtcNow, json, CancellationToken.None);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger?.LogWarning(ex, "Could not store the finished proposal {JobId} (attempt {Attempt})", jobId, attempt);
+            }
+        }
+
+        return false;
+    }
+
+    // A write that committed and then threw (a lost connection) looks like a failure: read the row before releasing the hold. Any row past
+    // Running (Finished, or already claimed, settled or decided by another replica) was stored after all, so the hold is not released out from
+    // under it. Expired (swept as an orphan) and a missing row are not stored: the hold is released here.
+    internal static async Task<bool> IsStoredAsync(IServiceScopeFactory? scopes, ILogger? logger, Guid jobId)
+    {
+        if (scopes is null) return false;
+        try
+        {
+            using IServiceScope scope = scopes.CreateScope();
+            InferenceApiDbContext db = scope.ServiceProvider.GetRequiredService<InferenceApiDbContext>();
+            using IDisposable system = scope.ServiceProvider.GetService<ITenantContext>().System();
+            EditChangeSetStatus? status = (await EditChangeSets.FindByIdAsync(db, jobId, CancellationToken.None))?.Status;
+            return status is not null and not EditChangeSetStatus.Running and not EditChangeSetStatus.Expired;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger?.LogWarning(ex, "Could not re-read the stored proposal {JobId}", jobId);
+            return false;
+        }
+    }
+
+    // An outcome with no pending charge is recorded as it happens (Pending for a 200, otherwise Failed). Tried twice; a row that still cannot
+    // be written is left to the orphan sweep (its own deadline), and the failure is logged.
+    private static async Task PersistOutcomeAsync(
+        IServiceScopeFactory? scopes, ILogger? logger, Guid jobId, Guid projectId, Guid timelineId, Guid userId, EditProposalOutcome outcome, EditProposalOptions options)
+    {
+        if (scopes is null) return;
+        for (int attempt = 1; attempt <= 2; attempt++)
+        {
+            try
+            {
+                using IServiceScope scope = scopes.CreateScope();
+                InferenceApiDbContext db = scope.ServiceProvider.GetRequiredService<InferenceApiDbContext>();
+                using IDisposable? system = scope.ServiceProvider.GetService<ITenantContext>()?.System();
+                JsonSerializerOptions? json = scope.ServiceProvider.GetService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Mvc.JsonOptions>>()?.Value.JsonSerializerOptions;
+                await EditChangeSets.RecordOutcomeAsync(
+                    db, projectId, timelineId, userId, jobId, outcome.Status, outcome.Body, DateTime.UtcNow, TimeSpan.FromHours(options.ChangeSetPendingHours), json, CancellationToken.None);
+                return;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger?.LogWarning(ex, "Could not record the outcome of proposal {JobId} (attempt {Attempt})", jobId, attempt);
+            }
+        }
+    }
+
+    /// <summary>Settles (or releases) the hold of a stored finished answer. Used by the replica that wins the first read and by the sweep.</summary>
+    public static async Task CloseSettlementAsync(INonWorkflowChargeService? charges, string? settlementJson, bool deliver, ILogger? logger)
+    {
+        if (charges is null || string.IsNullOrEmpty(settlementJson)) return;
+        ProposalSettlement? s = JsonSerializer.Deserialize<ProposalSettlement>(settlementJson, SettlementJson);
+        if (s is null) return;
+        await NonWorkflowChargeResults.CloseHoldAsync(charges, s.Hold, deliver ? s.MeteredMillis : null, logger);
+        if (deliver && s.Org is { } org && s.UnheldMillis is { } unheld)
+            await charges.ChargeUnheldAsync(org, UsageSource.TimelineAssist, unheld, s.RequestId, new CreditLedgerContext(s.ProjectId, Note: s.Agent), CancellationToken.None);
+    }
+
+    // A job this process does not hold (it restarted, or another replica runs it): answer from the persisted row.
+    private async Task<IActionResult> PersistedProposalJobAsync(EditProposalJobStore jobs, Guid projectId, Guid id, Guid jobId, CancellationToken ct)
+    {
+        EditTimelineChangeSet? row = await EditChangeSets.FindAsync(_db, projectId, id, _currentUser.UserId, jobId, ct);
+        if (row is null) return NotFound();
+        EditProposalOptions o = jobs.Options;
+        DateTime now = DateTime.UtcNow;
+        switch (row.Status)
+        {
+            case EditChangeSetStatus.Running:
+                // A live job on another replica keeps answering "running"; one past its own deadline (or released here) is expired.
+                double staleSeconds = o.TimeoutSeconds + o.AbandonAfterSeconds + o.ChangeSetOrphanGraceSeconds;
+                if (row.OwnerInstance != EditChangeSets.InstanceId && EditChangeSets.IsAlive(row, now, staleSeconds))
+                    return StatusCode(StatusCodes.Status202Accepted, new { jobId, state = "running" });
+                await TryChangeSetAsync(() => EditChangeSets.ExpireRunningAsync(_db, jobId, now, CancellationToken.None));
+                return ProposalExpired();
+            case EditChangeSetStatus.Expired:
+                return ProposalExpired();
+            case EditChangeSetStatus.Finished:
+                // Nobody read it within the abandon window: its hold is released (or about to be), so it is never delivered.
+                if (row.UpdatedAt.AddSeconds(o.AbandonAfterSeconds) < now)
+                {
+                    if (await EditChangeSets.ExpireRunningAsync(_db, jobId, now, CancellationToken.None))
+                        await CloseSettlementAsync(_charges, row.SettlementJson, deliver: false, HttpContext?.RequestServices?.GetService<ILogger<EditTimelinesController>>());
+                    return ProposalExpired();
+                }
+
+                // Delivered here for the first time: one reader across replicas wins the claim and settles the charge before the body goes out.
+                if (row.OutcomeStatus is { } finishedStatus
+                    && await EditChangeSets.ClaimFinishedAsync(_db, projectId, id, _currentUser.UserId, jobId, finishedStatus, now, TimeSpan.FromHours(o.ChangeSetPendingHours), CancellationToken.None))
+                {
+                    await CloseSettlementAsync(_charges, row.SettlementJson, deliver: true, HttpContext?.RequestServices?.GetService<ILogger<EditTimelinesController>>());
+                }
+
+                row = await EditChangeSets.FindAsync(_db, projectId, id, _currentUser.UserId, jobId, ct);
+                if (row is null) return NotFound();
+                if (row.Status == EditChangeSetStatus.Expired) return ProposalExpired();
+                goto default;
+            default:
+                if (row.OutcomeStatus is not { } status || row.OutcomeJson is null) return NotFound();
+                JsonElement body = JsonDocument.Parse(row.OutcomeJson).RootElement.Clone();
+                return status == StatusCodes.Status200OK ? Ok(body) : StatusCode(status, body);
+        }
+    }
+
+    /// <summary>
+    /// Staged change sets: the caller's pending (delivered, undecided, unexpired) AI-assist proposals on this timeline,
+    /// newest first, each with the proposal the client applies through <c>applyProposal</c>. Edit permission; <c>404</c> for
+    /// a timeline this project does not hold. Nothing here writes to the timeline.
+    /// </summary>
+    [HttpGet("{id:guid}/proposals/change-sets")]
+    public async Task<ActionResult<IReadOnlyList<EditChangeSetResponse>>> ListChangeSets(Guid projectId, Guid id, CancellationToken ct)
+    {
+        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.Edit, ct);
+        if (access.Failure is { } denied) return denied;
+        if (!await TimelineExistsAsync(projectId, id, ct)) return NotFound();
+
+        List<EditTimelineChangeSet> rows = await EditChangeSets.ListPendingAsync(_db, projectId, id, _currentUser.UserId, DateTime.UtcNow, ct);
+        int current = await _db.EditTimelines.Where(t => t.Id == id && t.ProjectId == projectId).Select(t => t.Revision).FirstOrDefaultAsync(ct);
+        return Ok(rows.Select(r => ToChangeSetResponse(r, current)).ToList());
+    }
+
+    /// <summary>
+    /// One staged change set the caller opens for review: the list's fields plus its launch placements (kept out of the list, which is refetched
+    /// often) and a stale flag computed now. <c>404</c> for an unknown set, a foreign timeline or someone else's.
+    /// </summary>
+    [HttpGet("{id:guid}/proposals/change-sets/{changeSetId:guid}")]
+    public async Task<ActionResult<EditChangeSetResponse>> GetChangeSet(Guid projectId, Guid id, Guid changeSetId, CancellationToken ct)
+    {
+        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.Edit, ct);
+        if (access.Failure is { } denied) return denied;
+
+        EditTimelineChangeSet? row = await EditChangeSets.FindAsync(_db, projectId, id, _currentUser.UserId, changeSetId, ct);
+        if (row is null) return NotFound();
+        int current = await _db.EditTimelines.Where(t => t.Id == id && t.ProjectId == projectId).Select(t => t.Revision).FirstOrDefaultAsync(ct);
+        return Ok(ToChangeSetResponse(row, current, includeLaunch: true));
+    }
+
+    /// <summary>Accept: the client applied the proposal through <c>applyProposal</c>; this records the outcome. <c>409</c> when it is no longer pending, or when the timeline moved on since its base revision (<c>CHANGE_SET_STALE</c>). The editor normally records an apply through the document write instead (<c>changeSetId</c> on the PATCH).</summary>
+    [HttpPost("{id:guid}/proposals/change-sets/{changeSetId:guid}/accept")]
+    public Task<IActionResult> AcceptChangeSet(Guid projectId, Guid id, Guid changeSetId, CancellationToken ct) =>
+        DecideChangeSetAsync(projectId, id, changeSetId, accept: true, ct);
+
+    /// <summary>Reject: the person turned the proposal down. <c>409</c> when it is no longer pending.</summary>
+    [HttpPost("{id:guid}/proposals/change-sets/{changeSetId:guid}/reject")]
+    public Task<IActionResult> RejectChangeSet(Guid projectId, Guid id, Guid changeSetId, CancellationToken ct) =>
+        DecideChangeSetAsync(projectId, id, changeSetId, accept: false, ct);
+
+    private async Task<IActionResult> DecideChangeSetAsync(Guid projectId, Guid id, Guid changeSetId, bool accept, CancellationToken ct)
+    {
+        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.Edit, ct);
+        if (access.Failure is { } denied) return denied;
+
+        if (accept && await IsMcpSetAsync(projectId, id, changeSetId, ct))
+        {
+            // An assistant's set is accepted through the document write that says how much of it the person loaded, never wholesale.
+            return BadRequest(new { code = "CHANGE_SET_SEEN_REQUIRED", message = "This set was staged by an assistant; apply it in the editor, which records how much of it you loaded." });
+        }
+
+        if (accept)
+        {
+            // A direct accept records a decision the document write has not made: refused when the timeline moved on. (The normal path is the
+            // document write carrying the change-set id, which marks the set accepted in its own transaction.)
+            EditTimelineChangeSet? pending = await EditChangeSets.FindAsync(_db, projectId, id, _currentUser.UserId, changeSetId, ct);
+            int current = await _db.EditTimelines.Where(t => t.Id == id && t.ProjectId == projectId).Select(t => t.Revision).FirstOrDefaultAsync(ct);
+            if (pending is { Status: EditChangeSetStatus.Pending } && pending.BaseRevision != current)
+            {
+                return Conflict(new
+                {
+                    code = "CHANGE_SET_STALE",
+                    state = "pending",
+                    message = "The timeline changed since this suggestion was made. Review it again before accepting."
+                });
+            }
+        }
+
+        EditChangeSetDecision decision = await EditChangeSets.DecideAsync(_db, projectId, id, _currentUser.UserId, changeSetId, accept, DateTime.UtcNow, ct);
+        if (decision == EditChangeSetDecision.NotFound) return NotFound();
+
+        EditTimelineChangeSet row = (await EditChangeSets.FindAsync(_db, projectId, id, _currentUser.UserId, changeSetId, ct))!;
+        if (decision == EditChangeSetDecision.NotPending)
+        {
+            return Conflict(new
+            {
+                code = "CHANGE_SET_NOT_PENDING",
+                state = ChangeSetState(row.Status),
+                message = "This suggestion was already decided, or it expired."
+            });
+        }
+
+        return Ok(ToChangeSetResponse(row, null));
+    }
+
+    /// <summary>
+    /// Runs inside the document write's transaction, after the loaded set was marked accepted (so no MCP write can append to it any more):
+    /// the actions beyond the first <paramref name="seen"/> arrived after the person loaded the set. They are kept as a new pending set in
+    /// the same organization, whose summary says so.
+    /// </summary>
+    private async Task KeepLaterMcpActionsAsync(Guid projectId, Guid timelineId, Guid decidedId, int seen, DateTime now, CancellationToken ct)
+    {
+        EditTimelineChangeSet? decided = await _db.EditTimelineChangeSets.AsNoTracking().FirstOrDefaultAsync(
+            c => c.Id == decidedId && c.ProjectId == projectId && c.TimelineId == timelineId && c.UserId == _currentUser.UserId, ct);
+        if (decided is null || decided.Agent != McpTimelineToolFactory.McpAgent) return;
+        List<ReelBolt.Shared.Workflows.RunTimeline.TimelineAction> all = McpTimelineToolFactory.StagedActionsOf(decided.OutcomeJson);
+        // The actions the person saw are those numbered up to the revision they loaded; the rest arrived after.
+        List<int> allSeq = McpTimelineToolFactory.StagedSeqOf(decided.OutcomeJson, all.Count);
+        List<int> laterIdx = [.. Enumerable.Range(0, all.Count).Where(i => allSeq[i] > seen)];
+        if (laterIdx.Count == 0) return;
+        List<ReelBolt.Shared.Workflows.RunTimeline.TimelineAction> later = [.. laterIdx.Select(i => all[i])];
+        List<string?[]?>? storedBound = McpTimelineToolFactory.StagedBoundOf(decided.OutcomeJson);
+        List<string?[]?>? laterBound = storedBound is null || storedBound.Count != all.Count ? null : [.. laterIdx.Select(i => storedBound[i])];
+        List<int> laterSeq = [.. laterIdx.Select(i => allSeq[i])];
+
+        EditTimelineEntity? timeline = await FindTimelineAsync(projectId, timelineId, ct);
+        if (timeline is null || !TryDeserializeDocument(timeline, out EditTimeline document)) return;
+
+        Guid newId = Guid.NewGuid();
+        System.Text.Json.Nodes.JsonObject? body = await McpTimelineToolFactory.BuildBodyAsync(
+            _db, _storage, _logger, projectId, document, later, laterBound, laterSeq, newId,
+            $"{later.Count} more change(s) arrived after you loaded the previous set. Review them here.", ct);
+        if (body is null) return;
+
+        _db.EditTimelineChangeSets.Add(new EditTimelineChangeSet
+        {
+            Id = newId,
+            ProjectId = projectId,
+            TimelineId = timelineId,
+            UserId = decided.UserId,
+            OrganizationId = decided.OrganizationId,
+            Agent = McpTimelineToolFactory.McpAgent,
+            BaseRevision = timeline.Revision,
+            OwnerInstance = EditChangeSets.InstanceId,
+            CreatedAt = now,
+            Status = EditChangeSetStatus.Pending,
+            OutcomeStatus = StatusCodes.Status200OK,
+            OutcomeJson = body.ToJsonString(),
+            UpdatedAt = now,
+            ExpiresAt = now.AddHours(24)
+        });
+        await _db.SaveChangesAsync(ct);
+    }
+
+    private async Task<bool> IsMcpSetAsync(Guid projectId, Guid timelineId, Guid changeSetId, CancellationToken ct) =>
+        await _db.EditTimelineChangeSets.AsNoTracking().AnyAsync(
+            c => c.Id == changeSetId && c.ProjectId == projectId && c.TimelineId == timelineId && c.UserId == _currentUser.UserId
+                && c.Agent == McpTimelineToolFactory.McpAgent, ct);
+
+    private static string ChangeSetState(EditChangeSetStatus status) => status switch
+    {
+        EditChangeSetStatus.Running => "running",
+        EditChangeSetStatus.Pending => "pending",
+        EditChangeSetStatus.Accepted => "accepted",
+        EditChangeSetStatus.Rejected => "rejected",
+        EditChangeSetStatus.Failed => "failed",
+        _ => "expired"
+    };
+
+    private static EditChangeSetResponse ToChangeSetResponse(EditTimelineChangeSet r, int? currentRevision, bool includeLaunch = false) => new(
+        r.Id, r.Agent, r.BaseRevision, ChangeSetState(r.Status), DateTime.SpecifyKind(r.CreatedAt, DateTimeKind.Utc),
+        r.ExpiresAt is { } e ? DateTime.SpecifyKind(e, DateTimeKind.Utc) : null,
+        r.Status == EditChangeSetStatus.Pending && r.OutcomeJson is not null
+            ? System.Text.Json.JsonDocument.Parse(r.OutcomeJson).RootElement.Clone()
+            : null,
+        currentRevision is { } c && c != r.BaseRevision,
+        includeLaunch && r.Status == EditChangeSetStatus.Pending && r.LaunchJson is not null ? System.Text.Json.JsonDocument.Parse(r.LaunchJson).RootElement.Clone() : null,
+        r.ClientLabel);
 
     /// <summary>
     /// The model call, settle and compile shared by the synchronous route and the background job. Touches no HttpContext:
@@ -3133,7 +3327,8 @@ public class EditTimelinesController : ControllerBase
     private async Task<(ObjectResult Result, Func<bool, Task>? Close)> RunProposalAsync(
         INonWorkflowChargeService? charges, IServiceScopeFactory? scopes, ILogger? logger, IEditProposalModel model, string agent, EditTimeline document,
         EditProposalView view, EditProposalRequest request, double fps, ResolvedInferenceProvider? chatProvider, ChargeHold? hold,
-        Guid requestId, long floorMillis, Guid? org, Guid projectId, Guid userId, CancellationToken outer, double timeoutSeconds, bool deferClose)
+        Guid requestId, long floorMillis, Guid? org, Guid projectId, Guid userId, CancellationToken outer, double timeoutSeconds, bool deferClose,
+        System.Runtime.CompilerServices.StrongBox<string?>? settlement = null)
     {
         using CancellationTokenSource callCts = CancellationTokenSource.CreateLinkedTokenSource(outer);
         callCts.CancelAfter(TimeSpan.FromSeconds(Math.Max(0.001, timeoutSeconds)));
@@ -3167,6 +3362,7 @@ public class EditTimelinesController : ControllerBase
             {
                 try
                 {
+                    using IDisposable? budget = hold is { RequiredMillis: > 0 } ? EditorAgentLoop.UseBudget(hold.RequiredMillis) : null;
                     output = await model.ProposeAsync(agent, view.Text, request.Brief, chatProvider, ct);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested && !outer.IsCancellationRequested)
@@ -3200,6 +3396,11 @@ public class EditTimelinesController : ControllerBase
                                            || hold.ReservationId is null && hold.Code != NonWorkflowChargeCodes.BillingDisabled;
                     if (reservedNothing && (meteredMillis > 0 || unpricedUsage)) unheldMillis = meteredMillis;
                     deferred = deferClose;
+                    if (deferred && settlement is not null)
+                    {
+                        settlement.Value = JsonSerializer.Serialize(
+                            new ProposalSettlement(hold, meteredMillis, unheldMillis, org, requestId, projectId, agent), SettlementJson);
+                    }
                 }
             }
         }
@@ -3274,7 +3475,19 @@ public class EditTimelinesController : ControllerBase
             proposal.Did is { } did ? new EditProposalDidResponse(did.Cut, did.CutSeconds, did.Remove, did.Trim, did.Mute, did.Other, (did.Cuts ?? []).Select(c => new EditProposalDidCutResponse(c.Kind, c.Spans, c.Seconds)).ToList()) : null,
             new EditProposalAskedResponse(askedOp is { } o ? RecutRequestIntent.Word(o) : null, askedTarget is { } t ? RecutRequestIntent.Word(t) : null),
             proposal.SwapsRefused,
-            RecutGap(agent, view, request.Brief) is { MissingFileIds.Count: > 0 } partial ? ToNeedsAnalysis(partial) : null)), deferred ? Close : null);
+            RecutGap(agent, view, request.Brief) is { MissingFileIds.Count: > 0 } partial ? ToNeedsAnalysis(partial) : null,
+            output.Host is { } host ? new EditProposalHostResponse(EditorAgentLoop.MayReadSentence, host.Rounds, host.Reads, host.Writes, host.Refused) : null)), deferred ? Close : null);
+    }
+
+    private ObjectResult ProposalsBusy()
+    {
+        Response.Headers.RetryAfter = "10";
+        return StatusCode(StatusCodes.Status429TooManyRequests, new
+        {
+            code = "PROPOSALS_BUSY",
+            message = "Suggestions are busy right now. Wait for one to finish, then try again.",
+            retryAfter = 10
+        });
     }
 
     private ObjectResult ProposalRateLimited(EditProposalRateState state)
@@ -3298,7 +3511,8 @@ public class EditTimelinesController : ControllerBase
 
     /// <summary>
     /// P9: the review comments on one timeline, oldest first, replies included (each names its root in
-    /// <c>parentId</c>). View permission: a reviewer who can watch the cut can read and write comments.
+    /// <c>parentId</c>). View permission; every comment write requires Edit, like the rest of the
+    /// project's mutating routes.
     /// </summary>
     [HttpGet("{id:guid}/comments")]
     public async Task<ActionResult<IReadOnlyList<EditTimelineCommentResponse>>> ListComments(Guid projectId, Guid id, CancellationToken ct)
@@ -3323,7 +3537,7 @@ public class EditTimelinesController : ControllerBase
     [HttpPost("{id:guid}/comments")]
     public async Task<ActionResult<EditTimelineCommentResponse>> CreateComment(Guid projectId, Guid id, [FromBody] CreateEditTimelineCommentRequest request, CancellationToken ct)
     {
-        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.View, ct);
+        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.Edit, ct);
         if (access.Failure is { } denied) return denied;
         if (!await TimelineExistsAsync(projectId, id, ct)) return NotFound();
 
@@ -3363,22 +3577,17 @@ public class EditTimelinesController : ControllerBase
     }
 
     /// <summary>
-    /// P9: edits a comment's body (author only) and/or resolves/reopens it (author, or anyone with Edit
-    /// permission). Another reviewer's text is never rewritten: <c>403</c>.
+    /// P9: edits a comment's body (author only) and/or resolves/reopens it (anyone with Edit).
+    /// Requires Edit like every comment write. Another reviewer's text is never rewritten: <c>403</c>.
     /// </summary>
     [HttpPatch("{id:guid}/comments/{commentId:guid}")]
     public async Task<ActionResult<EditTimelineCommentResponse>> UpdateComment(Guid projectId, Guid id, Guid commentId, [FromBody] UpdateEditTimelineCommentRequest request, CancellationToken ct)
     {
-        // The comment is located first (scoped by project AND timeline, so a foreign id is simply
-        // absent) because the permission the ONE access check asks for depends on who wrote it: the
-        // author needs View, anyone else Edit. A caller with no access gets 404 either way, and so does
-        // a comment whose timeline has been deleted: the parent is resolved through the same
-        // soft-delete-filtered lookup as list and create.
         if (!await TimelineExistsAsync(projectId, id, ct)) return NotFound();
         EditTimelineComment? row = await _db.EditTimelineComments.FirstOrDefaultAsync(c => c.Id == commentId && c.TimelineId == id && c.ProjectId == projectId, ct);
         if (row is null) return NotFound();
         bool isAuthor = row.AuthorUserId == _currentUser.UserId;
-        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, isAuthor ? ProjectPermission.View : ProjectPermission.Edit, ct);
+        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.Edit, ct);
         if (access.Failure is { } denied) return denied;
 
         if (request.Body is not null)
@@ -3401,18 +3610,16 @@ public class EditTimelinesController : ControllerBase
     }
 
     /// <summary>
-    /// P9: removes a comment (soft delete) — the author, or anyone with Edit permission. Removing a
-    /// thread's first comment promotes its oldest reply (W0.6, api D9).
+    /// P9: removes a comment (soft delete) — anyone with Edit permission. Removing a thread's first
+    /// comment promotes its oldest reply (W0.6, api D9).
     /// </summary>
     [HttpDelete("{id:guid}/comments/{commentId:guid}")]
     public async Task<IActionResult> DeleteComment(Guid projectId, Guid id, Guid commentId, CancellationToken ct)
     {
-        // As in UpdateComment: the author needs View, anyone else Edit — one access check either way;
-        // a deleted timeline's comments are 404.
         if (!await TimelineExistsAsync(projectId, id, ct)) return NotFound();
         EditTimelineComment? row = await _db.EditTimelineComments.FirstOrDefaultAsync(c => c.Id == commentId && c.TimelineId == id && c.ProjectId == projectId, ct);
         if (row is null) return NotFound();
-        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, row.AuthorUserId == _currentUser.UserId ? ProjectPermission.View : ProjectPermission.Edit, ct);
+        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.Edit, ct);
         if (access.Failure is { } denied) return denied;
         DateTime now = _clock.GetUtcNow().UtcDateTime;
         row.DeletedAt = now;
@@ -3541,7 +3748,7 @@ public class EditTimelinesController : ControllerBase
     private static EditorPresetResponse ToPresetResponse(EditorPreset p) =>
         new(p.Id, p.Kind, p.Name, JsonDocument.Parse(p.PayloadJson).RootElement.Clone(), p.CreatedByUserId, p.CreatedAt, p.UpdatedAt);
 
-    private static TimelineRenderStepConfig? ParseRenderConfig(string? json)
+    internal static TimelineRenderStepConfig? ParseRenderConfig(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
         try
@@ -3732,7 +3939,7 @@ public class EditTimelinesController : ControllerBase
         }
     }
 
-    private static readonly JsonSerializerOptions RenderConfigJsonOptions = new(JsonSerializerDefaults.Web)
+    internal static readonly JsonSerializerOptions RenderConfigJsonOptions = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter() }
     };
@@ -3810,10 +4017,11 @@ public class EditTimelinesController : ControllerBase
     }
 
     /// <summary>R01.3: a plain reason the user-chosen blank-timeline settings cannot be used, or null when they can.</summary>
-    private static string? ChosenSettingsProblem(EditTimelineSettings s)
+    internal static string? ChosenSettingsProblem(EditTimelineSettings s)
     {
         if (s.Width is < 16 or > 8192 || s.Height is < 16 or > 8192) return "the picture size must be between 16 and 8192 pixels.";
         if (s.Rate is null || s.Rate.Num <= 0 || s.Rate.Den <= 0 || (double)s.Rate.Num / s.Rate.Den > 120) return "the frame rate must be above 0 and at most 120.";
+        if (!Enum.IsDefined(s.AspectPolicy)) return "the aspect policy must be fit, fill or stretch.";
         if (s.PixelAspect is null || s.PixelAspect.Num <= 0 || s.PixelAspect.Den <= 0) return "the pixel shape must be positive.";
         if (s.StartTimecodeFrames < 0) return "the start timecode cannot be negative.";
         return null;
@@ -3829,7 +4037,7 @@ public class EditTimelinesController : ControllerBase
     /// label → id function, so a blank timeline and a seeded one address the video track by the same
     /// id and a client can hold onto it across both.
     /// </remarks>
-    private static EditTimeline CreateBlankDocument(Guid projectId, Guid timelineId, string name, EditTimelineSettings? chosen = null)
+    internal static EditTimeline CreateBlankDocument(Guid projectId, Guid timelineId, string name, EditTimelineSettings? chosen = null)
     {
         EditTimelineSettings settings = chosen ?? new(
             Width: 1920,
@@ -3922,6 +4130,27 @@ public class EditTimelinesController : ControllerBase
         JsonSerializer.Serialize(document, DocumentJsonOptions);
 
     /// <summary>
+    /// The seed record and its warning are provenance, not an edit, and the server owns them: a save can neither clear, forge
+    /// nor change them. The stored seed is put back (so the banner stays on every open until the effects are present), and a
+    /// timeline seeded without a warning never gains one from a caller.
+    /// </summary>
+    internal static EditTimeline PreserveSeedWarning(EditTimelineEntity stored, EditTimeline document)
+    {
+        EditTimelineSeed? previous;
+        try
+        {
+            previous = JsonSerializer.Deserialize<EditTimeline>(stored.DocumentJson, DocumentJsonOptions)?.Seed;
+        }
+        catch (JsonException)
+        {
+            previous = null;
+        }
+
+        if (previous is not null) return document with { Seed = previous };
+        return document.Seed is null ? document : document with { Seed = null };
+    }
+
+    /// <summary>
     /// Reads a stored document, reporting a corrupt one as a failed parse rather than throwing: an
     /// unparseable <c>document_json</c> is data corruption, and the caller's <c>500</c> has to name
     /// the row so an operator can find it.
@@ -3947,6 +4176,12 @@ public class EditTimelinesController : ControllerBase
         }
     }
 
+    /// <summary>Every attached item whose catalogue anchor no enabled clip plays right now, derived from this project's analyses on every read.</summary>
+    private async Task<IReadOnlyList<UnplacedAnchorResponse>> UnplacedAnchorResponsesAsync(
+        Guid projectId, EditTimeline document, CancellationToken ct) =>
+        [.. (await TimelineAnchorAttachment.UnplacedAsync(_db, projectId, document, ct))
+            .Select(u => new UnplacedAnchorResponse(u.ItemId, u.AnchorId, u.Reason))];
+
     private static EditTimelineResponse ToResponse(EditTimelineEntity timeline, EditTimeline document) =>
         new(
             timeline.Id,
@@ -3959,8 +4194,872 @@ public class EditTimelinesController : ControllerBase
             timeline.UpdatedAt);
 }
 
+/// <summary>How creating an edit timeline ended.</summary>
+public enum EditTimelineCreateStatus
+{
+    Created,
+    AccessDenied,
+    InvalidName,
+    InvalidSettings,
+    NotFound,
+    OutputUnavailable,
+    MissingManifest,
+    ManifestUnreadable,
+    StoredVersionNotFound,
+    CensoredSeed,
+    SeedInvalid
+}
+
+/// <summary>What creating an edit timeline decided, in a form both the REST route and the MCP tools map to their own answers.</summary>
+public sealed record EditTimelineCreateResult(
+    EditTimelineCreateStatus Status,
+    EditTimelineEntity? Entity = null,
+    EditTimeline? Document = null,
+    IReadOnlyList<UnplacedItem>? Unplaced = null,
+    string? Message = null,
+    IReadOnlyList<EditTimelineViolation>? Violations = null,
+    string? Code = null,
+    ProjectAccessResult? Access = null,
+    string? SeedWarning = null);
+
+/// <summary>
+/// The one server-side path that creates an edit timeline, blank or seeded from a run's timeline manifest. The REST route and the
+/// MCP lifecycle tools both call it, so the Edit check, the output gate, the seed, lineage seed, censor guard and validation are
+/// never duplicated.
+/// </summary>
+public static class EditTimelineCreationService
+{
+    public static async Task<EditTimelineCreateResult> CreateAsync(
+        InferenceApiDbContext db,
+        IFileStorageService storage,
+        ILogger logger,
+        IProjectAccessService access,
+        Guid projectId,
+        string? rawName,
+        EditTimelineSettings? settings,
+        Guid? seedStepResultId,
+        Guid? createdByUserId,
+        TimeProvider clock,
+        CancellationToken ct)
+    {
+        ProjectAccessResult granted = await access.GetAsync(projectId, ProjectPermission.Edit, ct);
+        if (granted.Failure is not null)
+            return new(EditTimelineCreateStatus.AccessDenied, Access: granted);
+
+        if (string.IsNullOrWhiteSpace(rawName))
+            return new(EditTimelineCreateStatus.InvalidName, Message: "name must not be null or whitespace-only");
+
+        string name = rawName.Trim();
+        if (EditTimelinesController.HasControlCharacter(name))
+            return new(EditTimelineCreateStatus.InvalidName, Message: EditTimelinesController.NameHasControlCharacterMessage);
+
+        if (name.Length > EditTimelinesController.MaxNameLength)
+            return new(EditTimelineCreateStatus.InvalidName, Message: EditTimelinesController.NameTooLongMessage);
+
+        Guid timelineId = Guid.NewGuid();
+        EditTimeline document;
+        IReadOnlyList<UnplacedItem> unplaced = [];
+        string? seedWarning = null;
+
+        if (seedStepResultId is { } seedId)
+        {
+            WorkflowStepResult? stepResult = await db.WorkflowStepResults
+                .Include(r => r.WorkflowExecution)
+                .FirstOrDefaultAsync(r => r.Id == seedId, ct);
+
+            if (stepResult is null || stepResult.WorkflowExecution.ProjectId != projectId)
+                return new(EditTimelineCreateStatus.NotFound);
+
+            if (await OutputGate.IsResultHeldAsync(db, stepResult.Id, ct))
+                return new(EditTimelineCreateStatus.OutputUnavailable);
+
+            EditTimelineCreateResult? fromStoredVersion = await FromStoredTimelineVersionAsync(
+                db, storage, logger, projectId, stepResult, timelineId, name, createdByUserId, clock, ct);
+            if (fromStoredVersion is not null)
+                return fromStoredVersion;
+
+            if (string.IsNullOrWhiteSpace(stepResult.TimelineStorageKey))
+            {
+                return new(EditTimelineCreateStatus.MissingManifest,
+                    Message: $"step result {seedId} carries no timeline manifest (timelineStorageKey is null), so it cannot seed a timeline");
+            }
+
+            string manifestKey = stepResult.TimelineStorageKey;
+            TimelineManifest manifest;
+            try
+            {
+                await using Stream stream = await storage.DownloadAsync(projectId, manifestKey, ct);
+                manifest = await JsonSerializer.DeserializeAsync<TimelineManifest>(stream, EditTimelineJson.Options, ct)
+                    ?? throw new InvalidOperationException($"timeline manifest '{manifestKey}' deserialized to null");
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger.LogWarning(
+                    ex,
+                    "Could not read the timeline manifest {ManifestKey} for step result {StepResultId} in project {ProjectId}",
+                    manifestKey, seedId, projectId);
+                return new(EditTimelineCreateStatus.ManifestUnreadable,
+                    Message: "The timeline saved by that workflow step could not be read, so a timeline cannot be started from it. Nothing was created.");
+            }
+
+            SeedAssetResolver seedResolver = await SeedAssetResolver.LoadAsync(db, projectId, ct);
+
+            List<string> sourceKeys = (manifest.Sources ?? []).Select(s => s.StorageKey).OfType<string>().ToList();
+            Dictionary<string, MediaSourceProbe> probes = await StoredMediaProbes.LoadAsync(db, projectId, sourceKeys, ct);
+            Dictionary<string, bool> analysed = sourceKeys.All(probes.ContainsKey)
+                ? []
+                : await AnalysisAudioFacts.LoadAsync(db, storage, logger, projectId, stepResult.WorkflowExecutionId, ct);
+            SeededTimeline? lineageSeeded = await LineageSeedResolver.TrySeedAsync(
+                db, storage, logger, projectId, stepResult, manifest, timelineId, seedResolver, ct);
+            PlainSeedCensorVerdict? seedVerdict = null;
+            if (lineageSeeded is null)
+            {
+                seedVerdict = await PlainSeedCensorGuard.InspectAsync(db, projectId, stepResult, ct);
+                if (seedVerdict.Reveals)
+                    return CensoredSeed(seedId, projectId, logger, seedVerdict);
+                if (seedVerdict.OpensWithWarning)
+                    seedWarning = OpenedWithWarning(seedId, projectId, logger, seedVerdict);
+            }
+
+            SeededTimeline seededTimeline = lineageSeeded
+                ?? EditTimelineSeeder.SeedWithReport(
+                    manifest,
+                    timelineId,
+                    seedResolver.ResolveKey,
+                    key => probes.TryGetValue(key, out MediaSourceProbe? probe)
+                        ? probe.HasAudio
+                        : analysed.TryGetValue(key, out bool hasAudio) && hasAudio,
+                    seedResolver.ResolveIdentity,
+                    StoredMediaProbes.InputProfileResolver(probes, seedResolver.ResolveKey),
+                    resolveItemIdentity: seedResolver.ResolveItemIdentity);
+            unplaced = seededTimeline.Unplaced;
+            if (unplaced.Count > 0)
+            {
+                logger.LogWarning(
+                    "Seeding edit timeline from step result {StepResultId} in project {ProjectId} left {Count} item(s) unplaced ({Reasons})",
+                    seedId, projectId, unplaced.Count,
+                    string.Join(", ", unplaced.GroupBy(u => u.Reason).Select(g => $"{g.Key}={g.Count()}")));
+            }
+
+            document = seededTimeline.Document with { ProjectId = projectId, Name = name };
+
+            EditTimelineValidationContextBuilder contextBuilder = new(db, storage, logger);
+            ValidationResult seeded = EditTimelineValidator.Validate(
+                document, await contextBuilder.BuildAsync(projectId, document, ct));
+
+            if (!seeded.IsValid)
+            {
+                seedVerdict ??= await PlainSeedCensorGuard.InspectAsync(db, projectId, stepResult, ct);
+                if (seedVerdict.Reveals)
+                    return CensoredSeed(seedId, projectId, logger, seedVerdict);
+                if (seedVerdict.OpensWithWarning)
+                    seedWarning ??= OpenedWithWarning(seedId, projectId, logger, seedVerdict);
+
+                SeededTimeline plainSeeded = EditTimelineSeeder.SeedWithReport(
+                    manifest,
+                    timelineId,
+                    seedResolver.ResolveKey,
+                    key => probes.TryGetValue(key, out MediaSourceProbe? probe)
+                        ? probe.HasAudio
+                        : analysed.TryGetValue(key, out bool hasAudio) && hasAudio,
+                    seedResolver.ResolveIdentity,
+                    StoredMediaProbes.InputProfileResolver(probes, seedResolver.ResolveKey),
+                    resolveItemIdentity: seedResolver.ResolveItemIdentity);
+                EditTimeline plainDocument = plainSeeded.Document with { ProjectId = projectId, Name = name };
+                ValidationResult plainResult = EditTimelineValidator.Validate(
+                    plainDocument, await contextBuilder.BuildAsync(projectId, plainDocument, ct));
+                if (plainResult.IsValid)
+                {
+                    document = plainDocument;
+                    unplaced = plainSeeded.Unplaced;
+                    seeded = plainResult;
+                }
+                else
+                {
+                    logger.LogWarning(
+                        "Plain seed for step result {StepResultId} also failed validation: {Violations}",
+                        seedId,
+                        string.Join("; ", plainResult.Violations.Select(v => $"{v.Path}: {EditTimelinesController.RedactQuotedLabelsForLog(v.Message)}")));
+                    seeded = plainResult;
+                }
+            }
+
+            if (!seeded.IsValid)
+            {
+                IReadOnlyList<EditTimelineViolation> violations = seeded.Violations
+                    .Select(violation => new EditTimelineViolation(
+                        violation.Path, EditTimelinesController.RedactQuotedLabelsForLog(violation.Message)))
+                    .ToList();
+                return new(EditTimelineCreateStatus.SeedInvalid,
+                    Message: EditTimelinesController.SeedFailedMessageWithRule(violations),
+                    Violations: violations);
+            }
+        }
+        else
+        {
+            document = EditTimelinesController.CreateBlankDocument(projectId, timelineId, name, settings);
+            if (settings is not null && EditTimelinesController.ChosenSettingsProblem(settings) is { } problem)
+                return new(EditTimelineCreateStatus.InvalidSettings, Message: problem);
+        }
+
+        if (seedWarning is not null && document.Seed is { } seed)
+            document = document with { Seed = seed with { Warning = seedWarning } };
+
+        DateTime now = clock.GetUtcNow().UtcDateTime;
+        EditTimelineEntity entity = await PersistAsync(db, timelineId, projectId, name, document, seedStepResultId, createdByUserId, now, ct);
+        return new(EditTimelineCreateStatus.Created, entity, document, unplaced, SeedWarning: seedWarning);
+    }
+
+    private static string OpenedWithWarning(Guid seedStepResultId, Guid projectId, ILogger logger, PlainSeedCensorVerdict verdict)
+    {
+        logger.LogWarning(
+            "Opening a seeded edit timeline from step result {StepResultId} in project {ProjectId} without carrying the film's effects ({Warning}): {Reason}",
+            seedStepResultId, projectId, verdict.WarningCode, verdict.Reason);
+        return verdict.WarningCode!;
+    }
+
+    /// <summary>
+    /// When the picked seed step result is a render of a STORED edit timeline, copies that timeline's document at the revision
+    /// the render drew and creates the new timeline from it. The stored document is not a seed: it is loaded directly and never
+    /// judged by <see cref="PlainSeedCensorGuard"/>, so its masks and region effects carry over intact. Null only when the picked
+    /// result is not such a render. When it is one but the stored document is missing, purged or unparseable, the answer is
+    /// <see cref="EditTimelineCreateStatus.StoredVersionNotFound"/>: version-not-found, never the guard's censorship refusal.
+    /// </summary>
+    private static async Task<EditTimelineCreateResult?> FromStoredTimelineVersionAsync(
+        InferenceApiDbContext db, IFileStorageService storage, ILogger logger, Guid projectId,
+        WorkflowStepResult stepResult, Guid timelineId, string name, Guid? createdByUserId, TimeProvider clock, CancellationToken ct)
+    {
+        WorkflowStep? step = await db.WorkflowSteps.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.Id == stepResult.WorkflowStepId, ct);
+        if (step is not { StepType: StepType.TimelineRender })
+        {
+            return null;
+        }
+
+        TimelineRenderStepConfig? config = EditTimelinesController.ParseRenderConfig(step.TimelineRenderConfigJson);
+        if (config is null || config.UseRunTimeline || config.EditTimelineId == Guid.Empty)
+        {
+            return null;
+        }
+
+        EditTimelineEntity? stored = await db.EditTimelines.AsNoTracking()
+            .FirstOrDefaultAsync(t => t.Id == config.EditTimelineId && t.ProjectId == projectId, ct);
+        if (stored is null)
+        {
+            return StoredVersionNotFound(config.EditTimelineId, config.Revision);
+        }
+
+        string? documentJson = config.Revision is { } revision && revision != stored.Revision
+            ? await db.EditTimelineSnapshots.AsNoTracking()
+                .Where(s => s.TimelineId == stored.Id && s.Revision == revision)
+                .Select(s => s.DocumentJson)
+                .FirstOrDefaultAsync(ct)
+            : stored.DocumentJson;
+        if (documentJson is null)
+        {
+            return StoredVersionNotFound(config.EditTimelineId, config.Revision);
+        }
+
+        EditTimeline? storedDocument;
+        try
+        {
+            storedDocument = JsonSerializer.Deserialize<EditTimeline>(documentJson, EditTimelineJson.Options);
+        }
+        catch (JsonException)
+        {
+            storedDocument = null;
+        }
+
+        if (storedDocument is null || storedDocument.Tracks is null)
+        {
+            return StoredVersionNotFound(config.EditTimelineId, config.Revision);
+        }
+
+        EditTimeline document = storedDocument with { Id = timelineId, ProjectId = projectId, Name = name };
+        ValidationResult validation = EditTimelineValidator.Validate(
+            document, await new EditTimelineValidationContextBuilder(db, storage, logger).BuildAsync(projectId, document, ct));
+        if (!validation.IsValid)
+        {
+            IReadOnlyList<EditTimelineViolation> violations = validation.Violations
+                .Select(violation => new EditTimelineViolation(violation.Path, EditTimelinesController.RedactQuotedLabelsForLog(violation.Message)))
+                .ToList();
+            return new(EditTimelineCreateStatus.SeedInvalid,
+                Message: EditTimelinesController.SeedFailedMessageWithRule(violations),
+                Violations: violations);
+        }
+
+        DateTime now = clock.GetUtcNow().UtcDateTime;
+        EditTimelineEntity entity = await PersistAsync(db, timelineId, projectId, name, document, stepResult.Id, createdByUserId, now, ct);
+        return new(EditTimelineCreateStatus.Created, entity, document, []);
+    }
+
+    private static EditTimelineCreateResult StoredVersionNotFound(Guid storedTimelineId, int? revision) => new(
+        EditTimelineCreateStatus.StoredVersionNotFound,
+        Message: revision is { } pinned
+            ? $"Revision {pinned} of timeline {storedTimelineId} no longer exists, so the picked version cannot be opened."
+            : $"Timeline {storedTimelineId} no longer exists, so the picked version cannot be opened.");
+
+    private static async Task<EditTimelineEntity> PersistAsync(
+        InferenceApiDbContext db, Guid timelineId, Guid projectId, string name, EditTimeline document,
+        Guid? seedStepResultId, Guid? createdByUserId, DateTime now, CancellationToken ct)
+    {
+        EditTimelineEntity entity = new()
+        {
+            Id = timelineId,
+            ProjectId = projectId,
+            Name = name,
+            DocumentJson = JsonSerializer.Serialize(document, EditTimelineJson.Options),
+            Revision = 1,
+            SeedStepResultId = seedStepResultId,
+            CreatedAt = now,
+            UpdatedAt = now,
+            DeletedAt = null
+        };
+
+        db.EditTimelines.Add(entity);
+        db.EditTimelineSnapshots.Add(new EditTimelineSnapshot
+        {
+            Id = Guid.NewGuid(),
+            TimelineId = timelineId,
+            Revision = 1,
+            DocumentJson = entity.DocumentJson,
+            CreatedAt = now,
+            Name = null,
+            Cause = EditTimelineSnapshotCause.Milestone,
+            CreatedByUserId = createdByUserId,
+            ExpiresAt = null
+        });
+
+        await db.SaveChangesAsync(ct);
+        return entity;
+    }
+
+    private static EditTimelineCreateResult CensoredSeed(Guid seedStepResultId, Guid projectId, ILogger logger, PlainSeedCensorVerdict verdict)
+    {
+        logger.LogWarning(
+            "Refusing to seed an edit timeline from step result {StepResultId} in project {ProjectId} ({Verdict}): {Reason}",
+            seedStepResultId, projectId, verdict.Verdict, verdict.Reason);
+        return new(EditTimelineCreateStatus.CensoredSeed,
+            Message: PlainSeedCensorGuard.Message, Code: PlainSeedCensorGuard.Code);
+    }
+}
+
 /// <summary>
 /// Body of <c>PUT /api/v1/projects/{projectId}/edit-timelines/{id}/name</c>: the new name, trimmed
 /// server-side and then 1..200 characters.
 /// </summary>
 public sealed record RenameEditTimelineRequest(string? Name);
+
+/// <summary>
+/// The one render start of an edit timeline: the editor's <c>POST …/render</c> (and its loudness, audition and
+/// preview starts) and the MCP <c>RenderTimeline</c> tool both come through here, so the plan gate
+/// (<c>402 PLAN_NOT_ENTITLED</c>), the credit preflight (<c>402 INSUFFICIENT_CREDITS</c>), the restore gate, the
+/// preview rate and the hidden single-step <c>TimelineRender</c> workflow are exactly the same on both surfaces.
+/// </summary>
+public static class TimelineRenderQueue
+{
+    /// <summary>A start either refuses with a status and body, or accepts with the queued execution.</summary>
+    public sealed record StartResult(int Status, object Body);
+
+    /// <summary>
+    /// Validates the request and queues the hidden <c>TimelineRender</c> workflow. Nothing is persisted before the
+    /// plan and credit gates have passed; the workflow and its execution are one transaction, so a refused or failed
+    /// start leaves no orphan workflow.
+    /// </summary>
+    public static async Task<StartResult> QueueAsync(
+        InferenceApiDbContext db,
+        IWorkflowExecutionService executions,
+        IOrganizationEntitlements? entitlements,
+        INonWorkflowChargeService? charges,
+        IWorkflowCostEstimator? costEstimator,
+        TimeProvider clock,
+        ILogger logger,
+        EditingRetentionOptions retention,
+        int previewLimit,
+        Guid projectId,
+        EditTimelineEntity timeline,
+        Project? project,
+        Guid userId,
+        ExecutionInitiator initiator,
+        RenderEditTimelineRequest? request,
+        string? audioJobKind,
+        CancellationToken ct,
+        ExecutionOrigin? origin = null)
+    {
+        if (await RestoreRunGate.IsHeldAsync(db, projectId, ct))
+            return new(StatusCodes.Status409Conflict, new
+            {
+                code = ReelBolt.Inference.Api.Services.History.ProjectHistoryRestoreCodes.RestoreInProgress,
+                message = RestoreRunGate.Message
+            });
+
+        (TimelineRenderStepConfig? prepared, int revision, string? invalidMessage, IReadOnlyList<string> invalidErrors) =
+            await PrepareAsync(db, clock, timeline, request, ct, audioJobKind);
+        if (prepared is null)
+            return new(StatusCodes.Status400BadRequest, new { message = invalidMessage, errors = invalidErrors });
+
+        TimelineRenderStepConfig config = prepared;
+
+        if (await CheckPlanAsync(db, entitlements, config, project, ct) is { } violation)
+            return new(violation.StatusCode, violation.ToBody());
+
+        bool billing = costEstimator is { BillingEnabled: true } && charges is not null;
+        if (billing && await PriceAsync(db, charges!, config, revision, timeline, project, clock, ct) is { } price
+            && price.BalanceMillis < price.RequiredMillis)
+        {
+            return new(StatusCodes.Status402PaymentRequired, new
+            {
+                code = "INSUFFICIENT_CREDITS",
+                message = CreditShortfallMessage.Build(price.RequiredMillis, null, price.BalanceMillis),
+                missing = CreditShortfallMessage.MissingCredits(price.RequiredMillis, price.BalanceMillis)
+            });
+        }
+
+        if (audioJobKind == EditTimelinesController.PreviewJobKind && await CheckPreviewRateAsync(db, clock, userId, projectId, previewLimit, ct) is { } limited)
+            return new(StatusCodes.Status429TooManyRequests, limited);
+
+        AgentDefinition? placeholder = await db.AgentDefinitions
+            .Where(a => a.AgentType == AgentType.VideoTransform)
+            .OrderByDescending(a => a.IsBuiltIn)
+            .FirstOrDefaultAsync(ct);
+        if (placeholder is null)
+        {
+            return new(StatusCodes.Status500InternalServerError, new
+            {
+                message = "The VideoTransform placeholder agent is not seeded, so no deterministic step can be created."
+            });
+        }
+
+        DateTime now = clock.GetUtcNow().UtcDateTime;
+        await EnsureSnapshotAsync(db, timeline, revision, now, userId, retention.AutoCheckpointWindow, ct);
+
+        WorkflowDefinition workflow = new()
+        {
+            Id = Guid.NewGuid(),
+            ProjectId = projectId,
+            Name = audioJobKind == EditTimelinesController.PreviewJobKind
+                ? $"{TimelinePreviewSweeper.WorkflowNamePrefix}{timeline.Name}"
+                : $"Render: {timeline.Name}",
+            Kind = WorkflowDefinitionKind.TimelineRender,
+            RequiresUserInput = false,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        workflow.Steps.Add(new WorkflowStep
+        {
+            Id = Guid.NewGuid(),
+            WorkflowDefinitionId = workflow.Id,
+            AgentDefinitionId = placeholder.Id,
+            StepOrder = 1,
+            Label = $"Render {config.Preset}",
+            StepType = StepType.TimelineRender,
+            TimelineRenderConfigJson = JsonSerializer.Serialize(config, EditTimelinesController.RenderConfigJsonOptions),
+            CacheMode = StepCacheMode.Never
+        });
+
+        WorkflowExecutionResponse execution;
+        await using (IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            bool committed = false;
+            try
+            {
+                db.WorkflowDefinitions.Add(workflow);
+                await db.SaveChangesAsync(ct);
+
+                Func<CancellationToken, Task> commitOnPublish = async commitCt =>
+                {
+                    await transaction.CommitAsync(commitCt);
+                    committed = true;
+                };
+
+                execution = origin is null
+                    ? await executions.QueueAsync(
+                        projectId, workflow.Id, userId, userRequest: null, initiator, ct,
+                        regenerateVideoClips: false, runChoices: null, WorkflowDefinitionKind.TimelineRender, executionId: null,
+                        beforePublish: commitOnPublish)
+                    : await executions.QueueAsync(
+                        projectId, workflow.Id, userId, userRequest: null, initiator, ct,
+                        regenerateVideoClips: false, runChoices: null, WorkflowDefinitionKind.TimelineRender, executionId: null,
+                        beforePublish: commitOnPublish, origin: origin);
+                if (!committed)
+                {
+                    await transaction.CommitAsync(ct);
+                    committed = true;
+                }
+            }
+            catch (Exception ex) when (!committed)
+            {
+                await transaction.RollbackAsync(CancellationToken.None);
+                db.ChangeTracker.Clear();
+                if (ex is PlanLimitException limit) return new(limit.Violation.StatusCode, limit.Violation.ToBody());
+                logger.LogWarning(ex, "The render of timeline {TimelineId} failed to start.", timeline.Id);
+                throw;
+            }
+        }
+
+        return new(StatusCodes.Status202Accepted, new RenderEditTimelineResponse(
+            ExecutionId: execution.Id,
+            WorkflowId: workflow.Id,
+            TimelineId: timeline.Id,
+            Revision: revision,
+            Preset: config.Preset.ToString(),
+            OutputFileName: config.OutputFileName));
+    }
+
+    /// <summary>
+    /// The pinned revision and validated config, shared by the render start, the estimate and the MCP tool, so all
+    /// three refuse exactly the same requests with the same words.
+    /// </summary>
+    public static async Task<(TimelineRenderStepConfig? Config, int Revision, string? Message, IReadOnlyList<string> Errors)> PrepareAsync(
+        InferenceApiDbContext db,
+        TimeProvider clock,
+        EditTimelineEntity timeline,
+        RenderEditTimelineRequest? request,
+        CancellationToken ct,
+        string? audioJobKind = null)
+    {
+        Guid id = timeline.Id;
+        request ??= new RenderEditTimelineRequest();
+        int revision = request.Revision ?? timeline.Revision;
+        if (revision != timeline.Revision)
+        {
+            bool restorable = await LiveSnapshots(db, timeline.Id, clock.GetUtcNow().UtcDateTime)
+                .AnyAsync(s => s.Revision == revision, ct);
+            if (!restorable)
+            {
+                return (null, 0,
+                    $"Revision {revision} has no stored document; restorable revisions are the snapshots and the current revision {timeline.Revision}.",
+                    ["revision: not restorable"]);
+            }
+        }
+
+        TimelineRenderStepConfig config = new(
+            EditTimelineId: id,
+            Revision: revision,
+            Range: request.Range,
+            Preset: request.Preset ?? TimelineRenderPreset.Hd1080p16x9,
+            Encode: request.Encode,
+            OutputFileName: string.IsNullOrWhiteSpace(request.OutputFileName) ? EditTimelinesController.DefaultRenderFileName(timeline.Name) : request.OutputFileName!,
+            RegisterProjectFile: request.RegisterProjectFile ?? true,
+            Loudness: request.Loudness,
+            AudioJobKind: audioJobKind,
+            Captions: request.Captions);
+
+        List<string> errors = config.Validate();
+        return errors.Count > 0
+            ? (null, 0, "The render request is invalid.", errors)
+            : (config, revision, null, []);
+    }
+
+    public static async Task<PlanGateViolation?> CheckPlanAsync(
+        InferenceApiDbContext db, IOrganizationEntitlements? entitlements, TimelineRenderStepConfig config, Project? project, CancellationToken ct)
+    {
+        if (entitlements is null || project?.OrganizationId is not { } organizationId
+            || TimelineRenderSizing.ExplicitShortSide(config) is not { } requestedShortSide)
+            return null;
+
+        OrganizationEntitlementSet plan = await entitlements.GetAsync(organizationId, ct);
+        return PlanGate.CheckResolution(requestedShortSide, plan);
+    }
+
+    private static TimelineRenderStepConfig? ParseRenderConfig(string? json)
+    {
+        if (json is not { Length: > 0 })
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize<TimelineRenderStepConfig>(json, EditTimelinesController.RenderConfigJsonOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The render steps of one workflow, priced with the editor's own estimator: the aggregate a tool gate and
+    /// the free pre-run estimate both quote, so they cannot disagree. A plan refusal is carried separately
+    /// (402 PLAN_NOT_ENTITLED), and an unpriceable step marks the aggregate unavailable (503).
+    /// </summary>
+    public sealed record WorkflowRenderEstimate(
+        IReadOnlyList<EditTimelineRenderEstimateResponse> Estimates,
+        PlanGateViolation? PlanViolation,
+        bool Unavailable)
+    {
+        /// <summary>True when the workspace meters credits for at least one render step.</summary>
+        public bool BillingEnabled => Estimates.Any(e => e.BillingEnabled);
+
+        /// <summary>True when the caller must accept <see cref="AcceptFigure"/> before the run may start.</summary>
+        public bool RequiresAcceptance => BillingEnabled && PlanViolation is null && !Unavailable;
+
+        public double Credits => Estimates.Where(e => e.BillingEnabled).Sum(e => e.Credits ?? e.CreditsHigh ?? 0);
+        public double CreditsLow => Estimates.Where(e => e.BillingEnabled).Sum(e => e.CreditsLow ?? e.CreditsHigh ?? 0);
+        public double CreditsHigh => Estimates.Where(e => e.BillingEnabled).Sum(e => e.CreditsHigh ?? 0);
+        public double BalanceCredits => Estimates.Where(e => e.BillingEnabled).Select(e => e.BalanceCredits ?? 0).DefaultIfEmpty(0).Min();
+        public bool Affordable => Estimates.Where(e => e.BillingEnabled).All(e => e.Affordable);
+
+        /// <summary>The high figure rounded UP to two decimals, so passing it is never refused.</summary>
+        public double AcceptFigure => Math.Ceiling(CreditsHigh * 100 - 1e-9) / 100;
+    }
+
+    /// <summary>
+    /// Prices every <see cref="StepType.TimelineRender"/> step of <paramref name="steps"/> with
+    /// <see cref="EstimateAsync"/>, checking the plan first so a plan refusal keeps its own code and sentence.
+    /// Null when the steps carry no render step; a missing or unreadable config, or a missing timeline, is
+    /// Unavailable.
+    /// </summary>
+    public static async Task<WorkflowRenderEstimate?> EstimateWorkflowRenderStepsAsync(
+        InferenceApiDbContext db,
+        IOrganizationEntitlements? entitlements,
+        INonWorkflowChargeService? charges,
+        IWorkflowCostEstimator? costEstimator,
+        TimeProvider clock,
+        Project project,
+        IEnumerable<WorkflowStep> steps,
+        CancellationToken ct)
+    {
+        List<WorkflowStep> renderSteps = [.. steps
+            .Where(s => s.StepType == StepType.TimelineRender).OrderBy(s => s.StepOrder)];
+        if (renderSteps.Count == 0)
+            return null;
+
+        List<EditTimelineRenderEstimateResponse> estimates = [];
+        foreach (WorkflowStep step in renderSteps)
+        {
+            TimelineRenderStepConfig? config = ParseRenderConfig(step.TimelineRenderConfigJson);
+            if (config is null)
+                return new WorkflowRenderEstimate(estimates, null, Unavailable: true);
+
+            EditTimelineEntity? timeline = await db.EditTimelines.AsNoTracking()
+                .FirstOrDefaultAsync(t => t.Id == config.EditTimelineId && t.ProjectId == project.Id && t.DeletedAt == null, ct);
+            if (timeline is null)
+                return new WorkflowRenderEstimate(estimates, null, Unavailable: true);
+
+            if (await CheckPlanAsync(db, entitlements, config, project, ct) is { } violation)
+                return new WorkflowRenderEstimate(estimates, violation, Unavailable: false);
+
+            estimates.Add(await EstimateAsync(
+                db, entitlements, charges, costEstimator, clock, timeline, config,
+                config.Revision ?? timeline.Revision, project, ct));
+        }
+
+        bool unavailable = estimates.Any(e => e.BillingEnabled && e.CreditsHigh is null);
+        return new WorkflowRenderEstimate(estimates, null, unavailable);
+    }
+
+    /// <summary>The one render estimate: the same figure <c>POST …/{id}/render/estimate</c> answers, read by the
+    /// editor route and the MCP render tool alike. Billing off reports no credits; a plan that refuses the
+    /// size reports <c>Affordable=false</c> with the plan's sentence; an unpriceable render fails open with
+    /// the same sentence the editor gives and is still checked when started.
+    /// </summary>
+    public static async Task<EditTimelineRenderEstimateResponse> EstimateAsync(
+        InferenceApiDbContext db,
+        IOrganizationEntitlements? entitlements,
+        INonWorkflowChargeService? charges,
+        IWorkflowCostEstimator? costEstimator,
+        TimeProvider clock,
+        EditTimelineEntity timeline,
+        TimelineRenderStepConfig config,
+        int revision,
+        Project? project,
+        CancellationToken ct)
+    {
+        (long? sizeBytes, bool? sizeApprox) = await EstimateSizeAsync(db, clock, timeline, config, revision, ct);
+
+        bool billing = costEstimator is { BillingEnabled: true } && charges is not null;
+        if (!billing)
+            return new EditTimelineRenderEstimateResponse(false, null, null, null, null, null, true, null, sizeBytes, sizeApprox);
+
+        if (await CheckPlanAsync(db, entitlements, config, project, ct) is { } notEntitled)
+        {
+            return new EditTimelineRenderEstimateResponse(
+                true, null, null, null, null, null, false, notEntitled.Message, sizeBytes, sizeApprox);
+        }
+
+        RenderPrice? price = await PriceAsync(db, charges!, config, revision, timeline, project, clock, ct);
+        if (price is null)
+        {
+            return new EditTimelineRenderEstimateResponse(
+                true, null, null, null, null, null, true,
+                "The cost of this render could not be worked out right now. It will still be checked when you start it.",
+                sizeBytes, sizeApprox);
+        }
+
+        double credits = price.RequiredMillis / 1000.0;
+        return new EditTimelineRenderEstimateResponse(
+            BillingEnabled: true,
+            Credits: credits,
+            CreditsLow: credits,
+            CreditsHigh: credits,
+            EstimateSeconds: EditTimelinesController.EstimateRenderSeconds(price.Seconds, price.Tier),
+            BalanceCredits: price.BalanceMillis / 1000.0,
+            Affordable: price.BalanceMillis >= price.RequiredMillis,
+            UnavailableReason: null,
+            EstimatedSizeBytes: sizeBytes,
+            SizeIsApproximate: sizeApprox);
+    }
+
+    private static async Task<(long? Bytes, bool? Approximate)> EstimateSizeAsync(
+        InferenceApiDbContext db, TimeProvider clock, EditTimelineEntity timeline,
+        TimelineRenderStepConfig config, int revision, CancellationToken ct)
+    {
+        try
+        {
+            string? json = revision == timeline.Revision
+                ? timeline.DocumentJson
+                : await LiveSnapshots(db, timeline.Id, clock.GetUtcNow().UtcDateTime)
+                    .Where(s => s.Revision == revision).Select(s => s.DocumentJson).FirstOrDefaultAsync(ct);
+            if (json is null) return (null, null);
+
+            EditTimeline? document = JsonSerializer.Deserialize<EditTimeline>(json, EditTimelineJson.Options);
+            if (document?.Settings is null) return (null, null);
+
+            double fps = document.Settings.Rate is { Den: > 0 } rate && rate.Num > 0 ? (double)rate.Num / rate.Den : 30;
+            long frames = config.Range is { } range
+                ? range.OutFrame - range.InFrame
+                : document.Tracks.SelectMany(t => t.Items).Select(i => i.RecordOut).DefaultIfEmpty(0).Max();
+            bool audioOnly = config.Preset == TimelineRenderPreset.AudioOnly;
+            (int width, int height) = audioOnly ? (0, 0) : TimelineRenderSizing.Dimensions(config, document.Settings.Width, document.Settings.Height);
+            TimelineRenderEncodeSettings encode = config.Encode ?? new TimelineRenderEncodeSettings();
+
+            return ReelBolt.Shared.Workflows.RenderSizeEstimator.Estimate(
+                Math.Max(0, frames) / fps, width, height, fps, audioOnly, encode.Crf, encode.Codec, encode.Speed,
+                encode.AudioBitrateKbps, encode.RateControl, encode.VideoBitrateKbps) is { } estimate
+                ? (estimate.Bytes, estimate.Approximate)
+                : (null, null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return (null, null);
+        }
+    }
+
+    /// <summary>The priced render: its length, its resolution tier, what it needs and what the workspace has.</summary>
+    public sealed record RenderPrice(double Seconds, string Tier, long RequiredMillis, long BalanceMillis);
+
+    /// <summary>
+    /// The compute-metering price of the render at its resolution tier and length, and the workspace's
+    /// available balance. Null when it cannot be worked out (no organization, an unreadable document, a
+    /// pricing failure): the caller then fails open and the engine's own gate still decides. This is the
+    /// one pricing the editor's <c>render/estimate</c> and the MCP tool both read.
+    /// </summary>
+    public static async Task<RenderPrice?> PriceAsync(
+        InferenceApiDbContext db, INonWorkflowChargeService charges, TimelineRenderStepConfig config, int revision,
+        EditTimelineEntity timeline, Project? project, TimeProvider clock, CancellationToken ct)
+    {
+        if (project?.OrganizationId is not { } organizationId) return null;
+
+        try
+        {
+            string? json = revision == timeline.Revision
+                ? timeline.DocumentJson
+                : await LiveSnapshots(db, timeline.Id, clock.GetUtcNow().UtcDateTime)
+                    .Where(s => s.Revision == revision)
+                    .Select(s => s.DocumentJson)
+                    .FirstOrDefaultAsync(ct);
+            if (json is null) return null;
+
+            EditTimeline? document = JsonSerializer.Deserialize<EditTimeline>(json, EditTimelineJson.Options);
+            if (document?.Settings is null) return null;
+
+            double fps = document.Settings.Rate is { Den: > 0 } rate && rate.Num > 0 ? (double)rate.Num / rate.Den : 30;
+            long frames = config.Range is { } range
+                ? range.OutFrame - range.InFrame
+                : document.Tracks.SelectMany(t => t.Items).Select(i => i.RecordOut).DefaultIfEmpty(0).Max();
+            double seconds = Math.Max(0, frames) / fps;
+
+            (int width, int height) = config.Preset == TimelineRenderPreset.AudioOnly
+                ? (0, 0)
+                : TimelineRenderSizing.Dimensions(config, document.Settings.Width, document.Settings.Height);
+            string tier = ComputeMetering.TierFor(width, height);
+
+            long millis = seconds <= 0
+                ? 0
+                : await charges.EstimateAsync(new PriceRequest(
+                    WellKnownModelCatalog.ComputeCapabilityId,
+                    WellKnownModelCatalog.ComputeProviderId,
+                    ComputeMetering.ProviderKind,
+                    InferenceProviderCapability.Compute,
+                    WellKnownModelCatalog.ComputeModelCode,
+                    UsageKind.EncodeOutputSeconds,
+                    tier,
+                    UsageBillingMode.Platform,
+                    (decimal)Math.Round(seconds, 3)), ct);
+
+            long available = (await new CreditLedger(db).GetBalanceAsync(organizationId, ct)).AvailableMillis;
+            return new RenderPrice(seconds, tier, millis, available);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    private static IQueryable<EditTimelineSnapshot> LiveSnapshots(InferenceApiDbContext db, Guid timelineId, DateTime now) =>
+        db.EditTimelineSnapshots.Where(s => s.TimelineId == timelineId && (s.ExpiresAt == null || s.ExpiresAt > now));
+
+    private static async Task EnsureSnapshotAsync(
+        InferenceApiDbContext db, EditTimelineEntity timeline, int revision, DateTime now, Guid userId,
+        TimeSpan autoCheckpointWindow, CancellationToken ct)
+    {
+        if (revision != timeline.Revision) return;
+        if (await db.EditTimelineSnapshots.AnyAsync(s => s.TimelineId == timeline.Id && s.Revision == revision, ct)) return;
+
+        EditTimelineSnapshot snapshot = new()
+        {
+            Id = Guid.NewGuid(),
+            TimelineId = timeline.Id,
+            Revision = revision,
+            DocumentJson = timeline.DocumentJson,
+            CreatedAt = now,
+            Name = null,
+            Cause = EditTimelineSnapshotCause.BeforeRender,
+            CreatedByUserId = userId == Guid.Empty ? null : userId,
+            ExpiresAt = TimelineSnapshotRetention.ExpiryFor(EditTimelineSnapshotCause.BeforeRender, revision, now, autoCheckpointWindow)
+        };
+        db.EditTimelineSnapshots.Add(snapshot);
+        try
+        {
+            await TimelineSnapshotRetention.EnforceCapAsync(db, timeline.Id, 1, ct);
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (EditTimelinesController.IsUniqueViolation(ex))
+        {
+            db.Entry(snapshot).State = EntityState.Detached;
+        }
+    }
+
+    private static async Task<object?> CheckPreviewRateAsync(
+        InferenceApiDbContext db, TimeProvider clock, Guid userId, Guid projectId, int limit, CancellationToken ct)
+    {
+        DateTime now = clock.GetUtcNow().UtcDateTime;
+        DateTime since = now.AddHours(-1);
+        List<Guid> previewWorkflows = await db.WorkflowDefinitions
+            .Where(w => w.ProjectId == projectId && w.Kind == WorkflowDefinitionKind.TimelineRender
+                && w.Name.StartsWith(TimelinePreviewSweeper.WorkflowNamePrefix))
+            .Select(w => w.Id)
+            .ToListAsync(ct);
+        if (previewWorkflows.Count == 0) return null;
+
+        List<DateTime> recent = (await db.WorkflowExecutions.AsNoTracking()
+                .Where(e => e.ProjectId == projectId && e.InitiatedByUserId == userId
+                    && previewWorkflows.Contains(e.WorkflowDefinitionId))
+                .Select(e => e.QueuedAt)
+                .ToListAsync(ct))
+            .Where(q => q is not null && q >= since)
+            .Select(q => q!.Value)
+            .ToList();
+        if (recent.Count < limit) return null;
+
+        int retryAfter = Math.Max(1, (int)Math.Ceiling((recent.Min().AddHours(1) - now).TotalSeconds));
+        return new
+        {
+            code = "PREVIEW_RATE_LIMITED",
+            message = $"Preview limit reached: {recent.Count} of {limit} previews in this project in the last hour. Try again in {RunRateRefusal.Wait(retryAfter)}.",
+            used = recent.Count,
+            limit,
+            windowMinutes = 60,
+            retryAfterSeconds = retryAfter
+        };
+    }
+}

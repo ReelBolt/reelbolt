@@ -34,6 +34,7 @@ using ReelBolt.Shared.Data.Models.Billing;
 using ReelBolt.Shared.Metering;
 using ReelBolt.Shared.Tenancy;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.Workflows.Apps;
 using ReelBolt.WorkflowEngine.Data;
 using ReelBolt.WorkflowEngine.Tests.Infrastructure;
 using ReelBolt.WorkflowEngine.Tests.ApiKeys;
@@ -162,7 +163,7 @@ public sealed class PublicRunsTests : IDisposable
     }
 
     private PublicRunStartService NewStart(InferenceApiDbContext db, ICurrentUser? user = null, IApiKeyContext? keyContext = null,
-        IAssistantExecutionGuard? guard = null, OrganizationEntitlementSet? entitlements = null, WorkflowLintGate? lintGate = null)
+        IAssistantExecutionGuard? guard = null, OrganizationEntitlementSet? entitlements = null, WorkflowLintGate? lintGate = null, bool? newEngine = null)
     {
         user ??= new ApiKeyTestSupport.FakeUser(_org, OrganizationRole.Member, _serviceUser);
         PlanGateService gate = new(db, Fixed(entitlements ?? Pro));
@@ -174,7 +175,7 @@ public sealed class PublicRunsTests : IDisposable
         WorkflowExecutionService execution = new(db, _publish.Object, NullLogger<WorkflowExecutionService>.Instance, gate);
         return new PublicRunStartService(
             db, user, new ProjectAccessService(db, user, keyContext), execution,
-            guard ?? new AssistantExecutionGuard(db, Config()), gate, estimator, lintGate: lintGate);
+            guard ?? new AssistantExecutionGuard(db, Config()), gate, estimator, lintGate: lintGate, newEngineEnabled: newEngine);
     }
 
     private RunsController NewController(InferenceApiDbContext db, PublicRunStartService? start = null, Guid[]? projects = null, int maxQueued = 20)
@@ -361,6 +362,57 @@ public sealed class PublicRunsTests : IDisposable
         outcome.Refusal.Should().BeOfType<NotFoundResult>();
         Count(d => d.WorkflowExecutions).Should().Be(0);
         Count(d => d.RunRateEvents).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Start_on_the_new_engine_refuses_an_open_compile_setting_by_name_before_any_row_or_hold(bool refused)
+    {
+        OpenSettingExamples.Example example = refused ? OpenSettingExamples.Refused() : OpenSettingExamples.AtParity();
+        string compileConfig = example.ConfigJson;
+        string key = NewEngine.CoveredKeys.First();
+        using (InferenceApiDbContext seed = NewDb())
+        {
+            WorkflowDefinition stored = seed.WorkflowDefinitions.Include(w => w.Steps).Single(w => w.Id == _workflow);
+            Guid agent = stored.Steps.First().AgentDefinitionId;
+            stored.TemplateKey = key;
+            seed.WorkflowSteps.RemoveRange(stored.Steps);
+            seed.SaveChanges();
+            int order = 1;
+            foreach (WorkflowTemplateStepDefinition t in WorkflowTemplateCatalog.GetByKey(key)!.Steps)
+            {
+                seed.WorkflowSteps.Add(new WorkflowStep
+                {
+                    Id = Guid.NewGuid(),
+                    WorkflowDefinitionId = _workflow,
+                    StepOrder = order++,
+                    StepType = t.StepType,
+                    AgentDefinitionId = agent,
+                    Label = t.Label,
+                    VideoCompileConfigJson = t.StepType == StepType.VideoCompile ? compileConfig : t.VideoCompileConfigJson
+                });
+            }
+
+            seed.SaveChanges();
+        }
+
+        using InferenceApiDbContext db = NewDb();
+        RunStartOutcome outcome = await NewStart(db, newEngine: true).StartAsync(_project, _workflow, null, _key, null, null, default);
+
+        if (!refused)
+        {
+            outcome.Refusal?.Should().NotBeAssignableTo<BadRequestObjectResult>("a setting at parity is not refused by the engine check");
+            return;
+        }
+
+        ObjectResult refusal = outcome.Refusal.Should().BeAssignableTo<ObjectResult>().Subject;
+        refusal.StatusCode.Should().Be(400);
+        string text = System.Text.Json.JsonSerializer.Serialize(refusal.Value);
+        text.Should().Contain(NewEngine.OffCode).And.Contain(example.Label);
+        Count(d => d.WorkflowExecutions).Should().Be(0);
+        Count(d => d.RunRateEvents).Should().Be(0);
+        Count(d => d.CreditLedgerEntries).Should().Be(0, "a refusal at the engine check holds no credits");
     }
 
     [Fact]

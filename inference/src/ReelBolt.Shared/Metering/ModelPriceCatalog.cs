@@ -239,6 +239,9 @@ public static partial class ModelPriceCatalog
         new(InferenceProviderKind.Gemini, InferenceProviderCapability.Chat, "gemini-2.5-flash", NoPrice, GeminiUnpriced),
 
         // ---------------------------------------------------------------- Fish Audio
+        new(InferenceProviderKind.FishAudio, InferenceProviderCapability.SpeechSynthesis, "drama-3",
+            new Dictionary<UsageKind, decimal> { [UsageKind.TtsInputBytes] = 50m / 1_000_000m },
+            FishAudioDrama3Source),
         new(InferenceProviderKind.FishAudio, InferenceProviderCapability.SpeechSynthesis, "s2.1-pro",
             new Dictionary<UsageKind, decimal> { [UsageKind.TtsInputBytes] = 15m / 1_000_000m }, FishAudioTtsSource),
         new(InferenceProviderKind.FishAudio, InferenceProviderCapability.SpeechSynthesis, "s2-pro",
@@ -258,6 +261,10 @@ public static partial class ModelPriceCatalog
         new(InferenceProviderKind.FishAudio, InferenceProviderCapability.Transcription, "transcribe-1",
             new Dictionary<UsageKind, decimal> { [UsageKind.AsrAudioSeconds] = 0.36m / SecondsPerHour },
             FishAudioAsrSource),
+        new(InferenceProviderKind.FalAi, InferenceProviderCapability.Transcription,
+            "fal-ai/elevenlabs/speech-to-text/scribe-v2",
+            new Dictionary<UsageKind, decimal> { [UsageKind.AsrAudioSeconds] = 0.000133333333m },
+            FalScribeSource),
 
         // ---------------------------------------------------------------- MiniMax (video generation)
         // Source: the platform's own vendor table, MiniMaxVideoGenerationClient.Describe, which is what
@@ -466,10 +473,20 @@ public static partial class ModelPriceCatalog
         FishAudioSource + "; TTS is billed per UTF-8 byte, so $15.00 per M UTF-8 bytes is " +
         "$15.00 / 1,000,000 per byte";
 
+    private const string FishAudioDrama3Source =
+        FishAudioSource + "; Drama 3 is billed per UTF-8 byte at the durable $50.00 per M UTF-8 bytes list price, " +
+        "so $50.00 / 1,000,000 per byte";
+
     private const string FishAudioAsrSource =
         FishAudioSource + "; ASR is billed per audio second, so $0.36 per audio hour is " +
         "$0.36 / 3,600 per second (which is the same $0.006 per audio minute the seed's wildcard ASR row " +
         "already used)";
+
+    private const string FalScribeSource =
+        "published vendor price, fal.ai/models/fal-ai/elevenlabs/speech-to-text/scribe-v2/llms.txt, read 2026-11-29: " +
+        "\"Your request will cost $0.008 per minute of input audio\", i.e. 0.008 / 60 = 0.000133333333 USD per " +
+        "audio second; keyterms are not sent, so the endpoint's 30% keyterm premium does not apply. Whether fal " +
+        "rounds a started minute up or bills the input length and whether a failed job is billed are unconfirmed";
 
     private const string MiniMaxSource =
         "published vendor list price recorded in this repository (MiniMaxVideoGenerationClient.Describe), " +

@@ -95,8 +95,8 @@ public class AcquisitionPrivacyVersionMigrationTests
     [Fact]
     public void FreshInstalls_StartAtTheSameVersions()
     {
-        LegalDocumentSeeder.DefaultPrivacyVersion.Should().Be("2026-11-17", "AvatarLibraryLegalVersions moved it on");
-        LegalDocumentSeeder.DefaultTermsVersion.Should().Be("2026-11-17");
+        LegalDocumentSeeder.DefaultPrivacyVersion.Should().Be("2026-11-30", "PrivacyTranscriptionProvidersVersion moved it on");
+        LegalDocumentSeeder.DefaultTermsVersion.Should().Be("2026-11-27");
     }
 
 }
@@ -188,8 +188,8 @@ public class AcquisitionPrivacyVersionPostgresTests
                 new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
                 Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
 
-            (await Read(connection, "Privacy")).Version.Should().Be("2026-11-17");
-            (await Read(connection, "Terms")).Version.Should().Be("2026-11-17");
+            (await Read(connection, "Privacy")).Version.Should().Be("2026-11-30");
+            (await Read(connection, "Terms")).Version.Should().Be("2026-11-27");
         });
     }
 

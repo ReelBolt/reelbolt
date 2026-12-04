@@ -7,7 +7,7 @@ namespace ReelBolt.WorkflowEngine.Services.Video;
 /// insert branch's own frame index (frame 0 = the insert's on-screen start). Every number here was
 /// computed by deterministic C# (<c>ChromaQuadTracker</c> corners, mapped through
 /// <c>OutputTimeline</c> and scaled by the probed frame size in
-/// <c>VideoCompileStepExecutor.BuildInsertKeyframes</c>) — never model-supplied.
+/// <c>ScreenInsertResolver.BuildInsertKeyframes</c>) — never model-supplied.
 /// </summary>
 public sealed record InsertQuadFrame(
     long FrameIndex,
@@ -15,7 +15,7 @@ public sealed record InsertQuadFrame(
 
 /// <summary>
 /// A fully-resolved tracked screen insert, ready to be rendered into ffmpeg filter syntax by
-/// <see cref="ScreenInsertFilterBuilder"/>. The caller (<c>VideoCompileStepExecutor.ResolveInsertsAsync</c>)
+/// <see cref="ScreenInsertFilterBuilder"/>. The caller (<c>ScreenInsertResolver.ResolveAsync</c>)
 /// has already validated the region id against <c>OfferedInsertRegionIds</c>, validated + downloaded
 /// + probed the rendered asset to a local scratch file, mapped the track's window onto the output
 /// timeline, and converted the tracked corners to pixel keyframes.
@@ -117,7 +117,17 @@ public sealed record ResolvedScreenInsert(
     /// second <c>t</c> actually lands at <c>t</c> minus every removed second before it — a sound cue
     /// anchored to it must follow. See <see cref="RenderEventAnchors.ResolveOutputSec"/>.
     /// </summary>
-    IReadOnlyList<(double StartSec, double EndSec)>? RemovedContentDips = null);
+    IReadOnlyList<(double StartSec, double EndSec)>? RemovedContentDips = null,
+    /// <summary>
+    /// The aspect fit <see cref="ContentPrefilter"/> carries, in the form the run timeline keeps: the word and target box,
+    /// plus the matted overscan pad factor when that was appended. <c>null</c> with a null
+    /// <see cref="ContentPrefilter"/> warps the content whole.
+    /// </summary>
+    InsertContentFitFilter.InsertContentFitPlan? ContentFit = null,
+    /// <summary>The matted overscan pad factor appended to <see cref="ContentPrefilter"/> (0 when none), so the run timeline reproduces the whole prefilter.</summary>
+    double ContentOverscan = 0,
+    /// <summary>Whether the content file is a video: only video content is blackdetected for dips, a still image is never touched.</summary>
+    bool ContentIsVideo = false);
 
 /// <summary>
 /// The size, in canvas pixels, that a tracked insert's content (<see cref="ContentWidth"/> x
@@ -161,9 +171,16 @@ public static class InsertContentFitFilter
     /// <summary>Within this relative aspect difference, Auto leaves content alone.</summary>
     internal const double AutoStretchTolerance = 0.15;
 
+    /// <summary>The document's cap on a carried fit target box, in pixels a side.</summary>
+    public const int MaxFitTargetPx = 32768;
+
+    /// <summary>The resolved aspect fit for one insert's content before the warp: pad (<see cref="InsertContentFit.Contain"/>) or crop (<see cref="InsertContentFit.Cover"/>) to the target box.</summary>
+    public readonly record struct InsertContentFitPlan(InsertContentFit Word, int TargetWidth, int TargetHeight);
+
     /// <summary>
-    /// The prefilter for one insert, or <c>null</c> when the content should be warped whole (an
-    /// explicit Stretch, Auto within tolerance, or unusable dimensions).
+    /// The aspect fit the compile resolves for one insert, or <c>null</c> when the content is warped whole (an
+    /// explicit Stretch, Auto within tolerance, or unusable dimensions). The target box is in the content's own pixel
+    /// scale: same area order of magnitude, plate aspect, even dimensions for the yuv formats downstream.
     /// </summary>
     /// <param name="authoredForPlate">
     /// The content was rendered for this plate (an agent render, prompted to match its aspect).
@@ -171,7 +188,7 @@ public static class InsertContentFitFilter
     /// because any remaining mismatch was the author's choice. Only content nobody shaped for the
     /// plate, a user's own file, is contained when its aspect is off.
     /// </param>
-    public static string? Build(InsertContentFit fit, int contentWidth, int contentHeight, double plateAspect, bool authoredForPlate = false)
+    public static InsertContentFitPlan? Resolve(InsertContentFit fit, int contentWidth, int contentHeight, double plateAspect, bool authoredForPlate = false)
     {
         if (contentWidth <= 0 || contentHeight <= 0 || plateAspect <= 0 || double.IsNaN(plateAspect) || double.IsInfinity(plateAspect))
             return null;
@@ -188,8 +205,6 @@ public static class InsertContentFitFilter
         if (effective == InsertContentFit.Stretch)
             return null;
 
-        // Target box in the content's own pixel scale: same area order of magnitude, plate aspect,
-        // even dimensions for the yuv formats downstream.
         int targetW, targetH;
         if (effective == InsertContentFit.Contain)
         {
@@ -205,9 +220,7 @@ public static class InsertContentFitFilter
                 targetW = (int)Math.Round(contentHeight * plateAspect);
             }
 
-            targetW = Even(targetW);
-            targetH = Even(targetH);
-            return $"pad={FfmpegArgvFormat.Number(targetW)}:{FfmpegArgvFormat.Number(targetH)}:(ow-iw)/2:(oh-ih)/2:black";
+            return new InsertContentFitPlan(effective, Cap(Even(targetW)), Cap(Even(targetH)));
         }
 
         // Cover: shrink one side so the content fills the plate.
@@ -222,12 +235,24 @@ public static class InsertContentFitFilter
             targetH = (int)Math.Round(contentWidth / plateAspect);
         }
 
-        targetW = Math.Max(2, Even(targetW));
-        targetH = Math.Max(2, Even(targetH));
-        return $"crop={FfmpegArgvFormat.Number(targetW)}:{FfmpegArgvFormat.Number(targetH)}:(iw-ow)/2:(ih-oh)/2";
+        return new InsertContentFitPlan(effective, Cap(Even(targetW)), Cap(Even(targetH)));
 
         static int Even(int v) => Math.Max(2, v + (v & 1));
+
+        static int Cap(int v) => Math.Clamp(v, 2, MaxFitTargetPx);
     }
+
+    /// <summary>The prefilter for a resolved fit, or <c>null</c> for a whole-content warp.</summary>
+    public static string? Build(InsertContentFitPlan? plan) => plan switch
+    {
+        null => null,
+        { Word: InsertContentFit.Cover } p => $"crop={FfmpegArgvFormat.Number(p.TargetWidth)}:{FfmpegArgvFormat.Number(p.TargetHeight)}:(iw-ow)/2:(ih-oh)/2",
+        { } p => $"pad={FfmpegArgvFormat.Number(p.TargetWidth)}:{FfmpegArgvFormat.Number(p.TargetHeight)}:(ow-iw)/2:(oh-ih)/2:black"
+    };
+
+    /// <summary>The prefilter for one insert, or <c>null</c> when the content should be warped whole.</summary>
+    public static string? Build(InsertContentFit fit, int contentWidth, int contentHeight, double plateAspect, bool authoredForPlate = false) =>
+        Build(Resolve(fit, contentWidth, contentHeight, plateAspect, authoredForPlate));
 }
 
 /// <summary>

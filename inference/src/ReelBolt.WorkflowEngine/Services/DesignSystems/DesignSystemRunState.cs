@@ -197,6 +197,16 @@ public sealed class DesignSystemRunState
             BuildCacheKeyComponent(config, overlayFontColor, overlayBoxColor, font));
     }
 
+    /// <summary>The config with the brand-derived overlay colours and caption font applied; the input when there are none.</summary>
+    public static VideoCompileStepConfig Apply(VideoCompileStepConfig config, VideoCompileBrandOverrides? brand) => brand is null
+        ? config
+        : config with
+        {
+            OverlayFontColor = brand.OverlayFontColor ?? config.OverlayFontColor,
+            OverlayBoxColor = brand.OverlayBoxColor ?? config.OverlayBoxColor,
+            CaptionFont = brand.Font ?? config.CaptionFont
+        };
+
     private static string? BuildCacheKeyComponent(
         VideoCompileStepConfig config,
         string? overlayFontColor,

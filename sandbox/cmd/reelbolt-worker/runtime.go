@@ -8,11 +8,11 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent/media"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/agent/remotion"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/container"
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/protocol"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent/media"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/agent/remotion"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/container"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/protocol"
 )
 
 // probeTimeout bounds one probe command. A container-CLI version call on a

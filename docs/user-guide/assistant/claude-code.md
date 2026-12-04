@@ -72,10 +72,69 @@ Once connected, Claude Code gets a set of ReelBolt tools. Broadly, it can:
 - **Work with the picture open in the picture editor.** Read what a picture is made of, look at what
   it actually shows, and make changes such as adding text, moving or deleting layers, changing the
   canvas, or running a paid picture tool.
+- **Edit a timeline end to end.** Claude Code can make a blank timeline or one from a run's step
+  result; read the footage analysis (spoken lines, shots, quiet gaps, moments, beats) and the timed
+  transcript; keep the lines worth keeping; cut with the editor's own blade, trim and gap operations;
+  trim silence with a policy (remove it, cap a long gap, keep air either side of speech, or mute it
+  in place);
+  add titles, sounds, music, moves, ramps, flashes, graphic assets, region effects and screen pins;
+  attach an item to a word, a beat or a cut so a re-cut carries it; accept or reject the staged set;
+  and undo an accepted set with its stored undo. It can also render the revision you read and give
+  you the finished film's short-lived link.
+- **Work with voices and sound.** List a project's voices and the library, add a library voice, save
+  pronunciations, place a library sound effect, and set up a dub or a sound design through a recipe.
+  Cloned voices and hosted audio cleanup stay in the app.
+- **Make objects and avatar clips.** Make an object avatar from files or a video, a variant, or bring
+  one in from the workspace library, and generate a clip that shows up to three subjects. Creating
+  or changing a person's avatar stays in the app.
 
 Your Claude Code client asks you before it calls a tool that writes or spends money: nothing is
 written until you agree. Starting a run, deleting
 something, and anything that costs money always come back to you first.
+
+## What the plugin's skills cover
+
+The plugin ships a skill for each job, so Claude Code knows the right tools and the right order:
+
+- **Start here** — what a project, timeline, run and output are, and your first calls.
+- **Edit a timeline** and **cut from footage** — read the analysis, keep lines, cut with the
+  editor's ops, titles, look, sound and notes.
+- **Snapping points** and **pin a screen** — attach an item to a word, beat or cut so a re-cut
+  carries it; put content into a tracked screen, curved or not.
+- **Render and fetch** — start the render at the revision you read and get the short-lived link.
+- **Captions and subtitles**, **voice-over and dubbing**, **music and sound** — the language, voice
+  and sound recipes, and redoing one spoken line.
+- **Motion, graphics, overlays and inserts**, **avatars and objects**, **pictures** — the visual
+  tools.
+- **Run a workflow or a recipe**, **inspect a run**, **brand and design system**, **outputs and
+  publishing**.
+- **What it costs** and **when something refuses** — the price of an action before it spends, and
+  what a refusal means.
+
+## Editing a timeline over MCP
+
+The whole timeline works over MCP. Claude Code creates a blank timeline or one from a run's step
+result, reads it and the analysis, and stages changes. The changes wait in one change set: it can
+show you exactly what changed, then accept the set (the same validator and revision check as your
+own save) or reject it. It can also apply a batch of the editor's own edit operations and, after
+you accept, undo that batch with its stored undo. Silence is trimmed with the same planner as the
+editor's silence control: remove it, cap a long gap, keep air either side of speech, or mute it in
+place without moving the picture.
+
+An item attached to a **point in the footage** — a word, a silence, a shot, an event, a beat, a
+gap — follows that point: if a later cut moves it the item moves too, and if the point is cut away
+the item is reported as unplaced, not silently lost. An item placed on a bare time stays where it
+was.
+
+For a phone, laptop or TV screen, Claude Code pins a picture or video into the tracked screen. The
+pin is stored as intent; ReelBolt resolves the screen's corners and curve when it renders, so a
+curved screen stays curved.
+
+When the cut is ready, Claude Code renders the revision you read and returns the finished film as a
+short-lived download link; no storage key is ever handed out.
+
+Live collaboration, team steering and exporting a timeline to another editing format stay in the
+editor.
 
 ## Watching a run
 
@@ -241,3 +300,10 @@ own account. It never needs, and should never be given, a platform signing key.
   use (720p on Trial, 1080p on Creator, 4K on Pro and Team). Ask for that resolution or lower, or
   leave it on Auto; see
   [Export resolution on each ReelBolt plan](../account/plans-and-credits.md#export-resolution-on-each-reelbolt-plan).
+- **A run stopped on a narration line.** The message says it is a gap on ReelBolt's side: nothing
+  you changed needs fixing, the step is refunded, and the film will be made from that line when the
+  gap is closed. Ask Claude Code to run it again; do not remove or change a part of your edit.
+- **A run says it used the previous renderer.** The run page says in plain words why (for example,
+  its steps branch in a way the new renderer cannot follow, or its recipe has a shape the new
+  renderer does not cover yet). Nothing is wrong with your edit; Retry and Resume keep the same
+  renderer for that run, and a new run may use the new one.

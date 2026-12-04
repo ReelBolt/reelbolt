@@ -15,6 +15,7 @@ using Moq;
 using ReelBolt.Inference.Api.Controllers;
 using ReelBolt.Inference.Api.Controllers.Dto;
 using ReelBolt.Inference.Api.Data;
+using ReelBolt.Inference.Api.Services.Auth;
 using ReelBolt.Inference.Api.Services.Storage;
 using ReelBolt.Inference.Api.Services.Workflows;
 using ReelBolt.Shared.Auth;
@@ -135,6 +136,8 @@ public class EditorP9BackendTests
         EditorPreferencesValidator.Validate(J("""{"bad id!":"B","ok":"\u0007"}"""), J("""[{"workspace":"color"}]""")).Should().HaveCount(3);
         string huge = "{" + string.Join(',', Enumerable.Range(0, 201).Select(i => $"\"a{i}\":\"K\"")) + "}";
         EditorPreferencesValidator.Validate(J(huge), J("[]")).Should().ContainSingle().Which.Should().Contain("at most 200");
+        string multibyte = "[{\"name\":\"n\",\"b\":\"" + new string('é', 4200) + "\"}]";
+        EditorPreferencesValidator.Validate(J("{}"), J(multibyte)).Should().ContainSingle().Which.Should().Contain("larger than");
     }
 
     // ── Controllers ───────────────────────────────────────────────────────────
@@ -153,11 +156,24 @@ public class EditorP9BackendTests
         return user.Object;
     }
 
-    private static EditTimelinesController Controller(InferenceApiDbContext db, ICurrentUser caller) =>
-        new(db, caller, TestTenancy.Access(db, caller), new Mock<IFileStorageService>().Object, new Mock<IWorkflowExecutionService>().Object)
+    private static EditTimelinesController Controller(InferenceApiDbContext db, ICurrentUser caller, bool viewOnly = false)
+    {
+        IProjectAccessService real = TestTenancy.Access(db, caller);
+        IProjectAccessService access = real;
+        if (viewOnly)
+        {
+            Mock<IProjectAccessService> view = new();
+            view.Setup(a => a.GetAsync(It.IsAny<Guid>(), It.IsAny<ProjectPermission>(), It.IsAny<CancellationToken>()))
+                .Returns<Guid, ProjectPermission, CancellationToken>((id, permission, ct) => permission == ProjectPermission.View
+                    ? real.GetAsync(id, permission, ct)
+                    : Task.FromResult(new ProjectAccessResult(ProjectAccessOutcome.Forbidden, null)));
+            access = view.Object;
+        }
+        return new(db, caller, access, new Mock<IFileStorageService>().Object, new Mock<IWorkflowExecutionService>().Object)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
+    }
 
     private static (InferenceApiDbContext Db, Project Project, EditTimelineEntity Timeline, Guid Owner) Seed()
     {
@@ -211,6 +227,33 @@ public class EditorP9BackendTests
             IReadOnlyList<EditTimelineCommentResponse> list = (IReadOnlyList<EditTimelineCommentResponse>)((OkObjectResult)(await asAuthor.ListComments(project.Id, timeline.Id, CancellationToken.None)).Result!).Value!;
             list.Should().ContainSingle().Which.Id.Should().Be(reply.Id);
             db.EditTimelineComments.IgnoreQueryFilters().Count().Should().Be(2);
+        }
+    }
+
+    [Fact]
+    public async Task Comment_writes_require_Edit_while_reads_accept_View()
+    {
+        (InferenceApiDbContext db, Project project, EditTimelineEntity timeline, Guid owner) = Seed();
+        using (db)
+        {
+            ICurrentUser member = Caller(owner, project.OrganizationId, "member@example.com");
+            EditTimelinesController editor = Controller(db, member);
+            ObjectResult created = (await editor.CreateComment(project.Id, timeline.Id, new CreateEditTimelineCommentRequest("Cut this pause", 90, 15, null), CancellationToken.None)).Result.Should().BeOfType<ObjectResult>().Subject;
+            created.StatusCode.Should().Be(201);
+            EditTimelineCommentResponse root = created.Value.Should().BeOfType<EditTimelineCommentResponse>().Subject;
+
+            EditTimelinesController viewer = Controller(db, member, viewOnly: true);
+            (await viewer.CreateComment(project.Id, timeline.Id, new CreateEditTimelineCommentRequest("read-only", 10, null, null), CancellationToken.None)).Result.Should().BeOfType<ForbidResult>();
+            (await viewer.UpdateComment(project.Id, timeline.Id, root.Id, new UpdateEditTimelineCommentRequest("rewritten", null), CancellationToken.None)).Result.Should().BeOfType<ForbidResult>();
+            (await viewer.UpdateComment(project.Id, timeline.Id, root.Id, new UpdateEditTimelineCommentRequest(null, true), CancellationToken.None)).Result.Should().BeOfType<ForbidResult>();
+            (await viewer.DeleteComment(project.Id, timeline.Id, root.Id, CancellationToken.None)).Should().BeOfType<ForbidResult>();
+            IReadOnlyList<EditTimelineCommentResponse> read = (IReadOnlyList<EditTimelineCommentResponse>)((OkObjectResult)(await viewer.ListComments(project.Id, timeline.Id, CancellationToken.None)).Result!).Value!;
+            read.Should().ContainSingle().Which.Id.Should().Be(root.Id);
+
+            EditTimelineCommentResponse resolved = ((OkObjectResult)(await editor.UpdateComment(project.Id, timeline.Id, root.Id, new UpdateEditTimelineCommentRequest(null, true), CancellationToken.None)).Result!).Value.Should().BeOfType<EditTimelineCommentResponse>().Subject;
+            resolved.Resolved.Should().BeTrue();
+            (await editor.CreateComment(project.Id, Guid.NewGuid(), new CreateEditTimelineCommentRequest("foreign", 0, null, null), CancellationToken.None)).Result.Should().BeOfType<NotFoundResult>();
+            (await editor.DeleteComment(project.Id, timeline.Id, root.Id, CancellationToken.None)).Should().BeOfType<NoContentResult>();
         }
     }
 

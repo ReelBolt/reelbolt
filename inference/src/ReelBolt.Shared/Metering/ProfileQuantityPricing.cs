@@ -78,7 +78,7 @@ public readonly record struct ProfilePriceKey(
         => quantity.Target switch
         {
             ProfilePriceTarget.Chat => new(quantity.Kind, quantity.Target, quantity.Quantity, chatAgentType, chatAgentDefinitionId, Baseline: baseline),
-            ProfilePriceTarget.Vision or ProfilePriceTarget.SpeechSynthesis
+            ProfilePriceTarget.Vision or ProfilePriceTarget.SpeechSynthesis or ProfilePriceTarget.Transcription
                 => new(quantity.Kind, quantity.Target, quantity.Quantity, AgentType.Custom, null, quantity.ProviderId),
             _ => new(quantity.Kind, quantity.Target, quantity.Quantity, AgentType.Custom, null)
         };
@@ -310,7 +310,7 @@ public static class ProfilePriceTable
                         ? PricedProvider.Of(tts.ProviderId, tts.AccountId, tts.Kind, InferenceProviderCapability.SpeechSynthesis, tts.ModelName, tts.OrganizationId)
                         : null;
                 case ProfilePriceTarget.Transcription:
-                    return await providers.ResolveTranscriptionAsync(null, ct).ConfigureAwait(false) is { } asr
+                    return await providers.ResolveTranscriptionAsync(key.ProviderId, ct).ConfigureAwait(false) is { } asr
                         ? PricedProvider.Of(asr.ProviderId, asr.AccountId, asr.Kind, InferenceProviderCapability.Transcription, asr.ModelName, asr.OrganizationId)
                         : null;
                 case ProfilePriceTarget.Vision:

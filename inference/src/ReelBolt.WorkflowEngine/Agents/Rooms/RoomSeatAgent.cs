@@ -13,7 +13,7 @@ namespace ReelBolt.WorkflowEngine.Agents.Rooms;
 /// </summary>
 public sealed record RoomTurnResult(
     string SeatName, string Text, bool IsError, TimeSpan Duration,
-    int? InputTokens = null, int? OutputTokens = null);
+    int? InputTokens = null, int? OutputTokens = null, long? CachedInputTokens = null);
 
 /// <summary>
 /// Wraps one already-constructed inner <see cref="AIAgent"/> (a seat's or the room-participant
@@ -91,7 +91,7 @@ public sealed class RoomSeatAgent : DelegatingAIAgent
                 message.AuthorName = _seatName;
             string text = response.Text ?? string.Empty;
             (int? inputTokens, int? outputTokens) = ExtractUsage(response.Usage);
-            await ReportAsync(new RoomTurnResult(_seatName, text, IsError: false, DateTime.UtcNow - startedAt, inputTokens, outputTokens));
+            await ReportAsync(new RoomTurnResult(_seatName, text, IsError: false, DateTime.UtcNow - startedAt, inputTokens, outputTokens, CachedOf(response.Usage)));
             return response;
         }
         catch (OperationCanceledException)
@@ -191,13 +191,16 @@ public sealed class RoomSeatAgent : DelegatingAIAgent
         }
 
         (int? inputTokens, int? outputTokens) = ExtractUsage(usage);
-        await ReportAsync(new RoomTurnResult(_seatName, accumulated.ToString(), IsError: false, DateTime.UtcNow - startedAt, inputTokens, outputTokens));
+        await ReportAsync(new RoomTurnResult(_seatName, accumulated.ToString(), IsError: false, DateTime.UtcNow - startedAt, inputTokens, outputTokens, CachedOf(usage)));
     }
 
     /// <summary>
     /// Same extraction pattern <c>ReelBoltAgentBase</c> already applies to a solo agent call's
     /// <c>ChatResponse.Usage</c> — <c>null</c> propagates as "no usage reported", never coerced to 0.
     /// </summary>
+    private static long? CachedOf(UsageDetails? usage) =>
+        usage?.CachedInputTokenCount is { } cached ? Math.Min(cached, usage.InputTokenCount ?? 0) : null;
+
     private static (int? InputTokens, int? OutputTokens) ExtractUsage(UsageDetails? usage) =>
         usage is null
             ? (null, null)

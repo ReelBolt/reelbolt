@@ -19,7 +19,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/sandbox/pkg/poolwaker"
+	"github.com/ReelBolt/reelbolt/sandbox/pkg/poolwaker"
 )
 
 // ProviderFactory builds a Provider from the environment (never logs it).

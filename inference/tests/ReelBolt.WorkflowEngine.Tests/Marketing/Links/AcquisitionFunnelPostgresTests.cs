@@ -418,7 +418,7 @@ public class AcquisitionFunnelPostgresTests
                 CancellationToken.None));
 
             // Wait until the second insert is blocked on the first one's uncommitted row, then let the first win.
-            DateTime deadline = DateTime.UtcNow.AddSeconds(30);
+            DateTime deadline = DateTime.UtcNow.Add(LoadBudget.For(30));
             while ((long)(await Scalar(
                        c, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"))! == 0)
             {

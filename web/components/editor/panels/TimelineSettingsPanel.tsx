@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import { Button, Group, NumberInput, Select, Stack, Text } from '@mantine/core';
-import type { AspectPolicy, EditTimelineSettings } from '@/lib/editing/types';
+import type { AspectPolicy, EditTimelineSettings, ProgramFades, ProgramGrade, ProgramIntent } from '@/lib/editing/types';
+import { GRADE_HIGHLIGHT_TONES, GRADE_LOOKS, GRADE_SHADOW_TONES, GRADE_STRENGTHS } from '@/lib/editing/types';
 import { describeFrameRate, formatForSize, FRAME_RATE_CHOICES, TIMELINE_FORMATS } from '@/lib/editing/time';
 import { TimecodeInput } from '../shell/TimecodeInput';
 import { EditorPanel } from '../ui/EditorPanel';
@@ -18,6 +19,10 @@ export function timelineHasClips(doc: { tracks: { items: unknown[] }[]; sequence
 
 const CUSTOM_FORMAT = 'custom';
 const CUSTOM_RATE = 'custom';
+
+/** The longest program fade the engine accepts, in milliseconds (its contract refuses more). */
+export const PROGRAM_FADE_MAX_MS = 600000;
+type FadeField = 'videoInMs' | 'videoOutMs' | 'audioInMs' | 'audioOutMs';
 
 export interface TimelineSettingsPanelProps {
   settings: EditTimelineSettings;
@@ -48,8 +53,72 @@ export function TimelineSettingsPanel({ settings, onChange, readOnly = false, ha
   // The draft is an overlay of edited keys over the live settings, so an undo or a remote change
   // shows through immediately and no effect has to copy props into state.
   const [overrides, setOverrides] = useState<Partial<EditTimelineSettings>>({});
+  const [fadeError, setFadeError] = useState<string | null>(null);
   const draft: EditTimelineSettings = { ...settings, ...overrides };
   const setDraft = (next: EditTimelineSettings) => setOverrides(next);
+  const draftFades: ProgramFades = draft.program?.fades ?? {};
+
+  const commitFades = (next: ProgramFades) => {
+    const rest: ProgramIntent = { ...(draft.program ?? {}) };
+    delete rest.fades;
+    const program: ProgramIntent = Object.keys(next).length > 0 ? { ...rest, fades: next } : rest;
+    setDraft({ ...draft, program: Object.keys(program).length > 0 ? program : null });
+  };
+  const setFadeMs = (field: FadeField, value: string | number) => {
+    if (value === '') {
+      const next: ProgramFades = { ...draftFades };
+      delete next[field];
+      setFadeError(null);
+      commitFades(next);
+      return;
+    }
+    if (typeof value !== 'number' || !Number.isFinite(value)) return;
+    if (!Number.isInteger(value)) {
+      setFadeError(tx('fadeWholeMs'));
+      return;
+    }
+    if (value < 0) {
+      setFadeError(tx('fadeNegative'));
+      return;
+    }
+    if (value > PROGRAM_FADE_MAX_MS) {
+      setFadeError(tx('fadeCap', { max: PROGRAM_FADE_MAX_MS }));
+      return;
+    }
+    setFadeError(null);
+    commitFades({ ...draftFades, [field]: value });
+  };
+  const setFadeColor = (value: string | null) => {
+    const next: ProgramFades = { ...draftFades };
+    if (value === 'black' || value === 'white') next.color = value;
+    else delete next.color;
+    commitFades(next);
+  };
+
+  const draftGrade: ProgramGrade = draft.program?.grade ?? {};
+  const commitGrade = (next: ProgramGrade | null) => {
+    const rest: ProgramIntent = { ...(draft.program ?? {}) };
+    if (next !== null && Object.keys(next).length > 0) rest.grade = next;
+    else delete rest.grade;
+    setDraft({ ...draft, program: Object.keys(rest).length > 0 ? rest : null });
+  };
+  const setGradeLook = (value: string | null) => {
+    if (value === null || value === 'none') {
+      commitGrade(null);
+      return;
+    }
+    commitGrade({ ...draftGrade, look: value as (typeof GRADE_LOOKS)[number] });
+  };
+  const setGradeTone = (field: 'strength' | 'shadowTone' | 'highlightTone', value: string | null) => {
+    const next: ProgramGrade = { ...draftGrade };
+    if (value === null) delete next[field];
+    else if (field === 'strength') next.strength = value as (typeof GRADE_STRENGTHS)[number];
+    else if (field === 'shadowTone') next.shadowTone = value as (typeof GRADE_SHADOW_TONES)[number];
+    else next.highlightTone = value as (typeof GRADE_HIGHLIGHT_TONES)[number];
+    commitGrade(Object.keys(next).length > 0 ? next : null);
+  };
+  const gradeLook = draftGrade.look ?? 'none';
+  const gradeChosen = gradeLook !== 'none';
 
   const row = (label: string, value: string, testId: string) => (
     <Group justify="space-between" key={label}>
@@ -88,6 +157,7 @@ export function TimelineSettingsPanel({ settings, onChange, readOnly = false, ha
   if (draft.pixelAspect.num !== settings.pixelAspect.num || draft.pixelAspect.den !== settings.pixelAspect.den) patch.pixelAspect = { ...draft.pixelAspect };
   if (draft.aspectPolicy !== settings.aspectPolicy) patch.aspectPolicy = draft.aspectPolicy;
   if (draft.startTimecodeFrames !== settings.startTimecodeFrames) patch.startTimecodeFrames = draft.startTimecodeFrames;
+  if (JSON.stringify(draft.program ?? null) !== JSON.stringify(settings.program ?? null)) patch.program = draft.program ?? null;
   const dirty = Object.keys(patch).length > 0;
   const rateLocked = hasClips === true;
   const rateChoice = draft.rate.den === 1 && FRAME_RATE_CHOICES.includes(draft.rate.num) ? String(draft.rate.num) : CUSTOM_RATE;
@@ -149,6 +219,91 @@ export function TimelineSettingsPanel({ settings, onChange, readOnly = false, ha
       </Group>
       <Select label={tx('aspectPolicy')} size="xs" data={ASPECT_OPTIONS.map((o) => ({ value: o.value, label: tx(`aspectOptions.${o.value}`) }))} value={draft.aspectPolicy} allowDeselect={false} onChange={(v) => v && setDraft({ ...draft, aspectPolicy: v as AspectPolicy })} data-testid="settings-aspect-policy" />
       <TimecodeInput label={tx('startTimecode')} size="xs" frames={draft.startTimecodeFrames} rate={draft.rate} onCommit={(frames) => setDraft({ ...draft, startTimecodeFrames: frames })} data-testid="settings-start-tc" />
+      <Text size="xs" fw={600} data-testid="settings-program-fades-heading">
+        {tx('programFades')}
+      </Text>
+      <Group grow>
+        <NumberInput label={tx('videoFadeIn')} size="xs" min={0} max={PROGRAM_FADE_MAX_MS} clampBehavior="none" value={draftFades.videoInMs ?? ''} onChange={(v) => setFadeMs('videoInMs', v)} data-testid="settings-fade-video-in" />
+        <NumberInput label={tx('videoFadeOut')} size="xs" min={0} max={PROGRAM_FADE_MAX_MS} clampBehavior="none" value={draftFades.videoOutMs ?? ''} onChange={(v) => setFadeMs('videoOutMs', v)} data-testid="settings-fade-video-out" />
+      </Group>
+      <Group grow>
+        <NumberInput label={tx('audioFadeIn')} size="xs" min={0} max={PROGRAM_FADE_MAX_MS} clampBehavior="none" value={draftFades.audioInMs ?? ''} onChange={(v) => setFadeMs('audioInMs', v)} data-testid="settings-fade-audio-in" />
+        <NumberInput label={tx('audioFadeOut')} size="xs" min={0} max={PROGRAM_FADE_MAX_MS} clampBehavior="none" value={draftFades.audioOutMs ?? ''} onChange={(v) => setFadeMs('audioOutMs', v)} data-testid="settings-fade-audio-out" />
+      </Group>
+      <Select
+        label={tx('fadeColor')}
+        size="xs"
+        clearable
+        placeholder={tx('fadeColorNone')}
+        data={[{ value: 'black', label: tx('fadeColorBlack') }, { value: 'white', label: tx('fadeColorWhite') }]}
+        value={draftFades.color ?? null}
+        onChange={setFadeColor}
+        comboboxProps={{ withinPortal: true }}
+        data-testid="settings-fade-color"
+      />
+      {fadeError ? (
+        <Text size="xs" c="red" data-testid="settings-fade-error">
+          {fadeError}
+        </Text>
+      ) : null}
+      <Text size="xs" c="dimmed">
+        {tx('fadesHint', { max: PROGRAM_FADE_MAX_MS })}
+      </Text>
+      <Text size="xs" fw={600} data-testid="settings-program-grade-heading">
+        {tx('programGrade')}
+      </Text>
+      <Select
+        label={tx('gradeLook')}
+        size="xs"
+        allowDeselect={false}
+        data={GRADE_LOOKS.map((look) => ({ value: look, label: tx(`gradeLooks.${look}`) }))}
+        value={gradeLook}
+        onChange={setGradeLook}
+        comboboxProps={{ withinPortal: true }}
+        data-testid="settings-grade-look"
+      />
+      {gradeChosen ? (
+        <>
+          <Group grow>
+            <Select
+              label={tx('gradeStrength')}
+              size="xs"
+              clearable
+              placeholder={tx('gradeDefault')}
+              data={GRADE_STRENGTHS.map((v) => ({ value: v, label: tx(`gradeStrengths.${v}`) }))}
+              value={draftGrade.strength ?? null}
+              onChange={(v) => setGradeTone('strength', v)}
+              comboboxProps={{ withinPortal: true }}
+              data-testid="settings-grade-strength"
+            />
+            <Select
+              label={tx('gradeShadowTone')}
+              size="xs"
+              clearable
+              placeholder={tx('gradeDefault')}
+              data={GRADE_SHADOW_TONES.map((v) => ({ value: v, label: tx(`gradeShadowTones.${v}`) }))}
+              value={draftGrade.shadowTone ?? null}
+              onChange={(v) => setGradeTone('shadowTone', v)}
+              comboboxProps={{ withinPortal: true }}
+              data-testid="settings-grade-shadow"
+            />
+          </Group>
+          <Select
+            label={tx('gradeHighlightTone')}
+            size="xs"
+            clearable
+            placeholder={tx('gradeDefault')}
+            data={GRADE_HIGHLIGHT_TONES.map((v) => ({ value: v, label: tx(`gradeHighlightTones.${v}`) }))}
+            value={draftGrade.highlightTone ?? null}
+            onChange={(v) => setGradeTone('highlightTone', v)}
+            comboboxProps={{ withinPortal: true }}
+            data-testid="settings-grade-highlight"
+          />
+          <Text size="xs" c="dimmed">
+            {tx('gradeHint')}
+          </Text>
+        </>
+      ) : null}
       <Group justify="flex-end" gap={4}>
         <Button size="compact-xs" fz="xs" variant="subtle" disabled={!dirty} onClick={() => setOverrides({})}>
           {tx('revert')}

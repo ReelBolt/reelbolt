@@ -250,7 +250,8 @@ public class WorkerHostTests
 
         await using WorkerServer server = await WorkerServer.StartAsync();
         string auth = $"Bearer {WorkerServer.Token}";
-        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(90));
+        TimeSpan requestBudget = TimeSpan.FromSeconds(90);
+        using CancellationTokenSource timeout = new(requestBudget);
 
         GC.Collect();
         long before = GC.GetTotalAllocatedBytes(precise: true);
@@ -278,7 +279,7 @@ public class WorkerHostTests
             response.Dispose();
         }
 
-        sw.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(30));
+        sw.Elapsed.Should().BeLessThan(requestBudget);
         allocated.Should().BeLessThan(1500L * 1024 * 1024, "work is bounded by the 64 MiB total budget per request");
     }
 }

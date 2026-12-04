@@ -241,6 +241,10 @@
     "noAccess": "Non hai accesso a questo progetto.",
     "openFailed": "Non è stato possibile aprire questo video nell'editor.",
     "censoredSeed": "Questo video nasconde una parte dell'immagine e l'editor non può riportarlo, quindi non è stata creata nessuna timeline.",
+    "timelineGoneTitle": "La timeline da cui viene questo video non c'è più",
+    "timelineGoneBody": "Questo video viene dal passaggio {order} dell'esecuzione e quella timeline non esiste più. Apri il passaggio precedente per continuare.",
+    "sourceUnavailableBody": "L'editor non ha trovato la timeline da cui viene questo video. Riprova dall'esecuzione.",
+    "openStepBefore": "Apri il passaggio precedente",
     "failedTitle": "Questo video non si può aprire nell'editor",
     "allTimelines": "Tutte le timeline",
     "runWorkflow": "Avvia un'app",
@@ -302,6 +306,13 @@
     "deleteMessage": "Il flusso di lavoro e tutte le sue esecuzioni verranno eliminati in modo definitivo."
   },
   "execution": {
+    "openRunInEditor": {
+      "button": "Apri nell'editor",
+      "opening": "Apertura…",
+      "closed": "Questa esecuzione non può più essere aperta nell'editor.",
+      "noAccess": "Non hai accesso a questo progetto.",
+      "failed": "Non è stato possibile aprire questa esecuzione nell'editor."
+    },
     "node": {
       "done": "Fatto",
       "working": "In lavorazione",
@@ -376,7 +387,16 @@
     "selectStep": "Seleziona un passaggio per vedere cosa ha fatto.",
     "activity": "Attività",
     "activityOpenStep": "Apri un passaggio qui sopra per vedere cosa ha fatto.",
-    "activityUpdates": "Gli aggiornamenti compaiono qui mentre ogni passaggio lavora…"
+    "activityUpdates": "Gli aggiornamenti compaiono qui mentre ogni passaggio lavora…",
+    "previousRenderer": "Questa esecuzione ha usato il renderer precedente perché {reason}.",
+    "previousRendererReasons": {
+      "branch_shape": "i suoi passaggi si diramano in un modo che il nuovo renderer non può seguire",
+      "promo_missing_agents": "al promo manca lo sceneggiatore o l’autore",
+      "room_without_compile": "ha una stanza di montaggio ma nessun compile video",
+      "media_beside_film": "pulisce o migliora media accanto al filmato, cosa che il nuovo renderer perderebbe",
+      "uncovered": "la sua ricetta ha una forma che il nuovo renderer non copre ancora",
+      "off": "il nuovo renderer non era in uso quando è partita"
+    }
   },
   "organization": {
     "rail": {

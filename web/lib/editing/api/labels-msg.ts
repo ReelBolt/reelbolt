@@ -31,6 +31,8 @@ export function describeKindMsg(kind: AnalysisKind, status: KindStatus): Msg {
       return msg(`${K}.running`);
     case 'failed':
       return status.reason && status.reason.length > 0 ? rawMsg(status.reason) : msg(`${K}.failed`);
+    case 'not_applicable':
+      return status.reason && status.reason.length > 0 ? reasonMsg('mediaAnalysis', status.reason) : msg(`${K}.notApplicable`);
     case 'ready':
       if (kind === 'silence') return msg(`${K}.summary.silence`, { n: n('rangeCount') });
       if (kind === 'shots') return msg(`${K}.summary.shots`, { n: n('shotCount') });

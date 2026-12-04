@@ -298,6 +298,126 @@ public class InferenceProviderResolverTests
         resolved.Should().BeNull();
     }
 
+    [Fact]
+    public async Task ResolveTranscriptionAsync_skips_a_stale_default_of_a_kind_the_factory_cannot_build_and_uses_a_constructible_row()
+    {
+        ModelCapabilityView stale = MakeProvider(
+            isDefault: true, name: "stale-anthropic", capability: InferenceProviderCapability.Transcription,
+            kind: InferenceProviderKind.Anthropic);
+        ModelCapabilityView fal = MakeProvider(
+            isDefault: false, name: "fal-scribe", capability: InferenceProviderCapability.Transcription,
+            kind: InferenceProviderKind.FalAi, modelName: "fal-ai/elevenlabs/speech-to-text/scribe-v2");
+
+        InferenceProviderResolver resolver = CreateResolver(
+            providers: new[] { stale, fal }, overrides: new Dictionary<Guid, Guid?>());
+
+        ResolvedTranscriptionProvider? resolved = await resolver.ResolveTranscriptionAsync(
+            explicitProviderId: null, CancellationToken.None);
+
+        resolved.Should().NotBeNull("a stale row must not hide the constructible one");
+        resolved!.ProviderId.Should().Be(fal.Id);
+        resolved.Kind.Should().Be(InferenceProviderKind.FalAi);
+    }
+
+    [Fact]
+    public async Task ResolveTranscriptionAsync_returns_null_when_the_only_transcription_row_is_a_kind_the_factory_cannot_build()
+    {
+        ModelCapabilityView stale = MakeProvider(
+            isDefault: true, name: "stale-anthropic", capability: InferenceProviderCapability.Transcription,
+            kind: InferenceProviderKind.Anthropic);
+
+        InferenceProviderResolver resolver = CreateResolver(
+            providers: new[] { stale }, overrides: new Dictionary<Guid, Guid?>());
+
+        ResolvedTranscriptionProvider? resolved = await resolver.ResolveTranscriptionAsync(
+            explicitProviderId: null, CancellationToken.None);
+
+        resolved.Should().BeNull("a row the factory cannot construct must not become the default ASR provider");
+    }
+
+    [Fact]
+    public async Task ResolveTranscriptionAsync_prefers_an_explicit_fal_row_over_a_whisper_default()
+    {
+        ModelCapabilityView whisper = MakeProvider(
+            isDefault: true, name: "whisper-default", capability: InferenceProviderCapability.Transcription);
+        ModelCapabilityView fal = MakeProvider(
+            isDefault: false, name: "fal-scribe", capability: InferenceProviderCapability.Transcription,
+            kind: InferenceProviderKind.FalAi, modelName: "fal-ai/elevenlabs/speech-to-text/scribe-v2");
+
+        InferenceProviderResolver resolver = CreateResolver(
+            providers: new[] { whisper, fal }, overrides: new Dictionary<Guid, Guid?>());
+
+        ResolvedTranscriptionProvider? resolved = await resolver.ResolveTranscriptionAsync(
+            explicitProviderId: fal.Id, CancellationToken.None);
+
+        resolved!.ProviderId.Should().Be(fal.Id);
+    }
+
+    [Fact]
+    public async Task ResolveTranscriptionAsync_uses_a_default_fal_row_ahead_of_a_healthy_non_default()
+    {
+        ModelCapabilityView fal = MakeProvider(
+            isDefault: true, name: "fal-scribe", capability: InferenceProviderCapability.Transcription,
+            kind: InferenceProviderKind.FalAi, modelName: "fal-ai/elevenlabs/speech-to-text/scribe-v2");
+        ModelCapabilityView whisper = MakeProvider(
+            isDefault: false, name: "whisper-ready", capability: InferenceProviderCapability.Transcription);
+
+        InferenceProviderResolver resolver = CreateResolver(
+            providers: new[] { whisper, fal }, overrides: new Dictionary<Guid, Guid?>());
+
+        ResolvedTranscriptionProvider? resolved = await resolver.ResolveTranscriptionAsync(
+            explicitProviderId: null, CancellationToken.None);
+
+        resolved!.ProviderId.Should().Be(fal.Id, "the configured default wins while it is constructible");
+    }
+
+    [Fact]
+    public async Task ResolvePlatformTranscriptionAsync_skips_a_stale_platform_default_and_uses_a_constructible_platform_row()
+    {
+        ModelCapabilityView stale = MakeProvider(
+            isDefault: true, name: "stale-gemini", capability: InferenceProviderCapability.Transcription,
+            kind: InferenceProviderKind.Gemini);
+        ModelCapabilityView fal = MakeProvider(
+            isDefault: false, name: "fal-scribe", capability: InferenceProviderCapability.Transcription,
+            kind: InferenceProviderKind.FalAi, modelName: "fal-ai/elevenlabs/speech-to-text/scribe-v2");
+
+        InferenceProviderResolver resolver = CreateResolver(
+            providers: new[] { stale, fal }, overrides: new Dictionary<Guid, Guid?>());
+
+        ResolvedTranscriptionProvider? resolved = await resolver.ResolvePlatformTranscriptionAsync(CancellationToken.None);
+
+        resolved.Should().NotBeNull("moderation must keep a working transcriber when the default is stale");
+        resolved!.ProviderId.Should().Be(fal.Id);
+    }
+
+    [Fact]
+    public async Task ResolvePlatformTranscriptionAsync_never_uses_an_organization_row_as_the_safety_transcriber()
+    {
+        Guid org = Guid.NewGuid();
+        ModelCapabilityView byo = MakeProvider(
+            isDefault: true, name: "byo-fal", capability: InferenceProviderCapability.Transcription,
+            organizationId: org, kind: InferenceProviderKind.FalAi,
+            modelName: "fal-ai/elevenlabs/speech-to-text/scribe-v2");
+
+        InferenceProviderResolver resolver = CreateResolver(
+            providers: new[] { byo }, overrides: new Dictionary<Guid, Guid?>());
+
+        (await resolver.ResolvePlatformTranscriptionAsync(CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Transcription_fall_through_never_invents_a_default_from_a_row_nobody_marked_default()
+    {
+        ModelCapabilityView nonDefault = MakeProvider(
+            isDefault: false, name: "whisper-not-default", capability: InferenceProviderCapability.Transcription);
+
+        InferenceProviderResolver resolver = CreateResolver(
+            providers: new[] { nonDefault }, overrides: new Dictionary<Guid, Guid?>());
+
+        (await resolver.ResolveTranscriptionAsync(null, CancellationToken.None)).Should().BeNull();
+        (await resolver.ResolvePlatformTranscriptionAsync(CancellationToken.None)).Should().BeNull();
+    }
+
     // --- Phase 2: Vision capability (mirrors the Transcription tests above exactly) ---
 
     [Fact]

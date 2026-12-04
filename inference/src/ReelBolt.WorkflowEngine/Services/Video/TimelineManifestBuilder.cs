@@ -462,6 +462,9 @@ public static class TimelineManifestBuilder
                 QuadKeyframes: track?.Keyframes,
                 OutputQuadKeyframes: OutputQuadKeyframes(insert, canvasWidth, canvasHeight, bodyShift),
                 Matted: insert.Matte is not null,
+                SurfaceMesh: InsertSurfaceCarry.SurfaceOf(insert.Mesh, canvasWidth, canvasHeight),
+                Matte: InsertSurfaceCarry.MatteOf(insert.Matte),
+                Reflections: InsertSurfaceCarry.ReflectionsOf(insert.TransferReflections),
                 Tuning: track?.Tuning));
         }
 

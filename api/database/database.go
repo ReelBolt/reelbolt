@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/vecchiotom/reelbolt/config"
+	"github.com/ReelBolt/reelbolt/config"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"

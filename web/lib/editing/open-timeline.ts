@@ -1,5 +1,5 @@
-import { notifications } from '@mantine/notifications';
-import { createEditTimeline, listEditTimelines, type UnplacedItem } from './sync/api';
+import { apiFetch } from '@/lib/api/client';
+import { isEditTimelineSeedWarning, type EditTimelineSeedWarning, type UnplacedItem } from './sync/api';
 
 const TRACK_WORDS: Record<UnplacedItem['track'], { one: string; many: string }> = {
   V1: { one: 'video clip', many: 'video clips' },
@@ -23,13 +23,6 @@ export function unplacedMessage(items: readonly UnplacedItem[] | undefined | nul
   const parts = [...counts.values()].map((c) => `${c.n} ${c.n === 1 ? c.one : c.many}`);
   const total = items.length;
   return `${total} ${total === 1 ? 'item' : 'items'} from this run could not be placed on the timeline (${parts.join(', ')}). The timeline is open without ${total === 1 ? 'it' : 'them'}.`;
-}
-
-/** Shows the yellow, stay-until-closed note; no-op for an empty or absent list. */
-export function notifyUnplaced(items: readonly UnplacedItem[] | undefined | null): void {
-  const message = unplacedMessage(items);
-  if (!message) return;
-  notifications.show({ color: 'yellow', title: 'Some items were left out', message, autoClose: false });
 }
 
 /**
@@ -62,33 +55,45 @@ export function editorHubHref(projectId?: string | null, view: EditorHubView | L
   return query ? `/editor?${query}` : '/editor';
 }
 
-export const timelineEditorHref = (projectId: string, timelineId: string): string =>
-  `/editor/${encodeURIComponent(projectId)}/timeline/${encodeURIComponent(timelineId)}`;
+export const timelineEditorHref = (projectId: string, timelineId: string, seedWarning?: EditTimelineSeedWarning | null): string => {
+  const path = `/editor/${encodeURIComponent(projectId)}/timeline/${encodeURIComponent(timelineId)}`;
+  if (!seedWarning) return path;
+  const params = new URLSearchParams({ seedWarning });
+  return `${path}?${params.toString()}`;
+};
+
+/** A `?seedWarning=` value back to the case it names; anything else is no warning at all. */
+export function parseSeedWarning(value: string | null | undefined): EditTimelineSeedWarning | null {
+  return isEditTimelineSeedWarning(value) ? value : null;
+}
 
 export const timelineReviewHref = (projectId: string, timelineId: string): string =>
   `/editor/${encodeURIComponent(projectId)}/review/${encodeURIComponent(timelineId)}`;
 
-/**
- * The timeline a workflow render opens into: the most recently edited timeline already seeded from
- * that render, or a new one seeded from it. Re-opening a render therefore returns to the user's own
- * edit instead of starting over, and never creates a second copy behind their back.
- *
- * Throws what the API threw — a render with no timeline manifest is refused by the server (400/404),
- * and the caller says so in words.
- */
-export async function openTimelineForRender(
-  projectId: string,
-  stepResultId: string,
-  name = 'Edited video',
-): Promise<string> {
-  const existing = (await listEditTimelines(projectId))
-    .filter((t) => t.seedStepResultId === stepResultId)
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-  if (existing) return existing.id;
-  const created = await createEditTimeline(projectId, { name, seedStepResultId: stepResultId });
-  notifyUnplaced(created.unplacedItems);
-  return created.id;
+export interface SourceTimelineResolution {
+  sourceTimelineId: string | null;
+  censoringStepOrder: number | null;
+  previousStepResultId: string | null;
 }
+
+export const sourceTimelineKey = (projectId: string, stepResultId: string): string =>
+  `/api/v1/projects/${encodeURIComponent(projectId)}/step-results/${encodeURIComponent(stepResultId)}/source-timeline`;
+
+/**
+ * The editor timeline a run film came from, resolved by the server. A film made by a TimelineRender
+ * step opens that timeline instead of seeding a new one from the film; a film whose timeline is gone
+ * reports the step that produced it, so the entry can name it and point at the step before.
+ */
+export const getSourceTimeline = (projectId: string, stepResultId: string): Promise<SourceTimelineResolution> =>
+  apiFetch<SourceTimelineResolution>(sourceTimelineKey(projectId, stepResultId));
+
+/** The editor entry for a step result: it resolves the film's source timeline before seeding anything. */
+export const filmEditorEntryHref = (projectId: string, stepResultId: string): string =>
+  `/projects/${encodeURIComponent(projectId)}/editor/${encodeURIComponent(stepResultId)}`;
+
+/** The editor entry for a workflow step result, through the route that redirects to `filmEditorEntryHref`. */
+export const stepEditorEntryHref = (projectId: string, stepResultId: string): string =>
+  `/editor/${encodeURIComponent(projectId)}/${encodeURIComponent(stepResultId)}`;
 
 /** "3 min ago", "Yesterday", "Oct 4": short, for list rows. Falls back to the ISO date. */
 export function relativeTime(iso: string, now: number = Date.now()): string {

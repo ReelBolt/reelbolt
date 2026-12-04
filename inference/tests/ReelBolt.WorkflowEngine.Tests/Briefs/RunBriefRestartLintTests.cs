@@ -111,6 +111,7 @@ public sealed class RunBriefRestartLintTests : IDisposable
             new WorkflowTemplateProvisioningService(_db, NullLogger<WorkflowTemplateProvisioningService>.Instance, new ConfigurationBuilder().Build()),
             new WorkflowExecutionService(_db, Mock.Of<IPublishEndpoint>(), NullLogger<WorkflowExecutionService>.Instance),
             NullLogger<WorkflowsController>.Instance,
+            planGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
             costEstimator: new WorkflowCostEstimator(
                 new SingleContextScopes(_db),
                 Microsoft.Extensions.Options.Options.Create(new BillingOptions { Enabled = false }),

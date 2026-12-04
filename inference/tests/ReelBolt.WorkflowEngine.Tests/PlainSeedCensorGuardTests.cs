@@ -8,6 +8,7 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using ReelBolt.Inference.Api.Data;
+using ReelBolt.Inference.Api.Data.RunTimelines;
 using ReelBolt.Inference.Api.Services.Editing;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Editing;
@@ -90,6 +91,39 @@ public class PlainSeedCensorGuardTests
             await Db.SaveChangesAsync();
             return await PlainSeedCensorGuard.PlainSeedWouldRevealAsync(Db, ProjectId, result, CancellationToken.None);
         }
+
+        public async Task<PlainSeedCensorVerdict> InspectAsync(WorkflowStepResult result)
+        {
+            await Db.SaveChangesAsync();
+            return await PlainSeedCensorGuard.InspectAsync(Db, ProjectId, result, CancellationToken.None);
+        }
+
+        public void RunTimelineDocument(string documentJson)
+        {
+            Db.RunTimelines.Add(new ApiRunTimelineRow
+            {
+                ExecutionId = Run.Id,
+                ProjectId = ProjectId,
+                Revision = 7,
+                CompilerRevision = 1,
+                DocumentJson = documentJson
+            });
+        }
+
+        public void RunTimeline(EditTimeline document) =>
+            RunTimelineDocument(JsonSerializer.Serialize(document, EditTimelineJson.Options));
+
+        public void RunTimelineSnapshot(EditTimeline document) =>
+            Db.RunTimelineSnapshots.Add(new ApiRunTimelineSnapshotRow
+            {
+                ExecutionId = Run.Id,
+                Revision = 3,
+                CompilerRevision = 1,
+                DocumentJson = JsonSerializer.Serialize(document, EditTimelineJson.Options)
+            });
+
+        public static string RunTimelineConfig() =>
+            """{"version":1,"useRunTimeline":true,"registerProjectFile":true}""";
 
         public ValueTask DisposeAsync() => Db.DisposeAsync();
     }
@@ -209,12 +243,15 @@ public class PlainSeedCensorGuardTests
     }
 
     [Fact]
-    public async Task An_editor_render_whose_timeline_cannot_be_read_fails_closed()
+    public async Task An_editor_render_of_a_deleted_stored_timeline_opens_with_a_timeline_gone_warning()
     {
         await using World w = new();
         WorkflowStep step = w.Step(w.Live.Id, 1, StepType.TimelineRender, renderJson: World.RenderConfig(Guid.NewGuid()));
 
-        (await w.RevealsAsync(w.Result(step))).Should().BeTrue();
+        PlainSeedCensorVerdict verdict = await w.InspectAsync(w.Result(step));
+        verdict.Verdict.Should().Be(PlainSeedVerdict.OpenWithWarning);
+        verdict.WarningCode.Should().Be("TimelineGone");
+        verdict.Reveals.Should().BeFalse();
     }
 
     [Fact]
@@ -249,5 +286,138 @@ public class PlainSeedCensorGuardTests
         WorkflowStep live = w.Step(w.Live.Id, 2, StepType.VideoCompile, compileJson: ProdRun04ef3b0aConfigs.Step2Compile);
 
         (await w.RevealsAsync(w.Result(live))).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_use_run_timeline_render_whose_folded_timeline_hides_nothing_seeds()
+    {
+        await using World w = new();
+        w.RunTimeline(DocOf([VideoTrack(Clip())]));
+        WorkflowStep step = w.Step(w.Live.Id, 5, StepType.TimelineRender, renderJson: World.RunTimelineConfig());
+
+        PlainSeedCensorVerdict verdict = await w.InspectAsync(w.Result(step));
+
+        verdict.Verdict.Should().Be(PlainSeedVerdict.Seeds);
+        verdict.Reveals.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_use_run_timeline_render_with_a_region_effect_still_refuses()
+    {
+        await using World w = new();
+        w.RunTimeline(DocOf([VideoTrack(Clip(regionEffect: true))]));
+        WorkflowStep step = w.Step(w.Live.Id, 5, StepType.TimelineRender, renderJson: World.RunTimelineConfig());
+
+        PlainSeedCensorVerdict verdict = await w.InspectAsync(w.Result(step));
+
+        verdict.Verdict.Should().Be(PlainSeedVerdict.HidesPicture);
+        verdict.Reveals.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_use_run_timeline_render_with_a_mask_still_refuses()
+    {
+        await using World w = new();
+        w.RunTimeline(DocOf([VideoTrack(Clip(segmentationMask: true))]));
+        WorkflowStep step = w.Step(w.Live.Id, 5, StepType.TimelineRender, renderJson: World.RunTimelineConfig());
+
+        (await w.InspectAsync(w.Result(step))).Verdict.Should().Be(PlainSeedVerdict.HidesPicture);
+    }
+
+    [Fact]
+    public async Task A_use_run_timeline_render_judges_every_stored_revision_of_the_folded_timeline()
+    {
+        await using World w = new();
+        w.RunTimeline(DocOf([VideoTrack(Clip())]));
+        w.RunTimelineSnapshot(DocOf([VideoTrack(Clip(effects: [new ClipEffect("pixelate", 0.5)]))]));
+        WorkflowStep step = w.Step(w.Live.Id, 5, StepType.TimelineRender, renderJson: World.RunTimelineConfig());
+
+        (await w.InspectAsync(w.Result(step))).Verdict.Should().Be(PlainSeedVerdict.HidesPicture);
+    }
+
+    [Fact]
+    public async Task A_use_run_timeline_render_without_a_stored_run_timeline_opens_with_a_not_available_warning()
+    {
+        await using World w = new();
+        WorkflowStep step = w.Step(w.Live.Id, 5, StepType.TimelineRender, renderJson: World.RunTimelineConfig());
+
+        PlainSeedCensorVerdict verdict = await w.InspectAsync(w.Result(step));
+
+        verdict.Verdict.Should().Be(PlainSeedVerdict.OpenWithWarning);
+        verdict.Reveals.Should().BeFalse();
+        verdict.WarningCode.Should().Be("NotAvailable");
+        verdict.Reason.Should().Contain("not available");
+    }
+
+    [Fact]
+    public async Task A_use_run_timeline_render_with_an_unparseable_stored_document_still_fails_closed()
+    {
+        await using World w = new();
+        w.RunTimelineDocument("{not json");
+        WorkflowStep step = w.Step(w.Live.Id, 5, StepType.TimelineRender, renderJson: World.RunTimelineConfig());
+
+        PlainSeedCensorVerdict verdict = await w.InspectAsync(w.Result(step));
+
+        verdict.Verdict.Should().Be(PlainSeedVerdict.Unreadable);
+        verdict.Reveals.Should().BeTrue();
+        verdict.WarningCode.Should().BeNull();
+        verdict.Reason.Should().Contain("run timeline");
+    }
+
+    [Fact]
+    public async Task A_render_of_a_purged_stored_revision_opens_with_a_timeline_gone_warning()
+    {
+        await using World w = new();
+        Guid timeline = w.Timeline(3, Doc(censored: false));
+        WorkflowStep step = w.Step(w.Live.Id, 1, StepType.TimelineRender, renderJson: World.RenderConfig(timeline, revision: 1));
+
+        PlainSeedCensorVerdict verdict = await w.InspectAsync(w.Result(step));
+
+        verdict.Verdict.Should().Be(PlainSeedVerdict.OpenWithWarning);
+        verdict.WarningCode.Should().Be("TimelineGone");
+        verdict.Reason.Should().Contain("deleted or purged");
+    }
+
+    [Fact]
+    public async Task An_old_engine_compile_with_no_settings_opens_with_a_no_timeline_warning()
+    {
+        await using World w = new();
+        WorkflowStep step = w.Step(w.Live.Id, 2, StepType.VideoCompile);
+
+        PlainSeedCensorVerdict verdict = await w.InspectAsync(w.Result(step));
+
+        verdict.Verdict.Should().Be(PlainSeedVerdict.OpenWithWarning);
+        verdict.Reveals.Should().BeFalse();
+        verdict.WarningCode.Should().Be("NoTimeline");
+    }
+
+    [Fact]
+    public async Task A_stored_document_that_exists_but_cannot_be_read_still_fails_closed()
+    {
+        await using World w = new();
+        Guid timelineId = Guid.NewGuid();
+        w.Db.EditTimelines.Add(new EditTimelineEntity
+        {
+            Id = timelineId,
+            ProjectId = w.ProjectId,
+            Name = "corrupt",
+            Revision = 1,
+            DocumentJson = "{not json"
+        });
+        WorkflowStep step = w.Step(w.Live.Id, 1, StepType.TimelineRender, renderJson: World.RenderConfig(timelineId, revision: 1));
+
+        PlainSeedCensorVerdict verdict = await w.InspectAsync(w.Result(step));
+
+        verdict.Verdict.Should().Be(PlainSeedVerdict.Unreadable);
+        verdict.Reveals.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task An_old_engine_compile_with_unparseable_settings_still_fails_closed()
+    {
+        await using World w = new();
+        WorkflowStep step = w.Step(w.Live.Id, 2, StepType.VideoCompile, compileJson: "{not json");
+
+        (await w.InspectAsync(w.Result(step))).Verdict.Should().Be(PlainSeedVerdict.Unreadable);
     }
 }

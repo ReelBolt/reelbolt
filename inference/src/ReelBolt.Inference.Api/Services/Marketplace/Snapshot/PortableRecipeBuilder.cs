@@ -470,6 +470,7 @@ internal static class StepConfigColumns
         StepType.AudioCleanup => step.AudioCleanupConfigJson,
         StepType.VideoEnhance => step.VideoEnhanceConfigJson,
         StepType.ImageGenerate => step.ImageGenerateConfigJson,
+        StepType.Team => step.TeamConfigJson,
         _ => null
     };
 
@@ -496,6 +497,7 @@ internal static class StepConfigColumns
             case StepType.AudioCleanup: step.AudioCleanupConfigJson = json; break;
             case StepType.VideoEnhance: step.VideoEnhanceConfigJson = json; break;
             case StepType.ImageGenerate: step.ImageGenerateConfigJson = json; break;
+            case StepType.Team: step.TeamConfigJson = json; break;
         }
     }
 }

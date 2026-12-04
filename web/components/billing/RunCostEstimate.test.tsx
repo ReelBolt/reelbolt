@@ -151,6 +151,17 @@ describe('RunCostEstimate (typical cost and usual range)', () => {
     expect(why.textContent).toContain('The review step can send the edit back for another pass.');
   });
 
+  it('does not explain a 0-0 range (a run that only makes generated video has no usual range to explain)', () => {
+    estimateMock.mockReturnValue(result({
+      data: rangedEstimate({ lowCredits: 0, highCredits: 0, typicalCredits: 0, fixedMaxCredits: 160, spreadReasons: ['video_generation_max_clips'] }),
+    }));
+    wrap(<RunCostEstimate />);
+
+    expect(screen.queryByText('Why the range is this wide:')).toBeNull();
+    expect(screen.queryByTestId('run-cost-why')).toBeNull();
+    expect(screen.getByTestId('run-cost-fixed')).toBeTruthy();
+  });
+
   it('does not explain a range that is not wide', () => {
     estimateMock.mockReturnValue(result({ data: rangedEstimate({ spreadReasons: ['footage_length'] }) }));
     wrap(<RunCostEstimate />);

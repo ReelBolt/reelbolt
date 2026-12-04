@@ -77,6 +77,12 @@ public sealed class EditProposalJobStore : IDisposable
 
     public EditProposalOptions Options => _options.Value;
 
+    /// <summary>
+    /// Asks the database when any replica last answered a poll for a job. A running job nobody polled HERE for longer than the abandon window
+    /// is only cancelled when this says nobody polled anywhere either (non-sticky routing sends polls to other replicas).
+    /// </summary>
+    public Func<Guid, Task<DateTimeOffset?>>? ExternalLastPolled { get; set; }
+
     private static bool IsRunning(Job j) { lock (j) return j.State == JobState.Running; }
 
     /// <summary>Background jobs of this user that are still running (or reserved).</summary>
@@ -139,10 +145,10 @@ public sealed class EditProposalJobStore : IDisposable
     }
 
     /// <summary>Starts <paramref name="work"/> on a background task; its token cancels on abandonment or host shutdown.</summary>
-    public Guid Start(Guid user, Guid project, Guid timeline, Func<CancellationToken, Task<(EditProposalOutcome Outcome, Func<bool, Task>? Close)>> work)
+    public Guid Start(Guid user, Guid project, Guid timeline, Func<CancellationToken, Task<(EditProposalOutcome Outcome, Func<bool, Task>? Close)>> work, Guid? jobId = null)
     {
         Sweep();
-        Guid id = Guid.NewGuid();
+        Guid id = jobId ?? Guid.NewGuid();
         Job job = new(user, project, timeline, _clock.GetUtcNow(), CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token));
         lock (_gate)
         {
@@ -268,15 +274,21 @@ public sealed class EditProposalJobStore : IDisposable
     {
         DateTimeOffset now = _clock.GetUtcNow();
         EditProposalOptions o = _options.Value;
-        foreach (Job job in _jobs.Values)
+        foreach (KeyValuePair<Guid, Job> entry in _jobs)
         {
+            Job job = entry.Value;
             bool remove = false;
             lock (job)
             {
                 switch (job.State)
                 {
                     case JobState.Running:
-                        if ((now - job.LastPolled).TotalSeconds > o.AbandonAfterSeconds && !job.Cts.IsCancellationRequested) job.Cts.Cancel();
+                        if ((now - job.LastPolled).TotalSeconds > o.AbandonAfterSeconds && !job.Cts.IsCancellationRequested)
+                        {
+                            if (ExternalLastPolled is null) job.Cts.Cancel();
+                            else _ = RefreshOrCancelAsync(entry.Key, job);
+                        }
+
                         break;
                     case JobState.Finished:
                         if (job.Close is not null)
@@ -297,6 +309,27 @@ public sealed class EditProposalJobStore : IDisposable
             }
 
             if (remove) RemoveJob(job);
+        }
+    }
+
+    // Local polls are stale: ask the database before giving up on the job. A newer poll anywhere extends it; none (or no answer) cancels it.
+    private async Task RefreshOrCancelAsync(Guid id, Job job)
+    {
+        DateTimeOffset? external = null;
+        try
+        {
+            external = await ExternalLastPolled!(id);
+        }
+        catch (Exception)
+        {
+            // No answer from the database: fall back to the local clock.
+        }
+
+        lock (job)
+        {
+            if (job.State != JobState.Running || job.Cts.IsCancellationRequested) return;
+            if (external is { } seen && seen > job.LastPolled) job.LastPolled = seen;
+            if ((_clock.GetUtcNow() - job.LastPolled).TotalSeconds > _options.Value.AbandonAfterSeconds) job.Cts.Cancel();
         }
     }
 

@@ -301,7 +301,26 @@ public sealed class ApprovalCardsP2Tests : IDisposable
 
         verdict.Card!.Summary.Should().Be(
             "Create the workflow “Phone insert” in “Launch Teaser” to put your content on the green screen in “phone-plate.mp4”. "
-            + "It uses no AI model; only processing time is charged. The clip needs a screen or panel filled with one flat colour, such as green or blue, that stays in view and is mostly uncovered. This does not start a run.");
+            + "Fit: the picture fills the whole screen, and its edges may be cropped. It uses no AI model; only processing time is charged. The clip needs a screen or panel filled with one flat colour, such as green or blue, that stays in view and is mostly uncovered. This does not start a run.");
+    }
+
+    [Fact]
+    public async Task GreenScreen_card_says_the_chosen_fit_in_words()
+    {
+        ApprovalVerdict verdict = await BuildAsync(
+            "ApplyGreenScreenInsert", null, ("plateFileId", _plate.Id), ("fit", "contain"));
+
+        verdict.Card!.Summary.Should().Contain("the whole picture is kept, with black bars");
+    }
+
+    [Fact]
+    public async Task GreenScreen_card_refuses_a_fit_that_is_not_a_string()
+    {
+        ApprovalVerdict number = await BuildAsync("ApplyGreenScreenInsert", null, ("plateFileId", _plate.Id), ("fit", 3));
+        ApprovalVerdict flag = await BuildAsync("ApplyGreenScreenInsert", null, ("plateFileId", _plate.Id), ("fit", true));
+
+        number.Card.Should().BeNull();
+        flag.Card.Should().BeNull();
     }
 
     private WorkflowDefinition AddWorkflow(string name, bool madeByTheTool)

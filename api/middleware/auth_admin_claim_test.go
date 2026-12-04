@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ReelBolt/reelbolt/config"
+	"github.com/ReelBolt/reelbolt/services"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
-	"github.com/vecchiotom/reelbolt/config"
-	"github.com/vecchiotom/reelbolt/services"
 )
 
 // forge signs claims with the real key: what an attacker holding any valid

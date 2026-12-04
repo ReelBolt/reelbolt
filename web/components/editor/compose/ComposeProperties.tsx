@@ -10,7 +10,8 @@ import type { PropertyKey, PropertyValue } from '@/lib/editing/engine';
 import { EFFECT_TYPES, MAX_BLUR_AMOUNT, RETIME_QUALITIES } from '@/lib/editing/engine';
 import { segmentationAnalysesOf } from '@/lib/editing/preview/segmentation-tracks';
 import { useSegmentationTracks } from '@/lib/hooks/use-segmentation-tracks';
-import type { ClipEffect, EditTimeline, InsertClip, Keyframe, MediaClip, QuadCorners } from '@/lib/editing/types';
+import type { ClipEffect, EditTimeline, InsertClip, InsertPlate, InsertReflections, InsertSurface, Keyframe, MediaClip, QuadCorners } from '@/lib/editing/types';
+import { MAX_MESH_SIDE, surfaceProblem } from '@/lib/editing/engine/parity';
 import { composeEntries, findComposeItem, resolveComposeEntry, type ComposeEntryId } from '@/lib/editing/compose/entries';
 import { framesToTimecode } from '@/lib/editing/time';
 import { useProjectFiles } from '@/lib/hooks/use-files';
@@ -136,6 +137,158 @@ function RenderNote({ motion = false }: { motion?: boolean }) {
   );
 }
 
+function meshGrid(columns: number, rows: number): { x: number; y: number }[] {
+  const points: { x: number; y: number }[] = [];
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++) {
+      points.push({ x: columns === 1 ? 0 : column / (columns - 1), y: rows === 1 ? 0 : row / (rows - 1) });
+    }
+  }
+  return points;
+}
+
+function InsertSurfaceFields({ value, disabled, onChange }: { value: InsertSurface | null; disabled: boolean; onChange: (next: InsertSurface | null, label: string) => void }) {
+  const t = useT('editor-misc.compose');
+  if (!value) {
+    return (
+      <Button size="compact-xs" fz="xs" variant="light" w="fit-content" disabled={disabled} onClick={() => onChange({ kind: 'flat' }, t('surface'))} data-testid="compose-surface-add">
+        {t('addSurface')}
+      </Button>
+    );
+  }
+  const kind = value.kind ?? 'flat';
+  const columns = value.columns ?? 2;
+  const rows = value.rows ?? 2;
+  const points = value.points ?? [];
+  const write = (next: InsertSurface, label: string) => {
+    if (surfaceProblem(next, 'surface') === undefined) onChange(next, label);
+  };
+  const setKind = (next: 'flat' | 'mesh') => {
+    if (next === 'flat') write({ kind: 'flat' }, t('surface'));
+    else write({ kind: 'mesh', columns, rows, points: meshGrid(columns, rows) }, t('surface'));
+  };
+  const setSize = (nextColumns: number, nextRows: number) => {
+    const cols = Math.min(MAX_MESH_SIDE, Math.max(2, Math.round(nextColumns)));
+    const nextRows2 = Math.min(MAX_MESH_SIDE, Math.max(2, Math.round(nextRows)));
+    write({ kind: 'mesh', columns: cols, rows: nextRows2, points: meshGrid(cols, nextRows2) }, t('surfaceSize'));
+  };
+  const setPoint = (index: number, axis: 'x' | 'y', number: number) => {
+    write({ ...value, points: points.map((p, i) => (i === index ? { ...p, [axis]: number } : p)) }, t('surfacePoint'));
+  };
+  return (
+    <>
+      <Group gap="xs" align="flex-end" wrap="wrap">
+        <Select
+          size="xs"
+          label={t('surfaceKind')}
+          data={[{ value: 'flat', label: t('surfaceFlat') }, { value: 'mesh', label: t('surfaceMesh') }]}
+          value={kind}
+          onChange={(v) => v && setKind(v as 'flat' | 'mesh')}
+          allowDeselect={false}
+          disabled={disabled}
+          w={140}
+          data-testid="compose-surface-kind"
+        />
+        {kind === 'mesh' && (
+          <>
+            <NumberInput size="xs" label={t('surfaceColumns')} value={columns} min={2} max={MAX_MESH_SIDE} disabled={disabled} w={110} onChange={(v) => typeof v === 'number' && setSize(v, rows)} data-testid="compose-surface-columns" />
+            <NumberInput size="xs" label={t('surfaceRows')} value={rows} min={2} max={MAX_MESH_SIDE} disabled={disabled} w={110} onChange={(v) => typeof v === 'number' && setSize(columns, v)} data-testid="compose-surface-rows" />
+          </>
+        )}
+        <Button size="compact-xs" fz="xs" variant="subtle" color="red" disabled={disabled} onClick={() => onChange(null, t('surface'))} data-testid="compose-surface-remove">
+          {t('removeSurface')}
+        </Button>
+      </Group>
+      {kind === 'mesh' && (
+        <Stack gap={4} data-testid="compose-surface-points">
+          <Text size="xs" c="dimmed">{t('surfacePointsHint', { columns, rows })}</Text>
+          {Array.from({ length: rows }, (_, row) => (
+            <Group key={row} gap={6} wrap="nowrap">
+              {Array.from({ length: columns }, (_, column) => {
+                const index = row * columns + column;
+                const point = points[index] ?? { x: 0, y: 0 };
+                return (
+                  <Group key={column} gap={2} wrap="nowrap" data-testid={`compose-surface-point-${index}`}>
+                    <NumberInput size="xs" w={72} aria-label={t('surfacePointX', { index: index + 1 })} value={point.x} min={-1} max={2} step={0.01} decimalScale={3} disabled={disabled} onChange={(v) => typeof v === 'number' && setPoint(index, 'x', v)} />
+                    <NumberInput size="xs" w={72} aria-label={t('surfacePointY', { index: index + 1 })} value={point.y} min={-1} max={2} step={0.01} decimalScale={3} disabled={disabled} onChange={(v) => typeof v === 'number' && setPoint(index, 'y', v)} />
+                  </Group>
+                );
+              })}
+            </Group>
+          ))}
+        </Stack>
+      )}
+    </>
+  );
+}
+
+function InsertReflectionsFields({ value, disabled, onChange }: { value: InsertReflections | null; disabled: boolean; onChange: (next: InsertReflections | null, label: string) => void }) {
+  const t = useT('editor-misc.compose');
+  if (!value) {
+    return (
+      <Button size="compact-xs" fz="xs" variant="light" w="fit-content" disabled={disabled} onClick={() => onChange({ strength: 0.3, blur: 0.2 }, t('reflections'))} data-testid="compose-reflections-add">
+        {t('addReflections')}
+      </Button>
+    );
+  }
+  const set = (key: 'strength' | 'blur', number: number) => onChange({ ...value, [key]: Math.min(1, Math.max(0, number)) }, t('reflections'));
+  return (
+    <>
+      <Group gap="sm" align="flex-end" wrap="wrap">
+        <NumberInput size="xs" label={t('reflectionsStrength')} value={value.strength ?? 0} min={0} max={1} step={0.01} decimalScale={2} disabled={disabled} w={140} onChange={(v) => typeof v === 'number' && set('strength', v)} data-testid="compose-reflections-strength" />
+        <NumberInput size="xs" label={t('reflectionsBlur')} value={value.blur ?? 0} min={0} max={1} step={0.01} decimalScale={2} disabled={disabled} w={140} onChange={(v) => typeof v === 'number' && set('blur', v)} data-testid="compose-reflections-blur" />
+        <Button size="compact-xs" fz="xs" variant="subtle" color="red" disabled={disabled} onClick={() => onChange(null, t('reflections'))} data-testid="compose-reflections-remove">
+          {t('removeReflections')}
+        </Button>
+      </Group>
+      <Text size="xs" c="dimmed">{t('reflectionsHint')}</Text>
+    </>
+  );
+}
+
+const PLATE_INTERP = 'linear' as const;
+const PLATE_QUAD = (): Keyframe<QuadCorners>[] => [{ frame: 0, value: IDENTITY_QUAD, interp: PLATE_INTERP }];
+
+function InsertPlatesFields({ value, disabled, files, onChange }: { value: readonly InsertPlate[]; disabled: boolean; files: readonly { id: string; name: string }[]; onChange: (next: InsertPlate[], label: string) => void }) {
+  const t = useT('editor-misc.compose');
+  const options = files.map((f) => ({ value: f.id, label: f.name }));
+  const add = () => onChange([...value, { assetRef: null, quad: { value: IDENTITY_QUAD, keys: PLATE_QUAD() } }], t('plates'));
+  return (
+    <>
+      <Button size="compact-xs" fz="xs" variant="light" w="fit-content" disabled={disabled || value.length >= 8} onClick={add} data-testid="compose-plates-add">
+        {t('addPlate')}
+      </Button>
+      {value.length === 0 && <Text size="xs" c="dimmed">{t('platesHint')}</Text>}
+      {value.map((plate, index) => {
+        const corners = plate.quad?.keys?.[0]?.value ?? IDENTITY_QUAD;
+        const setCorners = (next: QuadCorners) => onChange(value.map((p, i) => (i === index ? { ...p, quad: { value: next, keys: [{ frame: plate.quad?.keys?.[0]?.frame ?? 0, value: next, interp: plate.quad?.keys?.[0]?.interp ?? PLATE_INTERP }] } } : p)), t('plates'));
+        return (
+          <Stack key={index} gap={4} data-testid={`compose-plate-${index}`}>
+            <Group gap="xs" align="flex-end">
+              <Select
+                size="xs"
+                label={t('plateContent', { index: index + 1 })}
+                data={options}
+                value={plate.assetRef?.projectFileId ?? null}
+                onChange={(id) => { const file = files.find((f) => f.id === id); if (file) onChange(value.map((p, i) => (i === index ? { ...p, assetRef: { kind: 'projectFile' as const, projectFileId: file.id } } : p)), t('plates')); }}
+                searchable
+                clearable
+                disabled={disabled}
+                style={{ flex: 1 }}
+                data-testid={`compose-plate-content-${index}`}
+              />
+              <Button size="compact-xs" fz="xs" variant="subtle" color="red" disabled={disabled} onClick={() => onChange(value.filter((_, i) => i !== index), t('plates'))} data-testid={`compose-plate-remove-${index}`}>
+                {t('removePlate')}
+              </Button>
+            </Group>
+            <CornerFields testPrefix={`compose-plate-${index}`} value={corners} disabled={disabled} range onChange={setCorners} />
+          </Stack>
+        );
+      })}
+    </>
+  );
+}
+
 /**
  * Compose's right column (§5.5): the properties of the ONE selected list entry. An entry that is off offers its
  * one-click Add here; mask and reframe render the one shared `MaskReframeFields`. Every control that used to
@@ -150,6 +303,7 @@ export function ComposeProperties({ doc, projectId, readOnly, selection, playhea
   const analysisIds = useMemo(() => segmentationAnalysesOf(doc), [doc]);
   const { lookup: tracksFor } = useSegmentationTracks(projectId, analysisIds);
   const lutFiles = (files ?? []).filter((f) => /\.cube$/i.test(f.originalFileName)).map((f) => ({ id: f.id, name: f.originalFileName }));
+  const contentFiles = (files ?? []).filter((f) => /^(image|video)\//i.test(f.mimeType)).map((f) => ({ id: f.id, name: f.originalFileName }));
   const item = findComposeItem(doc, selection);
   const entries = composeEntries(item);
   const entry = resolveComposeEntry(entries, composeEntry);
@@ -220,8 +374,8 @@ export function ComposeProperties({ doc, projectId, readOnly, selection, playhea
       else writeQuad(keys.length === 0 ? null : keys, corners);
     };
     const editing: QuadCorners = atPlayhead?.value ?? insert.quad?.value ?? IDENTITY_QUAD;
-    return panel(
-      entry === 'matte' ? (
+    if (entry === 'matte') {
+      return panel(
         <>
           <Divider label={t('matte')} labelPosition="left" />
           {insert.matte ? (
@@ -237,40 +391,76 @@ export function ComposeProperties({ doc, projectId, readOnly, selection, playhea
             </Button>
           )}
         </>
-      ) : (
+      );
+    }
+    if (entry === 'surface') {
+      return panel(
         <>
-          <Divider label={t('quadKeys', { count: keys.length })} labelPosition="left" />
-          <Text size="xs" c="dimmed">
-            {atPlayhead ? t('editingKey', { time: framesToTimecode(atPlayhead.frame, doc.settings.rate) }) : keys.length > 0 ? t('noKeyHere') : t('editingStatic')}
-          </Text>
-          <CornerFields
-            testPrefix="compose-quad"
-            value={editing}
-            disabled={readOnly}
-            onChange={(next) => editCorners(atPlayhead, next)}
-          />
-          <Group gap={6}>
-            <Button size="compact-xs" fz="xs" variant="light" disabled={readOnly || atPlayhead !== null} onClick={() => writeQuad([...keys, { frame: playheadFrame, value: editing, interp: 'linear' as const }].sort((a, b) => a.frame - b.frame))} data-testid="compose-quad-add-key">
-              {t('addKey')}
-            </Button>
-            <Button size="compact-xs" fz="xs" variant="subtle" color="red" disabled={readOnly || atPlayhead === null} onClick={() => { const next = keys.filter((k) => k.frame !== playheadFrame); writeQuad(next.length === 0 ? null : next); }} data-testid="compose-quad-remove-key">
-              {t('removeKey')}
-            </Button>
-            <Button size="compact-xs" fz="xs" variant="subtle" disabled={readOnly} onClick={() => editCorners(atPlayhead, IDENTITY_QUAD)}>
-              {t('resetCorners')}
-            </Button>
+          <Divider label={t('surface')} labelPosition="left" />
+          <InsertSurfaceFields value={insert.surface ?? null} disabled={readOnly} onChange={(next, label) => set('surface', next, label)} />
+          <RenderNote />
+        </>,
+      );
+    }
+    if (entry === 'reflections') {
+      return panel(
+        <>
+          <Divider label={t('reflections')} labelPosition="left" />
+          <InsertReflectionsFields value={insert.reflections ?? null} disabled={readOnly} onChange={(next, label) => set('reflections', next, label)} />
+          <RenderNote />
+        </>,
+      );
+    }
+    if (entry === 'plates') {
+      return panel(
+        <>
+          <Divider label={t('plates')} labelPosition="left" />
+          <InsertPlatesFields value={insert.plates ?? []} disabled={readOnly} files={contentFiles} onChange={(next, label) => set('plates', next.length === 0 ? null : next, label)} />
+          <RenderNote />
+        </>,
+      );
+    }
+    return panel(
+      <>
+        <Divider label={t('quadKeys', { count: keys.length })} labelPosition="left" />
+        {insert.insertIntent ? (
+          <Alert color="blue" p="xs" data-testid="compose-intent-render-required">
+            {t('intentRenderRequired')}
+          </Alert>
+        ) : (
+          <>
+        <Text size="xs" c="dimmed">
+          {atPlayhead ? t('editingKey', { time: framesToTimecode(atPlayhead.frame, doc.settings.rate) }) : keys.length > 0 ? t('noKeyHere') : t('editingStatic')}
+        </Text>
+        <CornerFields
+          testPrefix="compose-quad"
+          value={editing}
+          disabled={readOnly}
+          onChange={(next) => editCorners(atPlayhead, next)}
+        />
+        <Group gap={6}>
+          <Button size="compact-xs" fz="xs" variant="light" disabled={readOnly || atPlayhead !== null} onClick={() => writeQuad([...keys, { frame: playheadFrame, value: editing, interp: 'linear' as const }].sort((a, b) => a.frame - b.frame))} data-testid="compose-quad-add-key">
+            {t('addKey')}
+          </Button>
+          <Button size="compact-xs" fz="xs" variant="subtle" color="red" disabled={readOnly || atPlayhead === null} onClick={() => { const next = keys.filter((k) => k.frame !== playheadFrame); writeQuad(next.length === 0 ? null : next); }} data-testid="compose-quad-remove-key">
+            {t('removeKey')}
+          </Button>
+          <Button size="compact-xs" fz="xs" variant="subtle" disabled={readOnly} onClick={() => editCorners(atPlayhead, IDENTITY_QUAD)}>
+            {t('resetCorners')}
+          </Button>
+        </Group>
+        {keys.length > 0 && (
+          <Group gap={4}>
+            {keys.map((k) => (
+              <Button key={k.frame} size="compact-xs" fz="xs" variant={k.frame === playheadFrame ? 'filled' : 'subtle'} ff="monospace" onClick={() => onSeek(k.frame)} aria-label={t('goToKey', { time: framesToTimecode(k.frame, doc.settings.rate) })} data-testid={`compose-quad-key-${k.frame}`}>
+                {framesToTimecode(k.frame, doc.settings.rate)}
+              </Button>
+            ))}
           </Group>
-          {keys.length > 0 && (
-            <Group gap={4}>
-              {keys.map((k) => (
-                <Button key={k.frame} size="compact-xs" fz="xs" variant={k.frame === playheadFrame ? 'filled' : 'subtle'} ff="monospace" onClick={() => onSeek(k.frame)} aria-label={t('goToKey', { time: framesToTimecode(k.frame, doc.settings.rate) })} data-testid={`compose-quad-key-${k.frame}`}>
-                  {framesToTimecode(k.frame, doc.settings.rate)}
-                </Button>
-              ))}
-            </Group>
-          )}
-        </>
-      ),
+        )}
+          </>
+        )}
+      </>,
     );
   }
 

@@ -1,5 +1,6 @@
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Editing.Color;
+using ReelBolt.Shared.Workflows;
 
 namespace ReelBolt.Shared.Editing;
 
@@ -169,6 +170,109 @@ public static class EditTimelineValidator
     /// <summary>P5: the longest clip that may be played in reverse, in timeline frames (reversing buffers the segment).</summary>
     public const int MaxReverseFrames = 1800;
 
+    /// <summary>C2: the per-kind exception to <see cref="MaxKeyframes"/>: a track's duck keys and an insert plate's quad may carry this many keys (the insert's own quad stays at <see cref="MaxKeyframes"/>). Why 4096: one key per frame is about 2.3 minutes at 30 fps, enough for a tracked plate over a long take; a longer track is re-tracked in parts.</summary>
+    public const int MaxDenseKeyframes = 4096;
+
+    /// <summary>C2: most annotations on a timeline.</summary>
+    public const int MaxAnnotations = 2000;
+
+    /// <summary>The most muted spans one track may carry: the render builds one factor per span, and a real silence-trim Mute plan is far below this.</summary>
+    public const int MaxMutedSpansPerTrack = 4096;
+
+    /// <summary>C2: longest annotation or intent text.</summary>
+    public const int MaxNoteLength = 500;
+
+    /// <summary>C2: largest mesh side (points per row/column) of an insert surface.</summary>
+    public const int MaxMeshSide = 16;
+
+    /// <summary>C2: annotation kinds.</summary>
+    public static readonly IReadOnlySet<string> AnnotationKinds = new HashSet<string>(StringComparer.Ordinal) { "removed", "intent", "note", "todo" };
+
+    /// <summary>C2: intent kinds an item may carry.</summary>
+    public static readonly IReadOnlySet<string> IntentKinds = new HashSet<string>(StringComparer.Ordinal) { "duck", "sfx", "title", "ramp", "transition", "flash", "note" };
+
+    /// <summary>C2: speed-ramp easing words.</summary>
+    public static readonly IReadOnlySet<string> RampEasings = new HashSet<string>(StringComparer.Ordinal) { "linear", "easeIn", "easeOut", "easeInOut" };
+
+    /// <summary>C2: how far playbackRate may sit from a speed ramp's average rate.</summary>
+    public const double RampRateTolerance = 0.01;
+
+    /// <summary>
+    /// C2: the rate a ramp averages to over its clip, with quadratic easing curves: linear and easeInOut weigh the end rate 1/2,
+    /// easeIn 1/3 (slow start), easeOut 2/3 (fast start). The TS mirror (<c>rampAverageRate</c>) uses the same weights.
+    /// </summary>
+    public static double RampAverageRate(SpeedRamp ramp)
+    {
+        double weight = ramp.Easing switch { "easeIn" => 1.0 / 3.0, "easeOut" => 2.0 / 3.0, _ => 0.5 };
+        return ramp.FromRate + (ramp.ToRate - ramp.FromRate) * weight;
+    }
+
+    /// <summary>C2: title size policies.</summary>
+    public static readonly IReadOnlySet<string> TitleSizePolicies = new HashSet<string>(StringComparer.Ordinal) { "fixed", "fitWidth", "autoShrink" };
+
+    /// <summary>N2: the edge of its band a band title's box hugs.</summary>
+    public static readonly IReadOnlySet<string> TitleBandEdges = new HashSet<string>(StringComparer.Ordinal) { "top", "center", "bottom" };
+
+    /// <summary>N2: the longest text or subtext a band title carries (the longest text a timeline action carries).</summary>
+    public const int MaxBandTextChars = 500;
+
+    /// <summary>C2: insert surface kinds.</summary>
+    public static readonly IReadOnlySet<string> SurfaceKinds = new HashSet<string>(StringComparer.Ordinal) { "flat", "mesh" };
+
+    /// <summary>C2: program-grade looks.</summary>
+    public static readonly IReadOnlySet<string> GradeLooks = new HashSet<string>(StringComparer.Ordinal) { "none", "warm", "cool", "filmic", "vibrant", "muted", "mono" };
+
+    /// <summary>C2: program-grade strengths.</summary>
+    public static readonly IReadOnlySet<string> GradeStrengths = new HashSet<string>(StringComparer.Ordinal) { "subtle", "normal", "strong" };
+
+    /// <summary>C2: program-grade shadow tones.</summary>
+    public static readonly IReadOnlySet<string> GradeShadowTones = new HashSet<string>(StringComparer.Ordinal) { "neutral", "lifted", "deepened" };
+
+    /// <summary>C2: program-grade highlight tones.</summary>
+    public static readonly IReadOnlySet<string> GradeHighlightTones = new HashSet<string>(StringComparer.Ordinal) { "neutral", "softened", "brightened" };
+
+    /// <summary>C2: most extra plates on an insert.</summary>
+    public const int MaxInsertPlates = 8;
+
+    /// <summary>The compile's per-insert keyframe ceiling; a moving mesh never carries more tracked frames than that.</summary>
+    public const int MaxMeshFrames = 5000;
+
+    /// <summary>N41: the surface an insert intent asks the resolver for.</summary>
+    public static readonly IReadOnlySet<string> InsertIntentSurfaceWords = new HashSet<string>(StringComparer.Ordinal) { "auto", "flat", "mesh" };
+
+    /// <summary>N41: whether the resolver keys the plate's silhouette matte.</summary>
+    public static readonly IReadOnlySet<string> InsertIntentMatteWords = new HashSet<string>(StringComparer.Ordinal) { "inherit", "none" };
+
+    /// <summary>N41: whether the resolver carries the plate's reflections.</summary>
+    public static readonly IReadOnlySet<string> InsertIntentReflectionWords = new HashSet<string>(StringComparer.Ordinal) { "inherit", "none" };
+
+    /// <summary>N41: how the insert content is shaped to the plate.</summary>
+    public static readonly IReadOnlySet<string> InsertIntentFitWords = new HashSet<string>(StringComparer.Ordinal) { "auto", "contain", "cover", "stretch" };
+
+    /// <summary>C2: why a clip is there.</summary>
+    public static readonly IReadOnlySet<string> PurposeWords = new HashSet<string>(StringComparer.Ordinal) { "cutaway", "coldOpen", "endCard", "seamBridge" };
+
+    /// <summary>C2: media-overlay forms.</summary>
+    public static readonly IReadOnlySet<string> OverlayForms = new HashSet<string>(StringComparer.Ordinal) { "card", "pictureInPicture" };
+
+    /// <summary>C2: what an overlay does with its own sound.</summary>
+    public static readonly IReadOnlySet<string> OverlayAudioWords = new HashSet<string>(StringComparer.Ordinal) { "keep", "mute", "duck" };
+
+    /// <summary>C2: voice-over modes.</summary>
+    public static readonly IReadOnlySet<string> VoiceOverModes = new HashSet<string>(StringComparer.Ordinal) { "overMusic", "duckDialogue", "replaceDialogue" };
+
+    /// <summary>C2: duck depth words.</summary>
+    public static readonly IReadOnlySet<string> DuckDepths = new HashSet<string>(StringComparer.Ordinal) { "light", "medium", "deep" };
+
+    /// <summary>C2: duck ramp words.</summary>
+    public static readonly IReadOnlySet<string> DuckRamps = new HashSet<string>(StringComparer.Ordinal) { "fast", "medium", "slow" };
+
+    /// <summary>C2: audio at a seam.</summary>
+    public static readonly IReadOnlySet<string> SeamAudioWords = new HashSet<string>(StringComparer.Ordinal) { "none", "crossfade", "dipToSilence" };
+
+    /// <summary>C2: program loudness target words (the render maps each to a LUFS target).</summary>
+    public static readonly IReadOnlySet<string> LoudnessWords = new HashSet<string>(StringComparer.Ordinal) { "off", "streaming", "broadcast", "social" };
+
     /// <summary>P5: parametric EQ bands per track.</summary>
     public const int MaxEqBands = 4;
 
@@ -186,17 +290,19 @@ public static class EditTimelineValidator
         "vertopen", "vertclose", "horzopen", "horzclose",
         "diagtl", "diagtr", "diagbl", "diagbr",
         "hlslice", "hrslice", "vuslice", "vdslice",
-        "radial", "zoomin", "squeezev", "squeezeh", "hblur"
+        "radial", "zoomin", "squeezev", "squeezeh", "hblur",
+        "coverleft", "coverright", "coverup", "coverdown", "revealleft", "revealright", "revealup", "revealdown",
+        "hlwind", "hrwind", "vuwind", "vdwind"
     };
 
     /// <summary>P5: the easing words a transition accepts — the <see cref="InterpKind"/> names, camelCase.</summary>
     public static readonly IReadOnlySet<string> TransitionEasings = new HashSet<string>(StringComparer.Ordinal)
     {
-        "linear", "easeInQuad", "easeOutQuad", "easeInOutQuad", "easeInCubic", "easeOutCubic", "easeInOutCubic", "step"
+        "linear", "easeInQuad", "easeOutQuad", "easeInOutQuad", "easeInCubic", "easeOutCubic", "easeInOutCubic", "step", "smoothstep"
     };
 
     /// <summary>P5: the closed generator catalogue — the only values <c>GeneratorClip.generatorType</c> may take.</summary>
-    public static readonly IReadOnlySet<string> GeneratorTypes = new HashSet<string>(StringComparer.Ordinal) { "color", "bars", "testsrc" };
+    public static readonly IReadOnlySet<string> GeneratorTypes = new HashSet<string>(StringComparer.Ordinal) { "color", "bars", "testsrc", "flash", "tint" };
 
     /// <summary>P7: corrections per grade stack.</summary>
     public const int MaxGradeNodes = 8;
@@ -210,14 +316,26 @@ public static class EditTimelineValidator
     /// <summary>Most region effects one clip may carry.</summary>
     public const int MaxRegionEffects = 4;
 
+    /// <summary>Most segmentation tracks one mask (or one region effect's mask) may name; the compile resolves up to this many per effect.</summary>
+    public const int MaxSegmentationTracksPerMask = 16;
+
     /// <summary>T-102: blur alone ranges to 2 (sigma = amount x 20, so one effect reaches the compile's canvas-fill sigma 40); every other effect stays in [0, 1].</summary>
     public const double MaxBlurAmount = 2.0;
+
+    /// <summary>the longest whip window a clip may carry, in whole frames.</summary>
+    public const int MaxWhipFrames = 120;
+
+    /// <summary>a whip slide offset is a fraction of the canvas width; half a width is the compile's own whip.</summary>
+    public const double MaxWhipOffset = 4.0;
+
+    /// <summary>the horizontal Gaussian blur sigma a whip may carry, in pixels.</summary>
+    public const double MaxWhipBlurSigma = 128.0;
 
     /// <summary>P7: colour groups per timeline.</summary>
     public const int MaxColorGroups = 32;
 
     /// <summary>The closed region-effect words (the workflow's <c>RegionEffect</c> set, lowercase).</summary>
-    public static readonly IReadOnlySet<string> RegionEffectWords = new HashSet<string>(StringComparer.Ordinal) { "blur", "pixelate", "highlight", "spotlight", "colorpop", "outline" };
+    public static readonly IReadOnlySet<string> RegionEffectWords = new HashSet<string>(StringComparer.Ordinal) { "blur", "pixelate", "highlight", "spotlight", "colorpop", "outline", "flash", "glow" };
 
     /// <summary>P7: the closed effects catalogue — mirrored by the TS engine's <c>EFFECT_TYPES</c> and rendered by <c>GradeFilterBuilder.Effects</c>.</summary>
     public static readonly IReadOnlySet<string> EffectTypes = new HashSet<string>(StringComparer.Ordinal) { "blur", "sharpen", "vignette", "grain", "pixelate", "mono" };
@@ -227,6 +345,13 @@ public static class EditTimelineValidator
 
     /// <summary>R09.6: the closed caption-look catalogue.</summary>
     public static readonly IReadOnlySet<string> CaptionLooks = new HashSet<string>(StringComparer.Ordinal) { "clean", "bold", "boxed", "outline", "spotlight" };
+
+    /// <summary>The closed caption-font catalogue a kept caption look may name.</summary>
+    public static readonly IReadOnlySet<string> CaptionFonts = new HashSet<string>(Enum.GetNames<CaptionFont>(), StringComparer.Ordinal);
+
+    private static readonly System.Text.RegularExpressions.Regex CaptionColorWord = new(
+        @"^(white|black|yellow|#[0-9A-Fa-f]{6})(@(0(\.[0-9]{1,3})?|1(\.0{1,3})?))?\z",
+        System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>R09.6/R10.5: the 3x3 text-position pad.</summary>
     public static readonly IReadOnlySet<string> TextPositions = new HashSet<string>(StringComparer.Ordinal) { "topLeft", "topCenter", "topRight", "middleLeft", "center", "middleRight", "bottomLeft", "bottomCenter", "bottomRight" };
@@ -242,6 +367,12 @@ public static class EditTimelineValidator
     /// as level 1 — so a compound clip may sit at most three sequences deep.
     /// </summary>
     public const int MaxNestingDepth = 4;
+
+    /// <summary>The smallest playback rate the renderer plays, and the validator admits.</summary>
+    public const double MinPlaybackRate = 0.1;
+
+    /// <summary>The largest playback rate the renderer plays, and the validator admits.</summary>
+    public const double MaxPlaybackRate = 10.0;
 
     /// <summary>P8: sequences per timeline.</summary>
     public const int MaxSequences = 64;
@@ -300,12 +431,72 @@ public static class EditTimelineValidator
                 $"a timeline must carry at most {MaxTracks} tracks, found {tracks.Count}"));
         }
 
-        ValidateTracks(tracks, "tracks", document, context, violations);
+        HashSet<Guid> itemIds = [];
+        ValidateTracks(tracks, "tracks", document, context, itemIds, violations);
+        ValidateMarkers(document.Markers, violations);
         ValidateColorGroups(document, context, violations);
-        ValidateSequences(document, context, violations);
+        ValidateSequences(document, context, itemIds, violations);
         ValidateBuses(document, violations);
+        ValidateParity(document, violations);
 
         return new ValidationResult(violations);
+    }
+
+    /// <summary>
+    /// The structural subset of <see cref="Validate"/> an edit op must leave behind: no duplicate
+    /// track or item id, every item placed sanely and in order, every multicam clip's angles/active
+    /// angle/cuts intact, compound references resolving without a cycle or over-deep chain, and bus
+    /// routing acyclic and shallow enough. It reads nothing outside the document, so it needs no
+    /// validation context; the engine runs it after every op (and every batch step) and refuses an
+    /// op that would hand back a document the server would reject.
+    /// </summary>
+    public static ValidationResult ValidateStructure(EditTimeline document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+
+        List<(string Path, string Message)> violations = [];
+        HashSet<Guid> itemIds = [];
+        if (document.Tracks is { } rootTracks)
+        {
+            HashSet<Guid> trackIds = [];
+            for (int t = 0; t < rootTracks.Count; t++)
+            {
+                if (rootTracks[t] is not { } track) continue;
+                if (!trackIds.Add(track.Id)) violations.Add(($"tracks[{t}].id", $"track id {track.Id} is duplicated"));
+                if (track.Items is not { } items) continue;
+                for (int i = 0; i < items.Count; i++)
+                {
+                    if (items[i] is not { } item) continue;
+                    if (!itemIds.Add(item.Id)) violations.Add(($"tracks[{t}].items[{i}].id", $"item id {item.Id} is duplicated"));
+                    if (item is MulticamClip multicam) ValidateMulticamStructure(multicam, $"tracks[{t}].items[{i}]", violations);
+                }
+            }
+        }
+
+        ValidateMarkers(document.Markers, violations);
+        ValidateSequences(document, context: null, itemIds, violations);
+        ValidateBuses(document, violations);
+        return new ValidationResult(violations);
+    }
+
+    private static void ValidateMarkers(IReadOnlyList<Marker>? markers, List<(string Path, string Message)> violations)
+    {
+        HashSet<Guid> markerIds = [];
+        if (markers is not { } list) return;
+        for (int m = 0; m < list.Count; m++)
+        {
+            Marker? marker = list[m];
+            if (marker is null)
+            {
+                violations.Add(($"markers[{m}]", "marker must not be null"));
+                continue;
+            }
+
+            if (!markerIds.Add(marker.Id))
+            {
+                violations.Add(($"markers[{m}].id", $"marker id {marker.Id} is duplicated"));
+            }
+        }
     }
 
     /// <summary>
@@ -331,9 +522,12 @@ public static class EditTimelineValidator
         IReadOnlyList<Track> tracks,
         string basePath,
         EditTimeline document,
-        EditTimelineValidationContext context,
+        EditTimelineValidationContext? context,
+        HashSet<Guid> itemIds,
         List<(string Path, string Message)> violations)
     {
+        HashSet<Guid> trackIds = [];
+        long programEnd = tracks.SelectMany(t => t?.Items ?? System.Array.Empty<Item>()).Where(i => i is not null).Select(i => i.RecordOut).DefaultIfEmpty(0).Max();
         for (int t = 0; t < tracks.Count; t++)
         {
             Track? track = tracks[t];
@@ -343,6 +537,11 @@ public static class EditTimelineValidator
             {
                 violations.Add((trackPath, "track must not be null"));
                 continue;
+            }
+
+            if (!trackIds.Add(track.Id))
+            {
+                violations.Add((trackPath + ".id", $"track id {track.Id} is duplicated"));
             }
 
             if (track.Items is not { } items)
@@ -360,28 +559,105 @@ public static class EditTimelineValidator
 
             for (int i = 0; i < items.Count; i++)
             {
-                ValidateItem(items[i], $"{trackPath}.items[{i}]", document, context, violations);
+                string itemPath = $"{trackPath}.items[{i}]";
+                ValidateItemPlacement(items[i], itemPath, violations);
 
-                if (track.Kind != TrackKind.Video && items[i] is MediaClip { BlendMode: { } blendWord } && blendWord != "normal")
+                if (items[i] is { } placed)
                 {
-                    violations.Add((
-                        $"{trackPath}.items[{i}].blendMode",
-                        $"blendMode '{blendWord}' is only allowed on a clip on a video track"));
-                }
+                    if (!itemIds.Add(placed.Id))
+                    {
+                        violations.Add((itemPath + ".id", $"item id {placed.Id} is duplicated"));
+                    }
 
-                if (track.Kind == TrackKind.Audio && items[i] is { } placed && IsPictureOnly(placed))
-                {
-                    violations.Add((
-                        $"{trackPath}.items[{i}]",
-                        $"a {ItemTypeName(placed)} is picture only and cannot sit on an audio track"));
+                    if (context is not null)
+                    {
+                        ValidateItem(placed, itemPath, document, context, violations);
+                    }
+                    else
+                    {
+                        if (placed is MulticamClip multicam) ValidateMulticamStructure(multicam, itemPath, violations);
+                        if (placed is MediaClip clip && PlaybackRateProblem(clip.PlaybackRate) is { } rateProblem)
+                        {
+                            violations.Add((itemPath + ".playbackRate", rateProblem));
+                        }
+                    }
+
+                    if (track.Kind != TrackKind.Video && placed is MediaClip { BlendMode: { } blendWord } && blendWord != "normal")
+                    {
+                        violations.Add((
+                            itemPath + ".blendMode",
+                            $"blendMode '{blendWord}' is only allowed on a clip on a video track"));
+                    }
+
+                    if (track.Kind == TrackKind.Audio && IsPictureOnly(placed))
+                    {
+                        violations.Add((
+                            itemPath,
+                            $"a {ItemTypeName(placed)} is picture only and cannot sit on an audio track"));
+                    }
                 }
             }
 
-            ValidateTrackAudio(track, trackPath, violations);
+            if (context is not null)
+            {
+                ValidateTrackAudio(track, trackPath, violations);
+                ValidateKeyframedDouble(track.Duck, trackPath + ".duck", -60, 0, violations, maxKeys: MaxDenseKeyframes);
+            }
+
+            ValidateMutedSpans(track, trackPath, programEnd, violations);
             ValidateTrackOrdering(items, trackPath, violations);
         }
 
         ValidateLinkGroups(tracks, basePath, violations);
+    }
+
+    /// <summary>
+    /// An item's record placement, checked by both the full validator and the post-op structural
+    /// check: it must not start before zero and must span more than zero frames.
+    /// </summary>
+    private static void ValidateItemPlacement(Item? item, string path, List<(string Path, string Message)> violations)
+    {
+        if (item is null)
+        {
+            violations.Add((path, "item must not be null"));
+            return;
+        }
+
+        if (item.RecordIn < 0)
+        {
+            violations.Add((path + ".recordIn", $"recordIn must be >= 0, found {item.RecordIn}"));
+        }
+
+        if (item.RecordIn >= item.RecordOut)
+        {
+            violations.Add((path + ".recordOut", $"recordOut ({item.RecordOut}) must be greater than recordIn ({item.RecordIn})"));
+        }
+    }
+
+    /// <summary>A track's muted spans: a bounded count, whole non-negative frames, each a real span inside the programme.</summary>
+    private static void ValidateMutedSpans(Track track, string trackPath, long programEnd, List<(string Path, string Message)> violations)
+    {
+        if (track.MutedSpans is not { } spans) return;
+        string path = trackPath + ".mutedSpans";
+        if (spans.Count > MaxMutedSpansPerTrack)
+        {
+            violations.Add((path, $"a track must carry at most {MaxMutedSpansPerTrack} muted spans, found {spans.Count}"));
+        }
+
+        for (int i = 0; i < spans.Count; i++)
+        {
+            MutedSpan? span = spans[i];
+            string spanPath = $"{path}[{i}]";
+            if (span is null)
+            {
+                violations.Add((spanPath, "muted span must not be null"));
+                continue;
+            }
+
+            if (span.StartFrame < 0) violations.Add((spanPath + ".startFrame", $"startFrame must be >= 0, found {span.StartFrame}"));
+            if (span.EndFrame <= span.StartFrame) violations.Add((spanPath + ".endFrame", $"endFrame ({span.EndFrame}) must be greater than startFrame ({span.StartFrame})"));
+            if (span.EndFrame > programEnd) violations.Add((spanPath + ".endFrame", $"endFrame ({span.EndFrame}) must not run past the programme length ({programEnd})"));
+        }
     }
 
     /// <summary>R08.1: the most clips one link group may hold.</summary>
@@ -441,7 +717,7 @@ public static class EditTimelineValidator
     /// itself (directly or through another), and the chain from the root is at most
     /// <see cref="MaxNestingDepth"/> deep.
     /// </summary>
-    private static void ValidateSequences(EditTimeline document, EditTimelineValidationContext context, List<(string Path, string Message)> violations)
+    private static void ValidateSequences(EditTimeline document, EditTimelineValidationContext? context, HashSet<Guid> itemIds, List<(string Path, string Message)> violations)
     {
         IReadOnlyList<EditSequence> sequences = document.Sequences ?? [];
         if (sequences.Count > MaxSequences)
@@ -481,7 +757,7 @@ public static class EditTimelineValidator
                 violations.Add((path + ".tracks", $"a sequence must carry at most {MaxTracks} tracks, found {tracks.Count}"));
             }
 
-            ValidateTracks(tracks, path + ".tracks", document, context, violations);
+            ValidateTracks(tracks, path + ".tracks", document, context, itemIds, violations);
         }
 
         // Nesting: walk from the root; a sequence on the current chain is a cycle, a chain longer
@@ -608,35 +884,16 @@ public static class EditTimelineValidator
     /// keyframe count, and its text.
     /// </summary>
     private static void ValidateItem(
-        Item? item,
+        Item item,
         string path,
         EditTimeline document,
         EditTimelineValidationContext context,
         List<(string Path, string Message)> violations)
     {
-        if (item is null)
-        {
-            violations.Add((path, "item must not be null"));
-            return;
-        }
-
-        if (item.RecordIn < 0)
-        {
-            violations.Add((
-                path + ".recordIn",
-                $"recordIn must be >= 0, found {item.RecordIn}"));
-        }
-
-        if (item.RecordIn >= item.RecordOut)
-        {
-            violations.Add((
-                path + ".recordOut",
-                $"recordOut ({item.RecordOut}) must be greater than recordIn ({item.RecordIn})"));
-        }
-
         // Checked before the per-kind switch and NOT inside it: Provenance sits on the base Item,
         // so every item kind — including the ones this switch has no case for — must be covered.
         ValidateProvenance(item.Provenance, path + ".provenance", context, violations);
+        ValidateIntent(item.Intent, path + ".intent", violations);
 
         switch (item)
         {
@@ -651,6 +908,7 @@ public static class EditTimelineValidator
 
                 ValidateMediaClipDepth(media, path, violations);
                 ValidateMediaClipPicture(media, path, context, violations);
+                ValidateMediaClipParity(media, path, violations);
                 if (media.ChannelMap is null || !ChannelMaps.Contains(media.ChannelMap))
                 {
                     violations.Add((path + ".channelMap", $"channelMap '{media.ChannelMap}' is not in the channel-map catalogue"));
@@ -694,6 +952,12 @@ public static class EditTimelineValidator
                 {
                     violations.Add((path + ".easing", $"easing '{transition.Easing}' is not an interpolation kind"));
                 }
+
+                if (transition.AudioRamp is not null && !SeamAudioWords.Contains(transition.AudioRamp))
+                {
+                    violations.Add((path + ".audioRamp", $"audioRamp '{transition.AudioRamp}' is not in the seam-audio catalogue"));
+                }
+
                 break;
 
             case GeneratorClip generator:
@@ -703,6 +967,13 @@ public static class EditTimelineValidator
                         path + ".generatorType",
                         $"generatorType '{generator.GeneratorType}' is not in the generator catalogue"));
                 }
+
+                ValidateKeyframedDouble(generator.Opacity, path + ".opacity", 0, 1, violations);
+                if (generator.Purpose is not null && !PurposeWords.Contains(generator.Purpose))
+                {
+                    violations.Add((path + ".purpose", $"purpose '{generator.Purpose}' is not in the purpose catalogue"));
+                }
+
 
                 if (generator.GeneratorConfig is { } config && config.TryGetValue("color", out object? color))
                 {
@@ -726,11 +997,18 @@ public static class EditTimelineValidator
                 }
 
                 ValidateQuadKeyframes(insert.Quad, path + ".quad", violations);
+                ValidateInsertSurface(insert, path, context, violations);
                 ValidateKeyer(insert.Matte, path + ".matte", violations);
+                if (insert.InsertIntent is { } intent)
+                {
+                    ValidateInsertIntent(insert, intent, path, violations);
+                }
+
                 break;
 
             case TitleClip title:
                 ValidateOverlayText(title.Text, path + ".text", violations);
+                ValidateTitleParity(title, path, violations);
                 if (title.Template is not null && !TitleTemplates.Contains(title.Template))
                 {
                     violations.Add((path + ".template", $"template '{title.Template}' is not in the title-template catalogue"));
@@ -758,6 +1036,16 @@ public static class EditTimelineValidator
                 {
                     violations.Add((path + ".position", $"position '{caption.Position}' is not on the text-position pad"));
                 }
+
+                if (caption.Font is not null && !CaptionFonts.Contains(caption.Font))
+                {
+                    violations.Add((path + ".font", $"font '{caption.Font}' is not in the caption-font catalogue"));
+                }
+
+                if (caption.HighlightColor is not null && !CaptionColorWord.IsMatch(caption.HighlightColor))
+                {
+                    violations.Add((path + ".highlightColor", $"highlight colour '{caption.HighlightColor}' is not a caption colour word"));
+                }
                 break;
 
             default:
@@ -777,6 +1065,33 @@ public static class EditTimelineValidator
             violations.Add((path + ".sourceIn", $"sourceIn must be >= 0, found {multicam.SourceIn}"));
         }
 
+        ValidateMulticamStructure(multicam, path, violations);
+
+        if (multicam.Angles is { } assetAngles)
+        {
+            for (int a = 0; a < assetAngles.Count; a++)
+            {
+                MulticamAngle? angle = assetAngles[a];
+                if (angle is null) continue;
+                string anglePath = $"{path}.angles[{a}]";
+                ValidateAssetRef(angle.AssetRef, anglePath + ".assetRef", context, violations);
+                if (angle.InputProfile is { } angleProfile && !CameraProfiles.IsKnown(angleProfile))
+                {
+                    violations.Add((anglePath + ".inputProfile", $"inputProfile '{angleProfile}' is not in the camera-profile catalogue"));
+                }
+            }
+        }
+
+        ValidateKeyframedDouble(multicam.GainDb, path + ".gainDb", -60, 20, violations);
+    }
+
+    /// <summary>
+    /// A multicam clip's structural shape (angles, active angle, cuts and sound source), shared by
+    /// the full validator and the post-op structural check so an op can never strand a cut outside a
+    /// trimmed span. Asset ownership and the camera profile are checked separately, with context.
+    /// </summary>
+    private static void ValidateMulticamStructure(MulticamClip multicam, string path, List<(string Path, string Message)> violations)
+    {
         HashSet<Guid> angleIds = [];
         if (multicam.Angles is not { Count: > 0 } angles)
         {
@@ -802,15 +1117,6 @@ public static class EditTimelineValidator
                 if (!angleIds.Add(angle.Id))
                 {
                     violations.Add((anglePath + ".id", $"angle id {angle.Id} is duplicated"));
-                }
-
-                ValidateAssetRef(angle.AssetRef, anglePath + ".assetRef", context, violations);
-
-                // P3: the angle's camera profile is the same closed word as a media clip's; null
-                // means display space, so only a present value is checked.
-                if (angle.InputProfile is { } angleProfile && !CameraProfiles.IsKnown(angleProfile))
-                {
-                    violations.Add((anglePath + ".inputProfile", $"inputProfile '{angleProfile}' is not in the camera-profile catalogue"));
                 }
             }
 
@@ -863,8 +1169,6 @@ public static class EditTimelineValidator
         {
             violations.Add((path + ".audioSource", "the sound source must be the program, none, or one of this clip's own angles"));
         }
-
-        ValidateKeyframedDouble(multicam.GainDb, path + ".gainDb", -60, 20, violations);
     }
 
     /// <summary>
@@ -1238,9 +1542,9 @@ public static class EditTimelineValidator
         }
 
         IReadOnlyList<string> trackIds = mask.TrackIds ?? [];
-        if (trackIds.Count < 1 || trackIds.Count > 8)
+        if (trackIds.Count < 1 || trackIds.Count > MaxSegmentationTracksPerMask)
         {
-            violations.Add((path + ".trackIds", $"a segmentation mask needs 1 to 8 trackIds, found {trackIds.Count}"));
+            violations.Add((path + ".trackIds", $"a segmentation mask needs 1 to {MaxSegmentationTracksPerMask} trackIds, found {trackIds.Count}"));
         }
 
         if (trackIds.Any(id => id is null || !SegmentationTrackIdPattern.IsMatch(id)) || trackIds.Distinct(StringComparer.Ordinal).Count() != trackIds.Count)
@@ -1274,12 +1578,66 @@ public static class EditTimelineValidator
         }
     }
 
+    /// <summary>the whips of a clip — at most one per side, whole frames within a short window, a signed slide offset of a fraction of the canvas, a horizontal blur, and the compile's linear easing.</summary>
+    private static void ValidateWhips(IReadOnlyList<ClipWhip>? whips, string path, List<(string Path, string Message)> violations)
+    {
+        if (whips is null) return;
+        if (whips.Count > 2)
+        {
+            violations.Add((path, $"at most 2 whips may be applied (one per side), found {whips.Count}"));
+        }
+
+        HashSet<string> seenSides = new(StringComparer.Ordinal);
+        for (int i = 0; i < whips.Count; i++)
+        {
+            ClipWhip? whip = whips[i];
+            if (whip is null)
+            {
+                violations.Add(($"{path}[{i}]", "whip must not be null"));
+                continue;
+            }
+
+            if (!seenSides.Add(whip.Side))
+            {
+                violations.Add((path, "a clip may carry at most one whip per side"));
+            }
+
+            if (whip.Side is not (ClipWhip.SideIn or ClipWhip.SideOut))
+            {
+                violations.Add(($"{path}[{i}].side", $"whip side '{whip.Side}' must be in or out"));
+            }
+
+            if (whip.Frames < 1 || whip.Frames > MaxWhipFrames)
+            {
+                violations.Add(($"{path}[{i}].frames", $"whip frames must be in [1, {MaxWhipFrames}], found {whip.Frames}"));
+            }
+
+            if (!double.IsFinite(whip.FromOffset) || whip.FromOffset < -MaxWhipOffset || whip.FromOffset > MaxWhipOffset
+                || !double.IsFinite(whip.ToOffset) || whip.ToOffset < -MaxWhipOffset || whip.ToOffset > MaxWhipOffset)
+            {
+                violations.Add(($"{path}[{i}].fromOffset", $"whip offsets must be finite and within ±{MaxWhipOffset}, found {whip.FromOffset} and {whip.ToOffset}"));
+            }
+
+            if (!double.IsFinite(whip.BlurSigma) || whip.BlurSigma < 0 || whip.BlurSigma > MaxWhipBlurSigma)
+            {
+                violations.Add(($"{path}[{i}].blurSigma", $"whip blurSigma must be in [0, {MaxWhipBlurSigma}], found {whip.BlurSigma}"));
+            }
+
+            if (whip.Easing != ClipWhip.EasingLinear)
+            {
+                violations.Add(($"{path}[{i}].easing", $"whip easing '{whip.Easing}' must be linear"));
+            }
+        }
+    }
+
     /// <summary>P7: the picture fields of a <see cref="MediaClip"/> — grade, mask, keyer, effects, reframe, retime quality, corner pin.</summary>
     private static void ValidateMediaClipPicture(MediaClip media, string path, EditTimelineValidationContext context, List<(string Path, string Message)> violations)
     {
         ValidateGrade(media.Grade, path + ".grade", context, violations);
         ValidateEffects(media.Effects, path + ".effects", violations);
+        ValidateWhips(media.Whips, path + ".whips", violations);
         ValidateRegionEffects(media, path + ".regionEffects", context, violations);
+        ValidateReframeZoompan(media, path + ".reframeZoompan", violations);
         ValidateKeyer(media.Keyer, path + ".keyer", violations);
 
         if (media.Mask is { } segmentation && segmentation.IsSegmentationMask())
@@ -1511,6 +1869,71 @@ public static class EditTimelineValidator
         }
     }
 
+    /// <summary>A carried compile reframe — its window and key times finite, ordered, zoom 1..8, centre 0..1, and no crop, border or source rotation it cannot compose with.</summary>
+    private static void ValidateReframeZoompan(MediaClip media, string path, List<(string Path, string Message)> violations)
+    {
+        if (media.ReframeZoompan is not { } track) return;
+        if (media.Crop is not null || media.Border is not null || (media.SourceRotation is { } rotation && rotation != 0))
+        {
+            violations.Add((path, "a carried reframe cannot be combined with a crop, a border or a source rotation"));
+            return;
+        }
+
+        if (!double.IsFinite(track.StartSec) || track.StartSec < 0 || !double.IsFinite(track.EndSec) || track.EndSec <= track.StartSec)
+        {
+            violations.Add((path, "the reframe window must be finite, start at or after 0 and end after it starts"));
+            return;
+        }
+
+        if (track.Keys is not { Count: >= 2 })
+        {
+            violations.Add((path + ".keys", "a carried reframe needs at least two keys"));
+            return;
+        }
+
+        if (track.Keys.Count > VideoReframe.MaxKeyframes)
+        {
+            violations.Add((path + ".keys", $"at most {VideoReframe.MaxKeyframes} keys"));
+            return;
+        }
+
+        double previous = double.NegativeInfinity;
+        for (int i = 0; i < track.Keys.Count; i++)
+        {
+            ReframeZoompanKey key = track.Keys[i];
+            if (key is null || !double.IsFinite(key.AtSec) || key.AtSec < 0 || key.AtSec <= previous)
+            {
+                violations.Add((path + $".keys[{i}].atSec", "key times must be non-negative and strictly increasing"));
+                return;
+            }
+
+            previous = key.AtSec;
+            if (key.AtSec > track.EndSec - track.StartSec + 1e-9)
+            {
+                violations.Add((path + $".keys[{i}].atSec", "a key must lie inside the reframe window"));
+                return;
+            }
+
+            if (!double.IsFinite(key.Zoom) || key.Zoom < VideoReframe.MinZoom || key.Zoom > VideoReframe.MaxZoom)
+            {
+                violations.Add((path + $".keys[{i}].zoom", $"zoom must be {VideoReframe.MinZoom} to {VideoReframe.MaxZoom}"));
+                return;
+            }
+
+            if (!double.IsFinite(key.CenterX) || !double.IsFinite(key.CenterY) || key.CenterX < 0 || key.CenterX > 1 || key.CenterY < 0 || key.CenterY > 1)
+            {
+                violations.Add((path + $".keys[{i}].centerX", "a key's centre must be 0..1 on both axes"));
+                return;
+            }
+
+            if (!Enum.TryParse(key.Easing, ignoreCase: true, out ReframeEasing easing) || !Enum.IsDefined(easing) || int.TryParse(key.Easing, out _))
+            {
+                violations.Add((path + $".keys[{i}].easing", "the easing is not a known easing"));
+                return;
+            }
+        }
+    }
+
     private static void ValidateRegionEffects(MediaClip media, string path, EditTimelineValidationContext context, List<(string Path, string Message)> violations)
     {
         if (media.RegionEffects is not { } effects) return;
@@ -1530,10 +1953,21 @@ public static class EditTimelineValidator
 
             if (effect.Effect is null || !RegionEffectWords.Contains(effect.Effect))
             {
-                violations.Add(($"{path}[{i}].effect", $"region effect '{effect.Effect}' must be one of blur, pixelate, highlight, spotlight, colorpop, outline"));
+                violations.Add(($"{path}[{i}].effect", $"region effect '{effect.Effect}' must be one of blur, pixelate, highlight, spotlight, colorpop, outline, flash, glow"));
             }
 
-            ValidateRange(effect.Strength, 0, 1, $"{path}[{i}].strength", violations);
+            if (effect.FromId is not null && !IsSafeId(effect.FromId))
+            {
+                violations.Add(($"{path}[{i}].fromId", "fromId must be 1-64 letters, digits, '-' or '_'"));
+            }
+
+            if (effect.ToId is not null && !IsSafeId(effect.ToId))
+            {
+                violations.Add(($"{path}[{i}].toId", "toId must be 1-64 letters, digits, '-' or '_'"));
+            }
+
+            ValidateRange(effect.Strength, 0, ReelBolt.Shared.Workflows.RegionEffectRules.MaxStrength, $"{path}[{i}].strength", violations);
+            ValidateRange(effect.Opacity, 0, 1, $"{path}[{i}].opacity", violations);
 
             if (effect.Mask is null || !effect.Mask.IsSegmentationMask())
             {
@@ -1566,7 +2000,13 @@ public static class EditTimelineValidator
 
         ValidateRange(keyer.Blend, 0, 1, path + ".blend", violations);
         ValidateRange(keyer.Spill, 0, 1, path + ".spill", violations);
+        if (keyer.PlateDominance is int dominance && dominance is < 0 or > MaxPlateDominance)
+        {
+            violations.Add((path + ".plateDominance", $"plate dominance must be in [0, {MaxPlateDominance}], found {dominance}"));
+        }
     }
+
+    private const int MaxPlateDominance = 255;
 
     private static void ValidateRange(double value, double min, double max, string path, List<(string Path, string Message)> violations)
     {
@@ -1763,7 +2203,8 @@ public static class EditTimelineValidator
         double min,
         double max,
         List<(string Path, string Message)> violations,
-        bool exclusiveMin = false)
+        bool exclusiveMin = false,
+        int maxKeys = MaxKeyframes)
     {
         if (keyframed is null)
         {
@@ -1785,9 +2226,9 @@ public static class EditTimelineValidator
             return;
         }
 
-        if (keys.Count > MaxKeyframes)
+        if (keys.Count > maxKeys)
         {
-            violations.Add((path + ".keys", $"a keyframed value must carry at most {MaxKeyframes} keyframes, found {keys.Count}"));
+            violations.Add((path + ".keys", $"a keyframed value must carry at most {maxKeys} keyframes, found {keys.Count}"));
         }
 
         for (int i = 0; i < keys.Count; i++)
@@ -1807,6 +2248,652 @@ public static class EditTimelineValidator
             if (i > 0 && keys[i - 1] is { } previous && key.Frame <= previous.Frame)
             {
                 violations.Add(($"{path}.keys[{i}].frame", $"keyframes must be strictly increasing by frame; {key.Frame} does not follow {previous.Frame}"));
+            }
+        }
+    }
+
+    /// <summary>C2: a plate's tracked quad: keys required (1..<see cref="MaxDenseKeyframes"/>), strictly increasing frames, every corner finite and in [-1, 2].</summary>
+    private static void ValidatePlateQuad(Keyframed<QuadCorners>? quad, string path, List<(string Path, string Message)> violations)
+    {
+        if (quad?.Keys is not { Count: > 0 } keys)
+        {
+            violations.Add((path + ".keys", "a plate needs a tracked quad with at least one keyframe"));
+            return;
+        }
+
+        if (keys.Count > MaxDenseKeyframes)
+        {
+            violations.Add((path + ".keys", $"a plate quad must carry at most {MaxDenseKeyframes} keyframes, found {keys.Count}"));
+            return;
+        }
+
+        bool Bad(QuadPoint? p) => p is null || !double.IsFinite(p.X) || !double.IsFinite(p.Y) || p.X < -1 || p.X > 2 || p.Y < -1 || p.Y > 2;
+        for (int i = 0; i < keys.Count; i++)
+        {
+            Keyframe<QuadCorners>? key = keys[i];
+            if (key is not null && !Enum.IsDefined(key.Interp))
+            {
+                violations.Add(($"{path}.keys[{i}].interp", "unknown interpolation kind"));
+            }
+
+            if (key?.Value is null || Bad(key.Value.TopLeft) || Bad(key.Value.TopRight) || Bad(key.Value.BottomRight) || Bad(key.Value.BottomLeft))
+            {
+                violations.Add(($"{path}.keys[{i}].value", "quad corners must be finite and in [-1, 2]"));
+            }
+
+            if (i > 0 && keys[i - 1] is { } previous && key is not null && key.Frame <= previous.Frame)
+            {
+                violations.Add(($"{path}.keys[{i}].frame", $"keyframes must be strictly increasing by frame; {key.Frame} does not follow {previous.Frame}"));
+            }
+        }
+    }
+
+    /// <summary>The longest stored anchor id: a namespaced catalogue id is <c>kind:{16-hex}:{localId}</c>, a marker id <c>marker:{guid}</c>.</summary>
+    private const int MaxAnchorIdLength = 96;
+
+    /// <summary>
+    /// C2: an anchor id is either an id word (1..64 characters of <c>[A-Za-z0-9_-]</c>) or a namespaced catalogue id:
+    /// <c>marker:{guid}</c> or <c>kind:{mediaKey}:{localId}</c>, where the kind is in the catalogue, the media key is
+    /// sixteen hex digits and the local id is an id word.
+    /// </summary>
+    private static bool IsAnchorId(string? id)
+    {
+        if (id is null || id.Length == 0 || id.Length > MaxAnchorIdLength)
+            return false;
+        if (IsSafeId(id))
+            return true;
+
+        string[] part = id.Split(':');
+        if (part.Length == 2)
+            return part[0] == TimelineAnchorKinds.Marker && Guid.TryParse(part[1], out _);
+        return part.Length == 3
+            && TimelineAnchorKinds.All.Contains(part[0]) && part[0] != TimelineAnchorKinds.Marker
+            && part[1].Length == 16 && part[1].All(IsHex)
+            && IsSafeId(part[2]);
+    }
+
+    private static bool IsHex(char c) => c is (>= '0' and <= '9') or (>= 'a' and <= 'f');
+
+    /// <summary>C2: an id word: 1..64 characters of <c>[A-Za-z0-9_-]</c>, like a linkId.</summary>
+    private static bool IsSafeId(string? id) =>
+        id is { Length: > 0 and <= MaxLinkIdLength } && id.All(c => c is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_' or '-');
+
+    /// <summary>C2: free note text may not carry a NUL, CR, any other C0/C1 control character, a bidi override/isolate/mark, a zero-width or invisible format character or a Unicode tag character; LF and TAB are allowed.</summary>
+    private static bool HasUnsafeText(string text) =>
+        text.EnumerateRunes().Any(r => r.Value is (>= 0xE0000 and <= 0xE007F)) || text.Any(c => c is (>= '\u200B' and <= '\u200D') or (>= '\u2060' and <= '\u2064') or '\uFEFF' or '\u180E' or '\u00AD') ||
+        text.Any(c => (char.IsControl(c) && c is not ('\n' or '\t')) || c is (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069') or '\u200E' or '\u200F' or '\u061C');
+
+    private static void ValidateIntent(ItemIntent? intent, string path, List<(string Path, string Message)> violations)
+    {
+        if (intent is null)
+        {
+            return;
+        }
+
+        if (intent.Kind is null || !IntentKinds.Contains(intent.Kind))
+        {
+            violations.Add((path + ".kind", $"intent kind '{intent.Kind}' is not in the intent catalogue"));
+        }
+
+        if (intent.AnchorId is not null && !IsAnchorId(intent.AnchorId))
+        {
+            violations.Add((path + ".anchorId", "anchorId must be an engine id (1-64 letters, digits, '-' or '_') or a namespaced catalogue id"));
+        }
+
+        if (intent.Text is { } intentText && (intentText.Length > MaxNoteLength || HasUnsafeText(intentText)))
+        {
+            violations.Add((path + ".text", $"intent text must be at most {MaxNoteLength} characters with no control or bidi characters"));
+        }
+    }
+
+    private static string? PlaybackRateProblem(double playbackRate) =>
+        !double.IsFinite(playbackRate) || playbackRate < MinPlaybackRate || playbackRate > MaxPlaybackRate
+            ? $"playbackRate must be in [{MinPlaybackRate}, {MaxPlaybackRate}], found {playbackRate}"
+            : null;
+
+    private static void ValidateMediaClipParity(MediaClip media, string path, List<(string Path, string Message)> violations)
+    {
+        if (PlaybackRateProblem(media.PlaybackRate) is { } rateProblem)
+        {
+            violations.Add((path + ".playbackRate", rateProblem));
+        }
+
+        if (media.SpeedRamp is { } ramp)
+        {
+            if (!double.IsFinite(ramp.FromRate) || ramp.FromRate < 0.1 || ramp.FromRate > 16)
+            {
+                violations.Add((path + ".speedRamp.fromRate", $"fromRate must be in [0.1, 16], found {ramp.FromRate}"));
+            }
+
+            if (!double.IsFinite(ramp.ToRate) || ramp.ToRate < 0.1 || ramp.ToRate > 16)
+            {
+                violations.Add((path + ".speedRamp.toRate", $"toRate must be in [0.1, 16], found {ramp.ToRate}"));
+            }
+
+            if (ramp.Easing is null || !RampEasings.Contains(ramp.Easing))
+            {
+                violations.Add((path + ".speedRamp.easing", $"easing '{ramp.Easing}' is not in the ramp-easing catalogue"));
+            }
+
+            if (media.Hold)
+            {
+                violations.Add((path + ".speedRamp", "a held clip cannot carry a speed ramp"));
+            }
+
+            // playbackRate stays the figure the source-extent check and the flattener read, so it must be what the ramp averages to.
+            if (ramp.FromRate is >= 0.1 and <= 16 && ramp.ToRate is >= 0.1 and <= 16 && ramp.Easing is not null && RampEasings.Contains(ramp.Easing))
+            {
+                double mean = RampAverageRate(ramp);
+                if (!double.IsFinite(media.PlaybackRate) || Math.Abs(media.PlaybackRate - mean) > RampRateTolerance)
+                {
+                    violations.Add((path + ".playbackRate", $"playbackRate must equal the speed ramp's average rate {mean:0.###} (within {RampRateTolerance}), found {media.PlaybackRate}"));
+                }
+            }
+        }
+
+        if (media.Purpose is not null && !PurposeWords.Contains(media.Purpose))
+        {
+            violations.Add((path + ".purpose", $"purpose '{media.Purpose}' is not in the purpose catalogue"));
+        }
+
+        if (media.Overlay is { } overlay)
+        {
+            if (overlay.Form is null || !OverlayForms.Contains(overlay.Form))
+            {
+                violations.Add((path + ".overlay.form", $"overlay form '{overlay.Form}' is not in the overlay catalogue"));
+            }
+
+            if (overlay.Anchor is null || !TextPositions.Contains(overlay.Anchor))
+            {
+                violations.Add((path + ".overlay.anchor", $"anchor '{overlay.Anchor}' is not on the position pad"));
+            }
+
+            if (overlay.Audio is null || !OverlayAudioWords.Contains(overlay.Audio))
+            {
+                violations.Add((path + ".overlay.audio", $"overlay audio '{overlay.Audio}' is not in the overlay-audio catalogue"));
+            }
+
+            if (!double.IsFinite(overlay.Size) || overlay.Size <= 0 || overlay.Size > 1)
+            {
+                violations.Add((path + ".overlay.size", $"overlay size must be in (0, 1], found {overlay.Size}"));
+            }
+
+            ValidateRange(overlay.Opacity, 0, 1, path + ".overlay.opacity", violations);
+            if (overlay.SafeMargin is { } safeMargin) ValidateRange(safeMargin, 0, 0.15, path + ".overlay.safeMargin", violations);
+        }
+
+        if (media.Border is { } border)
+        {
+            ValidateRange(border.Width, 0, 0.1, path + ".border.width", violations);
+            ValidateRange(border.Radius, 0, 0.5, path + ".border.radius", violations);
+            if (border.Color is null || !IsHexColor(border.Color))
+            {
+                violations.Add((path + ".border.color", "border colour must be a #RRGGBB string"));
+            }
+        }
+    }
+
+    private static void ValidateTitleParity(TitleClip title, string path, List<(string Path, string Message)> violations)
+    {
+        if (title.Box is { } box)
+        {
+            ValidateRange(box.Opacity, 0, 1, path + ".box.opacity", violations);
+            ValidateRange(box.Padding, 0, 0.2, path + ".box.padding", violations);
+            if (box.Color is null || !IsHexColor(box.Color))
+            {
+                violations.Add((path + ".box.color", "box colour must be a #RRGGBB string"));
+            }
+        }
+
+        if (title.SizePolicy is not null && !TitleSizePolicies.Contains(title.SizePolicy))
+        {
+            violations.Add((path + ".sizePolicy", $"sizePolicy '{title.SizePolicy}' is not in the size-policy catalogue"));
+        }
+
+        if (title.LegibilityFloor is { } floor)
+        {
+            ValidateRange(floor, 0, 0.2, path + ".legibilityFloor", violations);
+        }
+
+        // N2: the compile's drawn-graphic layout.
+        if (title.Box is { WidthPct: { } widthPct } && widthPct is < 30 or > 100)
+        {
+            violations.Add((path + ".box.widthPct", "box widthPct must be between 30 and 100"));
+        }
+
+        if (title.Box is { HeightPct: { } heightPct } && heightPct is < 6 or > 40)
+        {
+            violations.Add((path + ".box.heightPct", "box heightPct must be between 6 and 40"));
+        }
+
+        if (title.Band is { } band)
+        {
+            ValidateRange(band.X, 0, 1, path + ".band.x", violations);
+            ValidateRange(band.Y, 0, 1, path + ".band.y", violations);
+            ValidateRange(band.W, 0.01, 1, path + ".band.w", violations);
+            ValidateRange(band.H, 0.01, 1, path + ".band.h", violations);
+            ValidateRange(band.TextHeight, 0.005, 0.5, path + ".band.textHeight", violations);
+            if (double.IsFinite(band.X) && double.IsFinite(band.W) && band.X + band.W > 1 + 1e-9)
+            {
+                violations.Add((path + ".band.w", "the band must end inside the canvas (x + w <= 1)"));
+            }
+
+            if (double.IsFinite(band.Y) && double.IsFinite(band.H) && band.Y + band.H > 1 + 1e-9)
+            {
+                violations.Add((path + ".band.h", "the band must end inside the canvas (y + h <= 1)"));
+            }
+
+            if (band.Edge is null || !TitleBandEdges.Contains(band.Edge))
+            {
+                violations.Add((path + ".band.edge", $"band edge '{band.Edge}' is not top, center or bottom"));
+            }
+
+            if (title.Text is { Length: > MaxBandTextChars })
+            {
+                violations.Add((path + ".text", $"a band title's text is at most {MaxBandTextChars} characters"));
+            }
+            else if (OverlayTextSanitizer.Sanitize(title.Text, int.MaxValue).Length == 0)
+            {
+                violations.Add((path + ".text", "a band title's text must have something that renders"));
+            }
+
+            if (title.Template is not null) violations.Add((path + ".template", BandTitleEdit.StoredFieldMessage("template")));
+            if (title.Position is not null) violations.Add((path + ".position", BandTitleEdit.StoredFieldMessage("position")));
+            if (title.Transform is not null) violations.Add((path + ".transform", BandTitleEdit.StoredFieldMessage("transform")));
+        }
+
+        if (title.Subtext is not null)
+        {
+            if (title.Band is null)
+            {
+                violations.Add((path + ".subtext", "subtext needs a band"));
+            }
+            else if (title.Subtext.Length > MaxBandTextChars || OverlayTextSanitizer.Sanitize(title.Subtext, int.MaxValue).Length == 0)
+            {
+                violations.Add((path + ".subtext", $"subtext must be 1 to {MaxBandTextChars} characters with something that renders"));
+            }
+        }
+
+        if (title.FadeMs is { } fadeMs && (fadeMs is < 0 or > 5000 || title.Band is null))
+        {
+            violations.Add((path + ".fadeMs", "fadeMs must be between 0 and 5000, on a band title"));
+        }
+    }
+
+    /// <summary>
+    /// N41: an insert intent is an ALTERNATIVE to explicit geometry — never both, never a partial block. Its
+    /// closed words and numeric knobs mirror the compile's own insert configuration.
+    /// </summary>
+    private static void ValidateInsertIntent(
+        InsertClip insert, InsertIntent intent, string path, List<(string Path, string Message)> violations)
+    {
+        string ip = path + ".insertIntent";
+
+        if (insert.Quad is not null || insert.Surface is not null || insert.Plates is { Count: > 0 })
+        {
+            violations.Add((ip, "an insert carries either explicit geometry (quad, surface or plates) or an intent, never both"));
+        }
+
+        if (string.IsNullOrWhiteSpace(intent.MediaRef))
+        {
+            violations.Add((ip + ".mediaRef", "an insert intent needs the analysed media it names"));
+        }
+
+        if (string.IsNullOrWhiteSpace(intent.RegionId))
+        {
+            violations.Add((ip + ".regionId", "an insert intent needs the tracked region it names"));
+        }
+
+        if (intent.Content is null)
+        {
+            violations.Add((ip + ".content", "an insert intent needs the content it places"));
+        }
+        else if (intent.Content.Validate() is { } contentProblem)
+        {
+            violations.Add((ip + ".content", contentProblem));
+        }
+
+        if (!InsertIntentSurfaceWords.Contains(intent.Surface))
+        {
+            violations.Add((ip + ".surface", "an insert intent surface is 'auto', 'flat' or 'mesh'"));
+        }
+
+        if (!InsertIntentMatteWords.Contains(intent.Matte))
+        {
+            violations.Add((ip + ".matte", "an insert intent matte is 'inherit' or 'none'"));
+        }
+
+        if (!InsertIntentReflectionWords.Contains(intent.Reflections))
+        {
+            violations.Add((ip + ".reflections", "an insert intent reflections choice is 'inherit' or 'none'"));
+        }
+
+        if (intent.Fit is { } fit && !InsertIntentFitWords.Contains(fit))
+        {
+            violations.Add((ip + ".fit", "an insert intent fit is 'auto', 'contain', 'cover' or 'stretch'"));
+        }
+
+        if (intent.SourceIndex is < 0)
+        {
+            violations.Add((ip + ".sourceIndex", "an insert intent source index must be >= 0"));
+        }
+
+        ValidateRange(intent.Overscan, 0, 0.1, ip + ".overscan", violations);
+        ValidateRange(intent.MinConfidence, 0, 1, ip + ".minConfidence", violations);
+
+        if (intent.MaxMeshCells is < 1 or > 64)
+        {
+            violations.Add((ip + ".maxMeshCells", "an insert intent carries 1..64 mesh cells"));
+        }
+
+        if (!double.IsFinite(intent.MeshTolerancePx) || intent.MeshTolerancePx < 0.05 || intent.MeshTolerancePx > 8)
+        {
+            violations.Add((ip + ".meshTolerancePx", "an insert intent mesh tolerance is 0.05..8 pixels"));
+        }
+
+        if (!double.IsFinite(intent.MinCurvature) || intent.MinCurvature < 0)
+        {
+            violations.Add((ip + ".minCurvature", "an insert intent curvature floor is >= 0"));
+        }
+    }
+
+    private static void ValidateInsertSurface(InsertClip insert, string path, EditTimelineValidationContext context, List<(string Path, string Message)> violations)
+    {
+        if (insert.Plates is { } plates)
+        {
+            if (plates.Count > MaxInsertPlates)
+            {
+                violations.Add((path + ".plates", $"an insert carries at most {MaxInsertPlates} extra plates, found {plates.Count}"));
+            }
+
+            for (int i = 0; i < plates.Count; i++)
+            {
+                InsertPlate? plate = plates[i];
+                if (plate is null)
+                {
+                    violations.Add(($"{path}.plates[{i}]", "plate must not be null"));
+                    continue;
+                }
+
+                if (plate.AssetRef is not null)
+                {
+                    ValidateAssetRef(plate.AssetRef, $"{path}.plates[{i}].assetRef", context, violations);
+                }
+
+                ValidatePlateQuad(plate.Quad, $"{path}.plates[{i}].quad", violations);
+            }
+        }
+
+        if (insert.Reflections is { } reflections)
+        {
+            ValidateRange(reflections.Strength, 0, 1, path + ".reflections.strength", violations);
+            ValidateRange(reflections.Blur, 0, 1, path + ".reflections.blur", violations);
+        }
+
+        if (insert.ContentFit is { } contentFit)
+        {
+            if (contentFit.Mode is not ("contain" or "cover" or "stretch"))
+            {
+                violations.Add((path + ".contentFit.mode", "an insert content fit is 'contain', 'cover' or 'stretch'"));
+            }
+
+            if (contentFit.Mode is "contain" or "cover")
+            {
+                if (contentFit.TargetWidth < 2 || contentFit.TargetHeight < 2 || contentFit.TargetWidth > 32768 || contentFit.TargetHeight > 32768)
+                {
+                    violations.Add((path + ".contentFit", "an insert content fit target box is 2..32768 pixels a side"));
+                }
+            }
+            else if (contentFit.Mode == "stretch" && (contentFit.TargetWidth != 0 || contentFit.TargetHeight != 0))
+            {
+                violations.Add((path + ".contentFit", "a stretch content fit carries no target box"));
+            }
+
+            ValidateRange(contentFit.Overscan, 0, 1, path + ".contentFit.overscan", violations);
+        }
+
+        if (insert.ContentDips is { } contentDips && contentDips is not ("Freeze" or "Cut"))
+        {
+            violations.Add((path + ".contentDips", "an insert content dip treatment is 'Freeze' or 'Cut'"));
+        }
+
+        if (insert.Surface is not { } surface)
+        {
+            return;
+        }
+
+        string sp = path + ".surface";
+        if (surface.Kind is null || !SurfaceKinds.Contains(surface.Kind))
+        {
+            violations.Add((sp + ".kind", $"surface kind '{surface.Kind}' is not in the surface catalogue"));
+            return;
+        }
+
+        if (surface.Kind == "flat")
+        {
+            if (surface.Points is { Count: > 0 } || surface.Columns != 0 || surface.Rows != 0)
+            {
+                violations.Add((sp, "a flat surface carries no mesh points"));
+            }
+
+            return;
+        }
+
+        if (surface.Columns < 2 || surface.Columns > MaxMeshSide || surface.Rows < 2 || surface.Rows > MaxMeshSide)
+        {
+            violations.Add((sp + ".columns", $"a mesh needs columns and rows in [2, {MaxMeshSide}]"));
+            return;
+        }
+
+        if (surface.Points is null || surface.Points.Count != surface.Columns * surface.Rows)
+        {
+            violations.Add((sp + ".points", $"a mesh needs exactly columns x rows ({surface.Columns * surface.Rows}) points"));
+            return;
+        }
+
+        for (int i = 0; i < surface.Points.Count; i++)
+        {
+            QuadPoint? p = surface.Points[i];
+            if (p is null || !double.IsFinite(p.X) || !double.IsFinite(p.Y) || p.X < -1 || p.X > 2 || p.Y < -1 || p.Y > 2)
+            {
+                violations.Add(($"{sp}.points[{i}]", "mesh points must be finite and in [-1, 2]"));
+            }
+        }
+
+        if (surface.Frames is not { Count: > 0 } frames)
+        {
+            return;
+        }
+
+        if (frames.Count > MaxMeshFrames)
+        {
+            violations.Add((sp + ".frames", $"a moving mesh carries at most {MaxMeshFrames} frames, found {frames.Count}"));
+            return;
+        }
+
+        long previous = long.MinValue;
+        for (int f = 0; f < frames.Count; f++)
+        {
+            InsertSurfaceFrame? frame = frames[f];
+            if (frame is null)
+            {
+                violations.Add(($"{sp}.frames[{f}]", "mesh frame must not be null"));
+                continue;
+            }
+
+            if (frame.Frame < 0 || frame.Frame <= previous)
+            {
+                violations.Add(($"{sp}.frames[{f}].frame", "mesh frames are non-negative and strictly increasing"));
+            }
+
+            previous = frame.Frame;
+            if (frame.Points is null || frame.Points.Count != surface.Columns * surface.Rows)
+            {
+                violations.Add(($"{sp}.frames[{f}].points", $"a mesh frame needs exactly columns x rows ({surface.Columns * surface.Rows}) points"));
+                continue;
+            }
+
+            for (int i = 0; i < frame.Points.Count; i++)
+            {
+                QuadPoint? p = frame.Points[i];
+                if (p is null || !double.IsFinite(p.X) || !double.IsFinite(p.Y) || p.X < -1 || p.X > 2 || p.Y < -1 || p.Y > 2)
+                {
+                    violations.Add(($"{sp}.frames[{f}].points[{i}]", "mesh points must be finite and in [-1, 2]"));
+                }
+            }
+        }
+    }
+
+    private static void ValidateParity(EditTimeline document, List<(string Path, string Message)> violations)
+    {
+        if (document.Settings?.Program is { } program)
+        {
+            if (program.Loudness is not null && !LoudnessWords.Contains(program.Loudness))
+            {
+                violations.Add(("settings.program.loudness", $"loudness '{program.Loudness}' is not in the loudness catalogue"));
+            }
+
+            if (program.AudioLayout is not null && !ProgramAudioLayout.Words.Contains(program.AudioLayout))
+            {
+                violations.Add(("settings.program.audioLayout", $"audio layout '{program.AudioLayout}' is not mono, stereo or 5.1"));
+            }
+
+            if (program.Grade is { } grade)
+            {
+                if (grade.Look is null || !GradeLooks.Contains(grade.Look))
+                {
+                    violations.Add(("settings.program.grade.look", $"look '{grade.Look}' is not in the grade-look catalogue"));
+                }
+
+                if (grade.Strength is null || !GradeStrengths.Contains(grade.Strength))
+                {
+                    violations.Add(("settings.program.grade.strength", $"strength '{grade.Strength}' is not in the grade-strength catalogue"));
+                }
+
+                if (grade.ShadowTone is null || !GradeShadowTones.Contains(grade.ShadowTone))
+                {
+                    violations.Add(("settings.program.grade.shadowTone", $"shadowTone '{grade.ShadowTone}' is not in the shadow-tone catalogue"));
+                }
+
+                if (grade.HighlightTone is null || !GradeHighlightTones.Contains(grade.HighlightTone))
+                {
+                    violations.Add(("settings.program.grade.highlightTone", $"highlightTone '{grade.HighlightTone}' is not in the highlight-tone catalogue"));
+                }
+            }
+
+            if (program.VoiceOverMode is not null && !VoiceOverModes.Contains(program.VoiceOverMode))
+            {
+                violations.Add(("settings.program.voiceOverMode", $"voiceOverMode '{program.VoiceOverMode}' is not in the voice-over catalogue"));
+            }
+
+            if (program.DuckDepth is not null && !DuckDepths.Contains(program.DuckDepth))
+            {
+                violations.Add(("settings.program.duckDepth", $"duckDepth '{program.DuckDepth}' is not in the duck-depth catalogue"));
+            }
+
+            if (program.DuckRamp is not null && !DuckRamps.Contains(program.DuckRamp))
+            {
+                violations.Add(("settings.program.duckRamp", $"duckRamp '{program.DuckRamp}' is not in the duck-ramp catalogue"));
+            }
+
+            if (program.SeamAudio is not null && !SeamAudioWords.Contains(program.SeamAudio))
+            {
+                violations.Add(("settings.program.seamAudio", $"seamAudio '{program.SeamAudio}' is not in the seam-audio catalogue"));
+            }
+
+            if (program.TransitionFrames is { } tf && (tf < 1 || tf > 120))
+            {
+                violations.Add(("settings.program.transitionFrames", $"transitionFrames must be in [1, 120], found {tf}"));
+            }
+
+            if (program.Fades is { } fades)
+            {
+                foreach ((string name, double value) in new[] { ("videoInMs", fades.VideoInMs), ("videoOutMs", fades.VideoOutMs), ("audioInMs", fades.AudioInMs), ("audioOutMs", fades.AudioOutMs) })
+                {
+                    if (!double.IsFinite(value) || value < 0 || value > ProgramFades.MaxMs)
+                    {
+                        violations.Add(($"settings.program.fades.{name}", $"{name} must be in [0, {ProgramFades.MaxMs}] milliseconds, found {value}"));
+                    }
+                }
+
+                if (fades.Color is not ("black" or "white"))
+                {
+                    violations.Add(("settings.program.fades.color", $"color '{fades.Color}' must be black or white"));
+                }
+            }
+
+            if (program.Transition is not null && !TransitionTypes.Contains(program.Transition) && program.Transition != "cut")
+            {
+                violations.Add(("settings.program.transition", $"transition '{program.Transition}' is not in the transition catalogue"));
+            }
+        }
+
+        if (document.Annotations is not { } annotations)
+        {
+            return;
+        }
+
+        if (annotations.Count > MaxAnnotations)
+        {
+            violations.Add(("annotations", $"a timeline must carry at most {MaxAnnotations} annotations, found {annotations.Count}"));
+        }
+
+        HashSet<Guid> ids = [];
+        for (int i = 0; i < annotations.Count; i++)
+        {
+            EditAnnotation? a = annotations[i];
+            string p = $"annotations[{i}]";
+            if (a is null)
+            {
+                violations.Add((p, "annotation must not be null"));
+                continue;
+            }
+
+            if (!ids.Add(a.Id))
+            {
+                violations.Add((p + ".id", $"duplicates annotation id '{a.Id}'"));
+            }
+
+            if (a.Kind is null || !AnnotationKinds.Contains(a.Kind))
+            {
+                violations.Add((p + ".kind", $"annotation kind '{a.Kind}' is not in the annotation catalogue"));
+            }
+
+            if (a.Text is null || a.Text.Length > MaxNoteLength || HasUnsafeText(a.Text))
+            {
+                violations.Add((p + ".text", $"annotation text must be at most {MaxNoteLength} characters with no control or bidi characters"));
+            }
+
+            if (a.ByRole is { } byRole && (byRole.Length > 64 || HasUnsafeText(byRole)))
+            {
+                violations.Add((p + ".byRole", "byRole must be at most 64 characters with no control or bidi characters"));
+            }
+
+            if (a.Anchor is not { } anchor)
+            {
+                violations.Add((p + ".anchor", "annotation must be anchored"));
+                continue;
+            }
+
+            if (anchor.OfferedId is null && anchor.SourceIndex is null)
+            {
+                violations.Add((p + ".anchor", "an anchor names an offeredId or a sourceIndex"));
+            }
+
+            if (anchor.OfferedId is not null && !IsSafeId(anchor.OfferedId))
+            {
+                violations.Add((p + ".anchor.offeredId", "offeredId must be 1-64 letters, digits, '-' or '_'"));
+            }
+
+            if (anchor.SourceIndex is < 0)
+            {
+                violations.Add((p + ".anchor.sourceIndex", "sourceIndex must be >= 0"));
+            }
+
+            if ((anchor.SourceInFrame is null) != (anchor.SourceOutFrame is null)
+                || (anchor.SourceInFrame is { } si && anchor.SourceOutFrame is { } so && (si < 0 || so <= si)))
+            {
+                violations.Add((p + ".anchor.sourceOutFrame", "a source range needs 0 <= sourceInFrame < sourceOutFrame"));
             }
         }
     }

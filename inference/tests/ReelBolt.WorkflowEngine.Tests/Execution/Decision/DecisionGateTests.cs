@@ -726,14 +726,13 @@ public class DecisionGateTests
             [new DecisionGateQuestion("site1", "q1", DecisionKind.Choice, "inst1", ["a", "b"], "a")]);
 
         // Act
-        var sw = Stopwatch.StartNew();
-        DecisionGateOutcome outcome = await sut.DecideAsync(request, CancellationToken.None);
-        sw.Stop();
+        DecisionGateOutcome outcome = await sut
+            .DecideAsync(request, CancellationToken.None)
+            .WaitAsync(LoadBudget.For(30));
 
         // Assert
         outcome.HasDecision.Should().BeFalse();
         outcome.Result.Should().BeNull();
-        sw.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(30));
         ctx.DecisionObservations.Should().BeEmpty();
     }
 

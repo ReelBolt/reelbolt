@@ -463,6 +463,19 @@ public class VideoEditKeepSpan
     public string TransitionSpeed { get; set; } = string.Empty;
 }
 
+/// <summary>The closed words of <see cref="VideoEditDecisionOutput.Order"/>. Append-only.</summary>
+public static class VideoDecisionOrder
+{
+    public const string Source = "source";
+    public const string AsListed = "asListed";
+
+    /// <summary>True for an empty word (the default) or one of the closed words, case-insensitively.</summary>
+    public static bool IsKnown(string? word) =>
+        string.IsNullOrWhiteSpace(word) || word.Trim().Equals(Source, StringComparison.OrdinalIgnoreCase) || word.Trim().Equals(AsListed, StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsAsListed(string? word) => word?.Trim().Equals(AsListed, StringComparison.OrdinalIgnoreCase) == true;
+}
+
 /// <summary>
 /// Structured output for VideoStoryEditorAgent. Single representation only (<see cref="Keep"/>)
 /// — there is deliberately no "remove" list, since two ways to express the same edit would
@@ -478,6 +491,13 @@ public class VideoEditDecisionOutput
     public string EditRationale { get; set; } = string.Empty;
 
     public string SuggestedTitle { get; set; } = string.Empty;
+
+    /// <summary>
+    /// How the Keep spans play: <c>source</c> (the default, also when empty) puts a clip's spans back in source order; <c>asListed</c>
+    /// plays them in exactly the order listed. A closed word, never a number. Set <c>asListed</c> only when the brief or notes ask
+    /// for a structure (the result first, a hook, a story order).
+    /// </summary>
+    public string Order { get; set; } = string.Empty;
 
     /// <summary>
     /// The one opt-out from the interleave rule (docs/video-editing.md "Using every clip offered"):
@@ -917,6 +937,16 @@ public class MotionCue
 
     /// <summary>Why this cue. Prose only.</summary>
     public string Reason { get; set; } = string.Empty;
+    /// <summary>
+    /// The closed reason word, required: followSubject | followCursor | emphasis | event. A cue without a reason that resolves
+    /// against the analysis is dropped (<c>motion_without_reason</c>).
+    /// </summary>
+    public string ReasonKind { get; set; } = string.Empty;
+    /// <summary>
+    /// What the reason points at: a track id (r{n}/g{n}) for followSubject, a cursor id (u{n}) for followCursor, a transcript word
+    /// id (w{n}) for emphasis; empty or the cue's own eventId for event. An id, never a time.
+    /// </summary>
+    public string ReasonRef { get; set; } = string.Empty;
 }
 
 /// <summary>

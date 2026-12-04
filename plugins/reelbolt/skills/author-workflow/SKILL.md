@@ -22,10 +22,17 @@ Decide in this order and stop at the first that fits:
    matches first; each carries `forGoals`, `needs`, `costClass`, and `satisfied` / `missing` for the
    project). `GetWorkflowTemplate` shows its steps, `briefBindings` and `availablePatches`.
 3. **Recipe plus patches.** Add only the closed patch ids (`swapToRoom`, `addVoiceover`,
-   `addCaptions`, `addMusic`, `addSfx`, `addColorGrade`, `addGraphics`). A patch that does not fit
-   is refused with a reason; do not work around it.
+   `addCaptions`, `addMusic`, `addSfx`, `addColorGrade`, `addGraphics`, `addMediaOverlay`). A patch
+   that does not fit is refused with a reason; do not work around it.
 4. **Custom graph.** Only when no recipe plus patch can do it. Use the custom flow below.
 5. **Decline or ask.** If the project lacks what the recipe needs, say so.
+
+The gallery recipes are `edit-my-video` (cut a recording, then optionally sound, music, motion,
+graphics, colour, voice-over or pickups), `languages` (subtitles, translated subtitles, dubbing),
+`effects-on-a-clip` (blur an object, follow a subject, screen insert), `video-sound-effects` (sound
+effects on a finished video), `avatar-clip` (a clip that speaks an avatar line) and
+`quick-win-promo` (a promo made from a project). Older keys such as `video-subtitles` resolve to the
+current recipe with a preset; prefer the current key and its own fields.
 
 Before creating or running, price it in one line: `EstimateWorkflowRun` (`workflowId` or
 `templateKey`, optional `brief`) is free and returns a cost class, a usual range and the paid items.
@@ -60,8 +67,9 @@ cloning, and the custom-graph details.
 5. **Read back before running.** After a save, confirm with `GetWorkflow` that the stored steps are
    what you intended.
 6. **Ask before running.** Confirm style (`styleId` or `stylePresetKey`, never both), `outputFormat`
-   and `outputResolution` with the user. If the workflow has a `VideoGenerate` step, ask whether to
-   reuse previous clips (free) or regenerate (paid) and pass `regenerateVideoClips`.
+   and `outputResolution` with the user. `ListStyles` shows the project's saved editing styles;
+   `SaveStyle` creates one. If the workflow has a `VideoGenerate` step, ask whether to reuse previous
+   clips (free) or regenerate (paid) and pass `regenerateVideoClips`.
 7. **Fill an app's fields, never edit its steps, to change one run.** Where the workspace has app
    inputs, `GetWorkflow` lists them under `appInputs` (each field's `id`, type, label, default, choices
    and, for a model field, `modelOptions`). Pass the values in `ExecuteWorkflow`'s `brief.inputs`

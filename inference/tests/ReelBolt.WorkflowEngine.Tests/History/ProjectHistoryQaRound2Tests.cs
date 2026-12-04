@@ -394,7 +394,12 @@ public class ProjectHistoryQaRound2Tests
         history.Setup(h => h.TryCaptureAutoAsync(project.Id, It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .Callback<Guid, string, Guid?, CancellationToken>((_, cause, _, _) => causes.Add(cause))
             .Returns(Task.CompletedTask);
-        RunStartGate gate = new(db, user.Object, null, null, designBuild.Object, history: history.Object);
+        RunStartGate gate = new(db, user.Object,
+            ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
+            ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.BillingOffEstimator(),
+            designBuild.Object,
+            ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.SourceGate(db),
+            history: history.Object);
 
         // Execute prices the saved workflow; Retry prices every step; Resume prices the charged steps.
         foreach (RunStartPricing pricing in new[]
@@ -404,7 +409,7 @@ public class ProjectHistoryQaRound2Tests
                      RunStartPricing.Charged([], [])
                  })
         {
-            (await gate.RefuseAsync(project, workflowId, null, pricing, null, CancellationToken.None)).Should().BeNull();
+            (await gate.RefuseAsync(project, workflowId, null, pricing, null, CancellationToken.None)).Outcome.IsAllowed.Should().BeTrue();
         }
 
         causes.Should().Equal(ProjectVersionCause.BeforeRun, ProjectVersionCause.BeforeRun, ProjectVersionCause.BeforeRun);

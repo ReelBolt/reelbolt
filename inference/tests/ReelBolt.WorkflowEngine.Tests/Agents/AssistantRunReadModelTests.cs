@@ -94,6 +94,18 @@ public class AssistantRunReadModelTests
     }
 
     [Fact]
+    public async Task GetWorkflowExecution_real_results_validate_against_the_published_output_schema()
+    {
+        Scenario s = Seed();
+        using (s.Db)
+        {
+            JsonElement run = await InvokeAsync(s.Db, Owner, s.Project.Id, s.Run.Id);
+
+            McpOutputSchemas.TryBuildStructured("GetWorkflowExecution", run.GetRawText(), out _).Should().BeTrue(run.GetRawText().Length > 400 ? "a real run" : run.GetRawText());
+        }
+    }
+
+    [Fact]
     public async Task Steps_carry_credits_durations_failure_fields_and_the_playable_output_id()
     {
         Scenario s = Seed((run, analyze, compile) =>

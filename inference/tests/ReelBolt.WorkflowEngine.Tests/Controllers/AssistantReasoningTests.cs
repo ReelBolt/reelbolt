@@ -16,6 +16,7 @@ using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.Assistant;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Inference;
+using ReelBolt.WorkflowEngine.Tests.TestSupport;
 using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests.Controllers;
@@ -285,7 +286,6 @@ public class AssistantReasoningTests
     public async Task TheTurnOptions_ReachDeepSeek_AsThinkingDisabled()
     {
         var (bodies, server, port) = StartStubServer(2, OpenAiShapedReply);
-        using HttpListener listener = server.Listener;
 
         try
         {
@@ -310,8 +310,15 @@ public class AssistantReasoningTests
         }
         finally
         {
-            server.Listener.Stop();
-            await server.Done;
+            server.Bound.Stop();
+            try
+            {
+                await server.Done;
+            }
+            finally
+            {
+                server.Bound.Dispose();
+            }
         }
     }
 
@@ -324,7 +331,6 @@ public class AssistantReasoningTests
     public async Task TheTurnOptions_ReachAzureOpenAI_AsReasoningEffortNone()
     {
         var (bodies, server, port) = StartStubServer(2, OpenAiShapedReply);
-        using HttpListener listener = server.Listener;
 
         try
         {
@@ -339,8 +345,15 @@ public class AssistantReasoningTests
         }
         finally
         {
-            server.Listener.Stop();
-            await server.Done;
+            server.Bound.Stop();
+            try
+            {
+                await server.Done;
+            }
+            finally
+            {
+                server.Bound.Dispose();
+            }
         }
     }
 
@@ -355,7 +368,6 @@ public class AssistantReasoningTests
     public async Task TheTurnOptions_ReachAnthropic_AsOutputConfigEffort()
     {
         var (bodies, server, port) = StartStubServer(2, AnthropicShapedReply);
-        using HttpListener listener = server.Listener;
 
         try
         {
@@ -376,8 +388,15 @@ public class AssistantReasoningTests
         }
         finally
         {
-            server.Listener.Stop();
-            await server.Done;
+            server.Bound.Stop();
+            try
+            {
+                await server.Done;
+            }
+            finally
+            {
+                server.Bound.Dispose();
+            }
         }
     }
 
@@ -399,19 +418,18 @@ public class AssistantReasoningTests
 
     private static JsonElement ReadJson(string body) => JsonDocument.Parse(body).RootElement;
 
-    private sealed record StubServer(HttpListener Listener, Task Done);
+    private sealed record StubServer(LoopbackHttpListener Bound, Task Done);
 
     /// <summary>
     /// A loopback server answering exactly <paramref name="expectedRequests"/> requests with
-    /// <paramref name="reply"/> and recording each request body. The port is reserved and released
-    /// first, the same pattern the speech-synthesis client tests use.
+    /// <paramref name="reply"/> and recording each request body. The port is bound
+    /// by the shared loopback listener helper.
     /// </summary>
     private static (List<string> Bodies, StubServer Server, int Port) StartStubServer(int expectedRequests, string reply)
     {
-        int port = ReserveFreeLoopbackPort();
-        var listener = new HttpListener();
-        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-        listener.Start();
+        LoopbackHttpListener bound = LoopbackHttpListener.Start();
+        HttpListener listener = bound.Listener;
+        int port = bound.Port;
 
         var bodies = new List<string>();
 
@@ -435,20 +453,7 @@ public class AssistantReasoningTests
             }
         });
 
-        return (bodies, new StubServer(listener, done), port);
-    }
-
-    /// <summary>
-    /// Binds an ephemeral loopback port and releases it, so <see cref="HttpListener"/> can be given
-    /// a port the OS is not otherwise handing out.
-    /// </summary>
-    private static int ReserveFreeLoopbackPort()
-    {
-        TcpListener probe = new(IPAddress.Loopback, 0);
-        probe.Start();
-        int port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-        return port;
+        return (bodies, new StubServer(bound, done), port);
     }
 
     private static AssistantThread AddThread(InferenceApiDbContext db, Guid userId)

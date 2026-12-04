@@ -26,7 +26,7 @@ func runCommand(t *testing.T, dir string, args ...string) ([]byte, error) {
 // TestLdflagsStampARealBuild is the only test here that compiles the runner, and
 // it exists because the failure it catches is silent.
 //
-// Go accepts "-X github.com/vecchiotom/reelbolt/runner/cmd/reelbolt-runner
+// Go accepts "-X github.com/ReelBolt/reelbolt/runner/cmd/reelbolt-runner
 // .Version=1.4.2", records it in the binary's build settings, and then ignores
 // it: a MAIN package must be addressed as "main.Version". A build stamped that
 // way reports "dev", and "dev" means it refuses every update
@@ -137,7 +137,7 @@ func TestAFullPathXDoesNotStampAMainPackage(t *testing.T) {
 	}
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "reelbolt-runner"+exeSuffix())
-	full := "github.com/vecchiotom/reelbolt/runner/cmd/reelbolt-runner.Version=1.4.2"
+	full := "github.com/ReelBolt/reelbolt/runner/cmd/reelbolt-runner.Version=1.4.2"
 	if out, err := runCommand(t, filepath.Join("..", ".."), goTool, "build", "-ldflags", "-X "+full, "-o", bin, "./cmd/reelbolt-runner"); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}

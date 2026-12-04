@@ -134,6 +134,6 @@ export function buildTitleTextOps(title: TitleClip, text: string): BuildResult<{
 }
 
 export function buildTitleTemplateOps(title: TitleClip, template: TitleTemplate): BuildResult<{ ops: EditOp[]; label: string }> {
-  if ((title.template ?? 'plain') === template) return { ok: false, reason: 'The title already has that style.' };
+  if (title.band == null && (title.template ?? 'plain') === template) return { ok: false, reason: 'The title already has that style.' };
   return { ok: true, ops: [{ type: 'setProperty', itemId: title.id, key: 'template', value: template === 'plain' ? null : template }], label: 'Title style' };
 }

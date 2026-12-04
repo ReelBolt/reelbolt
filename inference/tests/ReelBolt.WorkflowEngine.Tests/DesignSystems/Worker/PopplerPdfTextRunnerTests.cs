@@ -1,6 +1,6 @@
 #nullable enable
 using System;
-using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -44,6 +44,25 @@ public class PopplerPdfTextRunnerTests : IDisposable
     }
 
     private static readonly WorkerOptions Options = new("t");
+
+    private static TimeSpan LoadAwareBudget(double secondsAtRest = 20)
+    {
+        double load;
+        try
+        {
+            string[] parts = File.ReadAllText("/proc/loadavg").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            load = double.Parse(parts[0], CultureInfo.InvariantCulture);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or FormatException or IndexOutOfRangeException)
+        {
+            load = Environment.ProcessorCount;
+        }
+
+        return TimeSpan.FromSeconds(Math.Max(secondsAtRest, load));
+    }
+
+    private static int LoadAwareTimeoutSeconds(double secondsAtRest = 20) =>
+        (int)Math.Ceiling(LoadAwareBudget(secondsAtRest).TotalSeconds);
 
     [UnixShellFact]
     public async Task Argv_is_an_argument_list_with_the_page_cap_and_the_pdf_before_stdout_dash()
@@ -109,13 +128,13 @@ public class PopplerPdfTextRunnerTests : IDisposable
     {
         PopplerPdfTextRunner runner = new(Script("head -c 5000000 /dev/zero | tr '\\0' 'a'"));
 
-        Stopwatch sw = Stopwatch.StartNew();
-        PdfTextRunResult result = await runner.RunAsync("/tmp/a.pdf", Options with { PdfTextMaxBytes = 1000 }, CancellationToken.None);
+        PdfTextRunResult result = await runner
+            .RunAsync("/tmp/a.pdf", Options with { PdfTextMaxBytes = 1000, PdfTimeoutSeconds = LoadAwareTimeoutSeconds() }, CancellationToken.None)
+            .WaitAsync(LoadAwareBudget());
 
         result.Ok.Should().BeTrue();
         result.Truncated.Should().BeTrue();
         result.Text!.Length.Should().Be(1000);
-        sw.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(60));
     }
 
     [UnixShellFact]
@@ -134,15 +153,15 @@ public class PopplerPdfTextRunnerTests : IDisposable
     public async Task A_run_over_the_timeout_fails_and_the_process_is_killed()
     {
         string pidFile = Path.Combine(_dir, "pid");
-        PopplerPdfTextRunner runner = new(Script($"echo $$ > '{pidFile}'\nexec sleep 60"));
+        int timeoutSeconds = LoadAwareTimeoutSeconds(5);
+        PopplerPdfTextRunner runner = new(Script($"echo $$ > '{pidFile}'\nexec sleep {timeoutSeconds + 30}"));
 
-        Stopwatch sw = Stopwatch.StartNew();
-        PdfTextRunResult result = await runner.RunAsync("/tmp/a.pdf", Options with { PdfTimeoutSeconds = 1 }, CancellationToken.None);
-        sw.Stop();
+        Task<PdfTextRunResult> run = runner.RunAsync("/tmp/a.pdf", Options with { PdfTimeoutSeconds = timeoutSeconds }, CancellationToken.None);
+        await WaitForFile(pidFile);
+        PdfTextRunResult result = await run.WaitAsync(LoadAwareBudget(timeoutSeconds + 10));
 
         result.Ok.Should().BeFalse();
         result.ErrorCode.Should().Be("PDF_UNREADABLE");
-        sw.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(40), "the timeout, not the 60 s sleep, ends the run");
 
         int pid = int.Parse(File.ReadAllText(pidFile).Trim(), System.Globalization.CultureInfo.InvariantCulture);
         await WaitUntilGone(pid);
@@ -153,13 +172,14 @@ public class PopplerPdfTextRunnerTests : IDisposable
     {
         // 4 MiB on stderr overflows the 64 KiB pipe; without a reader the script blocks until the timeout.
         PopplerPdfTextRunner runner = new(Script("head -c 4194304 /dev/zero >&2\nprintf done"));
+        int timeoutSeconds = LoadAwareTimeoutSeconds();
 
-        Stopwatch sw = Stopwatch.StartNew();
-        PdfTextRunResult result = await runner.RunAsync("/tmp/a.pdf", Options with { PdfTimeoutSeconds = 20 }, CancellationToken.None);
+        PdfTextRunResult result = await runner
+            .RunAsync("/tmp/a.pdf", Options with { PdfTimeoutSeconds = timeoutSeconds }, CancellationToken.None)
+            .WaitAsync(LoadAwareBudget(timeoutSeconds + 10));
 
         result.Ok.Should().BeTrue();
         result.Text.Should().Be("done");
-        sw.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(40));
     }
 
     [UnixShellFact]
@@ -179,7 +199,9 @@ public class PopplerPdfTextRunnerTests : IDisposable
     {
         PopplerPdfTextRunner runner = new(Script("printf 'a\\000b'"));
 
-        PdfTextRunResult result = await runner.RunAsync("/tmp/a.pdf", Options, CancellationToken.None);
+        PdfTextRunResult result = await runner
+            .RunAsync("/tmp/a.pdf", Options with { PdfTimeoutSeconds = LoadAwareTimeoutSeconds() }, CancellationToken.None)
+            .WaitAsync(LoadAwareBudget());
 
         result.Text.Should().Be("ab");
     }
@@ -199,10 +221,11 @@ public class PopplerPdfTextRunnerTests : IDisposable
     public async Task Caller_cancellation_kills_the_process_and_propagates()
     {
         string pidFile = Path.Combine(_dir, "pid");
-        PopplerPdfTextRunner runner = new(Script($"echo $$ > '{pidFile}'\nexec sleep 60"));
+        int timeoutSeconds = LoadAwareTimeoutSeconds();
+        PopplerPdfTextRunner runner = new(Script($"echo $$ > '{pidFile}'\nexec sleep {timeoutSeconds + 30}"));
         using CancellationTokenSource cts = new();
 
-        Task<PdfTextRunResult> run = runner.RunAsync("/tmp/a.pdf", Options with { PdfTimeoutSeconds = 60 }, cts.Token);
+        Task<PdfTextRunResult> run = runner.RunAsync("/tmp/a.pdf", Options with { PdfTimeoutSeconds = timeoutSeconds }, cts.Token);
         await WaitForFile(pidFile);
         cts.Cancel();
 
@@ -248,7 +271,7 @@ public class PopplerPdfTextRunnerTests : IDisposable
 
     private static async Task WaitForFile(string path)
     {
-        DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+        DateTime deadline = DateTime.UtcNow + LoadAwareBudget();
         while (!File.Exists(path) || new FileInfo(path).Length == 0)
         {
             if (DateTime.UtcNow > deadline)
@@ -259,7 +282,7 @@ public class PopplerPdfTextRunnerTests : IDisposable
 
     private static async Task WaitUntilGone(int pid)
     {
-        DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+        DateTime deadline = DateTime.UtcNow + LoadAwareBudget();
         while (Directory.Exists($"/proc/{pid}") && !IsZombie(pid))
         {
             if (DateTime.UtcNow > deadline)

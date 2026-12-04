@@ -9,6 +9,7 @@ import { PendingResults } from '../../background/PendingResults';
 import { AiToolsLauncher } from '../../shell/AiToolsLauncher';
 import { editorHubHref, timelineReviewHref } from '@/lib/editing/open-timeline';
 import { SyncNotices } from '../../sync/SyncNotices';
+import { SeedWarningBanner } from '../../timeline/SeedWarningBanner';
 import { ClipContextMenu } from '../../timeline/ClipContextMenu';
 import { OfflineRelink } from '../../interchange/OfflineRelink';
 import { ImportResultSheet } from '../../interchange/ImportResultSheet';
@@ -16,6 +17,7 @@ import { clearImportResult } from '@/lib/editing/interchange/handoff-ui';
 import { buildRelinkOps } from '@/lib/editing/interchange/relink';
 import { ReplaceFromPoolModal } from '../../timeline/ReplaceFromPoolModal';
 import { RemoveSilenceDialog } from '../../panels/RemoveSilenceDialog';
+import { SilenceTrimDialog } from '../../panels/SilenceTrimDialog';
 import { CutToBeatDialog } from '../../panels/CutToBeatDialog';
 import { replaceSourceCheck } from '@/lib/editing/timeline-edit/deferred-ops';
 import { toFractions, isFractions } from '@/lib/editing/layout-fractions';
@@ -32,7 +34,7 @@ import type { PagesViewCtx } from './usePagesView';
 
 /** Around the pages: the header, the notices, the dialogs and the status bar. A view hook: it returns elements and keeps no state. */
 export function useChromeView(ctx: PagesViewCtx) {
-  const { store, sync, onReload, seedStepResultId, doc, revision, projectId, timelineId, ui, setWorkspace, isPhone, isTablet, setCheatsheetOpen, pageChords, pageHeadingRef, aiToolsCtx, busyGuard, preferences, panelSizes, panelBounds, leftTab, rightTab, editorPage, setLayoutReset, setAppliedSizes, setAppliedFractions, setLeftTab, setRightTab, savePreferences, pool, trackForPoolItem, rate, showRefusal, setImportResult, save, relinkOptions, readOnly, seek, importHints, relinkRequest, setRelinkRequest, importResult, editing, pointMenuLabel, badgeMenu, setBadgeMenu, replaceFor, setReplaceFor, dispatch, keymapOpen, setKeymapOpen, keymapOverrides, restorePreferences, cheatsheetOpen, paletteOpen, setPaletteOpen, paletteUnavailable, runPaletteCommand, beatsOpen, setBeatsOpen, beatFeeds, startAudition, silenceOpen, setSilenceOpen, statsStore, sessionKind, renderCache, shell, simple, setShell } = ctx;
+  const { store, sync, onReload, seedStepResultId, seedWarning, doc, revision, projectId, timelineId, ui, setWorkspace, isPhone, isTablet, setCheatsheetOpen, pageChords, pageHeadingRef, aiToolsCtx, busyGuard, preferences, panelSizes, panelBounds, leftTab, rightTab, editorPage, setLayoutReset, setAppliedSizes, setAppliedFractions, setLeftTab, setRightTab, savePreferences, pool, trackForPoolItem, rate, showRefusal, setImportResult, save, relinkOptions, readOnly, seek, importHints, relinkRequest, setRelinkRequest, importResult, editing, pointMenuLabel, badgeMenu, setBadgeMenu, replaceFor, setReplaceFor, dispatch, keymapOpen, setKeymapOpen, keymapOverrides, restorePreferences, cheatsheetOpen, paletteOpen, setPaletteOpen, paletteUnavailable, runPaletteCommand, beatsOpen, setBeatsOpen, beatFeeds, startAudition, silenceOpen, setSilenceOpen, silenceTrimOpen, setSilenceTrimOpen, dirty, statsStore, sessionKind, renderCache, shell, simple, setShell } = ctx;
   const tx = useT('editor.editorWorkspace');
   const header = (
     <WorkspaceHeader
@@ -125,6 +127,7 @@ export function useChromeView(ctx: PagesViewCtx) {
   };
   const banner = (
     <>
+      <SeedWarningBanner reason={seedWarning} />
       <SyncNotices sync={sync} save={save} isPhone={isPhone} projectId={projectId} docName={doc.name} onReload={onReload} />
       <OfflineRelink
         doc={doc}
@@ -196,6 +199,19 @@ export function useChromeView(ctx: PagesViewCtx) {
           }
         }}
       />
+      {silenceTrimOpen && (
+        <SilenceTrimDialog
+          opened
+          onClose={() => setSilenceTrimOpen(false)}
+          projectId={projectId}
+          timelineId={timelineId}
+          doc={doc}
+          store={store}
+          selection={ui.selection}
+          readOnly={readOnly}
+          dirty={dirty}
+        />
+      )}
       <RemoveSilenceDialog
         opened={silenceOpen}
         onClose={() => setSilenceOpen(false)}

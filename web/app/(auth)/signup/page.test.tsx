@@ -33,7 +33,7 @@ Element.prototype.scrollIntoView = vi.fn();
 
 // The one pinned alpha sentence (em dash U+2014), the same on every surface.
 const PINNED_NOTICE =
-  'ReelBolt 0.4.0-alpha — public alpha. Expect rough edges; things may change.';
+  'ReelBolt 0.5.0 — public alpha. Expect rough edges; things may change.';
 
 const renderPage = async (params: Record<string, string | string[] | undefined> = {}) => {
   const page = await SignupPage({ searchParams: Promise.resolve(params) });

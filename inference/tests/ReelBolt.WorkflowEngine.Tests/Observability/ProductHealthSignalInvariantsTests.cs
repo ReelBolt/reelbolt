@@ -74,7 +74,7 @@ public class ProductHealthSignalInvariantsTests
         var db = new InferenceApiDbContext(new DbContextOptionsBuilder<InferenceApiDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
 
-        return new RunStartGate(db, user, planGate.Object, costEstimator: null, designBuild.Object, signals);
+        return new RunStartGate(db, user, planGate.Object, ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.BillingOffEstimator(), designBuild.Object, ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.SourceGate(db), signals: signals);
     }
 
     [Fact]
@@ -85,15 +85,15 @@ public class ProductHealthSignalInvariantsTests
         var user = new FakeUser(userId, orgId);
         var project = new Project { Id = Guid.NewGuid(), Name = "P", OwnerId = userId, OrganizationId = orgId };
 
-        ActionResult? off = await RunGate(user, project, signals: null)
-            .RefuseAsync(project, Guid.NewGuid(), 2160, RunStartPricing.SavedWorkflow, null, CancellationToken.None);
+        ActionResult? off = (await RunGate(user, project, signals: null)
+            .RefuseAsync(project, Guid.NewGuid(), 2160, RunStartPricing.SavedWorkflow, null, CancellationToken.None)).Refusal;
 
         var sink = new RecordingSink();
-        ActionResult? on = await RunGate(user, project, On(sink))
-            .RefuseAsync(project, Guid.NewGuid(), 2160, RunStartPricing.SavedWorkflow, null, CancellationToken.None);
+        ActionResult? on = (await RunGate(user, project, On(sink))
+            .RefuseAsync(project, Guid.NewGuid(), 2160, RunStartPricing.SavedWorkflow, null, CancellationToken.None)).Refusal;
 
-        ActionResult? broken = await RunGate(user, project, Broken())
-            .RefuseAsync(project, Guid.NewGuid(), 2160, RunStartPricing.SavedWorkflow, null, CancellationToken.None);
+        ActionResult? broken = (await RunGate(user, project, Broken())
+            .RefuseAsync(project, Guid.NewGuid(), 2160, RunStartPricing.SavedWorkflow, null, CancellationToken.None)).Refusal;
 
         ((ObjectResult)off!).StatusCode.Should().Be(402);
         ((ObjectResult)on!).StatusCode.Should().Be(402);

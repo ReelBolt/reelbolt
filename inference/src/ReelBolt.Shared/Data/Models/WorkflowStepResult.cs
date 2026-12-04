@@ -21,6 +21,35 @@ public class WorkflowStepResult
     /// <summary>Output (completion) tokens the step consumed. Null means "not reported". See <see cref="InputTokens"/>.</summary>
     public int? OutputTokens { get; set; }
 
+    // Per-step loop facts (docs/metering-and-billing.md "Measuring agent steps"). Measurement only;
+    // all null when the step made no model call or was served from the step cache. Loop facts sum EVERY run of the
+    // step (a structured-output repair and a final-render reminder included), while InputTokens/OutputTokens keep
+    // their existing meaning (the step's final merged result). Counts and sizes only, so granted to powerbi_ro.
+
+    /// <summary>Cached input tokens summed over the step's model calls, as metered.</summary>
+    public long? CachedInputTokens { get; set; }
+
+    /// <summary>Model calls the step made (a tool loop's every iteration counts).</summary>
+    public int? ModelCalls { get; set; }
+
+    /// <summary>Tool calls the step made.</summary>
+    public int? ToolCallCount { get; set; }
+
+    /// <summary>Characters in the prompt the step was given.</summary>
+    public int? InputChars { get; set; }
+
+    /// <summary>The largest context, in characters, the step's loop assembled before compaction.</summary>
+    public int? PeakContextChars { get; set; }
+
+    /// <summary>Characters compaction removed (per run, the most from any one call; summed over the step's runs).</summary>
+    public long? CharsCompacted { get; set; }
+
+    /// <summary>How many of the step's model calls had compaction applied.</summary>
+    public int? CompactedCalls { get; set; }
+
+    /// <summary>True when a tool loop ran out of iterations and its answer was forced.</summary>
+    public bool? IterationCapReached { get; set; }
+
     /// <summary>
     /// The inference provider row that served the step's primary model call (an agent step's agent, a
     /// room's director synthesis). Null when the step made no chat call, the provider came from the
@@ -202,6 +231,15 @@ public class WorkflowStepResult
     /// <c>AddExecutionSnapshots</c>.
     /// </summary>
     public DateTime? SupersededAt { get; set; }
+
+    /// <summary>
+    /// Set only on a team station row (TeamStationBroker): the use index of that station in the run. The database
+    /// backstop is the partial unique index <c>ux_workflow_step_results_station_use</c> on (execution, step,
+    /// station_use_index) for live rows, so one station use is bought at most once even across a race. Null on every
+    /// other step result (loop and review-loop rows carry <see cref="IterationNumber"/> only). Engine migration
+    /// <c>AddTeamStationUseIndex</c>.
+    /// </summary>
+    public int? StationUseIndex { get; set; }
 
     public WorkflowExecution WorkflowExecution { get; set; } = null!;
     public WorkflowStep WorkflowStep { get; set; } = null!;

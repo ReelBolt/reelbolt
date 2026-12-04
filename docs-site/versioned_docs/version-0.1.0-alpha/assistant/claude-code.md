@@ -89,7 +89,7 @@ asks you for that one address and nothing else, so there is no token to create, 
 its public marketplace and install it:
 
 ```bash
-claude plugin marketplace add vecchiotom/reelbolt-claude-plugin
+claude plugin marketplace add ReelBolt/reelbolt-claude-plugin
 claude plugin install reelbolt@reelbolt --config server_url=https://reelbolt.ai/mcp
 ```
 

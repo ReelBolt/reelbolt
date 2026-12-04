@@ -7,8 +7,8 @@
 HEAD, so every `file:line` below is stable at that commit.
 
 **Current count.** This audit is a snapshot of the 59 tools registered at that commit and its
-inventory below is not updated. The tools added after the snapshot (such as `ProposeObjectEffect` / `ApplyObjectEffect`, a paid pair published as `ObjectEffect`, and `ProposeEnhanceVideo` / `ApplyEnhanceVideo`, published as `EnhanceVideo`, and `GetMusicBeats`, a free read-only tool that returns a music file's beat grid) are described in [the platform assistant page](../platform-assistant-mcp.md#object-effects-blur-or-mask-an-object-by-name). The assistant now registers **122** tools in the chat and the MCP
-catalog publishes **82**. The MCP surface is a projection of the registration: `WatchExecution` is
+inventory below is not updated. The tools added after the snapshot (such as `ProposeObjectEffect` / `ApplyObjectEffect`, a paid pair published as `ObjectEffect`, and `ProposeEnhanceVideo` / `ApplyEnhanceVideo`, published as `EnhanceVideo`, and `GetMusicBeats`, a free read-only tool that returns a music file's beat grid) are described in [the platform assistant page](../platform-assistant-mcp.md#object-effects-blur-or-mask-an-object-by-name). The assistant now registers **153** tools in the chat and the MCP
+catalog publishes **131** — 101 projected from the chat set plus the **30 timeline tools** (7 reads, 22 writes and the metered `AskSpecialist`), which are MCP-only and not in the chat's 153. The MCP surface is a projection of the registration: `WatchExecution` is
 chat-only; the 40 `Propose*` / `Apply*` pairs collapse to 39 single MCP tools (for example
 `ProposeWorkflow` / `ApplyWorkflow` become `SaveWorkflow`), and the upload pair stays two calls
 because it is a binary protocol (`BeginUpload` read-only, `CompleteUpload` destructive). The 13

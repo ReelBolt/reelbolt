@@ -12,10 +12,14 @@ import classes from './phone.module.css';
 import { useT } from '@/i18n';
 import { useHelperText } from './helper-text';
 import { ObjectEffectsSection } from '../panels/ObjectEffectsSection';
+import { OverlayFields } from '../panels/OverlayFields';
 import { EnhanceSection } from '../enhance/EnhanceSection';
 import { useEnhanceHost } from '../enhance/enhance-host';
 import { enhanceSheetState } from './clip-sheet-actions';
 import { FollowSection } from '../panels/FollowSection';
+import { SpeedRampControl, WhipControl } from '../panels/clip-depth/RampWhipControls';
+import { PinScreenControl } from '../place/PinScreenControl';
+import { AnchorAttachPicker } from '../panels/AnchorAttachPicker';
 
 export type ClipSheetSection = 'picture' | 'speed' | 'volume' | 'objects';
 
@@ -177,15 +181,44 @@ export function ClipSheetBody({ actions, focus, animatedNote = ANIMATED_NOTE }: 
               data-testid="clip-blend-mode"
             />
           )}
+          <Heading>{t('overlayHeading')}</Heading>
+          <OverlayFields
+            overlay={info.clip.overlay}
+            readOnly={ro}
+            onChange={(next, label) => set(sheet.setProperty('overlay', next, label))}
+            testPrefix="phone"
+          />
         </>
       )}
 
-      {clip.isMedia && (
+      {a.anchors && (
+        <div className={classes.sheetStack} style={{ padding: 0 }} data-testid="clip-anchor-sheet">
+          <AnchorAttachPicker
+            projectId={a.anchors.projectId}
+            timelineId={a.anchors.timelineId}
+            doc={a.anchors.doc}
+            selection={a.selection}
+            readOnly={ro}
+            onApply={a.anchors.onApply}
+          />
+        </div>
+      )}
+
+      {a.pinScreen && a.pinScreen.clip.id === clip.item.id && (
+        <div className={classes.sheetStack} style={{ padding: 0 }} data-testid="clip-pin-screen">
+          <Heading>{t('pinScreenHeading')}</Heading>
+          <p className={classes.sheetHint}>{t('pinScreenHint')}</p>
+          <PinScreenControl doc={a.pinScreen.doc} clip={a.pinScreen.clip} projectId={a.pinScreen.projectId} readOnly={ro} onApply={a.pinScreen.onApply} testPrefix="phone-" />
+        </div>
+      )}
+
+      {clip.isMedia && info && (
         <div ref={speedRef} className={classes.sheetStack} style={{ padding: 0 }} data-testid="speed-sheet">
           <Heading>{t('speed')}</Heading>
           <ChipRow label={t('speed2')} options={SPEED_CHIPS_PHONE.map((s) => ({ id: s, label: t('x', { s }) }))} value={clip.speed} disabled={ro} onPick={(s) => set(a.setSpeed(s))} testIdPrefix="phone-speed" />
           <SliderField label={t('anySpeed')} value={clip.speed} min={SPEED_MIN} max={4} step={0.05} unit="x" decimals={2} disabled={ro} onCommit={(v) => set(a.setSpeed(v))} testId="phone-speed-custom" />
           <p className={classes.sheetHint}>{t('aFasterClipGets')}</p>
+          <SpeedRampControl clip={info.clip} readOnly={ro} onSet={(key, value, label) => set(sheet.setProperty(key, value, label))} onRefusal={setProblem} />
         </div>
       )}
       {!clip.isMedia && <p className={classes.sheetHint}>{t('onlyVideoAndSound')}</p>}
@@ -209,6 +242,12 @@ export function ClipSheetBody({ actions, focus, animatedNote = ANIMATED_NOTE }: 
           ) : (
             <p className={classes.sheetHint} data-testid="objects-needs-picture">{t('objectsNeedPicture')}</p>
           )}
+        </div>
+      )}
+
+      {info && info.onPictureTrack && (
+        <div className={classes.sheetStack} style={{ padding: 0 }} data-testid="whips-sheet">
+          <WhipControl clip={info.clip} readOnly={ro} onSet={(key, value, label) => set(sheet.setProperty(key, value, label))} onRefusal={setProblem} />
         </div>
       )}
 

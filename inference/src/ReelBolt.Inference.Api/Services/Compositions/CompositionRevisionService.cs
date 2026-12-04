@@ -169,7 +169,7 @@ public sealed class CompositionRevisionService : ICompositionRevisionService
         RevisionReplayResponse? replay = null;
         if (availability != AvailabilityUnavailable)
         {
-            (CompositionReplaySource? replaySource, string? replayReason) = await CompositionReplaySources.ResolveAsync(
+            (CompositionReplaySource? replaySource, string? replayReason, _) = await CompositionReplaySources.ResolveAsync(
                 _db, project.Id, execution, head ?? current, versions, lineage.Workspace, ct);
             replay = await DescribeReplayAsync(organizationId, replaySource, replayReason, ct);
         }
@@ -268,8 +268,10 @@ public sealed class CompositionRevisionService : ICompositionRevisionService
         // renders nothing, so nothing downstream could change.
         if (mode == CompositionRevisionMode.Render)
         {
-            (CompositionReplaySource? replaySource, _) = await CompositionReplaySources.ResolveAsync(
+            (CompositionReplaySource? replaySource, string? replayReason, string? refusalCode) = await CompositionReplaySources.ResolveAsync(
                 _db, project.Id, execution, baseVersion, versions, lineage.Workspace, ct);
+            if (refusalCode is not null)
+                return CompositionRevisionRequestResult.Refuse(409, refusalCode, replayReason);
             CompositionReplayPlan? plan = replaySource?.Plan(cutPolicy);
             if (replaySource is not null && plan is { HasDownstreamWork: true })
             {

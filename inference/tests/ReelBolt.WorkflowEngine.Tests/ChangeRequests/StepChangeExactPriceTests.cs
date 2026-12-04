@@ -88,6 +88,7 @@ public sealed class StepChangeExactPriceTests
         StepChangeExactPrice? exact = await StepChangeExactPriceCalculator.TryComputeAsync(step, Named("vo0"), output, resolver.Object, prices.Object, CancellationToken.None);
 
         exact!.Millis.Should().Be(60, "Héllo is 6 UTF-8 bytes");
+        exact.Note.Should().StartWith("Up to", "an Enforce voiceover may re-synthesize a shortened line");
         asked.Should().ContainSingle().Which.Unit.Should().Be(UsageKind.TtsInputBytes);
     }
 

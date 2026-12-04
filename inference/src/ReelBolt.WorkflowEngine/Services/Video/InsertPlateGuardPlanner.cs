@@ -66,7 +66,7 @@ internal static class InsertPlateGuardPlanner
     /// <param name="fitFor">Where a source's picture sits on the canvas — the same fit the inserts use.</param>
     internal static Plan Build(
         IReadOnlyList<VideoInsertRegionTrack>? tracks, OutputTimeline timeline, VideoAnalysisMedia canvas,
-        IReadOnlyList<ResolvedScreenInsert> applied, Func<VideoInsertRegionTrack, VideoCompileStepExecutor.SourceCanvasFit> fitFor,
+        IReadOnlyList<ResolvedScreenInsert> applied, Func<VideoInsertRegionTrack, SourceCanvasFit> fitFor,
         bool matteEnabled, double minInsertConfidence, int maxKeyframes)
     {
         var guards = new List<ResolvedScreenInsert>();
@@ -185,7 +185,7 @@ internal static class InsertPlateGuardPlanner
 
     private static ResolvedScreenInsert? BuildGuard(
         VideoInsertRegionTrack track, double sStart, double sEnd, VideoInsertPlateSpan? span, (double Start, double End) window,
-        OutputTimeline timeline, VideoAnalysisMedia canvas, VideoCompileStepExecutor.SourceCanvasFit fit,
+        OutputTimeline timeline, VideoAnalysisMedia canvas, SourceCanvasFit fit,
         int maxKeyframes, int fpsNum, int fpsDen)
     {
         // Geometry: the track's own keyframes inside its span; over an uncovered stretch, the box
@@ -208,7 +208,7 @@ internal static class InsertPlateGuardPlanner
         }
 
         VideoInsertRegionTrack synthetic = track with { StartSec = sStart, EndSec = sEnd, Keyframes = keys };
-        IReadOnlyList<InsertQuadFrame> frames = VideoCompileStepExecutor.BuildInsertKeyframes(
+        IReadOnlyList<InsertQuadFrame> frames = ScreenInsertResolver.BuildInsertKeyframes(
             synthetic, timeline, canvas, window, maxKeyframes, span is null ? TrackedOverscan : HeldOverscan, fit);
         if (frames.Count == 0)
             return null;

@@ -18,8 +18,17 @@ public record EditTimelineSettings(
     int SampleRate,
     Rational PixelAspect,
     AspectPolicy AspectPolicy,
-    long StartTimecodeFrames
-);
+    long StartTimecodeFrames,
+    ProgramIntent? Program = null
+)
+{
+    /// <summary>C2: program-level loudness and seam-transition intent. <c>null</c> is none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ProgramIntent? Program { get; } = Program;
+}
+
+/// <summary>One program-time span, in whole frames, that the mix silences (a SilenceTrim <c>Mute</c> gap).</summary>
+public sealed record MutedSpan(long StartFrame, long EndFrame);
 
 /// <summary>
 /// A track in an editing timeline containing clips and other items.
@@ -41,7 +50,9 @@ public record Track(
     TrackEq? Eq = null,
     AudioDynamics? Dynamics = null,
     AudioDenoise? Denoise = null,
-    AudioLeveler? Leveler = null
+    AudioLeveler? Leveler = null,
+    Keyframed<double>? Duck = null,
+    IReadOnlyList<MutedSpan>? MutedSpans = null
 )
 {
     /// <summary>
@@ -64,6 +75,14 @@ public record Track(
 
     /// <summary>P8: the track's leveler. <c>null</c> is none.</summary>
     public AudioLeveler? Leveler { get; init; } = Leveler;
+
+    /// <summary>C2: voice-duck keys (dB, at most <see cref="EditTimelineValidator.MaxDenseKeyframes"/>) kept apart from the fader so a re-solve replaces them. <c>null</c> is none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Keyframed<double>? Duck { get; init; } = Duck;
+
+    /// <summary>Program-time spans the mix silences on this track (a SilenceTrim <c>Mute</c> gap); <c>null</c> is no mute, and a document without one is unchanged.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<MutedSpan>? MutedSpans { get; init; } = MutedSpans;
 }
 
 /// <summary>
@@ -114,7 +133,12 @@ public record EditRange(
 /// </summary>
 public record EditTimelineSeed(
     Guid ExecutionId,
-    int Version
+    int Version,
+    /// <summary>
+    /// Set when the timeline was opened although the film's effects could not be carried over: <c>NoTimeline</c>,
+    /// <c>TimelineGone</c> or <c>NotAvailable</c>. The editor shows its banner on every open while this is set.
+    /// </summary>
+    string? Warning = null
 );
 
 /// <summary>
@@ -133,7 +157,8 @@ public record EditTimeline(
     EditTimelineSeed? Seed = null,
     IReadOnlyList<ColorGroup>? ColorGroups = null,
     IReadOnlyList<EditSequence>? Sequences = null,
-    IReadOnlyList<AudioBus>? Buses = null
+    IReadOnlyList<AudioBus>? Buses = null,
+    IReadOnlyList<EditAnnotation>? Annotations = null
 )
 {
     /// <summary>
@@ -151,8 +176,9 @@ public record EditTimeline(
         EditTimelineSeed? seed = null,
         IReadOnlyList<ColorGroup>? colorGroups = null,
         IReadOnlyList<EditSequence>? sequences = null,
-        IReadOnlyList<AudioBus>? buses = null)
-        : this(2, id, projectId, name, settings, tracks, markers, inOut, seed, colorGroups, sequences, buses)
+        IReadOnlyList<AudioBus>? buses = null,
+        IReadOnlyList<EditAnnotation>? annotations = null)
+        : this(2, id, projectId, name, settings, tracks, markers, inOut, seed, colorGroups, sequences, buses, annotations)
     {
     }
 
@@ -164,4 +190,8 @@ public record EditTimeline(
 
     /// <summary>P8: the submix buses tracks route to. <c>null</c>/empty is none (every track feeds the master).</summary>
     public IReadOnlyList<AudioBus>? Buses { get; } = Buses;
+
+    /// <summary>C2: source-anchored, non-rendered annotations (removed spans and why, intents, notes, to-dos). <c>null</c>/empty is none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<EditAnnotation>? Annotations { get; } = Annotations;
 }
