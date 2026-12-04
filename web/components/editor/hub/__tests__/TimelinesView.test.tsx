@@ -16,9 +16,11 @@ const api = vi.hoisted(() => ({
   trash: vi.fn(),
   restore: vi.fn(),
   create: vi.fn(),
+  importTimeline: vi.fn(),
 }));
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
+const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => nav }));
 const renderRows = vi.hoisted(() => ({ data: [] as Record<string, unknown>[] }));
 vi.mock('@/lib/hooks/use-timelines', () => ({ useProjectTimelines: () => ({ data: renderRows.data }) }));
 vi.mock('@/lib/hooks/use-media', () => ({ useMediaPool: () => ({ data: [] }) }));
@@ -31,6 +33,7 @@ vi.mock('@/lib/editing/sync', async (importOriginal) => ({
   listDeletedTimelines: (...args: unknown[]) => api.trash(...args),
   restoreTimeline: (...args: unknown[]) => api.restore(...args),
   createEditTimeline: (...args: unknown[]) => api.create(...args),
+  importEditTimeline: (...args: unknown[]) => api.importTimeline(...args),
 }));
 
 import { TimelinesView } from '../TimelinesView';
@@ -54,6 +57,9 @@ beforeEach(() => {
   api.trash.mockReset().mockResolvedValue([]);
   api.restore.mockReset();
   api.create.mockReset();
+  api.importTimeline.mockReset();
+  nav.push.mockReset();
+  nav.replace.mockReset();
   renderRows.data = [];
 });
 afterEach(() => {
@@ -189,6 +195,21 @@ describe('R01.3 new timeline format', () => {
       name: 'Untitled video',
       settings: { width: 1080, height: 1920, rate: { num: 24, den: 1 }, pixelAspect: { num: 1, den: 1 }, startTimecodeFrames: 0 },
     });
+  });
+});
+
+describe('R12.3 OTIO import', () => {
+  it('opens the imported timeline even when refreshing the list fails', async () => {
+    api.list.mockResolvedValueOnce(ROWS).mockRejectedValue(new Error('list unavailable'));
+    api.importTimeline.mockResolvedValue({ id: 'tl-imported', offline: [], matched: [], ambiguous: [] });
+    const { container } = mount();
+    await screen.findByTestId('timeline-row-tl-a');
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, {
+      target: { files: [{ name: 'cut.otio', text: async () => JSON.stringify({ OTIO_SCHEMA: 'Timeline.1' }) }] },
+    });
+    await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/editor/p/timeline/tl-imported'));
+    expect(api.importTimeline).toHaveBeenCalledWith('p', { name: 'cut', otio: { OTIO_SCHEMA: 'Timeline.1' } }, { strict: false });
   });
 });
 

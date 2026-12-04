@@ -29,6 +29,11 @@ export interface KindStatus {
   summary: Record<string, unknown> | null;
   /** True on a ready `events` result made by an earlier detector: still served, and running the kind again replaces it. */
   outdated?: boolean;
+  /**
+   * True when the upload-time auto-analysis produced this result rather than a request from the editor. The Analyse
+   * tab still shows it, but the editing panels do not present it as an analysis the person asked for.
+   */
+  autoUploaded?: boolean;
 }
 
 export interface MediaAnalysisStatus {
@@ -291,7 +296,7 @@ async function loadSource(projectId: string, ref: string): Promise<FileAnalysisD
     out.statusFailed = true;
     return out;
   }
-  const ready = (k: AnalysisKind) => status.kinds[k]?.state === 'ready';
+  const ready = (k: AnalysisKind) => status.kinds[k]?.state === 'ready' && status.kinds[k]?.autoUploaded !== true;
   const [silence, shots, motion, transcript] = await Promise.all([
     ready('silence') ? fetchAnalysisData<{ ranges: Array<{ startSec: number; endSec: number }> }>(projectId, ref, 'silence').catch(() => null) : null,
     ready('shots') ? fetchAnalysisData<{ shots: Array<{ startSec: number; endSec: number }> }>(projectId, ref, 'shots').catch(() => null) : null,
@@ -326,7 +331,7 @@ export function useDocumentMediaAnalysis(projectId: string, mediaRefs: readonly 
   const last = useRef(signature);
   // A source whose status says ready while the cached results lack that kind (a stale empty answer) is read once more per state.
   const loaded = result.data;
-  const staleReady = !!loaded && (statuses ?? []).some((s, i) => !!s && !!loaded[i] && !loaded[i].statusFailed && (['silence', 'shots', 'motion', 'transcript'] as const).some((k) => s.kinds[k]?.state === 'ready' && loaded[i][k] === null));
+  const staleReady = !!loaded && (statuses ?? []).some((s, i) => !!s && !!loaded[i] && !loaded[i].statusFailed && (['silence', 'shots', 'motion', 'transcript'] as const).some((k) => s.kinds[k]?.state === 'ready' && s.kinds[k]?.autoUploaded !== true && loaded[i][k] === null));
   const retried = useRef<string | null>(null);
   useEffect(() => {
     if (last.current !== signature) {

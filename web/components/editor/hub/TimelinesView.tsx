@@ -266,8 +266,8 @@ export function TimelinesView({ projectId }: TimelinesViewProps) {
       }
       const created = await importEditTimeline(projectId, { name: file.name.replace(/\.(otio|json)$/i, '') || null, otio }, { strict: strictImport });
       stashImportResult(created.id, created);
-      await mutate();
       router.push(timelineEditorHref(projectId, created.id));
+      void mutate().catch(() => undefined);
     } catch (e) {
       if (e instanceof ApiError && e.body && typeof e.body === 'object' && Array.isArray((e.body as { unresolvedUrls?: unknown }).unresolvedUrls)) {
         const urls = (e.body as { unresolvedUrls: string[] }).unresolvedUrls;

@@ -39,6 +39,23 @@ async function stubEvents(page: Page, fileId: string): Promise<{ starts: number 
   return control;
 }
 
+async function stubNoEvents(page: Page, fileId: string): Promise<{ starts: number; kinds: string[][] }> {
+  const control = { starts: 0, kinds: [] as string[][] };
+  const status = {
+    mediaRef: `file:${fileId}`,
+    kinds: Object.fromEntries(['silence', 'shots', 'motion', 'transcript', 'beats', 'events'].map((k) => [k, { state: 'none', reason: null, requestId: null, updatedAt: null, summary: null }])),
+  };
+  await page.route(new RegExp(`/media/file(:|%3A)${fileId}/analysis$`), async (route) => {
+    if (route.request().method() === 'POST') {
+      control.starts += 1;
+      control.kinds.push((route.request().postDataJSON() as { kinds?: string[] } | null)?.kinds ?? []);
+      return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ requestId: '00000000-0000-4000-8000-000000000def', mediaRef: `file:${fileId}`, states: { events: { state: 'queued', reason: null } } }) });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(status) });
+  });
+  return control;
+}
+
 const clipsOf = (tl: Timeline, track = 0): Item[] => tl.document.tracks[track].items;
 type Keyed = Item & { transform?: { scale?: { keys?: Array<{ frame: number; value: number }> | null } | null } | null };
 
@@ -122,13 +139,21 @@ test.describe('desktop', () => {
   });
 
   test('Find events asks for the free analysis only when a file has none', async ({ freshTimeline, openEditor, api, seed, page }) => {
-    const control = await stubEvents(page, seed.files.clipA);
+    const ready = await stubEvents(page, seed.files.clipA);
+    const absent = await stubNoEvents(page, seed.files.clipB);
     const ed = await openEditor(await clipsTimeline(freshTimeline, api, seed, PAIR));
     await showLane(ed);
-    // clipB has no stubbed events; the menu offers the run and states the price before anything starts.
     await ed.page.getByTestId('events-lane-menu').click();
-    await expect(ed.page.getByTestId('events-find')).toBeVisible();
-    expect(control.starts, 'nothing ran without a click').toBe(0);
+    const find = ed.page.getByTestId('events-find');
+    await expect(find).toBeVisible();
+    expect(ready.starts, 'nothing ran without a click').toBe(0);
+    expect(absent.starts, 'nothing ran without a click').toBe(0);
+    await find.click();
+    await expect.poll(() => absent.starts, { message: 'clipB is analysed once' }).toBe(1);
+    expect(absent.kinds, 'the run asks for the free events analysis of clipB').toEqual([['events']]);
+    await ed.page.waitForTimeout(1_000);
+    expect(absent.starts, 'clipB is analysed exactly once').toBe(1);
+    expect(ready.starts, 'clipA already has its events, so it is not analysed again').toBe(0);
   });
 });
 

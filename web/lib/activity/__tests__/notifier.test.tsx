@@ -37,6 +37,8 @@ describe('FinishNotifier', () => {
     expect(show).toHaveBeenCalledTimes(1);
     const message = (show.mock.calls[0][0] as { message: { props: { children: unknown[] } } }).message;
     expect(String(message.props.children[0])).toContain('toast.refunded');
+    const close = (show.mock.calls[0][0] as { closeButtonProps?: { 'aria-label'?: string } }).closeButtonProps;
+    expect(close?.['aria-label']).toBe('toast.close');
   });
 
   it('does not notify while the user is on the job page, for other people runs, or quiet media successes', () => {

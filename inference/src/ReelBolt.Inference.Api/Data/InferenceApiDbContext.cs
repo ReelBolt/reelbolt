@@ -2477,6 +2477,7 @@ public class InferenceApiDbContext : DbContext
             entity.Property(e => e.State).HasMaxLength(16).IsRequired();
             entity.Property(e => e.Reason).HasMaxLength(500);
             entity.Property(e => e.Digest).HasMaxLength(64);
+            entity.Property(e => e.AutoUploaded).HasColumnName("auto_uploaded").HasDefaultValue(false);
         });
 
         modelBuilder.Entity<MediaBinItem>(entity =>

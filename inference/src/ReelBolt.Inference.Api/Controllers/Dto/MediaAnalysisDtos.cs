@@ -21,7 +21,9 @@ public sealed record MediaAnalysisKindState(
     DateTime? UpdatedAt,
     JsonElement? Summary,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    bool? Outdated = null);
+    bool? Outdated = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    bool? AutoUploaded = null);
 
 public sealed record MediaAnalysisStartedResponse(Guid RequestId, string MediaRef, IReadOnlyDictionary<string, MediaAnalysisKindState> States);
 
