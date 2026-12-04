@@ -314,7 +314,7 @@ CMD ["loop", "-listen", "127.0.0.1:9108"]
 FROM alpine:3.24 AS worker
 
 # Exact Alpine ffmpeg build (infra/image-pins.env; tests keep the two equal).
-ARG FFMPEG_ALPINE_VERSION=8.1.3-r0
+ARG FFMPEG_ALPINE_VERSION=8.1.4-r0
 RUN apk add --no-cache ca-certificates docker-cli ffmpeg=${FFMPEG_ALPINE_VERSION}
 
 # Publication guard (GPL source offer): pinned version installed, free build (no libfdk_aac, no nonfree).

@@ -94,10 +94,20 @@ public class ListingExamplePromptsDocTests
         }
     }
 
+    /// <summary>True in the public export, which ships <c>COMMERCIAL.md</c> at the root; the fixtures below are absent there by design.</summary>
+    private static bool IsPublicExport() => File.Exists(Path.Combine(RepoRoot(), "COMMERCIAL.md"));
+
     [Fact]
     public void Every_prompt_appears_verbatim_in_the_submission_doc()
     {
-        string doc = Regex.Replace(File.ReadAllText(Path.Combine(RepoRoot(), "docs", "mcp-directories.md")), @"\s+", " ");
+        string docPath = Path.Combine(RepoRoot(), "docs", "mcp-directories.md");
+        if (!File.Exists(docPath))
+        {
+            if (IsPublicExport())
+                return;
+            File.Exists(docPath).Should().BeTrue();
+        }
+        string doc = Regex.Replace(File.ReadAllText(docPath), @"\s+", " ");
         foreach ((string listing, (List<Prompt> prompts, _)) in Load())
         {
             foreach (Prompt prompt in prompts)
@@ -116,6 +126,12 @@ public class ListingExamplePromptsDocTests
     [Fact]
     public void The_review_accounts_workflow_has_no_generating_or_voice_step()
     {
+        if (!File.Exists(Path.Combine(RepoRoot(), "infra", "scripts", "mcp-review-workflow.json")))
+        {
+            if (IsPublicExport())
+                return;
+            File.Exists(Path.Combine(RepoRoot(), "infra", "scripts", "mcp-review-workflow.json")).Should().BeTrue();
+        }
         // infra/scripts/seed-mcp-review-account.sh creates this workflow and runs it once, so it must pass the run gate on
         // every listing endpoint, Claude included. The mapping is the gate's own, so this cannot drift from it.
         using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "infra", "scripts", "mcp-review-workflow.json")));
@@ -170,12 +186,24 @@ public class ListingExamplePromptsDocTests
     [Fact]
     public void The_review_accounts_workflow_passes_the_save_validator_once_the_sample_clip_is_named()
     {
+        if (!File.Exists(Path.Combine(RepoRoot(), "infra", "scripts", "mcp-review-workflow.json")))
+        {
+            if (IsPublicExport())
+                return;
+            File.Exists(Path.Combine(RepoRoot(), "infra", "scripts", "mcp-review-workflow.json")).Should().BeTrue();
+        }
         StepConfigSaveValidator.Validate(SeededSteps(Guid.NewGuid()).Select(s => s.Request)).Should().BeEmpty();
     }
 
     [Fact]
     public async Task The_review_accounts_workflow_is_only_startable_with_the_sample_clip_named()
     {
+        if (!File.Exists(Path.Combine(RepoRoot(), "infra", "scripts", "mcp-review-workflow.json")))
+        {
+            if (IsPublicExport())
+                return;
+            File.Exists(Path.Combine(RepoRoot(), "infra", "scripts", "mcp-review-workflow.json")).Should().BeTrue();
+        }
         // The seeder uploads the sample clip first and puts its id into the analyze step's source. Without it the run-start lint
         // refuses with WL010.openVideoSlot (400 VIDEO_NOT_CHOSEN), the failure the first version of the seeder had.
         WorkflowLinter linter = new(new LintKit.FixedFactsSource(UnknownLintFacts.Instance));

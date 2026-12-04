@@ -97,7 +97,7 @@ public sealed class MeteringChatClient : DelegatingChatClient
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not UnattributedUsageException)
         {
-            _logger?.LogError(ex, "Metering a {Kind}/{Model} chat call failed", _provider.Kind, _provider.ModelName);
+            _logger?.LogError(ex, "Metering a {Kind}/{Model} chat call failed", _provider.Kind, (_provider.ModelName ?? string.Empty).ReplaceLineEndings(" "));
         }
     }
 

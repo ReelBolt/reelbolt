@@ -108,13 +108,13 @@ public class ForEachStepExecutor : IStepExecutor
                 AgentRunResult result = await agent.RunAsync(itemInput, context.Step.AgentDefinitionId, token);
                 sw.Stop();
                 _logger.LogDebug(
-                    "ForEach step {StepOrder} iteration {IterationIndex} completed in {DurationMs}ms (Tokens={TokensUsed}, InputPreview={InputPreview}, OutputPreview={OutputPreview})",
+                    "ForEach step {StepOrder} iteration {IterationIndex} completed in {DurationMs}ms (Tokens={TokensUsed}, InputChars={InputChars}, OutputChars={OutputChars})",
                     context.Step.StepOrder,
                     index,
                     sw.ElapsedMilliseconds,
                     result.TokensUsed,
-                    CreatePreview(itemInput, 200),
-                    CreatePreview(result.Output, 200));
+                    itemInput.Length,
+                    result.Output?.Length ?? 0);
                 Interlocked.Add(ref totalDuration, sw.ElapsedMilliseconds);
                 Interlocked.Add(ref totalTokens, result.TokensUsed);
                 results[index] = result.Output;
@@ -137,17 +137,5 @@ public class ForEachStepExecutor : IStepExecutor
             TokensUsed = totalTokens,
             Status = StepStatus.Completed
         };
-    }
-
-    private static string CreatePreview(string? value, int maxLength)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return string.Empty;
-
-        string normalized = value.Replace("\r", " ").Replace("\n", " ").Trim();
-        if (normalized.Length <= maxLength)
-            return normalized;
-
-        return normalized[..maxLength];
     }
 }

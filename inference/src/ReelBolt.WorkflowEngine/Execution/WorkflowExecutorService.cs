@@ -1250,14 +1250,14 @@ public class WorkflowExecutorService
                 string outputJsonForPersistence = Shared.Workflows.Review.ReviewEngineRecord.Without(result.Output);
 
                 _logger.LogDebug(
-                    "Persisting step result for execution {ExecutionId}, step {StepOrder} ({StepType}). InputJsonValid={InputJsonValid}, OutputJsonValid={OutputJsonValid}, InputPreview={InputPreview}, OutputPreview={OutputPreview}",
+                    "Persisting step result for execution {ExecutionId}, step {StepOrder} ({StepType}). InputJsonValid={InputJsonValid}, OutputJsonValid={OutputJsonValid}, InputChars={InputChars}, OutputChars={OutputChars}",
                     executionId,
                     step.StepOrder,
                     step.StepType,
                     IsValidJson(inputJsonForPersistence),
                     IsValidJson(outputJsonForPersistence),
-                    CreateLogPreview(inputJsonForPersistence, 250),
-                    CreateLogPreview(outputJsonForPersistence, 250));
+                    inputJsonForPersistence?.Length ?? 0,
+                    outputJsonForPersistence.Length);
 
                 // Persist final state to the previously inserted running step row (a reused dispatch
                 // has none: its recorded row is left exactly as the dispatch that ran it wrote it)
@@ -1384,14 +1384,14 @@ public class WorkflowExecutorService
                 {
                     _logger.LogError(
                         ex,
-                        "Failed persisting step result for execution {ExecutionId}, step {StepOrder} ({StepType}). InputJsonValid={InputJsonValid}, OutputJsonValid={OutputJsonValid}, InputPreview={InputPreview}, OutputPreview={OutputPreview}",
+                        "Failed persisting step result for execution {ExecutionId}, step {StepOrder} ({StepType}). InputJsonValid={InputJsonValid}, OutputJsonValid={OutputJsonValid}, InputChars={InputChars}, OutputChars={OutputChars}",
                         executionId,
                         step.StepOrder,
                         step.StepType,
                         IsValidJson(inputJsonForPersistence),
                         IsValidJson(outputJsonForPersistence),
-                        CreateLogPreview(inputJsonForPersistence, 250),
-                        CreateLogPreview(outputJsonForPersistence, 250));
+                        inputJsonForPersistence?.Length ?? 0,
+                        outputJsonForPersistence.Length);
                     throw;
                 }
 
@@ -1570,10 +1570,10 @@ public class WorkflowExecutorService
             execution.CompletedAt = DateTime.UtcNow;
             execution.CurrentStepId = null;
             _logger.LogDebug(
-                "Persisting execution completion for execution {ExecutionId}. ResultJsonValid={ResultJsonValid}, ResultPreview={ResultPreview}",
+                "Persisting execution completion for execution {ExecutionId}. ResultJsonValid={ResultJsonValid}, ResultChars={ResultChars}",
                 executionId,
                 IsValidJson(execution.ResultJson),
-                CreateLogPreview(execution.ResultJson, 250));
+                execution.ResultJson?.Length ?? 0);
 
             try
             {
@@ -1583,10 +1583,10 @@ public class WorkflowExecutorService
             {
                 _logger.LogError(
                     ex,
-                    "Failed persisting execution completion for execution {ExecutionId}. ResultJsonValid={ResultJsonValid}, ResultPreview={ResultPreview}",
+                    "Failed persisting execution completion for execution {ExecutionId}. ResultJsonValid={ResultJsonValid}, ResultChars={ResultChars}",
                     executionId,
                     IsValidJson(execution.ResultJson),
-                    CreateLogPreview(execution.ResultJson, 250));
+                    execution.ResultJson?.Length ?? 0);
                 throw;
             }
             await _eventPublisher.PublishExecutionCompletedAsync(execution, ct);

@@ -281,10 +281,9 @@ public class AgentStepExecutor : IStepExecutor, IChangeRequestAwareStepExecutor
             context.Step.AgentDefinitionId,
             agent.Tools.Count);
         _logger.LogDebug(
-            "Agent step {StepOrder} input prepared (Chars={InputChars}, Preview={InputPreview})",
+            "Agent step {StepOrder} input prepared (Chars={InputChars})",
             context.Step.StepOrder,
-            stepInput.Length,
-            CreatePreview(stepInput, 300));
+            stepInput.Length);
 
         Stopwatch sw = Stopwatch.StartNew();
         using IDisposable _ = _executionContextAccessor.BeginScope(
@@ -335,9 +334,9 @@ public class AgentStepExecutor : IStepExecutor, IChangeRequestAwareStepExecutor
             result.OutputTokens,
             result.Success);
         _logger.LogDebug(
-            "Agent step {StepOrder} output preview: {OutputPreview}",
+            "Agent step {StepOrder} output prepared (Chars={OutputChars})",
             context.Step.StepOrder,
-            CreatePreview(result.Output, 300));
+            result.Output?.Length ?? 0);
 
         string? outputStorageKey = _executionContextAccessor.Current?.PendingOutputStorageKey;
 
@@ -1578,18 +1577,6 @@ public class AgentStepExecutor : IStepExecutor, IChangeRequestAwareStepExecutor
         return false;
     }
 
-    private static string CreatePreview(string? value, int maxLength)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return string.Empty;
-
-        string normalized = value.Replace("\r", " ").Replace("\n", " ").Trim();
-        if (normalized.Length <= maxLength)
-            return normalized;
-
-        return normalized[..maxLength];
-    }
-
     private static bool TryDetectJsonFailure(string output, out string failureReason)
     {
         failureReason = string.Empty;
@@ -1782,7 +1769,7 @@ public class AgentStepExecutor : IStepExecutor, IChangeRequestAwareStepExecutor
             .ToArray();
 
         if (lines.Length == 0)
-            return $"Agent {agentName} reported failure. Output preview: {CreatePreview(output, 220)}";
+            return $"Agent {agentName} reported failure (output length: {output.Length} chars).";
 
         StringBuilder builder = new($"Agent {agentName} reported failure diagnostics:");
         foreach (string line in lines)

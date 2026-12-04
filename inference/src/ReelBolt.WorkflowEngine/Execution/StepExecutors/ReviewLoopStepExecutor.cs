@@ -382,9 +382,9 @@ public class ReviewLoopStepExecutor : IStepExecutor
             context.Step.MaxIterations,
             context.Step.MinScore ?? 9);
         _logger.LogDebug(
-            "ReviewLoop step {StepOrder} input preview: {InputPreview}",
+            "ReviewLoop step {StepOrder} input prepared (Chars={InputChars})",
             context.Step.StepOrder,
-            CreatePreview(input, 250));
+            input.Length);
         using IDisposable _ = _executionContextAccessor.BeginScope(
             context.Execution.Id,
             context.Execution.ProjectId,
@@ -436,21 +436,21 @@ public class ReviewLoopStepExecutor : IStepExecutor
             // Fail closed: a verdict key sits outside every readable verdict object, so the
             // reviewer's output cannot be trusted to say what it scored. Scored 0 and loops back.
             _logger.LogWarning(
-                "ReviewLoop step {StepOrder}: unaccounted verdict key ({UnaccountedKeyCount} occurrence(s) outside every readable verdict object) in the reviewer output (StepResultId={StepResultId}); scoring it 0. Output preview: {OutputPreview}",
+                "ReviewLoop step {StepOrder}: unaccounted verdict key ({UnaccountedKeyCount} occurrence(s) outside every readable verdict object) in the reviewer output (StepResultId={StepResultId}, OutputChars={OutputChars}); scoring it 0",
                 context.Step.StepOrder,
                 scan.UnaccountedKeyCount,
                 context.StepResultId,
-                CreatePreview(result.Output, 250));
+                result.Output?.Length ?? 0);
         }
         else if (verdict is null)
         {
             // Scored 0 below, which loops back like any failing score. Say so, so a paid extra
             // iteration caused by unreadable output is never mistaken for the reviewer's verdict.
             _logger.LogWarning(
-                "ReviewLoop step {StepOrder}: no review score could be read from the reviewer output (StepResultId={StepResultId}); scoring it 0. Output preview: {OutputPreview}",
+                "ReviewLoop step {StepOrder}: no review score could be read from the reviewer output (StepResultId={StepResultId}, OutputChars={OutputChars}); scoring it 0",
                 context.Step.StepOrder,
                 context.StepResultId,
-                CreatePreview(result.Output, 250));
+                result.Output?.Length ?? 0);
         }
         else if (verdict.ScoresDiffer)
         {
@@ -526,9 +526,9 @@ public class ReviewLoopStepExecutor : IStepExecutor
             "ReviewLoop step {StepOrder}: score={Score}, minScore={MinScore}, iteration={Iteration}/{Max}, duration={DurationMs}ms, tokens={TokensUsed}",
             context.Step.StepOrder, score, minScore, newIterationCount, maxIterations, sw.ElapsedMilliseconds, tokensUsed);
         _logger.LogDebug(
-            "ReviewLoop step {StepOrder} output preview: {OutputPreview}",
+            "ReviewLoop step {StepOrder} output prepared (Chars={OutputChars})",
             context.Step.StepOrder,
-            CreatePreview(result.Output, 250));
+            result.Output?.Length ?? 0);
 
         // The gate escalated, so it wrote an observation claiming no agreement (no reviewer had run
         // when it asked). Now one has, and its score IS the counterfactual — complete that row
@@ -2285,16 +2285,4 @@ public class ReviewLoopStepExecutor : IStepExecutor
 
     private static string Truncate(string value, int maxLength) =>
         value.Length <= maxLength ? value : value[..maxLength];
-
-    private static string CreatePreview(string? value, int maxLength)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return string.Empty;
-
-        string normalized = value.Replace("\r", " ").Replace("\n", " ").Trim();
-        if (normalized.Length <= maxLength)
-            return normalized;
-
-        return normalized[..maxLength];
-    }
 }

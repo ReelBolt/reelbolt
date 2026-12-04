@@ -14,7 +14,7 @@ USER root
 # $APP_UID here, in the image, because Docker seeds a fresh named volume's ownership from the
 # image directory at first mount (R12); creating them only at container runtime would leave the
 # volumes root-owned and unwritable by the non-root user.
-ARG FFMPEG_ALPINE_VERSION=8.1.3-r0
+ARG FFMPEG_ALPINE_VERSION=8.1.4-r0
 RUN apk add --no-cache ffmpeg=${FFMPEG_ALPINE_VERSION} font-dejavu \
  && mkdir -p /var/tmp/reelbolt-video /keys \
  && chown -R $APP_UID:$APP_UID /var/tmp/reelbolt-video /keys

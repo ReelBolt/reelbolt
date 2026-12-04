@@ -142,12 +142,11 @@ public sealed class VisionShotCaptioner : IShotCaptioner
 
         if (parsed is null)
         {
-            string preview = text.Length > 500 ? text[..500] + "…" : text;
             _logger.LogWarning(
-                "Vision captioning for shot {ShotId}: all parse attempts failed. Raw response ({Length} chars): {Preview}",
-                request.ShotId, text.Length, preview);
+                "Vision captioning for shot {ShotId}: all parse attempts failed. Raw response ({Length} chars) was not usable.",
+                request.ShotId, text.Length);
             throw new InvalidOperationException(
-                $"Vision captioning for shot '{request.ShotId}' returned non-JSON or unparseable output. Raw response ({text.Length} chars): {preview}",
+                $"Vision captioning for shot '{request.ShotId}' returned non-JSON or unparseable output ({text.Length} chars).",
                 parseError);
         }
 

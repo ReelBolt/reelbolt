@@ -16,7 +16,7 @@ USER root
 # Ingest moderation samples uploaded media with the shared FfmpegModerationMediaSampler.
 # Exact Alpine ffmpeg build (infra/image-pins.env; tests keep the two equal). Kept: the ingest
 # moderation sampler (FfmpegModerationMediaSampler) runs ffmpeg in this image.
-ARG FFMPEG_ALPINE_VERSION=8.1.3-r0
+ARG FFMPEG_ALPINE_VERSION=8.1.4-r0
 RUN apk add --no-cache ffmpeg=${FFMPEG_ALPINE_VERSION}
 # Publication guard (GPL source offer): pinned version installed, free build (no libfdk_aac, no nonfree).
 RUN set -eu; \

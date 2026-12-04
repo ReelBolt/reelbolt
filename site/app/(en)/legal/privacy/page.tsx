@@ -475,7 +475,7 @@ export default function PrivacyPolicyPage() {
         copy — we do not control that retention and we name each provider we use in Section 6.
         We also send each generated voice-over line, which may be a cloned
         voice, to the same provider to time its words, and on a self-hosted voice server the
-        recordings you give for a cloned voice. A transcript's audio goes in WAV chunks, with a
+        recordings you give for a cloned voice. A transcript&apos;s audio goes in WAV chunks, with a
         language hint when one is set; a voice-over line goes whole, and a cloned-voice recording
         goes as you uploaded it, with its file name. The picture and the original video file are
         not sent. Lawful basis: performance of our contract
