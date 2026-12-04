@@ -118,6 +118,12 @@ public class MediaAnalysisController : ControllerBase
                 .OrderByDescending(r => r.UpdatedAt).FirstOrDefault();
             if (current is not null && await MediaAnalysisAccess.IsReusableAsync(_db, current, organizationId, now, ct))
             {
+                if (current.AutoUploaded)
+                {
+                    _db.MediaAnalysisRequests.Attach(current);
+                    current.AutoUploaded = false;
+                    await _db.SaveChangesAsync(ct);
+                }
                 states[kind] = await MediaAnalysisAccess.ToStateAsync(_db, current, now, ct);
                 continue;
             }
@@ -366,7 +372,7 @@ public class MediaAnalysisController : ControllerBase
             MediaAnalysisRequest? row = rows.Where(r => r.Kind == kind).OrderByDescending(r => r.UpdatedAt).FirstOrDefault();
             kinds[kind] = row is null
                 ? new MediaAnalysisKindState("none", null, null, null, null)
-                : await MediaAnalysisAccess.ToStateAsync(_db, row, now, ct);
+                : (await MediaAnalysisAccess.ToStateAsync(_db, row, now, ct)) with { AutoUploaded = row.AutoUploaded ? true : null };
         }
 
         return Ok(new MediaAnalysisStatesResponse(mediaRef, kinds));

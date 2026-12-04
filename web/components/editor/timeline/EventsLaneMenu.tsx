@@ -8,7 +8,7 @@ import type { EventsController } from './useEventsLaneController';
 
 /**
  * The Events lane's view menu in the timeline toolbar: show or hide the lane, snap to its ticks, and (when a
- * video has no events yet) find them. Finding events is free; the price line says so before anything runs.
+ * file has no current events result) find them. Finding events is free; the price line says so before anything runs.
  */
 export function EventsLaneMenu({ controller, disabled, shortcuts }: { controller: EventsController; disabled: boolean; shortcuts?: { lane?: string; snap?: string } }) {
   const t = useT('editor-timeline.eventsLane');

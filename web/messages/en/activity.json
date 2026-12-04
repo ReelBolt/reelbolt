@@ -40,7 +40,8 @@
     "open": "Open",
     "browserTitle": "ReelBolt",
     "needsReview": "{label} finished and needs your OK.",
-    "switchLabel": "Tell me when a background job finishes"
+    "switchLabel": "Tell me when a background job finishes",
+    "close": "Close"
   },
   "failure": {
     "INSUFFICIENT_CREDITS": "You do not have enough credits for this.",

@@ -140,6 +140,7 @@ export function LoudnessTargetSection({ doc, readOnly, projectId, revision, flus
         comboboxProps={{ withinPortal: true }}
         classNames={{ input: classes.touchInput }}
         className={classes.touchInput}
+        styles={{ description: { fontSize: 12 } }}
         data-testid="loudness-document-target"
       />
       {documentDriven ? (

@@ -63,15 +63,8 @@ test('every decode worker of the program monitor boots the decode module (produc
   for (const w of workers) expect(await moduleOf(w), w.url()).toBe('decode');
 });
 
-/**
- * Root cause, filed as issue #1006: in the Turbopack production build the cube-lut worker boots the DECODE worker's
- * module, so the parser never runs (the loader's ready handshake now parses on the main thread instead). The page
- * records every `{ ready: true }` a worker posts; this test is expected to fail until the cube-lut worker sends one.
- * The day #1006 lands it passes, Playwright reports the `test.fail` red, and the marker is removed.
- */
 test('the viewing LUT worker boots its own parser module (production bundle)', async ({ page, freshTimeline, openEditor, api, seed }) => {
   runOn('desktop');
-  test.fail(true, 'Turbopack prod build boots the decode worker module in the cube-lut worker (issue #1006)');
   await page.addInitScript(() => {
     const NativeWorker = window.Worker;
     const w = window as unknown as { __lutReady: number };

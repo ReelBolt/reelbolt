@@ -124,6 +124,7 @@ export function FinishNotifier({ jobs, loaded }: { jobs: ActivityJob[]; loaded: 
           id: `activity-${job.id}`,
           color: job.state === 'failed' ? 'red' : job.state === 'done' ? 'green' : review ? 'yellow' : 'gray',
           autoClose: 8000,
+          closeButtonProps: { 'aria-label': t('toast.close') },
           message: createElement(
             'span',
             null,

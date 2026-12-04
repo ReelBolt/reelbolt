@@ -227,7 +227,6 @@ export function AnchorAttachPicker({ projectId, timelineId, doc, selection, read
                   disabled={readOnly || lost}
                   onClick={() => attach(anchor)}
                   data-testid={`anchor-option-${anchor.id}`}
-                  aria-label={`${word(anchor.kind)} ${anchor.label}`}
                 >
                   <Stack gap={0} align="flex-start" style={{ flex: 1 }}>
                     <Group gap={6} wrap="nowrap">

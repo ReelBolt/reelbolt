@@ -80,6 +80,28 @@ public class MediaAnalysisApiTests
     }
 
     [Fact]
+    public async Task An_explicit_request_clears_the_upload_auto_flag_on_the_reused_row()
+    {
+        using Harness h = await Harness.CreateAsync();
+        MediaAnalysisController c = h.Controller();
+        Accepted(await c.Start(h.ProjectId, h.MediaRef, new(["silence"], null), default));
+        await h.FinishAsync(h.Published[0].RequestId, "d-auto", new MediaAnalysisKindOutcome("silence", true, "{\"ranges\":[]}", "{\"rangeCount\":0}", null, null, false));
+
+        MediaAnalysisRequest auto = await h.Db.MediaAnalysisRequests.SingleAsync();
+        auto.AutoUploaded = true;
+        await h.Db.SaveChangesAsync();
+        h.Db.ChangeTracker.Clear();
+
+        MediaAnalysisStartedResponse reused = Accepted(await c.Start(h.ProjectId, h.MediaRef, new(["silence"], null), default));
+
+        reused.States["silence"].State.Should().Be("ready", "the ready result answers the request");
+        h.Published.Should().HaveCount(1);
+        h.Db.ChangeTracker.Clear();
+        MediaAnalysisRequest stored = await h.Db.MediaAnalysisRequests.AsNoTracking().SingleAsync();
+        stored.AutoUploaded.Should().BeFalse("an explicit request takes ownership of the auto-analysed result");
+    }
+
+    [Fact]
     public async Task Bad_bodies_are_400_with_a_plain_message()
     {
         using Harness h = await Harness.CreateAsync();

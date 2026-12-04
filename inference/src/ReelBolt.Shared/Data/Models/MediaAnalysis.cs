@@ -123,6 +123,13 @@ public class MediaAnalysisRequest
 
     public Guid? RequestedByUserId { get; set; }
 
+    /// <summary>
+    /// True when the request came from the upload-time auto-analysis rather than from the editor. Such a result is still
+    /// a real analysis and shows in the Analyse tab, but the editing panels do not treat it as an analysis the person
+    /// asked for; a later explicit request for the same kind clears the flag.
+    /// </summary>
+    public bool AutoUploaded { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;

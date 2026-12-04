@@ -278,7 +278,7 @@ public static class MediaAnalysisAccess
     /// <summary>A brand-new queued row for one kind, in the shape every surface writes.</summary>
     public static MediaAnalysisRequest NewRequest(
         Guid requestId, Guid projectId, Guid organizationId, string mediaRef, string kind, string language,
-        Guid? userId, DateTime now) => new()
+        Guid? userId, DateTime now, bool autoUploaded = false) => new()
         {
             Id = Guid.NewGuid(),
             RequestId = requestId,
@@ -289,6 +289,7 @@ public static class MediaAnalysisAccess
             Language = language,
             State = MediaAnalysisStates.Queued,
             RequestedByUserId = userId,
+            AutoUploaded = autoUploaded,
             CreatedAt = now,
             UpdatedAt = now
         };

@@ -40,7 +40,8 @@
     "open": "Apri",
     "browserTitle": "ReelBolt",
     "needsReview": "{label}: completato, serve il tuo OK.",
-    "switchLabel": "Avvisami quando finisce un lavoro in background"
+    "switchLabel": "Avvisami quando finisce un lavoro in background",
+    "close": "Chiudi"
   },
   "failure": {
     "INSUFFICIENT_CREDITS": "Non hai abbastanza crediti per questa operazione.",

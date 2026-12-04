@@ -90,7 +90,7 @@ public sealed class UploadAutoAnalysis(
         foreach (string kind in FreeKindsFor(file.MimeType))
         {
             if (await IsReusableAsync(existing, kind, organizationIdValue, now, ct)) continue;
-            fresh.Add(MediaAnalysisAccess.NewRequest(requestId, file.ProjectId, organizationIdValue, mediaRef, kind, string.Empty, userId, now));
+            fresh.Add(MediaAnalysisAccess.NewRequest(requestId, file.ProjectId, organizationIdValue, mediaRef, kind, string.Empty, userId, now, autoUploaded: true));
         }
 
         if (fresh.Count > 0)
