@@ -1,4 +1,5 @@
 ---
+name: outputs-and-publishing
 description: Find, check, keep and publish a finished ReelBolt video over MCP - output links, keeping a render in the project, shapes and resolutions, post text, social reads, and what publishing is not available over MCP. Use when asked for the finished video, a download link, a vertical version, a 4K export, a post caption, or to schedule or publish.
 ---
 
@@ -8,7 +9,7 @@ A run produces **outputs**: a film, a still, a soundtrack. Over MCP you can find
 keep them as project files, and write post text. Scheduling and publishing a post are dashboard
 actions, not MCP tools.
 
-Tools are named `mcp__plugin_reelbolt_reelbolt__<ToolName>`.
+Your client shows each tool name with its own prefix; this skill uses the bare `<ToolName>`.
 
 ## Find and inspect an output
 

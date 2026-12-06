@@ -26,6 +26,12 @@ await build({
   root: repoRoot,
   logLevel: 'warn',
   clearScreen: false,
+  define: {
+    'process.env.NODE_ENV': JSON.stringify('production'),
+    'process.env.NEXT_PUBLIC_TELEMETRY_ENABLED': JSON.stringify('false'),
+    'process.env.NEXT_PUBLIC_EDITOR_PERF_TELEMETRY_RATE': 'undefined',
+    'process.env': '{}',
+  },
   build: {
     outDir,
     emptyOutDir: true,

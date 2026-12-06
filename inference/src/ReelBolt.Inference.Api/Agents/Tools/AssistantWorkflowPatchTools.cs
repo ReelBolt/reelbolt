@@ -257,6 +257,21 @@ public sealed partial class AssistantWorkflowPatchTools
             return StaleTokenErrorJson;
         }
 
+        JsonObject applied = await WritePatchAsync(plan);
+        return FenceIfCommunity(workflow, applied.ToJsonString());
+    }
+
+    /// <summary>
+    /// The one write of a patch plan: the normalized steps and the app page it produced. Shared by the
+    /// assistant's Apply and the public PATCH route, so a workflow edited over REST is exactly one the
+    /// assistant could have edited.
+    /// </summary>
+    private async Task<JsonObject> WritePatchAsync(PatchPlan plan)
+    {
+        Project project = plan.Project!;
+        WorkflowDefinition workflow = plan.Workflow!;
+        WorkflowEditDiff diff = plan.Diff!;
+
         // Save the NORMALIZED proposal ComputeDiff produced: a patch that edits a review loop's target can
         // still produce a loop that changes nothing on a repeat, and the stored graph must be the one the
         // diff (and the assistant's card) describes.
@@ -297,15 +312,15 @@ public sealed partial class AssistantWorkflowPatchTools
                 workflow, steps.Select(step => _diffService.BuildStep(workflow.Id, step)), CancellationToken.None);
         }
 
-        return FenceIfCommunity(workflow, JsonSerializer.Serialize(new
+        return new JsonObject
         {
-            workflowId = workflow.Id,
-            workflowName = workflow.Name,
-            projectId = project.Id,
-            projectName = project.Name,
-            stepCount = steps.Count,
-            changedSteps = ChangedSteps(plan.Before!, plan.After!, diff.NormalizationChanges).Count
-        }));
+            ["workflowId"] = workflow.Id,
+            ["workflowName"] = workflow.Name,
+            ["projectId"] = project.Id,
+            ["projectName"] = project.Name,
+            ["stepCount"] = steps.Count,
+            ["changedSteps"] = ChangedSteps(plan.Before!, plan.After!, diff.NormalizationChanges).Count
+        };
     }
 
     /// <summary>
@@ -393,13 +408,13 @@ public sealed partial class AssistantWorkflowPatchTools
         // The footage-sharing consent is the customer's, given in the app. Checked on the live rows at propose AND apply;
         // a clone copies what the customer already set, so it is not asked.
         // Only a grantor may keep a flip to on (the card the person allowed in the in-app chat; never over MCP); a token alone never does.
-        bool mayGrant = context.Initiator != ExecutionInitiator.Mcp
+        bool mayGrant = !context.Initiator.IsAutomation()
             && (tracked
                 ? await _mediaEgress.GrantorAsync(MediaEgressCall.FromTool(MediaEgressSurface.WorkflowEdit, context, project.Id), CancellationToken.None) is not null
                 : context.ChatApproved);
         AssistantEgressConsentGuard.Outcome egress = AssistantEgressConsentGuard.Evaluate(after, before, mayGrant);
         if (egress.Refusal is not null)
-            return new PatchPlan(Error: context.Initiator == ExecutionInitiator.Mcp ? AssistantEgressConsentGuard.McpRefusal(egress.Refusal) : egress.Refusal, Workflow: workflow);
+            return new PatchPlan(Error: context.Initiator.IsAutomation() ? AssistantEgressConsentGuard.McpRefusal(egress.Refusal) : egress.Refusal, Workflow: workflow);
         // At apply a grant must be a step the approved card listed (the stored workflow may have changed since it was shown).
         if (tracked && AssistantEgressConsentGuard.UnlistedGrantRefusal(egress, AssistantMediaEgressApproval.ListedSteps) is { } unlisted)
             return new PatchPlan(Error: unlisted, Workflow: workflow);
@@ -1097,6 +1112,13 @@ public sealed partial class AssistantWorkflowPatchTools
         if (!_confirmationTokens.Verify(OpCloneWorkflow, ClonePayload(plan), context.UserId, target.OrganizationId, confirmationToken ?? string.Empty))
             return StaleTokenErrorJson;
 
+        return FenceIfCommunity(plan.Workflow, (await WriteCloneAsync(plan, context.ThreadId)).ToJsonString());
+    }
+
+    /// <summary>The one write of a clone plan, shared by the assistant's Apply and the public clone route.</summary>
+    private async Task<JsonObject> WriteCloneAsync(ClonePlan plan, Guid? threadId)
+    {
+        Project target = plan.Target!;
         var clone = new WorkflowDefinition
         {
             Id = Guid.NewGuid(),
@@ -1108,26 +1130,52 @@ public sealed partial class AssistantWorkflowPatchTools
             // A clone of a community copy stays community (its prompts are still another user's words): the assistant's read tools
             // keep fencing it. Anything else is the assistant's own.
             CreatedVia = AssistantMarketplaceTools.CreatedViaForClone(plan.Workflow),
-            CreatedInThreadId = context.ThreadId,
+            CreatedInThreadId = threadId,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         };
         foreach (CreateWorkflowStepRequest step in plan.Steps!)
             clone.Steps.Add(_diffService.BuildStep(clone.Id, step));
         _db.WorkflowDefinitions.Add(clone);
-        _db.SaveChanges();
+        await _db.SaveChangesAsync();
 
-        return FenceIfCommunity(plan.Workflow, JsonSerializer.Serialize(new
+        return new JsonObject
         {
-            workflowId = clone.Id,
-            workflowName = clone.Name,
-            projectId = target.Id,
-            projectName = target.Name,
-            stepCount = plan.Steps.Count,
-            clonedFromWorkflowId = plan.Workflow.Id,
-            footageSharingPermissionTurnedOff = plan.EgressReset
-        }));
+            ["workflowId"] = clone.Id,
+            ["workflowName"] = clone.Name,
+            ["projectId"] = target.Id,
+            ["projectName"] = target.Name,
+            ["stepCount"] = plan.Steps.Count,
+            ["clonedFromWorkflowId"] = plan.Workflow.Id,
+            ["footageSharingPermissionTurnedOff"] = plan.EgressReset
+        };
     }
+
+    /// <summary>
+    /// The public REST twin of ApplyPatchWorkflow: same plan, same validation, same write; no confirmation
+    /// token, because a REST caller states the operations once.
+    /// </summary>
+    public async Task<WorkflowWriteResult> PatchAsync(
+        AssistantToolContext context, Guid workflowId, IReadOnlyList<WorkflowPatchOperation>? operations, CancellationToken ct)
+    {
+        PatchPlan plan = await PlanPatchAsync(context, workflowId, operations, context.ProjectId, tracked: true);
+        if (plan.Error is not null)
+            return new WorkflowWriteResult(false, plan.Error, null, WorkflowNotFoundMessage == plan.Error);
+        return new WorkflowWriteResult(true, null, await WritePatchAsync(plan), false);
+    }
+
+    /// <summary>The public REST twin of ApplyCloneWorkflow: same plan, same validation, same write, no token.</summary>
+    public async Task<WorkflowWriteResult> CloneAsync(
+        AssistantToolContext context, Guid workflowId, string? name, Guid? targetProjectId, CancellationToken ct)
+    {
+        ClonePlan plan = await PlanCloneAsync(context, workflowId, name, targetProjectId, context.ProjectId);
+        if (plan.Error is not null)
+            return new WorkflowWriteResult(false, plan.Error, null, WorkflowNotFoundMessage == plan.Error);
+        return new WorkflowWriteResult(true, null, await WriteCloneAsync(plan, context.ThreadId), false);
+    }
+
+    /// <summary>A public patch or clone: the JSON result, or the plan's refusal (already a named body).</summary>
+    public sealed record WorkflowWriteResult(bool Ok, string? ErrorJson, JsonObject? Result, bool NotFound);
 
     // ------------------------------------------------------------------
     // Token payloads

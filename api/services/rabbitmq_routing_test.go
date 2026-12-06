@@ -1,6 +1,7 @@
 package services
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -154,5 +155,39 @@ func TestAfterConsumerStartEndsStreamsOnlyAfterAReconnect(t *testing.T) {
 		}
 	default:
 		t.Fatal("a reconnect must end the open stream")
+	}
+}
+
+func TestHubRemembersTheNewestProgressOfARunningExecutionOnly(t *testing.T) {
+	h := &SSEHub{clients: map[chan WorkflowEvent]string{}, connectionsByUser: map[string]int{}}
+	if _, ok := h.LastProgress("run-1"); ok {
+		t.Fatal("nothing was published yet")
+	}
+	h.broadcast(WorkflowEvent{Type: "step.progress", ExecutionID: "run-1", Timestamp: time.Now(), Data: []byte(`{"stage":"Rendering region 1/4"}`)})
+	h.broadcast(WorkflowEvent{Type: "step.progress", ExecutionID: "run-1", Timestamp: time.Now(), Data: []byte(`{"stage":"Rendering region 2/4"}`)})
+	h.broadcast(WorkflowEvent{Type: "step.started", ExecutionID: "run-1", Timestamp: time.Now(), Data: []byte(`{}`)})
+	got, ok := h.LastProgress("run-1")
+	if !ok || string(got.Data) != `{"stage":"Rendering region 2/4"}` {
+		t.Fatalf("want the newest progress, got %+v ok=%v", got, ok)
+	}
+	if _, ok := h.LastProgress("run-2"); ok {
+		t.Fatal("another execution has no progress")
+	}
+	h.broadcast(WorkflowEvent{Type: "execution.completed", ExecutionID: "run-1", Timestamp: time.Now(), Data: []byte(`{}`)})
+	if _, ok := h.LastProgress("run-1"); ok {
+		t.Fatal("a finished execution keeps nothing")
+	}
+}
+
+func TestHubKeepsAtMostAFixedNumberOfRememberedProgress(t *testing.T) {
+	h := &SSEHub{clients: map[chan WorkflowEvent]string{}, connectionsByUser: map[string]int{}}
+	for i := 0; i < maxRememberedProgress+10; i++ {
+		h.broadcast(WorkflowEvent{Type: "step.progress", ExecutionID: fmt.Sprintf("run-%d", i), Timestamp: time.Unix(int64(i), 0), Data: []byte(`{}`)})
+	}
+	if len(h.lastProgress) != maxRememberedProgress {
+		t.Fatalf("want %d remembered, got %d", maxRememberedProgress, len(h.lastProgress))
+	}
+	if _, ok := h.LastProgress("run-0"); ok {
+		t.Fatal("the oldest entry should have been evicted")
 	}
 }

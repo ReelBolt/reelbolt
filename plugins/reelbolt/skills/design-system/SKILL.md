@@ -1,11 +1,12 @@
 ---
+name: design-system
 description: Read and change a ReelBolt project's brand design system (colours, fonts, tagline, product profile) and decide pending design changes through the design-system MCP tools. Use when asked about a project's brand, to set new brand colours or fonts, to read the product profile, or to approve or reject a pending design change.
 ---
 
 # Work with a project's design system
 
 The design system is the project's brand: colours, fonts, tagline, and the guidance a workflow uses
-to make graphics and titles match. Tools are named `mcp__plugin_reelbolt_reelbolt__<ToolName>`. All
+to make graphics and titles match. Your client shows each tool name with its own prefix; this skill uses the bare `<ToolName>`. All
 four take an optional `projectId` (or use `context.projectId`).
 
 | Tool | Writes? | Use it to |
@@ -52,3 +53,8 @@ canonical `changeName`, the project and the resulting `versionNumber`/`state`.
 
 Reading, listing and saving a draft are free (no model call). Deciding a change is free. Applying
 the brand to a render happens in the run and is priced with the run.
+
+## Long documents
+
+When the document is long (many steps, many layers, a whole design system), upload it once and pass
+`payloadFileId` instead of writing it in the call. See the `big-payloads` skill.

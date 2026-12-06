@@ -5,4 +5,4 @@ package services
 // the templates render {{.FooterNote}}, the mailer fills that field from this
 // constant, and infra/scripts/check-version.sh greps the literal below so the
 // footer cannot drift from the rest of the release.
-const ProductFooterNote = "ReelBolt 0.5.0 — public alpha. Expect rough edges; things may change."
+const ProductFooterNote = "ReelBolt 0.6.0 — public alpha. Expect rough edges; things may change."

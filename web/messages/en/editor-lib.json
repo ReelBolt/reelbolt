@@ -712,7 +712,7 @@
     "selectMedia": "Select a video or sound clip first.",
     "alreadySpeed": "The clip is already at that speed.",
     "retimeLabel": "Retime {rate}x",
-    "pictureSoundSilent": "The sound of a clip on a picture track is not played. Use Extract audio, then set the volume there.",
+    "pictureSoundSilent": "The sound of a clip on a picture track is not played. Use Separate audio from this clip, then set its volume there.",
     "setVolume": "Set volume"
   },
   "deferred": {
@@ -1013,6 +1013,8 @@
     "simpleFallback": "Simple preview: {reason} Your edits are still exact in the final render.",
     "simpleDefaultReason": "one clip at a time, from its small copy.",
     "lineWithTitle": "{title}: {reason}",
+    "noTransparency": "this video has no transparency; it hides everything below",
+    "alphaLost": "alpha was present and was lost here",
     "reducedQuality": "Reduced quality: {reason}",
     "verdictNotReady": "Preview not ready",
     "verdictRender": "Render required ({n})",

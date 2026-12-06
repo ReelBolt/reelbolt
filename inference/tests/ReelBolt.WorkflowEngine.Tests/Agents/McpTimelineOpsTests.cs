@@ -65,13 +65,14 @@ public sealed class McpTimelineOpsTests
         Guid sourceFile = Guid.NewGuid();
         Project row = new() { Id = project, Name = "P", OrganizationId = Guid.Empty };
         db.Projects.Add(row);
+        string storageKey = $"projects/{project}/shoot.mp4";
         db.ProjectFiles.Add(new ProjectFile
         {
             Id = sourceFile,
             ProjectId = project,
             Project = row,
             OriginalFileName = "shoot.mp4",
-            StorageKey = $"projects/{project}/shoot.mp4",
+            StorageKey = storageKey,
             MimeType = "video/mp4",
             SizeBytes = 1,
             UploadedAt = DateTime.UtcNow,
@@ -382,6 +383,51 @@ public sealed class McpTimelineOpsTests
         undone.Applied.Should().BeTrue($"{op}'s undo must apply");
         JsonNode.DeepEquals(before, JsonSerializer.SerializeToNode(undone.Document, EditTimelineJson.Options))
             .Should().BeTrue($"{op}'s returned inverse must restore the prior document exactly");
+    }
+
+    [Fact]
+    public async Task An_MCP_placed_video_with_audio_gets_a_linked_companion_and_is_muted()
+    {
+        using InferenceApiDbContext db = Db();
+        Guid user = Guid.NewGuid(), project = Guid.NewGuid();
+        (Guid timelineId, string beforeJson) = await SeedAsync(db, project);
+        string mediaKey = $"projects/{project}/shoot.mp4";
+        db.MediaDerivatives.Add(new MediaDerivative
+        {
+            Id = Guid.NewGuid(),
+            ProjectId = project,
+            SourceStorageKey = mediaKey,
+            Kind = MediaDerivativeKind.Proxy,
+            StorageKey = $"projects/{project}/proxy.mp4",
+            CacheKey = "k",
+            SourceProbeJson = new MediaSourceProbe(1000, 30, 1, 1920, 1080, "h264", "aac", "mp4", 2, 48000, null, true).ToJson(),
+        });
+        await db.SaveChangesAsync();
+        AssetRef asset = JsonSerializer.Deserialize<EditTimeline>(beforeJson, EditTimelineJson.Options)!
+            .Tracks.SelectMany(t => t.Items).OfType<MediaClip>().First().AssetRef;
+        Guid placed = Guid.Parse("99999999-9999-4999-8999-999999999999");
+        JsonObject op = new()
+        {
+            ["type"] = "insert",
+            ["trackId"] = TrackV2.ToString(),
+            ["index"] = 0,
+            ["item"] = ItemNode(new MediaClip(placed, "placed", 400, 500, asset)),
+        };
+
+        JsonObject staged = await CallAsync(Factory(db, project), user, project, McpTimelineCatalog.ApplyTimelineOps,
+            new() { ["baseRevision"] = 1, ["ops"] = OpsArray([op]) });
+        staged["ok"]!.GetValue<bool>().Should().BeTrue(staged.ToJsonString());
+        JsonObject applied = await CallAsync(Factory(db, project), user, project, McpTimelineCatalog.ApplyTimelineChanges,
+            new() { ["baseRevision"] = 1 });
+        applied["ok"]!.GetValue<bool>().Should().BeTrue(applied.ToJsonString());
+
+        EditTimeline document = JsonSerializer.Deserialize<EditTimeline>(
+            (await db.EditTimelines.AsNoTracking().SingleAsync(t => t.Id == timelineId)).DocumentJson, EditTimelineJson.Options)!;
+        MediaClip picture = document.Tracks.SelectMany(t => t.Items).OfType<MediaClip>().Single(c => c.Id == placed);
+        picture.Audio.Should().Be("muted");
+        picture.LinkId.Should().NotBeNullOrEmpty();
+        document.Tracks.Where(t => t.Kind == TrackKind.Audio).SelectMany(t => t.Items).OfType<MediaClip>()
+            .Should().ContainSingle(c => c.LinkId == picture.LinkId && c.RecordIn == 400 && c.RecordOut == 500);
     }
 
     [Fact]

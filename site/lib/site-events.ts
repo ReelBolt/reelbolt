@@ -38,6 +38,7 @@ const STATIC_PAGE_KEYS: ReadonlyMap<string, string> = new Map([
   ['/contact', 'contact'],
   ['/recipes', 'recipes'],
   ['/runner', 'runner'],
+  ['/download', 'download'],
   ['/blog', 'blog'],
 ]);
 

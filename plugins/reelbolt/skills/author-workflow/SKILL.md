@@ -1,12 +1,12 @@
 ---
+name: author-workflow
 description: Build or change a ReelBolt workflow through the ReelBolt MCP tools - prefer a built-in recipe (template) over a custom graph; validate, then save in one call after the user confirms, then run. Use when asked to build, edit, copy or run a ReelBolt workflow.
 ---
 
 # Author and run a ReelBolt workflow
 
-Build a workflow from a description, or edit an existing one, with the ReelBolt MCP tools. The
-server is registered as `reelbolt`, so in this session its tools are named
-`mcp__plugin_reelbolt_reelbolt__<ToolName>`.
+Build a workflow from a description, or edit an existing one, with the ReelBolt MCP tools.
+Your client shows each tool name with its own prefix; this skill uses the bare `<ToolName>`.
 
 Every call can carry the page context in a single optional `context` argument (see the
 `inspect-run` skill). Populate at least `context.projectId`; project-scoped tools also accept a
@@ -92,3 +92,8 @@ cloning, and the custom-graph details.
 
 Say what changed in the user's terms: the workflow name, the steps added, removed or edited, and what
 still needs doing before it can run. Relay validation and lint text as it came back.
+
+## Long documents
+
+When the document is long (many steps, many layers, a whole design system), upload it once and pass
+`payloadFileId` instead of writing it in the call. See the `big-payloads` skill.

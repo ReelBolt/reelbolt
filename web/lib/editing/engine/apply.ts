@@ -59,6 +59,7 @@ import {
   AUDIO_RANGES,
   BLEND_MODES,
   CHANNEL_MAPS,
+  CLIP_AUDIO_STATES,
   DENOISE_KINDS,
   LEVELER_KINDS,
   MAX_BUSES,
@@ -1009,6 +1010,9 @@ function assertItemShape(item: Item, path: string, segmentationTracks?: Segmenta
     }
     if (fields.linkId !== undefined && fields.linkId !== null && !isLinkId(fields.linkId)) {
       throw new EditEngineError(`${path}.linkId must be 1-64 letters, digits, '-' or '_'`);
+    }
+    if (fields.audio !== undefined && fields.audio !== null && (typeof fields.audio !== 'string' || !CLIP_AUDIO_STATES.includes(fields.audio))) {
+      throw new EditEngineError(`${path}.audio '${String(fields.audio)}' is not in the clip-audio catalogue`);
     }
     // P3: the camera profile is a closed word. null means no transform, so only a present value is
     // checked; a non-string cannot be a profile id and is refused the same way.
@@ -2293,6 +2297,10 @@ function assertPropertyValue(key: PropertyKey, value: PropertyValue): void {
       if (value === null) return;
       if (!isLinkId(value)) fail("null or 1-64 letters, digits, '-' or '_'");
       return;
+    case 'audio':
+      if (value === null) return;
+      if (typeof value !== 'string' || !CLIP_AUDIO_STATES.includes(value)) fail('a clip-audio word from the catalogue');
+      return;
     case 'inputProfile':
       if (value === null) return;
       if (!isCameraProfileId(value)) fail('null or a camera profile from the catalogue');
@@ -3132,8 +3140,9 @@ function applySetTrackProperty(doc: EditTimeline, op: SetTrackProperty): { doc: 
     throw new EditEngineError(`'${String(value)}' is not a legal value for track property '${op.key}' (${shape})`, 'setTrackProperty');
   }
 
-  // Unlocking is the one edit a locked track must accept, or a lock could never be undone.
-  const track = op.key === 'locked' ? findTrack(doc, op.trackId, 'setTrackProperty').track : requireTrack(doc, op.trackId, 'setTrackProperty');
+  const track = op.key === 'locked' || op.key === 'enabled'
+    ? findTrack(doc, op.trackId, 'setTrackProperty').track
+    : requireTrack(doc, op.trackId, 'setTrackProperty');
   const fields = track as unknown as Record<string, unknown>;
   // An absent optional key is restored as absent (`undefined` removes), never as an explicit null.
   const previous = hasOwn(fields, op.key) ? fields[op.key] : undefined;

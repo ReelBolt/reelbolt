@@ -459,7 +459,7 @@ public sealed class AssistantSocialTools
     // ---------------------------------------------------------------------------------------------------
 
     private static string? Blocked(AssistantToolContext context) =>
-        context.Initiator == ExecutionInitiator.Mcp ? JsonSerializer.Serialize(new { error = McpRefusal })
+        context.Initiator.IsAutomation() ? JsonSerializer.Serialize(new { error = McpRefusal })
         : context.FromWake ? JsonSerializer.Serialize(new { error = WakeRefusal })
         : null;
 

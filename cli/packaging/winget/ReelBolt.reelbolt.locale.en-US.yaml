@@ -1,0 +1,12 @@
+PackageIdentifier: ReelBolt.reelbolt
+PackageVersion: {{VERSION}}
+PackageLocale: en-US
+Publisher: ReelBolt
+PackageName: reelbolt
+PackageUrl: https://reelbolt.ai
+ShortDescription: Command line for the ReelBolt public API.
+License: AGPL-3.0-only
+LicenseUrl: https://github.com/ReelBolt/reelbolt/blob/master/LICENSE
+Moniker: reelbolt
+ManifestType: defaultLocale
+ManifestVersion: 1.12.0

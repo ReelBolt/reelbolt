@@ -1,4 +1,5 @@
 ---
+name: cut-from-footage
 description: Cut a long piece of footage down to its good parts over MCP - read the analysis (words, shots, silences, events, beats, gaps), keep the lines worth keeping, cut by blade and ripple delete, and close or trim silences. Use when asked to shorten a recording, remove mistakes or silence, pick the best takes, or tighten a rough cut.
 ---
 
@@ -7,7 +8,7 @@ description: Cut a long piece of footage down to its good parts over MCP - read 
 You cut by **what is said and shown**, using the stored analysis. The tools take ids, frames and
 the editor's own edit ops; they never ask you to guess a time.
 
-Tools are named `mcp__plugin_reelbolt_reelbolt__<ToolName>`.
+Your client shows each tool name with its own prefix; this skill uses the bare `<ToolName>`.
 
 ## Read the footage
 

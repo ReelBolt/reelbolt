@@ -7,7 +7,7 @@ import { Suspense } from 'react';
 import { Chakra_Petch, JetBrains_Mono } from 'next/font/google';
 import type { Viewport } from 'next';
 import { ColorSchemeScript, MantineProvider } from '@mantine/core';
-import { Notifications } from '@mantine/notifications';
+import { AppNotifications } from '@/components/shell/AppNotifications';
 import { DeletionCancelledNotice } from '@/components/auth/DeletionCancelledNotice';
 import { APP_NAME, routeTitle } from '@/lib/metadata';
 import { PRODUCT_VERSION } from '@/lib/version';
@@ -108,7 +108,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body>
         <IntlProvider locale={locale} messages={messagesFor(locale)}>
         <MantineProvider theme={theme} defaultColorScheme="auto">
-          <Notifications position="top-right" />
+          <AppNotifications />
           {/* Reads ?deletion=cancelled, which a Google/GitHub sign-in that cancelled a pending
               account deletion lands with; on every page because that landing page varies. */}
           <Suspense fallback={null}>

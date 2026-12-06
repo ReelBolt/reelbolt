@@ -1,4 +1,5 @@
 ---
+name: when-something-refuses
 description: What a ReelBolt refusal means and what to do next - the refusal codes an MCP call returns, the sentence to say back, and the fix. Use when a ReelBolt call answers ok:false, an error, a 4xx, an insufficient-scope or credits message, or when the user asks why something was refused.
 ---
 
@@ -18,7 +19,7 @@ never helps. Only a few are transport-level errors (unknown tool, scope, admin t
   stageable yet.
 - Plain text with `isError: true` — the call could not run at all (scope, admin tools, the
   per-call ceiling, the tool does not exist).
-- HTTP `404` — the tool name is unknown (an old `Propose*`/`Apply*` name is not an MCP tool). A
+- HTTP `404` — the tool name is unknown (an old `Propose*`/`Apply*` name is not an MCP tool; the one `Apply*` name that is, besides the timeline tools, is `ApplyPictureOps`). A
   foreign or missing id is the tool's own `not_found` result, not an HTTP 404.
 
 ## The codes you will meet
@@ -50,7 +51,7 @@ never helps. Only a few are transport-level errors (unknown tool, scope, admin t
 | `PLAN_NOT_ENTITLED` (with `feature`) | the workspace's plan lacks that capability | Name the feature in plain words, from `feature` (for example `resolution`, `video_generation`, `avatars`, `audio_generation`, `social_publishing`, `audio_cleanup`, `video_enhance`, `avatar_objects`). Do not work around it. |
 | `RUN_RATE_LIMITED`, `REVISION_RATE_LIMITED`, `PROPOSAL_RATE_LIMITED` | too many runs/proposals this hour | Say how long to wait; wait, or start it in the dashboard. |
 | `egress_consent_is_the_customers` | a write tried to turn on sending footage out | Do not retry. Tell the person to switch it on in the app for that step. |
-| `media_egress_not_allowed` | a per-call media permission over MCP, but the account has not let connected tools send media | Tell the person to turn on "Let connected tools (MCP) allow sending my media to outside AI model providers (other companies)" on the "Media and connected tools (MCP)" card in Settings > Security (the refusal text may say "Settings > Assistant", the same card), or allow it in the editor. |
+| `media_egress_not_allowed` | a per-call media permission (`allowMediaEgress`) over MCP, but the account setting `mcp_media_egress_enabled` is off | Tell the person to turn on "Let connected tools (MCP) allow sending my media to outside AI model providers (other companies)" on the "Media and connected tools (MCP)" card in Settings > Security (the refusal text may say "Settings > Assistant", the same card), or allow it in the editor. |
 | `APP_INPUT_MISSING`, `APP_INPUT_INVALID`, `APP_INPUT_MODEL_UNAVAILABLE`, `APP_INPUT_MODEL_NOT_IN_PLAN` (with `inputId`) | an app field was missing, invalid, or names a model not offered | Fill `brief.inputs` with a value from the app's own field list; name the field in `inputId`. |
 | `APP_MANIFEST_INVALID` | an app page names an input no step can read | Fix the manifest; never hand the checker a field it cannot use. |
 | `WL015` (in `needsBeforeRunning` or findings) | media consent is off for a step that needs it | It is the person's switch in the app. Relay it. |
@@ -61,9 +62,13 @@ never helps. Only a few are transport-level errors (unknown tool, scope, admin t
 | `BRIEF_FIELD_NOT_CHANGEABLE`, `BRIEF_FIELD_NOT_USED` | a run setting cannot be changed in a change request, or the run does not read it | Change it in a new run, or drop it. |
 | `APP_INPUTS_STALE`, `INPUT_CHANGES_BRANCH`, `APP_INPUT_NOT_USED` | a field changed since the step was made, or the field is on another branch | Start a new run, or change only a field this path uses. |
 | `PAID_TOOLS_OFF` | `AskSpecialist` was called while the account's "allow paid tools" setting is off | Tell the person to turn on "allow paid tools" in their MCP settings; offer a free path meanwhile. |
-| `MCP_ADMIN_TOOLS_DISABLED` | the tool is an admin tool and the account's setting is off | It is not available; the person's administrator can enable it, then reconnect. |
+| `MCP_ADMIN_TOOLS_DISABLED` | the tool is an admin tool and `mcp_admin_tools_enabled` is off for the account | It is not available; the person's administrator can enable it, then reconnect. |
+| `PAYLOAD_FILE_NOT_FOUND`, `PAYLOAD_FILE_UNAVAILABLE`, `PAYLOAD_FILE_NOT_TEXT`, `PAYLOAD_FILE_TOO_LARGE`, `PAYLOAD_FILE_INVALID_JSON` | the `payloadFileId` file is missing, held, not text, over 1 MiB, or not a JSON object | Fix or re-upload the file, or pass the arguments inline; see `big-payloads`. Nothing ran. |
+| `PAYLOAD_KEY_CONFLICT`, `PAYLOAD_KEY_NOT_ALLOWED` | the file sets a key also passed inline, a key the tool does not take, or `confirmationToken`, `context`, `payloadFile`, `payloadFileId` | Give each argument in one place and remove the forbidden key. |
+| `PAYLOAD_PATH_OUTSIDE_ROOT` | (stdio) the `payloadFile` path leaves `REELBOLT_MCP_PAYLOAD_ROOT` | Move the file under that root. |
+| `PAYLOAD_FILE_UNSUPPORTED_ON_HTTP` | (HTTP) `payloadFile` was sent | Use `BeginUpload`, `PUT`, `CompleteUpload` and pass `payloadFileId`. |
 | `insufficient_scope` | the OAuth grant does not include this tool | Reconnect and approve the assistant-tools scope. |
-| `unknown tool` (HTTP 404) | the name is not in the catalog | Check the skill's exact tool name; an old `Propose*`/`Apply*` name is not an MCP tool. |
+| `unknown tool` (HTTP 404) | the name is not in the catalog | Check the skill's exact tool name; an old `Propose*`/`Apply*` name is not an MCP tool (`ApplyPictureOps` and the timeline tools are). |
 | The per-call ceiling message (`isError: true`) | one call used the most model usage it may | Split the work into smaller calls. |
 
 ## Rules

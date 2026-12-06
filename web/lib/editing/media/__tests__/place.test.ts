@@ -94,8 +94,9 @@ describe('buildPlaceOps', () => {
     const audio = next.tracks.filter((t) => t.kind === 'audio').flatMap((t) => t.items);
     expect(audio).toHaveLength(1);
     expect(audio[0]).toMatchObject({ recordIn: 200, recordOut: 260 });
-    const pic = next.tracks[0].items.find((i) => i.id === r.clipId) as { linkId?: string };
+    const pic = next.tracks[0].items.find((i) => i.id === r.clipId) as { linkId?: string; audio?: string };
     expect((audio[0] as { linkId?: string }).linkId).toBe(pic.linkId);
+    expect(pic.audio).toBe('mix');
   });
 
   it('with no usable track says so in plain words', () => {

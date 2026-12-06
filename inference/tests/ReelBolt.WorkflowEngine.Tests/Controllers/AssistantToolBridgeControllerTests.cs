@@ -375,11 +375,11 @@ public class AssistantToolBridgeControllerTests
 
         catalog.Tools.Should().NotBeEmpty();
         catalog.Tools.Select(t => t.Name).Should().BeEquivalentTo(expected.Select(t => t.Name));
-        catalog.Tools.Should().HaveCount(expected.Count).And.HaveCount(101);
+        catalog.Tools.Should().HaveCount(expected.Count).And.HaveCount(113);
         catalog.Tools.Select(t => t.Name).Should().OnlyHaveUniqueItems("a tool name is unique in the set");
         catalog.Tools.Should().NotContain(t =>
             t.Name.StartsWith("Propose", StringComparison.Ordinal)
-            || t.Name.StartsWith("Apply", StringComparison.Ordinal));
+            || t.Name.StartsWith("Apply", StringComparison.Ordinal) && t.Name != "ApplyPictureOps");
 
         foreach (McpToolDescriptor descriptor in expected)
         {

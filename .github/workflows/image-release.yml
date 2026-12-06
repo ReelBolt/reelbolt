@@ -1,6 +1,6 @@
 name: Image release
 
-# Publishes the container images for a release tag (v<VERSION>, for example v0.5.0):
+# Publishes the container images for a release tag (v<VERSION>, for example v0.6.0):
 # ghcr.io/<owner>/reelbolt-<name>:<version> and :<sha>, with the BuildKit SBOM and provenance and a
 # keyless cosign signature. No floating tag is pushed (alpha policy).
 # The image matrix and the publish steps mirror the `docker` / `docker-publish` jobs of ci.yml (YAML

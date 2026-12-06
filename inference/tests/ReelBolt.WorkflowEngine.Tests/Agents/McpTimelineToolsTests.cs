@@ -46,7 +46,7 @@ namespace ReelBolt.WorkflowEngine.Tests.Agents;
 /// <summary>S28: the shared timeline tools over MCP: catalog, annotations, authorization, staging into the change set, caps, fencing.</summary>
 public sealed class McpTimelineToolsTests
 {
-    private sealed class FakeAccess(Dictionary<Guid, ProjectPermission> grants, Guid organizationId = default) : IProjectAccessService
+    internal sealed class FakeAccess(Dictionary<Guid, ProjectPermission> grants, Guid organizationId = default) : IProjectAccessService
     {
         public Task<ProjectAccessResult> GetAsync(Guid projectId, ProjectPermission permission, CancellationToken ct)
         {
@@ -60,7 +60,7 @@ public sealed class McpTimelineToolsTests
         public ProjectAccessOutcome AuthorizeOrganization(ProjectPermission permission) => ProjectAccessOutcome.Found;
     }
 
-    private static InferenceApiDbContext Db() =>
+    internal static InferenceApiDbContext Db() =>
         new(new DbContextOptionsBuilder<InferenceApiDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString())
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
 
@@ -85,7 +85,7 @@ public sealed class McpTimelineToolsTests
 
     private static McpTimelineToolFactory FactoryFor(InferenceApiDbContext db, Guid project, Guid organization) =>
         new(db, new FakeAccess(new() { [project] = ProjectPermission.Edit }, organization), new McpTimelineSessions(), NullLogger<McpTimelineToolFactory>.Instance);
-    private static McpTimelineToolFactory FactoryWithStorage(InferenceApiDbContext db, IFileStorageService storage, params (Guid Project, ProjectPermission Permission)[] grants) =>
+    internal static McpTimelineToolFactory FactoryWithStorage(InferenceApiDbContext db, IFileStorageService storage, params (Guid Project, ProjectPermission Permission)[] grants) =>
         new(db, new FakeAccess(grants.ToDictionary(g => g.Project, g => g.Permission)), new McpTimelineSessions(), NullLogger<McpTimelineToolFactory>.Instance, storage);
 
     private static async Task<JsonObject> CallAsync(McpTimelineToolFactory factory, Guid user, Guid? project, string tool, Dictionary<string, object?> args)
@@ -1209,7 +1209,7 @@ public sealed class McpTimelineToolsTests
         (await db.EditTimelineChangeSets.CountAsync()).Should().Be(0);
     }
 
-    private static ProjectFile ProjectFileOf(Guid projectId, string name, string storageKey) =>
+    internal static ProjectFile ProjectFileOf(Guid projectId, string name, string storageKey) =>
         new()
         {
             Id = Guid.NewGuid(),
@@ -1221,7 +1221,7 @@ public sealed class McpTimelineToolsTests
             UploadedAt = DateTime.UtcNow
         };
 
-    private static async Task<WorkflowStepResult> SeedRunAsync(InferenceApiDbContext db, Guid projectId, string manifestKey)
+    internal static async Task<WorkflowStepResult> SeedRunAsync(InferenceApiDbContext db, Guid projectId, string manifestKey)
     {
         WorkflowDefinition definition = new()
         {
@@ -1262,7 +1262,7 @@ public sealed class McpTimelineToolsTests
         return result;
     }
 
-    private static TimelineManifest ManifestOf(Guid projectId, Guid executionId, string videoKey) =>
+    internal static TimelineManifest ManifestOf(Guid projectId, Guid executionId, string videoKey) =>
         new(
             Version: 1,
             ProjectId: projectId,
@@ -1292,7 +1292,7 @@ public sealed class McpTimelineToolsTests
                 ])
             ]);
 
-    private static IFileStorageService StorageWith(Guid projectId, string key, string content)
+    internal static IFileStorageService StorageWith(Guid projectId, string key, string content)
     {
         Mock<IFileStorageService> storage = new();
         storage.Setup(s => s.DownloadAsync(projectId, key, It.IsAny<CancellationToken>()))

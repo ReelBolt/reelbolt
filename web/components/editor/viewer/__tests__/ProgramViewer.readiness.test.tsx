@@ -143,6 +143,17 @@ describe('viewer readiness (R04.1)', () => {
     expect(Number(frame.style.zIndex)).toBeGreaterThan(2);
   });
 
+  it('an original on screen says a lighter copy is being prepared, and not once the playhead is past it', () => {
+    const readiness = new ReadinessStore();
+    const { rerender } = render(<Harness readiness={readiness} lighterCopyFor={(clip) => clip.id === 'c1'} playheadFrame={10} />);
+    expect(screen.getByTestId('readiness-label').textContent).toBe('Preparing a lighter copy');
+    expect(screen.getByTestId('readiness-chip').getAttribute('data-state')).toBe('preparing');
+    rerender(<Harness readiness={readiness} lighterCopyFor={(clip) => clip.id === 'c1'} playheadFrame={350} />);
+    expect(screen.queryByTestId('readiness-chip')).toBeNull();
+    rerender(<Harness readiness={readiness} lighterCopyFor={() => false} playheadFrame={10} />);
+    expect(screen.queryByTestId('readiness-chip')).toBeNull();
+  });
+
   it('the chip lists every picture source and Prepare all is offered', () => {
     const readiness = new ReadinessStore();
     const onPrepareAll = vi.fn();

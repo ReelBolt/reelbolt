@@ -32,9 +32,11 @@ public sealed class RunOutputsController(
     IConfiguration configuration,
     PublishModeration? publishModeration = null) : PublicApiControllerBase
 {
+    [PublicOperationId("runs.outputs")]
+    [PublicApiExample(200, """[{"stepResultId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","stepOrder":1,"kind":"example","fileName":"example","sizeBytes":1,"durationSec":1.5,"createdAt":"2026-12-06T10:00:00Z"}]""")]
     [HttpGet("projects/{projectId:guid}/runs/{runId:guid}/outputs")]
     [RequireScope(ApiScopes.OutputsRead)]
-    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(IReadOnlyList<PublicOutputView>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> List(Guid projectId, Guid runId, CancellationToken ct)
@@ -75,11 +77,13 @@ public sealed class RunOutputsController(
         return Ok(data);
     }
 
+    [PublicOperationId("outputs.link.create")]
+    [PublicApiExample(200, """{"url":"https://example.com/file","expiresAt":"2026-12-06T10:00:00Z"}""")]
     [HttpPost("projects/{projectId:guid}/outputs/{stepResultId:guid}/link")]
     // Accepted by Security (L16): a POST that mints a read link and changes no state, so outputs.read is the right scope.
     [RequireScope(ApiScopes.OutputsRead)]
-    [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(typeof(PublicOutputLinkView), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PublicApiErrorEnvelope), StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]

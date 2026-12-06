@@ -119,17 +119,30 @@ describe('Audio sheet', () => {
 describe('Audio sheet: selected clip volume', () => {
   it('shows only the volume section for the selected clip, not the whole clip sheet', () => {
     const setVolume = vi.fn(() => null);
-    const clip = { item: {}, name: 'Interview', isMedia: true, onPictureTrack: false, speed: 1, volumePercent: 80, linked: false };
+    const clip = { item: {}, name: 'Interview', isMedia: true, onPictureTrack: false, speed: 1, volumePercent: 80, linked: false, audio: 'mix' as const };
     render(
       <MantineProvider>
         <AudioSheet doc={mixDoc()} readOnly={false} actions={actions({ clip, setVolume } as unknown as Partial<PhoneActions>)} flags={() => ({ enabled: true, mute: false, solo: false, locked: false })} onToggle={vi.fn()} onApply={vi.fn()} onGain={vi.fn()} voiceover={null} />
       </MantineProvider>,
     );
     expect(screen.getByTestId('phone-volume-readout').textContent).toContain('80%');
-    fireEvent.click(screen.getByTestId('phone-volume-mute'));
-    expect(setVolume).toHaveBeenCalledWith(0);
+    fireEvent.click(screen.getByTestId('phone-volume-reset'));
+    expect(setVolume).toHaveBeenCalledWith(100);
+    expect(screen.queryByTestId('phone-volume-mute')).toBeNull();
     expect(screen.queryByTestId('clip-sheet')).toBeNull();
     expect(screen.queryByTestId('speed-sheet')).toBeNull();
+  });
+
+  it('the audio mute toggle asks for the resolved sound to be muted', () => {
+    const setAudioMute = vi.fn(() => null);
+    const clip = { item: {}, name: 'Interview', isMedia: true, onPictureTrack: false, speed: 1, volumePercent: 80, linked: false, audio: 'mix' as const };
+    render(
+      <MantineProvider>
+        <AudioSheet doc={mixDoc()} readOnly={false} actions={actions({ clip, setAudioMute } as unknown as Partial<PhoneActions>)} flags={() => ({ enabled: true, mute: false, solo: false, locked: false })} onToggle={vi.fn()} onApply={vi.fn()} onGain={vi.fn()} voiceover={null} />
+      </MantineProvider>,
+    );
+    fireEvent.click(screen.getByTestId('phone-volume-audio-mute'));
+    expect(setAudioMute).toHaveBeenCalledWith(true);
   });
 });
 

@@ -8,8 +8,13 @@
  *
  * Decision (per play): the first `WARMUP_SEC` of slots are not judged. After that, over windows of `WINDOW_SEC`, a
  * window is bad when more than `DROP_FRACTION` of its slots were skipped in at least `MIN_DROP_EVENTS` separate skips
- * (one isolated stall is not a slow device). `STRIKES` bad windows in a row step the size down one level. Within a
- * play the size never steps back up (no oscillation). What was learned is kept for the next play: a device that had to
+ * (one isolated stall is not a slow device). `STRIKES` bad windows in a row step the size down one level. After
+ * `STEP_UP_CLEAN_WINDOWS` clean windows in a row at a reduced size the size steps one level back up within the same
+ * play; every step-up that is followed by a step-down doubles the clean run the next step-up needs, so a device
+ * that cannot hold the larger size cycles ever more slowly (at most `MAX_STEP_UP_BACKOFF` times the base run). A step-up that
+ * holds `STEP_UP_TRUST_WINDOWS` clean windows is trusted and the wait starts over. A loop wrap or a seek during play
+ * ({@link ResolutionGovernor.resumePlay}) keeps all of this; only a new play from stopped ({@link ResolutionGovernor.beginPlay}) starts it over. A window that must not be judged (a hidden tab, a
+ * seek) is dropped with {@link ResolutionGovernor.discardWindow}. What was learned is kept for the next play: a device that had to
  * go to half size starts the next play at half size instead of stuttering through the same seconds again. After
  * `CLEAN_WINDOWS_TO_RECOVER` clean windows in a row at a reduced size, the NEXT play starts one level higher.
  *
@@ -27,6 +32,12 @@ export const STRIKES = 2;
 export const CLEAN_FRACTION = 0.01;
 /** This many clean windows in a row (30 s) at a reduced size let the next play try one level higher. */
 export const CLEAN_WINDOWS_TO_RECOVER = 20;
+/** Clean windows in a row (6 s) at a reduced size before the size steps one level up inside the same play. */
+export const STEP_UP_CLEAN_WINDOWS = 4;
+/** The longest wait a failed step-up can earn: this many times {@link STEP_UP_CLEAN_WINDOWS}. */
+export const MAX_STEP_UP_BACKOFF = 8;
+/** A step-up that holds this many clean windows in a row is trusted: the next drop starts the wait over. */
+export const STEP_UP_TRUST_WINDOWS = 20;
 /** The picture is never drawn with a long side under this many pixels. */
 export const MIN_LONG_SIDE = 256;
 
@@ -39,6 +50,11 @@ export class ResolutionGovernor {
   private clean = 0;
   private recover = false;
   private warmupLeft = -1;
+  private upRun = 0;
+  private backoff = 1;
+  private justStepped = false;
+  private held = 0;
+  private gapPending = false;
 
   /**
    * `fps`: the timeline rate (sizes the windows). `fullLongSide`: the long side of the full playback size, so the
@@ -73,9 +89,23 @@ export class ResolutionGovernor {
     this.events = 0;
     this.strikes = 0;
     this.clean = 0;
+    this.upRun = 0;
+    this.backoff = 1;
+    this.justStepped = false;
+    this.held = 0;
+    this.gapPending = false;
     this.warmupLeft = -1;
     // The full size changed (a smaller viewer, another quality pick): a level that is now under the floor is lifted.
     while (this.level > 0 && this.fullLongSide() * SCALE_STEPS[this.level] < MIN_LONG_SIDE) this.level -= 1;
+  }
+
+  /**
+   * Playback restarts at once (a loop wrap, a seek during play): the windows restart and the second after it is not
+   * judged, but the clean run, the wait a failed step-up earned and the strikes are kept.
+   */
+  resumePlay(): void {
+    this.discardWindow();
+    this.warmupLeft = -1;
   }
 
   /** Forget what was learned (the user changed the quality, or the session's size changed for good). */
@@ -85,15 +115,34 @@ export class ResolutionGovernor {
     this.beginPlay();
   }
 
-  /** One presented slot (`droppedSlots` = 0) or a run of skipped slots before it. Returns true when the scale just changed. */
-  record(droppedSlots: number): boolean {
+  /**
+   * Drop the window being filled and the skip that follows it: neither a strike nor a clean window, and neither
+   * clears a strike or the clean run (a hidden tab, whose return reaches {@link record} as one large skip).
+   */
+  discardWindow(): void {
+    this.slots = 0;
+    this.dropped = 0;
+    this.events = 0;
+    this.gapPending = true;
+  }
+
+  /**
+   * One presented slot (`droppedSlots` = 0) or a run of skipped slots before it. `excusedSlots` are skipped slots a
+   * smaller picture cannot fix (a main-thread stall): they pass time in the window and the warm-up but are not drops.
+   * Returns true when the scale just changed.
+   */
+  record(droppedSlots: number, excusedSlots = 0): boolean {
     const fps = Math.max(1, this.fps());
+    if (this.gapPending) {
+      this.gapPending = false;
+      if (droppedSlots > 0) return false;
+    }
     if (this.warmupLeft < 0) this.warmupLeft = Math.ceil(fps * WARMUP_SEC);
     if (this.warmupLeft > 0) {
-      this.warmupLeft = Math.max(0, this.warmupLeft - 1 - droppedSlots);
+      this.warmupLeft = Math.max(0, this.warmupLeft - 1 - droppedSlots - excusedSlots);
       return false;
     }
-    this.slots += 1 + droppedSlots;
+    this.slots += 1 + droppedSlots + excusedSlots;
     this.dropped += droppedSlots;
     if (droppedSlots > 0) this.events += 1;
     if (this.slots < Math.ceil(fps * WINDOW_SEC)) return false;
@@ -105,12 +154,30 @@ export class ResolutionGovernor {
     this.events = 0;
     this.strikes = bad ? this.strikes + 1 : 0;
     this.clean = clean ? this.clean + 1 : 0;
+    this.upRun = clean ? this.upRun + 1 : 0;
+    this.held = clean ? this.held + 1 : 0;
+    if (this.justStepped && this.held >= STEP_UP_TRUST_WINDOWS) {
+      this.justStepped = false;
+      this.backoff = 1;
+    }
     if (this.level > 0 && this.clean >= CLEAN_WINDOWS_TO_RECOVER) this.recover = true;
     if (bad) this.recover = false;
+    if (this.level > 0 && this.upRun >= STEP_UP_CLEAN_WINDOWS * this.backoff) {
+      this.level -= 1;
+      this.upRun = 0;
+      this.strikes = 0;
+      this.justStepped = true;
+      this.held = 0;
+      return true;
+    }
     if (this.strikes < STRIKES || !this.canStepDown()) return false;
     this.level += 1;
     this.strikes = 0;
     this.clean = 0;
+    this.upRun = 0;
+    this.held = 0;
+    if (this.justStepped) this.backoff = Math.min(MAX_STEP_UP_BACKOFF, this.backoff * 2);
+    this.justStepped = false;
     return true;
   }
 }

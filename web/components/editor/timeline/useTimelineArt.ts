@@ -1,17 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ClipArtStore } from './clipArtStore';
+import { ClipArtStore, type ClipArtSourceInfo } from './clipArtStore';
 import { DEFAULT_TIMELINE_VIEW, TIMELINE_VIEW_STORAGE_KEY, parseTimelineView, type TimelineView } from './trackLayout';
 
 /** One clip-art cache per project; `version` changes whenever a thumbnail or waveform lands, so the canvas repaints. */
-export function useClipArt(projectId: string | null | undefined): { art: ClipArtStore | undefined; version: number } {
+export function useClipArt(projectId: string | null | undefined, sourceInfo?: ClipArtSourceInfo): { art: ClipArtStore | undefined; version: number } {
   const art = useMemo(() => (projectId ? new ClipArtStore(projectId) : undefined), [projectId]);
   const [version, setVersion] = useState(0);
   useEffect(() => {
     if (!art) return;
     return art.subscribe(() => setVersion(art.getVersion()));
   }, [art]);
+  useEffect(() => {
+    art?.setSourceInfo(sourceInfo);
+  }, [art, sourceInfo]);
   return { art, version };
 }
 

@@ -197,6 +197,8 @@ public sealed class TimelinePrimitives : ITimelinePrimitives
 
     private static readonly string[] ChannelMaps = ["stereo", "left", "right", "mono", "swap"];
 
+    private static readonly string[] AudioWords = ["mix", "muted"];
+
     private static readonly string[] BlendModes = ["normal", "multiply", "screen", "overlay", "softLight", "hardLight", "darken", "lighten", "add", "difference"];
 
     private static readonly string[] CameraProfiles = ["appleLog", "djiDLog", "djiDLogM", "sonySLog3", "panasonicVLog", "canonCLog3", "arriLogC3", "arriLogC4", "fujiFLog", "fujiFLog2", "nikonNLog", "redLog3G10"];
@@ -205,7 +207,7 @@ public sealed class TimelinePrimitives : ITimelinePrimitives
     /// <summary>The engine's <c>SET_PROPERTY_ALLOWLIST</c>.</summary>
     private static readonly Dictionary<string, string[]> Allowlist = new(StringComparer.Ordinal)
     {
-        ["mediaClip"] = ["name", "enabled", "playbackRate", "sourceIn", "gainDb", "transform", "crop", "reverse", "sourceRotation", "hold", "fadeInFrames", "fadeOutFrames", "assetRef", "grade", "mask", "keyer", "effects", "regionEffects", "stabilize", "reframe", "retimeQuality", "cornerPin", "channelMap", "linkId", "inputProfile", "blendMode"],
+        ["mediaClip"] = ["name", "enabled", "playbackRate", "sourceIn", "gainDb", "transform", "crop", "reverse", "sourceRotation", "hold", "fadeInFrames", "fadeOutFrames", "assetRef", "grade", "mask", "keyer", "effects", "regionEffects", "stabilize", "reframe", "retimeQuality", "cornerPin", "channelMap", "linkId", "inputProfile", "blendMode", "audio"],
         ["titleClip"] = ["name", "enabled", "text", "fontSize", "fontFamily", "color", "template", "position", "transform", "band", "subtext", "fadeMs"],
         ["generatorClip"] = ["name", "enabled", "generatorType", "generatorConfig"],
         ["insertClip"] = ["name", "enabled", "matte", "quad"],
@@ -225,6 +227,7 @@ public sealed class TimelinePrimitives : ITimelinePrimitives
         ["color"] = (["titleClip"], "string"),
         ["language"] = (["caption"], "string"),
         ["fontSize"] = (["titleClip"], "number"),
+        ["audio"] = (["mediaClip"], "audioWord"),
     };
 
     /// <inheritdoc />
@@ -321,6 +324,7 @@ public sealed class TimelinePrimitives : ITimelinePrimitives
                 bool ok = rule.Shape switch
                 {
                     "string" => value is JsonValue sv && sv.TryGetValue(out string? _),
+                    "audioWord" => value is JsonValue av && av.TryGetValue(out string? word) && AudioWords.Contains(word),
                     "bool" => value is JsonValue bv && bv.GetValueKind() is JsonValueKind.True or JsonValueKind.False,
                     _ => value is JsonValue nv && nv.GetValueKind() == JsonValueKind.Number && double.IsFinite(Dbl(nv)),
                 };

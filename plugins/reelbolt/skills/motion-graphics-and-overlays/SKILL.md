@@ -1,4 +1,5 @@
 ---
+name: motion-graphics-and-overlays
 description: Add a title, a picture overlay, a screen insert, a camera move, a speed ramp, a flash or an effect on an object in ReelBolt over MCP - which of these work today, which are editor-only, and how to choose the right one. Use when asked for graphics, titles, text on screen, a move or zoom, a speed change, a screen recording on a screen, or an effect on a face or a product.
 ---
 
@@ -16,7 +17,7 @@ Five different things people call "graphics". Pick the right one before you call
 | follow one subject through a clip | a **follow** | `FollowSubject` (staged) |
 | blur/pixelate/spotlight on a face, plate or product | a **region effect** or an **object effect** | `ApplyRegionEffect` (staged) or `ObjectEffect` |
 
-Tools are named `mcp__plugin_reelbolt_reelbolt__<ToolName>`.
+Your client shows each tool name with its own prefix; this skill uses the bare `<ToolName>`.
 
 ## Titles (works, staged)
 

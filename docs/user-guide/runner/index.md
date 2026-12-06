@@ -25,9 +25,9 @@ The AI thinking, model calls, transcription and billing always stay on ReelBolt.
 
 ## The steps
 
-1. Download the installer from [reelbolt.ai/runner](https://reelbolt.ai/runner).
+1. Download the installer from [reelbolt.ai/download](https://reelbolt.ai/download) or from the [ReelBolt releases on GitHub](https://github.com/ReelBolt/reelbolt/releases) (releases tagged `runner-vX.Y.Z`).
 2. Install it: [Windows](install-windows.md) or [Linux](install-linux.md).
 3. [Pair it](pairing.md) with your workspace.
-4. Leave it running. It [updates itself](updates.md).
+4. Leave it running. The current builds do not update themselves yet: to get a newer version, [download and install it](updates.md).
 
 Other pages: [verify a download](verify-download.md), [privacy](privacy.md), [troubleshooting](troubleshooting.md) and [uninstall](uninstall.md).

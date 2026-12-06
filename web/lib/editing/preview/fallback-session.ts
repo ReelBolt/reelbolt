@@ -18,6 +18,10 @@ import { OUTPUT_CHECK_MAX_FAILS, OUTPUT_CHECK_MAX_INTERVAL_MS, isTransientProbe,
 
 export interface FallbackSessionOptions {
   video: HTMLVideoElement;
+  /** The element a still-image clip is drawn in (the same picture box, laid over the `<video>`). */
+  image?: HTMLImageElement | null;
+  /** Whether a clip's source is a still image: the fallback shows it in `image` rather than seeking `video`. */
+  isStillClip?: (clip: MediaClip) => boolean;
   getDoc(): EditTimeline;
   flags: FlagsFor;
   proxyUrlFor(clip: MediaClip): string | null;
@@ -56,6 +60,9 @@ export function createFallbackPreviewSession(options: FallbackSessionOptions): P
   let wallStartFrame = 0;
   let lastDeadline = -1;
   let currentUrl: string | null = null;
+  let currentStill = false;
+  let currentStillTop: { itemId: string; trackId: string } | null = null;
+  let failedStillUrl: string | null = null;
   let disposed = false;
   let seeking = false;
   let missing: MissingLayer[] = [];
@@ -117,6 +124,13 @@ export function createFallbackPreviewSession(options: FallbackSessionOptions): P
     rechecks.set(failedUrl, setTimeout(ask, 0));
   }
   options.video.addEventListener('error', onVideoError);
+  function onImageError(): void {
+    if (!currentStillTop || !currentUrl) return;
+    failedStillUrl = currentUrl;
+    missing = [{ itemId: currentStillTop.itemId, trackId: currentStillTop.trackId, cause: 'openFailed' }];
+    notify();
+  }
+  options.image?.addEventListener('error', onImageError);
 
   function show(target: number, countDeadline: boolean): void {
     const doc = options.getDoc();
@@ -126,11 +140,13 @@ export function createFallbackPreviewSession(options: FallbackSessionOptions): P
     if (!top || top.item.type !== 'mediaClip') {
       missing = [];
       gradeFilter = null;
+      if (options.image) options.image.hidden = true;
       if (currentUrl !== null) {
         video.removeAttribute('src');
         video.load();
         currentUrl = null;
       }
+      currentStill = false;
       if (countDeadline) ledger.recordPresented(0, now(), true);
       frame = target;
       notify();
@@ -142,6 +158,44 @@ export function createFallbackPreviewSession(options: FallbackSessionOptions): P
     gradeFilter = options.getGradeBypass?.() === true ? null : filterFor(previewGradeOf(effectiveGrade(doc, top.item)));
     if (!url) {
       if (countDeadline) ledger.recordPresented(0, now(), true);
+      frame = target;
+      notify();
+      return;
+    }
+    const still = options.isStillClip?.(top.item) === true;
+    const image = still ? options.image ?? null : null;
+    currentStillTop = still ? { itemId: top.item.id, trackId: top.track.id } : null;
+    if (!still) failedStillUrl = null;
+    video.hidden = still;
+    if (image) image.hidden = !still;
+    if (currentStill !== still) {
+      if (still) {
+        video.pause();
+        if (video.getAttribute('src')) {
+          video.removeAttribute('src');
+          video.load();
+        }
+      } else if (image) {
+        image.removeAttribute('src');
+      }
+      currentUrl = null;
+      currentStill = still;
+    }
+    if (still) {
+      if (!image) {
+        missing = [{ itemId: top.item.id, trackId: top.track.id, cause: 'noUrl' }];
+        if (countDeadline) ledger.recordPresented(0, now(), true);
+        frame = target;
+        notify();
+        return;
+      }
+      if (currentUrl !== url) {
+        failedStillUrl = null;
+        image.src = url;
+        currentUrl = url;
+      }
+      missing = failedStillUrl === url ? [{ itemId: top.item.id, trackId: top.track.id, cause: 'openFailed' }] : [];
+      if (countDeadline) ledger.recordPresented(0, now(), false);
       frame = target;
       notify();
       return;
@@ -251,6 +305,7 @@ export function createFallbackPreviewSession(options: FallbackSessionOptions): P
       disposed = true;
       stopRecheck();
       options.video.removeEventListener('error', onVideoError);
+      options.image?.removeEventListener('error', onImageError);
       pause();
       listeners.clear();
     },

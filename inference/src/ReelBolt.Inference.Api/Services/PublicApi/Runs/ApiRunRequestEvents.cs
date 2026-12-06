@@ -8,18 +8,18 @@ namespace ReelBolt.Inference.Api.Services.PublicApi.Runs;
 public interface IApiRunRequestEvents
 {
     /// <summary>The queued start became run <paramref name="executionId"/>.</summary>
-    Task StartedAsync(Guid requestId, Guid apiKeyId, Guid organizationId, Guid projectId, Guid executionId, CancellationToken ct);
+    Task StartedAsync(Guid requestId, Guid? apiKeyId, Guid organizationId, Guid projectId, Guid executionId, CancellationToken ct);
 
     /// <summary>The queued start was refused with <paramref name="code"/> (the code the synchronous path gives).</summary>
-    Task RefusedAsync(Guid requestId, Guid apiKeyId, Guid organizationId, Guid projectId, string code, string message, CancellationToken ct);
+    Task RefusedAsync(Guid requestId, Guid? apiKeyId, Guid organizationId, Guid projectId, string code, string message, CancellationToken ct);
 }
 
 /// <summary>The default hook: nothing listens yet.</summary>
 public sealed class NoOpApiRunRequestEvents : IApiRunRequestEvents
 {
-    public Task StartedAsync(Guid requestId, Guid apiKeyId, Guid organizationId, Guid projectId, Guid executionId, CancellationToken ct) =>
+    public Task StartedAsync(Guid requestId, Guid? apiKeyId, Guid organizationId, Guid projectId, Guid executionId, CancellationToken ct) =>
         Task.CompletedTask;
 
-    public Task RefusedAsync(Guid requestId, Guid apiKeyId, Guid organizationId, Guid projectId, string code, string message, CancellationToken ct) =>
+    public Task RefusedAsync(Guid requestId, Guid? apiKeyId, Guid organizationId, Guid projectId, string code, string message, CancellationToken ct) =>
         Task.CompletedTask;
 }

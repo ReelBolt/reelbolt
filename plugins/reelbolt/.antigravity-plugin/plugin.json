@@ -1,0 +1,10 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "reelbolt",
+  "displayName": "ReelBolt",
+  "description": "Connect your AI coding agent to ReelBolt and edit video with it: the platform's own tools over MCP (projects, files, edit timelines with accept, reject, undo, silence trim, render and fetch, the analysis anchors, screen pins, workflows and recipes, runs, outputs, pictures, avatars and objects, voices, sound, the design system), plus task-shaped skills for cutting from footage, editing a timeline, trimming silence, snapping items to words and beats, pinning a screen, rendering and fetching, captions, voice-over and dubbing, music and sound, graphics and overlays, avatars, pictures, recipes and runs, publishing, refusals and costs. You sign in through your browser; there is no token to paste.",
+  "version": "0.11.0",
+  "license": "MIT",
+  "homepage": "https://github.com/ReelBolt/reelbolt-agent-plugin",
+  "repository": "https://github.com/ReelBolt/reelbolt-agent-plugin"
+}

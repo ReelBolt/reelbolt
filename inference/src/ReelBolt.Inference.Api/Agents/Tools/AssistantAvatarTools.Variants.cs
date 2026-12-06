@@ -41,7 +41,7 @@ public sealed partial class AssistantAvatarTools
         if (project is null)
             return (null, scopeError);
         if (!ObjectsOn || _objectCreator is null || _builds is null)
-            return (null, Err(ObjectsNotAvailableMessage, NotAvailableCode));
+            return (null, Err(ObjectsNotAvailableMessage, NotAvailableCode, StatusCodes.Status404NotFound));
 
         if (EmailRefusal() is { } unverified)
             return (null, unverified);
@@ -169,7 +169,7 @@ public sealed partial class AssistantAvatarTools
         if (!Verify(OpCreateAvatarVariant, prepared.Payload, context, confirmationToken))
             return Err(StaleTokenMessage);
         if (!StatementConfirmed(context, prepared.Locale, args.Statement))
-            return StatementRequired(prepared.Locale, context.Initiator == ExecutionInitiator.Mcp);
+            return StatementRequired(prepared.Locale, context.Initiator.IsAutomation());
 
         string statement = AvatarObjectStatement.For(prepared.Locale)!;
         if (prepared.Files is { } files)

@@ -238,7 +238,7 @@ public sealed class AssistantHistoryTools
         if (!TryScope(scope, out ProjectHistoryRestoreScope parsed, out string scopeError))
             return scopeError;
 
-        if (parsed == ProjectHistoryRestoreScope.Project && context.Initiator == ExecutionInitiator.Mcp)
+        if (parsed == ProjectHistoryRestoreScope.Project && context.Initiator.IsAutomation())
             return McpProjectScopeJson();
 
         PreparedRestore? prepared = await PrepareRestoreAsync(project.Id, version, parsed, items, ct);
@@ -292,7 +292,7 @@ public sealed class AssistantHistoryTools
         if (!TryScope(scope, out ProjectHistoryRestoreScope parsed, out string scopeError))
             return scopeError;
 
-        if (parsed == ProjectHistoryRestoreScope.Project && context.Initiator == ExecutionInitiator.Mcp)
+        if (parsed == ProjectHistoryRestoreScope.Project && context.Initiator.IsAutomation())
             return McpProjectScopeJson();
 
         PreparedRestore? prepared = await PrepareRestoreAsync(project.Id, version, parsed, items, ct);

@@ -389,6 +389,9 @@ public static class EditTimelineValidator
     /// <summary>P8: the closed channel-map catalogue (<see cref="MediaClip.ChannelMap"/>).</summary>
     public static readonly IReadOnlySet<string> ChannelMaps = new HashSet<string>(StringComparer.Ordinal) { "stereo", "left", "right", "mono", "swap" };
 
+    /// <summary>The clip's own program-audio words (<see cref="MediaClip.Audio"/>); <c>null</c>/absent is <c>mix</c>.</summary>
+    public static readonly IReadOnlySet<string> AudioWords = new HashSet<string>(StringComparer.Ordinal) { "mix", "muted" };
+
     /// <summary>P8: the denoiser kinds this wave ships (<c>rnn</c> needs a model file the image does not carry).</summary>
     public static readonly IReadOnlySet<string> DenoiseKinds = new HashSet<string>(StringComparer.Ordinal) { "fft" };
 
@@ -912,6 +915,11 @@ public static class EditTimelineValidator
                 if (media.ChannelMap is null || !ChannelMaps.Contains(media.ChannelMap))
                 {
                     violations.Add((path + ".channelMap", $"channelMap '{media.ChannelMap}' is not in the channel-map catalogue"));
+                }
+
+                if (media.Audio is { } audio && !AudioWords.Contains(audio))
+                {
+                    violations.Add((path + ".audio", $"audio '{audio}' is not in the clip-audio catalogue"));
                 }
 
                 // P3: the camera profile is a closed word. null means no transform, so only a

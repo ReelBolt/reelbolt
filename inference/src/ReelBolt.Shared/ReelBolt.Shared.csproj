@@ -15,7 +15,7 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.15" />
     <!-- Overrides the Npgsql 10.0.4 that Npgsql.EntityFrameworkCore.PostgreSQL 10.0.4 declares, so both hosts resolve 11.0.0. EF's own database-create path throws MissingMethodException on it; see Data/PostgresDatabaseBootstrap.cs and docs/database-connections.md "Npgsql 11 with EF provider 10.0.4". -->
     <PackageReference Include="Npgsql" Version="11.0.0" />
-    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
     <!-- Same version the engine's ExpressionEvaluator uses: StaticBranchResolver decides input-only conditions with it (docs/design/app-inputs.md 9.3). -->
     <PackageReference Include="NCalcSync" Version="7.5.0" />
     <PackageReference Include="Microsoft.Agents.AI.OpenAI" Version="1.28.0" />
@@ -34,7 +34,7 @@
                                          OpenAI.Responses.GlobalMcpToolCallApprovalPolicy, which 2.14.0+
                                          removes, and 10.10.1+ no longer does (that was the old blocker)
         Azure.AI.OpenAI 2.9.0-beta.1  -> built against OpenAI 2.9.1, unifies upward to 2.15.0
-        Anthropic 13.14.0             -> unifies up to Abstractions 10.11.0
+        Anthropic 13.16.0             -> unifies up to Abstractions 10.11.0
         OpenAI 2.15.0                 -> still carries ChatCompletionOptions.ReasoningEffortLevel with
                                          its implicit conversion from string, which RoomSeatAgent's
                                          out-of-vocabulary reasoning-effort fallback relies on
@@ -43,12 +43,12 @@
       thing most likely to block the next bump of this set. Re-run the type/member reference scan
       against whatever OpenAI version the new Microsoft.Agents.AI wants before assuming it is fine.
     -->
-    <PackageReference Include="Anthropic" Version="13.14.0" />
+    <PackageReference Include="Anthropic" Version="13.16.0" />
     <PackageReference Include="Microsoft.AspNetCore.DataProtection.Abstractions" Version="10.0.15" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.15" />
-    <PackageReference Include="AWSSDK.S3" Version="4.1.2.1" />
+    <PackageReference Include="AWSSDK.S3" Version="4.1.3.1" />
     <!-- Same AWSSDK 4.x family as AWSSDK.S3; wraps the Data Protection key ring (docs/design/cloud-provider-adr.md). -->
-    <PackageReference Include="AWSSDK.KeyManagementService" Version="4.1.1.1" />
+    <PackageReference Include="AWSSDK.KeyManagementService" Version="4.1.1.2" />
     <!-- IXmlRepository / KeyManagementOptions live in the full DataProtection assembly (shared framework). -->
     <!-- OpenTelemetry (WP F9): only OpenTelemetry.* packages; the Microsoft.Extensions.AI.* set above is unaffected. -->
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />

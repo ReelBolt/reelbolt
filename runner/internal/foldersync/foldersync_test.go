@@ -1808,3 +1808,24 @@ func TestReconcileStableCheckStaysInsideTheFolder(t *testing.T) {
 		t.Fatalf("uploaded %v through a symlinked folder", got)
 	}
 }
+
+// TestResumeDoesNotWaitForTheRecheck: a link the guard paused starts again at
+// once when the person resumes it, even though its hold has a long recheck
+// interval still to run.
+func TestResumeDoesNotWaitForTheRecheck(t *testing.T) {
+	api := newFakeAPI()
+	api.guardPause = true
+	api.setSeed("one.txt", sha256Hex([]byte("one")))
+	f := newFixture(t, api, func(_ *Options, tm *Timing) { tm.Recheck = time.Hour })
+
+	f.waitFor("the guard to pause the link", func() bool {
+		l, ok := f.find()
+		return ok && l.State == StatePaused && l.PausedBy == PausedByGuard
+	})
+	api.setGuardPause(false)
+	f.resume(true)
+	f.waitFor("the deletion to apply without waiting for the recheck", func() bool {
+		_, still := api.serverFiles()["one.txt"]
+		return !still
+	})
+}

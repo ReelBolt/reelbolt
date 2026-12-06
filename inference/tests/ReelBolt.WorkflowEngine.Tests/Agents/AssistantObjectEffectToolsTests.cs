@@ -50,6 +50,8 @@ public class AssistantObjectEffectToolsTests
 
     private sealed class Rig : IDisposable
     {
+        public ExecutionInitiator Initiator { get; set; } = ExecutionInitiator.Assistant;
+
         public ServerEditFixture F { get; }
         public IConfirmationTokenService Tokens { get; } = ConfirmationTokenService.CreateEphemeral();
         public int Queued { get; private set; }
@@ -96,7 +98,7 @@ public class AssistantObjectEffectToolsTests
         public async Task<JsonElement> CallAsync(string tool, Dictionary<string, object?> args, AssistantObjectEffectTools? tools = null, Guid? user = null)
         {
             tools ??= Tools(user: user);
-            AIFunction fn = tools.GetTools(new AssistantToolContext(user ?? F.OwnerId, F.ProjectId)).Single(t => t.Name == tool);
+            AIFunction fn = tools.GetTools(new AssistantToolContext(user ?? F.OwnerId, F.ProjectId, Initiator: Initiator)).Single(t => t.Name == tool);
             object? raw = await fn.InvokeAsync(new AIFunctionArguments(args));
             string text = raw is JsonElement { ValueKind: JsonValueKind.String } s ? s.GetString()! : raw is JsonElement e ? e.GetRawText() : raw!.ToString()!;
             return JsonDocument.Parse(text).RootElement.Clone();
@@ -233,6 +235,26 @@ public class AssistantObjectEffectToolsTests
     }
 
     // ------------------------------------------------------------------------------------------------ consent
+
+    [Fact]
+    public async Task Through_an_api_key_without_consent_the_refusal_is_named_and_the_consent_is_never_written()
+    {
+        using Rig r = await Rig.CreateAsync();
+        r.Initiator = ExecutionInitiator.Api;
+        Project project = await r.F.Db.Projects.SingleAsync(p => p.Id == r.F.ProjectId);
+        project.ObjectEffectsConsentAt = null;
+        await r.F.Db.SaveChangesAsync();
+
+        (string token, JsonElement notice) = await r.ProposeAsync(Rig.Args());
+        token.Should().BeEmpty();
+        notice.GetProperty("code").GetString().Should().Be(ObjectAnalysisMessages.ConsentRequired);
+
+        JsonElement apply = await r.CallAsync("ApplyObjectEffect", new Dictionary<string, object?>(Rig.Args()) { ["confirmationToken"] = "x" });
+        apply.GetProperty("code").GetString().Should().Be(ObjectAnalysisMessages.ConsentRequired);
+        (await r.RequestCountAsync()).Should().Be(0);
+        r.F.Db.ChangeTracker.Clear();
+        (await r.F.Db.Projects.AsNoTracking().SingleAsync(p => p.Id == r.F.ProjectId)).ObjectEffectsConsentAt.Should().BeNull();
+    }
 
     [Fact]
     public async Task Without_consent_propose_says_what_the_user_must_do_and_mints_no_token_and_never_writes_the_consent()

@@ -140,7 +140,8 @@ public sealed class SpecialistAskService(
     }
 
     public async Task<SpecialistAskResult> AskAsync(
-        Guid projectId, Guid timelineId, Guid userId, string? craft, string? instruction, IReadOnlyList<string>? scope, string? quote, CancellationToken ct)
+        Guid projectId, Guid timelineId, Guid userId, string? craft, string? instruction, IReadOnlyList<string>? scope, string? quote, CancellationToken ct,
+        MediaEgressVia via = MediaEgressVia.Mcp)
     {
         string? agent = SpecialistCrafts.AgentOf(craft);
         if (agent is null)
@@ -157,7 +158,7 @@ public sealed class SpecialistAskService(
             return Refuse(NonWorkflowChargeCodes.GateUnavailable, "Credits could not be checked just now; nothing ran. Try again shortly.", 503);
 
         bool mediaAllowed = egress is not null
-            && await egress.MayAllowAsync(new MediaEgressCall(MediaEgressSurface.SpecialistTurn, MediaEgressVia.Mcp, userId, projectId), ct);
+            && await egress.MayAllowAsync(new MediaEgressCall(MediaEgressSurface.SpecialistTurn, via, userId, projectId), ct);
         SpecialistTarget? target = await host.ResolveAsync(projectId, timelineId, agent, ids, mediaAllowed, ct);
         if (target is null)
             return Refuse("NOT_FOUND", "That timeline or one of those ids was not found.", 404);
