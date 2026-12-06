@@ -2,7 +2,7 @@ namespace ReelBolt.Inference.Api.Data;
 
 /// <summary>
 /// One start the public API accepted but could not run yet because the hourly run limit was full
-/// (<c>api_run_requests</c>). Every other gate had already passed when it
+/// (<c>api_run_requests_v2</c>). Every other gate had already passed when it
 /// was written; the dispatcher re-runs the whole start sequence when the window frees. Reached only through the
 /// key that wrote it, so it carries no tenant filter.
 /// </summary>
@@ -22,7 +22,11 @@ public class ApiRunRequest
 
     public Guid Id { get; set; }
 
-    public Guid ApiKeyId { get; set; }
+    /// <summary>The API key that queued the start; null for a CLI OAuth grant.</summary>
+    public Guid? ApiKeyId { get; set; }
+
+    /// <summary>The token family of the CLI OAuth grant that queued the start; stable across refreshes. Null for an API key.</summary>
+    public Guid? OAuthFamilyId { get; set; }
 
     public Guid OrganizationId { get; set; }
 

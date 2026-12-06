@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.Auth;
+using ReelBolt.Inference.Api.Services.OAuth;
 using ReelBolt.Shared.Auth;
 using ReelBolt.Shared.Tenancy;
 
@@ -21,14 +22,22 @@ public static class ApiKeyAuthentication
     public const string Expired = "api_key_expired";
     public const string Inactive = "api_key_inactive";
     public const string Disabled = "api_disabled";
+    public const string OAuthRevoked = "oauth_token_revoked";
+    public const string OAuthExpired = "oauth_token_expired";
+    public const string OAuthInactive = "oauth_token_inactive";
 
-    /// <summary>True for <c>Authorization: Bearer rbk_...</c>: such a request is judged by the ApiKey scheme only.</summary>
+    /// <summary>
+    /// True for <c>Authorization: Bearer rbk_...</c> (an API key) and <c>Bearer rbo_...</c> (a public CLI
+    /// OAuth access token): both are judged by this scheme only, never by JWT, and both become the same
+    /// public principal.
+    /// </summary>
     public static bool IsApiKeyRequest(HttpRequest request)
     {
         string? header = request.Headers.Authorization.ToString();
         const string bearer = "Bearer ";
         if (string.IsNullOrEmpty(header) || !header.StartsWith(bearer, StringComparison.OrdinalIgnoreCase)) return false;
-        return ApiKeyToken.LooksLikeKey(header.AsSpan(bearer.Length).Trim().ToString());
+        string token = header.AsSpan(bearer.Length).Trim().ToString();
+        return ApiKeyToken.LooksLikeKey(token) || ReelBolt.Inference.Api.Services.OAuth.PublicOAuthTokenCodec.IsOAuthToken(token);
     }
 
     internal static string MessageFor(string code) => code switch
@@ -37,6 +46,9 @@ public static class ApiKeyAuthentication
         Expired => "This API key has expired.",
         Inactive => "This API key's service account is no longer active in the organization.",
         Disabled => "The public API is not enabled.",
+        OAuthRevoked => "This OAuth token has been revoked.",
+        OAuthExpired => "This OAuth token has expired.",
+        OAuthInactive => "This OAuth grant is no longer active.",
         _ => "The API key is not valid."
     };
 }
@@ -63,6 +75,9 @@ public sealed class ApiKeyAuthenticationHandler(
             return Failure(ApiKeyAuthentication.Disabled);
 
         CancellationToken ct = Context.RequestAborted;
+        if (ReelBolt.Inference.Api.Services.OAuth.PublicOAuthTokenCodec.IsAccessToken(token))
+            return await AuthenticateOAuthAsync(token, services, ct);
+
         ApiKeyVerifyResult verified = await services.GetRequiredService<IApiKeyService>().VerifyAsync(token, ct);
         switch (verified.Status)
         {
@@ -113,6 +128,56 @@ public sealed class ApiKeyAuthenticationHandler(
 
         Context.Items[HttpApiKeyContext.ItemKey] = new ApiKeyRequestInfo(
             key.Id, key.OrganizationId, key.ProjectIds?.ToArray(), key.Scopes.ToArray());
+        return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name));
+    }
+
+    private async Task<AuthenticateResult> AuthenticateOAuthAsync(string token, IServiceProvider services, CancellationToken ct)
+    {
+        PublicOAuthVerifyResult verified = await services.GetRequiredService<IPublicOAuthService>()
+            .VerifyAccessTokenAsync(token, ct);
+        if (verified.Status == PublicOAuthTokenStatus.Revoked) return Failure(ApiKeyAuthentication.OAuthRevoked);
+        if (verified.Status == PublicOAuthTokenStatus.Expired) return Failure(ApiKeyAuthentication.OAuthExpired);
+        if (verified.Status != PublicOAuthTokenStatus.Ok || verified.Token is not { } row)
+            return Failure(ApiKeyAuthentication.InvalidKey);
+
+        InferenceApiDbContext db = services.GetRequiredService<InferenceApiDbContext>();
+        var user = await db.ApplicationUsers.AsNoTracking()
+            .Where(u => u.Id == row.UserId)
+            .Select(u => new { u.Email, u.EmailVerifiedAt, u.IsServiceAccount, u.TokensInvalidatedAt })
+            .FirstOrDefaultAsync(ct);
+        bool organizationActive = await db.Organizations.AsNoTracking()
+            .AnyAsync(o => o.Id == row.OrganizationId && o.DeletedAt == null, ct);
+        OrganizationRole? role = await db.OrganizationMemberships.AsNoTracking()
+            .Where(m => m.UserId == row.UserId && m.OrganizationId == row.OrganizationId)
+            .Select(m => (OrganizationRole?)m.Role)
+            .FirstOrDefaultAsync(ct);
+        if (user is null || user.IsServiceAccount || !organizationActive || role is null)
+            return Failure(ApiKeyAuthentication.Inactive);
+        if (PublicOAuthService.IsIssuedBeforeInvalidation(row.CreatedAt, user.TokensInvalidatedAt))
+            return Failure(ApiKeyAuthentication.OAuthRevoked);
+
+        string[] scopes = row.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        ClaimsIdentity identity = new(
+        [
+            new Claim("sub", row.UserId.ToString()),
+            new Claim("email", user.Email),
+            new Claim(AuthClaims.Organization, row.OrganizationId.ToString()),
+            new Claim(AuthClaims.OrgRole, role.Value.ToString()),
+            new Claim(AuthClaims.EmailVerified, user.EmailVerifiedAt is not null ? "true" : "false"),
+            new Claim(AuthClaims.PlatformAdmin, "false"),
+            new Claim(AuthClaims.IsAdminAlias, "false"),
+            new Claim(AuthClaims.Scope, string.Join(' ', scopes)),
+            new Claim(AuthClaims.OAuthTokenId, row.Id.ToString()),
+            new Claim(AuthClaims.OAuthFamilyId, row.FamilyId.ToString())
+        ], ApiKeyAuthentication.Scheme);
+
+        Context.Items[HttpApiKeyContext.ItemKey] = new ApiKeyRequestInfo(
+            null, row.OrganizationId, null, scopes)
+        {
+            IsOAuth = true,
+            OAuthTokenId = row.Id,
+            OAuthFamilyId = row.FamilyId
+        };
         return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name));
     }
 

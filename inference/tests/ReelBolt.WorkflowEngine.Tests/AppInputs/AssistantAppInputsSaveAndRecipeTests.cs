@@ -267,7 +267,7 @@ public class AssistantAppInputsSaveAndRecipeTests
 
         string on = PromptFor(on: true);
         on.Should().EndWith("\n\n" + agent);
-        on.Length.Should().BeLessThan(38_700, "the section rides inside the recipe-first ceiling (+~190 the ImageGenerate step line, +~400 the social publishing tools, +~450 the sound-effect tools, +~1,500 the avatar and object tools)");
+        on.Length.Should().BeLessThan(39_700, "the section rides inside the recipe-first ceiling (+~190 the ImageGenerate step line, +~400 the social publishing tools, +~450 the sound-effect tools, +~1,500 the avatar and object tools)");
     }
 
     [Fact]

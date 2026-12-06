@@ -1,6 +1,6 @@
 {
   "name": "reelbolt-docs",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "description": "ReelBolt documentation site (the user guide), built from /docs/user-guide with Docusaurus.",
   "scripts": {
@@ -9,6 +9,7 @@
     "postbuild": "node scripts/assert-user-guide-only.mjs && node scripts/assert-app-link.mjs && node scripts/assert-search-index.mjs",
     "serve": "docusaurus serve",
     "clear": "docusaurus clear",
+    "api:reference": "node scripts/generate-api-reference.mjs",
     "docs:version": "node scripts/docs-version.mjs",
     "i18n:stale": "node scripts/i18n-docs-stale.mjs",
     "i18n:test": "node --test scripts/i18n-docs-stale.test.mjs scripts/i18n-labels-check.test.mjs"
@@ -30,7 +31,8 @@
     "sockjs": {
       "uuid": "^11.1.1"
     },
-    "tinypool": "^2.2.0"
+    "tinypool": "^2.2.0",
+    "websocket-driver": "^0.8.3"
   },
   "engines": {
     "node": ">=20.0"

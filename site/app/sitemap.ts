@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { siteConfig } from '@/lib/site-config';
 import { runnerDownloadAvailable } from '@/lib/runner-downloads';
+import { downloadAvailable } from '@/lib/downloads';
 import { alternateLanguages, isTranslatedPath, locales, localizePath } from '@/i18n/config';
 import { fetchAllListedRecipes } from '@/lib/recipes/server';
 import { recipeSitemapEntries } from '@/lib/recipes/sitemap';
@@ -48,9 +49,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // links to nothing, and submitting that to a search engine is the same negative signal as
   // pre-listing a page ahead of its phase. The predicate is the same one the page itself uses, so
   // the two can never disagree. See `lib/runner-downloads` and decision D25.
-  const base: SitemapEntry[] = runnerDownloadAvailable()
-    ? [...routes, { path: siteConfig.runnerPath, changeFrequency: 'monthly', priority: 0.6 }]
-    : routes;
+  // `/download` follows the same rule, fed by the public GitHub Releases (`lib/downloads`).
+  const base: SitemapEntry[] = [
+    ...routes,
+    ...(runnerDownloadAvailable() ? [{ path: siteConfig.runnerPath, changeFrequency: 'monthly' as const, priority: 0.6 }] : []),
+    ...(downloadAvailable() ? [{ path: siteConfig.downloadPath, changeFrequency: 'monthly' as const, priority: 0.7 }] : []),
+  ];
 
   // The recipe gallery and every recipe listed when the site was built (cap 500). Like /runner, the gallery
   // is listed only once it has something in it: with no REELBOLT_API_URL at build time, or an API that errors

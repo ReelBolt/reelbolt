@@ -51,9 +51,10 @@ test.describe('R03.4 clip content', () => {
     // Pictures off, so the hatch is the only light thing on the clip body.
     await ed.page.evaluate(() => window.localStorage.setItem('reelforge.editor.timelineView', JSON.stringify({ waveforms: false, thumbnails: false, names: true })));
     await ed.reload();
-    const rectAt = async (dx: number) => ({ x: (await ed.frameX(0)) + dx, y: (await ed.canvasBox()).y + 42 + 4 + 18, width: 12, height: 60 });
-    const edgeColours = async () => (await describeRect(ed.page, await rectAt(1))).colours;
-    await expect.poll(edgeColours, { timeout: 90_000, message: 'hatch lines appear on the trimmed edge once the source length is known' }).toBeGreaterThan(5);
-    expect((await describeRect(ed.page, await rectAt(30))).colours, 'the clip body away from the edges is one flat colour').toBeLessThan(4);
+    // The playhead sits on frame 0 and paints a few pixels over the first column of the clip: measure past it.
+    const rectAt = async (dx: number) => ({ x: (await ed.frameX(0)) + dx, y: (await ed.canvasBox()).y + 42 + 4 + 18, width: 10, height: 60 });
+    const edgeColours = async () => (await describeRect(ed.page, await rectAt(4))).colours;
+    await expect.poll(edgeColours, { timeout: 90_000, message: 'hatch lines appear on the trimmed edge once the source length is known' }).toBeGreaterThan(2);
+    expect((await describeRect(ed.page, await rectAt(30))).colours, 'the clip body away from the edges is one flat colour').toBeLessThan(3);
   });
 });

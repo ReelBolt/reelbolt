@@ -109,6 +109,7 @@ public class AssistantToolProvider
     private readonly IWorkflowCostEstimator? _costEstimator;
     private readonly IOrganizationEntitlements? _entitlements;
     private readonly TimeProvider _clock;
+    private readonly IPayloadFileReader? _payloadFiles;
     private static readonly StepConfigSchemaExporter SchemaExporter = new();
 
     // The refusal a project-scoped tool returns when the caller has no usable project, and the rule that
@@ -221,8 +222,10 @@ public class AssistantToolProvider
         INonWorkflowChargeService? charges = null,
         IWorkflowCostEstimator? costEstimator = null,
         IOrganizationEntitlements? entitlements = null,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        IPayloadFileReader? payloadFiles = null)
     {
+        _payloadFiles = payloadFiles;
         _newEngineEnabled = newEngineEnabled;
         _charges = charges;
         _costEstimator = costEstimator;
@@ -434,7 +437,9 @@ public class AssistantToolProvider
             : intercepted;
 
         // Outermost: the turn's step gate (T-032), so a refused or capped call shows no caption and never runs.
-        return WrapTool is { } wrap ? reported.Select(wrap).ToList() : reported;
+        IReadOnlyList<AIFunction> wrapped = WrapTool is { } wrap ? reported.Select(wrap).ToList() : reported;
+
+        return _payloadFiles is null ? wrapped : PayloadFileTools.Wrap(wrapped, _payloadFiles);
     }
 
     /// <summary>
@@ -610,40 +615,9 @@ public class AssistantToolProvider
         if (project is null)
             return AssistantProjectScope.AsObject(error);
 
-        // docs/design/app-inputs.md 13.2: the steps' bindings and the app page are checked as a save would check them.
-        AppManifest? manifest = AssistantAppInputs.ParseManifest(appManifestJson, out string? manifestError);
-        if (manifestError is not null)
-            return new { error = manifestError };
-
-        (RunBrief? brief, string? briefError) = RunBriefValidator.ParseJson(briefJson);
-        if (briefError is null && brief is not null)
-            briefError = RunBriefValidator.Validate(brief);
-        if (briefError is not null)
-            return new { error = briefError };
-
-        WorkflowValidationResult result = _diffService.ValidateProposedSteps(project.Id, steps);
-        List<string> errors = [.. result.Errors];
-        // Same plan gate as ApplyWorkflow, so a validated workflow is never one apply would refuse.
-        if (_planGate is not null && await _planGate.CheckStepsAsync(project.OrganizationId, steps, CancellationToken.None) is { } refused)
-            errors.Add(refused.ToString());
-        errors.AddRange(await AppInputSaveErrorsAsync(steps, manifest, null, ct));
-
-        // The pre-run linter (docs/design/workflow-apps.md 6.3) over the draft. Advisory infrastructure: if it cannot run
-        // the structural result stands alone.
-        WorkflowLintReport? report = await LintDraftAsync(project, steps, brief, ct, manifest);
-        // Errors about the project (a provider, voice, file, brand design, a consent given in the app) are reported apart
-        // from the workflow's own errors, so a workflow can reach zero errors in a project that is not ready yet.
-        List<LintFinding> all = report is null ? [] : [.. report.Findings];
-        List<LintFinding> needs = [.. all.Where(f => f.Severity == LintSeverity.Error && AssistantLintPolicy.ProjectStateRules.Contains(f.RuleId))];
-        List<LintFinding> findings = [.. all.Except(needs)];
-        bool valid = result.Valid && errors.Count == result.Errors.Count && !findings.Any(f => f.Severity == LintSeverity.Error);
-        return new
-        {
-            valid,
-            errors,
-            findings = findings.Select(LintFindingResponse.ForAssistant),
-            needsBeforeRunning = needs.Select(LintFindingResponse.ForAssistant),
-        };
+        WorkflowValidationCall call = await new WorkflowValidationService(_db, _diffService, _planGate, _linter)
+            .ValidateAsync(project, steps, briefJson, appManifestJson, ct);
+        return call.Ok ? call.Report! : new { error = call.Error };
     }
 
     /// <summary>Lints the stored steps of a workflow of this project; null when no linter is wired or it failed.</summary>
@@ -729,7 +703,7 @@ public class AssistantToolProvider
         AssistantEgressConsentGuard.Outcome egress = AssistantEgressConsentGuard.Evaluate(
             steps, [.. current.Select(AssistantStepShapes.FromStep)], await MayGrantStepEgressAsync(context, project.Id, atApply: false, ct));
         if (egress.Refusal is not null)
-            return JsonSerializer.Deserialize<JsonElement>(context.Initiator == ExecutionInitiator.Mcp ? AssistantEgressConsentGuard.McpRefusal(egress.Refusal) : egress.Refusal);
+            return JsonSerializer.Deserialize<JsonElement>(context.Initiator.IsAutomation() ? AssistantEgressConsentGuard.McpRefusal(egress.Refusal) : egress.Refusal);
         steps = egress.Steps;
         JsonArray egressGrants = AssistantEgressConsentGuard.GrantEntries(steps, egress.Granted);
 
@@ -901,7 +875,7 @@ public class AssistantToolProvider
         AssistantEgressConsentGuard.Outcome egress = AssistantEgressConsentGuard.Evaluate(
             steps, [.. current.Select(AssistantStepShapes.FromStep)], await MayGrantStepEgressAsync(context, project.Id, atApply: true, CancellationToken.None));
         if (egress.Refusal is not null)
-            return context.Initiator == ExecutionInitiator.Mcp ? AssistantEgressConsentGuard.McpRefusal(egress.Refusal) : egress.Refusal;
+            return context.Initiator.IsAutomation() ? AssistantEgressConsentGuard.McpRefusal(egress.Refusal) : egress.Refusal;
         steps = egress.Steps;
         // A grant must be a step the approved card listed: the stored workflow may have changed since it was shown.
         if (AssistantEgressConsentGuard.UnlistedGrantRefusal(egress, AssistantMediaEgressApproval.ListedSteps) is { } unlisted)
@@ -1448,7 +1422,7 @@ public class AssistantToolProvider
     private async Task<bool> MayGrantStepEgressAsync(AssistantToolContext context, Guid projectId, bool atApply, CancellationToken ct)
     {
         // Connected tools never grant a step's switch: their setting allows one run at a time (allowMediaEgress), not a saved permission.
-        if (context.Initiator == ExecutionInitiator.Mcp)
+        if (context.Initiator.IsAutomation())
             return false;
         if (!atApply)
             return context.ChatApproved;
@@ -1460,7 +1434,7 @@ public class AssistantToolProvider
     private static string MediaEgressNotAllowedJson(AssistantToolContext context) => JsonSerializer.Serialize(new
     {
         error = MediaEgressNotAllowedCode,
-        message = context.Initiator == ExecutionInitiator.Mcp ? MediaEgressMcpMessage : MediaEgressPermission.NotAllowedHereMessage,
+        message = context.Initiator.IsAutomation() ? MediaEgressMcpMessage : MediaEgressPermission.NotAllowedHereMessage,
         inputId = MediaEgressPermission.InputId
     });
 

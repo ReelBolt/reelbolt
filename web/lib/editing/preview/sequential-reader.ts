@@ -25,6 +25,8 @@ export interface SequentialReaderOptions {
 
 export const DEFAULT_MAX_SKIP_SEC = 0.75;
 const PAST_END_RETRY_SEC = 2;
+const MAX_EMPTY_RESTARTS_AFTER_DELIVERY = 2;
+const MAX_EMPTY_RESTARTS_BEFORE_DELIVERY = 4;
 
 export class SequentialReader<S extends TimedSample> {
   private iterator: AsyncGenerator<S, void, unknown> | null = null;
@@ -33,6 +35,9 @@ export class SequentialReader<S extends TimedSample> {
   private tail: Promise<unknown> = Promise.resolve();
   private disposed = false;
   private restartCount = 0;
+  private emptyRestarts = 0;
+  private delivered = false;
+  private endedFrom: number | null = null;
   private readonly maxSkipSec: number;
 
   constructor(
@@ -60,9 +65,11 @@ export class SequentialReader<S extends TimedSample> {
 
   private async step<R>(t: number, map: (sample: S) => R): Promise<R | null> {
     if (this.disposed) return null;
+    if (this.endedFrom !== null && t >= this.endedFrom) return null;
     const behind = this.held !== null && t < this.held.timestamp;
     const farAhead = this.ahead !== null && t - this.ahead.timestamp > this.maxSkipSec;
-    if (this.iterator === null || behind || farAhead) await this.start(t);
+    const exhausted = this.ahead === null && this.held === null;
+    if (this.iterator === null || behind || farAhead || exhausted) await this.start(t);
     while (this.ahead !== null && this.ahead.timestamp <= t) {
       this.held?.close();
       this.held = this.ahead;
@@ -85,6 +92,15 @@ export class SequentialReader<S extends TimedSample> {
       await this.release();
       this.iterator = this.open(Math.max(0, t - PAST_END_RETRY_SEC));
       this.ahead = await this.pull();
+    }
+    if (this.ahead === null) {
+      this.emptyRestarts += 1;
+      const limit = this.delivered ? MAX_EMPTY_RESTARTS_AFTER_DELIVERY : MAX_EMPTY_RESTARTS_BEFORE_DELIVERY;
+      if (this.emptyRestarts >= limit) this.endedFrom = Math.max(0, t);
+    } else {
+      this.emptyRestarts = 0;
+      this.delivered = true;
+      this.endedFrom = null;
     }
   }
 

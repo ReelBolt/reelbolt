@@ -65,6 +65,8 @@ export interface TimelineEditingDeps {
   revealAdjustment?: (itemId: string, kind: ClipBadgeKind) => void;
   /** Opens the silence-trim dialog for the selection's sources (the Full shell's entry to it). */
   openSilenceTrim?: () => void;
+  /** Phone: the inspector sheet owns "Properties", so the clip menu does not offer a dead entry for it. */
+  phone?: boolean;
 }
 
 /** Where a menu was opened: on a clip, on empty lane space (a gap is part of it), or on the ruler and marker lane. */
@@ -91,7 +93,7 @@ function recordFirstItems(store: EditorStore, items: ClipMenuItem[]): ClipMenuIt
  * the keyboard, the right-click menu, the "..." button and the buttons. Each builds its ops with the
  * pure builders in `lib/editing/timeline-edit` and applies them as ONE undo step.
  */
-export function useTimelineEditing({ store, readOnly, doc, pool, split, openInspector, openReplace, getPasteChord, setMarks, addMarkerAt, getPlace, revealAdjustment, openSilenceTrim }: TimelineEditingDeps) {
+export function useTimelineEditing({ store, readOnly, doc, pool, split, openInspector, openReplace, getPasteChord, setMarks, addMarkerAt, getPlace, revealAdjustment, openSilenceTrim, phone = false }: TimelineEditingDeps) {
   const t = useT('editor-timeline.edit');
   const tp = useT('editor-misc.place');
   const tBadges = useT('editor-timeline.badges');
@@ -427,11 +429,11 @@ export function useTimelineEditing({ store, readOnly, doc, pool, split, openInsp
         { id: 'add-reframe', sub: 'picture', label: t('items.addReframe'), unavailable: maskWhy, run: addReframe },
         { id: 'whip', sub: 'picture', label: t('items.whip'), unavailable: whipWhy, run: () => focusInspector('inspector-whips') },
         { id: 'blur-object', sub: 'picture', label: t('items.blurObject'), unavailable: maskWhy, run: () => { openInspector(false); window.setTimeout(() => { const el = document.getElementById('object-effects-section'); el?.scrollIntoView?.({ block: 'center' }); el?.querySelector<HTMLElement>('input')?.focus(); }, 80); } },
-        { id: 'properties', label: t('items.properties'), unavailable: none, dividerBefore: true, run: () => openInspector(false) },
+        ...(phone ? [] : [{ id: 'properties', label: t('items.properties'), unavailable: none, dividerBefore: true, run: () => openInspector(false) }]),
         ...adjustments,
       ]);
     },
-    [store, readOnly, linkSelected, unlinkSelected, toggleSeparately, split, freezeFrame, deleteSelection, liftSelection, copy, cut, paste, duplicate, fitToFill, join, moveToTrack, toggleEnabled, selectScope, closeAllGaps, openInspector, openReplace, pasteTrackId, liveGap, apply, t, tBadges, revealAdjustment, openSilenceTrim],
+    [store, readOnly, linkSelected, unlinkSelected, toggleSeparately, split, freezeFrame, deleteSelection, liftSelection, copy, cut, paste, duplicate, fitToFill, join, moveToTrack, toggleEnabled, selectScope, closeAllGaps, openInspector, openReplace, pasteTrackId, liveGap, apply, t, tBadges, revealAdjustment, openSilenceTrim, phone],
   );
 
   /** T-018: the menu for empty lane space, a gap and the ruler: what can be done at the frame under the pointer. */

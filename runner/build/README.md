@@ -456,3 +456,51 @@ D26 deferred the whole macOS runner. Three separate things enforce it rather tha
 one comment: `reelbolt-manifest assemble` refuses a `darwin` artifact,
 `runner/internal/update` refuses one at parse time, and `Decide` answers
 `refuse-unsupported-platform`.
+
+## Publishing a build to GitHub Releases without the signing pipeline
+
+`runner/build/github-release-local.sh` builds the runner for Linux x64 and
+Windows x64 on one machine, with no signing material, and writes the files a
+GitHub Release can carry. It exists for the period before the official channel
+(R2, the Ed25519-signed manifest, Authenticode) has its keys and certificates.
+
+```sh
+runner/build/github-release-local.sh --version 0.6.0 --out /path/to/release-files
+```
+
+`--version` must be `X.Y.Z` or `X.Y.Z-pre.N`. It needs docker, go, zip and
+network access (set `REELBOLT_CONTAINER_NETWORK=host` if the default Docker
+bridge has no DNS). Expect about five minutes on a fast machine once the images
+are cached; the Windows ffmpeg is built from source. It writes:
+
+| File | Contents |
+| --- | --- |
+| `reelbolt-runner_X_amd64.deb` | tray and window, headless daemon, menu entry, wrappers |
+| `reelbolt-runner-X-linux-amd64.tar.gz` | the same tree, extract with `tar -xzf ... -C /` |
+| `reelbolt-runner-X-windows-amd64.msi` | per-user installer: daemon, tray and window, ffmpeg, ffprobe |
+| `reelbolt-runner-X-windows-amd64.zip` | the same files, portable |
+| `SHA256SUMS`, `BUILD-INFO.txt` | checksums (verified with `sha256sum -c` before the script ends), commit, toolchain versions, image digests |
+
+What these builds lack, and the release notes must say so:
+
+- **No update trust key.** The binaries carry no release public key, so the
+  runner refuses every self-update by design. A new release is installed by hand.
+- **Windows files are not signed.** SmartScreen warns on first run. The script
+  checks that `osslsigncode` reports no signature, so nothing here looks signed
+  when it is not.
+- **The Linux files do not bundle ffmpeg** (the `.deb` recommends it); there is
+  no AppImage. The Windows files bundle ffmpeg and ffprobe.
+
+Both tray builds use the committed tree unmodified, with the same recipes the
+official release workflow uses.
+
+With `--signing-key <path-to-OpenSSH-private-key>` the script also writes
+`SHA256SUMS.sig` (namespace `reelbolt-release`) and refuses to finish unless the
+signature verifies against the pinned release public key (`cli/release-signing.pub`).
+Without it the script says `SHA256SUMS.sig` is missing. Anyone can check a download:
+
+```sh
+printf '%s\n' "$(cat release-signing.pub)" > allowed_signers
+ssh-keygen -Y verify -f allowed_signers -I release@reelbolt.ai -n reelbolt-release -s SHA256SUMS.sig < SHA256SUMS
+sha256sum -c SHA256SUMS
+```

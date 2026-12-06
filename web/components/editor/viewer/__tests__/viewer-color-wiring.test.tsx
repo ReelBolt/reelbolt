@@ -14,6 +14,7 @@ import type { PreviewSession } from '@/lib/editing/preview';
 import { ZERO_STATS } from '@/lib/editing/preview';
 import { doc, media, track } from '@/lib/editing/__tests__/fixtures';
 import type { EditTimeline, MediaClip } from '@/lib/editing/types';
+import type { MediaProbe } from '@/lib/editing/media/types';
 import type { ViewingLutSpec } from '@/lib/editing/color/viewer-color';
 
 const requestConvertedProxy = vi.hoisted(() => vi.fn(async () => ({})));
@@ -77,6 +78,36 @@ describe('viewer colour wiring', () => {
     expect(hooks.inputStageFor(clip)).toEqual({ profile: 'appleLog', baked: false });
     expect(hooks.inputStageFor({ ...clip, assetRef: { ...clip.assetRef, projectFileId: 'hdr' } } as MediaClip)).toBeNull();
     expect(hooks.inputStageFor({ ...clip, inputProfile: undefined })).toBeNull();
+  });
+
+  it('plays the original bytes for a transparent decodable source instead of its opaque proxy, and keeps the proxy for a ProRes alpha source', async () => {
+    const resolver = createWorkspaceProxyResolver('p1');
+    resolver.request(['file:00000000-0000-4000-8000-000000000001']);
+    await tick();
+    const probes: Record<string, MediaProbe> = {
+      alpha: { durationSec: 1, fpsNum: 30, fpsDen: 1, width: 1920, height: 1080, videoCodec: 'vp9', audioCodec: null, container: 'webm', audioChannels: null, audioSampleRateHz: null, bitrateBps: 1, pixFmt: 'yuv420p', alphaModeTag: '1' },
+      prores: { durationSec: 1, fpsNum: 30, fpsDen: 1, width: 1920, height: 1080, videoCodec: 'prores', audioCodec: null, container: 'mov', audioChannels: null, audioSampleRateHz: null, bitrateBps: 1, pixFmt: 'yuva444p10le' },
+    };
+    const hooks = buildSessionHooks(resolver, () => null, (clip) => probes[clip.id] ?? null);
+    const clip = timeline.tracks[0].items[0] as MediaClip;
+    expect(hooks.proxyUrlFor(clip)).toBe('/p/plain');
+    expect(hooks.proxyUrlFor({ ...clip, id: 'alpha' })).toBe('/orig');
+    expect(hooks.proxyUrlFor({ ...clip, id: 'prores' })).toBe('/p/plain');
+  });
+
+  it('bakes no camera conversion when an alpha source plays its original bytes', async () => {
+    fetchMediaDerivatives.mockResolvedValueOnce([
+      { id: 'plain', kind: 'proxy', mimeType: 'video/mp4', sizeBytes: 1, durationSec: 1, width: 640, height: 360, contentUrl: '' },
+      { id: 'conv', kind: 'proxy', cameraProfile: 'appleLog', mimeType: 'video/mp4', sizeBytes: 1, durationSec: 1, width: 640, height: 360, contentUrl: '' },
+    ] as never);
+    const resolver = createWorkspaceProxyResolver('p1');
+    resolver.request(['file:00000000-0000-4000-8000-000000000001']);
+    await tick();
+    const probe: MediaProbe = { durationSec: 1, fpsNum: 30, fpsDen: 1, width: 1920, height: 1080, videoCodec: 'vp9', audioCodec: null, container: 'webm', audioChannels: null, audioSampleRateHz: null, bitrateBps: 1, pixFmt: 'yuv420p', alphaModeTag: '1' };
+    const hooks = buildSessionHooks(resolver, () => null, (clip) => (clip.id === 'alpha' ? probe : null));
+    const clip = timeline.tracks[0].items[0] as MediaClip;
+    expect(hooks.inputStageFor(clip)).toEqual({ profile: 'appleLog', baked: true });
+    expect(hooks.inputStageFor({ ...clip, id: 'alpha' })).toEqual({ profile: 'appleLog', baked: false });
   });
 
   it('asks for the converted proxy once per (source, profile) through requestConvertedProxy, skipping HDR sources', async () => {

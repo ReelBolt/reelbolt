@@ -32,7 +32,7 @@ public sealed partial class AssistantAvatarTools
         if (project is null)
             return (null, scopeError);
         if ((!PeopleOn && !ObjectsOn) || _clips is null)
-            return (null, Err(NotAvailableMessage, NotAvailableCode));
+            return (null, Err(NotAvailableMessage, NotAvailableCode, StatusCodes.Status404NotFound));
 
 
         if (args.Subjects is not { Count: > 0 } named)

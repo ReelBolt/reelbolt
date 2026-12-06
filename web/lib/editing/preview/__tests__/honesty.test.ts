@@ -6,10 +6,11 @@
 
 import { describe, expect, it } from 'vitest';
 import { classifyItem, classifyParity, parityAtFrame } from '../parity';
-import { notReadyClipsAt, previewBadge, viewerNotice } from '../honesty';
+import { notReadyClipsAt, opaqueCoverAt, previewBadge, viewerNotice, ALPHA_LOST_REASON, NO_TRANSPARENCY_REASON } from '../honesty';
 import type { ProxyStatus } from '../proxy-urls';
-import { doc, media, track } from '../../__tests__/fixtures';
+import { doc, media, title, track } from '../../__tests__/fixtures';
 import type { EditTimeline, MediaClip } from '../../types';
+import type { MediaProbe } from '../../media/types';
 
 const oneClip = (): EditTimeline => doc([track('v1', 'video', [media('c1', 0, 60)]), track('a1', 'audio', [media('a1', 0, 60)])]);
 const flags = () => ({ locked: false, enabled: true, mute: false, solo: false });
@@ -134,6 +135,65 @@ describe('previewBadge', () => {
       const text = previewBadge(parityAtFrame(doc([track('v1', 'video', [media('c1', 0, 60, 0, { playbackRate: 2 })])]), 10), live).entries.map((e) => e.text).join(' ');
       expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}|playbackRate|retime/i);
     });
+  });
+});
+
+describe('opaqueCoverAt: a full-frame picture hiding the layers below', () => {
+  const twoLayers = (topExtra: Partial<MediaClip> = {}): EditTimeline =>
+    doc([
+      track('v1', 'video', [media('bottom', 0, 60)]),
+      track('v2', 'video', [media('top', 0, 60, 0, topExtra)]),
+    ]);
+  const probeOf = (probe: Partial<MediaProbe>): MediaProbe => ({
+    durationSec: 2, fpsNum: 30, fpsDen: 1, width: 1920, height: 1080, videoCodec: 'vp9', audioCodec: null,
+    container: 'webm', audioChannels: null, audioSampleRateHz: null, bitrateBps: 1, ...probe,
+  });
+  const probeFor = (probe: Partial<MediaProbe>) => () => probeOf(probe);
+
+  it('says the video has no transparency when its pixels are opaque', () => {
+    const cover = opaqueCoverAt(twoLayers(), 10, flags, probeFor({ pixFmt: 'yuv420p' }));
+    expect(cover).toEqual({ itemId: 'top', reason: NO_TRANSPARENCY_REASON });
+    const badge = previewBadge(parityAtFrame(twoLayers(), 10), { sessionKind: 'live', sessionReason: null, missing: [], notReady: [], opaqueCover: cover ? [cover] : [] });
+    expect(badge.kind).toBe('notReady');
+    expect(badge.entries.map((e) => e.text)).toContain('Clip "top": this video has no transparency; it hides everything below');
+  });
+
+  it('does not warn on a preserved, decodable alpha overlay: VP9 alpha renders transparent', () => {
+    expect(opaqueCoverAt(twoLayers(), 10, flags, probeFor({ pixFmt: 'yuv420p', alphaModeTag: '1', videoCodec: 'vp9' }))).toBeNull();
+    expect(opaqueCoverAt(twoLayers(), 10, flags, probeFor({ pixFmt: 'yuva420p', videoCodec: 'vp9' }))).toBeNull();
+  });
+
+  it('says alpha was present and was lost only for an alpha the browser cannot decode, never "no transparency"', () => {
+    const cover = opaqueCoverAt(twoLayers(), 10, flags, probeFor({ pixFmt: 'yuva444p10le', videoCodec: 'prores' }));
+    expect(cover).toEqual({ itemId: 'top', reason: ALPHA_LOST_REASON });
+    const text = previewBadge(parityAtFrame(twoLayers(), 10), { sessionKind: 'live', sessionReason: null, missing: [], notReady: [], opaqueCover: cover ? [cover] : [] }).entries.map((e) => e.text).join(' ');
+    expect(text).toContain('alpha was present and was lost here');
+    expect(text).not.toContain('no transparency');
+  });
+
+  it('does not fire with nothing below, a shrunk or semitransparent top, a title on top, or a reframe/mask', () => {
+    expect(opaqueCoverAt(doc([track('v1', 'video', [media('only', 0, 60)])]), 10, flags, probeFor({ pixFmt: 'yuv420p' }))).toBeNull();
+    expect(opaqueCoverAt(twoLayers({ transform: { scale: { value: 0.5 } } }), 10, flags, probeFor({ pixFmt: 'yuv420p' }))).toBeNull();
+    expect(opaqueCoverAt(twoLayers({ transform: { scaleY: { value: 0.5 } } }), 10, flags, probeFor({ pixFmt: 'yuv420p' }))).toBeNull();
+    expect(opaqueCoverAt(twoLayers({ transform: { opacity: { value: 0.5 } } }), 10, flags, probeFor({ pixFmt: 'yuv420p' }))).toBeNull();
+    expect(opaqueCoverAt(twoLayers({ reframe: { x: 0.5, y: 0.5 } }), 10, flags, probeFor({ pixFmt: 'yuv420p' }))).toBeNull();
+    expect(opaqueCoverAt(twoLayers({ crop: { left: 0.1 } }), 10, flags, probeFor({ pixFmt: 'yuv420p' }))).toBeNull();
+    expect(opaqueCoverAt(twoLayers({ blendMode: 'multiply' }), 10, flags, probeFor({ pixFmt: 'yuv420p' }))).toBeNull();
+    const titleOnTop = doc([track('v1', 'video', [media('bottom', 0, 60)]), track('v2', 'video', [title('top', 0, 60)])]);
+    expect(opaqueCoverAt(titleOnTop, 10, flags, probeFor({ pixFmt: 'yuv420p' }))).toBeNull();
+  });
+
+  it('does not fire when fit letterboxes a 16:9 picture into a 9:16 frame, but does for a true full-bleed cover', () => {
+    const portrait = { ...twoLayers(), settings: { ...twoLayers().settings, width: 1080, height: 1920 } };
+    expect(opaqueCoverAt(portrait, 10, flags, probeFor({ pixFmt: 'yuv420p' }))).toBeNull();
+    const fullBleed = { ...portrait, settings: { ...portrait.settings, aspectPolicy: 'fill' as const } };
+    expect(opaqueCoverAt(fullBleed, 10, flags, probeFor({ pixFmt: 'yuv420p' }))).toEqual({ itemId: 'top', reason: NO_TRANSPARENCY_REASON });
+  });
+
+  it('does not fire on a leg of an xfade transition', () => {
+    const transition = { id: 'x', type: 'transition' as const, name: 'x', recordIn: 30, recordOut: 40, transitionType: 'dissolve', easing: 'linear' as const, enabled: true, provenance: null };
+    const d = doc([track('v1', 'video', [media('a', 0, 30), transition, media('b', 40, 80)])]);
+    expect(opaqueCoverAt(d, 35, flags, probeFor({ pixFmt: 'yuv420p' }))).toBeNull();
   });
 });
 

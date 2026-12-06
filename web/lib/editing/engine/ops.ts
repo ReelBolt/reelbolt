@@ -197,6 +197,7 @@ export type PropertyKey =
   | 'cuts'
   | 'angles'
   | 'linkId'
+  | 'audio'
   | 'audioSource';
 
 /**
@@ -290,6 +291,9 @@ export const SEGMENTATION_MASK_MAX_FEATHER_PX = 64;
 
 /** P8: the channel maps — mirrors `EditTimelineValidator.ChannelMaps`. */
 export const CHANNEL_MAPS: readonly string[] = ['stereo', 'left', 'right', 'mono', 'swap'];
+
+/** T-048: the per-clip audio words; absent is `mix` at the document level. */
+export const CLIP_AUDIO_STATES: readonly string[] = ['mix', 'muted'];
 
 /** T-012: the blend-mode words, in catalogue order — mirrors `BlendModes.Words`. */
 export const BLEND_MODES: readonly string[] = ['normal', 'multiply', 'screen', 'overlay', 'softLight', 'hardLight', 'darken', 'lighten', 'add', 'difference'];
@@ -648,8 +652,8 @@ export type TrackPropertyKey = 'name' | 'color' | 'height' | 'locked' | 'enabled
 export type TrackPropertyValue = string | number | boolean | Keyframed<number> | TrackEq | AudioDynamics | AudioDenoise | AudioLeveler | null | undefined;
 
 /**
- * Set one allowlisted track field. The one op a locked track accepts is the one that unlocks it
- * (`key === 'locked'`); every other key on a locked track is refused like any other op.
+ * Set one allowlisted track field. A locked track accepts `locked` (so a lock is undoable) and
+ * `enabled` (so a hidden track can be shown again); every other key on a locked track is refused.
  */
 export type SetTrackProperty = {
   type: 'setTrackProperty';
@@ -882,7 +886,7 @@ export type EditOpType = EditOp['type'];
  * whole after the write, so a cut can never land outside the clip or name an unknown angle).
  */
 export const SET_PROPERTY_ALLOWLIST: Readonly<Record<Item['type'], readonly PropertyKey[]>> = {
-  mediaClip: ['name', 'enabled', 'playbackRate', 'sourceIn', 'gainDb', 'transform', 'crop', 'reverse', 'sourceRotation', 'hold', 'fadeInFrames', 'fadeOutFrames', 'assetRef', 'grade', 'mask', 'keyer', 'effects', 'regionEffects', 'stabilize', 'reframe', 'retimeQuality', 'cornerPin', 'channelMap', 'linkId', 'inputProfile', 'blendMode', 'intent', 'speedRamp', 'whips', 'border', 'purpose', 'overlay'],
+  mediaClip: ['name', 'enabled', 'playbackRate', 'sourceIn', 'gainDb', 'transform', 'crop', 'reverse', 'sourceRotation', 'hold', 'fadeInFrames', 'fadeOutFrames', 'assetRef', 'grade', 'mask', 'keyer', 'effects', 'regionEffects', 'stabilize', 'reframe', 'retimeQuality', 'cornerPin', 'channelMap', 'linkId', 'audio', 'inputProfile', 'blendMode', 'intent', 'speedRamp', 'whips', 'border', 'purpose', 'overlay'],
   titleClip: ['name', 'enabled', 'text', 'fontSize', 'fontFamily', 'color', 'template', 'position', 'transform', 'intent', 'box', 'sizePolicy', 'legibilityFloor', 'band', 'subtext', 'fadeMs'],
   generatorClip: ['name', 'enabled', 'generatorType', 'generatorConfig', 'intent', 'opacity', 'purpose'],
   insertClip: ['name', 'enabled', 'matte', 'quad', 'intent', 'surface', 'reflections', 'plates'],

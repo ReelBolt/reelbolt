@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.0
+
+### Added
+
+- **`reelbolt-cli` skill.** Maps what the `reelbolt` command line covers (projects, files, timelines,
+  workflows, runs, outputs, webhooks) and what stays on the MCP tools. With no hook line it starts
+  with `reelbolt doctor --json` and follows its `compatible` field. Sign-in should include the scope
+  `docs.read`; `doctor` does not check scopes, `reelbolt auth status` shows them.
+- **SessionStart probe.** `bin/reelbolt-probe.mjs` runs `reelbolt doctor --json` with a two-second
+  timeout, always exits 0, and tells the session whether to use the CLI or the MCP tools. The MCP
+  server stays connected as the fallback.
+
 ## 0.9.1
 
 What changed for a customer or their agent since 0.9.0.

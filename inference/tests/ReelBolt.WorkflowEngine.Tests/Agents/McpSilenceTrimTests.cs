@@ -30,7 +30,7 @@ namespace ReelBolt.WorkflowEngine.Tests.Agents;
 /// <summary>The ApplySilenceTrim MCP tool: each policy mode, the shared limits, scope and sides, and one staged set whose undo restores.</summary>
 public sealed class McpSilenceTrimTests
 {
-    private sealed class FakeAccess(Dictionary<Guid, ProjectPermission> grants) : IProjectAccessService
+    internal sealed class FakeAccess(Dictionary<Guid, ProjectPermission> grants) : IProjectAccessService
     {
         public Task<ProjectAccessResult> GetAsync(Guid projectId, ProjectPermission permission, CancellationToken ct)
         {
@@ -43,21 +43,21 @@ public sealed class McpSilenceTrimTests
         public ProjectAccessOutcome AuthorizeOrganization(ProjectPermission permission) => ProjectAccessOutcome.Found;
     }
 
-    private static readonly Guid SourceA = Guid.Parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+    internal static readonly Guid SourceA = Guid.Parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
     private static readonly Guid SourceB = Guid.Parse("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
     private static readonly Guid SourceC = Guid.Parse("cccccccc-cccc-4ccc-8ccc-cccccccccccc");
 
-    private static InferenceApiDbContext Db() =>
+    internal static InferenceApiDbContext Db() =>
         new(new DbContextOptionsBuilder<InferenceApiDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString())
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
 
-    private static McpTimelineToolFactory Factory(InferenceApiDbContext db, params Guid[] projects) =>
+    internal static McpTimelineToolFactory Factory(InferenceApiDbContext db, params Guid[] projects) =>
         new(db, new FakeAccess(projects.ToDictionary(p => p, _ => ProjectPermission.Edit)), new McpTimelineSessions(),
             NullLogger<McpTimelineToolFactory>.Instance, new Mock<IFileStorageService>().Object);
 
-    private sealed record Seeded(Guid TimelineId, Guid ProjectId, Guid OrganizationId, string DocumentJson);
+    internal sealed record Seeded(Guid TimelineId, Guid ProjectId, Guid OrganizationId, string DocumentJson);
 
-    private static async Task<Seeded> SeedAsync(InferenceApiDbContext db, params Guid[] files)
+    internal static async Task<Seeded> SeedAsync(InferenceApiDbContext db, params Guid[] files)
     {
         Guid projectId = Guid.NewGuid();
         Guid organizationId = Guid.NewGuid();
@@ -96,14 +96,14 @@ public sealed class McpSilenceTrimTests
         return new Seeded(document.Id, projectId, organizationId, json);
     }
 
-    private static async Task SeedSilenceAsync(InferenceApiDbContext db, Seeded seeded, Guid fileId, params (double Start, double End)[] ranges)
+    internal static async Task SeedSilenceAsync(InferenceApiDbContext db, Seeded seeded, Guid fileId, params (double Start, double End)[] ranges)
     {
         List<AnalysisRange> stored = [.. ranges.Select(range => new AnalysisRange(range.Start, range.End))];
         await SeedAnalysisAsync(db, seeded, fileId, MediaAnalysisKinds.Silence,
             JsonSerializer.Serialize(new AnalysisSilenceResult(null, stored, false), MediaAnalysisJson.Options));
     }
 
-    private static async Task SeedTranscriptAsync(
+    internal static async Task SeedTranscriptAsync(
         InferenceApiDbContext db, Seeded seeded, Guid fileId, IReadOnlyList<(double Start, double End)> gaps,
         IReadOnlyList<(double Start, double End)>? words = null)
     {
@@ -113,7 +113,7 @@ public sealed class McpSilenceTrimTests
             JsonSerializer.Serialize(new AnalysisTranscriptResult("en", storedWords, false, storedGaps), MediaAnalysisJson.Options));
     }
 
-    private static async Task SeedAnalysisAsync(InferenceApiDbContext db, Seeded seeded, Guid fileId, string kind, string resultJson)
+    internal static async Task SeedAnalysisAsync(InferenceApiDbContext db, Seeded seeded, Guid fileId, string kind, string resultJson)
     {
         Guid resultId = Guid.NewGuid();
         db.MediaAnalysisResults.Add(new MediaAnalysisResult
@@ -138,7 +138,7 @@ public sealed class McpSilenceTrimTests
         await db.SaveChangesAsync();
     }
 
-    private static JsonObject RemovePolicy() => new() { ["mode"] = "Remove", ["minSilenceMs"] = 300 };
+    internal static JsonObject RemovePolicy() => new() { ["mode"] = "Remove", ["minSilenceMs"] = 300 };
 
     private static JsonObject Policy(string mode, int? minSilenceMs = 300, int? padMs = null, int? maxGapMs = null, string? sides = null)
     {

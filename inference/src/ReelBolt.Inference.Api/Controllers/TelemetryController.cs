@@ -1,4 +1,5 @@
 using System.Diagnostics.Metrics;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
@@ -45,6 +46,8 @@ public class TelemetryController(
     /// </summary>
     public const int MaxEventsPerBatch = 16;
 
+    private static readonly JsonSerializerOptions MetricsJson = new(JsonSerializerDefaults.Web);
+
     private bool Disabled => !options.Value.ClientIngestEnabled;
 
     private string Environment => FirstNonBlank(
@@ -67,6 +70,8 @@ public class TelemetryController(
         // caller can never half-write a batch or mint a metric series by inventing an event name.
         foreach (ClientFunnelEventDto entry in events)
         {
+            if (!HasValidMetrics(entry)) return BadRequest(new { error = "invalid_metrics" });
+
             if (ProductEventNames.IsUpgradeEvent(entry.Name))
             {
                 if (!ProductEventNames.IsUpgradeSurface(entry.Detail)) return BadRequest(new { error = "invalid_detail" });
@@ -101,6 +106,21 @@ public class TelemetryController(
                         OccurredAt = DateTimeOffset.UtcNow,
                         Source = ProductEventSources.Consent,
                     },
+                    ct);
+                continue;
+            }
+
+            if (entry.Name == ProductEventNames.EditorPerfSummary)
+            {
+                await productEvents.ClaimAndAppendWithMetricsAsync(
+                    currentUser.UserId,
+                    organizationId,
+                    entry.Name!,
+                    $"{entry.Name}:{entry.Metrics!.SessionId}",
+                    JsonSerializer.Serialize(entry.Metrics, MetricsJson),
+                    ProductEventSources.Client,
+                    new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero),
+                    options.Value.EditorPerfMaxPerUserPerDay,
                     ct);
                 continue;
             }
@@ -149,6 +169,11 @@ public class TelemetryController(
 
         return NoContent();
     }
+
+    private static bool HasValidMetrics(ClientFunnelEventDto entry)
+        => entry.Metrics is not null
+            ? entry.Name == ProductEventNames.EditorPerfSummary && entry.Metrics.IsValid()
+            : entry.Name != ProductEventNames.EditorPerfSummary;
 
     private static string? FirstNonBlank(params string?[] values)
         => values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));

@@ -96,3 +96,34 @@ describe('decodeWhenReady', () => {
     await expect(decodeWhenReady('/a/files/f/media', { probe, decode })).rejects.toThrow('boom');
   });
 });
+
+describe('fallback session with a still image', () => {
+  it('draws the picture in an <img> and never points the <video> at it', () => {
+    const video = makeVideo();
+    const image = document.createElement('img');
+    const srcs: string[] = [];
+    Object.defineProperty(video, 'src', { set: (v: string) => { srcs.push(v); }, get: () => srcs[srcs.length - 1] ?? '', configurable: true });
+    const session = createFallbackPreviewSession({
+      video, image, isStillClip: () => true, getDoc: () => doc, flags, proxyUrlFor: () => '/api/png',
+    });
+    session.seek(5);
+    expect(image.getAttribute('src')).toBe('/api/png');
+    expect(image.hidden).toBe(false);
+    expect(video.hidden).toBe(true);
+    expect(srcs).toHaveLength(0);
+    session.dispose();
+  });
+
+  it('reports a failed still as openFailed instead of an empty missing list', () => {
+    const video = makeVideo();
+    const image = document.createElement('img');
+    const session = createFallbackPreviewSession({
+      video, image, isStillClip: () => true, getDoc: () => doc, flags, proxyUrlFor: () => '/api/missing.png',
+    });
+    session.seek(5);
+    expect(session.missingLayers?.()).toEqual([]);
+    image.dispatchEvent(new Event('error'));
+    expect(session.missingLayers?.()).toEqual([{ itemId: 'c1', trackId: 'v1', cause: 'openFailed' }]);
+    session.dispose();
+  });
+});

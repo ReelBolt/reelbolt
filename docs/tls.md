@@ -99,7 +99,7 @@ anyone proposes the enforcing header.
 
 ## How the pieces fit together
 
-- `nginx/Dockerfile` — extends `nginx:1.31.9-alpine` with `openssl` (self-signed
+- `nginx/Dockerfile` — extends `nginx:1.31.10-alpine` with `openssl` (self-signed
   cert generation) and `gettext` (`envsubst`, used to render the HTTPS
   server block's certificate paths).
 - `nginx/docker-entrypoint.sh` — on every container start: picks a
@@ -358,7 +358,7 @@ customer's subscription never activates (`docs/billing.md` § "Webhooks are auth
 
 ## Patching nginx (deploy checklist note)
 
-The `nginx` and `docs` images pin `nginx:1.31.9-alpine` (fixes the November 2026 HTTP/2 CVE-2026-123007 and
+The `nginx` and `docs` images pin `nginx:1.31.10-alpine` (fixes the November 2026 HTTP/2 CVE-2026-123007 and
 CVE-2026-123633; 1.31.8 and older are affected). Only the `nginx` service answers HTTP/2 (`listen 443 ssl http2` in
 `nginx/https-server.conf.template` and `nginx/runner-server.conf.template`); `docs` serves plain HTTP/1.1 on the
 internal network. We use no HTTP/3 (`quic`), no `mail` or `stream` block, and `resolver` only for Docker DNS

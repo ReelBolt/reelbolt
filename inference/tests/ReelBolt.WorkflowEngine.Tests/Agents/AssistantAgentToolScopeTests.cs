@@ -70,7 +70,7 @@ public class AssistantAgentToolScopeTests
 
         AssistantPlatformTools.Unclassified(registered).Should().BeEmpty("every registered tool needs a cost entry");
         AssistantPlatformTools.Stale(registered).Should().BeEmpty("the table lists only registered tools");
-        AssistantPlatformTools.Tools.Count.Should().Be(registered.Count).And.Be(153);
+        AssistantPlatformTools.Tools.Count.Should().Be(registered.Count).And.Be(173);
     }
 
     /// <summary>the drift guard names a new tool without an entry, and an entry whose tool is gone.</summary>
@@ -105,6 +105,7 @@ public class AssistantAgentToolScopeTests
                 InferenceProviderCapability.Embedding, InferenceProviderCapability.Transcription, InferenceProviderCapability.SpeechSynthesis
             ],
             ["ApplyDesignGraphic"] = [InferenceProviderCapability.Chat, InferenceProviderCapability.Vision],
+            ["ApplyCutOutPictureSubject"] = [InferenceProviderCapability.Segmentation],
             // The hidden object-analysis run it queues calls the segmentation model.
             ["ApplyObjectEffect"] = [InferenceProviderCapability.Segmentation],
             // A hosted upscale or slow motion calls a platform video model.
@@ -230,13 +231,21 @@ public class AssistantAgentToolScopeTests
             // six propose/apply pairs over the open picture document. Always registered (the set is
             // closed and static); with no picture open each answers "no picture open", and the one that
             // needs a vision service says so instead when the installation has none.
-            "DescribePictureDocument", "ListPictureTools", "LookAtPicture",
+            "DescribePictureDocument", "ListPictureTools", "LookAtPicture", "CheckPicture", "ProposePictureOps", "ApplyPictureOps",
             "ProposeAddTextLayer", "ApplyAddTextLayer",
             "ProposeEditPictureLayers", "ApplyEditPictureLayers",
             "ProposeDeletePictureLayers", "ApplyDeletePictureLayers",
             "ProposeChangePictureCanvas", "ApplyChangePictureCanvas",
             "ProposeRunPictureTool", "ApplyRunPictureTool",
             "ProposeDesignGraphic", "ApplyDesignGraphic",
+            "ListPictureDocuments", "ListPictureExports", "GetPictureUsage",
+            "ProposeDuplicatePictureDocument", "ApplyDuplicatePictureDocument",
+            "ProposeDeletePictureDocument", "ApplyDeletePictureDocument",
+            "ProposeAddPictureLayerFromFile", "ApplyAddPictureLayerFromFile",
+            "ProposeCutOutPictureSubject", "ApplyCutOutPictureSubject",
+            "ProposeSetPictureLayerMatte", "ApplySetPictureLayerMatte",
+            "ProposeRemovePictureLayerMatte", "ApplyRemovePictureLayerMatte",
+            "ProposeExportPicture", "ApplyExportPicture",
 
             // Moving files and watching runs (launch-film-platform-gaps P0): a link and frame sheets for
             // any render, a render copied into the project's files, an uploaded or linked file added to the

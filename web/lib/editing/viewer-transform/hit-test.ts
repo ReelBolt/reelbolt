@@ -185,6 +185,29 @@ export function hitTest(targets: readonly PictureTarget[], p: Vec, cycleFrom: st
   return under[0];
 }
 
+/** A pixel this faint is the noise floor, not a visible one. */
+export const ALPHA_HIT_THRESHOLD = 1 / 255;
+
+/** The layer's own alpha at the point, or null when it cannot be read yet (the source is still opening). */
+export type AlphaAt = (itemId: string, p: Vec) => number | null;
+
+/**
+ * The item a click picks when transparency must be seen through: the topmost covering target whose OWN
+ * pixels are visible at the point. Empty space in a caption band falls through to the picture below. When
+ * a candidate's alpha cannot be read (source still opening) the click keeps today's topmost-covering
+ * answer, and so it does when every candidate is transparent there.
+ */
+export function hitTestVisible(targets: readonly PictureTarget[], p: Vec, alphaAt: AlphaAt, threshold = ALPHA_HIT_THRESHOLD): PictureTarget | null {
+  const under = targets.filter((t) => pointInFrame(t.frame, p));
+  if (under.length === 0) return null;
+  for (const target of under) {
+    const alpha = alphaAt(target.id, p);
+    if (alpha === null) return under[0]!;
+    if (alpha > threshold) return target;
+  }
+  return under[0]!;
+}
+
 // ── the single selected item (media, title or caption) ──────────────────────────
 
 export type SelectedPicture = { item: MediaClip | TitleClip | Caption; kind: PictureKind };

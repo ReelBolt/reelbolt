@@ -181,6 +181,7 @@ export function useTimelineEdits(ctx: TransportCtx) {
     getPlace: () => placeRef.current,
     revealAdjustment,
     openSilenceTrim: () => setSilenceTrimOpen(true),
+    phone: isPhone,
   });
   const pointMenuLabel = editing.menuTarget.area === 'clip' ? undefined : tm('pointActions');
   // RM.5 Select mode: while on, a tap on a clip adds it to (or takes it from) the selection, like shift-click on a desktop.

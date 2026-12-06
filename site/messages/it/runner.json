@@ -36,6 +36,7 @@
     "requirementsTitle": "Requisiti",
     "requirements": "Un computer Windows o Linux a 64 bit. Il runner include ffmpeg, quindi i render con ffmpeg funzionano da soli. I render che usano Remotion richiedono anche Docker o Podman installato su quel computer; senza, il runner può svolgere solo il lavoro basato su ffmpeg. Installazione, collegamento al tuo account ReelBolt e disinstallazione sono spiegati nella <guide>guida al runner</guide>.",
     "openSource": "Il runner include software open source, tra cui ffmpeg. Il <source>codice sorgente e le informazioni sulla licenza di questa versione</source> si possono scaricare.",
+    "windowsUnsigned": "I file Windows delle versioni pubbliche non sono ancora firmati digitalmente, quindi Windows SmartScreen mostrerà un avviso quando ne avvii uno. Prima di continuare confronta lo SHA-256 del file con quello della pagina della versione, ed esegui solo file scaricati da questo sito o dalle versioni ReelBolt su GitHub.",
     "windowsTitle": "Windows"
   },
   "client": {

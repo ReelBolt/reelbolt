@@ -2,7 +2,7 @@
 title: Usare ReelBolt da Claude Code
 sidebar_position: 2
 description: Collegare lo strumento da riga di comando Claude Code a ReelBolt perché possa lavorare con i tuoi progetti, flussi di lavoro e immagini - accesso, cosa può fare, l'impostazione facoltativa degli strumenti da amministratore, quanto costa e come scollegarlo.
-i18n_source_sha: 1b7f27b03588b2ad1a880ae6c4c9a65c4c17792f
+i18n_source_sha: af773bb5615d16c16310d214e396b27365c39758
 ---
 
 # Usare ReelBolt da Claude Code {#using-reelbolt-from-claude-code}
@@ -78,7 +78,7 @@ Una volta collegato, Claude Code riceve un insieme di strumenti ReelBolt. In gen
   `stylePresetKey`, `outputFormat` e `outputResolution` (`Auto`, `720p`, `1080p` o `2160p` per il 4K).
 - **Lavorare con l'immagine aperta nell'editor di immagini.** Leggere di cosa è fatta un'immagine,
   guardare cosa mostra davvero e fare modifiche come aggiungere testo, spostare o eliminare
-  livelli, cambiare il canvas o usare uno strumento a pagamento per le immagini.
+  livelli, cambiare il canvas o usare uno strumento a pagamento per le immagini. Più modifiche possono andare in un unico gruppo che si applica tutto o niente, e il risultato include il gruppo che le annulla. Un controllo gratuito segnala il testo fuori dal canvas, troppo piccolo o difficile da leggere, e i livelli nascosti o vuoti. Claude Code può anche elencare, copiare ed eliminare immagini, aggiungere un'immagine del progetto come livello, ritagliare un soggetto, impostare o rimuovere la maschera di un livello e registrare un'esportazione.
 - **Modificare una timeline da capo a fondo.** Claude Code può creare una timeline vuota o una dal
   risultato di un passaggio di un'esecuzione; leggere l'analisi del girato (battute parlate,
   inquadrature, pause, momenti, battute musicali) e la trascrizione con i tempi; tenere le battute
@@ -152,6 +152,23 @@ consegnata.
 La collaborazione dal vivo, la guida del team e l'esportazione di una timeline in un altro formato
 di montaggio restano nell'editor.
 
+## Modifiche di grandi dimensioni {#large-edits}
+
+Quando una modifica è grande — un intero flusso di lavoro, ogni livello di un'immagine, un sistema
+di design — Claude Code può consegnarla come file invece di scrivere ogni parte nella richiesta.
+Elabora la stessa modifica, ma il documento viene scritto una volta sola e lo strumento lo legge,
+così una modifica grande costa meno ed è più difficile da sbagliare.
+
+- **Con la connessione del plugin**, Claude Code carica prima il file: `BeginUpload` avvia il
+  caricamento, i byte vengono inviati e `CompleteUpload` lo completa. Poi Claude Code passa l'id del
+  file allo strumento. Qui non può leggere direttamente un file dal tuo computer.
+- **Su un server MCP ReelBolt che gestisci tu, via stdio**, Claude Code può passare invece un
+  percorso di file locale (`payloadFile`). Il file deve stare dentro `REELBOLT_MCP_PAYLOAD_ROOT`,
+  oppure nella cartella in cui è stato avviato il server se questa impostazione non è definita.
+
+Nulla cambia nei permessi. Approvi comunque la modifica, e il file deve stare in un progetto che
+puoi vedere.
+
 ## Seguire un'esecuzione {#watching-a-run}
 
 Un'esecuzione può durare più di un singolo turno di conversazione. Ci sono tre modi per seguirla.
@@ -180,6 +197,8 @@ Un'esecuzione può durare più di un singolo turno di conversazione. Ci sono tre
 
 Le notifiche nell'assistente della dashboard di ReelBolt funzionano in modo diverso: vedi
 [Aspettare la fine di un'esecuzione](./index.md#waiting-for-a-run-to-finish).
+
+<a id="run-limits"></a>
 
 ## Limiti di esecuzione {#run-limits}
 

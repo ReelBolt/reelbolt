@@ -74,3 +74,9 @@ documented with its estimate-first flow in `skills/edit-timeline` and `skills/wh
 `tools/list` on the server is the source of truth. When a tool is added, removed or becomes
 stageable, this file and the matching skill change in the same commit. A skill may not name a tool,
 argument or code that is not in the merged catalog.
+
+## CLI skill and hook
+
+- `skills/reelbolt-cli`: `allowed-tools: Bash(reelbolt *)`; public API entities on the CLI, the rest on MCP.
+- `hooks/hooks.json`: SessionStart (startup, resume, clear, compact) runs `bin/reelbolt-probe.mjs`.
+- The probe prints one line from fixed text plus a validated `version` and `path`, capped at 500 characters.

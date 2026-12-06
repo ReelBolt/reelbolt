@@ -93,7 +93,7 @@ public sealed partial class AssistantAvatarTools
         if (project is null)
             return (null, scopeError);
         if ((!PeopleOn && !ObjectsOn) || _library is null)
-            return (null, Err(NotAvailableMessage, NotAvailableCode));
+            return (null, Err(NotAvailableMessage, NotAvailableCode, StatusCodes.Status404NotFound));
 
         if (EmailRefusal() is { } unverified)
             return (null, unverified);

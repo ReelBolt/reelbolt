@@ -66,6 +66,7 @@ export interface Viewport {
 
 export interface PaintUi {
   playheadFrame: number;
+  playheadOverlaid?: boolean;
   selection: ReadonlySet<string>;
   inFrame: number | null;
   outFrame: number | null;
@@ -573,7 +574,7 @@ export function paintTimeline(
 
   // ── playhead ──────────────────────────────────────────────────────────────
   const px = Math.round(frameToX(ui.playheadFrame, viewport)) + 0.5;
-  if (px >= -1 && px <= viewport.width + 1) {
+  if (!ui.playheadOverlaid && px >= -1 && px <= viewport.width + 1) {
     ctx.strokeStyle = theme.playhead;
     ctx.lineWidth = 1.5;
     ctx.beginPath();

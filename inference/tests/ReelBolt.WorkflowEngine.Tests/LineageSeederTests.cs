@@ -636,8 +636,13 @@ public class LineageSeederTests
         SeededTimeline seeded = Seed(levels)!;
 
         seeded.Unplaced.Select(u => u.Reason).Should().Contain(r => r.Contains("program_fade"));
-        seeded.Document.Tracks.Single(t => t.Name == "Video").Items.OfType<MediaClip>()
-            .Should().OnlyContain(c => c.AssetRef.Kind == AssetRefKind.StepResult, "a white fade is not representable and stays a fallback");
+        List<MediaClip> fallbackPictures = [.. seeded.Document.Tracks.Single(t => t.Name == "Video").Items.OfType<MediaClip>()];
+        fallbackPictures.Should().OnlyContain(c => c.AssetRef.Kind == AssetRefKind.StepResult, "a white fade is not representable and stays a fallback");
+        fallbackPictures.Should().OnlyContain(c => c.Audio == "muted");
+        fallbackPictures.Should().OnlyContain(c => !string.IsNullOrEmpty(c.LinkId));
+        List<MediaClip> cameraAudio = [.. seeded.Document.Tracks.Single(t => t.Name == EditTimelineSeeder.CameraAudioName).Items.OfType<MediaClip>()];
+        cameraAudio.Should().HaveCount(fallbackPictures.Count);
+        cameraAudio.Select(c => c.LinkId).Should().Equal(fallbackPictures.Select(c => c.LinkId));
     }
 
     [Fact]

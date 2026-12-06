@@ -45,6 +45,7 @@ export const NO_MEDIA_REASON = 'This source has no proxy yet and no original the
 export class ProxyUrlResolver {
   private readonly statuses = new Map<string, ProxyStatus>();
   private readonly inFlight = new Set<string>();
+  private readonly waitingRefresh = new Set<string>();
   private readonly listeners = new Set<() => void>();
   /** Ready converted proxies: source -> camera profile -> url. */
   private readonly converted = new Map<string, Map<string, string>>();
@@ -71,6 +72,11 @@ export class ProxyUrlResolver {
     }
     const status = this.status(mediaRef);
     return status.state === 'proxy' || status.state === 'original' ? status.url : null;
+  }
+
+  /** The source's original bytes, never a proxy: a transparent source must not play an opaque proxy. */
+  originalUrlFor(mediaRef: string | null): string | null {
+    return mediaRef ? this.deps.originalUrl(mediaRef) : null;
   }
 
   /** The stabilised proxy's url when it is ready (listed), else null. */
@@ -148,7 +154,10 @@ export class ProxyUrlResolver {
    */
   request(refs: Iterable<string>, options: { refresh?: boolean } = {}): void {
     for (const ref of refs) {
-      if (this.inFlight.has(ref)) continue;
+      if (this.inFlight.has(ref)) {
+        if (options.refresh) this.waitingRefresh.add(ref);
+        continue;
+      }
       const known = this.statuses.get(ref);
       if (known?.state === 'proxy' && !this.hasUnmetWanted(ref)) continue;
       if (known && !options.refresh) continue;
@@ -173,6 +182,10 @@ export class ProxyUrlResolver {
       )
       .then(({ proxy, converted, stabilizedRow }) => {
         this.inFlight.delete(ref);
+        if (this.waitingRefresh.delete(ref)) {
+          this.lookup(ref);
+          return;
+        }
         const urls = new Map<string, string>();
         for (const row of converted) urls.set(row.cameraProfile as string, this.deps.proxyUrl(row));
         const convertedChanged = JSON.stringify([...urls]) !== JSON.stringify([...(this.converted.get(ref) ?? [])]);

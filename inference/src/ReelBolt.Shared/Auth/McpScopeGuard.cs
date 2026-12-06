@@ -24,6 +24,10 @@ public static class McpScopeGuard
     /// <summary>True when the principal was built from an API key.</summary>
     public static bool IsApiKey(ClaimsPrincipal? user) => user?.HasClaim(c => c.Type == AuthClaims.ApiKeyId) == true;
 
+    /// <summary>True when the principal was built from an API key or a CLI OAuth access token.</summary>
+    public static bool IsPublicApiCredential(ClaimsPrincipal? user) =>
+        user?.HasClaim(c => c.Type is AuthClaims.ApiKeyId or AuthClaims.OAuthTokenId) == true;
+
     /// <summary>True when the principal carries any <c>scope</c> claim, even an empty or unknown one.</summary>
     public static bool IsScoped(ClaimsPrincipal? user) => user?.HasClaim(c => c.Type == AuthClaims.Scope) == true;
 
@@ -90,7 +94,7 @@ public sealed class McpScopeGuardMiddleware
                 // An API key must hold a scope the endpoint declares (fail closed: an undeclared public
                 // endpoint is refused). Any other scoped principal (an MCP token) is passed on so the
                 // filter answers 401 api_key_required - the only refusal this branch skips.
-                if (McpScopeGuard.IsApiKey(user))
+                if (McpScopeGuard.IsPublicApiCredential(user))
                 {
                     PublicApiScopeResult verdict = PublicApiScopeCheck.Evaluate(user, context.GetEndpoint()?.Metadata,
                         context.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>()?.MethodInfo);
@@ -128,7 +132,7 @@ public sealed class McpScopeGuardMiddleware
                         return;
                     }
                 }
-                else if (McpScopeGuard.IsApiKey(user))
+                else if (McpScopeGuard.IsPublicApiCredential(user))
                 {
                     await Refuse(context, McpScopeGuard.ApiKeyErrorCode, McpScopeGuard.ApiKeyErrorMessage, null);
                     return;
@@ -148,7 +152,7 @@ public sealed class McpScopeGuardMiddleware
     private static async Task Refuse(HttpContext context, string code, string message, string[]? requiredScopes)
     {
         // A key refused here never reaches PublicApiGuardFilter, so its audit row is written from here.
-        if (McpScopeGuard.IsApiKey(context.User))
+        if (McpScopeGuard.IsPublicApiCredential(context.User))
             context.RequestServices?.GetService<IScopeRefusalAuditor>()?.RecordScopeRefusal(context, code);
 
         context.Response.StatusCode = StatusCodes.Status403Forbidden;

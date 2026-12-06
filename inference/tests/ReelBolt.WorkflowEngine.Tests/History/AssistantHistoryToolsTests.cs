@@ -252,6 +252,22 @@ public sealed class AssistantHistoryToolsTests : IDisposable
     }
 
     [Fact]
+    public async Task Through_an_api_key_a_project_scope_restore_is_refused_like_over_mcp()
+    {
+        AssistantHistoryTools tools = Tools();
+
+        string project = await CallAsync(tools, ExecutionInitiator.Api, "ProposeRestoreProjectVersion",
+            ("version", 3), ("scope", "project"));
+        string projectApply = await CallAsync(tools, ExecutionInitiator.Api, "ApplyRestoreProjectVersion",
+            ("version", 3), ("scope", "project"), ("confirmationToken", "x"));
+
+        project.Should().Contain(AssistantHistoryTools.McpProjectScopeMessage[..30]);
+        projectApply.Should().Contain("\"ok\":false");
+        _restore.Verify(r => r.RestoreAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<ProjectHistoryRestoreScope>(),
+            It.IsAny<IReadOnlyList<ProjectHistoryRestoreItemRef>>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task Restore_card_lists_every_changed_and_removed_item_and_the_safety_version()
     {
         var user = new FakeCurrentUser(_userId);

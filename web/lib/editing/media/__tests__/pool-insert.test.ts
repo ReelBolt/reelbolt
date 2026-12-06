@@ -131,7 +131,7 @@ describe('compilePoolPlacement', () => {
     const picture = findItem(after, plan.clipId);
     const sound = findItem(after, plan.companionId ?? '');
     expect(picture?.track.id).toBe(TRACKS.v1);
-    expect(picture?.item.recordIn).toBe(60);
+    expect(picture?.item).toMatchObject({ recordIn: 60, audio: 'mix' });
     expect(picture!.item.recordOut - picture!.item.recordIn).toBe(360);
     expect(sound?.track.kind).toBe('audio');
     expect(sound?.track.name).toBe(PAIRED_AUDIO_TRACK_NAME);
@@ -203,6 +203,7 @@ describe('compileExtractAudio', () => {
     const sound = findItem(s.getState().doc, plan.companionId);
     expect(sound?.track).toMatchObject({ kind: 'audio', name: PAIRED_AUDIO_TRACK_NAME });
     expect(sound?.item).toMatchObject({ recordIn: 30, recordOut: 90, sourceIn: 12, playbackRate: 1 });
+    expect(findItem(s.getState().doc, 'c1')?.item).toMatchObject({ recordIn: 30, recordOut: 90, audio: 'muted' });
     s.undo();
     expect(s.getState().doc).toEqual(d);
   });

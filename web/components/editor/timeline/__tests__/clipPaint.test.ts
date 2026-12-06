@@ -170,6 +170,15 @@ describe('R03.4 paintClipContent', () => {
     expect(known.texts).not.toContain('Length not checked');
   });
 
+  it('T-002 a still with no filmstrip draws its original picture as the clip body', () => {
+    const r = recorder();
+    const picture = { width: 1920, height: 1080 } as CanvasImageSource;
+    const out = paintClipContent(r.ctx, args(r.ctx, art({ thumb: () => null, thumbAspect: () => null, peaks: () => null, still: () => picture })));
+    expect(out.thumbs).toBe(0);
+    expect(r.calls.drawImage).toBe(1);
+    expect(out.unchecked).toBe(false);
+  });
+
   it('an offline source says so and draws no art', () => {
     const r = recorder();
     const out = paintClipContent(r.ctx, args(r.ctx, art({ offline: () => true })));

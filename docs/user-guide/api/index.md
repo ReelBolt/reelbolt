@@ -91,9 +91,32 @@ curl -s -X POST "$REELBOLT/projects/$PROJECT_ID/outputs/$STEP_RESULT_ID/link" \
 
 The link answer holds a `url` and an `expiresAt`. The link works for 15 minutes.
 
+## Project, file and workflow operations
+
+Beyond running apps, the API reads and edits the entities themselves with the same permissions and
+gates as the dashboard: update or delete a project (`PATCH`/`DELETE /projects/{p}`), set its tags and
+folder (`PUT /projects/{p}/organization`, resolving names through `GET /project-tags` and
+`GET /project-folders`), read `GET /projects/{p}/readiness`, read and edit a project file's text
+(`…/files/{f}/content`,
+`…/lines`, `…/outline`), patch or clone a workflow (`PATCH …/workflows/{w}`,
+`POST …/workflows/{w}/clone`, `POST …/workflows/{w}/validate`), read `GET /templates/{key}`,
+`GET /agents`, `GET /step-catalog` and `GET /step-schemas`, read `GET /usage`, save a pronunciation
+entry and browse or add sound effects. These operations are free; each declares its scope in the
+[scopes table](./keys.md#scopes) and in the [generated reference](./reference/operations.md).
+
 ## Where to go next
 
+- [Ten common tasks](./common-tasks.md): create a project, upload, run, poll, fetch, open as a timeline, edit, render, list runs and read usage, each with `curl` and `reelbolt`.
+- [The command line](../cli/index.md): `reelbolt`, a terminal program for the same operations, with a [one-line install](../cli/install.md).
 - [Keys](./keys.md): scopes, project restriction, expiry, revoking.
 - [Limits and credits](./limits-and-credits.md): caps, rate limits, idempotency.
 - To run an app with your own inputs and files, see [Run an app](./apps.md).
 - [Runs](./runs.md), [Webhooks](./webhooks.md), [Errors](./errors.md) and the [Reference](./reference.md).
+
+## Timelines and media
+
+Edit timelines over the API: create one from a run, apply a batch of edit operations, review and apply or reject staged changes, trim silence, follow subjects, add region effects and pins, and ask a specialist for proposals (with a credit estimate first). Read analysis, transcript windows, beats and video events of project media. See the public API reference for the routes and error codes.
+
+## Voices, avatars and subject clips
+
+Add library voices, make object avatars, bring avatars in from the workspace library and generate clips with them. Every action that costs credits has an estimate route first, and a call never switches consent on. See the voices, avatars and subject clips section of the API reference.

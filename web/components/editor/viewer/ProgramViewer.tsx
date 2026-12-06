@@ -12,6 +12,7 @@ import {
   classifyParity,
   createDropWatch,
   notReadyClipsAt,
+  opaqueCoverAt,
   parityAtFrame,
   type StabilizeLookup,
   type PreviewQuality,
@@ -26,6 +27,7 @@ import {
 } from '@/lib/editing/preview';
 import { rangeEnded, rangeStep, readPlayhead, rememberReported, type PlayRange } from '@/lib/editing/transport';
 import type { HdrKindLookup } from '@/lib/editing/media/hdr';
+import type { MediaProbe } from '@/lib/editing/media/types';
 import type { SvgGradeFilter } from '@/lib/editing/color/svg-grade';
 import type { ViewingLutSpec } from '@/lib/editing/color/viewer-color';
 import type { GradeLutResolver } from '@/lib/editing/preview/grade-pass-plan';
@@ -48,6 +50,10 @@ export interface ProgramViewerProps {
   proxyUrlFor: (clip: MediaClip) => string | null;
   /** The picture's url when it is not the sound's (the stabilised proxy); see CreatePreviewSessionOptions.pictureUrlFor. */
   pictureUrlFor?: (clip: MediaClip) => string | null;
+  /** Whether a clip's source is a still image (the preview decodes it once; the fallback draws an `<img>`). */
+  isStillClip?: (clip: MediaClip) => boolean;
+  /** The clip's media probe, when known: {@link opaqueCoverAt} reads its alpha signal. */
+  probeFor?: (clip: MediaClip) => MediaProbe | null;
   /** R10.7: whether a clip's source is HDR (the parity badge says the preview shows it approximately). */
   hdrKindFor?: HdrKindLookup;
   /** Whether a stabilised clip's stabilised proxy is ready (parity wording); see StabilizeLookup. */
@@ -55,6 +61,7 @@ export interface ProgramViewerProps {
   /** The clip's source width in pixels from the media probe, or null when unknown (the mask feather then stays unscaled). */
   sourceWidthFor?: (clip: MediaClip) => number | null;
   playheadFrame: number;
+  playhead?: PlayheadSource;
   speed: number;
   /** The size the live preview decodes at (never `auto`: the caller resolves Auto by device). */
   playbackResolution: Exclude<PreviewQuality, 'auto'>;
@@ -93,6 +100,8 @@ export interface ProgramViewerProps {
   proxyVersion?: number;
   /** Where each clip's bytes come from, so a hole says why and the badge can say "not ready". */
   proxyStatusFor?: (clip: MediaClip) => ProxyStatus;
+  /** True for a clip that plays from its original file while a lighter copy is still to come. */
+  lighterCopyFor?: (clip: MediaClip) => boolean;
   /** PA-7: the Loop / Play in to out range, read on every presented frame (null = play to the end). */
   getPlayRange?: () => PlayRange | null;
   /** R07.2: the handle layer drawn over the picture (its own DOM layer; absent = none). */
@@ -129,6 +138,13 @@ const SKELETON_BACKGROUND = '#14171c';
 const sameMissing = (a: readonly MissingLayer[], b: readonly MissingLayer[]) =>
   a.length === b.length && a.every((m, i) => m.itemId === b[i].itemId && m.cause === b[i].cause);
 
+export interface PlayheadSource {
+  get: () => number;
+  subscribe: (listener: (frame: number) => void) => () => void;
+}
+
+const PILLS_INTERVAL_MS = 250;
+
 /**
  * Hosts the preview session. The viewer plays THE TIMELINE: the session composites whatever the
  * document says is on screen at the playhead, and the parity badge says how faithfully.
@@ -137,17 +153,21 @@ export function ProgramViewer(props: ProgramViewerProps) {
   const deviceClass = useDeviceClass();
   const t = useT('editor.viewer.programViewer');
   const nf = useFormat();
-  const { doc, getDoc, flags, proxyUrlFor, pictureUrlFor, hdrKindFor, stabilizeFor, playheadFrame, speed, playbackResolution, fitMaxLongSide = null, forceFallback, simpleReason = null, readiness, onRetryPreview, onPrepareAll, onJumpToClip, onSwitchToSimple, onFrame, onStats, onEnded, onSession, onCanvas, gradeBypass = false, referenceOverlay = null, proxyVersion = 0, proxyStatusFor, getPlayRange, overlay = null, tools = null, lead = null, suspended = false, quiet = false } = props;
+  const { doc, getDoc, flags, proxyUrlFor, pictureUrlFor, hdrKindFor, stabilizeFor, playheadFrame, playhead, speed, playbackResolution, fitMaxLongSide = null, forceFallback, simpleReason = null, readiness, onRetryPreview, onPrepareAll, onJumpToClip, onSwitchToSimple, onFrame, onStats, onEnded, onSession, onCanvas, gradeBypass = false, referenceOverlay = null, proxyVersion = 0, proxyStatusFor, lighterCopyFor, getPlayRange, overlay = null, tools = null, lead = null, suspended = false, quiet = false } = props;
   const bypassRef = useRef(gradeBypass);
   const inputStageRef = useRef(props.inputStageFor);
+  const stillRef = useRef(props.isStillClip);
+  const probeRef = useRef(props.probeFor);
   const viewingLutRef = useRef(props.getViewingLut);
   const gradeLutRef = useRef(props.gradeLutFor);
   const viewingLutVersion = props.viewingLutVersion ?? null;
   useEffect(() => {
     inputStageRef.current = props.inputStageFor;
+    stillRef.current = props.isStillClip;
+    probeRef.current = props.probeFor;
     viewingLutRef.current = props.getViewingLut;
     gradeLutRef.current = props.gradeLutFor;
-  }, [props.inputStageFor, props.getViewingLut, props.gradeLutFor]);
+  }, [props.inputStageFor, props.isStillClip, props.probeFor, props.getViewingLut, props.gradeLutFor]);
   // Tracked boxes for the segmentation masks the document names (no request when it has none).
   const analysisIds = useMemo(() => segmentationAnalysesOf(doc), [doc]);
   const { lookup: tracksFor, version: tracksVersion } = useSegmentationTracks(doc.projectId, analysisIds);
@@ -169,6 +189,7 @@ export function ProgramViewer(props: ProgramViewerProps) {
     return () => onCanvasRef.current?.(null);
   }, []);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const imageRef = useRef<HTMLImageElement | null>(null);
   const sessionRef = useRef<PreviewSession | null>(null);
   // Auto quality: the long side (device pixels) the picture is shown at, measured from the frame; the session draws no larger.
   const frameRef = useRef<HTMLDivElement | null>(null);
@@ -231,6 +252,9 @@ export function ProgramViewer(props: ProgramViewerProps) {
     quietRef.current = quiet;
   }, [quiet]);
   const lastSpeed = useRef(0);
+  const lastPillsAt = useRef(Number.NEGATIVE_INFINITY);
+  const speedRef = useRef(speed);
+  const suspendedRef = useRef(suspended);
   // Frames the session itself reported while playing: a playhead change that is NOT one of these is
   // a user seek (a marker click, Home, an edit jump…) and must reach the session (PA-8).
   const recentFrames = useRef<number[]>([]);
@@ -254,7 +278,9 @@ export function ProgramViewer(props: ProgramViewerProps) {
     getPlayRangeRef.current = getPlayRange;
     onFrameRef.current = onFrame;
     onEndedRef.current = onEnded;
-  }, [flags, proxyUrlFor, pictureUrlFor, getDoc, onSession, getPlayRange, onFrame, onEnded]);
+    speedRef.current = speed;
+    suspendedRef.current = suspended;
+  }, [speed, suspended, flags, proxyUrlFor, pictureUrlFor, getDoc, onSession, getPlayRange, onFrame, onEnded]);
   // PA-6: a source's URL changed (its proxy arrived): re-present the paused frame now.
   useEffect(() => {
     sessionRef.current?.invalidate();
@@ -276,6 +302,9 @@ export function ProgramViewer(props: ProgramViewerProps) {
     const session = createPreviewSession({
       canvas: canvasRef.current,
       video: videoRef.current,
+      image: imageRef.current,
+      isStillClip: (clip) => stillRef.current?.(clip) === true,
+      probeFor: (clip) => probeRef.current?.(clip) ?? null,
       getDoc: () => getDocRef.current(),
       flags: (track) => flagsRef.current(track),
       proxyUrlFor: (clip) => proxyRef.current(clip),
@@ -284,7 +313,7 @@ export function ProgramViewer(props: ProgramViewerProps) {
       fitDisplay: fitMaxLongSide ? { maxLongSide: fitMaxLongSide } : undefined,
       forceKind: wantSimple ? 'fallback' : undefined,
       reprobe: attempt > 0,
-      live: { getGradeBypass: () => bypassRef.current, inputStageFor: (clip) => inputStageRef.current?.(clip) ?? null, getViewingLut: () => viewingLutRef.current?.() ?? null, gradeLutFor: (file) => gradeLutRef.current?.(file) ?? null, segmentationTracksFor: (id) => tracksRef.current(id), maskPreviewUrlFor: (analysis, trackId) => maskPreviewUrl(doc.projectId, analysis, trackId), sourceWidthFor: (clip) => sourceWidthRef.current?.(clip) ?? null },
+      live: { getGradeBypass: () => bypassRef.current, getPlayRange: () => getPlayRangeRef.current?.() ?? null, inputStageFor: (clip) => inputStageRef.current?.(clip) ?? null, getViewingLut: () => viewingLutRef.current?.() ?? null, gradeLutFor: (file) => gradeLutRef.current?.(file) ?? null, segmentationTracksFor: (id) => tracksRef.current(id), maskPreviewUrlFor: (analysis, trackId) => maskPreviewUrl(doc.projectId, analysis, trackId), sourceWidthFor: (clip) => sourceWidthRef.current?.(clip) ?? null },
     });
     sessionRef.current = session;
     session.setDisplayLongSide?.(displayLongSideRef.current);
@@ -322,19 +351,16 @@ export function ProgramViewer(props: ProgramViewerProps) {
       report(frame ?? session.currentFrame());
       onEndedRef.current();
     };
-    const unsubscribe = session.subscribe(() => {
-      setReducedQuality(session.reducedQuality ?? null);
-      const loss = session.contextLoss ?? null;
+    const refreshPills = (live: PreviewSession, stats: PlaybackStats) => {
+      setReducedQuality(live.reducedQuality ?? null);
+      const loss = live.contextLoss ?? null;
       setContextLoss((prev) => (prev?.state === loss?.state && prev?.message === loss?.message ? prev : loss));
-      const nextFilter = session.gradeFilter?.() ?? null;
+      const nextFilter = live.gradeFilter?.() ?? null;
       setGradeFilter((prev) => (prev?.signature === nextFilter?.signature ? prev : nextFilter));
-      const stats = session.stats();
-      onStats(stats, session.kind);
-      const scaleNow = session.adaptiveQuality?.scale ?? 1;
+      const scaleNow = live.adaptiveQuality?.scale ?? 1;
       setAdaptiveScale((prev) => (prev === scaleNow ? prev : scaleNow));
-      if (session.kind === 'live' && session.isPlaying()) {
-        // The Simple preview is only offered once the live preview has no smaller size left to try.
-        const sustained = dropWatch.current.push({ at: performance.now(), deadlines: stats.deadlines, dropped: stats.droppedFrames }) && (session.adaptiveQuality?.atFloor ?? true);
+      if (live.kind === 'live' && live.isPlaying()) {
+        const sustained = dropWatch.current.push({ at: performance.now(), deadlines: stats.deadlines, dropped: stats.droppedFrames }) && (live.adaptiveQuality?.atFloor ?? true);
         setDropping((prev) => (prev === sustained ? prev : sustained));
         if (quietRef.current) {
           const recent = recentDrops.current.push({ at: performance.now(), dropped: stats.droppedFrames });
@@ -346,8 +372,20 @@ export function ProgramViewer(props: ProgramViewerProps) {
         recentDrops.current.reset();
         setRecentlyDropped((prev) => (prev === 0 ? prev : 0));
       }
-      const nextMissing = session.missingLayers?.() ?? NO_MISSING;
+      const nextMissing = live.missingLayers?.() ?? NO_MISSING;
       setMissing((prev) => (sameMissing(prev, nextMissing) ? prev : nextMissing));
+    };
+    const unsubscribe = session.subscribe(() => {
+      const stats = session.stats();
+      onStats(stats, session.kind);
+      const atMs = performance.now();
+      if (!session.isPlaying()) {
+        lastPillsAt.current = Number.NEGATIVE_INFINITY;
+        refreshPills(session, stats);
+      } else if (atMs - lastPillsAt.current >= PILLS_INTERVAL_MS) {
+        lastPillsAt.current = atMs;
+        refreshPills(session, stats);
+      }
       const playingAt = lastSpeed.current;
       if (playingAt === 0 || steering.current) return;
       const frame = session.currentFrame();
@@ -371,7 +409,7 @@ export function ProgramViewer(props: ProgramViewerProps) {
       }
       stop(null);
     });
-    session.seek(playheadFrame);
+    session.seek(playhead?.get() ?? playheadFrame);
     onStats(session.stats(), session.kind);
     return () => {
       unsubscribe();
@@ -383,27 +421,36 @@ export function ProgramViewer(props: ProgramViewerProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playbackResolution, fitMaxLongSide, wantSimple, attempt]);
 
-  // Scrub when paused; while playing, a playhead the session did not report is a user seek (PA-8).
-  useEffect(() => {
+  const applyPlayhead = (frame: number) => {
     const session = sessionRef.current;
-    if (!session || suspended) return;
-    if (speed === 0) {
-      if (session.currentFrame() !== playheadFrame) session.seek(playheadFrame);
+    if (!session || suspendedRef.current) return;
+    if (speedRef.current === 0) {
+      if (session.currentFrame() !== frame) session.seek(frame);
       return;
     }
-    // A speed change is pending: the effect below seeks and plays.
-    if (lastSpeed.current !== speed) return;
-    // An echo is consumed, so a later seek back to a frame already passed still reaches the session.
-    const read = readPlayhead(recentFrames.current, playheadFrame);
+    if (lastSpeed.current !== speedRef.current) return;
+    const read = readPlayhead(recentFrames.current, frame);
     recentFrames.current = read.rest;
     if (read.echo) return;
     steering.current = true;
     try {
-      session.seek(playheadFrame);
+      session.seek(frame);
     } finally {
       steering.current = false;
     }
-  }, [playheadFrame, speed, suspended]);
+  };
+  const applyPlayheadRef = useRef(applyPlayhead);
+  useEffect(() => {
+    applyPlayheadRef.current = applyPlayhead;
+  });
+  const propFrame = playhead ? null : playheadFrame;
+  useEffect(() => {
+    applyPlayheadRef.current(propFrame ?? playhead?.get() ?? 0);
+  }, [propFrame, playhead, speed, suspended]);
+  useEffect(() => {
+    if (!playhead) return;
+    return playhead.subscribe((frame) => applyPlayheadRef.current(frame));
+  }, [playhead]);
 
   // The Source monitor took the picture: stop any playback now (the session stays alive, so coming back is instant).
   useEffect(() => {
@@ -432,7 +479,7 @@ export function ProgramViewer(props: ProgramViewerProps) {
       if (speed === 0) {
         session.pause();
       } else {
-        session.seek(playheadFrame);
+        session.seek(playhead?.get() ?? playheadFrame);
         session.play(speed);
       }
     } finally {
@@ -454,6 +501,11 @@ export function ProgramViewer(props: ProgramViewerProps) {
     () => (proxyStatusFor ? notReadyClipsAt(doc, playheadFrame, flags, proxyStatusFor) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [doc, playheadFrame, flags, proxyStatusFor, proxyVersion],
+  );
+  const opaqueCover = useMemo(
+    () => (props.probeFor ? opaqueCoverAt(doc, playheadFrame, flags, props.probeFor) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [doc, playheadFrame, flags, props.probeFor],
   );
   const documentParity = useMemo(() => classifyParity(doc, { hdrKindFor, tracksFor, gradeLutStatus: props.gradeLutStatus, stabilizeFor }), [doc, hdrKindFor, tracksFor, props.gradeLutStatus, stabilizeFor]);
   const statusFor = proxyStatusFor ?? PENDING_STATUS;
@@ -491,7 +543,7 @@ export function ProgramViewer(props: ProgramViewerProps) {
         <RenderRequiredBadge
           parity={parity}
           documentParity={documentParity}
-          conditions={{ sessionKind: kind, sessionReason: reason, missing, notReady, reducedQuality: reducedLine, contextLoss: contextLoss?.message ?? null, simpleGrade: kind === 'fallback' && gradeFilter !== null }}
+          conditions={{ sessionKind: kind, sessionReason: reason, missing, notReady, opaqueCover: opaqueCover ? [opaqueCover] : [], reducedQuality: reducedLine, contextLoss: contextLoss?.message ?? null, simpleGrade: kind === 'fallback' && gradeFilter !== null }}
           onJumpToClip={onJumpToClip}
           quiet={quiet}
         />
@@ -552,13 +604,26 @@ export function ProgramViewer(props: ProgramViewerProps) {
               style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'fill', pointerEvents: 'none', clipPath: `inset(0 ${Math.round((1 - Math.min(1, Math.max(0, referenceOverlay.wipe))) * 100)}% 0 0)`, borderRight: '1px solid #fff' }}
             />
           )}
-          <video
-            ref={videoRef}
-            data-testid="program-video"
-            playsInline
-            preload="auto"
-            style={{ width: '100%', height: '100%', display: kind === 'fallback' ? 'block' : 'none', objectFit: 'contain', filter: kind === 'fallback' && gradeFilter ? `url(#${gradeFilter.id})` : undefined }}
-          />
+          <div
+            data-testid="program-plain-picture"
+            style={{ position: 'absolute', inset: 0, display: kind === 'fallback' ? 'block' : 'none' }}
+          >
+            <video
+              ref={videoRef}
+              data-testid="program-video"
+              playsInline
+              preload="auto"
+              style={{ width: '100%', height: '100%', objectFit: 'contain', filter: gradeFilter ? `url(#${gradeFilter.id})` : undefined }}
+            />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              ref={imageRef}
+              data-testid="program-image"
+              alt=""
+              hidden
+              style={{ width: '100%', height: '100%', objectFit: 'contain', filter: gradeFilter ? `url(#${gradeFilter.id})` : undefined }}
+            />
+          </div>
           {gradeFilter && <GradeFilterDefs filter={gradeFilter} />}
           {overlay}
           {viewingLutVersion !== null && kind === 'live' && <ViewingLutBadge />}
@@ -571,7 +636,7 @@ export function ProgramViewer(props: ProgramViewerProps) {
             <Group gap={6} wrap="wrap" style={{ position: 'absolute', top: 6, left: 6, right: 6, zIndex: 2, pointerEvents: 'none' }} data-testid="viewer-pills">
               {readiness && (
                 <Box style={{ pointerEvents: 'auto', background: 'rgba(15,17,21,0.82)', borderRadius: 6 }}>
-                  <ReadinessChip doc={doc} readiness={readiness} proxyStatusFor={statusFor} proxyVersion={proxyVersion} onRetry={onRetryPreview} onPrepareAll={onPrepareAll} onJumpToClip={onJumpToClip} />
+                  <ReadinessChip doc={doc} readiness={readiness} proxyStatusFor={statusFor} proxyVersion={proxyVersion} onRetry={onRetryPreview} onPrepareAll={onPrepareAll} onJumpToClip={onJumpToClip} playheadFrame={playheadFrame} lighterCopyFor={lighterCopyFor} />
                 </Box>
               )}
               {kind === 'fallback' && (

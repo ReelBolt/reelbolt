@@ -1,0 +1,72 @@
+{
+  "page": {
+    "title": "Download ReelBolt",
+    "introAvailable": "Get the command line and the desktop runner straight from the public ReelBolt releases on GitHub, for Windows and Linux. The command line also comes for macOS.",
+    "introSoon": "The command line and the desktop runner will be downloadable here. Nothing is published yet.",
+    "cta": {
+      "title": "Not sure which one you need?",
+      "body": "The command line runs ReelBolt from a terminal or a script. The runner renders on a computer you own. Tell us what you want to do and we will point you to the right one.",
+      "talk": "Talk to us",
+      "seeRunner": "About the runner"
+    }
+  },
+  "notReady": {
+    "label": "Not available yet",
+    "p1": "There is no download to offer yet: no release is published, and this page will not carry a link that does not work.",
+    "p2": "When the first release is published, this page will list the files, their sizes and their checksums, with no date we would have to guess at."
+  },
+  "cli": {
+    "title": "Command line",
+    "blurb": "Run ReelBolt from a terminal or a script: sign in, start work and fetch results without opening the browser.",
+    "installTitle": "Install with one command",
+    "installLinux": "Linux and macOS",
+    "installWindows": "Windows (PowerShell)",
+    "docs": "Command line install guide",
+    "missing": "No command line release is published yet."
+  },
+  "runner": {
+    "title": "Desktop runner",
+    "blurb": "A desktop app that renders on a computer you own. Rendering on your own computer uses no credits.",
+    "docsLinux": "Install on Linux",
+    "docsWindows": "Install on Windows",
+    "about": "About the runner",
+    "missing": "No runner release is published yet."
+  },
+  "os": {
+    "windows": "Windows",
+    "linux": "Linux",
+    "macos": "macOS"
+  },
+  "arch": {
+    "amd64": "64-bit (x86-64)",
+    "arm64": "ARM64"
+  },
+  "format": {
+    "tar.gz": "tar.gz archive",
+    "zip": "zip archive",
+    "deb": ".deb package",
+    "rpm": ".rpm package",
+    "msi": ".msi installer",
+    "exe": ".exe installer",
+    "appimage": "AppImage"
+  },
+  "version": "Version {version}",
+  "released": " · released {date}",
+  "prerelease": " · public alpha",
+  "download": "Download",
+  "fileMeta": "{arch} · {format} · {size}",
+  "releasePage": "Release page on GitHub",
+  "checksums": "Checksums (SHA256SUMS)",
+  "signature": "Signature (SHA256SUMS.sig)",
+  "copySha": "Copy SHA-256 for {name}",
+  "copyCmd": "Copy install command: {label}",
+  "sha": "SHA-256 {sha}",
+  "noSha": "No checksum is listed for this file. See the release page.",
+  "notes": {
+    "title": "Good to know",
+    "alpha": "ReelBolt is in public alpha. Expect rough edges, and tell us what you hit.",
+    "unsigned": "The Windows files are not code-signed yet, so Windows SmartScreen will warn when you run one. Check the SHA-256 of the file against the one shown here before you continue.",
+    "noUpdate": "The runner does not update itself yet. To move to a newer version, download it here and install it over the old one.",
+    "verify": "Every file is published on GitHub by ReelBolt. Compare its SHA-256 with the one listed here after you download it."
+  }
+}

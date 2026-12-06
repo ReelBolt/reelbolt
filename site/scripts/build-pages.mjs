@@ -7,6 +7,7 @@ import { existsSync, renameSync, writeFileSync } from 'node:fs';
 import { pagesRedirects } from './pages-redirects.mjs';
 
 execSync('node scripts/fetch-runner-latest.mjs', { stdio: 'inherit' });
+execSync('node scripts/fetch-downloads.mjs', { stdio: 'inherit' });
 
 const api = 'app/api';
 const aside = '.api-aside';
