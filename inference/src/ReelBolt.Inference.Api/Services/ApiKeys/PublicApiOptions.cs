@@ -52,6 +52,12 @@ public sealed class PublicApiOptions
         public int WritesPerMinute { get; set; } = 60;
     }
 
+    /// <summary>
+    /// <c>PublicApi:TrustedProxies</c> (env <c>PUBLIC_API_TRUSTED_PROXIES</c>): comma-separated addresses, CIDR ranges or
+    /// host names of the reverse proxies whose <c>X-Real-IP</c> is believed. Empty: the header is never believed.
+    /// </summary>
+    public string TrustedProxies { get; set; } = string.Empty;
+
     /// <summary>Queued run starts: the per-key bound and the dispatcher's cadence.</summary>
     public RunQueueOptions RunQueue { get; set; } = new();
 

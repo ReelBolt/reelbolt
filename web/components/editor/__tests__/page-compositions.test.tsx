@@ -24,10 +24,10 @@ vi.mock('@/lib/editing/use-device-class', async (importOriginal) => ({
   useDeviceClass: () => 'desktop',
   useRetireFullViewOnPhone: () => undefined,
 }));
-vi.mock('@/lib/hooks/use-media', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  useMediaPool: () => ({ data: [] }),
-}));
+vi.mock('@/lib/hooks/use-media', async (importOriginal) => {
+  const emptyPool = { data: [] };
+  return { ...(await importOriginal<object>()), useMediaPool: () => emptyPool };
+});
 vi.mock('@/lib/hooks/use-media-derivatives', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useRequestTimelineDerivatives: () => undefined,

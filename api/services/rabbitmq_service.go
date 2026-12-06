@@ -40,6 +40,7 @@ type SSEHub struct {
 	mu                sync.RWMutex
 	clients           map[chan WorkflowEvent]string
 	connectionsByUser map[string]int
+	lastProgress      map[string]WorkflowEvent
 }
 
 var Hub = &SSEHub{
@@ -116,8 +117,47 @@ func (h *SSEHub) CloseAll() {
 	}
 }
 
+const maxRememberedProgress = 256
+
+// rememberProgress keeps the newest step.progress of each running execution so a stream that connects after
+// it was published still shows where the run is; a finished execution's entry is dropped.
+func (h *SSEHub) rememberProgress(event WorkflowEvent) {
+	if event.ExecutionID == "" {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	switch event.Type {
+	case "step.progress":
+		if h.lastProgress == nil {
+			h.lastProgress = make(map[string]WorkflowEvent)
+		}
+		if _, known := h.lastProgress[event.ExecutionID]; !known && len(h.lastProgress) >= maxRememberedProgress {
+			oldest, oldestAt := "", time.Time{}
+			for id, e := range h.lastProgress {
+				if oldest == "" || e.Timestamp.Before(oldestAt) {
+					oldest, oldestAt = id, e.Timestamp
+				}
+			}
+			delete(h.lastProgress, oldest)
+		}
+		h.lastProgress[event.ExecutionID] = event
+	case "execution.completed", "execution.failed":
+		delete(h.lastProgress, event.ExecutionID)
+	}
+}
+
+// LastProgress returns the newest step.progress remembered for a running execution.
+func (h *SSEHub) LastProgress(executionID string) (WorkflowEvent, bool) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	event, ok := h.lastProgress[executionID]
+	return event, ok
+}
+
 // broadcast sends an event to all connected SSE clients (non-blocking).
 func (h *SSEHub) broadcast(event WorkflowEvent) {
+	h.rememberProgress(event)
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	for ch := range h.clients {

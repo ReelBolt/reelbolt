@@ -1,5 +1,7 @@
+using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using ReelBolt.Inference.Api.Agents.Tools;
 using ReelBolt.Inference.Api.Controllers.PublicApi.Dto;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.Auth;
@@ -7,10 +9,14 @@ using ReelBolt.Inference.Api.Services.Moderation;
 using ReelBolt.Inference.Api.Services.Outputs;
 using ReelBolt.Inference.Api.Services.Projects;
 using ReelBolt.Inference.Api.Services.PublicApi;
+using ReelBolt.Inference.Api.Services.Storage;
 using ReelBolt.Inference.Api.Services.Uploads;
+using ReelBolt.Shared;
 using ReelBolt.Shared.Auth;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Storage;
 using ReelBolt.Shared.Tenancy;
+using ReelBolt.Shared.Text;
 
 namespace ReelBolt.Inference.Api.Controllers.PublicApi;
 
@@ -31,13 +37,16 @@ public sealed class PublicFilesController : PublicResourceControllerBase
     private readonly IOutputLinkService? _links;
     private readonly IProjectFileDeletionService _deletion;
     private readonly PublishModeration? _publishModeration;
+    private readonly IFileStorageService? _fileStorage;
+    private readonly AssistantFileTools? _fileTools;
 
     public PublicFilesController(
         InferenceApiDbContext db, ICurrentUser currentUser, IProjectAccessService projectAccess,
         IProjectFileDeletionService deletion,
         IDirectUploadService? directUploads = null, IDirectUploadFinalizer? finalizer = null,
         IUrlImportService? urlImport = null, IOutputLinkService? links = null,
-        PublishModeration? publishModeration = null)
+        PublishModeration? publishModeration = null, IFileStorageService? fileStorage = null,
+        AssistantFileTools? fileTools = null)
     {
         _db = db;
         _currentUser = currentUser;
@@ -48,13 +57,17 @@ public sealed class PublicFilesController : PublicResourceControllerBase
         _urlImport = urlImport;
         _links = links;
         _publishModeration = publishModeration;
+        _fileStorage = fileStorage;
+        _fileTools = fileTools;
     }
 
     private string CallerKey => _currentUser.UserId.ToString("D");
 
     [RequireScope(ApiScopes.FilesRead)]
+    [PublicOperationId("files.list")]
+    [PublicApiExample(200, """{"data":[{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","name":"Example","path":"folder/example.txt","mimeType":"example","sizeBytes":1,"createdAt":"2026-12-06T10:00:00Z","status":"ok"}],"nextCursor":"eyJ2IjoxfQ"}""")]
     [HttpGet]
-    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PublicApiPage<PublicFileView>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> List(
@@ -92,8 +105,10 @@ public sealed class PublicFilesController : PublicResourceControllerBase
     }
 
     [RequireScope(ApiScopes.FilesRead)]
+    [PublicOperationId("files.get")]
+    [PublicApiExample(200, """{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","name":"Example","path":"folder/example.txt","mimeType":"example","sizeBytes":1,"createdAt":"2026-12-06T10:00:00Z","status":"ok"}""")]
     [HttpGet("{fileId:guid}")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PublicFileView), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> Get(Guid projectId, Guid fileId, CancellationToken ct)
@@ -107,8 +122,10 @@ public sealed class PublicFilesController : PublicResourceControllerBase
 
     [RequireScope(ApiScopes.FilesWrite)]
     [Idempotent]
+    [PublicOperationId("files.upload.begin")]
+    [PublicApiExample(201, """{"uploadId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","mode":"example","parts":[{"partNumber":1,"url":"https://example.com/file","expiresAt":"2026-12-06T10:00:00Z"}],"partSizeBytes":1,"headers":{"key":"example"}}""", Request = """{"fileName":"example","directoryPath":"folder/example.txt","sizeBytes":1,"mimeType":"example"}""")]
     [HttpPost("uploads")]
-    [ProducesResponseType(StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(PublicUploadView), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -165,8 +182,11 @@ public sealed class PublicFilesController : PublicResourceControllerBase
 
     [RequireScope(ApiScopes.FilesWrite)]
     [Idempotent]
+    [PublicOperationId("files.upload.complete")]
+    [PublicApiExample(200, """{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","name":"Example","path":"folder/example.txt","mimeType":"example","sizeBytes":1,"createdAt":"2026-12-06T10:00:00Z","status":"ok"}""", Request = """{"parts":[{"partNumber":1,"etag":"example"}]}""")]
     [HttpPost("uploads/{uploadId}/complete")]
-    [ProducesResponseType(StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(PublicFileView), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(PublicFileView), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -206,8 +226,10 @@ public sealed class PublicFilesController : PublicResourceControllerBase
 
     [RequireScope(ApiScopes.FilesWrite)]
     [Idempotent]
+    [PublicOperationId("files.import")]
+    [PublicApiExample(201, """{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","name":"Example","path":"folder/example.txt","mimeType":"example","sizeBytes":1,"createdAt":"2026-12-06T10:00:00Z","status":"ok"}""", Request = """{"url":"https://example.com/file","fileName":"example","directoryPath":"folder/example.txt"}""")]
     [HttpPost("import")]
-    [ProducesResponseType(StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(PublicFileView), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -241,8 +263,10 @@ public sealed class PublicFilesController : PublicResourceControllerBase
     }
 
     [RequireScope(ApiScopes.FilesRead)]
+    [PublicOperationId("files.downloadLink.get")]
+    [PublicApiExample(200, """{"url":"https://example.com/file","expiresAt":"2026-12-06T10:00:00Z"}""")]
     [HttpGet("{fileId:guid}/download-link")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PublicDownloadLinkView), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status501NotImplemented)]
@@ -271,8 +295,9 @@ public sealed class PublicFilesController : PublicResourceControllerBase
     }
 
     [RequireScope(ApiScopes.FilesWrite)]
+    [PublicOperationId("files.delete")]
     [HttpDelete("{fileId:guid}")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -285,11 +310,367 @@ public sealed class PublicFilesController : PublicResourceControllerBase
         ProjectFile? file = await _db.ProjectFiles.FirstOrDefaultAsync(f => f.Id == fileId && f.ProjectId == projectId, ct);
         if (file is null || file.CsamStatus == CsamScanStatus.Quarantined) return NotFoundError("The file was not found.");
         if (await OutputGate.IsFileHeldAsync(_db, file, ct)) return PublicRefusal(OutputGate.Unavailable());
+        if (await ReelBolt.Shared.Avatars.AvatarFileUse.FirstUseAsync(_db, projectId, [file.Id], ct) is { } avatarUse)
+            return AvatarInUse(avatarUse);
 
         // D10 picture copies and the rest of the deletion are the one path the dashboard also takes.
         if (await _deletion.DeleteAsync(project, file, ct) is { } failure) return PublicRefusal(failure);
         return NoContent();
     }
+
+    [RequireScope(ApiScopes.FilesRead)]
+    [PublicOperationId("files.content")]
+    [PublicApiExample(200, """{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","name":"Example","path":"folder/example.txt","mimeType":"example","sizeBytes":1,"content":"example","truncated":true}""")]
+    [HttpGet("{fileId:guid}/content")]
+    [ProducesResponseType(typeof(PublicFileContentView), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult> GetContent(Guid projectId, Guid fileId, CancellationToken ct)
+    {
+        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.View, ct);
+        if (access.Failure is { } denied) return PublicRefusal(denied);
+        if (_fileStorage is null) return FileContentUnavailable();
+
+        Project project = access.Project!;
+        ProjectFile? file = await FindTextFileAsync(projectId, fileId, ct);
+        if (file is null) return NotFoundError("The file was not found.");
+        if (await TextReadRefusalAsync(project, file, ct) is { } refused) return refused;
+
+        (string text, bool truncated) = await ReadTextAsync(project, file, AssistantFileTools.MaxReadBytes, ct);
+        return Ok(new PublicFileContentView(Id(file.Id), file.OriginalFileName, file.OriginalPath, file.MimeType,
+            file.SizeBytes, text, truncated));
+    }
+
+    [RequireScope(ApiScopes.FilesRead)]
+    [PublicOperationId("files.lines")]
+    [PublicApiExample(200, """{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","name":"Example","path":"folder/example.txt","startLine":1,"endLine":1,"totalLines":1,"totalChars":1,"truncated":true,"content":"example","truncatedBy":"example"}""")]
+    [HttpGet("{fileId:guid}/lines")]
+    [ProducesResponseType(typeof(PublicFileLinesView), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult> GetLines(
+        Guid projectId, Guid fileId, [FromQuery] int startLine = 1, [FromQuery] int lineCount = 400,
+        CancellationToken ct = default)
+    {
+        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.View, ct);
+        if (access.Failure is { } denied) return PublicRefusal(denied);
+        if (_fileStorage is null) return FileContentUnavailable();
+
+        Project project = access.Project!;
+        ProjectFile? file = await FindTextFileAsync(projectId, fileId, ct);
+        if (file is null) return NotFoundError("The file was not found.");
+        if (await TextReadRefusalAsync(project, file, ct) is { } refused) return refused;
+
+        (string text, bool sourceTruncated) = await ReadTextAsync(project, file, AssistantFileTools.MaxContentBytes, ct);
+        TextLineSlice slice = TextLineWindow.Read(text, startLine, lineCount);
+        string content = slice.Content;
+        int endLine = slice.EndLine;
+        string? truncatedBy = null;
+        if (content.Length > ProjectFileTargetedEdits.MaxReadChars)
+        {
+            content = content[..ProjectFileTargetedEdits.MaxReadChars];
+            endLine = slice.StartLine + content.Count(c => c == '\n');
+            truncatedBy = "max_chars";
+        }
+
+        return Ok(new PublicFileLinesView(Id(file.Id), file.OriginalFileName, file.OriginalPath,
+            slice.StartLine, endLine, slice.TotalLines, text.Length, slice.Truncated || sourceTruncated || truncatedBy is not null,
+            content, truncatedBy));
+    }
+
+    [RequireScope(ApiScopes.FilesRead)]
+    [PublicOperationId("files.outline")]
+    [PublicApiExample(200, """{"kind":"example","totalLines":1,"totalChars":1,"note":"Example text","headings":[{"line":1,"level":1,"text":"example"}],"truncated":true}""")]
+    [HttpGet("{fileId:guid}/outline")]
+    [ProducesResponseType(typeof(PublicFileOutlineView), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult> GetOutline(Guid projectId, Guid fileId, CancellationToken ct)
+    {
+        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.View, ct);
+        if (access.Failure is { } denied) return PublicRefusal(denied);
+        if (_fileStorage is null) return FileContentUnavailable();
+
+        Project project = access.Project!;
+        ProjectFile? file = await FindTextFileAsync(projectId, fileId, ct);
+        if (file is null) return NotFoundError("The file was not found.");
+        if (await TextReadRefusalAsync(project, file, ct) is { } refused) return refused;
+
+        (string text, bool truncated) = await ReadTextAsync(project, file, AssistantFileTools.MaxContentBytes, ct);
+        if (truncated)
+            return PublicError(StatusCodes.Status422UnprocessableEntity, "file_too_large",
+                "The file is too large to outline; read a line range instead.");
+        return Content(PublicWording.Neutral(ProjectFileOutline.Build(file.OriginalFileName, text)), "application/json");
+    }
+
+    [RequireScope(ApiScopes.FilesWrite)]
+    [PublicOperationId("files.write")]
+    [PublicApiExample(201, """{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","name":"Example","path":"folder/example.txt","mimeType":"example","sizeBytes":1,"overwritten":true}""", Request = """{"content":"example","fileName":"example","directoryPath":"folder/example.txt","mimeType":"example"}""")]
+    [HttpPost("text")]
+    [ProducesResponseType(typeof(PublicFileWriteView), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult> CreateText(
+        Guid projectId, [FromBody] PublicWriteFileContentRequest? request, CancellationToken ct)
+    {
+        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.Edit, ct);
+        if (access.Failure is { } denied) return PublicRefusal(denied);
+        if (request?.Content is null) return InvalidRequest("content is required.");
+        if (string.IsNullOrWhiteSpace(request.FileName)) return InvalidRequest("fileName is required.");
+        if (request.Content.Length > AssistantFileTools.MaxContentBytes) return ContentTooLarge();
+        if (_fileTools is null) return FileContentUnavailable();
+
+        string path;
+        try
+        {
+            path = ProjectFilePath.CombineDirectoryAndFileName(
+                ProjectFilePath.NormalizeDirectoryPath(request.DirectoryPath), ProjectFilePath.NormalizeRelativePath(request.FileName));
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return PublicError(StatusCodes.Status400BadRequest, "invalid_path",
+                "The file name and directory must be relative and must not contain '..'.");
+        }
+
+        if (await _db.ProjectFiles.AsNoTracking().AnyAsync(f => f.ProjectId == projectId && f.OriginalPath == path, ct))
+            return PublicError(StatusCodes.Status409Conflict, "file_exists",
+                "A file already exists at this path; rewrite it with PUT on its id.");
+
+        string mimeType = string.IsNullOrWhiteSpace(request.MimeType) ? "text/plain" : request.MimeType!;
+        AssistantFileTools.ProjectFileSaveOutcome outcome = await _fileTools.SaveTextAsync(
+            access.Project!, _currentUser.UserId, null, request.DirectoryPath, request.FileName!, mimeType,
+            Encoding.UTF8.GetBytes(request.Content), ct);
+        ActionResult saved = SaveOutcome(outcome);
+        return saved is ObjectResult { StatusCode: StatusCodes.Status200OK } ok
+            ? StatusCode(StatusCodes.Status201Created, ok.Value)
+            : saved;
+    }
+
+    [RequireScope(ApiScopes.FilesWrite)]
+    [PublicOperationId("files.replace")]
+    [PublicApiExample(200, """{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","name":"Example","path":"folder/example.txt","mimeType":"example","sizeBytes":1,"overwritten":true}""", Request = """{"content":"example","fileName":"example","directoryPath":"folder/example.txt","mimeType":"example"}""")]
+    [HttpPut("{fileId:guid}/content")]
+    [ProducesResponseType(typeof(PublicFileWriteView), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult> PutContent(
+        Guid projectId, Guid fileId, [FromBody] PublicWriteFileContentRequest? request, CancellationToken ct)
+    {
+        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.Edit, ct);
+        if (access.Failure is { } denied) return PublicRefusal(denied);
+        if (request?.Content is null) return InvalidRequest("content is required.");
+        if (request.Content.Length > AssistantFileTools.MaxContentBytes) return ContentTooLarge();
+        if (_fileTools is null) return FileContentUnavailable();
+
+        Project project = access.Project!;
+        ProjectFile? existing = await FindTextFileAsync(projectId, fileId, ct, forWrite: true);
+        if (existing is null) return NotFoundError("The file was not found.");
+        if (!ProjectFileTextPolicy.IsLikelyText(existing.MimeType, existing.OriginalFileName))
+            return PublicError(StatusCodes.Status409Conflict, "not_text", "File is not a text-editable asset.");
+
+        string fileName = string.IsNullOrWhiteSpace(request.FileName) ? existing.OriginalFileName : request.FileName!;
+        string? directory = request.DirectoryPath ?? existing.DirectoryPath;
+        if (!SamePath(existing, directory, fileName, out bool validPath))
+        {
+            return validPath
+                ? PublicError(StatusCodes.Status400BadRequest, "path_mismatch",
+                    "fileName and directoryPath must match the file in the URL; this route rewrites that file in place.")
+                : PublicError(StatusCodes.Status400BadRequest, "invalid_path",
+                    "The file name and directory must be relative and must not contain '..'.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.MimeType)
+            && ProjectOutputKeys.IsAddressableOutput(projectId, existing.StorageKey)
+            && !string.Equals(request.MimeType.Trim(), existing.MimeType, StringComparison.OrdinalIgnoreCase))
+        {
+            return PublicError(StatusCodes.Status409Conflict, "OUTPUT_CONTENT_TYPE_LOCKED",
+                "The content type of a generated output cannot be changed.");
+        }
+
+        string mimeType = string.IsNullOrWhiteSpace(request.MimeType) ? existing.MimeType : request.MimeType!;
+        byte[] bytes = Encoding.UTF8.GetBytes(request.Content);
+
+        AssistantFileTools.ProjectFileSaveOutcome outcome = await _fileTools.SaveTextAsync(
+            project, _currentUser.UserId, existing, directory, fileName, mimeType, bytes, ct);
+        return SaveOutcome(outcome);
+    }
+
+    [RequireScope(ApiScopes.FilesWrite)]
+    [PublicOperationId("files.edit")]
+    [PublicApiExample(200, """{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","name":"Example","path":"folder/example.txt","mimeType":"example","sizeBytes":1,"overwritten":true}""", Request = """{"edits":[{"oldText":"example","newText":"example","replaceAll":true}]}""")]
+    [HttpPatch("{fileId:guid}/content")]
+    [ProducesResponseType(typeof(PublicFileWriteView), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult> EditContent(
+        Guid projectId, Guid fileId, [FromBody] PublicEditFileContentRequest? request, CancellationToken ct)
+    {
+        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.Edit, ct);
+        if (access.Failure is { } denied) return PublicRefusal(denied);
+
+        Project project = access.Project!;
+        (EditableText? target, string? refusal) = await LoadEditableTextAsync(project, fileId, ct);
+        if (target is null) return TextEditRefusal(refusal!);
+
+        List<ProjectFileEdit> edits = [.. (request?.Edits ?? [])
+            .Select(e => new ProjectFileEdit(e.OldText ?? string.Empty, e.NewText ?? string.Empty, e.ReplaceAll))];
+        if (!ProjectFileTargetedEdits.TryEdit(target.Content, edits, out string result, out string error))
+            return InvalidRequest(error);
+        return await SaveEditedAsync(project, target.File, result, ct);
+    }
+
+    [RequireScope(ApiScopes.FilesWrite)]
+    [PublicOperationId("files.insert")]
+    [PublicApiExample(200, """{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","name":"Example","path":"folder/example.txt","mimeType":"example","sizeBytes":1,"overwritten":true}""", Request = """{"afterLine":1,"text":"example"}""")]
+    [HttpPost("{fileId:guid}/lines")]
+    [ProducesResponseType(typeof(PublicFileWriteView), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult> InsertLines(
+        Guid projectId, Guid fileId, [FromBody] PublicInsertFileLinesRequest? request, CancellationToken ct)
+    {
+        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.Edit, ct);
+        if (access.Failure is { } denied) return PublicRefusal(denied);
+        if (request is null) return InvalidRequest("afterLine and text are required.");
+
+        Project project = access.Project!;
+        (EditableText? target, string? refusal) = await LoadEditableTextAsync(project, fileId, ct);
+        if (target is null) return TextEditRefusal(refusal!);
+
+        if (!ProjectFileTargetedEdits.TryInsert(target.Content, request.AfterLine, request.Text, out string result, out string error))
+            return InvalidRequest(error);
+        return await SaveEditedAsync(project, target.File, result, ct);
+    }
+
+    private sealed record EditableText(ProjectFile File, string Content);
+
+    private async Task<(EditableText? Target, string? Refusal)> LoadEditableTextAsync(Project project, Guid fileId, CancellationToken ct)
+    {
+        if (_fileStorage is null) return (null, "file_content_unavailable");
+        ProjectFile? file = await FindTextFileAsync(project.Id, fileId, ct, forWrite: true);
+        if (file is null) return (null, "not_found");
+        if (await TextReadRefusalAsync(project, file, ct) is not null) return (null, "unavailable");
+        if (!ProjectFileTextPolicy.IsWritableText(file.OriginalFileName)) return (null, "not_text");
+
+        (byte[] bytes, bool truncated) = await AssistantFileTools.ReadBoundedAsync(
+            _fileStorage, project.Id, file.StorageKey, AssistantFileTools.MaxContentBytes, ct);
+        if (truncated) return (null, "file_too_large");
+        try
+        {
+            return (new EditableText(file, ProjectFileTargetedEdits.Utf8Decode(bytes)), null);
+        }
+        catch (DecoderFallbackException)
+        {
+            return (null, "not_text");
+        }
+    }
+
+    private ActionResult TextEditRefusal(string refusal) => refusal switch
+    {
+        "not_found" => NotFoundError("The file was not found."),
+        "not_text" => PublicError(StatusCodes.Status409Conflict, "not_text", "File is not a text-editable asset."),
+        "file_too_large" => PublicError(StatusCodes.Status422UnprocessableEntity, "file_too_large",
+            "The file is too large for an in-place edit."),
+        "file_content_unavailable" => FileContentUnavailable(),
+        _ => PublicError(StatusCodes.Status422UnprocessableEntity, "FILE_UNAVAILABLE", "This file cannot be used.")
+    };
+
+    private async Task<ActionResult> SaveEditedAsync(Project project, ProjectFile file, string content, CancellationToken ct)
+    {
+        if (_fileTools is null) return FileContentUnavailable();
+        byte[] bytes = new UTF8Encoding(false).GetBytes(content);
+        AssistantFileTools.ProjectFileSaveOutcome outcome = await _fileTools.SaveTextAsync(
+            project, _currentUser.UserId, file, file.DirectoryPath, file.OriginalFileName, file.MimeType, bytes, ct);
+        return SaveOutcome(outcome);
+    }
+
+    private static bool SamePath(ProjectFile existing, string? directory, string fileName, out bool valid)
+    {
+        try
+        {
+            string path = ProjectFilePath.CombineDirectoryAndFileName(
+                ProjectFilePath.NormalizeDirectoryPath(directory), ProjectFilePath.NormalizeRelativePath(fileName));
+            valid = true;
+            return string.Equals(path, existing.OriginalPath, StringComparison.Ordinal);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            valid = false;
+            return false;
+        }
+    }
+
+    private ObjectResult AvatarInUse(ReelBolt.Shared.Avatars.AvatarFileUseConflict use) =>
+        PublicError(StatusCodes.Status409Conflict, ReelBolt.Shared.Avatars.AvatarFileUse.InUseCode, use.Message,
+            new { avatarId = use.AvatarId, avatarName = use.AvatarName, fileId = use.FileId, avatars = use.Avatars });
+
+    private ActionResult SaveOutcome(AssistantFileTools.ProjectFileSaveOutcome outcome)
+    {
+        if (outcome.Ok)
+            return Ok(new PublicFileWriteView(Id(outcome.File!.Id), outcome.File.OriginalFileName,
+                outcome.File.OriginalPath, outcome.File.MimeType, outcome.File.SizeBytes, outcome.Overwritten));
+
+        int status = outcome.ErrorCode is "OUTPUT_UNAVAILABLE" or "FILE_IN_USE_BY_AVATAR" ? StatusCodes.Status409Conflict
+            : outcome.ErrorCode is "not_text" or "invalid_path" or "invalid_content" ? StatusCodes.Status400BadRequest
+            : outcome.ErrorCode is "content_too_large" ? StatusCodes.Status413PayloadTooLarge
+            : StatusCodes.Status422UnprocessableEntity;
+        object? extras = outcome.LimitBytes is { } limit
+            ? new { limitBytes = limit, usedBytes = outcome.UsedBytes }
+            : null;
+        return PublicError(status, outcome.ErrorCode ?? "file_write_failed", outcome.ErrorMessage ?? "The file was not written.", extras);
+    }
+
+    private async Task<ProjectFile?> FindTextFileAsync(Guid projectId, Guid fileId, CancellationToken ct, bool forWrite = false)
+    {
+        IQueryable<ProjectFile> rows = forWrite ? _db.ProjectFiles : _db.ProjectFiles.AsNoTracking();
+        ProjectFile? file = await rows.FirstOrDefaultAsync(
+            f => f.Id == fileId && f.ProjectId == projectId
+                 && f.CsamStatus != CsamScanStatus.Quarantined
+                 && f.ModerationStatus != FileModerationStatus.Quarantined, ct);
+        return file is null || await OutputGate.IsFileHeldAsync(_db, file, ct) ? null : file;
+    }
+
+    private async Task<ObjectResult?> TextReadRefusalAsync(Project project, ProjectFile file, CancellationToken ct)
+    {
+        if (!ProjectFileTextPolicy.IsLikelyText(file.MimeType, file.OriginalFileName))
+            return PublicError(StatusCodes.Status409Conflict, "not_text", "File is not a text-editable asset.");
+        if (_publishModeration is not null
+            && await _publishModeration.GateStoredFileAsync(project.Id, file.StorageKey, ct) is not null)
+            return PublicError(StatusCodes.Status422UnprocessableEntity, "FILE_UNAVAILABLE", "This file cannot be used.");
+        return null;
+    }
+
+    private async Task<(string Text, bool Truncated)> ReadTextAsync(Project project, ProjectFile file, int limit, CancellationToken ct)
+    {
+        (byte[] bytes, bool truncated) = await AssistantFileTools.ReadBoundedAsync(
+            _fileStorage!, project.Id, file.StorageKey, limit, ct);
+        return (Encoding.UTF8.GetString(bytes), truncated);
+    }
+
+    private ObjectResult FileContentUnavailable() =>
+        PublicError(StatusCodes.Status501NotImplemented, "FILE_CONTENT_DISABLED",
+            "This deployment does not serve project-file text content.");
+
+    private ObjectResult ContentTooLarge() =>
+        PublicError(StatusCodes.Status413PayloadTooLarge, "content_too_large",
+            $"The content exceeds the {AssistantFileTools.MaxContentBytes} byte limit.");
 
     private async Task<ProjectFile?> FindVisibleAsync(Guid projectId, Guid fileId, CancellationToken ct)
     {

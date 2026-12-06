@@ -15,11 +15,11 @@ public sealed class ApiRunRequestWebhookEvents(
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
-    public Task StartedAsync(Guid requestId, Guid apiKeyId, Guid organizationId, Guid projectId, Guid executionId, CancellationToken ct) =>
+    public Task StartedAsync(Guid requestId, Guid? apiKeyId, Guid organizationId, Guid projectId, Guid executionId, CancellationToken ct) =>
         WriteAsync(organizationId, projectId, WebhookEventTypes.RunRequestStarted, requestId,
             new WebhookEventData(RunId: executionId, ProjectId: projectId, Status: "started", RunRequestId: requestId), ct);
 
-    public Task RefusedAsync(Guid requestId, Guid apiKeyId, Guid organizationId, Guid projectId, string code, string message, CancellationToken ct) =>
+    public Task RefusedAsync(Guid requestId, Guid? apiKeyId, Guid organizationId, Guid projectId, string code, string message, CancellationToken ct) =>
         WriteAsync(organizationId, projectId, WebhookEventTypes.RunRequestRefused, requestId,
             new WebhookEventData(ProjectId: projectId, Status: "refused", FailureCode: code, RunRequestId: requestId), ct);
 

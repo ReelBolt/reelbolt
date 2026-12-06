@@ -235,3 +235,19 @@ describe('in/out shading and snap guide (d2 N7, d7 N1, d7 N2)', () => {
     expect(noneLog.some((e) => e.op === 'line' && e.style === DARK_THEME.snapGuide)).toBe(false);
   });
 });
+
+describe('paintTimeline playhead', () => {
+  it('draws the playhead line unless it is overlaid by its own element', () => {
+    const viewport: Viewport = { width: 1000, height: 300, scrollFrame: 0, pixelsPerFrame: 2, devicePixelRatio: 1 };
+    const linesAt = (overlaid: boolean) => {
+      const lines: Array<[number, number]> = [];
+      const { ctx } = recordingContext(1000, 300);
+      ctx.strokeStyle = '';
+      ctx.lineTo = (x, y) => void lines.push([x, y]);
+      paintTimeline(ctx, longDoc(), viewport, { ...ui, playheadFrame: 150, playheadOverlaid: overlaid });
+      return lines.filter(([x, y]) => x === 300.5 && y === 300);
+    };
+    expect(linesAt(false)).toHaveLength(1);
+    expect(linesAt(true)).toHaveLength(0);
+  });
+});

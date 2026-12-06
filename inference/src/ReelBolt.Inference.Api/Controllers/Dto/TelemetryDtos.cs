@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace ReelBolt.Inference.Api.Controllers.Dto;
 
 /// <summary>One event from the browser (alpha-launch T-018): a funnel step or a consent decision.</summary>
@@ -16,6 +18,143 @@ public sealed class ClientFunnelEventDto
     /// event carrying a detail is refused.
     /// </summary>
     public string? Detail { get; set; }
+
+    /// <summary>
+    /// The aggregate numbers of one sampled editor session. Accepted only on <c>editor.perf_summary</c>;
+    /// on any other event the whole batch is refused with <c>400 invalid_metrics</c>.
+    /// </summary>
+    public EditorPerfMetricsDto? Metrics { get; set; }
+}
+
+/// <summary>
+/// One sampled editor session's aggregate numbers (<c>editor.perf_summary</c>). Every field is required
+/// and bounded, no field is free text, and an unknown field is refused. The schema is documented in
+/// <c>docs/product-events.md</c>.
+/// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class EditorPerfMetricsDto
+{
+    /// <summary>Random v4 UUID of the editor session; never a user, project or timeline id.</summary>
+    public required string SessionId { get; set; }
+
+    /// <summary>The sampling rate the session was chosen with (0..1).</summary>
+    public required double SampledFraction { get; set; }
+
+    /// <summary>How long the session was measured for, in seconds (0..86400).</summary>
+    public required double DurationSec { get; set; }
+
+    /// <summary>Frames presented (0..10000000).</summary>
+    public required long FramesPresented { get; set; }
+
+    /// <summary>Frames dropped (0..10000000).</summary>
+    public required long FramesDropped { get; set; }
+
+    /// <summary>Frames presented per second (0..240).</summary>
+    public required double AchievedFps { get; set; }
+
+    /// <summary>Frame time, median, in milliseconds (0..10000).</summary>
+    public required double FrameTimeMsP50 { get; set; }
+
+    /// <summary>Frame time, 95th percentile, in milliseconds (0..10000).</summary>
+    public required double FrameTimeMsP95 { get; set; }
+
+    /// <summary>Average visible layers (0..64).</summary>
+    public required double LayersVisibleAvg { get; set; }
+
+    /// <summary>Average drawn layers (0..64).</summary>
+    public required double LayersDrawnAvg { get; set; }
+
+    /// <summary>Which decode path ran: <c>worker</c> or <c>main</c>.</summary>
+    public required string DecodePath { get; set; }
+
+    /// <summary>Whether the browser fell back to software GL.</summary>
+    public required bool SoftwareGl { get; set; }
+
+    /// <summary>Governor quality steps taken (0..100000).</summary>
+    public required long GovernorSteps { get; set; }
+
+    /// <summary>The governor's starting scale: 1, 0.75, 0.5 or 0.375.</summary>
+    public required double GovernorStartScale { get; set; }
+
+    /// <summary>The governor's ending scale: 1, 0.75, 0.5 or 0.375.</summary>
+    public required double GovernorEndScale { get; set; }
+
+    /// <summary>Seeks performed (0..100000).</summary>
+    public required long Seeks { get; set; }
+
+    /// <summary>Seeks that failed (0..100000).</summary>
+    public required long SeekFailures { get; set; }
+
+    /// <summary>Seek latency, median, in milliseconds (0..60000).</summary>
+    public required double SeekLatencyMsP50 { get; set; }
+
+    /// <summary>Seek latency, 95th percentile, in milliseconds (0..60000).</summary>
+    public required double SeekLatencyMsP95 { get; set; }
+
+    /// <summary>End-to-end lag, median, in milliseconds (0..60000).</summary>
+    public required double E2eLagMsP50 { get; set; }
+
+    /// <summary>End-to-end lag, 95th percentile, in milliseconds (0..60000).</summary>
+    public required double E2eLagMsP95 { get; set; }
+
+    /// <summary>Tracks on the timeline (0..100000).</summary>
+    public required long Tracks { get; set; }
+
+    /// <summary>Video tracks on the timeline (0..100000).</summary>
+    public required long VideoTracks { get; set; }
+
+    /// <summary>Audio tracks on the timeline (0..100000).</summary>
+    public required long AudioTracks { get; set; }
+
+    /// <summary>Clips on the timeline (0..100000).</summary>
+    public required long Clips { get; set; }
+
+    /// <summary>Caption clips on the timeline (0..100000).</summary>
+    public required long CaptionClips { get; set; }
+
+    private static readonly string[] DecodePaths = ["worker", "main"];
+
+    private static readonly double[] GovernorScales = [1d, 0.75d, 0.5d, 0.375d];
+
+    /// <summary>True only for the lowercase hyphenated 36-character spelling of a v4 GUID.</summary>
+    public static bool IsCanonicalV4SessionId(string? value)
+        => value is not null
+            && Guid.TryParseExact(value, "D", out Guid parsed)
+            && parsed.Version == 4
+            && value == parsed.ToString("D");
+
+    /// <summary>True when every field is present and inside its listed bound.</summary>
+    public bool IsValid()
+        => IsCanonicalV4SessionId(SessionId)
+            && InRange(SampledFraction, 0, 1)
+            && InRange(DurationSec, 0, 86400)
+            && InRange(FramesPresented, 0, 10_000_000)
+            && InRange(FramesDropped, 0, 10_000_000)
+            && InRange(AchievedFps, 0, 240)
+            && InRange(FrameTimeMsP50, 0, 10000)
+            && InRange(FrameTimeMsP95, 0, 10000)
+            && InRange(LayersVisibleAvg, 0, 64)
+            && InRange(LayersDrawnAvg, 0, 64)
+            && DecodePath is not null && Array.IndexOf(DecodePaths, DecodePath) >= 0
+            && InRange(GovernorSteps, 0, 100000)
+            && Array.IndexOf(GovernorScales, GovernorStartScale) >= 0
+            && Array.IndexOf(GovernorScales, GovernorEndScale) >= 0
+            && InRange(Seeks, 0, 100000)
+            && InRange(SeekFailures, 0, 100000)
+            && InRange(SeekLatencyMsP50, 0, 60000)
+            && InRange(SeekLatencyMsP95, 0, 60000)
+            && InRange(E2eLagMsP50, 0, 60000)
+            && InRange(E2eLagMsP95, 0, 60000)
+            && InRange(Tracks, 0, 100000)
+            && InRange(VideoTracks, 0, 100000)
+            && InRange(AudioTracks, 0, 100000)
+            && InRange(Clips, 0, 100000)
+            && InRange(CaptionClips, 0, 100000);
+
+    private static bool InRange(double value, double min, double max)
+        => double.IsFinite(value) && value >= min && value <= max;
+
+    private static bool InRange(long value, long min, long max) => value >= min && value <= max;
 }
 
 /// <summary>The batch the web client posts to <c>POST /api/v1/telemetry/events</c>.</summary>

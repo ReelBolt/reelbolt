@@ -1,0 +1,42 @@
+{
+  "pageTitle": "Partner",
+  "loadError": "Impossibile caricare questa scheda",
+  "tabs": {
+    "links": "Link",
+    "customers": "Clienti",
+    "earnings": "Guadagni",
+    "payouts": "Pagamenti"
+  },
+  "counts": {
+    "links": "Link",
+    "clicks": "Clic",
+    "signups": "Registrazioni",
+    "payingCustomers": "Clienti paganti",
+    "referredCustomers": "Clienti segnalati"
+  },
+  "links": {
+    "empty": "Ancora nessun link",
+    "code": "Codice",
+    "placement": "Posizionamento"
+  },
+  "customers": {
+    "loadMore": "Carica altri",
+    "empty": "Ancora nessun cliente segnalato",
+    "customer": "Cliente",
+    "signedUp": "Iscrizione",
+    "revenue": "Ricavi",
+    "commission": "Commissione"
+  },
+  "earnings": {
+    "accrued": "Maturato in questo periodo",
+    "nextPayout": "Prossimo pagamento",
+    "nextPayoutOn": "Prossimo pagamento il {date}",
+    "closedUnpaid": "Chiuso e non ancora pagato",
+    "none": "Ancora niente"
+  },
+  "payouts": {
+    "empty": "Ancora nessun periodo",
+    "range": "dal {start} al {end}",
+    "paidLine": "Pagato il {date}, riferimento {reference}:"
+  }
+}

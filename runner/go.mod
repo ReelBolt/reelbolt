@@ -1,6 +1,6 @@
 module github.com/ReelBolt/reelbolt/runner
 
-go 1.26.0
+go 1.27.0
 
 // The runner daemon embeds the D worker agent library (sandbox/pkg/agent) and
 // its protocol package. D4b/D5a left this wiring to E5 because runner/go.mod is
@@ -11,12 +11,9 @@ go 1.26.0
 // it, so the file now says what the module actually uses).
 require (
 	github.com/ReelBolt/reelbolt/sandbox v0.0.0
+	github.com/fsnotify/fsnotify v1.10.1
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/zalando/go-keyring v0.2.8
-)
-
-require (
-	github.com/fsnotify/fsnotify v1.10.1
 	golang.org/x/sys v0.50.0
 )
 

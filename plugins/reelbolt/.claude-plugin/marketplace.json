@@ -9,9 +9,9 @@
     {
       "name": "reelbolt",
       "source": "./",
-      "version": "0.9.1",
+      "version": "0.11.0",
       "license": "MIT",
-      "description": "ReelBolt for Claude Code: the platform's tools over MCP for projects, edit timelines with accept, reject, undo, silence trim, render and fetch, the analysis anchors, screen pins, workflows and recipes, runs, outputs, pictures, avatars and objects, voices, sound and the design system, plus task-shaped skills for cutting, editing, trimming silence, snapping to anchors, pinning a screen, rendering, captions, voice-over, music, graphics, pictures, recipes, publishing, refusals and costs. Point it at your ReelBolt address after install, then sign in through the browser."
+      "description": "Connect your AI coding agent to ReelBolt and edit video with it: the platform's own tools over MCP (projects, files, edit timelines with accept, reject, undo, silence trim, render and fetch, the analysis anchors, screen pins, workflows and recipes, runs, outputs, pictures, avatars and objects, voices, sound, the design system), plus task-shaped skills for cutting from footage, editing a timeline, trimming silence, snapping items to words and beats, pinning a screen, rendering and fetching, captions, voice-over and dubbing, music and sound, graphics and overlays, avatars, pictures, recipes and runs, publishing, refusals and costs. You sign in through your browser; there is no token to paste."
     }
   ]
 }

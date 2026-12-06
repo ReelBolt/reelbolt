@@ -48,6 +48,9 @@ public class MarketingLink
 
     /// <summary>When the link was archived. An archived link redirects to <c>/</c> and counts nothing.</summary>
     public DateTime? ArchivedAt { get; set; }
+
+    /// <summary>The affiliate partner this link belongs to (docs/design/affiliate-partners.md section 2), or null. Immutable.</summary>
+    public Guid? AffiliatePartnerId { get; set; }
 }
 
 /// <summary>

@@ -2,6 +2,7 @@ import { fetchRecipeList } from '@/lib/recipes/server';
 import { siteConfig } from '@/lib/site-config';
 import { HOME_FAQS, PRICING_FAQS } from '@/lib/faqs';
 import { runnerDownloadAvailable } from '@/lib/runner-downloads';
+import { downloadAvailable } from '@/lib/downloads';
 import { listedPosts } from '@/lib/blog/posts';
 import { currency, plans, taxNote } from '@/lib/pricing';
 import catalog from '@/lib/pricing/plans.catalog.json';
@@ -26,6 +27,8 @@ function input(): LlmsInput {
     faqs: { home: HOME_FAQS, pricing: PRICING_FAQS },
     runnerAvailable: runnerDownloadAvailable(),
     runnerPath: siteConfig.runnerPath,
+    downloadAvailable: downloadAvailable(),
+    downloadPath: siteConfig.downloadPath,
   };
 }
 

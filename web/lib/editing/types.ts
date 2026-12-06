@@ -62,6 +62,9 @@ export type RetimeQuality = 'frame' | 'opticalFlow';
 /** P7: the mask shapes. */
 export type MaskKind = 'rect' | 'ellipse';
 
+/** T-048: whether a media clip contributes its own audio (`mix`) or not (`muted`); absent is `mix`. */
+export type ClipAudio = 'mix' | 'muted';
+
 /** P8: a media clip's channel routing into the stereo mix. */
 /** T-012: how a clip's picture blends with what is below it; absent/`normal` is plain alpha-over. Video tracks only. */
 export type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'softLight' | 'hardLight' | 'darken' | 'lighten' | 'add' | 'difference';
@@ -339,6 +342,8 @@ export type MediaClip = ItemBase & {
   playbackRate?: number;
   /** Whether this clip is enabled in the output. */
   enabled?: boolean;
+  /** T-048: whether this clip's own audio reaches the mix; absent is `mix`. */
+  audio?: ClipAudio;
   /**
    * Clip gain in dB. `value` is the clip's static gain; `keys`, when present, is a time-varying
    * gain envelope that overrides it from each keyframe's frame onward — the clip-gain-plus-

@@ -16,7 +16,7 @@
 # The feature is off by default. It fetches only when
 # PADDLE_WEBHOOK_IP_ALLOWLIST=true; in every other case it empties the file.
 #
-# POSIX sh only (the nginx image is nginx:1.31.9-alpine); no jq, no bashisms.
+# POSIX sh only (the nginx image is nginx:1.31.10-alpine); no jq, no bashisms.
 set -eu
 
 OUT="${1:-/etc/nginx/conf.d/paddle-webhook-allow.conf}"

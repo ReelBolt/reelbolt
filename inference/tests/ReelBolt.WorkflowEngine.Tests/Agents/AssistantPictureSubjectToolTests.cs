@@ -200,6 +200,36 @@ public class AssistantPictureSubjectToolTests
     // ------------------------------------------------------------------ propose and apply
 
     [Fact]
+    public async Task Apply_as_the_api_initiator_never_gets_a_media_egress_grant_and_names_the_refusal_code()
+    {
+        using World w = new(consent: false);
+        w.AddAvatar("Anna", AvatarSubjectKind.Person);
+        AssistantPictureTools tools = w.Tools();
+        AssistantToolContext api = new(w.Me, w.Project.Id, null, w.Document.Id, ExecutionInitiator.Api);
+        JsonElement proposal = await Invoke(tools, api, "ProposeRunPictureTool",
+            ("tool", "generate"), ("prompt", "at a cafe"), ("subjects", new[] { "Anna" }), ("allowMediaEgress", true));
+        ErrorOf(proposal).Should().BeNull();
+
+        JsonElement applied = await Invoke(tools, api, "ApplyRunPictureTool",
+            ("tool", "generate"), ("prompt", "at a cafe"), ("subjects", new[] { "Anna" }), ("allowMediaEgress", true), ("confirmationToken", Token(proposal)));
+
+        applied.GetProperty("code").GetString().Should().Be("media_egress_not_allowed");
+        w.Commands.Operations.Should().BeEmpty("no grant means nothing was sent");
+    }
+
+    [Fact]
+    public async Task A_proposal_without_consent_or_the_argument_names_the_refusal_code()
+    {
+        using World w = new(consent: false);
+        w.AddAvatar("Anna", AvatarSubjectKind.Person);
+
+        JsonElement refused = await Invoke(w.Tools(), w.Context(), "ProposeRunPictureTool",
+            ("tool", "generate"), ("prompt", "at a cafe"), ("subjects", new[] { "Anna" }));
+
+        refused.GetProperty("code").GetString().Should().Be("media_egress_not_allowed");
+    }
+
+    [Fact]
     public async Task Generate_with_subjects_is_proposed_on_the_picture_edit_model_and_runs_with_the_resolved_avatar_ids()
     {
         using World w = new();
@@ -428,7 +458,7 @@ public class AssistantPictureSubjectToolTests
         using World w = new();
         IReadOnlyList<AIFunction> tools = w.Tools().GetTools(w.Context());
 
-        tools.Should().HaveCount(15, "the picture surface gained an argument, not a tool");
+        tools.Should().HaveCount(35, "the picture surface gained an argument, not a tool");
         foreach (string name in new[] { "ProposeRunPictureTool", "ApplyRunPictureTool" })
         {
             AIFunction tool = tools.Single(t => t.Name == name);

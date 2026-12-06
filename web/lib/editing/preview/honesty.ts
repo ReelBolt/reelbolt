@@ -12,11 +12,14 @@
 
 import { msg, type Msg } from '@/i18n/msg';
 import type { EditTimeline, MediaClip } from '../types';
+import { hasAlpha, isAlphaDecodable } from '../media/alpha';
+import type { MediaProbe } from '../media/types';
 import { aClipMsg, honestyReasonMsg, itemTitleMsg, parityReasonMsg, previewSessionReasonMsg, reducedQualityLineMsg, sessionUnavailableLineMsg, simpleFallbackLineMsg, verdictLabelMsg } from './labels-msg';
 import type { ParityClass, ParitySummary } from './parity';
 import type { ProxyStatus } from './proxy-urls';
-import type { FlagsFor } from './scheduler';
+import { activeLayersAt, hasTransform, layerTransformAt, type ActiveLayer, type FlagsFor } from './scheduler';
 import type { MissingLayer, PreviewSessionKind } from './session';
+import { fitFor } from './gl-compositor';
 
 export type BadgeKind = ParityClass | 'notReady';
 
@@ -43,6 +46,15 @@ export interface NotReadyClip {
   reason: string;
 }
 
+/** On-screen a clip covers the whole frame on top of other layers: an opaque picture hiding them, or ours if it had alpha. */
+export interface OpaqueCover {
+  itemId: string;
+  reason: string;
+}
+
+export const NO_TRANSPARENCY_REASON = 'this video has no transparency; it hides everything below';
+export const ALPHA_LOST_REASON = 'alpha was present and was lost here';
+
 export interface PreviewConditions {
   sessionKind: PreviewSessionKind;
   sessionReason: string | null;
@@ -50,6 +62,8 @@ export interface PreviewConditions {
   missing: readonly MissingLayer[];
   /** On-screen picture clips that are not playing from their proxy (see {@link notReadyClipsAt}). */
   notReady: readonly NotReadyClip[];
+  /** The top full-frame picture clip hiding the layers below, when it does (see {@link opaqueCoverAt}). */
+  opaqueCover?: readonly OpaqueCover[];
   /** A live session deliberately running below full quality (software graphics): its sentence, else null/absent. */
   reducedQuality?: string | null;
   /** The live session's graphics context is lost (or could not be rebuilt): its sentence; the badge is then "not ready". */
@@ -93,6 +107,72 @@ export function notReadyClipsAt(doc: EditTimeline, frame: number, flags: FlagsFo
     }
   }
   return out;
+}
+
+const hasCrop = (clip: MediaClip): boolean => {
+  const crop = clip.crop;
+  return !!crop && ((crop.left ?? 0) > 0 || (crop.top ?? 0) > 0 || (crop.right ?? 0) > 0 || (crop.bottom ?? 0) > 0);
+};
+
+/**
+ * The top picture clip that covers the whole frame while other layers sit below it, or null.
+ *
+ * It is the last active `MediaClip` layer (the stack is bottom-first), at full opacity and with no
+ * shrink, reframe, crop, mask, keyer, corner pin or overlay inset, and at least one other layer
+ * below it. The reason distinguishes the customer's asset (no alpha) from our own loss: an alpha
+ * the browser cannot decode (ProRes 4444 and friends) still plays its opaque proxy. A decodable
+ * alpha the preview keeps (VP9) is transparent, so it is not reported at all.
+ */
+function opaqueFullFrameReason(doc: EditTimeline, layer: ActiveLayer, frame: number, probeFor: (clip: MediaClip) => MediaProbe | null): string | null {
+  if (layer.item.type !== 'mediaClip' || layer.xfade !== undefined) return null;
+  const clip = layer.item;
+  const blend = clip.blendMode;
+  if (blend !== undefined && blend !== null && blend !== 'normal') return null;
+  if (hasCrop(clip) || clip.reframe || clip.mask || clip.keyer || clip.cornerPin || clip.overlay) return null;
+  const probe = probeFor(clip);
+  if (!probe) return null;
+  const rotated = clip.sourceRotation === 90 || clip.sourceRotation === 270;
+  const sourceWidth = rotated ? probe.height : probe.width;
+  const sourceHeight = rotated ? probe.width : probe.height;
+  if (!sourceWidth || !sourceHeight || sourceWidth <= 0 || sourceHeight <= 0) return null;
+  const transform = layerTransformAt(clip, frame);
+  if (layer.opacity < 1 || transform.opacity < 1 || transform.x !== 0 || transform.y !== 0 || transform.rotation !== 0) return null;
+  const geometry = hasTransform(transform) ? transform : undefined;
+  const [fitX, fitY] = fitFor(
+    { transform: geometry, aspectPolicy: doc.settings.aspectPolicy ?? 'fit' },
+    sourceWidth,
+    sourceHeight,
+    doc.settings.width,
+    doc.settings.height,
+  );
+  const scaleX = geometry ? transform.scale : 1;
+  const scaleY = geometry ? transform.scaleY ?? transform.scale : 1;
+  const covers = fitX * scaleX >= 1 - 1e-6 && fitY * scaleY >= 1 - 1e-6;
+  if (!covers) return null;
+  const alpha = hasAlpha(probe.pixFmt, probe.alphaModeTag);
+  if (alpha && isAlphaDecodable(probe.videoCodec)) return null;
+  return alpha ? ALPHA_LOST_REASON : NO_TRANSPARENCY_REASON;
+}
+
+export function opaqueCoverAt(doc: EditTimeline, frame: number, flags: FlagsFor, probeFor: (clip: MediaClip) => MediaProbe | null): OpaqueCover | null {
+  const layers = activeLayersAt(doc, frame, flags);
+  if (layers.length < 2) return null;
+  const top = layers[layers.length - 1]!;
+  const reason = opaqueFullFrameReason(doc, top, frame, probeFor);
+  return reason ? { itemId: top.item.id, reason } : null;
+}
+
+/**
+ * The highest layer that is itself an opaque full-frame picture, or null. Layers below it are hidden
+ * and need not be decoded, uploaded or drawn; layers above it (titles, captions, adjustments grading
+ * it) stay. Both this and {@link opaqueCoverAt} read the same rule.
+ */
+export function occlusionCutAt(doc: EditTimeline, frame: number, flags: FlagsFor, probeFor: (clip: MediaClip) => MediaProbe | null): number | null {
+  const layers = activeLayersAt(doc, frame, flags);
+  for (let index = layers.length - 1; index >= 1; index -= 1) {
+    if (opaqueFullFrameReason(doc, layers[index]!, frame, probeFor) !== null) return index;
+  }
+  return null;
 }
 
 const NOUN: Partial<Record<string, string>> = {
@@ -142,6 +222,7 @@ export function previewBadge(parity: ParitySummary, conditions: PreviewCondition
   if (conditions.sessionKind === 'unavailable') notReadyLines.push({ text: conditions.sessionReason ?? 'The preview session is unavailable.', msg: sessionUnavailableLineMsg(conditions.sessionReason) });
   if (conditions.sessionKind === 'live' && conditions.contextLoss) notReadyLines.push({ text: conditions.contextLoss, msg: previewSessionReasonMsg(conditions.contextLoss) });
   for (const clip of conditions.notReady) notReadyLines.push({ text: `${titleOf(clip.itemId)}: ${clip.reason}`, itemId: clip.itemId, msg: msg('editor-lib.honesty.lineWithTitle', { title: titleMsgOf(clip.itemId), reason: honestyReasonMsg(clip.reason) }) });
+  for (const cover of conditions.opaqueCover ?? []) notReadyLines.push({ text: `${titleOf(cover.itemId)}: ${cover.reason}`, itemId: cover.itemId, msg: msg('editor-lib.honesty.lineWithTitle', { title: titleMsgOf(cover.itemId), reason: honestyReasonMsg(cover.reason) }) });
   for (const layer of conditions.missing) notReadyLines.push({ text: `${titleOf(layer.itemId)}: ${MISSING_REASON}`, itemId: layer.itemId, msg: msg('editor-lib.honesty.lineWithTitle', { title: titleMsgOf(layer.itemId), reason: honestyReasonMsg(MISSING_REASON) }) });
   const sessionLines: BadgeEntry[] = [];
   if (conditions.sessionKind === 'fallback') sessionLines.push({ text: `Simple preview: ${conditions.sessionReason ?? 'one clip at a time, from its small copy.'} Your edits are still exact in the final render.`, msg: simpleFallbackLineMsg(conditions.sessionReason) });
@@ -156,6 +237,7 @@ export function previewBadge(parity: ParitySummary, conditions: PreviewCondition
     ...(conditions.sessionKind === 'unavailable' ? [conditions.sessionReason ?? 'The preview session is unavailable.'] : []),
     ...(conditions.sessionKind === 'live' && conditions.contextLoss ? [conditions.contextLoss] : []),
     ...conditions.notReady.map((clip) => clip.reason),
+    ...(conditions.opaqueCover ?? []).map((cover) => cover.reason),
     ...(conditions.missing.length > 0 ? [MISSING_REASON] : []),
   ];
   const sessionReasons = [

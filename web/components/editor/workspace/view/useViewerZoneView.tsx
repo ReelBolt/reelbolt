@@ -4,8 +4,9 @@ import { Group, Tooltip, Menu, Text, Button, Box, MantineThemeProvider } from '@
 import { IconCamera, IconColorFilter, IconMinimize, IconMaximize, IconAdjustmentsHorizontal } from '@tabler/icons-react';
 import { previousEdit, nextEdit, previousBefore, nextAfter } from '@/lib/editing/transport';
 import { allMarkerFrames } from '@/lib/editing/markers/markers';
-import { type PreviewQuality, storeQuality } from '@/lib/editing/preview';
-import { LivePlayhead, PAINT_MAX_HZ } from '../../shell/LivePlayhead';
+import { type PreviewQuality, type PreviewSession, storeQuality } from '@/lib/editing/preview';
+import { useCallback, useMemo } from 'react';
+import { LivePlayhead, PAINT_MAX_HZ, VIEWER_BADGE_MAX_HZ, createPlayheadSource } from '../../shell/LivePlayhead';
 import { ViewerModeSwitch, SourceMonitorPicture, SourceMonitorTransport } from '../../viewer/SourceMonitor';
 import classes from '../../shell/workspace.module.css';
 import { PreviewToggles, ProgramViewer, TransportBar } from '../../viewer';
@@ -23,8 +24,16 @@ import type { SidePanelsViewCtx } from './useSidePanelsView';
 
 /** The one viewer: the Source | Record switch, the viewer options, the picture, the transport and the zone that holds them. A view hook: it returns elements and keeps no state. */
 export function useViewerZoneView(ctx: SidePanelsViewCtx) {
-  const { store, viewerSwitchOn, sourceShowing, liveChordLabel, liveAria, sourceItem, saveStill, ui, setUi, isPhone, fullscreenSupported, fullscreenOn, toggleFullscreen, setSimpleChoice, forceFallback, simpleChoice, autoReasonText, audition, cancelAudition, readOnly, applyAudition, previewDoc, getPreviewDoc, flags, proxyUrlFor, pictureUrlFor, inputStageFor, viewingLut, gradeLutFor, gradeLutStatus, hdrKindFor, stabilizeFor, sourceWidthFor, proxyStatusFor, proxyVersion, getPlayRange, playbackPlan, readiness, retryPreview, prepareAllPreview, jumpToClip, onStats, onEnded, sessionRef, canvasRef, doc, setWorkspace, sourceSizeFor, projectId, previewItem, timelineId, pausePlayback, reference, wipe, firstChords, rate, endFrame, setSpeed, seek, setMarks, playInToOut, isTablet, attachViewerZone, viewerPortalTheme, monitor, placeChosen, simple } = ctx;
+  const { store, viewerSwitchOn, sourceShowing, liveChordLabel, liveAria, sourceItem, saveStill, ui, setUi, isPhone, fullscreenSupported, fullscreenOn, toggleFullscreen, setSimpleChoice, forceFallback, simpleChoice, autoReasonText, audition, cancelAudition, readOnly, applyAudition, previewDoc, getPreviewDoc, flags, proxyUrlFor, pictureUrlFor, inputStageFor, isStillFor, probeFor, viewingLut, gradeLutFor, gradeLutStatus, hdrKindFor, stabilizeFor, sourceWidthFor, proxyStatusFor, lighterCopyFor, proxyVersion, getPlayRange, playbackPlan, readiness, retryPreview, prepareAllPreview, jumpToClip, onStats, onEnded, sessionRef, canvasRef, doc, setWorkspace, sourceSizeFor, projectId, previewItem, timelineId, pausePlayback, reference, wipe, firstChords, rate, endFrame, setSpeed, seek, setMarks, playInToOut, isTablet, attachViewerZone, viewerPortalTheme, monitor, placeChosen, simple } = ctx;
   const tx = useT('editor.editorWorkspace');
+  const playheadSource = useMemo(() => createPlayheadSource(store), [store]);
+  const onViewerFrame = useCallback((frame: number) => store.setUi({ playheadFrame: frame }), [store]);
+  const onViewerSession = useCallback((session: PreviewSession | null) => {
+    sessionRef.current = session;
+  }, [sessionRef]);
+  const onViewerCanvas = useCallback((canvas: HTMLCanvasElement | null) => {
+    canvasRef.current = canvas;
+  }, [canvasRef]);
   // The one viewer. On Cut and Edit a Source | Record switch sits in its header; Source lays the clip over the SAME box
   // (the program viewer stays mounted underneath, inert, so its session and size are untouched) and swaps the transport.
   const viewerModeSwitch = viewerSwitchOn ? (
@@ -107,7 +116,7 @@ export function useViewerZoneView(ctx: SidePanelsViewCtx) {
           </Group>
         </Group>
       )}
-      <LivePlayhead store={store}>
+      <LivePlayhead store={store} maxHz={VIEWER_BADGE_MAX_HZ}>
         {(livePlayhead) => (
       <ProgramViewer
         doc={previewDoc}
@@ -115,6 +124,8 @@ export function useViewerZoneView(ctx: SidePanelsViewCtx) {
         flags={flags}
         proxyUrlFor={proxyUrlFor}
         pictureUrlFor={pictureUrlFor}
+        isStillClip={isStillFor}
+        probeFor={probeFor}
         inputStageFor={inputStageFor}
         getViewingLut={viewingLut.getViewingLut}
         gradeLutFor={gradeLutFor}
@@ -124,10 +135,12 @@ export function useViewerZoneView(ctx: SidePanelsViewCtx) {
         stabilizeFor={stabilizeFor}
         sourceWidthFor={sourceWidthFor}
         proxyStatusFor={proxyStatusFor}
+        lighterCopyFor={lighterCopyFor}
         proxyVersion={proxyVersion}
         getPlayRange={getPlayRange}
         suspended={sourceShowing}
         playheadFrame={livePlayhead}
+        playhead={playheadSource}
         speed={ui.playbackSpeed}
         playbackResolution={playbackPlan.resolution}
         fitMaxLongSide={playbackPlan.fitMaxLongSide}
@@ -138,15 +151,11 @@ export function useViewerZoneView(ctx: SidePanelsViewCtx) {
         onPrepareAll={prepareAllPreview}
         onJumpToClip={jumpToClip}
         onSwitchToSimple={() => setSimpleChoice(true)}
-        onFrame={(frame) => store.setUi({ playheadFrame: frame })}
+        onFrame={onViewerFrame}
         onStats={onStats}
         onEnded={onEnded}
-        onSession={(session) => {
-          sessionRef.current = session;
-        }}
-        onCanvas={(canvas) => {
-          canvasRef.current = canvas;
-        }}
+        onSession={onViewerSession}
+        onCanvas={onViewerCanvas}
         overlay={
           <>
             {ui.workspace === 'edit' && !timelineHasClips(doc) && (
@@ -159,7 +168,7 @@ export function useViewerZoneView(ctx: SidePanelsViewCtx) {
                 />
               </Box>
             )}
-            <TransformOverlay store={store} sourceSizeFor={sourceSizeFor} readOnly={readOnly} />
+            <TransformOverlay store={store} sourceSizeFor={sourceSizeFor} readOnly={readOnly} alphaAt={(itemId, point) => sessionRef.current?.alphaAt?.(itemId, point.x, point.y) ?? null} />
             <FrameHandlesOverlay store={store} sourceSizeFor={sourceSizeFor} readOnly={readOnly} />
             <Preview3sOverlay />
           </>

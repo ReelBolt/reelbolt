@@ -68,7 +68,13 @@ type Host struct {
 	HTTPClient *http.Client
 	// Now is the clock, for tests.
 	Now func() time.Time
+	// PQKeys overrides the compiled-in ML-DSA keys; nil means use them.
+	PQKeys PQKeySet
+	// RequirePQ refuses a manifest that carries no ML-DSA signature.
+	RequirePQ bool
 }
+
+var errNotFound = errors.New("update: not found")
 
 // AllowedHost is the product's download host.
 const AllowedHost = "downloads.reelbolt.ai"
@@ -173,7 +179,20 @@ func (h *Host) FetchManifest(ctx context.Context, keys KeySet) (*Manifest, []byt
 	if err != nil {
 		return nil, nil, err
 	}
-	m, err := VerifyManifest(raw, sig, keys)
+	pqKeys := h.PQKeys
+	if pqKeys == nil {
+		if pqKeys, err = TrustedPQKeys(); err != nil {
+			return nil, nil, err
+		}
+	}
+	var pqSig []byte
+	if len(pqKeys) > 0 {
+		pqSig, err = h.get(ctx, base+PQSignatureSuffix, MaxSignatureBytes*2)
+		if err != nil && !errors.Is(err, errNotFound) {
+			return nil, nil, err
+		}
+	}
+	m, err := VerifyManifestDual(raw, sig, pqSig, keys, pqKeys, h.RequirePQ || ReleaseRequireMLDSA == "true")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -209,6 +228,9 @@ func (h *Host) get(ctx context.Context, rawURL string, limit int64) ([]byte, err
 		return nil, fmt.Errorf("%w: %w", ErrHostUnreachable, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("%w: %w: %s", ErrHostUnreachable, errNotFound, u.Redacted())
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%w: %s answered %s", ErrHostUnreachable, u.Redacted(), resp.Status)
 	}

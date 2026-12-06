@@ -1,7 +1,9 @@
 /** @vitest-environment node */
 import { describe, expect, it, vi } from 'vitest';
 import { media } from '@/lib/editing/__tests__/fixtures';
-import { ClipArtStore, type ClipArtLoaders } from '../clipArtStore';
+import { mediaRefOf } from '@/lib/editing/preview/scheduler';
+import { originalContentUrl } from '@/lib/editing/api/media';
+import { ClipArtStore, type ClipArtLoaders, type ClipArtSourceInfo } from '../clipArtStore';
 
 const filmstrip = {
   filmstrip: {
@@ -63,5 +65,59 @@ describe('R03.4 ClipArtStore', () => {
     await flush();
     expect(store.offline(clip)).toBe(true);
     expect(store.offline({ ...clip, type: 'titleClip' } as never)).toBe(false);
+  });
+
+  describe('T-002 a still is not a length question', () => {
+    const nothing = loaders({ derivatives: async () => [], filmstrip: async () => { throw new Error('none'); } });
+    const refOf = mediaRefOf(clip.assetRef)!;
+    const info = (kind: 'image' | 'video' | 'audio', durationSec: number | null): ClipArtSourceInfo => (ref) =>
+      ref === refOf ? { kind, durationSec } : null;
+
+    it('an image with no probe is never "not checked"', async () => {
+      const store = new ClipArtStore('p1', nothing, info('image', null));
+      store.lengthUnchecked(clip);
+      await flush();
+      await flush();
+      expect(store.sourceDurationSec(clip)).toBeNull();
+      expect(store.lengthUnchecked(clip)).toBe(false);
+    });
+
+    it('a video whose probe is known but whose filmstrip is pending is not "not checked"', async () => {
+      const store = new ClipArtStore('p1', nothing, info('video', 9));
+      store.lengthUnchecked(clip);
+      await flush();
+      await flush();
+      expect(store.sourceDurationSec(clip)).toBe(9);
+      expect(store.lengthUnchecked(clip)).toBe(false);
+    });
+
+    it('a video with neither a probe nor a filmstrip still says "not checked"', async () => {
+      const store = new ClipArtStore('p1', nothing, info('video', null));
+      store.lengthUnchecked(clip);
+      await flush();
+      await flush();
+      expect(store.sourceDurationSec(clip)).toBeNull();
+      expect(store.lengthUnchecked(clip)).toBe(true);
+    });
+
+    it('loads the original picture once per image source and caches it', async () => {
+      const image = vi.fn(async () => ({ width: 1920, height: 1080 }) as CanvasImageSource);
+      const store = new ClipArtStore('p1', loaders({ image }), info('image', null));
+      expect(store.still(clip)).toBeNull();
+      await flush();
+      expect(image).toHaveBeenCalledTimes(1);
+      expect(image).toHaveBeenCalledWith(originalContentUrl('p1', refOf));
+      expect(store.still(clip)).toMatchObject({ width: 1920 });
+      expect(store.still(clip)).toMatchObject({ width: 1920 });
+      expect(image).toHaveBeenCalledTimes(1);
+    });
+
+    it('a video source never asks for an original poster', async () => {
+      const image = vi.fn(async () => ({}) as CanvasImageSource);
+      const store = new ClipArtStore('p1', loaders({ image }), info('video', 9));
+      expect(store.still(clip)).toBeNull();
+      await flush();
+      expect(image).not.toHaveBeenCalled();
+    });
   });
 });

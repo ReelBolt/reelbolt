@@ -353,6 +353,18 @@ func (h *Handler) deleteOrg(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "a personal workspace cannot be deleted")
 		return
 	}
+	isPartner, err := h.Store.HasActivePartnership(r.Context(), s.orgID)
+	if err != nil {
+		serverError(w, "failed to delete organization", err)
+		return
+	}
+	if isPartner {
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"code":  "PARTNER_WORKSPACE_CANNOT_BE_DELETED",
+			"error": "this workspace belongs to an active partner and cannot be deleted; ask the platform team to end the partnership first",
+		})
+		return
+	}
 	// Collect members first: their cached memberships must be evicted so the
 	// deletion takes effect now rather than after the cache TTL.
 	members, err := h.Store.ListMembers(r.Context(), s.orgID)

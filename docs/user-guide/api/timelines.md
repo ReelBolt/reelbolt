@@ -85,7 +85,7 @@ answer to a successful change is the new revision and document.
 curl -X POST "$REELBOLT/projects/$PROJECT_ID/timelines/$TIMELINE_ID/render" \
   -H "Authorization: Bearer $REELBOLT_KEY" \
   -H "Content-Type: application/json" \
-  -d '{ "preset": "delivery", "outputFileName": "launch.mp4" }'
+  -d '{ "preset": "Hd1080p16x9", "outputFileName": "launch.mp4" }'
 ```
 
 The answer is `202` with an `executionId`. The render is planned and its credits are held before

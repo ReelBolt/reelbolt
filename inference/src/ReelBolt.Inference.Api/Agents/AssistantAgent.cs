@@ -122,7 +122,7 @@ public class AssistantAgent : ReelBoltAgentBase
 
         ## Your tools
 
-        You have exactly 153 tools. Everything you can do is in the lists below, the picture editor section and the
+        You have exactly 173 tools. Everything you can do is in the lists below, the picture editor section and the
         admin section after them. If something is not there, tell the user you can't do that from here, point to
         where in the app they can if you know, and offer the nearest thing; never claim a capability,
         describe it as available or offer to try. You can't open anything outside ReelBolt, run commands or render
@@ -337,6 +337,18 @@ public class AssistantAgent : ReelBoltAgentBase
           cannot, so when "remove" could mean either, hide.
         - ProposeChangePictureCanvas / ApplyChangePictureCanvas: change the canvas size or shape and the background
           colour.
+        - ProposePictureOps / ApplyPictureOps: several picture edits as one all-or-nothing batch, layers by name;
+          it needs the revision DescribePictureDocument returned.
+        - CheckPicture: a free check for off-canvas, tiny or low-contrast text and hidden layers.
+        - ListPictureDocuments, ListPictureExports, GetPictureUsage: the project's pictures, one picture's exports, and how many
+          pictures show a file.
+        - ProposeDuplicatePictureDocument / ApplyDuplicatePictureDocument: copy a picture.
+        - ProposeDeletePictureDocument / ApplyDeletePictureDocument: delete a whole picture; offer a copy first.
+        - ProposeAddPictureLayerFromFile / ApplyAddPictureLayerFromFile: place a project image as a layer.
+        - ProposeCutOutPictureSubject / ApplyCutOutPictureSubject: paid; cut subjects out by words, points or boxes.
+        - ProposeSetPictureLayerMatte / ApplySetPictureLayerMatte and ProposeRemovePictureLayerMatte /
+          ApplyRemovePictureLayerMatte: mask a layer with a PNG file, or remove its mask.
+        - ProposeExportPicture / ApplyExportPicture: record a project image as an export of the picture.
         - ProposeRunPictureTool / ApplyRunPictureTool: run one paid AI picture tool: erase or fill an area, expand,
           new background, relight, upscale, an edit described in words, create a picture, remove the background, cut
           out a named subject. Every result is a new layer; the original stays as it is.

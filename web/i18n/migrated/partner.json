@@ -1,0 +1,6 @@
+{
+  "globs": [
+    "app/(app)/partner/**/*.tsx",
+    "components/partner/**/*.{ts,tsx}"
+  ]
+}

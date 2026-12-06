@@ -39,7 +39,7 @@ public sealed partial class AssistantAvatarTools
         if (project is null)
             return (null, scopeError);
         if (!ObjectsOn || _objectCreator is null)
-            return (null, Err(ObjectsNotAvailableMessage, NotAvailableCode));
+            return (null, Err(ObjectsNotAvailableMessage, NotAvailableCode, StatusCodes.Status404NotFound));
 
         if (EmailRefusal() is { } unverified)
             return (null, unverified);
@@ -109,7 +109,7 @@ public sealed partial class AssistantAvatarTools
         if (!Verify(OpCreateObjectAvatar, prepared.Payload, context, confirmationToken))
             return Err(StaleTokenMessage);
         if (!StatementConfirmed(context, prepared.Locale, args.Statement))
-            return StatementRequired(prepared.Locale, context.Initiator == ExecutionInitiator.Mcp);
+            return StatementRequired(prepared.Locale, context.Initiator.IsAutomation());
 
         ObjectAvatarCreateOutcome created = await _objectCreator!.CreateAsync(
             prepared.Project,
@@ -141,7 +141,7 @@ public sealed partial class AssistantAvatarTools
         if (project is null)
             return (null, scopeError);
         if (!ObjectsOn || _builds is null)
-            return (null, Err(ObjectsNotAvailableMessage, NotAvailableCode));
+            return (null, Err(ObjectsNotAvailableMessage, NotAvailableCode, StatusCodes.Status404NotFound));
 
 
         (ProjectFile? video, string? fileError) = await FileByPathAsync(project.Id, args.Video, ct);
@@ -226,7 +226,7 @@ public sealed partial class AssistantAvatarTools
         if (!Verify(OpExtractObjectFromVideo, prepared.Payload, context, confirmationToken))
             return Err(StaleTokenMessage);
         if (!StatementConfirmed(context, prepared.Locale, args.Statement))
-            return StatementRequired(prepared.Locale, context.Initiator == ExecutionInitiator.Mcp);
+            return StatementRequired(prepared.Locale, context.Initiator.IsAutomation());
 
         (bool mediaAllowed, string? mediaRefusal) = await MediaForThisCallAsync(
             context, prepared.Project, MediaEgressSurface.ObjectExtraction, args.AllowMediaEgress, ct);
@@ -261,7 +261,12 @@ public sealed partial class AssistantAvatarTools
 
     /// <summary>The audit word of an object the assistant (or a connected tool) made.</summary>
     private static string ViaWord(AssistantToolContext context) =>
-        context.Initiator == ExecutionInitiator.Mcp ? ObjectAvatarCreator.ViaMcp : ObjectAvatarCreator.ViaAssistant;
+        context.Initiator switch
+        {
+            ExecutionInitiator.Mcp => ObjectAvatarCreator.ViaMcp,
+            ExecutionInitiator.Api => ObjectAvatarCreator.ViaApi,
+            _ => ObjectAvatarCreator.ViaAssistant
+        };
 
     internal static string FilesWords(IReadOnlyList<ObjectFile> files)
     {

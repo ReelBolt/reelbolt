@@ -44,10 +44,19 @@ jobs:
       # Go must be installed BEFORE codeql-action/init: init puts a tracing `go` shim first on PATH and
       # warns "Expected `which go` to return .../codeql-action-go-tracing/bin/go" when setup-go runs after
       # it, so the manual build is not traced and CodeQL reports "could not process any code written in Go".
+      # The build loop below compiles api, runner and sandbox, and each go.mod names its own minimum
+      # (GOTOOLCHAIN=local, so a lower toolchain refuses the module). Install the highest minimum of the three.
+      - name: Pick the Go version the modules need
+        if: matrix.language == 'go'
+        id: gover
+        run: |
+          v=$(cat api/go.mod runner/go.mod sandbox/go.mod | awk '$1 == "go" { print $2 }' | sort -V | tail -n 1)
+          test -n "$v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: matrix.language == 'go'
         with:
-          go-version-file: api/go.mod
+          go-version: ${{ steps.gover.outputs.version }}
           cache: false
       # Same ordering rule for .NET: setup-dotnet before init, so the build is the traced one.
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0

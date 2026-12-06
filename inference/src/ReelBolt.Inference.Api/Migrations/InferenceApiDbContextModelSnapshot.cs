@@ -18,7 +18,7 @@ namespace ReelBolt.Inference.Api.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.12")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -83,7 +83,7 @@ namespace ReelBolt.Inference.Api.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<Guid>("ApiKeyId")
+                    b.Property<Guid?>("ApiKeyId")
                         .HasColumnType("uuid")
                         .HasColumnName("api_key_id");
 
@@ -112,6 +112,10 @@ namespace ReelBolt.Inference.Api.Migrations
                     b.Property<DateTime>("NotBefore")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("not_before");
+
+                    b.Property<Guid?>("OAuthFamilyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("oauth_family_id");
 
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid")
@@ -151,7 +155,10 @@ namespace ReelBolt.Inference.Api.Migrations
 
                     b.HasIndex("ApiKeyId", "Status", "CreatedAt");
 
-                    b.ToTable("api_run_requests", (string)null);
+                    b.ToTable("api_run_requests_v2", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_api_run_requests_v2_credential", "(api_key_id IS NULL) <> (oauth_family_id IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("ReelBolt.Inference.Api.Data.AssistantAllowanceHold", b =>
@@ -809,6 +816,371 @@ namespace ReelBolt.Inference.Api.Migrations
                     b.ToTable("marketplace_reports", (string)null);
                 });
 
+            modelBuilder.Entity("ReelBolt.Inference.Api.Data.PublicOAuthAuthorizationCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ClientId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("client_id");
+
+                    b.Property<string>("CodeChallenge")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("code_challenge");
+
+                    b.Property<string>("CodeHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("code_hash");
+
+                    b.Property<DateTime?>("ConsumedAt")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consumed_at");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("RedirectUri")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("redirect_uri");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("scope");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("state");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_public_oauth_authorization_codes");
+
+                    b.HasIndex("CodeHash")
+                        .IsUnique();
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.ToTable("public_oauth_authorization_codes", (string)null);
+                });
+
+            modelBuilder.Entity("ReelBolt.Inference.Api.Data.PublicOAuthDeviceCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ClientId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("client_id");
+
+                    b.Property<DateTime?>("ConsumedAt")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consumed_at");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("DeviceCodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("device_code_hash");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<int>("IntervalSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("interval_seconds");
+
+                    b.Property<DateTime?>("LastPolledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_polled_at");
+
+                    b.Property<Guid?>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("scope");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("UserCodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("user_code_hash");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_public_oauth_device_codes");
+
+                    b.HasIndex("DeviceCodeHash")
+                        .IsUnique();
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("UserCodeHash");
+
+                    b.ToTable("public_oauth_device_codes", (string)null);
+                });
+
+            modelBuilder.Entity("ReelBolt.Inference.Api.Data.PublicOAuthToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ClientId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("client_id");
+
+                    b.Property<DateTime?>("ConsumedAt")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consumed_at");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("family_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<Guid?>("RotatedFromId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rotated_from_id");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("scope");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("token_hash");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_public_oauth_tokens");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("FamilyId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("public_oauth_tokens", (string)null);
+                });
+
+            modelBuilder.Entity("ReelBolt.Inference.Api.Data.RunTimelines.ApiRunTimelineBatchRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ActionsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("actions_json");
+
+                    b.Property<long>("BaseRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("base_revision");
+
+                    b.Property<int>("CompilerRevision")
+                        .HasColumnType("integer")
+                        .HasColumnName("compiler_revision");
+
+                    b.Property<Guid?>("ContainerStepResultId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("container_step_result_id");
+
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("execution_id");
+
+                    b.Property<int?>("LoopSlot")
+                        .HasColumnType("integer")
+                        .HasColumnName("loop_slot");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("mode");
+
+                    b.Property<long>("ResultRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("result_revision");
+
+                    b.Property<long>("Sequence")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sequence");
+
+                    b.Property<Guid?>("StationStep")
+                        .HasColumnType("uuid")
+                        .HasColumnName("station_step");
+
+                    b.Property<int?>("StationUseIndex")
+                        .HasColumnType("integer")
+                        .HasColumnName("station_use_index");
+
+                    b.Property<Guid>("StepResultId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("step_result_id");
+
+                    b.Property<DateTime?>("SupersededAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("superseded_at");
+
+                    b.Property<int?>("TurnIndex")
+                        .HasColumnType("integer")
+                        .HasColumnName("turn_index");
+
+                    b.Property<Guid>("WorkflowStepId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("workflow_step_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_run_timeline_batches");
+
+                    b.ToTable("run_timeline_batches", null, t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
+
+            modelBuilder.Entity("ReelBolt.Inference.Api.Data.RunTimelines.ApiRunTimelineRow", b =>
+                {
+                    b.Property<Guid>("ExecutionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("execution_id");
+
+                    b.Property<int>("CompilerRevision")
+                        .HasColumnType("integer")
+                        .HasColumnName("compiler_revision");
+
+                    b.Property<string>("DocumentJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("document_json");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("revision");
+
+                    b.HasKey("ExecutionId");
+
+                    b.ToTable("run_timelines", null, t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
+
+            modelBuilder.Entity("ReelBolt.Inference.Api.Data.RunTimelines.ApiRunTimelineSnapshotRow", b =>
+                {
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("execution_id");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("revision");
+
+                    b.Property<int>("CompilerRevision")
+                        .HasColumnType("integer")
+                        .HasColumnName("compiler_revision");
+
+                    b.Property<string>("DocumentJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("document_json");
+
+                    b.HasKey("ExecutionId", "Revision");
+
+                    b.ToTable("run_timeline_snapshots", null, t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
+
             modelBuilder.Entity("ReelBolt.Inference.Api.Data.WebhookDelivery", b =>
                 {
                     b.Property<string>("Id")
@@ -1263,6 +1635,10 @@ namespace ReelBolt.Inference.Api.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("event");
 
+                    b.Property<string>("Metrics")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("metrics");
+
                     b.Property<DateTimeOffset>("OccurredAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("occurred_at");
@@ -1452,6 +1828,402 @@ namespace ReelBolt.Inference.Api.Migrations
                         .HasFilter("utm_content IS NOT NULL");
 
                     b.ToTable("visitor_attribution", (string)null);
+                });
+
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.Affiliates.AffiliateArchivePeriod", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_at");
+
+                    b.Property<Guid?>("LinkId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("link_id");
+
+                    b.Property<Guid>("PartnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("partner_id");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_affiliate_partner_archive_periods");
+
+                    b.HasIndex("PartnerId", "LinkId")
+                        .HasDatabaseName("ix_affiliate_archive_periods_partner_link");
+
+                    b.ToTable("affiliate_partner_archive_periods", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_affiliate_archive_periods_order", "ended_at IS NULL OR ended_at >= started_at");
+                        });
+                });
+
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.Affiliates.AffiliateCommissionEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<long>("AmountMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("amount_minor");
+
+                    b.Property<long>("BaseMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("base_minor");
+
+                    b.Property<int>("CommissionBps")
+                        .HasColumnType("integer")
+                        .HasColumnName("commission_bps");
+
+                    b.Property<DateTime>("CountedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("counted_at");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency_code")
+                        .IsFixedLength();
+
+                    b.Property<string>("HoldReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("hold_reason");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<Guid>("PartnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("partner_id");
+
+                    b.Property<string>("PaymentProviderTransactionId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("payment_provider_transaction_id");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("provider");
+
+                    b.Property<Guid>("ReferralId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("referral_id");
+
+                    b.Property<string>("SourceKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source_kind");
+
+                    b.Property<string>("SourceRef")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("source_ref");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.HasKey("Id")
+                        .HasName("pk_affiliate_commission_entries");
+
+                    b.HasIndex("ReferralId")
+                        .HasDatabaseName("ix_affiliate_commission_entries_referral_id");
+
+                    b.HasIndex("Provider", "PaymentProviderTransactionId")
+                        .HasDatabaseName("ix_affiliate_commission_entries_payment");
+
+                    b.HasIndex("PartnerId", "CurrencyCode", "CountedAt")
+                        .HasDatabaseName("ix_affiliate_commission_entries_partner_currency_counted");
+
+                    b.HasIndex("SourceKind", "Provider", "SourceRef")
+                        .IsUnique()
+                        .HasDatabaseName("ux_affiliate_commission_entries_source");
+
+                    b.ToTable("affiliate_commission_entries", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_affiliate_commission_entries_hold_reason", "(state = 'held') = (hold_reason IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_affiliate_commission_entries_kind", "kind IN ('commission', 'clawback')");
+
+                            t.HasCheckConstraint("ck_affiliate_commission_entries_source_kind", "source_kind IN ('payment', 'refund')");
+
+                            t.HasCheckConstraint("ck_affiliate_commission_entries_state", "state IN ('counted', 'held')");
+                        });
+                });
+
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.Affiliates.AffiliatePartner", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("display_name");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid?>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_affiliate_partners");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("OrganizationId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_affiliate_partners_organization_id");
+
+                    b.ToTable("affiliate_partners", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_affiliate_partners_display_name", "length(display_name) BETWEEN 1 AND 80");
+
+                            t.HasCheckConstraint("ck_affiliate_partners_kind", "kind IN ('affiliate', 'reseller')");
+                        });
+                });
+
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.Affiliates.AffiliatePartnerTerms", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("AnchorDate")
+                        .HasColumnType("date")
+                        .HasColumnName("anchor_date");
+
+                    b.Property<int>("AttributionWindowDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("attribution_window_days");
+
+                    b.Property<int>("CommissionBps")
+                        .HasColumnType("integer")
+                        .HasColumnName("commission_bps");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("EarnMode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("earn_mode");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_from");
+
+                    b.Property<int>("MonthsPerPeriod")
+                        .HasColumnType("integer")
+                        .HasColumnName("months_per_period");
+
+                    b.Property<Guid>("PartnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("partner_id");
+
+                    b.Property<int>("PayoutDelayDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("payout_delay_days");
+
+                    b.Property<int?>("RecurringMonths")
+                        .HasColumnType("integer")
+                        .HasColumnName("recurring_months");
+
+                    b.HasKey("Id")
+                        .HasName("pk_affiliate_partner_terms");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("PartnerId", "EffectiveFrom")
+                        .IsUnique()
+                        .HasDatabaseName("ux_affiliate_partner_terms_partner_effective_from");
+
+                    b.ToTable("affiliate_partner_terms", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_affiliate_partner_terms_attribution_window", "attribution_window_days BETWEEN 1 AND 90");
+
+                            t.HasCheckConstraint("ck_affiliate_partner_terms_bps", "commission_bps BETWEEN 0 AND 10000");
+
+                            t.HasCheckConstraint("ck_affiliate_partner_terms_earn_mode", "earn_mode IN ('first_payment', 'recurring')");
+
+                            t.HasCheckConstraint("ck_affiliate_partner_terms_months_per_period", "months_per_period IN (1, 3, 6, 12)");
+
+                            t.HasCheckConstraint("ck_affiliate_partner_terms_payout_delay", "payout_delay_days BETWEEN 0 AND 90");
+
+                            t.HasCheckConstraint("ck_affiliate_partner_terms_recurring_months", "(earn_mode = 'first_payment' AND recurring_months IS NULL) OR (earn_mode = 'recurring' AND (recurring_months IS NULL OR recurring_months BETWEEN 1 AND 120))");
+                        });
+                });
+
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.Affiliates.AffiliatePayout", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<long>("AmountMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("amount_minor");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency_code")
+                        .IsFixedLength();
+
+                    b.Property<DateOnly>("PaidAt")
+                        .HasColumnType("date")
+                        .HasColumnName("paid_at");
+
+                    b.Property<Guid>("PartnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("partner_id");
+
+                    b.Property<DateOnly>("PeriodEnd")
+                        .HasColumnType("date")
+                        .HasColumnName("period_end");
+
+                    b.Property<DateOnly>("PeriodStart")
+                        .HasColumnType("date")
+                        .HasColumnName("period_start");
+
+                    b.Property<Guid?>("RecordedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recorded_by_user_id");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("reference");
+
+                    b.HasKey("Id")
+                        .HasName("pk_affiliate_payouts");
+
+                    b.HasIndex("RecordedByUserId");
+
+                    b.HasIndex("PartnerId", "PeriodStart", "CurrencyCode")
+                        .IsUnique()
+                        .HasDatabaseName("ux_affiliate_payouts_partner_period_currency");
+
+                    b.ToTable("affiliate_payouts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_affiliate_payouts_amount", "amount_minor >= 0");
+
+                            t.HasCheckConstraint("ck_affiliate_payouts_period", "period_end > period_start");
+
+                            t.HasCheckConstraint("ck_affiliate_payouts_reference", "length(reference) BETWEEN 1 AND 200");
+                        });
+                });
+
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.Affiliates.AffiliateReferral", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime>("FirstTouchAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_touch_at");
+
+                    b.Property<Guid>("LinkId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("link_id");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("integer")
+                        .HasColumnName("ordinal");
+
+                    b.Property<Guid>("PartnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("partner_id");
+
+                    b.Property<DateTime>("SignedUpAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("signed_up_at");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_affiliate_referrals");
+
+                    b.HasIndex("LinkId")
+                        .HasDatabaseName("ix_affiliate_referrals_link_id");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_affiliate_referrals_user_id");
+
+                    b.HasIndex("PartnerId", "Ordinal")
+                        .IsUnique()
+                        .HasDatabaseName("ux_affiliate_referrals_partner_ordinal");
+
+                    b.ToTable("affiliate_referrals", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_affiliate_referrals_ordinal", "ordinal >= 1");
+                        });
                 });
 
             modelBuilder.Entity("ReelBolt.Shared.Data.Models.AgentDefinition", b =>
@@ -6863,6 +7635,10 @@ namespace ReelBolt.Inference.Api.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("AffiliatePartnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("affiliate_partner_id");
+
                     b.Property<DateTime?>("ArchivedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("archived_at");
@@ -6927,6 +7703,10 @@ namespace ReelBolt.Inference.Api.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_marketing_links");
+
+                    b.HasIndex("AffiliatePartnerId")
+                        .HasDatabaseName("ix_marketing_links_affiliate_partner_id")
+                        .HasFilter("affiliate_partner_id IS NOT NULL");
 
                     b.HasIndex("Code")
                         .IsUnique()
@@ -9885,6 +10665,11 @@ namespace ReelBolt.Inference.Api.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("public_key_fingerprint");
 
+                    b.Property<string>("PublicKeyMlDsa")
+                        .HasMaxLength(2800)
+                        .HasColumnType("character varying(2800)")
+                        .HasColumnName("public_key_ml_dsa");
+
                     b.Property<DateTime?>("RevokedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("revoked_at");
@@ -9993,6 +10778,11 @@ namespace ReelBolt.Inference.Api.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)")
                         .HasColumnName("public_key_fingerprint");
+
+                    b.Property<string>("PublicKeyMlDsa")
+                        .HasMaxLength(2800)
+                        .HasColumnType("character varying(2800)")
+                        .HasColumnName("public_key_ml_dsa");
 
                     b.Property<string>("RequestIp")
                         .HasMaxLength(64)
@@ -11263,6 +12053,14 @@ namespace ReelBolt.Inference.Api.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("queued_at");
 
+                    b.Property<string>("Renderer")
+                        .HasColumnType("text")
+                        .HasColumnName("renderer");
+
+                    b.Property<string>("RendererReason")
+                        .HasColumnType("text")
+                        .HasColumnName("renderer_reason");
+
                     b.Property<string>("ResultJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("result_json");
@@ -11453,6 +12251,10 @@ namespace ReelBolt.Inference.Api.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("step_type");
+
+                    b.Property<string>("TeamConfigJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("team_config_json");
 
                     b.Property<string>("ThumbnailGenerateConfigJson")
                         .HasColumnType("jsonb")
@@ -11722,6 +12524,10 @@ namespace ReelBolt.Inference.Api.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("runner_job_id");
 
+                    b.Property<int?>("StationUseIndex")
+                        .HasColumnType("integer")
+                        .HasColumnName("station_use_index");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("text")
@@ -11771,8 +12577,7 @@ namespace ReelBolt.Inference.Api.Migrations
                     b.HasOne("ReelBolt.Shared.Data.Models.ApiKey", null)
                         .WithMany()
                         .HasForeignKey("ApiKeyId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("ReelBolt.Inference.Api.Data.AssistantAllowanceHold", b =>
@@ -11895,6 +12700,91 @@ namespace ReelBolt.Inference.Api.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.Affiliates.AffiliateArchivePeriod", b =>
+                {
+                    b.HasOne("ReelBolt.Shared.Data.Models.Affiliates.AffiliatePartner", null)
+                        .WithMany()
+                        .HasForeignKey("PartnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.Affiliates.AffiliateCommissionEntry", b =>
+                {
+                    b.HasOne("ReelBolt.Shared.Data.Models.Affiliates.AffiliatePartner", null)
+                        .WithMany()
+                        .HasForeignKey("PartnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ReelBolt.Shared.Data.Models.Affiliates.AffiliateReferral", null)
+                        .WithMany()
+                        .HasForeignKey("ReferralId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.Affiliates.AffiliatePartner", b =>
+                {
+                    b.HasOne("ReelBolt.Shared.Data.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ReelBolt.Shared.Data.Models.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.Affiliates.AffiliatePartnerTerms", b =>
+                {
+                    b.HasOne("ReelBolt.Shared.Data.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ReelBolt.Shared.Data.Models.Affiliates.AffiliatePartner", null)
+                        .WithMany()
+                        .HasForeignKey("PartnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.Affiliates.AffiliatePayout", b =>
+                {
+                    b.HasOne("ReelBolt.Shared.Data.Models.Affiliates.AffiliatePartner", null)
+                        .WithMany()
+                        .HasForeignKey("PartnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ReelBolt.Shared.Data.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("RecordedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.Affiliates.AffiliateReferral", b =>
+                {
+                    b.HasOne("ReelBolt.Shared.Data.Models.Marketing.MarketingLink", null)
+                        .WithMany()
+                        .HasForeignKey("LinkId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ReelBolt.Shared.Data.Models.Affiliates.AffiliatePartner", null)
+                        .WithMany()
+                        .HasForeignKey("PartnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ReelBolt.Shared.Data.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("ReelBolt.Shared.Data.Models.AgentDefinition", b =>
@@ -12464,6 +13354,11 @@ namespace ReelBolt.Inference.Api.Migrations
 
             modelBuilder.Entity("ReelBolt.Shared.Data.Models.Marketing.MarketingLink", b =>
                 {
+                    b.HasOne("ReelBolt.Shared.Data.Models.Affiliates.AffiliatePartner", null)
+                        .WithMany()
+                        .HasForeignKey("AffiliatePartnerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("ReelBolt.Shared.Data.Models.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("CreatedByUserId")

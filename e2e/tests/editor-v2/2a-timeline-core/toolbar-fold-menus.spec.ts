@@ -78,6 +78,7 @@ test('ArrowLeft out of a submenu returns to its entry and the arrows keep workin
   await ed.testId('ctx-sub-arrange').focus();
   await ed.page.keyboard.press('ArrowRight');
   await expect(ed.testId('ctx-sub-arrange-menu')).toBeVisible();
+  await expect(ed.testId('ctx-sub-arrange-menu').locator(':focus')).toHaveCount(1);
   await ed.page.keyboard.press('ArrowLeft');
   await expect(ed.testId('ctx-sub-arrange')).toBeFocused();
   await ed.page.keyboard.press('ArrowDown');

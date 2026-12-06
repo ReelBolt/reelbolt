@@ -11,7 +11,8 @@ using ReelBolt.Inference.Api.Services.PublicApi;
 namespace ReelBolt.Inference.Api.Services.Webhooks;
 
 /// <summary>Who is managing webhooks: an API key (maybe restricted to projects) or a dashboard session.</summary>
-public sealed record WebhookActor(Guid OrganizationId, Guid UserId, Guid? ApiKeyId, IReadOnlyList<Guid>? RestrictedProjectIds);
+public sealed record WebhookActor(
+    Guid OrganizationId, Guid UserId, Guid? ApiKeyId, IReadOnlyList<Guid>? RestrictedProjectIds, bool ViaOAuth = false);
 
 /// <summary>
 /// A refusal; <see cref="RetryAfterSeconds"/> and <see cref="ResetsAt"/> are set only by a 429, so the public
@@ -307,7 +308,13 @@ public sealed class WebhookEndpointService(
         if (row is null || !Visible(actor, row)) return null;
 
         // S-L6: a key acts only on the endpoints it created; another endpoint of the organization is "not found".
-        if (requireOwnership && actor.ApiKeyId is Guid keyId && row.CreatedByApiKeyId != keyId) return null;
+        if (requireOwnership && (actor.ApiKeyId is not null || actor.ViaOAuth))
+        {
+            bool owned = actor.ApiKeyId is Guid keyId
+                ? row.CreatedByApiKeyId == keyId
+                : row.CreatedByUserId == actor.UserId;
+            if (!owned) return null;
+        }
         return row;
     }
 

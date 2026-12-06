@@ -29,7 +29,7 @@ namespace ReelBolt.WorkflowEngine.Tests.Agents;
 /// <summary>T-006: every publishable timeline tool compiles to ops that change the document once its set is applied.</summary>
 public sealed class McpTimelineStagingTests
 {
-    private sealed class FakeAccess(Guid project) : IProjectAccessService
+    internal sealed class FakeAccess(Guid project) : IProjectAccessService
     {
         public Task<ProjectAccessResult> GetAsync(Guid projectId, ProjectPermission permission, CancellationToken ct) =>
             Task.FromResult(projectId == project
@@ -41,13 +41,13 @@ public sealed class McpTimelineStagingTests
         public ProjectAccessOutcome AuthorizeOrganization(ProjectPermission permission) => ProjectAccessOutcome.Found;
     }
 
-    private static InferenceApiDbContext Db() =>
+    internal static InferenceApiDbContext Db() =>
         new(new DbContextOptionsBuilder<InferenceApiDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString())
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
 
-    private sealed record Fixture(Guid TimelineId, Guid VideoFile, Guid AudioFile, Guid ClipId);
+    internal sealed record Fixture(Guid TimelineId, Guid VideoFile, Guid AudioFile, Guid ClipId);
 
-    private static async Task<Fixture> SeedAsync(InferenceApiDbContext db, Guid project)
+    internal static async Task<Fixture> SeedAsync(InferenceApiDbContext db, Guid project)
     {
         Project row = new() { Id = project, Name = "P", OrganizationId = Guid.Empty };
         db.Projects.Add(row);
@@ -129,7 +129,7 @@ public sealed class McpTimelineStagingTests
 
     private static string AnalysisKey(Guid project) => $"projects/{project}/agentFiles/video-analysis/analysis.json";
 
-    private static async Task<Guid> SeedAnalysisAsync(InferenceApiDbContext db, Guid project, Guid videoFile)
+    internal static async Task<Guid> SeedAnalysisAsync(InferenceApiDbContext db, Guid project, Guid videoFile)
     {
         Guid executionId = Guid.NewGuid(), stepId = Guid.NewGuid(), resultId = Guid.NewGuid();
         db.WorkflowExecutions.Add(new WorkflowExecution
@@ -161,7 +161,7 @@ public sealed class McpTimelineStagingTests
         return resultId;
     }
 
-    private static string ArtifactJson(Guid videoFile) =>
+    internal static string ArtifactJson(Guid videoFile) =>
         JsonSerializer.Serialize(new
         {
             sources = new[]
@@ -204,7 +204,7 @@ public sealed class McpTimelineStagingTests
             }
         }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
-    private static Mock<IFileStorageService> ArtifactStorage(Guid project, string artifactJson)
+    internal static Mock<IFileStorageService> ArtifactStorage(Guid project, string artifactJson)
     {
         Mock<IFileStorageService> storage = new();
         storage.Setup(s => s.DownloadAsync(project, AnalysisKey(project), It.IsAny<CancellationToken>()))

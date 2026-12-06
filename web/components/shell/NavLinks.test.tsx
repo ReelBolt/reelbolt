@@ -24,11 +24,17 @@ const H = vi.hoisted(() => ({
   isPlatformAdmin: true,
   isOrgAdmin: true,
   avatarLibrary: false,
+  orgRole: undefined as string | undefined,
+  partner: undefined as object | undefined,
 }));
 
 vi.mock('next/navigation', () => ({ usePathname: () => H.pathname }));
 vi.mock('@/lib/hooks/use-auth', () => ({
-  useAuth: () => ({ isPlatformAdmin: H.isPlatformAdmin, isOrgAdmin: H.isOrgAdmin }),
+  useAuth: () => ({ user: { orgRole: H.orgRole }, isPlatformAdmin: H.isPlatformAdmin, isOrgAdmin: H.isOrgAdmin }),
+}));
+
+vi.mock('@/lib/hooks/use-partner-workspace', () => ({
+  usePartnerOverview: (enabled: boolean) => ({ data: enabled ? H.partner : undefined }),
 }));
 
 // The workspace avatar library answers (or not) per test: no request leaves the unit test.
@@ -75,6 +81,8 @@ beforeEach(() => {
   H.isPlatformAdmin = true;
   H.isOrgAdmin = true;
   H.avatarLibrary = false;
+  H.orgRole = undefined;
+  H.partner = undefined;
 });
 
 afterEach(cleanup);
@@ -295,5 +303,67 @@ describe('NavLinks More section', () => {
     renderNav();
     expect(toggleFor('More').getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('link', { name: 'Runners' })).toBeTruthy();
+  });
+});
+
+describe('NavLinks affiliates flag', () => {
+  const renderWithFlag = (affiliatesEnabled: boolean) =>
+    render(
+      <MantineProvider>
+        <NavLinks affiliatesEnabled={affiliatesEnabled} />
+      </MantineProvider>,
+    );
+
+  it('lists Partners in the platform group while the flag is on', () => {
+    renderWithFlag(true);
+    expect(screen.getByRole('link', { name: 'Partners', hidden: true }).getAttribute('href')).toBe('/admin/partners');
+  });
+
+  it('leaves Partners out while the flag is off, which is the default', () => {
+    renderWithFlag(false);
+    expect(document.querySelector('a[href="/admin/partners"]')).toBeNull();
+  });
+
+  it('never shows Partners to someone who is not a platform admin', () => {
+    H.isPlatformAdmin = false;
+    renderWithFlag(true);
+    expect(document.querySelector('a[href="/admin/partners"]')).toBeNull();
+  });
+});
+
+describe('NavLinks partner workspace entry', () => {
+  const renderFlagged = (affiliatesEnabled = true) =>
+    render(
+      <MantineProvider>
+        <NavLinks affiliatesEnabled={affiliatesEnabled} />
+      </MantineProvider>,
+    );
+  const entry = () => document.querySelector('a[href="/partner"]');
+
+  it.each(['Owner', 'Billing', 'Admin'])('shows Partner to a %s of a partner workspace', (role) => {
+    H.orgRole = role;
+    H.partner = { displayName: 'Acme' };
+    renderFlagged();
+    expect(entry()).not.toBeNull();
+  });
+
+  it('hides it from a Member', () => {
+    H.orgRole = 'Member';
+    H.partner = { displayName: 'Acme' };
+    renderFlagged();
+    expect(entry()).toBeNull();
+  });
+
+  it('hides it when the workspace is not a partner', () => {
+    H.orgRole = 'Owner';
+    renderFlagged();
+    expect(entry()).toBeNull();
+  });
+
+  it('hides it while the flag is off', () => {
+    H.orgRole = 'Owner';
+    H.partner = { displayName: 'Acme' };
+    renderFlagged(false);
+    expect(entry()).toBeNull();
   });
 });

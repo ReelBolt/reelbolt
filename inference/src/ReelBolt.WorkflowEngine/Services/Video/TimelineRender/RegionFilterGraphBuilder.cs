@@ -982,8 +982,14 @@ public static class RegionFilterGraphBuilder
     /// </summary>
     private static IEnumerable<string> InputArgs(
         MediaClip clip, IReadOnlyDictionary<AssetRef, LocalAsset> assets, long start, long stop, double fps,
-        bool continuePastEnd = false, bool pullBack = false) =>
-        InputArgsAt(assets[clip.AssetRef].LocalPath, clip, start, stop, fps, continuePastEnd, pullBack);
+        bool continuePastEnd = false, bool pullBack = false)
+    {
+        LocalAsset asset = assets[clip.AssetRef];
+        if (StillImageClip.IsImagePath(asset.LocalPath) || StillImageClip.IsImageProbe(asset.Probe))
+            return [.. UserMediaInputFormats.InputOptions(), "-loop", "1", "-framerate", Num(fps), "-i", asset.LocalPath];
+
+        return InputArgsAt(asset.LocalPath, clip, start, stop, fps, continuePastEnd, pullBack);
+    }
 
     /// <summary>
     /// <see cref="InputArgs"/> for an arbitrary local file read on the clip's SOURCE clock: a segmentation

@@ -1515,7 +1515,7 @@ public sealed class MediaDerivativeDispatcher : IHostedService
             // derivative run for that source refreshes it. A fresh probe always writes the keys (null when ffprobe has no
             // value), so this never churns. Limit: an old upload only gains detection once its derivatives run again.
             if (old["videoCodec"] is { } vc && vc.GetValueKind() == System.Text.Json.JsonValueKind.String &&
-                (!old.ContainsKey("bitDepth") || !old.ContainsKey("make") || !old.ContainsKey("model") || !old.ContainsKey("pixFmt")))
+                (!old.ContainsKey("bitDepth") || !old.ContainsKey("make") || !old.ContainsKey("model") || !old.ContainsKey("pixFmt") || !old.ContainsKey("alphaModeTag")))
                 return true;
             return !Equals(old["width"]?.ToJsonString(), now["width"]?.ToJsonString()) ||
                    !Equals(old["height"]?.ToJsonString(), now["height"]?.ToJsonString());
@@ -1556,7 +1556,8 @@ public sealed class MediaDerivativeDispatcher : IHostedService
             PixFmt: source.PixFmt,
             BitDepth: source.BitDepth,
             Make: source.Make,
-            Model: source.Model);
+            Model: source.Model,
+            AlphaModeTag: source.AlphaModeTag);
     }
 
     // ---------------------------------------------------------------------------------------------

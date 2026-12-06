@@ -1,5 +1,6 @@
 'use client';
 
+import { useMemo } from 'react';
 import { Tooltip, Stack, Group, Button, Slider, Box } from '@mantine/core';
 import { IconPointer, IconScissors, IconHandStop, IconArrowBackUp, IconArrowForwardUp, IconCut, IconMagnet, IconMagnetOff, IconZoomOut, IconZoomIn, IconArrowsHorizontal, IconArrowsMinimize, IconTrash } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
@@ -9,7 +10,7 @@ import { linkIdOf, linkedOpsForMove, linkedOpsForBlade } from '@/lib/editing/lin
 import { selectMarquee } from '@/lib/editing/selection';
 import { newMarkerId } from '@/lib/editing/markers/markers';
 import { ClipStrip } from '../../phone/ClipStrip';
-import { LivePlayhead, PAINT_MAX_HZ } from '../../shell/LivePlayhead';
+import { LivePlayhead, PAINT_MAX_HZ, createPlayheadSource } from '../../shell/LivePlayhead';
 import { framesToTimecode } from '@/lib/editing/time';
 import { badgeMenuItems } from '../../timeline/badgeMenu';
 import classes from '../../shell/workspace.module.css';
@@ -35,6 +36,7 @@ import type { ViewerZoneViewCtx } from './useViewerZoneView';
 export function useTimelineZoneView(ctx: ViewerZoneViewCtx) {
   const { store, chords, ui, setTool, doc, isPhone, timelineDoc, paintFlags, parityOf, rationaleFrames, clipArt, artVersion, timelineView, busyClipIds, badgesOf, jobOf, unplacedOf, editing, revealAdjustment, onJobClick, readOnly, setSpeed, seek, onSelect, applyBatch, linkOptions, commitTrim, timelineId, pool, toolbarRef, toolbarFold, isTablet, liveChordLabel, undo, liveAria, cursor, redo, history, recordFirst, bladeAtPlayhead, extractSelection, liftSelection, closeGapBefore, closeTrackGaps, nudgeSelection, setUi, setSilenceOpen, setBeatsOpen, beatOverlay, showBeats, setShowBeats, eventsLane, zoomTo, zoomToFit, timelineBodyRef, onToggleTrack, onTarget, onAddTrack, onRemoveTrack, onSetTrackProperty, onMoveTrack, onAddTrackAt, setTimelineView, ghostState, beatGrid, renderRegions, snap, snapSource, badgeTitle, jobsAnimating, rate, dispatch, dropPoolItem, setBadgeMenu, openInspector, planTrim, projectId, revision, dirty, renders, rendersLoading, refreshRenders, selectedClip, setMarks, flushForRender, setWorkspace, simple, setSimplePlace } = ctx;
   const tx = useT('editor.editorWorkspace');
+  const playheadSource = useMemo(() => createPlayheadSource(store), [store]);
   const tBadges = useT('editor-timeline.badges');
   const tS = useT('editor-simple.timeline');
   // T-007: the tooltip shows the LIVE chord (the tool's keymap action), and the button states it to AT.
@@ -273,12 +275,11 @@ export function useTimelineZoneView(ctx: ViewerZoneViewCtx) {
         />
         <Box style={{ flex: 1, minWidth: 0 }}>
           {eventsLane.menu}
-          <LivePlayhead store={store} maxHz={PAINT_MAX_HZ}>
-            {(livePlayhead) => (
           <TimelineCanvas
             doc={timelineDoc}
             ghosts={ghostState?.ghosts}
-            playheadFrame={livePlayhead}
+            playheadFrame={ui.playheadFrame}
+            playhead={playheadSource}
             selection={ui.selection}
             inFrame={ui.inOut.inFrame}
             outFrame={ui.inOut.outFrame}
@@ -355,8 +356,6 @@ export function useTimelineZoneView(ctx: ViewerZoneViewCtx) {
             }}
             onScroll={(scrollFrame) => store.setUi({ scrollFrame })}
           />
-            )}
-          </LivePlayhead>
         </Box>
       </div>
       )}

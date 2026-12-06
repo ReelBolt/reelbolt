@@ -21,6 +21,9 @@ public class PublicApiReadRuleTests
     [InlineData("HEAD", "api/public/v1/apps", true)]
     [InlineData("GET", "api/public/v1/projects/{projectId:guid}/workflows/{workflowId:guid}", true)]
     [InlineData("POST", "api/public/v1/projects/{projectId:guid}/workflows/{workflowId:guid}/estimate", true)]
+    [InlineData("POST", "api/public/v1/projects/{projectId:guid}/timelines/{timelineId:guid}/check", true)]
+    [InlineData("POST", "api/public/v1/projects/{projectId:guid}/media/video-events/window", true)]
+    [InlineData("POST", "api/public/v1/projects/{projectId:guid}/timelines/{timelineId:guid}/ops", false)]
     [InlineData("POST", "api/public/v1/projects/{projectId:guid}/outputs/{stepResultId:guid}/link", false)]
     [InlineData("POST", "api/public/v1/projects/{projectId:guid}/workflows/{workflowId:guid}/runs", false)]
     [InlineData("POST", "api/public/v1/runs/{id:guid}/stop", false)]
@@ -41,7 +44,7 @@ public class PublicApiReadRuleTests
         PublicApiReadRule.IsRead(method, route).Should().Be(expected);
 
     [Fact]
-    public void Of_the_real_public_api_actions_only_the_estimate_post_is_a_write_that_passes_as_a_read()
+    public void Of_the_real_public_api_actions_only_the_estimate_check_and_window_posts_pass_as_reads()
     {
         string[] writeVerbs = ["POST", "PUT", "PATCH", "DELETE"];
         List<string> passing = [];
@@ -77,7 +80,9 @@ public class PublicApiReadRuleTests
         }
 
         writes.Should().BeGreaterThan(15, "the reflection must really find the public write actions");
-        passing.Should().ContainSingle().Which.Should().EndWith("/estimate");
+        passing.Should().OnlyContain(p => p.EndsWith("/estimate") || p.EndsWith("/check") || p.EndsWith("/video-events/window"));
+        passing.Count(p => p.EndsWith("/check")).Should().Be(1);
+        passing.Count(p => p.EndsWith("/video-events/window")).Should().Be(1);
     }
 
     [Fact]

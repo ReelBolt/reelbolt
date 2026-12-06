@@ -9,6 +9,12 @@
       ],
       "note": "Adds a public library voice used for speech."
     },
+    "AddPictureLayerFromFile": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Places a project image as a layer; no model call, no media leaves."
+    },
     "AddSoundEffect": {
       "categories": [
         "edit"
@@ -92,6 +98,51 @@
         "edit"
       ],
       "note": "Applies one atomic batch of the editor's closed 34-op catalogue through the PATCH write core (validator, baseRevision, Edit permission); no model call, no media leaves."
+    },
+    "CutOutPictureSubject": {
+      "categories": [
+        "edit",
+        "generate-image",
+        "media-egress",
+        "spend"
+      ],
+      "note": "Cuts subjects out of a picture layer on a hosted segmenter; spends credits."
+    },
+    "DeletePictureDocument": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Deletes a picture and its layers from the customer's own project; no model call."
+    },
+    "DuplicatePictureDocument": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Copies a picture inside the customer's own project; no model call, no media leaves."
+    },
+    "ExportPicture": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Records a project image as an export of a picture; no model call, no media leaves."
+    },
+    "GetPictureUsage": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads how many pictures show a file; no model call, no media leaves."
+    },
+    "ListPictureDocuments": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads the project's pictures; no model call, no media leaves."
+    },
+    "ListPictureExports": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads a picture's exports; no model call, no media leaves."
     },
     "RejectTimelineChanges": {
       "categories": [
@@ -211,6 +262,12 @@
         "spend"
       ],
       "note": "Designs a graphic with an AI agent run."
+    },
+    "ApplyPictureOps": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Applies an ordered batch of layer and canvas edits to a picture in one transaction; no model call, no media leaves."
     },
     "EditPictureLayers": {
       "categories": [
@@ -545,6 +602,12 @@
       ],
       "note": "Sends frames of a run output or project file to a vision model and, over MCP, returns them to the connected assistant as images."
     },
+    "CheckPicture": {
+      "categories": [
+        "read"
+      ],
+      "note": "Reads the picture's structure (off-canvas, unreadable text, hidden layers); no model call, no media leaves."
+    },
     "LookAtPicture": {
       "categories": [
         "read",
@@ -585,6 +648,12 @@
         "read"
       ],
       "note": "Reads stored transcript words inside one time window; no model call, no media leaves."
+    },
+    "RemovePictureLayerMatte": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Removes a layer mask; no model call."
     },
     "RestoreProjectVersion": {
       "categories": [
@@ -681,6 +750,12 @@
         "edit"
       ],
       "note": "Sets a media overlay on a project."
+    },
+    "SetPictureLayerMatte": {
+      "categories": [
+        "edit"
+      ],
+      "note": "Sets a layer mask from a project PNG; no model call, no media leaves."
     },
     "StepChange": {
       "categories": [

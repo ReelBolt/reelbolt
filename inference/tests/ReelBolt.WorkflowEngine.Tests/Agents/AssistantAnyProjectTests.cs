@@ -236,7 +236,8 @@ public class AssistantAnyProjectTests
         && properties.TryGetProperty("projectId", out _);
 
     private static bool IsPictureTool(AIFunction tool) =>
-        (tool.Name.Contains("Picture") && !tool.Name.EndsWith("CreatePictureDocument", StringComparison.Ordinal))
+        (tool.Name.Contains("Picture") && !tool.Name.EndsWith("CreatePictureDocument", StringComparison.Ordinal)
+         && tool.Name is not ("ListPictureDocuments" or "GetPictureUsage"))
         || tool.Name.Contains("Graphic") || tool.Name.Contains("TextLayer");
 
     private static bool IsRequired(AIFunction tool, string parameter) =>
@@ -272,7 +273,15 @@ public class AssistantAnyProjectTests
             "DescribePictureDocument", "ListPictureTools", "LookAtPicture", "ProposeAddTextLayer", "ApplyAddTextLayer",
             "ProposeEditPictureLayers", "ApplyEditPictureLayers", "ProposeDeletePictureLayers", "ApplyDeletePictureLayers",
             "ProposeChangePictureCanvas", "ApplyChangePictureCanvas", "ProposeRunPictureTool", "ApplyRunPictureTool",
-            "ProposeDesignGraphic", "ApplyDesignGraphic",
+            "ProposeDesignGraphic", "ApplyDesignGraphic", "CheckPicture", "ProposePictureOps", "ApplyPictureOps",
+            "ListPictureDocuments", "ListPictureExports", "GetPictureUsage",
+            "ProposeDuplicatePictureDocument", "ApplyDuplicatePictureDocument",
+            "ProposeDeletePictureDocument", "ApplyDeletePictureDocument",
+            "ProposeAddPictureLayerFromFile", "ApplyAddPictureLayerFromFile",
+            "ProposeCutOutPictureSubject", "ApplyCutOutPictureSubject",
+            "ProposeSetPictureLayerMatte", "ApplySetPictureLayerMatte",
+            "ProposeRemovePictureLayerMatte", "ApplyRemovePictureLayerMatte",
+            "ProposeExportPicture", "ApplyExportPicture",
             // outputs, uploads, run waiting and video revisions (every one but GetCreditBalance works inside a project)
             "GetOutput", "GetMusicBeats", "ProposeSaveOutputAsFile", "ApplySaveOutputAsFile", "ProposeUploadFile", "ApplyUploadFile",
             "ProposeImportFileFromUrl", "ApplyImportFileFromUrl", "GetExecutionStatus",

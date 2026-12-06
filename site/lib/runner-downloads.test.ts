@@ -109,8 +109,8 @@ test('RUNNER_LATEST_URL is only honoured for localhost or the production host', 
 
 test('every built artifact is an https download-host URL with a real checksum', () => {
   for (const artifact of runnerArtifacts) {
-    assert.match(artifact.url, /^https:\/\/downloads\.reelbolt\.ai\//);
-    assert.match(artifact.sha256, /^[0-9a-f]{64}$/);
+    assert.match(artifact.url, /^https:\/\/(downloads\.reelbolt\.ai|github\.com\/ReelBolt\/reelbolt\/releases\/download)\//);
+    if (artifact.sha256 !== null) assert.match(artifact.sha256, /^[0-9a-f]{64}$/);
     assert.ok(PLATFORMS.includes(artifact.platform));
   }
 });

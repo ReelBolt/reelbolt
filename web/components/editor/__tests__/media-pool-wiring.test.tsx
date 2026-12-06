@@ -194,37 +194,51 @@ describe('Media workspace: refusals leave the document untouched', () => {
   });
 });
 
-describe('Inspector: Extract audio', () => {
-  it('puts the clip sound on the paired track at the same span and offset, one undo step', () => {
+describe('Inspector: clip audio mute toggle', () => {
+  it('flips the picture between mix and muted as one undo step each way', () => {
+    const store = mount(baseDoc(), { workspace: 'edit', selection: ['c1'] });
+    const toggle = () => screen.getByTestId('inspector-clip-audio-mute');
+    expect(toggle().textContent).toBe("Mute this clip's audio");
+    fireEvent.click(toggle());
+    expect(clipOn(store, TRACKS.v1, 'c1')).toMatchObject({ audio: 'muted' });
+    expect(store.getState().history).toHaveLength(1);
+    expect(toggle().textContent).toBe("Unmute this clip's audio");
+    fireEvent.click(toggle());
+    expect(clipOn(store, TRACKS.v1, 'c1')).toMatchObject({ audio: 'mix' });
+  });
+});
+
+describe('Inspector: Separate audio', () => {
+  it('puts the clip sound on the paired track at the same span and offset, mutes the picture, one undo step', () => {
     const store = mount(baseDoc({}, { sourceIn: 12 }), { workspace: 'edit', selection: ['c1'] });
     expect(screen.getByTestId('inspector-extract-audio-note').textContent).toBe(`Puts this clip's sound on the ${PAIRED_AUDIO_TRACK_NAME} track, under the picture.`);
-    fireEvent.click(button('Extract audio'));
+    fireEvent.click(button('Separate audio from this clip'));
 
     const sound = trackNamed(store, PAIRED_AUDIO_TRACK_NAME)!;
     expect(sound.items).toHaveLength(1);
     expect(sound.items[0]).toMatchObject({ recordIn: 0, recordOut: 60, sourceIn: 12, assetRef: assetRef(1) });
     expect(store.getState().history).toHaveLength(1);
-    expect(store.getState().history[0].label).toBe('Extract audio');
-    expect(clipOn(store, TRACKS.v1, 'c1')).toMatchObject({ recordIn: 0, recordOut: 60 });
+    expect(store.getState().history[0].label).toBe('Separate audio');
+    expect(clipOn(store, TRACKS.v1, 'c1')).toMatchObject({ recordIn: 0, recordOut: 60, audio: 'muted' });
   });
 
   it('a source the probe says is silent: disabled, and says the file has no sound', () => {
     mount(baseDoc(), { workspace: 'edit', selection: ['c1'], pool: [poolItem({ probe: probe({ audioCodec: null, audioChannels: null, audioSampleRateHz: null }) })] });
-    expect(button('Extract audio').disabled).toBe(true);
+    expect(button('Separate audio from this clip').disabled).toBe(true);
     expect(screen.getByTestId('inspector-extract-audio-note').textContent).toBe('This file has no sound.');
   });
 
   it('a freeze frame and a read-only timeline: disabled', () => {
     mount(baseDoc({}, { hold: true }), { workspace: 'edit', selection: ['c1'] });
-    expect(button('Extract audio').disabled).toBe(true);
+    expect(button('Separate audio from this clip').disabled).toBe(true);
     cleanup();
     mount(baseDoc(), { workspace: 'edit', selection: ['c1'], save: { ...saved, status: 'conflict', conflictRevision: 2 } });
-    expect(button('Extract audio').disabled).toBe(true);
+    expect(button('Separate audio from this clip').disabled).toBe(true);
   });
 
-  it('a clip already on an audio track gets no Extract audio', () => {
+  it('a clip already on an audio track gets no Separate audio', () => {
     mount(doc([track(TRACKS.v1, 'video', []), track(TRACKS.a1, 'audio', [media('a1', 0, 60)])]), { workspace: 'edit', selection: ['a1'] });
     expect(screen.getByTestId('inspector-panel')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Extract audio' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Separate audio from this clip' })).toBeNull();
   });
 });

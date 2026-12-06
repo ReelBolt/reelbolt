@@ -306,6 +306,13 @@ func streamExecutionEvents(w http.ResponseWriter, r *http.Request, flusher http.
 	fmt.Fprintf(w, "event: connected\ndata: {\"ts\":%d}\n\n", time.Now().UnixMilli())
 	flusher.Flush()
 
+	if last, ok := services.Hub.LastProgress(executionID); ok {
+		if data, err := json.Marshal(last); err == nil {
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", last.Type, data)
+			flusher.Flush()
+		}
+	}
+
 	ticker := time.NewTicker(ssePingInterval)
 	defer ticker.Stop()
 	session := watchSession(r)

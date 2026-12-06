@@ -51,8 +51,8 @@ ReelBolt supplies a conversational platform assistant, served by the Inference A
 │           │ runs                 │           │ persists              │
 │  ┌────────┴──────────────────────┴───────────────────────────────┐   │
 │  │ AssistantAgent                                                 │   │
-│  │   └── AssistantToolProvider (153 chat tools; 101 over MCP,    │   │
-│  │       plus 30 MCP-only timeline tools = 131)                   │   │
+│  │   └── AssistantToolProvider (173 chat tools; 113 over MCP,    │   │
+│  │       plus 31 MCP-only timeline tools = 144)                   │   │
 │  │        ├── 8 core provider tools                               │   │
 │  │        ├── AssistantProjectTools  (8)                          │   │
 │  │        ├── AssistantFileTools     (5)                          │   │
@@ -60,7 +60,7 @@ ReelBolt supplies a conversational platform assistant, served by the Inference A
 │  │        ├── AssistantKnowledgeTools(3)                          │   │
 │  │        ├── AssistantStyleTools    (3)                          │   │
 │  │        ├── AssistantDesignSystemTools (6)                      │   │
-│  │        ├── AssistantPictureTools  (15, the picture editor)     │   │
+│  │        ├── AssistantPictureTools  (35, the picture editor)     │   │
 │  │        ├── AssistantOutputTools   (4)                          │   │
 │  │        ├── AssistantUploadTools   (4)                          │   │
 │  │        ├── AssistantRunTools      (2)                          │   │
@@ -420,16 +420,16 @@ always bounded, so a long chat slows background work down but never stops it.
 
 ## The tool surface
 
-The assistant has **exactly 153 tools** in the chat; the MCP catalog publishes **131** — the same
+The assistant has **exactly 173 tools** in the chat; the MCP catalog publishes **144** — the same
 surface minus the chat-only `WatchExecution` and the two social pairs (schedule and cancel a post),
 with the other Propose/Apply pairs collapsed (see
 [Propose/Apply pairs collapse to one MCP tool](#proposeapply-pairs-collapse-to-one-mcp-tool)) —
-**plus the 30 timeline tools** described [below](#timelines-over-mcp). `AssistantToolProvider.GetTools`
+**plus the 31 timeline tools** described [below](#timelines-over-mcp). `AssistantToolProvider.GetTools`
 composes the chat set from twenty-five lists, and `AssistantPromptConsistencyTests` asserts the
 prompt against the registration itself — both directions, and the count — so a tool that is
 registered but undescribed, or described but not registered, fails the suite.
 
-The timeline tools are MCP-only: they are not in the chat's 153, and the MCP catalogue is their one
+The timeline tools are MCP-only: they are not in the chat's 173, and the MCP catalogue is their one
 classification (annotations, cost class). They are published to every MCP client, whether or not
 the call names an edit timeline; the timeline tools themselves take the timeline id when a call
 needs one.
@@ -443,7 +443,7 @@ needs one.
 | Knowledge | 3 | `AssistantKnowledgeTools` |
 | Styles | 3 | `AssistantStyleTools` |
 | Design system | 6 | `AssistantDesignSystemTools` |
-| Picture editor | 15 | `AssistantPictureTools` |
+| Picture editor | 35 | `AssistantPictureTools` |
 | Outputs | 5 | `AssistantOutputTools` |
 | Uploads and imports | 4 | `AssistantUploadTools` |
 | Runs | 3 | `AssistantRunTools` |
@@ -465,7 +465,7 @@ needs one.
 | Video events | 2 | `AssistantVideoEventsTools` |
 | Social publishing | 7 | `AssistantSocialTools` |
 | Admin (gated) | 13 | `AssistantAdminTools` |
-| **Total** | **153** (101 over MCP, 131 with the timeline tools) | |
+| **Total** | **173** (113 over MCP, 144 with the timeline tools) | |
 
 ### Video events (progressive context)
 
@@ -487,9 +487,9 @@ outline and windows are built: [`docs/video-editing.md`](video-editing.md) "Outl
 A separate family of timeline tools (`McpTimelineCatalog`) lets an MCP client do what a person
 does in the editor: create a timeline, make edits, accept or reject them, verify the result,
 render it and fetch the film, and read the media analysis an edit snaps to. They are not in
-the chat's 153; the design and the capability matrix are in
-[`docs/design/agent-timelines.md`](design/agent-timelines.md). The family is **30 tools**: 7
-reads and 22 writes plus the metered `AskSpecialist`. Every tool is exactly read-only or
+the chat's 173; the design and the capability matrix are in
+[`docs/design/agent-timelines.md`](design/agent-timelines.md). The family is **31 tools**: 7
+reads and 23 writes plus the metered `AskSpecialist`. Every tool is exactly read-only or
 destructive, and every annotation is `openWorldHint: false`.
 
 | Tool | Kind | Title | Annotations | What it does |
@@ -605,7 +605,7 @@ Six tools, in `AssistantHistoryTools`, work on a project's versions (see [projec
 
 ### Propose/Apply pairs collapse to one MCP tool
 
-**The in-app assistant is unchanged.** It keeps all 153 tools, every `Propose*` / `Apply*` pair,
+**The in-app assistant is unchanged.** It keeps all 173 tools, every `Propose*` / `Apply*` pair,
 its approval cards and auto mode. The collapse lives only in the MCP catalog and the MCP call path
 (`AssistantMcpToolSurface`): an MCP client already asks its own user before a destructive call, so
 the second in-product approval step is not repeated on that surface.
@@ -651,6 +651,14 @@ refusal), its JSON is returned unchanged and nothing is applied.
 | `ProposePatchWorkflow` / `ApplyPatchWorkflow` | `PatchWorkflow` |
 | `ProposeCloneWorkflow` / `ApplyCloneWorkflow` | `CloneWorkflow` |
 | `ProposeCreatePictureDocument` / `ApplyCreatePictureDocument` | `CreatePictureDocument` |
+| `ProposePictureOps` / `ApplyPictureOps` | `PictureOps` |
+| `ProposeDuplicatePictureDocument` / `ApplyDuplicatePictureDocument` | `DuplicatePictureDocument` |
+| `ProposeDeletePictureDocument` / `ApplyDeletePictureDocument` | `DeletePictureDocument` |
+| `ProposeAddPictureLayerFromFile` / `ApplyAddPictureLayerFromFile` | `AddPictureLayerFromFile` |
+| `ProposeCutOutPictureSubject` / `ApplyCutOutPictureSubject` | `CutOutPictureSubject` |
+| `ProposeSetPictureLayerMatte` / `ApplySetPictureLayerMatte` | `SetPictureLayerMatte` |
+| `ProposeRemovePictureLayerMatte` / `ApplyRemovePictureLayerMatte` | `RemovePictureLayerMatte` |
+| `ProposeExportPicture` / `ApplyExportPicture` | `ExportPicture` |
 | `ProposeGreenScreenInsert` / `ApplyGreenScreenInsert` | `GreenScreenInsert` |
 | `ProposeSetMediaOverlay` / `ApplySetMediaOverlay` | `SetMediaOverlay` |
 | `ProposeObjectEffect` / `ApplyObjectEffect` | `ObjectEffect` |
@@ -672,8 +680,8 @@ records nothing) and `CompleteUpload` (destructive). They are the only pair kept
 
 **The old names are gone from MCP.** `Propose*` and `Apply*` are not in the MCP catalog and are
 refused as unknown over MCP; the in-app assistant still uses them. `ExecuteWorkflow` and every read
-tool keep their names. The arithmetic is 49 reads (the three social reads included) + `TestInferenceProvider` + `WritePostText` + 47 collapsed tools +
-`BeginUpload` + `CompleteUpload` + `ExecuteWorkflow` = **101**.
+tool keep their names. The arithmetic is 53 reads (the three social reads included) + `TestInferenceProvider` + `WritePostText` + 55 collapsed tools +
+`BeginUpload` + `CompleteUpload` + `ExecuteWorkflow` = **113**.
 
 **Every catalog entry carries `title` and `annotations`.** `title` is a short human label (never
 empty, at most 64 characters), repeated as `annotations.title`. `annotations` also carries
@@ -835,14 +843,19 @@ what the picture actually shows), and six
 Propose/Apply pairs: `ProposeAddTextLayer` / `ApplyAddTextLayer`, `ProposeEditPictureLayers` /
 `ApplyEditPictureLayers`, `ProposeDeletePictureLayers` / `ApplyDeletePictureLayers`,
 `ProposeChangePictureCanvas` / `ApplyChangePictureCanvas`, `ProposeRunPictureTool` / `ApplyRunPictureTool`
-and `ProposeDesignGraphic` / `ApplyDesignGraphic`. Over MCP the six pairs are `AddTextLayer`,
-`EditPictureLayers`, `DeletePictureLayers`, `ChangePictureCanvas`, `RunPictureTool` and
-`DesignGraphic`. See [Picture editor tools](#picture-editor-tools).
+`ProposeDesignGraphic` / `ApplyDesignGraphic`, `ProposePictureOps` / `ApplyPictureOps`, `ProposeDuplicatePictureDocument` /
+`ApplyDuplicatePictureDocument`, `ProposeDeletePictureDocument` / `ApplyDeletePictureDocument`,
+`ProposeAddPictureLayerFromFile` / `ApplyAddPictureLayerFromFile`, `ProposeCutOutPictureSubject` / `ApplyCutOutPictureSubject`,
+`ProposeSetPictureLayerMatte` / `ApplySetPictureLayerMatte`, `ProposeRemovePictureLayerMatte` / `ApplyRemovePictureLayerMatte`
+and `ProposeExportPicture` / `ApplyExportPicture`. Over MCP the 14 pairs are `AddTextLayer`,
+`EditPictureLayers`, `DeletePictureLayers`, `ChangePictureCanvas`, `RunPictureTool`, `DesignGraphic`, `PictureOps`,
+`DuplicatePictureDocument`, `DeletePictureDocument`, `AddPictureLayerFromFile`, `CutOutPictureSubject`,
+`SetPictureLayerMatte`, `RemovePictureLayerMatte` and `ExportPicture`. See [Picture editor tools](#picture-editor-tools).
 
 That is 49 read-only tools (the three social reads included), `TestInferenceProvider`, `WritePostText`, 50 Propose/Apply pairs (100 tools) and
-`ExecuteWorkflow` in the chat — 153 with `WatchExecution`. The MCP catalog publishes 49 read tools,
-`TestInferenceProvider`, `WritePostText`, the 47 collapsed pair tools, `BeginUpload` and `CompleteUpload`, and
-`ExecuteWorkflow` — **101**; the two social pairs are not in it. Its 50 read-only entries and 51 destructive entries cover every tool.
+`ExecuteWorkflow` in the chat — 173 with `WatchExecution`. The MCP catalog publishes 53 read tools,
+`TestInferenceProvider`, `WritePostText`, the 55 collapsed pair tools, `BeginUpload` and `CompleteUpload`, and
+`ExecuteWorkflow` — **113**; the two social pairs are not in it. Its 54 read-only entries and 59 destructive entries cover every tool.
 
 No sandbox, shell, filesystem or render tool is ever granted to the assistant itself. (`ApplyDesignGraphic` in
 the chat, `DesignGraphic` over MCP,
@@ -914,6 +927,8 @@ The maximum lifetime is fixed at 60 minutes (`OutputLinkService.MaxTtl`).
 
 `WritePostText(outputId, platforms, tone?, language?, about?, hashtagSource?, projectId?)` needs Edit on the project and writes the text to post with a finished video, one version per platform (`tiktok`, `instagram_reels`, `youtube_shorts`, `linkedin`, `x`). It runs the app's `PostTextsController.Write` itself, so the plan, the credit hold and settle, the hourly cap and the moderation screen are the app's. It returns `{ httpStatus, result }` and saves nothing (a saved version goes through the app's save route); a refusal keeps the route's status (`402`, `409`, `429`, `503`, `424`, `422`). It is annotated non-read-only and open-world (it spends credits) and has no approval card, no workflow step and no Propose/Apply pair. It is text only: no `readVideo`, because the assistant has no price to show first and cannot start a transcript; "also read the video" is in the app's dialog. `hashtagSource: "web"` sends the project name and the about text as a search query to the workspace's web search provider. Hashtags are suggestions and are never called trending. Details: [`post-text.md`](post-text.md).
 
+<a id="reading-a-music-files-beats"></a>
+
 ### Reading a music file's beats: `GetMusicBeats`
 
 `GetMusicBeats(fileId, projectId?)` (View, free) answers "what is the tempo of this music?" for one project music or video file, using its id from `ListProjectFiles`. It reads the cached `beats` analysis of the per-file analysis API; `MediaAnalysisAccess` (`Services/Editing`) is shared with `MediaAnalysisController`, so the tool and the route use the same source lookup, held check and queueing.
@@ -939,6 +954,72 @@ This is the one Propose/Apply pair MCP does not collapse, because the two calls 
 - The presigned `PUT` URL is the one sanctioned exception to the "no presigned URL" rule: it is write-only, short-lived and for a server-chosen key, and the key itself is not echoed.
 
 The client then `PUT`s the bytes (each part, keeping each `ETag` response header) and calls `CompleteUpload(uploadToken, parts?: [{partNumber, etag}], projectId?)`. Completion uses the storage's own size (HEAD), re-checks the quota, runs the same post-complete side effects as the REST route (text indexing and summary, media derivatives, activity; one shared service) and is idempotent: repeating the call returns the same file. It returns `{fileId, fileName, directoryPath, sizeBytes, mimeType}`. In the chat these are `ProposeUploadFile` and `ApplyUploadFile`.
+
+### Big payloads: send a file, not the document
+
+Some tools take a whole document as their arguments: a workflow's steps, a patch, a set of picture layers, a design system, a style. Written out inline, that document is often produced twice — once as the plan the model reasons over, once as the tool call — and the second copy is where a dropped step or a stray field comes from. These tools also accept an optional **`payloadFileId`**, and over stdio a **`payloadFile`** path: the document is written once, the tool reads it, and the resolved arguments run exactly as if they had been passed inline.
+
+#### The seventeen tools that accept a payload file
+
+`payloadFileId` is accepted by `ValidateWorkflow`, `ProposeWorkflow`, `ApplyWorkflow`, `ProposePatchWorkflow`, `ApplyPatchWorkflow`, `ProposeStepChange`, `ApplyStepChange`, `ProposeEditPictureLayers`, `ApplyEditPictureLayers`, `ProposePictureOps`, `ApplyPictureOps`, `ProposeDeletePictureLayers`, `ApplyDeletePictureLayers`, `ProposeRunPictureTool`, `ApplyRunPictureTool`, `ProposeCutOutPictureSubject`, `ApplyCutOutPictureSubject`, `ProposeSaveDesignSystem`, `ApplySaveDesignSystem`, `ProposeSaveStyle` and `ApplySaveStyle`. No other tool takes it. `PayloadFileTools.Names` is the one list; a guard test keeps it in step with the schemas. Over MCP the Propose/Apply names collapse to one published tool — `SaveWorkflow`, `PatchWorkflow`, `StepChange`, `EditPictureLayers`, `PictureOps`, `DeletePictureLayers`, `RunPictureTool`, `CutOutPictureSubject`, `SaveDesignSystem`, `SaveStyle` — and that tool's schema carries the same optional property; `ValidateWorkflow` keeps its name.
+
+#### Three ways to supply the file
+
+| Where the call comes from | How the document reaches the tool |
+|---|---|
+| stdio MCP | `payloadFile`: a path to a JSON file the **server** reads. The client never re-serialises the document |
+| HTTP MCP (the plugin) | `payloadFile` is refused by name. Use `BeginUpload`, `PUT` the bytes, `CompleteUpload`, then pass the returned `payloadFileId` |
+| In-app chat | `WriteProjectFile` with the plain-text `content` argument, then pass that file's id as `payloadFileId` |
+
+- **stdio `payloadFile`.** The path is resolved under `REELBOLT_MCP_PAYLOAD_ROOT` (trimmed; default: the server's working directory). The file must resolve, after `realpath`, to a location still inside that root, so `..` and symlinks cannot leave it. It must be a JSON **object** of at most 1 MiB (`MAX_PAYLOAD_BYTES`); its top-level members become the call's arguments. The bridge strips `payloadFile` before forwarding, so the API never sees a path. This is the one place a file is read on the local machine, which is why it is stdio-only.
+- **HTTP upload.** `payloadFile` needs a filesystem the server does not have, so over HTTP the bridge refuses it by name with `PAYLOAD_FILE_UNSUPPORTED_ON_HTTP` and names the upload tools. Upload the document in three steps: `BeginUpload(fileName, sizeBytes, contentType?)` → `PUT` → `CompleteUpload(uploadToken, ...)` → pass the returned `fileId` as `payloadFileId`. That file must be text and hold a JSON object, like any other payload file.
+- **In-app chat.** The chat has no upload step in the model's hands, so the model writes the document once with `WriteProjectFile`'s plain-text `content` (or `contentBase64`), gets a `fileId`, and passes it as `payloadFileId`. Both halves of a Propose/Apply pair take the id, so the document is written once and the Apply call repeats only the id. `WriteProjectFile` itself still needs exactly one of `content` or `contentBase64`; passing neither (or both) is `WRITE_CONTENT_REQUIRED`.
+
+#### Refusals
+
+Every refusal is a tool-level answer `{error, code}`; nothing runs and nothing is written. Over MCP, a `payloadFile` refusal is marked as an error result.
+
+| Code | Meaning |
+|---|---|
+| `PAYLOAD_FILE_NOT_FOUND` | No file with that id in a project the caller can view, or the path does not resolve |
+| `PAYLOAD_FILE_UNAVAILABLE` | The file is quarantined, held for review, or blocked by the publish-moderation verdict |
+| `PAYLOAD_FILE_NOT_TEXT` | The file's mime type is not text-like |
+| `PAYLOAD_FILE_TOO_LARGE` | Over 1 MiB |
+| `PAYLOAD_FILE_INVALID_JSON` | Not valid JSON, or not a JSON object at the root |
+| `PAYLOAD_KEY_CONFLICT` | The file sets a key that was also passed inline; pass it in one place only |
+| `PAYLOAD_KEY_NOT_ALLOWED` | The file sets a key that is not an argument of this tool, or tries to set `confirmationToken`, `context`, `payloadFile` or `payloadFileId` |
+| `PAYLOAD_PATH_OUTSIDE_ROOT` | (stdio only) The path, after `realpath`, leaves `REELBOLT_MCP_PAYLOAD_ROOT` |
+| `PAYLOAD_FILE_UNSUPPORTED_ON_HTTP` | (HTTP only) `payloadFile` was sent; use the upload path |
+| `WRITE_CONTENT_REQUIRED` | `WriteProjectFile` got neither `content` nor `contentBase64`, or both |
+
+#### No new authority
+
+A payload file adds a way to hand over arguments; it does not add a permission.
+
+- The reader answers only after **View** on the file's project (`PayloadFileReader`), and applies the same gates as every other stored-file read: the shared `HeldFileRule` (CSAM, ingestion moderation and the project content marker), the output hold, the publish-moderation verdict, the text policy and the 1 MiB bound.
+- The tool then runs on the **resolved** arguments and re-checks its own authority there — a workflow still needs Edit, a save still needs the authority it needs today — so a file the caller can view does not grant a write they could not make inline.
+- Confirmation tokens are minted and verified exactly as before; the payload cannot supply `confirmationToken`, `context`, `payloadFile` or `payloadFileId`. The approval card describes the resolved change, not the file.
+- The wrappers inside the resolver (the turn guard, the approval interceptor, the progress caption) see resolved arguments, never a file id.
+
+#### The digest in the result
+
+On success the result carries a `payload` object: `{ fileId, sha256, bytes, arguments }` for an id-backed payload, where `arguments` is the sorted list of names the file supplied. Over stdio the trailing text block names the file instead — `payload: <path> (<bytes> bytes, sha256 <hex>)` — because there is no project-file id. The digest describes the file, not its contents, and is added only when the tool's own result has no `payload` member already.
+
+#### Timeline tools are not covered
+
+`KeepSpans`, `AddTitle`, `PlaceMusic`, `ApplyTimelineChanges` and the rest of the timeline set do not take `payloadFileId`. Their arguments are ids and words — a span list, an anchor, a title — not a document; they are small and identical on both sides, so a file would add a round trip for nothing. A raw-ops file tool is deliberately not added: it would bypass the timeline host's semantic validation and staging.
+
+#### What it is worth
+
+The token figures below are **estimates**: UTF-8 bytes divided by 4. No tokenizer ships in this repository, so the exact byte counts are shown beside them and the ratio is stated, never presented as measured usage.
+
+> Real session: 20 timeline write calls + one workflow save of the real 26-step "edit-my-video" app (13,197-byte document, ~3,300 tokens). The 20 timeline calls are 1,250 bytes (~313 tokens) and are identical on both sides.
+>
+> MCP session totals: serialization only 15,589 -> 15,589 bytes (~3,898 -> ~3,898 tokens), saved 0; with the written-out plan 28,786 -> 15,589 (~7,197 -> ~3,898), saved ~3,299 tokens (46%); with upload calls and digest 28,931 -> 15,914 (~7,233 -> ~3,979), saved ~3,254 (45%). Tool calls 21 -> 22 (stdio) or 21 -> 24 (HTTP upload).
+>
+> In-app: file already a project file 26,394 -> 112 bytes (~6,599 -> ~28 tokens), saved ~6,571; with the written-out plan 39,591 -> 112, saved ~9,870. File written in chat 39,591 -> 26,506 (~9,898 -> ~6,627), saved ~3,271 (33%), tool calls 2 -> 4.
+
+**Does it move?** It depends on how many times the model would write the document. Over MCP the saving comes from not writing the same operations out twice — the written-out plan is the copy that goes away — **not** from a smaller schema: when the model would only ever serialise the document once, the file changes nothing (the first row saves 0). In the app the win is largest when the payload already exists as a project file: the model sends only the id. Writing the file in chat still pays for the document once, in the `WriteProjectFile` pair, so the saving is one copy, not two.
 
 ### Importing from a link: `ImportFileFromUrl`
 
@@ -1341,10 +1422,10 @@ Three tools in `AssistantProjectTools` give the assistant the built-in sound-eff
 
 ## Picture editor tools
 
-The 15 tools of `AssistantPictureTools` let the assistant read and change the picture open in the picture editor
+The 35 tools of `AssistantPictureTools` (7 reads and 14 Propose/Apply pairs) let the assistant read and change the picture open in the picture editor
 (`/app/editor/thumbnails/{documentId}?project=…`) on the user's behalf. They follow the assistant's rules exactly:
 reads need no token, every change is a Propose/Apply pair in the chat, and nothing is applied without the user's
-agreement. Over MCP each of the six pairs is one tool (the table below names it).
+agreement. Over MCP each of the 14 pairs is one tool (the table below names it).
 
 **Looking at the picture (vision).** `LookAtPicture` answers a question about what the open picture actually
 SHOWS — people, objects, setting, colours, text and roughly where they sit — by sending ONE layer's stored raster as
@@ -1392,6 +1473,16 @@ action's own access check are the editor's, not a second copy that could drift.
 | `DeletePictureLayers` (`ProposeDeletePictureLayers` / `ApplyDeletePictureLayers`) | Delete layers (destructive; the prompt offers hiding first). | document + each layer's id and CURRENT name |
 | `ChangePictureCanvas` (`ProposeChangePictureCanvas` / `ApplyChangePictureCanvas`) | Exact size, or a shape (16:9, 9:16, 1:1, 4:5, 4:3, 3:2, 2:3, 21:9) at a short side, and/or the background colour. | document + the current and the new size/background |
 | `RunPictureTool` (`ProposeRunPictureTool` / `ApplyRunPictureTool`) | One paid AI tool: `erase`, `fill`, `expand`, `replaceBackground`, `relight`, `upscale`, `instruct`, `generate`, `removeBackground`, or `cutOut` (a subject named by a prompt, via `/subjects`). In the chat the proposal shows the estimated cost and is refused when no provider serves the tool; over MCP the call returns `{applied, summary, projectName, pictureName, layerIds, notice}`, so the client's own confirmation is the only checkpoint before the charge. | document + tool, target layer id and name, prompt, area, parameters |
+| `CheckPicture` | Free, structural read of the open picture, with no vision model: layers off or partly off the canvas, tiny, low-contrast or overflowing text, hidden or zero-opacity layers, layers with no visible pixels, duplicate names, and the canvas facts and revision. Text size is estimated, not rendered; the list is bounded. | none (read) |
+| `ListPictureDocuments` | The project's pictures, newest first (at most 50 listed, the rest counted): name, layer count, revision and last change. | none (read) |
+| `ListPictureExports` | A picture's exports, newest first (at most 25): the project file each became, its size and the picture revision. | none (read) |
+| `GetPictureUsage` | How many pictures show a project file's photo; read it before deleting an image file. | none (read) |
+| `PictureOps` (`ProposePictureOps` / `ApplyPictureOps`) | A batch of up to 100 edits as one all-or-nothing change: `setCanvas`, `addText`, `editLayer` (including `role` and `crop`), `deleteLayer` and `reorder`. Layers are named as `DescribePictureDocument` shows them, and later steps see earlier ones. `baseRevision` is required; a stale one is refused `REVISION_CONFLICT` and nothing changes. The receipt carries the new revision, one line per step and `inverse`, a batch that undoes this one; send it as a new batch with the new revision. Deleting a layer cannot be undone and is listed as irreversible. Paid tools are not batched. | document + the normalised steps and the base revision |
+| `DuplicatePictureDocument`, `DeletePictureDocument` (Propose/Apply pairs) | Copy a picture (every layer image is copied; exports are not), or delete one with all its layers. Deleting cannot be undone from the app. | document |
+| `AddPictureLayerFromFile` (`ProposeAddPictureLayerFromFile` / `ApplyAddPictureLayerFromFile`) | Place a project image (`fileId`) as a new top layer, with an optional `label` and `role`. A file that has not passed publish moderation is refused. | document + file |
+| `CutOutPictureSubject` (`ProposeCutOutPictureSubject` / `ApplyCutOutPictureSubject`) | Cut subjects out of a layer into their own layers, from a `prompt`, `points` or `boxes` (at most 16 of each; at least one). Paid: the proposal returns the estimated cost, and, like the editor's own cut-out and `RunPictureTool`'s `cutOut`, it sends only the chosen layer's own pixels to the segmentation provider. It carries no avatar or object subjects, so the media-egress permission that guards those subjects does not apply to it. | document + layer + prompts |
+| `SetPictureLayerMatte`, `RemovePictureLayerMatte` (Propose/Apply pairs) | Give a layer a mask from a PNG project file of exactly the layer's pixel size (8 MB at most), or remove it. A text layer has no mask. | document + layer |
+| `ExportPicture` (`ProposeExportPicture` / `ApplyExportPicture`) | Record an image the project already holds as an export of this picture (PNG, JPEG, WebP or AVIF, 32 MB at most). The server does not render layers itself. | document + export settings |
 | `DesignGraphic` (`ProposeDesignGraphic` / `ApplyDesignGraphic`) | Queue the graphic designer ([`editor.md`](editor.md#designed-graphics)), or change a graphic it made (`revisesLayerId`). In the chat the proposal returns the estimate; over MCP the call queues it and returns `{applied, summary, projectName, pictureName, graphicId, status}`. It needs a verified email, like every paid run. | document + description, placement, size, the revised layer's id, name and base version |
 
 **Masks the assistant draws.** `erase` and `fill` act on a painted area in the editor. The assistant cannot paint, so it
@@ -1808,10 +1899,10 @@ Two Inference API endpoints are the whole bridge (`AssistantToolBridgeController
 | `POST /api/v1/assistant/tool-call` | One invocation. Body: `{ name, arguments, context? }`. Result: the tool's own output. A collapsed name runs both halves in this one request. |
 
 **The catalog is a projection, not a listing.** `AssistantMcpToolSurface.Project` takes
-`AssistantToolProvider.GetTools(...)`, publishes the 47 collapsed pair names and the two upload names
+`AssistantToolProvider.GetTools(...)`, publishes the 55 collapsed pair names and the two upload names
 instead of the 48 `Propose*` / `Apply*` pairs, drops `WatchExecution` (it is chat-only) and the four social pair
 tools (`AssistantMcpToolSurface.NotOverMcp`), and applies the
-admin-tools filter. The result is 101 tools. The in-app registration is still the one implementation,
+admin-tools filter. The result is 113 tools. The in-app registration is still the one implementation,
 and a drift test fails if a registered `Apply*` has no collapse entry or an entry has no pair.
 
 **The old pair names are unknown names over MCP.** `POST /api/v1/assistant/tool-call` refuses a

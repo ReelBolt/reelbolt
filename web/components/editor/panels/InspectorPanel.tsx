@@ -768,7 +768,7 @@ export function InspectorPanel({ doc, selection, rate, readOnly, onSetProperty, 
             <ResetButton testId="inspector-reset-fades" disabled={readOnly || (item.fadeInFrames ?? 0) + (item.fadeOutFrames ?? 0) === 0} onClick={() => batch([setFadeOp(item.id, 'fadeInFrames', 0), setFadeOp(item.id, 'fadeOutFrames', 0)], tx('resetFades'))} />
           </Group>
 
-          <Divider label={onPictureTrack ? tx('sound') : tx('volume')} labelPosition="left" />
+          <Divider id="inspector-section-sound" label={onPictureTrack ? tx('sound') : tx('volume')} labelPosition="left" />
           {onPictureTrack ? (
             <Text size="12px" c="dimmed" data-testid="inspector-picture-track-sound-note">
               {tx('theSoundOfA')}
