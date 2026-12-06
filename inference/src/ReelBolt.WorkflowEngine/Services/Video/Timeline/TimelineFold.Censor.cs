@@ -93,7 +93,7 @@ public sealed partial class TimelineFold
         new(id, c.Name, recordIn, recordOut, c.AssetRef, sourceIn, c.PlaybackRate, c.Enabled, c.Provenance, c.GainDb, c.Transform, c.Crop,
             c.Reverse, c.Hold, fadeIn, fadeOut, c.Grade, c.Mask, c.Keyer, c.Effects, c.Stabilize, c.Reframe, c.RetimeQuality, c.CornerPin,
             c.ChannelMap, linkId, c.RegionEffects, c.InputProfile, c.SourceRotation, c.BlendMode, c.SpeedRamp, c.Border, c.Purpose, c.Overlay, c.FadeOutSec,
-            ReframeZoompan: c.ReframeZoompan, Whips: PieceWhips(c, recordIn, recordOut))
+            ReframeZoompan: c.ReframeZoompan, Whips: PieceWhips(c, recordIn, recordOut), Audio: c.Audio)
         {
             Intent = c.Intent
         };

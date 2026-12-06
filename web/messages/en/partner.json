@@ -1,0 +1,42 @@
+{
+  "pageTitle": "Partner",
+  "loadError": "Could not load this tab",
+  "tabs": {
+    "links": "Links",
+    "customers": "Customers",
+    "earnings": "Earnings",
+    "payouts": "Payouts"
+  },
+  "counts": {
+    "links": "Links",
+    "clicks": "Clicks",
+    "signups": "Signups",
+    "payingCustomers": "Paying customers",
+    "referredCustomers": "Referred customers"
+  },
+  "links": {
+    "empty": "No links yet",
+    "code": "Code",
+    "placement": "Placement"
+  },
+  "customers": {
+    "loadMore": "Load more",
+    "empty": "No referred customers yet",
+    "customer": "Customer",
+    "signedUp": "Signed up",
+    "revenue": "Revenue",
+    "commission": "Commission"
+  },
+  "earnings": {
+    "accrued": "Accrued this period",
+    "nextPayout": "Next payout",
+    "nextPayoutOn": "Next payout on {date}",
+    "closedUnpaid": "Closed and not yet paid",
+    "none": "Nothing yet"
+  },
+  "payouts": {
+    "empty": "No periods yet",
+    "range": "{start} to {end}",
+    "paidLine": "Paid {date}, reference {reference}:"
+  }
+}

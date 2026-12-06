@@ -77,6 +77,10 @@ services:
   rabbitmq:
     image: rabbitmq:3-management-alpine
     restart: unless-stopped
+    # RabbitMQ names its node, and so the directory holding users, permissions and queue definitions,
+    # after the container hostname. A recreated container with a random hostname starts empty. Pin it.
+    # An existing install sets RABBITMQ_HOSTNAME to the hostname it runs with today before it recreates the container.
+    hostname: ${RABBITMQ_HOSTNAME:-rabbitmq}
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env (see .env.example)}
@@ -432,6 +436,7 @@ services:
       Database__MaxPoolSize: ${INFERENCE_DB_MAX_POOL_SIZE:-16}
       # Public API (scoped API keys, /api/v1/org/api-keys). Off by default.
       PublicApi__Enabled: ${PUBLIC_API_ENABLED:-false}
+      PublicApi__TrustedProxies: ${PUBLIC_API_TRUSTED_PROXIES:-nginx}
       Database__ServerConnectionSampleSeconds: ${DB_CONNECTION_SAMPLE_SECONDS:-30}
       Jwt__Issuer: ${JWT_ISSUER:-reelbolt-api}
       Jwt__Audience: ${JWT_AUDIENCE:-reelbolt-inference}
@@ -663,6 +668,7 @@ services:
       # Links page reads it to say whether the account counts per link are complete. This service
       # records nothing because of it; the Go API is the one that acts on it.
       Attribution__UrlCaptureEnabled: ${ATTRIBUTION_URL_CAPTURE_ENABLED:-false}
+      Affiliates__Enabled: ${AFFILIATES_ENABLED:-false}
     volumes:
       - dpkeys:/keys
     depends_on:
@@ -1268,6 +1274,7 @@ services:
       # the API itself has SIGNUP_ENABLED, and the challenge is verified server-side against
       # TURNSTILE_SECRET. The site key is public by design; the secret is never passed here.
       - SIGNUP_ENABLED=${SIGNUP_ENABLED:-false}
+      - AFFILIATES_ENABLED=${AFFILIATES_ENABLED:-false}
       - TURNSTILE_SITE_KEY=${TURNSTILE_SITE_KEY:-}
       # Google/GitHub sign-in buttons (C10). The pages ask the Go API at GO_API_URL which providers
       # have credentials, so setting OAUTH_*_CLIENT_ID/_SECRET on go-api is all it takes. These two

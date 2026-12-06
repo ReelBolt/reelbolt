@@ -25,6 +25,7 @@ never migrates it. A migration creates it and applies on container start.
 | `source` | `varchar(16)` | no | `server`, `client` or `consent`. |
 | `detail` | `varchar(64)` | yes | A closed token, never free text. What it holds depends on the event: the source label (`site.visit`, `signup.started`), the page key (`site.page_view`), the CTA location (`site.cta_click`), the template key (`product.template_chosen`), the checklist item key (`onboarding.checklist_item_done`), the persona (`onboarding.profile_saved`). Null on every other row. |
 | `visitor_id` | `uuid` | yes | The random anonymous visitor id, on the five visitor events only (`site.*`, `signup.started`, `signup.submitted`). |
+| `metrics` | `jsonb` | yes | The bounded aggregate numbers of one sampled editor session (`editor.perf_summary`); null on every other row. A closed shape with no free text (see [editor performance summaries](#editor-performance-summaries)). |
 
 Two `CHECK` constraints hold the shape:
 
@@ -121,6 +122,7 @@ emitters write.
 | `alpha.run_page_opened` | `client` | `web` — the run page was opened; no `detail` |
 | `alpha.run_clicked` | `client` | `web` — the Run control was clicked; no `detail` |
 | `alpha.run_blocked` | `client` | `web` — a run was blocked; `detail` (required) = one of `readiness`, `notes_required`, `plan`, `credits`, `estimate_gate`, `rate_limited`, `source`, `other`; once per user per detail |
+| `editor.perf_summary` | `client` | `web` — one aggregate summary per sampled editor session, claimed once per session and capped per user per UTC day; no `detail`; the numbers are in `metrics` (see [editor performance summaries](#editor-performance-summaries)) |
 | `telemetry.consent.granted` | `consent` | `web` consent surface → ingest |
 | `telemetry.consent.declined` | `consent` | `web` consent surface → ingest |
 
@@ -144,6 +146,77 @@ Both kinds are claimed per user (and per checklist item) with
 `IProductEventLog.ClaimAndAppendWithDetailAsync`: the claim in `alpha_funnel_claims` and the row are one
 statement, so a repeat writes nothing. A person who answers the welcome questions again changes their
 profile row; the event keeps the persona of the first answer.
+
+### Editor performance summaries
+
+`editor.perf_summary` is one row per **sampled editor session**: the browser sends a single aggregate
+summary when the editor tab is hidden or unloaded, never per frame. Each session is a fact, so the
+row is claimed once per session (`editor.perf_summary:<sessionId>`, so a retried beacon appends one
+row) and a person has many sessions, up to `Telemetry:EditorPerfMaxPerUserPerDay` per UTC day. `user_id` and `organization_id` come from the authenticated caller as on every client row;
+`detail` stays null; the numbers live in the `metrics` column.
+
+The client installs the aggregator only when telemetry is enabled, consent is granted and
+`Math.random() < NEXT_PUBLIC_EDITOR_PERF_TELEMETRY_RATE` (build-time, default **0.05**, clamped to
+0..1). An unsampled or disabled session installs nothing, and a session that crashes loses its
+summary. The fraction a session was sampled with is carried in the event as `sampledFraction`, so a
+reader divides by it to estimate the whole population.
+
+Every field is required and bounded, an unknown field refuses the batch, and no field is free text.
+
+| Field | Type | Bound |
+|---|---|---|
+| `sessionId` | lowercase hyphenated v4 GUID string (other spellings are refused) | random per editor session; never a user, project or timeline id |
+| `sampledFraction` | number | 0..1 |
+| `durationSec` | number | 0..86400 |
+| `framesPresented` | integer | 0..10000000 |
+| `framesDropped` | integer | 0..10000000 |
+| `achievedFps` | number | 0..240 |
+| `frameTimeMsP50` | number | 0..10000 |
+| `frameTimeMsP95` | number | 0..10000 |
+| `layersVisibleAvg` | number | 0..64 |
+| `layersDrawnAvg` | number | 0..64 |
+| `decodePath` | string | `worker` or `main` |
+| `softwareGl` | boolean | — |
+| `governorSteps` | integer | 0..100000 |
+| `governorStartScale` | number | `1`, `0.75`, `0.5` or `0.375` |
+| `governorEndScale` | number | `1`, `0.75`, `0.5` or `0.375` |
+| `seeks` | integer | 0..100000 |
+| `seekFailures` | integer | 0..100000 |
+| `seekLatencyMsP50` | number | 0..60000 |
+| `seekLatencyMsP95` | number | 0..60000 |
+| `e2eLagMsP50` | number | 0..60000 |
+| `e2eLagMsP95` | number | 0..60000 |
+| `tracks` | integer | 0..100000 |
+| `videoTracks` | integer | 0..100000 |
+| `audioTracks` | integer | 0..100000 |
+| `clips` | integer | 0..100000 |
+| `captionClips` | integer | 0..100000 |
+
+`metrics` is accepted **only** on `editor.perf_summary`; on any other event the ingest refuses the
+whole batch with `400 invalid_metrics`. The row is claimed once per session
+(`editor.perf_summary:<sessionId>`), so a retried beacon for the same session appends one row. A
+caller is capped at `Telemetry:EditorPerfMaxPerUserPerDay` (default 200) summaries per UTC day; a
+summary over the cap is dropped silently and the ingest still answers 204, so a client never retries
+it.
+
+**BI caveat.** `sampledFraction` is reported by the client and must not be trusted for population
+scaling: a caller chooses its own rate, and a client can report any value. Treat the sampled
+population as a biased convenience sample of sessions, not a probability sample. `sessionId` is a
+random per-session id for de-duplication only — it is not a user id and not a join key to any other
+table.
+
+**Retention.** These rows are account-linked (a user and, normally, an organization), so the existing
+`ProductEventsRetentionService` sweep deletes them after `Telemetry:RetentionMonths` (default 12).
+No separate purge exists or is needed, and the BI read role already holds `SELECT` on the table.
+
+**What a reader can answer.** Our own frame loop and governor behaviour on a device class (frame
+time, achieved fps, governor steps and the scales it moved between); the layer counts the editor drew;
+which decode path ran (`worker` or `main`); and seek failures and seek latency, so a slow or failing
+seek on a class of device is visible.
+
+**What a reader cannot answer.** The customer's hardware model or GPU identity, or why a particular
+vendor decoder is slow: the event carries no device name and no renderer string. `softwareGl` is a
+boolean fallback flag, not a GPU name.
 
 ### The first-film funnel events
 

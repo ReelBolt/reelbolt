@@ -1,0 +1,60 @@
+version: 2
+
+project_name: reelbolt
+
+before:
+  hooks:
+    - go mod download
+    - cp ../LICENSE LICENSE
+
+builds:
+  - id: reelbolt
+    main: ./cmd/reelbolt
+    binary: reelbolt
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    ignore:
+      - goos: windows
+        goarch: arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/ReelBolt/reelbolt/cli/internal/version.Version={{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: reelbolt
+    ids: [reelbolt]
+    formats: [tar.gz]
+    name_template: "reelbolt_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - src: LICENSE
+      - README.md
+
+nfpms:
+  - id: reelbolt
+    ids: [reelbolt]
+    package_name: reelbolt
+    file_name_template: "reelbolt_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    vendor: ReelBolt
+    homepage: https://reelbolt.ai
+    maintainer: ReelBolt <support@reelbolt.ai>
+    description: Command line for the ReelBolt public API.
+    license: AGPL-3.0-only
+    formats: [deb, rpm]
+    bindir: /usr/bin
+
+checksum:
+  name_template: SHA256SUMS
+  algorithm: sha256
+
+changelog:
+  disable: true
+
+release:
+  disable: true

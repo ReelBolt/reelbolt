@@ -839,6 +839,50 @@ public sealed class PublicEditTimelinesTests
         await db.SaveChangesAsync();
     }
 
+    [Fact]
+    public async Task A_document_that_only_crosses_the_limit_after_the_companion_is_413()
+    {
+        Rig rig = new();
+        Guid sourceFile = Guid.NewGuid();
+        string mediaPath = $"media/{rig.Project.Id}/shoot.mp4";
+        rig.Db.ProjectFiles.Add(new ProjectFile { Id = sourceFile, ProjectId = rig.Project.Id, StorageKey = mediaPath, OriginalFileName = "shoot.mp4" });
+        rig.Db.MediaDerivatives.Add(new MediaDerivative
+        {
+            Id = Guid.NewGuid(),
+            ProjectId = rig.Project.Id,
+            SourceProjectFileId = sourceFile,
+            SourceStorageKey = mediaPath,
+            Kind = MediaDerivativeKind.Proxy,
+            StorageKey = "proxy.mp4",
+            CacheKey = "k",
+            SourceProbeJson = new MediaSourceProbe(1000, 30, 1, 1920, 1080, "h264", "aac", "mp4", 2, 48000, null, true).ToJson(),
+        });
+        await rig.Db.SaveChangesAsync();
+
+        MediaClip clip = new(Guid.Parse("99999999-9999-4999-8999-999999999999"), "clip", 0, 30, new AssetRef(AssetRefKind.ProjectFile, sourceFile));
+        Guid videoTrack = Guid.Parse("11111111-2222-4333-8444-555555555501");
+        EditTimeline basis = new(
+            rig.Timeline.Id, rig.Project.Id, "x",
+            new EditTimelineSettings(1920, 1080, new Rational(30, 1), 48000, new Rational(1, 1), AspectPolicy.Fit, 0),
+            [
+                new Track(videoTrack, TrackKind.Video, "V1", null, 64, false, true, false, false, null, [clip]),
+                new Track(Guid.NewGuid(), TrackKind.Audio, "A1", null, 64, false, true, false, false, null, []),
+            ], []);
+        int baseLength = Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(basis, EditTimelineJson.Options));
+        EditTimeline document = basis with { Name = new string('x', EditTimelinesController.MaxDocumentBytes - baseLength - 50) };
+        rig.Timeline.DocumentJson = JsonSerializer.Serialize(document, EditTimelineJson.Options);
+        await rig.Db.SaveChangesAsync();
+
+        JsonElement ops = JsonSerializer.SerializeToElement(new[]
+        {
+            new { type = "insert", trackId = videoTrack.ToString(), index = 0, item = new { type = "mediaClip", id = clip.Id.ToString() } },
+        });
+
+        ActionResult result = await rig.Controller().Patch(rig.Project.Id, rig.Timeline.Id, new PatchEditTimelineRequest(1, ops, document), default);
+
+        result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status413PayloadTooLarge);
+    }
+
     private sealed class Monitor<T>(T value) : IOptionsMonitor<T>
     {
         public T CurrentValue => value;

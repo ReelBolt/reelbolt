@@ -232,6 +232,22 @@ func normalizePublicKey(raw string) (key, fingerprint string, ok bool) {
 	return base64.StdEncoding.EncodeToString(decoded), hex.EncodeToString(sum[:]), true
 }
 
+const mldsa65PublicKeySize = 1952
+
+// normalizeMLDSAPublicKey validates the optional ML-DSA-65 public key. An empty
+// value is valid and yields nil; anything else must be exactly 1952 bytes.
+func normalizeMLDSAPublicKey(raw string) (*string, bool) {
+	if raw == "" {
+		return nil, true
+	}
+	decoded, err := base64.StdEncoding.DecodeString(raw)
+	if err != nil || len(decoded) != mldsa65PublicKeySize {
+		return nil, false
+	}
+	canonical := base64.StdEncoding.EncodeToString(decoded)
+	return &canonical, true
+}
+
 // verifyDeviceSignature checks sig over the literal "deviceId|ts|nonce" the request
 // carried. The ts is verified as sent, never re-formatted: the device signed bytes,
 // so the bytes are what must be signed back.
@@ -378,6 +394,12 @@ func (h *Handler) startPair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	publicKeyMLDSA, ok := normalizeMLDSAPublicKey(req.PublicKeyMLDSA)
+	if !ok {
+		fail(w, http.StatusBadRequest, "invalid_public_key")
+		return
+	}
+
 	// One key, one device. Refusing here means the user is never shown a code that
 	// could only fail at approval time.
 	existing, err := h.Store.FindDeviceByFingerprint(ctx, fingerprint)
@@ -416,6 +438,7 @@ func (h *Handler) startPair(w http.ResponseWriter, r *http.Request) {
 			UserCode:             userCode,
 			PublicKey:            publicKey,
 			PublicKeyFingerprint: fingerprint,
+			PublicKeyMLDSA:       publicKeyMLDSA,
 			Name:                 name,
 			Os:                   optional(req.Os),
 			Arch:                 optional(req.Arch),
@@ -647,6 +670,7 @@ func (h *Handler) approvePair(w http.ResponseWriter, r *http.Request) {
 		Name:                 pairing.Name,
 		PublicKey:            &pairing.PublicKey,
 		PublicKeyFingerprint: &pairing.PublicKeyFingerprint,
+		PublicKeyMLDSA:       pairing.PublicKeyMLDSA,
 		Os:                   pairing.Os,
 		Arch:                 pairing.Arch,
 		RunnerVersion:        pairing.RunnerVersion,

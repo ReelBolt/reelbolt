@@ -286,6 +286,21 @@ public class TenantBoundaryInventoryTests
     [InlineData(typeof(ReelBolt.Shared.Data.Models.Marketing.MarketingLinkDailyStat))]
     [InlineData(typeof(ReelBolt.Inference.Api.Services.Telemetry.VisitorAttribution))]
     [InlineData(typeof(UserOnboardingProfile))]
+    // The affiliate tables (docs/design/affiliate-partners.md section 2) carry no Tenant filter by design: no partner
+    // route takes a caller-chosen partner id (the partner is always the caller's active organization, resolved from the
+    // database on every call), and every admin route is platform-admin only. A tenant filter would hide partner rows
+    // from the platform-admin reader and the sweepers, which run under no organization.
+    // - affiliate_partners, affiliate_partner_terms: the partner registry and its append-only terms history.
+    // - affiliate_referrals: a referred customer, keyed by user (unique); shown to the partner only as a pseudonym.
+    // - affiliate_commission_entries: the append-only ledger; reached through the partner of the caller's organization.
+    // - affiliate_payouts: payments recorded by a platform admin; never updated.
+    [InlineData(typeof(ReelBolt.Shared.Data.Models.Affiliates.AffiliatePartner))]
+    [InlineData(typeof(ReelBolt.Shared.Data.Models.Affiliates.AffiliatePartnerTerms))]
+    [InlineData(typeof(ReelBolt.Shared.Data.Models.Affiliates.AffiliateReferral))]
+    [InlineData(typeof(ReelBolt.Shared.Data.Models.Affiliates.AffiliateCommissionEntry))]
+    [InlineData(typeof(ReelBolt.Shared.Data.Models.Affiliates.AffiliatePayout))]
+    // - affiliate_partner_archive_periods: when a partner or one of its links was archived and restored; read by the sweepers only.
+    [InlineData(typeof(ReelBolt.Shared.Data.Models.Affiliates.AffiliateArchivePeriod))]
     // csp_violation_counts (security-headers T-003): an anonymous daily aggregate of browser CSP/COEP violation reports, keyed by
     // closed tokens, a scheme+host and a sanitized path; no person, organization or tenant, written by the anonymous
     // csp-report beacon and read only by BI.
@@ -550,6 +565,8 @@ public class TenantBoundaryInventoryTests
         "EditTimelinesController",
         "EditTimelineAnchorsController",
         "PublicEditTimelinesController",
+        "PublicMediaController",
+        "PublicTimelineActionsController",
         // Guest review links, owner side (Wave 4): create/revoke resolve the project with Edit, list/get with View, in
         // one IProjectAccessService call per action; the timeline and the link are then looked up WITHIN that project,
         // and edit_review_links carries the Tenant filter as the backstop. The anonymous public controller
@@ -614,11 +631,22 @@ public class TenantBoundaryInventoryTests
         // Built-in sound library add + starter set: both actions resolve the project through IProjectAccessService (Edit) first;
         // the source key comes only from the platform library table, the destination key from its validated slug.
         "ProjectSfxLibraryController",
-        // Public API (T-006): files (list, get, create upload, complete upload, import, download link, delete) and
-        // workflows (list, get, create from template, delete) each resolve the project through IProjectAccessService
-        // exactly once, as the dashboard controllers they mirror; a key's project list is enforced inside that service.
         "PublicFilesController",
         "PublicWorkflowsController",
+        "PublicPictureDocumentsController",
+        "PublicPictureOperationsController",
+        "PublicPictureManagementController",
+        "PublicProjectVersionsController",
+        "PublicPostTextController",
+        "PublicRunRevisionsController",
+        "PublicRunChangeRequestsController",
+        "PublicMarketplaceCopyController",
+        "PublicDesignSystemController",
+        "PublicPronunciationController",
+        "PublicVoicesController",
+        "PublicAvatarsController",
+        "PublicSubjectClipsController",
+        "PublicMediaActionsController",
         // Avatars (docs/design/avatars.md): every action answers 404 first while the Avatars:Enabled kill switch is off,
         // then resolves the project through IProjectAccessService once (View to read, Edit to change, Delete to delete);
         // avatars, references and files are then looked up only WITHIN that project.
@@ -649,6 +677,7 @@ public class TenantBoundaryInventoryTests
         ["AssistantChatController"] = "the request BODY carries projectId; a foreign one is treated as absent",
         ["StylesController"] = "an optional ?projectId= pin, checked on list/create/update",
         ["AssistantThreadsController"] = "a thread is caller+organization scoped; projectId appears on create/list only",
+        ["PublicStylesController"] = "styles belong to the caller; a style pinned to a project is read and changed only through the service, and a project-restricted key may touch only its projects' styles",
         ["PublicProjectsController"] = "public API: the {projectId} route is checked by Get; list narrows to the key's projects and create is organization-level",
         ["AvatarLibraryController"] = "organization-scoped (the workspace avatar library); a ?projectId= on the reads and the body projectId of a publish are checked through the service"
     };
@@ -747,7 +776,12 @@ public class TenantBoundaryInventoryTests
         // the project it already loaded for the one per-action GetAsync, not extra lookups.
         int pureChecks = controllerName == "ProjectHistoryController" ? 2 : 0;
         // E1: accept and reject both delegate to DecideChangeSetAsync (one check, shared): one more action than occurrences.
-        int sharedHelperActions = controllerName == "EditTimelinesController" ? 4 : 0;
+        int sharedHelperActions = controllerName switch
+        {
+            "EditTimelinesController" => 4,
+            "PublicMediaActionsController" => 6,
+            _ => 0
+        };
         int checks = Occurrences(ControllerSource(controllerName), "_projectAccess") - 2 - extraChecks - pureChecks + sharedHelperActions;
 
         checks.Should().Be(actionCount,
@@ -787,6 +821,7 @@ public class TenantBoundaryInventoryTests
             "StylesController",
             "AssistantThreadsController",
             "PublicProjectsController",
+            "PublicStylesController",
             "AvatarLibraryController"
         ];
 

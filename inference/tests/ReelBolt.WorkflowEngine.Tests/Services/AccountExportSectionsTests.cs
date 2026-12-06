@@ -69,7 +69,8 @@ public class AccountExportSectionsTests
         // (persona, material) and the campaign their account is attributed to. Both keyed by the user,
         // both closed tokens only, both removed with the account.
         "user_onboarding_profiles",
-        "user_attribution"
+        "user_attribution",
+        "affiliate_referrals"
     ];
 
     /// <summary>C0's tables whose Export column is No, each with the reason it must stay out.</summary>

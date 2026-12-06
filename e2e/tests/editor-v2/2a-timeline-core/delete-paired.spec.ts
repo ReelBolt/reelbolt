@@ -65,7 +65,7 @@ test('TL-090 a paired sound on a LOCKED track is left in place and the editor sa
   expect(audioTrack(await ed.serverTimeline()).items.map((i) => i.name), 'the locked sound is untouched').toEqual(['snd-a.mp4', 'snd-b.mp4']);
 });
 
-test('TL-115..118 eye, mute and solo on a locked track are disabled with "Unlock the track first"; unlocking re-enables them', async ({ freshTimeline, openEditor, api, seed }) => {
+test('TL-115..118 mute and solo on a locked track are disabled with "Unlock the track first", the eye stays usable; unlocking re-enables them', async ({ freshTimeline, openEditor, api, seed }) => {
   runOn('desktop', 'tablet'); // the phone has no track headers (no lock, eye, mute or solo buttons per track): x1-mobile-model verdict
   const ed = await openEditor(await clipsTimeline(freshTimeline, api, seed, PICTURE, { audioClips: SOUND }));
   const doc = (await ed.serverTimeline()).document;
@@ -76,9 +76,11 @@ test('TL-115..118 eye, mute and solo on a locked track are disabled with "Unlock
     await ed.tap(ed.testId(`track-lock-${id}`));
     await ed.expectServer((t) => t.document.tracks.find((x) => x.id === id)?.locked === true, 'locked');
   }
-  for (const id of [`track-enable-${v.id}`, `track-mute-${a.id}`, `track-solo-${a.id}`]) {
+  for (const id of [`track-mute-${a.id}`, `track-solo-${a.id}`]) {
     await expect(ed.testId(id), `${id} is disabled on a locked track`).toBeDisabled();
   }
+  // Showing or hiding a track is a view choice, not an edit: the eye works on a locked track (the seven UI defects fix).
+  await expect(ed.testId(`track-enable-${v.id}`), 'the eye stays usable on a locked track').toBeEnabled();
   if (!ed.isPhone) {
     await ed.testId(`track-mute-${a.id}`).locator('xpath=..').hover();
     await expect(ed.page.getByText('Unlock the track first')).toBeVisible();

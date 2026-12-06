@@ -1,4 +1,5 @@
 ---
+name: pin-a-screen
 description: Put a picture or a video onto a tracked screen in a ReelBolt timeline - pin content into a region the footage analysis found, intent-only, so a curved, reversed or held screen stays correct at render. Use when asked to replace, fill or insert content on a phone, laptop, TV or other screen in a clip.
 ---
 
@@ -9,7 +10,7 @@ writes **intent only** — which screen takes which content, and how — and the
 screen's corners, curved mesh, matte and reflections when it renders. A curved screen stays curved;
 a reversed or held clip still resolves the right screen.
 
-Tools are named `mcp__plugin_reelbolt_reelbolt__<ToolName>`.
+Your client shows each tool name with its own prefix; this skill uses the bare `<ToolName>`.
 
 ## Prerequisites
 

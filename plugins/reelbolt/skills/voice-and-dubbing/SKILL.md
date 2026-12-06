@@ -1,4 +1,5 @@
 ---
+name: voice-and-dubbing
 description: Add narration, dub a video into another language, redo a spoken line and fix pronunciation in ReelBolt over MCP - the voice tools, the workflows that speak, the consent rule for cloned voices, and what refuses. Use when asked for a voice-over, narration, a dub, a pickup, or a different take of a spoken line.
 ---
 
@@ -8,7 +9,7 @@ A voice is made by a workflow's **Voiceover** step, or by a recipe that includes
 tools list voices, search the library, add a library voice and save pronunciations; they do not
 edit a film's audio in place.
 
-Tools are named `mcp__plugin_reelbolt_reelbolt__<ToolName>`.
+Your client shows each tool name with its own prefix; this skill uses the bare `<ToolName>`.
 
 ## Voices
 

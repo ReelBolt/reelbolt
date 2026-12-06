@@ -14,11 +14,12 @@ import type { EventsLaneProps } from './TimelineCanvas';
  * a tooltip and is the option a screen reader reads. It is a `listbox`, so the editor's global shortcuts stay
  * out of its way while it has focus.
  */
-export function EventsLaneKeys({ eventsLane, viewport, top, playheadFrame, canvasRef }: {
+export function EventsLaneKeys({ eventsLane, viewport, top, playheadFrame, readPlayhead, canvasRef }: {
   eventsLane: EventsLaneProps;
   viewport: Viewport;
   top: number;
   playheadFrame: number;
+  readPlayhead?: () => number;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
 }) {
   const id = useId();
@@ -29,11 +30,11 @@ export function EventsLaneKeys({ eventsLane, viewport, top, playheadFrame, canva
   const step = (delta: 1 | -1) => {
     if (items.length === 0) return;
     const from = active ? items.indexOf(active) : -1;
-    const next = from < 0 ? nearestEvent(items, playheadFrame) : items[Math.min(items.length - 1, Math.max(0, from + delta))];
+    const next = from < 0 ? nearestEvent(items, readPlayhead?.() ?? playheadFrame) : items[Math.min(items.length - 1, Math.max(0, from + delta))];
     if (next) eventsLane.onActivate(next);
   };
   const openMenu = () => {
-    const target = active ?? nearestEvent(items, playheadFrame);
+    const target = active ?? nearestEvent(items, readPlayhead?.() ?? playheadFrame);
     if (!target) return;
     const rect = canvasRef.current?.getBoundingClientRect();
     eventsLane.onActivate(target);

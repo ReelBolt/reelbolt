@@ -1,3 +1,4 @@
+using ReelBolt.Inference.Api.Services.PublicApi;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
@@ -378,6 +379,7 @@ public sealed class AssistantVideoEnhanceTools
 
     internal static string RefusalJson(VideoEnhanceRefusal refusal)
     {
+        ToolRefusalStatus.Report(refusal.StatusCode);
         // A bare 404 is the route's "absent media": never a 403, and it names nothing.
         if (refusal.Body is null)
             return refusal.StatusCode == StatusCodes.Status404NotFound

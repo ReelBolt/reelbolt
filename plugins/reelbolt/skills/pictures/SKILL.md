@@ -1,4 +1,5 @@
 ---
+name: pictures
 description: Work on a ReelBolt picture or thumbnail over MCP - read its layers, look at what it shows, add text and move layers, change the canvas, run a paid AI picture tool or design a graphic. Use when asked to make a thumbnail, edit a picture, add a caption to an image, remove a background, upscale or generate an image.
 ---
 
@@ -8,7 +9,7 @@ A picture document is a layered image — a thumbnail, a graphic, a still. You r
 layers (free), run a paid AI tool, or have a graphic designed. Changes apply to the document and
 are visible in the picture editor.
 
-Tools are named `mcp__plugin_reelbolt_reelbolt__<ToolName>`.
+Your client shows each tool name with its own prefix; this skill uses the bare `<ToolName>`.
 
 ## Open or create
 
@@ -88,13 +89,58 @@ The answer reports the new layer ids, not a price. The call can take up to about
 
 ## Cost
 
-Reading, layer edits and canvas changes are free. `LookAtPicture` is one small model call.
-`RunPictureTool` and `DesignGraphic` are paid; over MCP the call spends in one step and carries no
+Reading, layer edits, `ApplyPictureOps`, masks, duplicates, exports and canvas changes are free. `LookAtPicture` is one small model call.
+`RunPictureTool`, `CutOutPictureSubject` and `DesignGraphic` are paid; over MCP the call spends in one step and carries no
 pre-spend estimate (see above), so use `ListPictureTools`' rough price and say the editor shows the
 exact estimate. If the person deletes a project photo that a picture uses, ReelBolt copies the
 layers first; that delete is refused before anything changes when the copies would exceed the plan.
 
-## Not available over MCP yet
+## Manage pictures, batch edits, masks and exports
 
-Rasterising, exporting the picture to a file, or editing a picture inside a timeline from here.
-Export and download stay in the editor.
+Reads (free):
+
+- `ListPictureDocuments` (`projectId?`): the project's pictures, newest first, with each
+  `documentId`, layer count and revision; at most 50 are listed.
+- `ListPictureExports` (`documentId?`, `projectId?`): the picture's exports, newest first (the
+  project file each became, its pixel size and the revision it was made at); at most 25.
+- `GetPictureUsage` (`fileId`, `projectId?`): how many pictures show a project file's photo. Call it
+  before deleting an image file.
+- `CheckPicture` (`documentId?`, `projectId?`): a structural check without a vision model: layers off
+  the canvas, tiny or low-contrast text, hidden layers, duplicate names. Text sizes are estimated;
+  use `LookAtPicture` to see the pixels.
+
+Batch edit (free):
+
+- `ApplyPictureOps` (`ops`, `baseRevision`, `documentId?`): up to 100 edits as one all-or-nothing
+  change. Ops are `setCanvas`, `addText`, `editLayer`, `deleteLayer` and `reorder`, and layers are
+  addressed by **name** as `DescribePictureDocument` shows them. `baseRevision` is required; a stale
+  one is refused with `REVISION_CONFLICT`. The answer carries the new revision and an `inverse`
+  batch that undoes it (a layer delete is listed as irreversible). Paid tools are not batched.
+
+Changes (one call each; say what will change and get the user's yes first):
+
+- `AddPictureLayerFromFile` (`fileId`, optional `label`, `role`, `documentId`): place a project image
+  (a logo, a sticker) as a new top layer. Free.
+- `SetPictureLayerMatte` (`layerId`, `fileId`): give a layer a mask. `fileId` is a PNG project file
+  of exactly the layer's pixel size, at most 8 MB; transparency, or brightness when fully opaque, is
+  the visible amount. A text layer has no mask. Free.
+- `RemovePictureLayerMatte` (`layerId`): show the whole layer again. Free.
+- `CutOutPictureSubject` (`prompt` and/or `points` and/or `boxes`, optional `layerId`,
+  `returnMultipleMasks`, `maxMasks` 1 to 16): cut subjects out of a layer into new layers with
+  transparency; at least one of prompt, points or boxes is needed, at most 16 points and 16 boxes.
+  **Paid.** The original layer stays.
+- `DuplicatePictureDocument` (`documentId?`): a copy named "Copy of <name>" with copied layer images
+  (counts toward the storage plan; exports are not copied). Returns the copy's `documentId`.
+- `DeletePictureDocument` (`documentId?`): deletes a whole picture and its layers. It cannot be
+  undone from the app; offer a duplicate first.
+- `ExportPicture` (`fileId`, optional `fileName`, `documentId`): records an image the project
+  already holds (PNG, JPEG, WebP or AVIF, at most 32 MB) as an export of this picture. The server
+  does not draw the layers itself: the rendered image comes from the editor or an earlier step.
+
+Still not available over MCP: rasterising the layers into a file, and editing a picture inside a
+timeline.
+
+## Long documents
+
+When the document is long (many steps, many layers, a whole design system), upload it once and pass
+`payloadFileId` instead of writing it in the call. See the `big-payloads` skill.

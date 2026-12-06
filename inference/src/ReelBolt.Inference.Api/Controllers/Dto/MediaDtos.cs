@@ -120,7 +120,26 @@ public sealed record MediaProbeResponse(
     string? Make = null,
     string? Model = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    CameraProfileHintResponse? CameraProfileHint = null);
+    CameraProfileHintResponse? CameraProfileHint = null,
+    /// <summary>ffprobe's matroska <c>tags.alpha_mode</c> for the first video stream (e.g. <c>"1"</c>), or null when untagged or unprobed. VP9/WebM carries transparency only in this tag, never in <see cref="PixFmt"/>.</summary>
+    string? AlphaModeTag = null);
+
+/// <summary>
+/// The alpha question, asked the same way on both sides of the wire as
+/// <c>AlphaPixelFormats.HasAlpha</c> in the engine: a pixel format that names an alpha plane, or the
+/// matroska <c>alpha_mode</c> tag VP9/WebM writes instead. Kept here because the Inference API does not
+/// reference the WorkflowEngine; the rule is deliberately the same.
+/// </summary>
+public static class MediaAlpha
+{
+    public static bool HasAlpha(string? pixFmt, string? alphaModeTag) =>
+        (!string.IsNullOrWhiteSpace(pixFmt) &&
+         (pixFmt.StartsWith("yuva", StringComparison.OrdinalIgnoreCase) ||
+          pixFmt.StartsWith("rgba", StringComparison.OrdinalIgnoreCase) ||
+          pixFmt.StartsWith("bgra", StringComparison.OrdinalIgnoreCase) ||
+          pixFmt.StartsWith("argb", StringComparison.OrdinalIgnoreCase))) ||
+        string.Equals(alphaModeTag?.Trim(), "1", StringComparison.Ordinal);
+}
 
 /// <summary>
 /// Server-computed camera-profile hint (log-footage-color P2). Omitted from the probe when nothing was detected.

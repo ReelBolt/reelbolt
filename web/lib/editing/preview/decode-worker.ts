@@ -1,58 +1,89 @@
 /**
- * The decode worker: one worker per open source (`worker-source.ts` is the main-thread side).
+ * The decode worker: one worker per open asset URL (`worker-source.ts` is the main-thread side). The worker holds one
+ * container (`Input`) and one sequential reader per `readerId`, so a second clip cut from the same file asks for a new
+ * reader instead of fetching and parsing the file again.
  *
- *   main -> worker   { type: 'open', url }                      worker -> main  { type: 'opened', ok }
- *   main -> worker   { type: 'frame', id, timestamp }            worker -> main  { type: 'frame', id, frame }  (VideoFrame, transferred)
- *   main -> worker   { type: 'dispose' }                         (the worker closes the source and goes idle)
+ *   main -> worker   { type: 'open', readerId, url }             worker -> main  { type: 'opened', readerId, ok }
+ *   main -> worker   { type: 'frame', readerId, id, timestamp }  worker -> main  { type: 'frame', readerId, id, frame }  (VideoFrame, transferred)
+ *   main -> worker   { type: 'stats', readerId }                 worker -> main  { type: 'stats', readerId, ... }
+ *   main -> worker   { type: 'dispose', readerId }               (the reader closes; the container closes with its last reader)
  *
- * Requests are answered in the order the reader serialises them. A frame that cannot be read is `null`.
+ * Requests of one reader are answered in the order that reader serialises them. A frame that cannot be read is `null`.
  */
 
-import { openMediabunnyReader, type FrameImage, type MediabunnyReader } from './mediabunny-reader';
+import { answerCubeLut, type CubeLutWorkerResponse } from '../color/cube-lut-worker';
+import { openMediabunnyInput, type FrameImage, type MediabunnyDecoderDiagnostics, type MediabunnyInput, type MediabunnyReader } from './mediabunny-reader';
 
 export type DecodeWorkerRequest =
-  | { type: 'open'; url: string; scaleToWidth?: number; rotation?: number }
-  | { type: 'frame'; id: number; timestamp: number }
-  | { type: 'dispose' };
+  | { type: 'open'; readerId: number; url: string; scaleToWidth?: number; rotation?: number }
+  | { type: 'frame'; readerId: number; id: number; timestamp: number }
+  | { type: 'stats'; readerId: number }
+  | { type: 'dispose'; readerId: number };
 
-export type DecodeWorkerResponse = { type: 'opened'; ok: boolean } | { type: 'frame'; id: number; frame: FrameImage | null };
+export type DecodeWorkerResponse =
+  | { type: 'opened'; readerId: number; ok: boolean; durationSec?: number | null; shortSide?: number | null; diagnostics?: MediabunnyDecoderDiagnostics }
+  | { type: 'stats'; readerId: number; restarts: number; keyframeDistanceSec: number | null }
+  | { type: 'frame'; readerId: number; id: number; frame: FrameImage | null };
 
 interface WorkerScope {
-  postMessage(message: DecodeWorkerResponse, transfer?: Transferable[]): void;
-  onmessage: ((event: MessageEvent<DecodeWorkerRequest>) => void) | null;
+  postMessage(message: DecodeWorkerResponse | CubeLutWorkerResponse, transfer?: Transferable[]): void;
+  onmessage: ((event: MessageEvent<DecodeWorkerRequest | string>) => void) | null;
+}
+
+interface ReaderEntry {
+  reader: Promise<MediabunnyReader | null>;
+  scaleToWidth: number | undefined;
+  extraRotation: 0 | 90 | 180 | 270;
 }
 
 const scope = self as unknown as WorkerScope;
-// Load the demuxer now, while the worker is a spare, so its first `open` is not also a chunk load.
 void import('mediabunny').catch(() => undefined);
 
-let reader: MediabunnyReader | null = null;
-let scaleToWidth: number | undefined;
-let extraRotation: 0 | 90 | 180 | 270 = 0;
-let opening: Promise<MediabunnyReader | null> | null = null;
+const entries = new Map<number, ReaderEntry>();
+let shared: { url: string; input: Promise<MediabunnyInput | null> } | null = null;
 
 scope.onmessage = (event) => {
   const message = event.data;
+  if (typeof message === 'string') {
+    // The viewing LUT parser shares this module (see cube-lut-worker.ts): a bare string is the text of a .cube.
+    const { reply, transfer } = answerCubeLut(message);
+    scope.postMessage(reply, transfer);
+    return;
+  }
   if (message.type === 'open') {
-    scaleToWidth = message.scaleToWidth;
-    extraRotation = message.rotation === 90 || message.rotation === 180 || message.rotation === 270 ? message.rotation : 0;
-    opening = openMediabunnyReader(message.url).catch(() => null);
-    void opening.then((opened) => {
-      reader = opened;
-      scope.postMessage({ type: 'opened', ok: opened !== null });
+    const { readerId, url } = message;
+    if (!shared || shared.url !== url) shared = { url, input: openMediabunnyInput(url).catch(() => null) };
+    const input = shared.input;
+    const reader = input.then((opened) => (opened ? opened.newReader() : null));
+    entries.set(readerId, {
+      reader,
+      scaleToWidth: message.scaleToWidth,
+      extraRotation: message.rotation === 90 || message.rotation === 180 || message.rotation === 270 ? message.rotation : 0,
+    });
+    void reader.then((opened) => {
+      scope.postMessage({ type: 'opened', readerId, ok: opened !== null, durationSec: opened?.durationSec ?? null, shortSide: opened?.shortSide ?? null, diagnostics: opened?.diagnostics });
     });
   } else if (message.type === 'frame') {
-    const { id, timestamp } = message;
-    void (opening ?? Promise.resolve(null)).then(async (opened) => {
-      const frame = opened ? await opened.read(timestamp, scaleToWidth, extraRotation) : null;
-      if (frame) scope.postMessage({ type: 'frame', id, frame }, [frame as unknown as Transferable]);
-      else scope.postMessage({ type: 'frame', id, frame: null });
+    const { readerId, id, timestamp } = message;
+    const entry = entries.get(readerId);
+    void (entry ? entry.reader : Promise.resolve(null)).then(async (opened) => {
+      const frame = opened && entry ? await opened.read(timestamp, entry.scaleToWidth, entry.extraRotation) : null;
+      if (frame) scope.postMessage({ type: 'frame', readerId, id, frame }, [frame as unknown as Transferable]);
+      else scope.postMessage({ type: 'frame', readerId, id, frame: null });
+    });
+  } else if (message.type === 'stats') {
+    const { readerId } = message;
+    const entry = entries.get(readerId);
+    void (entry ? entry.reader : Promise.resolve(null)).then(async (opened) => {
+      scope.postMessage({ type: 'stats', readerId, restarts: opened?.restarts ?? 0, keyframeDistanceSec: opened ? await opened.keyframeDistanceSec() : null });
     });
   } else {
-    reader?.dispose();
-    reader = null;
-    opening = null;
-    scaleToWidth = undefined;
-    extraRotation = 0;
+    const entry = entries.get(message.readerId);
+    entries.delete(message.readerId);
+    if (entries.size === 0) shared = null;
+    void entry?.reader.then((opened) => opened?.dispose());
   }
 };
+
+// Handshake for the LUT loader: it sends the text only once this arrives. The decode client ignores it (no reader id).
+scope.postMessage({ ready: true });

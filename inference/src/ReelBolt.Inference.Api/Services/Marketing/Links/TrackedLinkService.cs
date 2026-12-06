@@ -91,7 +91,8 @@ public sealed class TrackedLinkService(InferenceApiDbContext db, TimeProvider? c
     /// <see cref="TrackedLinkRefusal"/> for the first field outside its closed set or shape, and
     /// <c>link_code_taken</c> when the code already names a link (archived ones included: a code is never reused).
     /// </summary>
-    public async Task<MarketingLink> CreateAsync(TrackedLinkInput input, Guid adminUserId, CancellationToken ct)
+    public async Task<MarketingLink> CreateAsync(
+        TrackedLinkInput input, Guid adminUserId, CancellationToken ct, Guid? affiliatePartnerId = null)
     {
         MarketingLink link = new()
         {
@@ -107,6 +108,7 @@ public sealed class TrackedLinkService(InferenceApiDbContext db, TimeProvider? c
             CostCurrency = Blank(input.CostCurrency),
             CreatedAt = _clock.GetUtcNow().UtcDateTime,
             CreatedByUserId = adminUserId == Guid.Empty ? null : adminUserId,
+            AffiliatePartnerId = affiliatePartnerId,
         };
         if (TrackedLinkRules.FirstProblem(link) is { } problem) throw new TrackedLinkRefusal(problem);
         if (await db.MarketingLinks.AsNoTracking().AnyAsync(l => l.Code == link.Code, ct))

@@ -42,7 +42,7 @@ function parseInWorker(text: string, timeoutMs: number, fallbackMaxBytes: number
   if (typeof Worker === 'undefined') return undefined;
   let worker: Worker;
   try {
-    worker = new Worker(new URL('./cube-lut-worker.ts', import.meta.url), { type: 'module' });
+    worker = new Worker(new URL('../preview/decode-worker.ts', import.meta.url), { type: 'module' });
   } catch {
     return undefined;
   }
@@ -70,10 +70,9 @@ function parseInWorker(text: string, timeoutMs: number, fallbackMaxBytes: number
           reject(err);
         }
       });
-    // A worker that never says it is listening never ran this module: in the production bundle a second worker entry
-    // booted the decode worker's module instead, so the text went unanswered and every pick ended as "could not be
-    // read" (lut-1d-support, the owner's Samsung LUT). That is a bundling failure, not a bad file: parse it here, at
-    // the full cap. Once the worker has the text, a crash only falls back for a small file, as before.
+    // This worker is the decode worker's module, which also parses a .cube: the production bundle gives every worker
+    // entry the same bootstrap, so a separate parser entry booted the decode module and never answered. A worker
+    // that never says it is listening is a bundling failure, not a bad file: parse it here, at the full cap. Once the worker has the text, a crash only falls back for a small file, as before.
     const fallback = () => parseHere(posted ? fallbackMaxBytes : CUBE_LUT_MAX_BYTES);
     worker.onmessage = (event: MessageEvent<CubeLutWorkerResponse>) => {
       const msg: unknown = event.data;

@@ -502,6 +502,20 @@ public sealed class TimelineRenderRealFfmpegTests : IDisposable
         return reference;
     }
 
+    /// <summary>A single-frame PNG still, registered as an image asset with an honest image probe.</summary>
+    private AssetRef ImageSource(string name, string color)
+    {
+        string path = Path.Combine(_work, $"{name}.png");
+        Run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", $"color=c={color}:s=320x180:d=1",
+            "-frames:v", "1", path]);
+
+        AssetRef reference = new(AssetRefKind.ProjectFile, Guid.NewGuid(), null);
+        _assets[reference] = new LocalAsset(path, $"{name}|{Guid.NewGuid():N}",
+            new MediaProbeResult(0, 30, 1, 320, 180, "png", null, null));
+        return reference;
+    }
+
     private static FfmpegVideoToolRunner RealRunner() =>
         new(Options.Create(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }),
             NullLogger<FfmpegVideoToolRunner>.Instance);
@@ -630,6 +644,19 @@ public sealed class TimelineRenderRealFfmpegTests : IDisposable
         Pixel(output, 1.0, 160, 90).Should().Match<(int R, int G, int B)>(p => p.R < 20 && p.G < 20 && p.B < 20, "after the flash the black picture shows");
         ReelBolt.WorkflowEngine.Services.Video.Parity.ParityFacts facts = await ReelBolt.WorkflowEngine.Services.Video.Parity.ParityFactMeasurer.CreateDefault().MeasureAsync(output);
         facts.DurationSec.Should().BeApproximately(2.0, 0.1);
+    }
+
+    [FfmpegFact]
+    public async Task T047_a_png_clip_shows_its_picture_across_its_whole_record_span()
+    {
+        AssetRef still = ImageSource("still-red", "red");
+        MediaClip clip = Clip(still, 0, 60);
+
+        string output = await RenderOk(Doc(Video(clip)));
+
+        Pixel(output, 0.2, 160, 90).Should().Match<(int, int, int)>(p => Near(p, Red), "the still shows from its first frames");
+        Pixel(output, 1.0, 160, 90).Should().Match<(int, int, int)>(p => Near(p, Red), "and in the middle");
+        Pixel(output, 1.8, 160, 90).Should().Match<(int, int, int)>(p => Near(p, Red), "and to its last frames, not one frame then black");
     }
 }
 

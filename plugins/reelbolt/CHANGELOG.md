@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.11.0
+
+### Added
+
+- **`big-payloads` skill.** Send a long workflow, patch, step change, picture-layer list, design system
+  or style as an uploaded file with `payloadFileId`; covers the upload steps, the stdio `payloadFile`
+  path, the keys a payload may not carry and every `PAYLOAD_*` refusal.
+- **Twelve picture tools in `pictures`:** `AddPictureLayerFromFile`, `ApplyPictureOps`, `CheckPicture`,
+  `CutOutPictureSubject`, `DeletePictureDocument`, `DuplicatePictureDocument`, `ExportPicture`,
+  `GetPictureUsage`, `ListPictureDocuments`, `ListPictureExports`, `RemovePictureLayerMatte` and
+  `SetPictureLayerMatte`.
+- Works in other MCP clients; see clients/README.md.
+
+### Changed
+
+- **Skills refresh.** Every skill has a `name` that matches its folder, and tool names are written
+  without a client-specific prefix. `consent-and-budget`, `what-it-costs` and `when-something-refuses`
+  name the account switches (`mcp_media_egress_enabled`, `mcp_admin_tools_enabled`, per-call
+  `allowMediaEgress`), the run limits and the `PAYLOAD_*` refusals, and say a write over MCP is one
+  call with no approval card. `run-and-watch` leads with the run resource and `GetExecutionStatus`;
+  the bundled watcher is marked Claude Code only.
+- **`reelbolt-cli` is CLI-aware.** It says when the CLI is better, when MCP is, what to tell the user
+  once when the CLI is not installed, and the real default sign-in scopes.
+- **Probe text.** When the CLI is absent or incompatible, the session line also tells the agent to
+  mention once that installing the CLI would help, and where.
+- **Tool count.** The catalog is 144 tools (135 without admin tools); `INVENTORY.md` is recounted.
+
+## 0.10.0
+
+### Added
+
+- **`reelbolt-cli` skill.** Maps what the `reelbolt` command line covers (projects, files, timelines,
+  workflows, runs, outputs, webhooks) and what stays on the MCP tools. With no hook line it starts
+  with `reelbolt doctor --json` and follows its `compatible` field. Sign-in should include the scope
+  `docs.read`; `doctor` does not check scopes, `reelbolt auth status` shows them.
+- **SessionStart probe.** `bin/reelbolt-probe.mjs` runs `reelbolt doctor --json` with a two-second
+  timeout, always exits 0, and tells the session whether to use the CLI or the MCP tools. The MCP
+  server stays connected as the fallback.
+
 ## 0.9.1
 
 What changed for a customer or their agent since 0.9.0.

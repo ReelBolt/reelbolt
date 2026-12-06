@@ -13,6 +13,7 @@
 import type { DecodedFrame, FrameSource } from './decoder-pool';
 import { openMediabunnyReader } from './mediabunny-reader';
 import { openWorkerSource, warmDecodeWorkers } from './worker-source';
+import { endFrameFromDuration } from './source-end-frame';
 
 export { warmDecodeWorkers };
 
@@ -40,7 +41,10 @@ async function openMainThreadSource(options: MediabunnySourceOptions): Promise<F
   if (!reader) return null;
   const fps = options.fps > 0 ? options.fps : 30;
   const extra = options.rotation === 90 || options.rotation === 180 || options.rotation === 270 ? options.rotation : 0;
+  const endFrame = endFrameFromDuration(reader.durationSec, fps);
   return {
+    ...(endFrame !== undefined ? { endFrame } : {}),
+    diagnostics: { path: 'main', codec: reader.diagnostics.codec, decoderConfig: reader.diagnostics.decoderConfig, codecParameterString: reader.diagnostics.codecParameterString },
     async getFrame(sourceFrame: number): Promise<DecodedFrame | null> {
       // Sample at the frame's midpoint so a tiny PTS jitter cannot flip to the neighbour.
       const video = await reader.read((sourceFrame + 0.5) / fps, options.scaleDown ? options.targetWidth : undefined, extra);

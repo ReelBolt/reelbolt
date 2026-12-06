@@ -1,4 +1,5 @@
 ---
+name: render-and-fetch
 description: Render a ReelBolt timeline and fetch the finished film over MCP - start the render at the revision you read, poll it, and hand the person a short-lived download link. Use when asked to render, export, download or deliver a timeline, or to check whether a render is done.
 ---
 
@@ -7,7 +8,7 @@ description: Render a ReelBolt timeline and fetch the finished film over MCP - s
 Rendering is why the timeline exists. `RenderTimeline` starts one server-side render of the revision
 you read; `GetTimelineRender` polls it and, when it is done, returns a download link.
 
-Tools are named `mcp__plugin_reelbolt_reelbolt__<ToolName>`.
+Your client shows each tool name with its own prefix; this skill uses the bare `<ToolName>`.
 
 ## Before you render
 

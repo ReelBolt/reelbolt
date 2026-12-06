@@ -531,7 +531,7 @@ public static class EditTimelineSeeder
                     clip.Enabled, clip.Provenance, clip.GainDb, clip.Transform, clip.Crop, clip.Reverse, clip.Hold,
                     clip.FadeInFrames, clip.FadeOutFrames, clip.Grade, clip.Mask, clip.Keyer, clip.Effects,
                     clip.Stabilize, clip.Reframe, clip.RetimeQuality, clip.CornerPin, clip.ChannelMap, clip.LinkId,
-                    clip.RegionEffects, clip.InputProfile, FadeOutSec: clip.FadeOutSec, ReframeZoompan: clip.ReframeZoompan));
+                    clip.RegionEffects, clip.InputProfile, FadeOutSec: clip.FadeOutSec, ReframeZoompan: clip.ReframeZoompan, Audio: clip.Audio));
                 resultSource.Add(mappedSource[i] with { TransitionOut = null });
             }
         }
@@ -629,7 +629,7 @@ public static class EditTimelineSeeder
             clip.FadeInFrames, clip.FadeOutFrames, clip.Grade, clip.Mask, clip.Keyer, clip.Effects,
             clip.Stabilize, clip.Reframe, clip.RetimeQuality, clip.CornerPin, clip.ChannelMap, clip.LinkId,
             clip.RegionEffects, clip.InputProfile, clip.SourceRotation, clip.BlendMode, clip.SpeedRamp, clip.Border, clip.Purpose, clip.Overlay, clip.FadeOutSec,
-            ReframeZoompan: clip.ReframeZoompan)
+            ReframeZoompan: clip.ReframeZoompan, Audio: clip.Audio)
         { Intent = clip.Intent };
 
     /// <summary>
@@ -746,7 +746,9 @@ public static class EditTimelineSeeder
         // SourceStartSec is relative to an author-trimmed window; the clip points at the original asset.
         long sourceIn = Frames((item.SourceStartSec ?? 0.0) + (sources[sourceIndex].TrimInSec ?? 0.0), context.Fps);
         Guid id = DeterministicItemId($"video:{item.Id}:{sourceIndex}:{recordIn}");
-        if (context.HasAudio(sources[sourceIndex].StorageKey))
+        bool hasAudio = context.HasAudio(sources[sourceIndex].StorageKey);
+        string? linkId = hasAudio ? id.ToString("N") : null;
+        if (hasAudio)
         {
             context.CameraAudio.Add((id, new MediaClip(
                 Id: DeterministicItemId($"camera-audio:{item.Id}:{sourceIndex}:{recordIn}"),
@@ -755,7 +757,8 @@ public static class EditTimelineSeeder
                 RecordOut: recordOut,
                 AssetRef: assetRef,
                 SourceIn: sourceIn,
-                Provenance: AgentProvenance(item))));
+                Provenance: AgentProvenance(item),
+                LinkId: linkId)));
         }
 
         return new MediaClip(
@@ -766,7 +769,9 @@ public static class EditTimelineSeeder
             AssetRef: assetRef,
             SourceIn: sourceIn,
             Provenance: AgentProvenance(item),
-            InputProfile: context.InputProfileFor(assetRef));
+            InputProfile: context.InputProfileFor(assetRef),
+            LinkId: linkId,
+            Audio: hasAudio ? "muted" : null);
     }
 
     /// <summary>

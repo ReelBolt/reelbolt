@@ -22,7 +22,7 @@ function flatten(node: unknown, prefix = ''): Record<string, string> {
 }
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)[,}]|<(\w+)>/g)].map((m) => m[1] ?? m[2]).sort();
 
-const NAMESPACES = ['home', 'pricing', 'plans', 'about', 'contact', 'runner', 'features', 'faq', 'blog', 'audiences', 'proof', 'openSource'];
+const NAMESPACES = ['home', 'pricing', 'plans', 'about', 'contact', 'runner', 'download', 'features', 'faq', 'blog', 'audiences', 'proof', 'openSource'];
 
 for (const ns of NAMESPACES) {
   test(`${ns}: Italian mirrors English keys and placeholders`, () => {

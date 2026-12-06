@@ -393,6 +393,15 @@ body:has([data-editor-surface]) .mantine-Notifications-root {
   margin-left: var(--rb-safe-left);
 }
 
+/* Several stacked toasts reach past the header and the transport on a phone: a tap on a toast's text falls through to the control under it; its link and close button still work. */
+body:has([data-editor-surface]) .mantine-Notification-root {
+  pointer-events: none;
+}
+
+body:has([data-editor-surface]) .mantine-Notification-root :is(a[href], button) {
+  pointer-events: auto;
+}
+
 /* VF15: a visible focus ring on every interactive control inside the editor, for keyboard focus only. */
 [data-editor-surface] :is(button, a[href], input, select, textarea, [role='button'], [role='tab'], [role='slider'], [role='switch'], [role='menuitem'], [tabindex]:not([tabindex='-1'])):focus-visible {
   outline: 2px solid var(--mantine-color-violet-filled);

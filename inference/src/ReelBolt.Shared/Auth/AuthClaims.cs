@@ -20,6 +20,11 @@ public static class AuthClaims
     /// <summary>The API key id (<c>api_keys.id</c>) on a principal built from an API key; absent on every other principal.</summary>
     public const string ApiKeyId = "api_key_id";
 
+    /// <summary>The CLI OAuth access-token id (<c>public_oauth_tokens.id</c>) on a principal built from one.</summary>
+    public const string OAuthTokenId = "oauth_token_id";
+
+    public const string OAuthFamilyId = "oauth_family_id";
+
     /// <summary><c>platformAdmin</c> when present, otherwise the legacy <c>isAdmin</c> alias.</summary>
     public static bool ReadPlatformAdmin(ClaimsPrincipal? user)
     {

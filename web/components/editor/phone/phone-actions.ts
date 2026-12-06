@@ -1,8 +1,7 @@
 import type { CameraProfileId } from '@/lib/editing/color/camera-profiles';
 import type { EditOp, PropertyKey, PropertyValue, TrimEdge, TrimMode } from '@/lib/editing/engine';
 import type { EditorStore } from '@/lib/editing/store';
-import type { BlendMode, EditTimeline, Item, MediaClip, Rational } from '@/lib/editing/types';
-import { expandSelection, groupOf } from '@/lib/editing/link';
+import type { BlendMode, EditTimeline, Item, MediaClip, Rational } from '@/lib/editing/types';import { expandSelection, groupOf } from '@/lib/editing/link';
 import { toggleItem } from '@/lib/editing/selection';
 import { dbToVolumePercent } from '@/lib/editing/clip-depth';
 import type { TitleClip, TitleTemplate } from '@/lib/editing/types';
@@ -23,6 +22,8 @@ export interface PhoneClipInfo {
   linked: boolean;
   /** How the clip blends with the pictures below it (a picture clip only). */
   blendMode?: BlendMode;
+  /** T-051: whether the clip's own audio reaches the mix. */
+  audio: 'mix' | 'muted';
 }
 
 /** RM.10: the "Look and fix" sheet. Every method returns a plain sentence when refused, else null. */
@@ -125,6 +126,8 @@ export interface PhoneActions {
   endTrim: (start: number) => void;
   setSpeed: (speed: number) => string | null;
   setVolume: (percent: number) => string | null;
+  /** T-053: mute/unmute the selection's sound — the paired sound clip when the picture clip carries none. */
+  setAudioMute: (muted: boolean) => string | null;
   look: PhoneLookActions;
   clipSheet: PhoneClipSheetActions;
   /** The clip sheet's "Pin a screen" control, when the selected clip is a video clip of this project. */
@@ -155,6 +158,7 @@ export function clipOfSelection(doc: EditTimeline, selection: readonly string[])
       volumePercent: sound ? dbToVolumePercent(typeof sound.gainDb?.value === 'number' ? sound.gainDb.value : 0) : null,
       linked: group.size > 1,
       blendMode: media?.blendMode,
+      audio: (sound?.audio ?? media?.audio) === 'muted' ? 'muted' : 'mix',
     };
   }
   return null;

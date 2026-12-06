@@ -9,6 +9,7 @@ using AwesomeAssertions;
 using MassTransit;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -53,13 +54,13 @@ public class ApiRunQueueDispatcherPostgresTests
     {
         public ConcurrentQueue<(Guid Request, Guid Execution)> Started { get; } = new();
 
-        public Task StartedAsync(Guid requestId, Guid apiKeyId, Guid organizationId, Guid projectId, Guid executionId, CancellationToken ct)
+        public Task StartedAsync(Guid requestId, Guid? apiKeyId, Guid organizationId, Guid projectId, Guid executionId, CancellationToken ct)
         {
             Started.Enqueue((requestId, executionId));
             return Task.CompletedTask;
         }
 
-        public Task RefusedAsync(Guid requestId, Guid apiKeyId, Guid organizationId, Guid projectId, string code, string message, CancellationToken ct)
+        public Task RefusedAsync(Guid requestId, Guid? apiKeyId, Guid organizationId, Guid projectId, string code, string message, CancellationToken ct)
             => Task.CompletedTask;
     }
 
@@ -150,6 +151,178 @@ public class ApiRunQueueDispatcherPostgresTests
                 int[] positions = [.. order.Select(id => events.FindIndex(e => e.Request == id))];
                 positions.Should().BeInAscendingOrder($"key {key} starts its requests FIFO");
             }
+        }
+        finally
+        {
+            NpgsqlConnection.ClearAllPools();
+            await using NpgsqlCommand drop = admin.CreateCommand($"DROP DATABASE IF EXISTS {dbName} WITH (FORCE)");
+            await drop.ExecuteNonQueryAsync();
+        }
+    }
+
+    [PostgresFact]
+    public async Task A_queued_row_left_in_the_old_table_is_adopted_once_and_a_claimed_one_is_left_alone()
+    {
+        string baseConnection = PostgresTestEnvironment.BaseConnectionString()!;
+        string dbName = "reelbolt_run_adopt_" + Guid.NewGuid().ToString("N")[..12];
+        await using NpgsqlDataSource admin = PostgresTestEnvironment.CreateAdminDataSource(baseConnection);
+        await using (NpgsqlCommand create = admin.CreateCommand($"CREATE DATABASE {dbName}"))
+        {
+            await create.ExecuteNonQueryAsync();
+        }
+
+        try
+        {
+            string connection = PostgresTestEnvironment.ForDatabase(baseConnection, dbName, maxPoolSize: 8);
+            DbContextOptions<InferenceApiDbContext> options = new DbContextOptionsBuilder<InferenceApiDbContext>()
+                .UseNpgsql(connection).Options;
+            await using (InferenceApiDbContext api = new(options))
+            {
+                await api.Database.MigrateAsync();
+            }
+
+            await using (WorkflowEngineDbContext engine = new(
+                new DbContextOptionsBuilder<WorkflowEngineDbContext>().UseNpgsql(connection).Options))
+            {
+                await engine.Database.MigrateAsync();
+            }
+
+            await SeedAsync(options);
+            await using (InferenceApiDbContext clear = new(options))
+            {
+                await clear.Database.ExecuteSqlRawAsync("DELETE FROM api_run_requests_v2");
+            }
+
+            Guid adoptable = Guid.NewGuid();
+            Guid claimedByOldRelease = Guid.NewGuid();
+            await using (NpgsqlConnection raw = new(connection))
+            {
+                await raw.OpenAsync();
+                foreach ((Guid id, string status) in new[] { (adoptable, "queued"), (claimedByOldRelease, "starting") })
+                {
+                    await using NpgsqlCommand insert = raw.CreateCommand();
+                    insert.CommandText = """
+                        INSERT INTO api_run_requests
+                            (id, api_key_id, organization_id, project_id, workflow_id, request_json, status, not_before, created_at, updated_at)
+                        VALUES (@id, @key, @org, @project, @workflow, '{}'::jsonb, @status, @at, @at, @at)
+                        """;
+                    insert.Parameters.AddWithValue("id", id);
+                    insert.Parameters.AddWithValue("key", _keys[0]);
+                    insert.Parameters.AddWithValue("org", _org);
+                    insert.Parameters.AddWithValue("project", _project);
+                    insert.Parameters.AddWithValue("workflow", _workflow);
+                    insert.Parameters.AddWithValue("status", status);
+                    insert.Parameters.AddWithValue("at", _clock.Now.UtcDateTime.AddMinutes(-5));
+                    await insert.ExecuteNonQueryAsync();
+                }
+            }
+
+            using ServiceProvider first = Provider(options);
+            using ServiceProvider second = Provider(options);
+            await Task.WhenAll(Dispatcher(first).TickAsync(default), Dispatcher(second).TickAsync(default));
+            await Dispatcher(first).TickAsync(default);
+
+            await using InferenceApiDbContext db = new(options);
+            List<ApiRunRequest> rows = await db.ApiRunRequests.AsNoTracking().ToListAsync();
+            rows.Should().ContainSingle(r => r.Id == adoptable, "the adopted row exists once in the new table");
+            rows.Should().NotContain(r => r.Id == claimedByOldRelease, "a row the old release already claimed is not copied");
+            _events.Started.Count(e => e.Request == adoptable).Should().BeLessThanOrEqualTo(1, "the start is announced at most once");
+            await using NpgsqlConnection check = new(connection);
+            await check.OpenAsync();
+            await using NpgsqlCommand read = check.CreateCommand();
+            read.CommandText = "SELECT id, status FROM api_run_requests ORDER BY status";
+            await using NpgsqlDataReader reader = await read.ExecuteReaderAsync();
+            Dictionary<Guid, string> legacy = [];
+            while (await reader.ReadAsync()) legacy[reader.GetGuid(0)] = reader.GetString(1);
+            legacy[adoptable].Should().Be("adopted");
+            legacy[claimedByOldRelease].Should().Be("starting");
+        }
+        finally
+        {
+            NpgsqlConnection.ClearAllPools();
+            await using NpgsqlCommand drop = admin.CreateCommand($"DROP DATABASE IF EXISTS {dbName} WITH (FORCE)");
+            await drop.ExecuteNonQueryAsync();
+        }
+    }
+
+    [PostgresFact]
+    public async Task The_migration_copies_only_finished_rows_so_an_old_release_and_the_new_one_never_both_own_a_queued_one()
+    {
+        string baseConnection = PostgresTestEnvironment.BaseConnectionString()!;
+        string dbName = "reelbolt_run_copy_" + Guid.NewGuid().ToString("N")[..12];
+        await using NpgsqlDataSource admin = PostgresTestEnvironment.CreateAdminDataSource(baseConnection);
+        await using (NpgsqlCommand create = admin.CreateCommand($"CREATE DATABASE {dbName}"))
+        {
+            await create.ExecuteNonQueryAsync();
+        }
+
+        try
+        {
+            string connection = PostgresTestEnvironment.ForDatabase(baseConnection, dbName, maxPoolSize: 8);
+            DbContextOptions<InferenceApiDbContext> options = new DbContextOptionsBuilder<InferenceApiDbContext>()
+                .UseNpgsql(connection).Options;
+            await using (InferenceApiDbContext api = new(options))
+            {
+                await api.Database.MigrateAsync();
+            }
+
+            await using (WorkflowEngineDbContext engine = new(
+                new DbContextOptionsBuilder<WorkflowEngineDbContext>().UseNpgsql(connection).Options))
+            {
+                await engine.Database.MigrateAsync();
+            }
+
+            await SeedAsync(options);
+            const string BeforeOAuth = "20261205111236_AddProductEventMetrics";
+            await using (InferenceApiDbContext api = new(options))
+            {
+                await api.Database.ExecuteSqlRawAsync("DELETE FROM api_run_requests_v2");
+                await api.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().MigrateAsync(BeforeOAuth);
+                await api.Database.ExecuteSqlRawAsync("DELETE FROM api_run_requests");
+            }
+
+            Dictionary<string, Guid> legacy = new() { ["queued"] = Guid.NewGuid(), ["starting"] = Guid.NewGuid(), ["started"] = Guid.NewGuid() };
+            await using (NpgsqlConnection raw = new(connection))
+            {
+                await raw.OpenAsync();
+                foreach ((string status, Guid id) in legacy)
+                {
+                    await using NpgsqlCommand insert = raw.CreateCommand();
+                    insert.CommandText = """
+                        INSERT INTO api_run_requests
+                            (id, api_key_id, organization_id, project_id, workflow_id, request_json, status, not_before, created_at, updated_at)
+                        VALUES (@id, @key, @org, @project, @workflow, '{}'::jsonb, @status, @at, @at, @at)
+                        """;
+                    insert.Parameters.AddWithValue("id", id);
+                    insert.Parameters.AddWithValue("key", _keys[0]);
+                    insert.Parameters.AddWithValue("org", _org);
+                    insert.Parameters.AddWithValue("project", _project);
+                    insert.Parameters.AddWithValue("workflow", _workflow);
+                    insert.Parameters.AddWithValue("status", status);
+                    insert.Parameters.AddWithValue("at", _clock.Now.UtcDateTime.AddMinutes(-5));
+                    await insert.ExecuteNonQueryAsync();
+                }
+            }
+
+            await using (InferenceApiDbContext api = new(options))
+            {
+                await api.Database.MigrateAsync();
+            }
+
+            await using InferenceApiDbContext db = new(options);
+            List<Guid> copied = await db.ApiRunRequests.AsNoTracking().Select(r => r.Id).ToListAsync();
+            copied.Should().BeEquivalentTo([legacy["started"]], "queued and claimed rows stay with the old table until adopted");
+
+            using ServiceProvider provider = Provider(options);
+            await Dispatcher(provider).TickAsync(default);
+            await using NpgsqlConnection check = new(connection);
+            await check.OpenAsync();
+            await using NpgsqlCommand read = check.CreateCommand();
+            read.CommandText = "SELECT status FROM api_run_requests WHERE id = @id";
+            read.Parameters.AddWithValue("id", legacy["starting"]);
+            (await read.ExecuteScalarAsync()).Should().Be("starting", "a row the old release claimed is never adopted or copied");
+            _events.Started.Count(e => e.Request == legacy["starting"]).Should().Be(0);
+            _events.Started.Count(e => e.Request == legacy["queued"]).Should().BeLessThanOrEqualTo(1);
         }
         finally
         {

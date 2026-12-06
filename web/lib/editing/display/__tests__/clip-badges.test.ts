@@ -4,7 +4,7 @@ import path from 'node:path';
 import { apply } from '@/lib/editing/engine';
 import { doc, media, track } from '@/lib/editing/__tests__/fixtures';
 import { classifyItem } from '@/lib/editing/preview/parity';
-import type { ChromaKeyer, ClipEffect, EditTimeline, MediaClip, ShapeMask } from '@/lib/editing/types';
+import type { ChromaKeyer, ClipEffect, EditTimeline, MediaClip, ShapeMask, Track } from '@/lib/editing/types';
 import {
   BADGE_MORE_WIDTH, BADGE_PHONE_SECTION, BADGE_SECTION, CLIP_BADGE_ORDER, BADGE_SIZE, badgeAt, badgeParity, clipBadgePaints, clipBadges, layoutBadges, looksFollowed, type ClipBadgeKind,
 } from '../clip-badges';
@@ -179,6 +179,7 @@ describe('every badge opens a real section', () => {
     'inspector-section-stabilize': 'components/editor/compose/ComposeProperties.tsx',
     'inspector-section-corner-pin': 'components/editor/compose/ComposeProperties.tsx',
     'object-effects-section': 'components/editor/panels/ObjectEffectsSection.tsx',
+    'inspector-section-sound': 'components/editor/panels/InspectorPanel.tsx',
   };
   it.each(CLIP_BADGE_ORDER.map((k) => [k]))('%s has a workspace, an anchor that exists in a panel, and a phone section', (kind) => {
     const section = BADGE_SECTION[kind];
@@ -192,7 +193,86 @@ describe('every badge opens a real section', () => {
     expect(source).toContain(needle);
     expect(['edit', 'compose', 'color']).toContain(section.workspace);
     if (section.workspace === 'compose') expect(section.composeEntry).toBeTruthy();
-    expect(['picture', 'speed', 'objects', null]).toContain(BADGE_PHONE_SECTION[kind]);
+    expect(['picture', 'speed', 'volume', 'objects', null]).toContain(BADGE_PHONE_SECTION[kind]);
+  });
+});
+
+describe('T-051 audio badge', () => {
+  it('a muted clip shows a hollow audio badge, and the toggle restores the mix', () => {
+    const { d, badges } = badgesOf({ audio: 'muted' });
+    const audio = badges.find((b) => b.kind === 'audio')!;
+    expect(audio.enabled).toBe(false);
+    const on = apply(d, audio.toggle![0]!).doc;
+    expect((on.tracks[0]!.items[0] as MediaClip).audio).toBe('mix');
+    expect(clipBadges(on.tracks[0]!.items[0]!, on).find((b) => b.kind === 'audio')!.enabled).toBe(true);
+  });
+
+  it('an explicit mix clip shows the badge; turning it off mutes the clip', () => {
+    const { d, badges } = badgesOf({ audio: 'mix' });
+    const audio = badges.find((b) => b.kind === 'audio')!;
+    expect(audio.enabled).toBe(true);
+    const off = apply(d, audio.toggle![0]!).doc;
+    expect((off.tracks[0]!.items[0] as MediaClip).audio).toBe('muted');
+  });
+
+  it('removing the explicit audio state drops the badge', () => {
+    const { d, badges } = badgesOf({ audio: 'mix' });
+    let next = d;
+    for (const op of badges.find((b) => b.kind === 'audio')!.remove) next = apply(next, op).doc;
+    expect((next.tracks[0]!.items[0] as MediaClip).audio).toBeUndefined();
+    expect(clipBadges(next.tracks[0]!.items[0]!, next).map((b) => b.kind)).not.toContain('audio');
+  });
+
+  it('a linked video clip carries the badge; an unlinked plain clip does not', () => {
+    const linked = doc([
+      track('v1', 'video', [media('v1', 0, 60, 0, { linkId: 'link-1' })]),
+      track('a1', 'audio', [media('a1', 0, 60, 0, { linkId: 'link-1' })]),
+    ]);
+    expect(clipBadges(linked.tracks[0]!.items[0]!, linked).map((b) => b.kind)).toContain('audio');
+    expect(kindsOf({})).not.toContain('audio');
+  });
+});
+
+describe('T-053 audio badge follows the effective sound', () => {
+  const linkedDoc = (sound: Partial<MediaClip>, trackExtra: Partial<Track> = {}) => {
+    const d = doc([
+      track('v1', 'video', [media('p1', 0, 60, 0, { linkId: 'l1' })]),
+      track('a1', 'audio', [media('s1', 0, 60, 0, { linkId: 'l1', ...sound })], trackExtra),
+    ]);
+    return { d, picture: d.tracks[0]!.items[0] as MediaClip, sound: d.tracks[1]!.items[0] as MediaClip };
+  };
+
+  it('a muted sound track reads as off and the toggle unmutes the track, never the picture clip', () => {
+    const { d, picture } = linkedDoc({}, { mute: true });
+    const badge = clipBadges(picture, d).find((b) => b.kind === 'audio')!;
+    expect(badge.enabled).toBe(false);
+    expect(badge.toggle).toEqual([{ type: 'setTrackProperty', trackId: 'a1', key: 'mute', value: false }]);
+  });
+
+  it('a disabled sound track reads as off and the toggle re-enables it', () => {
+    const { d, picture } = linkedDoc({}, { enabled: false });
+    const badge = clipBadges(picture, d).find((b) => b.kind === 'audio')!;
+    expect(badge.enabled).toBe(false);
+    expect(badge.toggle).toEqual([{ type: 'setTrackProperty', trackId: 'a1', key: 'enabled', value: true }]);
+  });
+
+  it('the paired sound’s audio state and gain drive the badge, and the toggle writes the sound', () => {
+    const muted = linkedDoc({ audio: 'muted' });
+    const mutedBadge = clipBadges(muted.picture, muted.d).find((b) => b.kind === 'audio')!;
+    expect(mutedBadge.enabled).toBe(false);
+    expect(mutedBadge.toggle).toEqual([{ type: 'setProperty', itemId: 's1', key: 'audio', value: 'mix' }]);
+
+    const silent = linkedDoc({ gainDb: { value: -60, keys: null } });
+    const silentBadge = clipBadges(silent.picture, silent.d).find((b) => b.kind === 'audio')!;
+    expect(silentBadge.enabled).toBe(false);
+    expect(silentBadge.toggle).toEqual([{ type: 'setProperty', itemId: 's1', key: 'gainDb', value: { value: 0, keys: null } }]);
+
+    const on = linkedDoc({ audio: 'mix' });
+    const onBadge = clipBadges(on.picture, on.d).find((b) => b.kind === 'audio')!;
+    expect(onBadge.enabled).toBe(true);
+    const offDoc = apply(on.d, onBadge.toggle![0]!).doc;
+    expect((offDoc.tracks[1]!.items[0] as MediaClip).audio).toBe('muted');
+    expect((offDoc.tracks[0]!.items[0] as MediaClip).audio).toBeUndefined();
   });
 });
 

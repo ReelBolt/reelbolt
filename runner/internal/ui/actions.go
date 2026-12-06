@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -491,6 +492,11 @@ func (s *Shell) StartPairing(ctx context.Context) error {
 		s.log.Printf("pairing: generate a device key: %v", err)
 		return sayWrap("Couldn't start pairing on this computer. Try again.", err)
 	}
+	pq, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		s.log.Printf("pairing: generate an ML-DSA device key: %v", err)
+		return sayWrap("Couldn't start pairing on this computer. Try again.", err)
+	}
 	client := &pairing.Client{
 		APIBaseURL: base,
 		DeviceName: name,
@@ -504,7 +510,7 @@ func (s *Shell) StartPairing(ctx context.Context) error {
 	s.mu.Unlock()
 	s.notify()
 
-	p, err := client.Start(pctx, pairing.Request{PublicKey: pub})
+	p, err := client.Start(pctx, pairing.Request{PublicKey: pub, PublicKeyMLDSA: pq.PublicKey().Bytes()})
 	if err != nil {
 		cancel()
 		s.log.Printf("pairing: %v", err)
@@ -530,7 +536,7 @@ func (s *Shell) StartPairing(ctx context.Context) error {
 	s.mu.Unlock()
 	s.notify()
 
-	go s.finishPairing(pctx, cancel, client, p, priv, base)
+	go s.finishPairing(pctx, cancel, client, p, priv, pq, base)
 	return nil
 }
 
@@ -541,7 +547,7 @@ func (s *Shell) StartPairing(ctx context.Context) error {
 // checks the gateway it was handed before storing it, exactly like the command
 // line's "pair", so a value the runner would refuse to dial never reaches the
 // file.
-func (s *Shell) finishPairing(ctx context.Context, cancel context.CancelFunc, client *pairing.Client, p *pairing.Pending, priv ed25519.PrivateKey, base string) {
+func (s *Shell) finishPairing(ctx context.Context, cancel context.CancelFunc, client *pairing.Client, p *pairing.Pending, priv ed25519.PrivateKey, pq *mldsa.PrivateKey, base string) {
 	defer cancel()
 	// E11: this goroutine holds a private key and writes the configuration, so
 	// it is the other boundary worth guarding. A panic is reported and then
@@ -571,7 +577,12 @@ func (s *Shell) finishPairing(ctx context.Context, cancel context.CancelFunc, cl
 		fail("ReelBolt answered with an address this version won't connect to. Update the app and try again.", err)
 		return
 	}
+	if err := s.opts.Keys.SaveMLDSA(res.DeviceID, pq); err != nil {
+		fail("Couldn't save this computer's sign-in. Try again.", fmt.Errorf("store the ML-DSA device key: %w", err))
+		return
+	}
 	if err := s.opts.Keys.Save(res.DeviceID, priv); err != nil {
+		_ = s.opts.Keys.Delete(res.DeviceID)
 		fail("Couldn't save this computer's sign-in. Try again.", err)
 		return
 	}

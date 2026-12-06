@@ -70,7 +70,8 @@ public static class StoredMediaProbes
         probe.BitDepth,
         probe.Make,
         probe.Model,
-        HintFor(probe));
+        HintFor(probe),
+        probe.AlphaModeTag);
 
     /// <summary>
     /// For the seeders: the camera profile id for a source asset whose stored probe the detector is High on, else null.

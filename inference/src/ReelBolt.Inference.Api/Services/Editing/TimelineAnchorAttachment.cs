@@ -238,7 +238,29 @@ public static partial class TimelineAnchorAttachment
     /// anchor carries the item to the anchor's exact new placement, preserving its length. An anchor that no longer
     /// resolves leaves the item at its own frame for <see cref="UnplacedAsync"/> to flag. Never snaps to a nearby moment.
     /// </summary>
+    public static Task<EditTimeline> ReconcileAsync(
+        InferenceApiDbContext db, Guid projectId, EditTimeline document, CancellationToken ct) =>
+        ReconcileAsync(db, projectId, document, [], TimelineEditOrigin.Human, ct);
+
+    /// <summary>
+    /// <see cref="ReconcileAsync(InferenceApiDbContext, Guid, EditTimeline, CancellationToken)"/> plus the placement rule for the
+    /// clips placed in this request (<see cref="TimelineAudioCompanion"/>).
+    /// </summary>
     public static async Task<EditTimeline> ReconcileAsync(
+        InferenceApiDbContext db, Guid projectId, EditTimeline document, IReadOnlyCollection<Guid> placedClipIds,
+        TimelineEditOrigin origin, CancellationToken ct) =>
+        (await ReconcileWithAudioAsync(db, projectId, document, placedClipIds, origin, ct)).Document;
+
+    /// <summary>The anchor reconciliation and the companion rule in one pass, keeping the companion ops for the caller's change-set and undo.</summary>
+    public static async Task<TimelineAudioCompanion.Result> ReconcileWithAudioAsync(
+        InferenceApiDbContext db, Guid projectId, EditTimeline document, IReadOnlyCollection<Guid> placedClipIds,
+        TimelineEditOrigin origin, CancellationToken ct)
+    {
+        document = await ReconcileAnchorsAsync(db, projectId, document, ct);
+        return await TimelineAudioCompanion.EnsureAsync(db, projectId, document, placedClipIds, origin, ct);
+    }
+
+    private static async Task<EditTimeline> ReconcileAnchorsAsync(
         InferenceApiDbContext db, Guid projectId, EditTimeline document, CancellationToken ct)
     {
         if (document.ProjectId != projectId)

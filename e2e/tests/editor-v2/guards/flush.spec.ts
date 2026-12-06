@@ -84,8 +84,16 @@ test.describe('guards: autosave during playback', () => {
     knownFailure('GUARD-PLAYBACK-AUTOSAVE');
     const ed = await openEditor(await freshTimeline('seeded'));
     const before = await ed.serverTimeline();
+    // Loop keeps the playhead inside the first clip for the whole 11 s, so a slow Split tap still lands on the selected clip.
     // Audit d1 D9: the edit is made WHILE playing (playhead ticks reset `dirty`), so start playback first.
+    await ed.seek(10);
+    await ed.tap(ed.testId('mark-in'));
+    await ed.seek(140);
+    await ed.tap(ed.testId('mark-out'));
     await ed.seek(30);
+    await ed.tap(ed.testId('transport-bar').getByRole('button', { name: 'Loop', exact: true }));
+    await expect(ed.testId('transport-bar').getByRole('button', { name: 'Loop', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await ed.selectClipUnderPlayhead();
     await ed.tap(ed.testId('transport-play'));
     await expect(ed.testId('status-timecode'), 'playback is running').not.toHaveText('00:00:01:00', { timeout: 5000 });
     const started = Date.now();
@@ -94,7 +102,6 @@ test.describe('guards: autosave during playback', () => {
       await ed.expectServer((tl) => itemCount(tl) === itemCount(before) + 1, 'the edit is stored while playback runs', 11_000);
     } finally {
       if (Date.now() - started < 11_000) await ed.page.waitForTimeout(Math.max(0, 11_000 - (Date.now() - started)));
-      await ed.tap(ed.testId('transport-play'));
     }
   });
 });

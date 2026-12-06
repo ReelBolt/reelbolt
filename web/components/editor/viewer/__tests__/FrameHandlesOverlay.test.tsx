@@ -21,7 +21,10 @@ import { runCommand, type CommandContext } from '@/lib/editing/commands';
 
 // §7.3's Escape wiring lives in the workspace's global keydown switch; the viewer itself is stubbed so the
 // test reads the store, not a render session.
-vi.mock('@/lib/hooks/use-media', async (importOriginal) => ({ ...(await importOriginal<object>()), useMediaPool: () => ({ data: [] }) }));
+vi.mock('@/lib/hooks/use-media', async (importOriginal) => {
+  const emptyPool = { data: [] };
+  return { ...(await importOriginal<object>()), useMediaPool: () => emptyPool };
+});
 vi.mock('@/lib/hooks/use-media-derivatives', async (importOriginal) => ({ ...(await importOriginal<object>()), useRequestTimelineDerivatives: () => undefined }));
 vi.mock('../../timeline/TimelineCanvas', () => ({ TimelineCanvas: () => null }));
 vi.mock('../../viewer', async (importOriginal) => ({ ...(await importOriginal<object>()), ProgramViewer: () => null }));

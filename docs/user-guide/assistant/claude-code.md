@@ -71,7 +71,7 @@ Once connected, Claude Code gets a set of ReelBolt tools. Broadly, it can:
   `outputFormat` and `outputResolution` (`Auto`, `720p`, `1080p` or `2160p` for 4K).
 - **Work with the picture open in the picture editor.** Read what a picture is made of, look at what
   it actually shows, and make changes such as adding text, moving or deleting layers, changing the
-  canvas, or running a paid picture tool.
+  canvas, or running a paid picture tool. Several edits can go in one batch that applies all or nothing, and the result includes the batch that undoes it. A free check reports text that is off the canvas, too small or hard to read, and hidden or empty layers. Claude Code can also list, copy and delete pictures, add a project image as a layer, cut a subject out, set or remove a layer mask, and record an export.
 - **Edit a timeline end to end.** Claude Code can make a blank timeline or one from a run's step
   result; read the footage analysis (spoken lines, shots, quiet gaps, moments, beats) and the timed
   transcript; keep the lines worth keeping; cut with the editor's own blade, trim and gap operations;
@@ -136,6 +136,23 @@ short-lived download link; no storage key is ever handed out.
 Live collaboration, team steering and exporting a timeline to another editing format stay in the
 editor.
 
+## Large edits
+
+When a change is large — a whole workflow, every layer of a picture, a design system — Claude Code
+can hand it over as a file instead of writing every part into the request. It works out the same
+change, but the document is written once and the tool reads it, so a big edit costs less and is
+harder to get wrong.
+
+- **Over the plugin's connection**, Claude Code uploads the file first: `BeginUpload` starts the
+  upload, the bytes are sent, and `CompleteUpload` finishes it. Claude Code then passes the file's id
+  to the tool. It cannot read a file from your computer directly here.
+- **On a ReelBolt MCP server you run yourself over stdio**, Claude Code can pass a local file path
+  instead (`payloadFile`). The file must be inside `REELBOLT_MCP_PAYLOAD_ROOT`, or in the folder the
+  server was started in if that setting is not set.
+
+Nothing about permissions changes. You still approve the change, and the file must be in a project
+you can see.
+
 ## Watching a run
 
 A run can take longer than one conversation turn. There are three ways to follow it.
@@ -193,7 +210,7 @@ asks you for that one address and nothing else, so there is no token to create, 
 its public marketplace and install it:
 
 ```bash
-claude plugin marketplace add ReelBolt/reelbolt-claude-plugin
+claude plugin marketplace add ReelBolt/reelbolt-agent-plugin
 claude plugin install reelbolt@reelbolt --config server_url=https://reelbolt.ai/mcp
 ```
 

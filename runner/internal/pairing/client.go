@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -89,6 +90,8 @@ type Logger interface {
 type Request struct {
 	// PublicKey is the device's Ed25519 public key, encoded canonically.
 	PublicKey ed25519.PublicKey
+	// PublicKeyMLDSA is the optional ML-DSA-65 public key registered beside it.
+	PublicKeyMLDSA []byte
 	// OS and Arch default to this build's GOOS/GOARCH.
 	OS, Arch string
 }
@@ -152,6 +155,9 @@ func (c *Client) Start(ctx context.Context, req Request) (*Pending, error) {
 		"os":        osName,
 		"arch":      arch,
 		"version":   c.Version,
+	}
+	if len(req.PublicKeyMLDSA) > 0 {
+		body["publicKeyMlDsa"] = base64.StdEncoding.EncodeToString(req.PublicKeyMLDSA)
 	}
 	var out struct {
 		DeviceCode      string `json:"deviceCode"`

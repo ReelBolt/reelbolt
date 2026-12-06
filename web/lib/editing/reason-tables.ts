@@ -72,7 +72,7 @@ export const REASON_TABLES = {
     ["Select a video or sound clip first.","editor-lib.phone.selectMedia"],
     ["The clip is already at that speed.","editor-lib.phone.alreadySpeed"],
     [new RegExp("^Retime (.+?)x$"), "editor-lib.phone.retimeLabel", ["rate"]],
-    ["The sound of a clip on a picture track is not played. Use Extract audio, then set the volume there.","editor-lib.phone.pictureSoundSilent"],
+    ["The sound of a clip on a picture track is not played. Use Separate audio from this clip, then set its volume there.","editor-lib.phone.pictureSoundSilent"],
     ["Set volume","editor-lib.phone.setVolume"],
   ] as const satisfies readonly ReasonEntry[],
   deferred: [
@@ -320,6 +320,8 @@ export const REASON_TABLES = {
     ["The preview session is unavailable.","editor-lib.honesty.sessionUnavailable"],
     ["Single-clip preview.","editor-lib.honesty.singleClip"],
     ["The simple preview shows the grade's primaries approximately.","editor-lib.honesty.simpleGrade"],
+    ["this video has no transparency; it hides everything below","editor-lib.honesty.noTransparency"],
+    ["alpha was present and was lost here","editor-lib.honesty.alphaLost"],
     [new RegExp("^Simple preview: (.+?) Your edits are still exact in the final render\\.$"), "editor-lib.honesty.simpleFallback", ["reason"]],
     ["one clip at a time, from its small copy.","editor-lib.honesty.simpleDefaultReason"],
     [new RegExp("^Reduced quality: (.+?)$"), "editor-lib.honesty.reducedQuality", ["reason"]],

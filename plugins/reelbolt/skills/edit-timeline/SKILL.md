@@ -1,4 +1,5 @@
 ---
+name: edit-timeline
 description: Create, read and edit a ReelBolt timeline over MCP - make a blank timeline or one from a run, read what it contains, stage changes, verify and accept or reject them, and apply the editor's own edit ops with an undo. Use when asked to start a timeline, change a cut, a title, the look or a note, to accept or reject a staged change, or to undo an edit.
 ---
 
@@ -9,7 +10,7 @@ A timeline is a project's edit: tracks of clips, titles, captions, music and sou
 editor's own edit ops with an undo. Every write goes through the same validator and revision check
 a person's save uses.
 
-Tools are named `mcp__plugin_reelbolt_reelbolt__<ToolName>`.
+Your client shows each tool name with its own prefix; this skill uses the bare `<ToolName>`.
 
 ## Create a timeline
 

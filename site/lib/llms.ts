@@ -45,6 +45,9 @@ export interface LlmsInput {
   /** Whether `/runner` has a download. The same predicate the page and the sitemap use. */
   runnerAvailable: boolean;
   runnerPath: string;
+  /** Whether `/download` has a release to hand out. Left out of the page list otherwise. */
+  downloadAvailable?: boolean;
+  downloadPath?: string;
   /** Whether the recipe gallery had recipes when the site was built. Left out of the page list otherwise. */
   recipesAvailable?: boolean;
 }
@@ -217,6 +220,9 @@ function pageLines(input: LlmsInput, abs: (path: string) => string): string[] {
   }
   if (input.runnerAvailable) {
     lines.push(`- [Desktop runner](${abs(input.runnerPath)}): render on a computer you own.`);
+  }
+  if (input.downloadAvailable && input.downloadPath) {
+    lines.push(`- [Download](${abs(input.downloadPath)}): the command line and the desktop runner, from the public releases.`);
   }
   lines.push(
     `- [Documentation](${abs('/docs/')}): the user guide, served by the platform itself.`,

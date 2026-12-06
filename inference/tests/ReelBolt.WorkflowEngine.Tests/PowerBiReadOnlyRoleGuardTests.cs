@@ -75,8 +75,11 @@ public class PowerBiReadOnlyRoleGuardTests
             ["api_key_audit_events"] = "key audit trail",
             ["api_key_rate_counters"] = "rate counters",
             ["api_idempotency_records"] = "idempotency replays may hold response bodies",
-            ["api_run_requests"] = "queued run requests",
+            ["api_run_requests_v2"] = "queued run requests",
             ["user_tokens"] = "session and refresh tokens",
+            ["public_oauth_authorization_codes"] = "short-lived public API OAuth authorization codes",
+            ["public_oauth_device_codes"] = "short-lived public API OAuth device codes",
+            ["public_oauth_tokens"] = "public API OAuth token hashes",
             ["oauth_clients"] = "OAuth client secrets",
             ["oauth_authorization_codes"] = "short-lived OAuth authorization codes",
             ["oauth_refresh_tokens"] = "OAuth refresh tokens",
@@ -197,6 +200,12 @@ public class PowerBiReadOnlyRoleGuardTests
             ["media_annotations"] = "media annotation; not in the BI model",
             ["media_analysis_requests"] = "on-demand analysis request state; not in the BI model",
             ["media_analysis_results"] = "digest-cached analysis output (bulk JSON); not in the BI model",
+            ["affiliate_partners"] = "partner money and referral data; not for BI",
+            ["affiliate_partner_terms"] = "partner contract terms and referral data; not for BI",
+            ["affiliate_partner_archive_periods"] = "partner archive history behind the referral and commission rules; not for BI",
+            ["affiliate_referrals"] = "referral data tying a customer to a partner; not for BI",
+            ["affiliate_commission_entries"] = "partner money: the commission ledger; not for BI",
+            ["affiliate_payouts"] = "partner money: recorded payouts; not for BI",
         };
 
     /// <summary>

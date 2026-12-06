@@ -279,6 +279,7 @@ export function activeAudioAt(doc: EditTimeline, frame: number, flags: FlagsFor 
       if (item.type !== 'mediaClip') continue;
       if (!(item.recordIn <= frame && frame < item.recordOut) || !isEnabled(item)) continue;
       if (item.hold === true) continue; // a freeze frame is silent
+      if (item.audio === 'muted') continue;
       const clipGainDb = evaluateKeyframed(item.gainDb ?? null, frame, 0);
       out.push({ track, clip: item, gain: audible ? dbToGain(clipGainDb) * clipFadeGain(item, frame) * trackGain : 0 });
     }

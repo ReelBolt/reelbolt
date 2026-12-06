@@ -340,6 +340,39 @@ public class OutputPolicyFilterBuilderEndToEndTests
             result.ExitCode.Should().Be(0, $"extracting a frame must succeed. It said: {result.StdErr}");
         }
 
+        /// <summary>A transparent VP9/WebM: a real alpha plane plus the matroska alpha_mode tag Remotion writes.</summary>
+        public static void SynthesizeAlphaWebm(string outputPath, int width, int height)
+        {
+            string graph =
+                $"color=c=black@0.0:s={width}x{height}:r=30:d=1,format=yuva420p[bg];" +
+                $"color=c=red:s={width / 2}x{height / 2}:r=30:d=1,format=yuva420p[fg];" +
+                $"[bg][fg]overlay={width / 4}:{height / 4}:format=auto,format=yuva420p[v]";
+            ToolResult result = Run(FfmpegPath!, "-v", "error", "-y",
+                "-filter_complex", graph, "-map", "[v]",
+                "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-deadline", "realtime", "-cpu-used", "8",
+                "-b:v", "0", "-crf", "20", outputPath);
+            result.ExitCode.Should().Be(0, $"synthesizing the alpha source must work. ffmpeg said: {result.StdErr}");
+        }
+
+        /// <summary>ffprobe's pix_fmt and matroska alpha_mode tag for the first video stream.</summary>
+        public static (string? PixFmt, string? AlphaModeTag) ProbeAlpha(string inputPath)
+        {
+            ToolResult result = Run(FfprobePath!, "-v", "error",
+                "-select_streams", "v:0",
+                "-show_entries", "stream=pix_fmt:stream_tags=alpha_mode",
+                "-of", "json",
+                inputPath);
+            result.ExitCode.Should().Be(0, $"ffprobe must be able to read {inputPath}. It said: {result.StdErr}");
+
+            using System.Text.Json.JsonDocument doc = System.Text.Json.JsonDocument.Parse(result.StdOut);
+            System.Text.Json.JsonElement video = doc.RootElement.GetProperty("streams")[0];
+            string? pixFmt = video.TryGetProperty("pix_fmt", out System.Text.Json.JsonElement p) ? p.GetString() : null;
+            string? tag = video.TryGetProperty("tags", out System.Text.Json.JsonElement tags) && tags.TryGetProperty("alpha_mode", out System.Text.Json.JsonElement a)
+                ? a.GetString()
+                : null;
+            return (pixFmt, tag);
+        }
+
         /// <summary>
         /// The PSNR average the psnr filter reports for the two images' rectangle at (x,y) sized
         /// width x height — <see cref="double.PositiveInfinity"/> when the rectangles are
@@ -546,11 +579,130 @@ public class RemotionRenderOutputPolicyEndToEndTests
         controlRegion.Should().BeGreaterThan(40, "and nothing else in the frame may have been touched");
     }
 
+    [OutputPolicyFilterBuilderEndToEndTests.RealFfmpegFact]
+    public async Task A_transparent_vp9_render_keeps_its_alpha_through_the_policy_pass()
+    {
+        using OutputPolicyFilterBuilderEndToEndTests.Scratch scratch = new();
+
+        string sourcePath = scratch.Path("gfx_captions.webm");
+        OutputPolicyFilterBuilderEndToEndTests.Ffmpeg.SynthesizeAlphaWebm(sourcePath, 320, 180);
+        byte[] sourceBytes = await File.ReadAllBytesAsync(sourcePath);
+        (string? sourcePixFmt, string? sourceAlphaMode) = OutputPolicyFilterBuilderEndToEndTests.Ffmpeg.ProbeAlpha(sourcePath);
+        sourceAlphaMode.Should().Be("1");
+
+        OrganizationEntitlementSet trial = new()
+        {
+            Tier = "trial",
+            MaxOutputHeight = 90,
+            Watermark = false
+        };
+
+        byte[] uploaded;
+        OverlayLegibilityLedger ledger = new();
+        ledger.Configure(new OverlayCanvas(320, 180, 2.0));
+        using (ledger.Publish())
+            uploaded = await RenderAsync(sourceBytes, trial, watermarkAssetPath: string.Empty, outputFileName: "gfx_captions.webm");
+
+        uploaded.Should().Equal(sourceBytes, "an overlay alpha render must not be re-encoded by the policy post-pass");
+
+        string uploadedPath = scratch.Path("uploaded-alpha.webm");
+        await File.WriteAllBytesAsync(uploadedPath, uploaded);
+        (string? pixFmt, string? alphaMode) = OutputPolicyFilterBuilderEndToEndTests.Ffmpeg.ProbeAlpha(uploadedPath);
+        AlphaPixelFormats.HasAlpha(pixFmt, alphaMode).Should().BeTrue("VP9/WebM carries transparency in the alpha_mode tag");
+        alphaMode.Should().Be("1", "the matroska alpha_mode tag is how VP9/WebM carries transparency");
+    }
+
+    [OutputPolicyFilterBuilderEndToEndTests.RealFfmpegFact]
+    public async Task An_opaque_webm_render_is_flagged_as_having_lost_the_expected_alpha()
+    {
+        using OutputPolicyFilterBuilderEndToEndTests.Scratch scratch = new();
+
+        string sourcePath = scratch.Path("opaque.webm");
+        OutputPolicyFilterBuilderEndToEndTests.Ffmpeg.Synthesize(sourcePath, 320, 180);
+        byte[] sourceBytes = await File.ReadAllBytesAsync(sourcePath);
+
+        (byte[] uploaded, string result) = await RenderOverlayAsync(
+            sourceBytes, plan: null, watermarkAssetPath: string.Empty, outputFileName: "opaque.webm");
+
+        uploaded.Should().Equal(sourceBytes);
+        using System.Text.Json.JsonDocument json = System.Text.Json.JsonDocument.Parse(result);
+        json.RootElement.TryGetProperty("alphaExpected", out System.Text.Json.JsonElement alphaExpectedElement).Should().BeTrue(result);
+        alphaExpectedElement.GetBoolean().Should().BeTrue();
+        json.RootElement.TryGetProperty("alphaPreserved", out System.Text.Json.JsonElement alphaPreservedElement).Should().BeTrue(result);
+        alphaPreservedElement.GetBoolean().Should().BeFalse();
+        json.RootElement.TryGetProperty("alphaWarning", out _).Should().BeTrue();
+    }
+
+    [OutputPolicyFilterBuilderEndToEndTests.RealFfmpegFact]
+    public async Task A_content_webm_render_is_still_capped_by_the_policy()
+    {
+        using OutputPolicyFilterBuilderEndToEndTests.Scratch scratch = new();
+
+        string sourcePath = scratch.Path("film.webm");
+        OutputPolicyFilterBuilderEndToEndTests.Ffmpeg.Synthesize(sourcePath, 320, 180);
+        byte[] sourceBytes = await File.ReadAllBytesAsync(sourcePath);
+
+        OrganizationEntitlementSet trial = new()
+        {
+            Tier = "trial",
+            MaxOutputHeight = 90,
+            Watermark = false
+        };
+
+        byte[] uploaded = await RenderAsync(sourceBytes, trial, watermarkAssetPath: string.Empty, outputFileName: "film.webm");
+
+        uploaded.Should().NotEqual(sourceBytes, "a content render is not an overlay and must go through the cap");
+
+        string uploadedPath = scratch.Path("uploaded-capped.webm");
+        await File.WriteAllBytesAsync(uploadedPath, uploaded);
+        OutputPolicyFilterBuilderEndToEndTests.Ffmpeg.ProbeSize(uploadedPath).Should().Be((160, 90));
+    }
+
+    [OutputPolicyFilterBuilderEndToEndTests.RealFfmpegFact]
+    public async Task An_alpha_tagged_content_webm_is_still_capped()
+    {
+        using OutputPolicyFilterBuilderEndToEndTests.Scratch scratch = new();
+
+        string sourcePath = scratch.Path("content-alpha.webm");
+        OutputPolicyFilterBuilderEndToEndTests.Ffmpeg.SynthesizeAlphaWebm(sourcePath, 320, 180);
+        byte[] sourceBytes = await File.ReadAllBytesAsync(sourcePath);
+        OutputPolicyFilterBuilderEndToEndTests.Ffmpeg.ProbeAlpha(sourcePath).AlphaModeTag.Should().Be("1");
+
+        OrganizationEntitlementSet trial = new()
+        {
+            Tier = "trial",
+            MaxOutputHeight = 90,
+            Watermark = false
+        };
+
+        byte[] uploaded = await RenderAsync(sourceBytes, trial, watermarkAssetPath: string.Empty, outputFileName: "content-alpha.webm");
+
+        uploaded.Should().NotEqual(sourceBytes, "a content render keeps no alpha privilege: an alpha tag must not bypass the cap");
+
+        string uploadedPath = scratch.Path("uploaded-content-alpha.webm");
+        await File.WriteAllBytesAsync(uploadedPath, uploaded);
+        OutputPolicyFilterBuilderEndToEndTests.Ffmpeg.ProbeSize(uploadedPath).Should().Be((160, 90));
+    }
+
+    private static async Task<(byte[] Uploaded, string Result)> RenderOverlayAsync(
+        byte[] renderBytes, OrganizationEntitlementSet? plan, string watermarkAssetPath, string outputFileName)
+    {
+        OverlayLegibilityLedger ledger = new();
+        ledger.Configure(new OverlayCanvas(320, 180, 2.0));
+        using (ledger.Publish())
+            return await RenderDetailedAsync(renderBytes, plan, watermarkAssetPath, outputFileName);
+    }
+
     /// <summary>
     /// Runs one render through the real tool. The sandbox (HTTP) and the object store (S3) are the
     /// only fakes; ffmpeg, ffprobe, the policy resolution and the upload path are production code.
     /// </summary>
-    private static async Task<byte[]> RenderAsync(byte[] renderBytes, OrganizationEntitlementSet? plan, string watermarkAssetPath)
+    private static async Task<byte[]> RenderAsync(
+        byte[] renderBytes, OrganizationEntitlementSet? plan, string watermarkAssetPath, string outputFileName = OutputFileName) =>
+        (await RenderDetailedAsync(renderBytes, plan, watermarkAssetPath, outputFileName)).Uploaded;
+
+    private static async Task<(byte[] Uploaded, string Result)> RenderDetailedAsync(
+        byte[] renderBytes, OrganizationEntitlementSet? plan, string watermarkAssetPath, string outputFileName = OutputFileName)
     {
         List<byte[]> uploaded = [];
 
@@ -563,6 +715,8 @@ public class RemotionRenderOutputPolicyEndToEndTests
                 uploaded.Add(copy.ToArray());
             })
             .ReturnsAsync(new PutObjectResponse());
+        s3.Setup(s => s.GetObjectAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new GetObjectResponse { ResponseStream = new MemoryStream(uploaded.LastOrDefault() ?? []) });
 
         Mock<IHttpClientFactory> http = new();
         http.Setup(f => f.CreateClient(It.IsAny<string>()))
@@ -616,9 +770,9 @@ public class RemotionRenderOutputPolicyEndToEndTests
             videoToolRunner: runner,
             videoEditingOptions: Options.Create(options));
 
-        await tool.RenderVideoAndUploadToStorage("Main", OutputFileName);
+        string result = await tool.RenderVideoAndUploadToStorage("Main", outputFileName);
 
-        return uploaded.Should().ContainSingle().Subject;
+        return (uploaded.Should().ContainSingle().Subject, result);
     }
 
     /// <summary>Serves the sandbox exec (POST) and the rendered file (GET /files/raw), like the real sandbox API.</summary>

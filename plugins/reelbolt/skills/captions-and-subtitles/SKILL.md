@@ -1,4 +1,5 @@
 ---
+name: captions-and-subtitles
 description: Add, translate or change captions and subtitles in ReelBolt over MCP - burn them into the picture or get SRT/VTT sidecar files, from the languages recipe, and know what the transcript does and does not give you. Use when asked for captions, subtitles, a translated version, or to explain why a caption is wrong.
 ---
 
@@ -8,7 +9,7 @@ Captions are made by a **workflow run**, not by a timeline tool. There is no MCP
 caption item to a timeline today. So the job is: pick the right recipe, set its fields, price it,
 run it, and check the result.
 
-Tools are named `mcp__plugin_reelbolt_reelbolt__<ToolName>`.
+Your client shows each tool name with its own prefix; this skill uses the bare `<ToolName>`.
 
 ## Decide what the user wants
 

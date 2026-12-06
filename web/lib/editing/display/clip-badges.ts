@@ -12,6 +12,8 @@ import { planSpeed } from '../clip-depth/units';
 import { effectiveGrade } from '../color/grade';
 import type { ComposeEntryId } from '../compose/entries';
 import type { EditOp } from '../engine';
+import { groupOf, locate } from '../link/groups';
+import { FADER_MIN_DB } from '../audio/fader';
 import type { ParityClass, ParityFeature } from '../preview/parity';
 import type { ClipTransform, EditTimeline, GradeStack, Item, MediaClip } from '../types';
 
@@ -28,11 +30,12 @@ export type ClipBadgeKind =
   | 'effects'
   | 'stabilize'
   | 'reframe'
-  | 'cornerPin';
+  | 'cornerPin'
+  | 'audio';
 
 /** Left-to-right order on the clip. */
 export const CLIP_BADGE_ORDER: readonly ClipBadgeKind[] = [
-  'motion', 'follow', 'crop', 'speed', 'colour', 'camera', 'mask', 'regionEffects', 'keyer', 'effects', 'stabilize', 'reframe', 'cornerPin',
+  'motion', 'follow', 'crop', 'speed', 'colour', 'camera', 'mask', 'regionEffects', 'keyer', 'effects', 'stabilize', 'reframe', 'cornerPin', 'audio',
 ];
 
 /** The parity features each badge answers for (the join key with `ItemParity.findings`). */
@@ -50,6 +53,7 @@ export const BADGE_FEATURES: Record<ClipBadgeKind, readonly ParityFeature[]> = {
   stabilize: ['stabilize'],
   reframe: ['reframe'],
   cornerPin: ['cornerPin'],
+  audio: [],
 };
 
 /**
@@ -70,6 +74,7 @@ export const BADGE_SECTION: Record<ClipBadgeKind, { workspace: 'edit' | 'compose
   stabilize: { workspace: 'compose', composeEntry: 'motion', anchor: 'inspector-section-stabilize' },
   reframe: { workspace: 'compose', composeEntry: 'reframe', anchor: 'inspector-section-reframe' },
   cornerPin: { workspace: 'compose', composeEntry: 'pin', anchor: 'inspector-section-corner-pin' },
+  audio: { workspace: 'edit', anchor: 'inspector-section-sound' },
 };
 
 /**
@@ -77,9 +82,9 @@ export const BADGE_SECTION: Record<ClipBadgeKind, { workspace: 'edit' | 'compose
  * mask, keyer, effects, stabilise, reframe, corner pin and crop are desktop and tablet tools): the phone then shows the
  * "needs a larger screen" note, never a dead end.
  */
-export const BADGE_PHONE_SECTION: Record<ClipBadgeKind, 'picture' | 'speed' | 'objects' | null> = {
+export const BADGE_PHONE_SECTION: Record<ClipBadgeKind, 'picture' | 'speed' | 'volume' | 'objects' | null> = {
   motion: 'picture', follow: 'objects', crop: null, speed: 'speed', colour: null, camera: null, mask: null, regionEffects: 'objects',
-  keyer: null, effects: null, stabilize: null, reframe: null, cornerPin: null,
+  keyer: null, effects: null, stabilize: null, reframe: null, cornerPin: null, audio: 'volume',
 };
 
 export interface ClipBadge {
@@ -182,6 +187,51 @@ function colourBadge(item: MediaClip, doc: EditTimeline): ClipBadge | null {
   return { kind: 'colour', labelKey: 'colour', enabled: hasOwn ? own.enabled !== false : enabled, toggle, remove, features: BADGE_FEATURES.colour };
 }
 
+/** T-051: the clip's own sound — shown once the document records an audio state, a linked companion or an audio track. */
+function audioBadge(item: MediaClip, doc: EditTimeline): ClipBadge | null {
+  const own = locate(doc, item.id);
+  const linked = groupOf(doc, item.id).some((member) => member.item.id !== item.id);
+  const onAudioTrack = own?.track.kind === 'audio';
+  const sound = onAudioTrack
+    ? own
+    : groupOf(doc, item.id).find((member) => member.track.kind === 'audio' && member.item.type === 'mediaClip') ?? null;
+  const soundClip = sound?.item.type === 'mediaClip' ? (sound.item as MediaClip) : null;
+  const soundTrack = sound?.track ?? null;
+  const soundGain = typeof soundClip?.gainDb?.value === 'number' ? soundClip.gainDb.value : null;
+  const trackSilent = !!soundTrack && (soundTrack.mute || !soundTrack.enabled);
+  const gainSilent = soundGain !== null && soundGain <= FADER_MIN_DB;
+  if (item.audio === undefined && !linked && !onAudioTrack && !trackSilent) return null;
+  const enabled = soundClip
+    ? soundClip.audio !== 'muted' && !trackSilent && !gainSilent
+    : item.audio !== 'muted' && !trackSilent;
+  if (!soundClip) {
+    const muted = !enabled;
+    return {
+      kind: 'audio',
+      labelKey: 'audio',
+      enabled,
+      toggle: [{ type: 'setProperty', itemId: item.id, key: 'audio', value: muted ? 'mix' : 'muted' }],
+      remove: [clear(item.id, 'audio')],
+      features: BADGE_FEATURES.audio,
+    };
+  }
+  const toggle: EditOp[] = !enabled && soundTrack?.mute
+    ? [{ type: 'setTrackProperty', trackId: soundTrack.id, key: 'mute', value: false }]
+    : !enabled && soundTrack && !soundTrack.enabled
+      ? [{ type: 'setTrackProperty', trackId: soundTrack.id, key: 'enabled', value: true }]
+      : !enabled && gainSilent
+        ? [{ type: 'setProperty', itemId: soundClip.id, key: 'gainDb', value: { value: 0, keys: null } }]
+        : [{ type: 'setProperty', itemId: soundClip.id, key: 'audio', value: enabled ? 'muted' : 'mix' }];
+  return {
+    kind: 'audio',
+    labelKey: 'audio',
+    enabled,
+    toggle,
+    remove: [clear(soundClip.id, 'audio')],
+    features: BADGE_FEATURES.audio,
+  };
+}
+
 /** The badges of one item, in `CLIP_BADGE_ORDER`. Only media clips carry adjustments; every other item has none. */
 export function clipBadges(item: Item, doc: EditTimeline): ClipBadge[] {
   if (item.type !== 'mediaClip') return [];
@@ -226,6 +276,8 @@ export function clipBadges(item: Item, doc: EditTimeline): ClipBadge[] {
   if (item.stabilize) out.push({ kind: 'stabilize', labelKey: 'stabilize', enabled: true, toggle: null, remove: [clear(id, 'stabilize')], features: BADGE_FEATURES.stabilize });
   if (item.reframe) out.push({ kind: 'reframe', labelKey: 'reframe', enabled: true, toggle: null, remove: [clear(id, 'reframe')], features: BADGE_FEATURES.reframe });
   if (item.cornerPin) out.push({ kind: 'cornerPin', labelKey: 'cornerPin', enabled: true, toggle: null, remove: [clear(id, 'cornerPin')], features: BADGE_FEATURES.cornerPin });
+  const audio = audioBadge(item, doc);
+  if (audio) out.push(audio);
 
   return out.sort((a, b) => CLIP_BADGE_ORDER.indexOf(a.kind) - CLIP_BADGE_ORDER.indexOf(b.kind));
 }
@@ -306,4 +358,5 @@ export const BADGE_GLYPHS: Record<ClipBadgeKind, readonly (readonly number[])[]>
   stabilize: [[0, 5, 3, 3, 6, 7, 10, 5]],
   reframe: [[0, 3, 0, 0, 3, 0], [7, 0, 10, 0, 10, 3], [10, 7, 10, 10, 7, 10], [3, 10, 0, 10, 0, 7]],
   cornerPin: [[1, 9, 5, 1, 9, 9, 1, 9]],
+  audio: [[1, 4, 3, 4, 6, 1, 6, 9, 3, 6, 1, 6, 1, 4], [8, 3, 9, 5, 8, 7]],
 };

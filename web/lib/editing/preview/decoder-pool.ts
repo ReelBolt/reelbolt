@@ -37,7 +37,22 @@ export interface DecodedFrame {
 export interface FrameSource {
   /** Resolves the frame at `sourceFrame` (at the source's own rate), or null past the end. */
   getFrame(sourceFrame: number): Promise<DecodedFrame | null>;
+  /** The first source frame with no picture (its known length); absent when the source did not report one. */
+  readonly endFrame?: number;
+  /** Where the decode runs and the config mediabunny chose; for the debug perf report. Absent for image sources. */
+  readonly diagnostics?: FrameSourceDiagnostics;
+  /** How the open went, when the source knows (the worker path). */
+  readonly openInfo?: { workerBooted: boolean; assetKind: 'proxy' | 'original' | 'unknown'; openMs: number; sharedWorker?: boolean };
+  /** Reader restarts and the keyframe spacing, asked for by the debug report only. */
+  stats?(): Promise<{ restarts: number; keyframeDistanceSec: number | null }>;
   dispose(): void;
+}
+
+export interface FrameSourceDiagnostics {
+  path: 'worker' | 'main';
+  codec: string | null;
+  decoderConfig: string | null;
+  codecParameterString: string | null;
 }
 
 export interface DecoderPoolConfig {
@@ -65,6 +80,30 @@ export function assertPoolInvariant(config: DecoderPoolConfig): void {
   }
 }
 
+export interface DecodeOpenRecord {
+  assetKind: 'proxy' | 'original' | 'unknown';
+  openMs: number;
+  firstFrameMs: number | null;
+  reused: boolean;
+  workerBooted: boolean;
+  restarts: number;
+}
+
+export interface LaneGauges {
+  buffered: number;
+  inFlight: number;
+  oldestInFlightMs: number;
+  evictedUndisplayed: number;
+}
+
+export interface LaneInstrument {
+  now(): number;
+  onLateFrame(ms: number): void;
+  onFirstFrame(): void;
+}
+
+const MAX_TRACKED_MISSES = 64;
+
 export interface LaneStats {
   buffered: number;
   evictedUndisplayed: number;
@@ -82,25 +121,64 @@ export class DecodeLane {
   private misses = 0;
   private disposed = false;
   private parked = false;
+  private sourceHeld = true;
+  private forward: { lane: DecodeLane; from: number } | null = null;
+  private readonly missedAt = new Map<number, number>();
+  private readonly inFlightAt = new Map<number, number>();
 
   constructor(
     private readonly source: FrameSource,
     private readonly config: DecoderPoolConfig,
+    private readonly instrument?: LaneInstrument,
   ) {
     assertPoolInvariant(config);
+  }
+
+  /** The first source frame past the source's last picture, when the source reported its length. */
+  get endFrame(): number | undefined {
+    return this.source.endFrame;
   }
 
   /** The decoded frame for `sourceFrame` if it is already buffered — synchronous, for the render tick. */
   peek(sourceFrame: number): DecodedFrame | null {
     const frame = this.buffer.get(sourceFrame) ?? null;
     if (frame) this.onScreen = sourceFrame;
-    else this.misses += 1;
+    else {
+      this.misses += 1;
+      if (this.instrument && !this.missedAt.has(sourceFrame)) {
+        if (this.missedAt.size >= MAX_TRACKED_MISSES) this.missedAt.clear();
+        this.missedAt.set(sourceFrame, this.instrument.now());
+      }
+    }
     return frame;
+  }
+
+  /** True when `sourceFrame` is decoded and held, without counting a miss. */
+  has(sourceFrame: number): boolean {
+    return this.buffer.has(sourceFrame);
+  }
+
+  /**
+   * After a jump (a loop restart) the buffer still holds the old position's frames: they sit under the ceiling and starve the
+   * look-ahead of the new one. Once the window no longer fits under the ceiling, frames away from the wanted window are closed; the on-screen frame stays.
+   */
+  private dropOutsideWindow(sourceFrame: number, direction: 1 | -1): void {
+    if (this.buffer.size + this.inFlight.size + this.config.lookAheadFrames + 1 <= this.config.maxDecodedBufferedFrames) return;
+    const far = sourceFrame + this.config.lookAheadFrames * direction;
+    const low = Math.min(sourceFrame, far) - 1;
+    const high = Math.max(sourceFrame, far);
+    for (const [index, frame] of this.buffer) {
+      if (index >= low && index <= high) continue;
+      if (index === this.onScreen) continue;
+      frame.close();
+      this.buffer.delete(index);
+    }
   }
 
   /** Ensures `sourceFrame` and the next `lookAheadFrames` frames are being decoded. */
   prefetch(sourceFrame: number, direction: 1 | -1 = 1): void {
     if (this.disposed || this.parked) return;
+    this.dropOutsideWindow(sourceFrame, direction);
     for (let i = 0; i <= this.config.lookAheadFrames; i++) {
       const target = sourceFrame + i * direction;
       if (target < 0) continue;
@@ -108,9 +186,12 @@ export class DecodeLane {
       // Never request past the ceiling: a prefetch that could only evict frames the playhead is about
       // to ask for is the exact failure the invariant guards against.
       if (this.buffer.size + this.inFlight.size >= this.config.maxDecodedBufferedFrames) break;
+      this.inFlightAt.set(target, this.instrument?.now() ?? 0);
       const promise = this.source.getFrame(target).then(
         (frame) => {
           if (this.inFlight.get(target) === promise) this.inFlight.delete(target);
+          this.inFlightAt.delete(target);
+          if (this.forward && target >= this.forward.from) return this.forward.lane.receiveForwarded(target, frame) ? frame : null;
           if (this.disposed || this.parked) {
             frame?.close();
             return null;
@@ -118,11 +199,21 @@ export class DecodeLane {
           if (frame) {
             this.decodedTotal += 1;
             this.store(target, frame);
+            if (this.instrument) {
+              if (this.decodedTotal === 1) this.instrument.onFirstFrame();
+              const missed = this.missedAt.get(target);
+              if (missed !== undefined) {
+                this.missedAt.delete(target);
+                this.instrument.onLateFrame(this.instrument.now() - missed);
+              }
+            }
           }
           return frame;
         },
         () => {
           if (this.inFlight.get(target) === promise) this.inFlight.delete(target);
+          this.inFlightAt.delete(target);
+          if (this.forward && target >= this.forward.from) this.forward.lane.receiveForwarded(target, null);
           return null;
         },
       );
@@ -173,6 +264,39 @@ export class DecodeLane {
     }
   }
 
+  /**
+   * Gives this lane's source to a new lane (the next clip of a hard cut). Buffered frames from `fromFrame` on, and the
+   * requests still in flight for them, MOVE to the new lane (a frame is in exactly one lane's buffer, never both);
+   * everything before `fromFrame` is closed. This lane is finished afterwards and no longer owns the source.
+   */
+  handoverTo(fromFrame: number): DecodeLane {
+    const next = new DecodeLane(this.source, this.config, this.instrument ? { ...this.instrument, onFirstFrame: () => undefined } : undefined);
+    for (const [index, frame] of this.buffer) {
+      if (index >= fromFrame) next.buffer.set(index, frame);
+      else frame.close();
+    }
+    this.buffer.clear();
+    for (const [index, pending] of this.inFlight) if (index >= fromFrame) next.inFlight.set(index, pending);
+    this.inFlight.clear();
+    this.forward = { lane: next, from: fromFrame };
+    this.sourceHeld = false;
+    this.disposed = true;
+    return next;
+  }
+
+  private receiveForwarded(sourceFrame: number, frame: DecodedFrame | null): boolean {
+    this.inFlight.delete(sourceFrame);
+    if (this.forward && sourceFrame >= this.forward.from) return this.forward.lane.receiveForwarded(sourceFrame, frame);
+    if (!frame) return false;
+    if (this.disposed || this.parked) {
+      frame.close();
+      return false;
+    }
+    this.decodedTotal += 1;
+    this.store(sourceFrame, frame);
+    return true;
+  }
+
   private store(sourceFrame: number, frame: DecodedFrame): void {
     this.evictFor(sourceFrame);
     this.buffer.set(sourceFrame, frame);
@@ -194,6 +318,20 @@ export class DecodeLane {
     }
   }
 
+  gauges(): LaneGauges {
+    let oldest = 0;
+    if (this.instrument && this.inFlightAt.size > 0) {
+      const at = this.instrument.now();
+      for (const started of this.inFlightAt.values()) oldest = Math.max(oldest, at - started);
+    }
+    return { buffered: this.buffer.size, inFlight: this.inFlight.size, oldestInFlightMs: oldest, evictedUndisplayed: this.evictedUndisplayed };
+  }
+
+  /** The source's reader restarts and keyframe spacing, when it can say. */
+  sourceStats(): Promise<{ restarts: number; keyframeDistanceSec: number | null }> | null {
+    return this.source.stats ? this.source.stats() : null;
+  }
+
   stats(): LaneStats {
     return {
       buffered: this.buffer.size,
@@ -213,6 +351,8 @@ export class DecodeLane {
     this.buffer.clear();
     this.inFlight.clear();
     this.onScreen = null;
+    this.missedAt.clear();
+    this.inFlightAt.clear();
   }
 
   resume(): void {
@@ -224,7 +364,7 @@ export class DecodeLane {
     for (const frame of this.buffer.values()) frame.close();
     this.buffer.clear();
     this.inFlight.clear();
-    this.source.dispose();
+    if (this.sourceHeld) this.source.dispose();
   }
 }
 
@@ -245,6 +385,8 @@ export class DecodeLane {
  * demuxing A again at every cut. Parking is bounded by count (`parkedLanes`, oldest closed first)
  * and by time (`parkMs`); a parked lane is handed back only for its own asset, to one layer at a time.
  */
+/** The most idle lanes kept open for assets the timeline uses soon. */
+export const MAX_WANTED_PARKED = 12;
 /** The first wait before a source that failed to open is tried again, ms. */
 export const RETRY_FIRST_MS = 2_000;
 /** The longest wait between two attempts, ms. */
@@ -262,6 +404,14 @@ export interface DecoderPoolOptions {
   /** How long an idle lane stays open, ms. Default 10 s. */
   parkMs?: number;
   now?: () => number;
+  /** Debug measurements; absent costs nothing. */
+  instrument?: PoolInstrument;
+}
+
+export interface PoolInstrument {
+  onOpen(record: DecodeOpenRecord): void;
+  onLateFrame(ms: number): void;
+  now(): number;
 }
 
 export class DecoderPool {
@@ -270,8 +420,11 @@ export class DecoderPool {
   private readonly maxParked: number;
   private readonly parkMs: number;
   private readonly now: () => number;
+  private readonly instrument: PoolInstrument | undefined;
   private readonly opening = new Map<string, { layerId: string; promise: Promise<DecodeLane | null> }>();
   private readonly failures = new Map<string, OpenFailure>();
+  private readonly openMsByAsset = new Map<string, number>();
+  private wanted: ReadonlySet<string> = new Set();
 
   constructor(
     private readonly openSource: (assetKey: string) => Promise<FrameSource | null>,
@@ -282,6 +435,31 @@ export class DecoderPool {
     this.maxParked = Math.max(0, options.parkedLanes ?? 4);
     this.parkMs = options.parkMs ?? 10_000;
     this.now = options.now ?? (() => Date.now());
+    this.instrument = options.instrument;
+  }
+
+  /** How long the last open of `assetKey` took on the pool's clock, ms; null when it was not opened yet. */
+  openCostMs(assetKey: string): number | null {
+    return this.openMsByAsset.get(assetKey) ?? null;
+  }
+
+  /** The longest open of any asset so far, ms; null when nothing was opened. */
+  slowestOpenMs(): number | null {
+    let slowest: number | null = null;
+    for (const ms of this.openMsByAsset.values()) if (slowest === null || ms > slowest) slowest = ms;
+    return slowest;
+  }
+
+  /** The assets the timeline uses soon: idle lanes of these stay open past the count and time limits (up to {@link MAX_WANTED_PARKED}). */
+  setWantedAssets(assetKeys: ReadonlySet<string>): void {
+    this.wanted = assetKeys;
+  }
+
+  /** One gauge reading per live lane; empty when not instrumented. */
+  laneGauges(): LaneGauges[] {
+    const out: LaneGauges[] = [];
+    for (const entry of this.lanes.values()) out.push(entry.lane.gauges());
+    return out;
   }
 
   /** The lane for a layer showing `assetKey`, opening its source on first use. `null` when it cannot be opened. */
@@ -301,9 +479,12 @@ export class DecoderPool {
     if (parkedAt >= 0) {
       const [{ lane }] = this.parked.splice(parkedAt, 1);
       lane.resume();
+      this.instrument?.onOpen({ assetKind: 'unknown', openMs: 0, firstFrameMs: 0, reused: true, workerBooted: false, restarts: 0 });
       this.lanes.set(key, { layerId, assetKey, lane });
       return Promise.resolve(lane);
     }
+    const openedAt = this.instrument?.now() ?? 0;
+    const startedAt = this.now();
     const promise = this.openSource(assetKey)
       .catch(() => null)
       .then((source) => {
@@ -318,17 +499,67 @@ export class DecoderPool {
           return null;
         }
         this.failures.delete(key);
+        this.openMsByAsset.set(assetKey, Math.max(0, this.now() - startedAt));
         // Dropped while opening (the layer left the screen or moved on): do not keep the source.
         if (still?.promise !== promise) {
           source.dispose();
           return null;
         }
-        const lane = new DecodeLane(source, this.config);
+        const instrument = this.instrument;
+        let record: DecodeOpenRecord | null = null;
+        if (instrument) {
+          record = {
+            assetKind: source.openInfo?.assetKind ?? 'unknown',
+            openMs: source.openInfo?.openMs ?? instrument.now() - openedAt,
+            firstFrameMs: null,
+            reused: false,
+            workerBooted: source.openInfo?.workerBooted ?? false,
+            restarts: 0,
+          };
+          instrument.onOpen(record);
+        }
+        const opened = record;
+        const lane: DecodeLane = new DecodeLane(
+          source,
+          this.config,
+          instrument && opened
+            ? {
+                now: () => instrument.now(),
+                onLateFrame: (ms) => instrument.onLateFrame(ms),
+                onFirstFrame: () => {
+                  opened.firstFrameMs = instrument.now() - openedAt;
+                  void lane.sourceStats()?.then((stats) => {
+                    opened.restarts = stats.restarts;
+                  });
+                },
+              }
+            : undefined,
+        );
         this.lanes.set(key, { layerId, assetKey, lane });
         return lane;
       });
     this.opening.set(key, { layerId, promise });
     return promise;
+  }
+
+  /**
+   * A hard cut: the lane of `toLayerId` takes over the source of `fromLayerId` (same asset) instead of opening a second
+   * one, and keeps the frames the outgoing lane already decoded from `fromSourceFrame` on. null when the outgoing
+   * lane is not open for this asset, or the incoming layer already has a lane or an open in flight.
+   */
+  handover(fromLayerId: string, toLayerId: string, assetKey: string, fromSourceFrame: number): DecodeLane | null {
+    const toKey = laneKey(toLayerId, assetKey);
+    if (this.lanes.has(toKey) || this.opening.has(toKey)) return null;
+    const fromKey = laneKey(fromLayerId, assetKey);
+    const from = this.lanes.get(fromKey);
+    if (!from) return null;
+    this.releaseLayer(toLayerId, toKey);
+    const next = from.lane.handoverTo(fromSourceFrame);
+    this.lanes.delete(fromKey);
+    this.lanes.set(toKey, { layerId: toLayerId, assetKey, lane: next });
+    this.failures.delete(toKey);
+    this.instrument?.onOpen({ assetKind: 'unknown', openMs: 0, firstFrameMs: 0, reused: true, workerBooted: false, restarts: 0 });
+    return next;
   }
 
   /** The open lane for `(layer, asset)` right now, without opening anything — for the render tick. */
@@ -393,23 +624,37 @@ export class DecoderPool {
   }
 
   private park(assetKey: string, lane: DecodeLane): void {
-    if (this.maxParked === 0) {
+    if (this.maxParked === 0 && !this.wanted.has(assetKey)) {
       lane.dispose();
       return;
     }
     lane.park();
     this.parked.push({ assetKey, lane, at: this.now() });
-    while (this.parked.length > this.maxParked) this.parked.shift()!.lane.dispose();
+    this.trimParked();
+  }
+
+  private trimParked(): void {
+    let unwanted = this.parked.filter((entry) => !this.wanted.has(entry.assetKey)).length;
+    for (let i = 0; i < this.parked.length && unwanted > this.maxParked; ) {
+      if (this.wanted.has(this.parked[i].assetKey)) {
+        i += 1;
+        continue;
+      }
+      this.parked.splice(i, 1)[0].lane.dispose();
+      unwanted -= 1;
+    }
+    while (this.parked.length > MAX_WANTED_PARKED) this.parked.shift()!.lane.dispose();
   }
 
   private expireParked(): void {
     const cutoff = this.now() - this.parkMs;
     for (let i = this.parked.length - 1; i >= 0; i--) {
-      if (this.parked[i].at < cutoff) {
+      if (this.parked[i].at < cutoff && !this.wanted.has(this.parked[i].assetKey)) {
         this.parked[i].lane.dispose();
         this.parked.splice(i, 1);
       }
     }
+    this.trimParked();
   }
 }
 

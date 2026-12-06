@@ -79,7 +79,7 @@ gorun() {
 	else
 		docker run --rm -v "$root:/src" -v "$work:$work" \
 			-v reelforge-go-modcache:/go/pkg/mod -w /src/runner -e GOPROXY=off \
-			golang:1.26-alpine go "$@"
+			golang:1.27-alpine go "$@"
 	fi
 }
 

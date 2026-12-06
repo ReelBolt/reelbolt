@@ -54,3 +54,29 @@ func TestOperatorAlertRefusesBadInputAndBounds(t *testing.T) {
 		t.Errorf("unknown age/backup: %v %q", err, r.Text)
 	}
 }
+
+func TestOperatorAlertPQProbeFailed(t *testing.T) {
+	m := NewSMTPMailer(MailerConfig{PublicBaseURL: "https://reelbolt.ai"})
+	if !ValidAlertKind(AlertPQProbeFailed) {
+		t.Fatal("pq_probe_failed not valid")
+	}
+	r, err := m.Render("ops@example.com", TemplateOperatorAlert, MailData{Alert: &OperatorAlert{
+		Kind: AlertPQProbeFailed, ObservedAt: "2026-12-06 01:00 UTC", AgeHours: -1, Detail: "pq-probe: FAIL", Host: "vm1",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Subject != "ReelBolt alert: post-quantum transport probe failed" {
+		t.Errorf("subject %q", r.Subject)
+	}
+	for _, body := range []string{r.Text, r.HTML} {
+		for _, want := range []string{"vm1", "pq-probe: FAIL", "reelbolt-pq-probe.service"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("missing %q", want)
+			}
+		}
+		if strings.Contains(body, "postgres-backups") || strings.Contains(body, "none found") {
+			t.Error("backup wording leaked")
+		}
+	}
+}
