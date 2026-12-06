@@ -86,4 +86,40 @@ describe('SequentialReader', () => {
     await expect(reader.read(at(1), () => { throw new Error('boom'); })).rejects.toThrow('boom');
     expect(await reader.read(at(2), indexOf)).toBe(2);
   });
+
+  it('restarts an iterator that yielded nothing instead of staying null forever (a decoder not caught up)', async () => {
+    const clip = fakeClip(120);
+    let opens = 0;
+    const reader = new SequentialReader((start) => {
+      opens += 1;
+      if (opens <= 2) return (async function* () {})();
+      return clip.open(start);
+    });
+    expect(await reader.read(at(50), indexOf)).toBe(null);
+    expect(await reader.read(at(50), indexOf)).toBe(50);
+  });
+
+  it('does not reopen the source on every read past a zero-length end', async () => {
+    let opens = 0;
+    const reader = new SequentialReader(() => {
+      opens += 1;
+      return (async function* () {})();
+    });
+    for (let i = 0; i < 10; i += 1) expect(await reader.read(at(50 + i), indexOf)).toBe(null);
+    expect(opens).toBeLessThanOrEqual(8);
+  });
+
+  it('keeps serving frames after transient empty starts early in a clip that has not yet delivered', async () => {
+    const clip = fakeClip(120);
+    let opens = 0;
+    const reader = new SequentialReader((start) => {
+      opens += 1;
+      if (opens <= 4) return (async function* () {})();
+      return clip.open(start);
+    });
+    expect(await reader.read(at(10), indexOf)).toBe(null);
+    expect(await reader.read(at(10), indexOf)).toBe(null);
+    expect(await reader.read(at(10), indexOf)).toBe(10);
+    expect(await reader.read(at(11), indexOf)).toBe(11);
+  });
 });

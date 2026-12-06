@@ -27,7 +27,7 @@ import { ProposalPanel } from '../../panels/ProposalPanel';
 import { phoneMoreToolTabs } from '../../phone/captions-logic';
 import { decodeWhenReady } from '@/lib/editing/audio/decode-when-ready';
 import { useT } from '@/i18n';
-import { LiveMarkersPanel, LiveSubtitlesPanel, LiveStructurePanel, LiveReviewPanel, LiveInspectorPanel, ExtractAudioButton } from '../live-panels';
+import { LiveMarkersPanel, LiveSubtitlesPanel, LiveStructurePanel, LiveReviewPanel, LiveInspectorPanel, ExtractAudioButton, ClipAudioMuteButton } from '../live-panels';
 import type { ShellStateCtx } from '../useShellState';
 
 /** The Media pool views and the Edit page's left and right tab groups. A view hook: it returns elements and keeps no state. */
@@ -220,19 +220,22 @@ export function useSidePanelsView(ctx: ShellStateCtx) {
           projectId={projectId}
           onActivateViewerTool={activateViewerTool}
           unplacedAnchors={save.unplacedAnchors}
-          mediaClipActions={(item, trackKind) =>
-            trackKind === 'video' ? (
-              <ExtractAudioButton
-                silent={(() => {
-                  const ref = mediaRefOf(item.assetRef);
-                  const source = ref ? pool?.find((p) => p.mediaRef === ref) : undefined;
-                  return source ? hasAudioStream(source) === false : false;
-                })()}
-                disabled={readOnly || Boolean(item.hold)}
-                onExtract={() => extractAudio(item.id)}
-              />
-            ) : null
-          }
+          mediaClipActions={(item, trackKind) => (
+            <Stack gap={4}>
+              <ClipAudioMuteButton clip={item} readOnly={readOnly} onSet={(next) => onSetProperty(item.id, 'audio', next, next === 'muted' ? tx('muteAudio') : tx('unmuteAudio'))} />
+              {trackKind === 'video' ? (
+                <ExtractAudioButton
+                  silent={(() => {
+                    const ref = mediaRefOf(item.assetRef);
+                    const source = ref ? pool?.find((p) => p.mediaRef === ref) : undefined;
+                    return source ? hasAudioStream(source) === false : false;
+                  })()}
+                  disabled={readOnly || Boolean(item.hold)}
+                  onExtract={() => extractAudio(item.id)}
+                />
+              ) : null}
+            </Stack>
+          )}
         />
       ),
     },

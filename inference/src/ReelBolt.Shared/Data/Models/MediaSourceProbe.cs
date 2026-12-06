@@ -46,7 +46,8 @@ public sealed record MediaSourceProbe(
     string? PixFmt = null,
     int? BitDepth = null,
     string? Make = null,
-    string? Model = null)
+    string? Model = null,
+    string? AlphaModeTag = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 

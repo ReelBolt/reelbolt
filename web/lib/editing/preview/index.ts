@@ -12,6 +12,7 @@
  */
 
 import type { EditTimeline, MediaClip } from '../types';
+import type { MediaProbe } from '../media/types';
 import { createFallbackPreviewSession, FALLBACK_REASON } from './fallback-session';
 import { createLivePreviewSession, type LiveSessionOptions } from './live-session';
 import { probeGl, resetGlProbe } from './gl-probe';
@@ -38,9 +39,15 @@ export { createFallbackPreviewSession, FALLBACK_REASON } from './fallback-sessio
 export interface CreatePreviewSessionOptions {
   canvas: HTMLCanvasElement | null;
   video: HTMLVideoElement | null;
+  /** The element the fallback session draws a still image in (its `<video>` cannot show one). */
+  image?: HTMLImageElement | null;
   getDoc(): EditTimeline;
   flags: FlagsFor;
   proxyUrlFor(clip: MediaClip): string | null;
+  /** Whether a clip's source is a still image: the live session decodes it once with `createImageBitmap`. */
+  isStillClip?(clip: MediaClip): boolean;
+  /** The clip's media probe when known (occlusion culling and the alpha hit test read it). */
+  probeFor?(clip: MediaClip): MediaProbe | null;
   /** The picture's url when it differs from the sound's (a stabilised clip plays the stabilised proxy's picture, the source's sound). Live preview only. */
   pictureUrlFor?(clip: MediaClip): string | null;
   playbackResolution?: 'full' | 'half' | 'quarter';
@@ -50,7 +57,7 @@ export interface CreatePreviewSessionOptions {
   forceKind?: 'live' | 'fallback';
   /** "Try live preview again": ask the browser afresh whether WebGL2 works (the user may have turned graphics acceleration on). */
   reprobe?: boolean;
-  live?: Partial<Pick<LiveSessionOptions, 'openSource' | 'poolConfig' | 'audioContext' | 'requestFrame' | 'cancelFrame' | 'now' | 'getGradeBypass' | 'segmentationTracksFor' | 'maskPreviewUrlFor' | 'sourceWidthFor' | 'inputStageFor' | 'getViewingLut' | 'gradeLutFor' | 'adaptive'>>;
+  live?: Partial<Pick<LiveSessionOptions, 'openSource' | 'poolConfig' | 'audioContext' | 'requestFrame' | 'cancelFrame' | 'now' | 'getGradeBypass' | 'getPlayRange' | 'segmentationTracksFor' | 'maskPreviewUrlFor' | 'sourceWidthFor' | 'inputStageFor' | 'getViewingLut' | 'gradeLutFor' | 'adaptive'>>;
 }
 
 export function hasWebCodecs(): boolean {
@@ -80,6 +87,8 @@ export function createPreviewSession(options: CreatePreviewSessionOptions): Prev
       flags: options.flags,
       proxyUrlFor: options.proxyUrlFor,
       pictureUrlFor: options.pictureUrlFor,
+      isStillClip: options.isStillClip,
+      probeFor: options.probeFor,
       playbackResolution: options.playbackResolution,
       fitDisplay: options.fitDisplay,
       ...options.live,
@@ -106,6 +115,8 @@ export function createPreviewSession(options: CreatePreviewSessionOptions): Prev
     }
     return createFallbackPreviewSession({
       video: options.video,
+      image: options.image,
+      isStillClip: options.isStillClip,
       getDoc: options.getDoc,
       flags: options.flags,
       proxyUrlFor: options.proxyUrlFor,

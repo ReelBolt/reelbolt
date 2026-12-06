@@ -44,6 +44,14 @@ public interface IImageDocumentCommands
     /// <summary>Create a picture document from one of the project's images, with that image as its base layer.</summary>
     Task<ImageCommandOutcome> CreateDocumentAsync(Guid projectId, CreateEditImageDocumentRequest request, CancellationToken ct);
 
+    /// <summary>One picture document with its layers, as the editor reads it.</summary>
+    Task<ImageCommandOutcome> GetDocumentAsync(Guid projectId, Guid documentId, CancellationToken ct) =>
+        Task.FromResult(new ImageCommandOutcome(404, null));
+
+    /// <summary>A layer's own pixels as the editor serves them (the stream, or its refusal).</summary>
+    Task<Microsoft.AspNetCore.Mvc.IActionResult> GetLayerImageAsync(Guid projectId, Guid documentId, Guid layerId, CancellationToken ct) =>
+        Task.FromResult<Microsoft.AspNetCore.Mvc.IActionResult>(new Microsoft.AspNetCore.Mvc.NotFoundResult());
+
     Task<ImageCommandOutcome> CreateTextLayerAsync(Guid projectId, Guid documentId, CreateTextLayerRequest request, CancellationToken ct);
 
     Task<ImageCommandOutcome> UpdateLayerAsync(Guid projectId, Guid documentId, Guid layerId, UpdateEditImageLayerRequest request, CancellationToken ct);
@@ -72,6 +80,44 @@ public interface IImageDocumentCommands
     /// <c>assets/upload-url</c> issues for the document, with the same 24-hour retention mark, and return the key.
     /// </summary>
     Task<string> StoreMaskAsync(Guid projectId, Guid organizationId, Guid documentId, byte[] png, CancellationToken ct);
+
+    /// <summary>Every picture of the project, newest first, without layers.</summary>
+    Task<ImageCommandOutcome> ListDocumentsAsync(Guid projectId, CancellationToken ct) =>
+        Task.FromResult(new ImageCommandOutcome(501, null));
+
+    /// <summary>A copy of a picture ("Copy of ..."), its layer images copied under the new picture.</summary>
+    Task<ImageCommandOutcome> DuplicateDocumentAsync(Guid projectId, Guid documentId, CancellationToken ct) =>
+        Task.FromResult(new ImageCommandOutcome(501, null));
+
+    /// <summary>Deletes a picture and its layers the way the editor does (a soft delete the retention sweep later reclaims).</summary>
+    Task<ImageCommandOutcome> DeleteDocumentAsync(Guid projectId, Guid documentId, CancellationToken ct) =>
+        Task.FromResult(new ImageCommandOutcome(501, null));
+
+    /// <summary>Places one of the project's images as the top layer.</summary>
+    Task<ImageCommandOutcome> CreateLayerFromFileAsync(Guid projectId, Guid documentId, CreateImageLayerFromFileRequest request, CancellationToken ct) =>
+        Task.FromResult(new ImageCommandOutcome(501, null));
+
+    /// <summary>Replaces a layer's matte with a PNG, the editor's own action (size, format and revision checks included).</summary>
+    Task<ImageCommandOutcome> PutLayerMatteAsync(Guid projectId, Guid documentId, Guid layerId, byte[] png, int? baseRevision, CancellationToken ct) =>
+        Task.FromResult(new ImageCommandOutcome(501, null));
+
+    Task<ImageCommandOutcome> DeleteLayerMatteAsync(Guid projectId, Guid documentId, Guid layerId, int? baseRevision, CancellationToken ct) =>
+        Task.FromResult(new ImageCommandOutcome(501, null));
+
+    Task<ImageCommandOutcome> ListExportsAsync(Guid projectId, Guid documentId, CancellationToken ct) =>
+        Task.FromResult(new ImageCommandOutcome(501, null));
+
+    /// <summary>
+    /// Stages a rendered picture the way <c>assets/upload-url</c> would (same key shape, same retention mark) and registers it
+    /// as an export of the document through the editor's own export action.
+    /// </summary>
+    Task<ImageCommandOutcome> CreateExportAsync(
+        Guid projectId, Guid organizationId, Guid documentId, byte[] image, string contentType, int width, int height, string? fileName, CancellationToken ct) =>
+        Task.FromResult(new ImageCommandOutcome(501, null));
+
+    /// <summary>How many pictures show a project file's photo.</summary>
+    Task<ImageCommandOutcome> GetPictureUsageAsync(Guid projectId, Guid fileId, CancellationToken ct) =>
+        Task.FromResult(new ImageCommandOutcome(501, null));
 }
 
 /// <summary>
@@ -96,6 +142,12 @@ public sealed class ControllerImageDocumentCommands : IImageDocumentCommands
 
     public async Task<ImageCommandOutcome> CreateDocumentAsync(Guid projectId, CreateEditImageDocumentRequest request, CancellationToken ct) =>
         From(await Controller<EditImageDocumentsController>().Create(projectId, request, ct));
+
+    public async Task<ImageCommandOutcome> GetDocumentAsync(Guid projectId, Guid documentId, CancellationToken ct) =>
+        From(await Controller<EditImageDocumentsController>().Get(projectId, documentId, ct));
+
+    public Task<Microsoft.AspNetCore.Mvc.IActionResult> GetLayerImageAsync(Guid projectId, Guid documentId, Guid layerId, CancellationToken ct) =>
+        Controller<EditImageDocumentsController>().GetLayerImage(projectId, documentId, layerId, ct);
 
     public async Task<ImageCommandOutcome> CreateTextLayerAsync(Guid projectId, Guid documentId, CreateTextLayerRequest request, CancellationToken ct) =>
         From(await Controller<EditImageDocumentsController>().CreateTextLayer(projectId, documentId, request, ct));
@@ -124,21 +176,25 @@ public sealed class ControllerImageDocumentCommands : IImageDocumentCommands
     public async Task<ImageCommandOutcome> SegmentSubjectAsync(Guid projectId, Guid documentId, SegmentSubjectRequest request, CancellationToken ct) =>
         From(await Controller<EditImageDocumentsController>().SegmentSubject(projectId, documentId, request, ct));
 
-    public async Task<string> StoreMaskAsync(Guid projectId, Guid organizationId, Guid documentId, byte[] png, CancellationToken ct)
+    public Task<string> StoreMaskAsync(Guid projectId, Guid organizationId, Guid documentId, byte[] png, CancellationToken ct) =>
+        StoreEditorObjectAsync(projectId, organizationId, documentId, "mask", ".png", "image/png", png, ct);
+
+    private async Task<string> StoreEditorObjectAsync(
+        Guid projectId, Guid organizationId, Guid documentId, string purpose, string extension, string contentType, byte[] bytes, CancellationToken ct)
     {
         IAmazonS3 s3 = _services.GetRequiredService<IAmazonS3>();
         IConfiguration configuration = _services.GetRequiredService<IConfiguration>();
         InferenceApiDbContext db = _services.GetRequiredService<InferenceApiDbContext>();
 
-        string key = $"{EditImageDocumentSupport.EditorPrefix(projectId, documentId)}mask-{Guid.NewGuid()}.png";
-        using (MemoryStream body = new(png, writable: false))
+        string key = $"{EditImageDocumentSupport.EditorPrefix(projectId, documentId)}{purpose}-{Guid.NewGuid()}{extension}";
+        using (MemoryStream body = new(bytes, writable: false))
         {
             PutObjectRequest put = new()
             {
                 BucketName = configuration["MinIO:BucketName"] ?? "reelforge",
                 Key = key,
                 InputStream = body,
-                ContentType = "image/png",
+                ContentType = contentType,
                 AutoCloseStream = false
             };
             put.Metadata["category"] = "agentFiles";
@@ -160,12 +216,59 @@ public sealed class ControllerImageDocumentCommands : IImageDocumentCommands
         return key;
     }
 
-    private T Controller<T>() where T : ControllerBase
+    public async Task<ImageCommandOutcome> ListDocumentsAsync(Guid projectId, CancellationToken ct) =>
+        From(await Controller<EditImageDocumentsController>().List(projectId, ct));
+
+    public async Task<ImageCommandOutcome> DuplicateDocumentAsync(Guid projectId, Guid documentId, CancellationToken ct) =>
+        From(await Controller<EditImageDocumentsController>().Duplicate(projectId, documentId, ct));
+
+    public async Task<ImageCommandOutcome> DeleteDocumentAsync(Guid projectId, Guid documentId, CancellationToken ct) =>
+        From(await Controller<EditImageDocumentsController>().Delete(projectId, documentId, ct));
+
+    public async Task<ImageCommandOutcome> CreateLayerFromFileAsync(
+        Guid projectId, Guid documentId, CreateImageLayerFromFileRequest request, CancellationToken ct) =>
+        From(await Controller<EditImageDocumentsController>().CreateImageLayerFromFile(projectId, documentId, request, ct));
+
+    public async Task<ImageCommandOutcome> PutLayerMatteAsync(
+        Guid projectId, Guid documentId, Guid layerId, byte[] png, int? baseRevision, CancellationToken ct)
+    {
+        EditImageDocumentsController controller = Controller<EditImageDocumentsController>(isolated: true);
+        controller.Request.Body = new MemoryStream(png, writable: false);
+        controller.Request.ContentLength = png.LongLength;
+        controller.Request.ContentType = "image/png";
+        return From(await controller.PutLayerMatte(projectId, documentId, layerId, baseRevision, ct));
+    }
+
+    public async Task<ImageCommandOutcome> DeleteLayerMatteAsync(
+        Guid projectId, Guid documentId, Guid layerId, int? baseRevision, CancellationToken ct) =>
+        From(await Controller<EditImageDocumentsController>().DeleteLayerMatte(projectId, documentId, layerId, baseRevision, ct));
+
+    public async Task<ImageCommandOutcome> ListExportsAsync(Guid projectId, Guid documentId, CancellationToken ct) =>
+        From(await Controller<EditImageAssetsController>().ListExports(projectId, documentId, ct));
+
+    public async Task<ImageCommandOutcome> CreateExportAsync(
+        Guid projectId, Guid organizationId, Guid documentId, byte[] image, string contentType, int width, int height, string? fileName, CancellationToken ct)
+    {
+        if (!EditImageDocumentSupport.ExportFormats.TryGetValue(contentType, out string? extension))
+            return new ImageCommandOutcome(400, JsonSerializer.SerializeToElement(new { message = $"an export is one of: {string.Join(", ", EditImageDocumentSupport.ExportFormats.Keys)}." }));
+
+        string key = await StoreEditorObjectAsync(projectId, organizationId, documentId, "export", extension, contentType.ToLowerInvariant(), image, ct);
+        return From(await Controller<EditImageAssetsController>().CreateExport(
+            projectId, documentId, new CreateEditImageExportRequest(key, width, height, fileName), ct));
+    }
+
+    public async Task<ImageCommandOutcome> GetPictureUsageAsync(Guid projectId, Guid fileId, CancellationToken ct) =>
+        From(await Controller<ProjectFilesController>().GetPictureUsage(projectId, fileId, ct));
+
+    private T Controller<T>(bool isolated = false) where T : ControllerBase
     {
         T controller = ActivatorUtilities.CreateInstance<T>(_services);
+        Microsoft.AspNetCore.Http.HttpContext? live = _httpContext?.HttpContext;
         controller.ControllerContext = new ControllerContext
         {
-            HttpContext = _httpContext?.HttpContext ?? new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = _services }
+            HttpContext = isolated
+                ? new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = live?.RequestServices ?? _services, User = live?.User ?? new System.Security.Claims.ClaimsPrincipal() }
+                : live ?? new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = _services }
         };
         return controller;
     }

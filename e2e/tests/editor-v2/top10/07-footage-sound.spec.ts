@@ -21,22 +21,24 @@ import { knownFailure } from '../expected-failures';
  *   3. clipA inserted from the media pool ("Insert at playhead") onto a blank timeline plays its sound;
  *   4. (desktop) a render of that timeline has clipA's sound: the downloaded file's mean volume over 0.5-2.5 s
  *      (clipA's tone, before its first silent gap at 3.0 s) is above -60 dB (host ffmpeg volumedetect).
- * "clipA's sound started" = an AudioBufferSourceNode.start of a buffer as long as clipA (12 s; the seeded
- * tone.wav under it is 5 s, clipB 8 s), or an unmuted media element .play() of a 12 s source. clipA is
+ * "clipA's sound started" = an AudioBufferSourceNode.start of any buffer but the seeded tone.wav's (its whole 5 s
+ * file), or an unmuted media element .play(). The preview decodes only the stretch of a source a clip uses, so a
+ * clip's sound is not told apart by its file's length (clipA's file is 12 s, its stretch here about 5.5 s). clipA is
  * used, not clipB, because frames past ~150 are off screen on a phone's timeline.
  */
 const INSTRUMENT = `(() => {
-  const log = (window.__e2eAudio = { started: [] });
+  const log = (window.__e2eAudio = { started: [], contexts: [], decoded: [] });
   const AC = window.AudioContext;
   if (AC) window.AudioContext = class extends AC {
-    constructor(...a) { super(...a); const make = this.createBufferSource.bind(this);
+    constructor(...a) { super(...a); log.contexts.push(this); const cb = this.createBuffer.bind(this); this.createBuffer = (...x) => { log.decoded.push(x[1] / x[2]); return cb(...x); }; const make = this.createBufferSource.bind(this);
       this.createBufferSource = () => { const n = make(); const s = n.start.bind(n); n.start = (...x) => { log.started.push(n.buffer ? n.buffer.duration : -1); return s(...x); }; return n; }; }
   };
   const play = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function (...a) { if (!this.muted && this.volume > 0) log.started.push(this.duration); return play.apply(this, a); };
 })();`;
 
-const CLIP_A_SEC = 12;
+/** The seeded tone.wav is decoded whole: 5 s. Any other source that starts under these timelines is the footage's own sound. */
+const TONE_SEC = 5;
 /** Durations of every source started so far. */
 const startedDurations = (ed: EditorPage) =>
   ed.page.evaluate(() => (window as unknown as { __e2eAudio: { started: number[] } }).__e2eAudio.started.slice());
@@ -50,12 +52,25 @@ async function waitClipAProbe(seed: Seed): Promise<void> {
   }, { message: 'clipA carries its ingest probe', timeout: 120_000, intervals: [2000] }).toBe(true);
 }
 
+/** Footage sound is decoded in the background once a clip with sound is on the timeline; Play is pressed after that, as a person's first press would be. */
+const waitSoundDecoded = (ed: EditorPage) =>
+  expect.poll(() => ed.page.evaluate((tone) => (window as unknown as { __e2eAudio: { decoded: number[] } }).__e2eAudio.decoded.filter((d) => Math.abs(d - tone) > 0.1).length, TONE_SEC), { message: 'the footage sound was decoded by the preview', timeout: 120_000 }).toBeGreaterThan(0);
+
+const audioReport = (ed: EditorPage) =>
+  ed.page.evaluate(() => {
+    const log = (window as unknown as { __e2eAudio: { started: number[]; contexts: AudioContext[]; decoded: number[] } }).__e2eAudio;
+    return { started: log.started.slice(), decoded: log.decoded.map((d) => d.toFixed(2)), contexts: log.contexts.map((c) => `${c.state}@${c.currentTime.toFixed(2)}s`) };
+  });
+
 async function playExpectingClipASound(ed: EditorPage, frame: number, message: string): Promise<void> {
+  await waitSoundDecoded(ed);
   await ed.seek(frame);
   const before = (await startedDurations(ed)).length;
   await ed.tap(ed.testId('transport-play'));
   try {
-    await expect.poll(async () => (await startedDurations(ed)).slice(before).some((d) => Math.abs(d - CLIP_A_SEC) < 0.5), { message, timeout: 8000 }).toBe(true);
+    await expect.poll(async () => (await startedDurations(ed)).slice(before).some((d) => Math.abs(d - TONE_SEC) > 0.1), { message, timeout: 8000 })
+      .toBe(true)
+      .catch(async (error: Error) => { throw new Error(`${error.message}\naudio at the failure (${before} sources had started before play): ${JSON.stringify(await audioReport(ed))}`); });
   } finally {
     await ed.tap(ed.testId('transport-play'));
   }
@@ -73,7 +88,7 @@ test('TOP10-07 P3-VIEW-03 playing a video clip with sound starts its audio', asy
   expect(seedStep, 'the derush timeline names the render it was made from').toBeTruthy();
   const fromRender = await api.createTimeline(projectId, `rem-TOP10-07-${test.info().project.name}`, seedStep!);
   const derush = await openEditor(fromRender.id);
-  await playExpectingClipASound(derush, 15, 'the render-seeded timeline plays clipA\'s own sound (a 12 s source started)');
+  await playExpectingClipASound(derush, 15, 'the render-seeded timeline plays clipA\'s own sound (a source other than the tone started)');
 
   // 2. Footage placed picture-only: "Extract audio" on clipA, then clipA's own sound plays.
   const ed = await openEditor(await freshTimeline('seeded'));
@@ -84,7 +99,7 @@ test('TOP10-07 P3-VIEW-03 playing a video clip with sound starts its audio', asy
     (tl) => tl.document.tracks.filter((t) => t.kind === 'audio').some((t) => t.items.some((i) => i.assetRef?.projectFileId === files.clipA)),
     'Extract audio put clipA\'s sound on an audio track',
   );
-  await playExpectingClipASound(ed, SEEDED_LAYOUT.clipA[0] + 15, 'clipA\'s own sound started after Extract audio (a 12 s source started)');
+  await playExpectingClipASound(ed, SEEDED_LAYOUT.clipA[0] + 15, 'clipA\'s own sound started after Extract audio (a source other than the tone started)');
 });
 
 test('TOP10-07 P3-VIEW-03 footage inserted from the media pool plays its sound, and its render is not silent', async ({ page, seed, openEditor, freshTimeline }, testInfo) => {
@@ -120,7 +135,7 @@ test('TOP10-07 P3-VIEW-03 footage inserted from the media pool plays its sound, 
   const sound = placed.document.tracks.filter((t) => t.kind === 'audio').flatMap((t) => t.items).find((i) => i.assetRef?.projectFileId === files.clipA)!;
   await ed.workspace('edit');
   await ed.showTimeline();
-  await playExpectingClipASound(ed, sound.recordIn + 15, 'clipA inserted from the pool plays its own sound (a 12 s source started)');
+  await playExpectingClipASound(ed, sound.recordIn + 15, 'clipA inserted from the pool plays its own sound (a source other than the tone started)');
 
   // 4. The render of that timeline carries clipA's sound (a free ffmpeg render on the local stack).
   if (testInfo.project.name !== 'desktop') return;

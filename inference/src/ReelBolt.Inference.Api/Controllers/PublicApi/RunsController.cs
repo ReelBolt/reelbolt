@@ -73,6 +73,8 @@ public sealed class RunsController(
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
+    [PublicOperationId("workflows.estimate")]
+    [PublicApiExample(200, """{"low":1.5,"high":1.5,"typical":1.5,"required":1.5,"balance":1.5,"affordable":true,"keyBudget":{"window":"example","remaining":1.5}}""", Request = """{"outputResolution":"example","videoFileIds":["3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23"]}""")]
     [HttpPost("projects/{projectId:guid}/workflows/{workflowId:guid}/estimate")]
     // Accepted by Security (L16): a POST that changes no state, so runs.read is the right scope.
     [RequireScope(ApiScopes.RunsRead)]
@@ -103,6 +105,8 @@ public sealed class RunsController(
             value.Affordable, await KeyBudgetAsync(ct)));
     }
 
+    [PublicOperationId("runs.create")]
+    [PublicApiExample(201, """{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","workflowId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","status":"ok","initiator":"example","startedAt":"2026-12-06T10:00:00Z","finishedAt":"2026-12-06T10:00:00Z","credits":{"charged":1.5,"held":1.5},"failure":{"code":"example","message":"Example text"},"steps":[{"order":1,"type":"example","name":"Example","status":"ok","startedAt":"2026-12-06T10:00:00Z","finishedAt":"2026-12-06T10:00:00Z","failureCode":"example"}],"mediaEgress":{"allowed":true,"steps":[{"stepName":"example","sends":"example"}]}}""", Request = """{"userRequest":"example","styleId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","stylePresetKey":"example","style":{"pacing":"Slow","storytelling":"Chronological","editing":"JumpCuts","tone":"Calm","captions":"Clean","color":"Natural","music":"Low","graphics":"None","notes":"example","language":"example","dynamics":"Calm"},"outputFormat":"mp4","outputResolution":"example","acceptEstimateCredits":1.5,"briefFileId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","brief":{"language":"example","sourceLanguage":"example","lengthSec":1,"format":"mp4","resolution":"example","stylePreset":"example","styleId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","style":{"pacing":"Slow","storytelling":"Chronological","editing":"JumpCuts","tone":"Calm","captions":"Clean","color":"Natural","music":"Low","graphics":"None","notes":"example","language":"example","dynamics":"Calm"},"tone":"Calm","designSystem":"example","voice":{"mode":"None","projectVoiceId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","libraryVoiceId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23"},"sourceFiles":[{"role":"Video","fileIds":["3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23"]}],"notes":"example","overlayCardAudio":"example","avatar":{"avatarId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23"},"inputs":{},"pace":"example"}}""")]
     [HttpPost("projects/{projectId:guid}/workflows/{workflowId:guid}/runs")]
     [Idempotent]
     [RequireScope(ApiScopes.RunsExecute)]
@@ -116,13 +120,16 @@ public sealed class RunsController(
     public async Task<ActionResult> Start(
         Guid projectId, Guid workflowId, [FromBody] PublicStartRunRequest? body, CancellationToken ct)
     {
-        if (keyContext.KeyId is not Guid keyId)
+        Guid? keyId = keyContext.KeyId;
+        Guid? oauthFamilyId = keyContext.OAuthFamilyId;
+        if (keyId is null && oauthFamilyId is null)
             return PublicError(StatusCodes.Status401Unauthorized, PublicApiErrorCodes.ApiKeyRequired, PublicApiErrorCodes.ApiKeyRequiredMessage);
+        Guid credentialId = keyId ?? oauthFamilyId!.Value;
 
         // S-M1b: with an Idempotency-Key every start of this key+key pair names one deterministic run, so a retry
         // after a lost response finds it instead of starting a second.
         string? correlationId = PublicIdempotency.KeyOf(HttpContext) is { } idempotencyKey
-            ? PublicIdempotency.CorrelationId(keyId, idempotencyKey)
+            ? PublicIdempotency.CorrelationId(credentialId, idempotencyKey)
             : null;
         RunStartOutcome outcome = await startService.StartAsync(projectId, workflowId, body, keyId, correlationId,
             onStarted: (_, _) =>
@@ -130,7 +137,7 @@ public sealed class RunsController(
                 // The run is committed: a later exception must not abandon the key and let a replay start another.
                 PublicIdempotency.MarkCommitted(HttpContext);
                 return Task.CompletedTask;
-            }, ct);
+            }, ct, oauthFamilyId, keyContext.Scopes);
         if (outcome.Refusal is { } refusal) return PublicRefusal(refusal);
         if (outcome.Started is { } started)
         {
@@ -158,6 +165,7 @@ public sealed class RunsController(
         {
             Id = Guid.NewGuid(),
             ApiKeyId = keyId,
+            OAuthFamilyId = oauthFamilyId,
             OrganizationId = currentUser.OrganizationId ?? Guid.Empty,
             ProjectId = projectId,
             WorkflowId = workflowId,
@@ -176,9 +184,9 @@ public sealed class RunsController(
         if (db.Database.IsNpgsql())
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            string lockKey = "apiqueue:" + keyId.ToString("D");
+            string lockKey = "apiqueue:" + credentialId.ToString("D");
             await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext({lockKey}))", ct);
-            queued = await CountQueuedAsync(keyId, ct);
+            queued = await CountQueuedAsync(keyId, oauthFamilyId, ct);
             if (queued < maxQueued)
             {
                 db.ApiRunRequests.Add(row);
@@ -190,7 +198,7 @@ public sealed class RunsController(
         }
         else
         {
-            queued = await CountQueuedAsync(keyId, ct);
+            queued = await CountQueuedAsync(keyId, oauthFamilyId, ct);
             if (queued < maxQueued)
             {
                 db.ApiRunRequests.Add(row);
@@ -212,10 +220,13 @@ public sealed class RunsController(
         return StatusCode(StatusCodes.Status202Accepted, new PublicQueuedRunView(row.Id, ApiRunRequest.Queued, estimatedStartAt, projectId, workflowId));
     }
 
-    private Task<int> CountQueuedAsync(Guid keyId, CancellationToken ct) =>
+    private Task<int> CountQueuedAsync(Guid? keyId, Guid? oauthFamilyId, CancellationToken ct) =>
         db.ApiRunRequests.CountAsync(
-            r => r.ApiKeyId == keyId && (r.Status == ApiRunRequest.Queued || r.Status == ApiRunRequest.Starting), ct);
+            r => (keyId != null ? r.ApiKeyId == keyId : r.OAuthFamilyId == oauthFamilyId)
+                && (r.Status == ApiRunRequest.Queued || r.Status == ApiRunRequest.Starting), ct);
 
+    [PublicOperationId("runs.list")]
+    [PublicApiExample(200, """{"data":[{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","workflowId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","status":"ok","initiator":"example","startedAt":"2026-12-06T10:00:00Z","finishedAt":"2026-12-06T10:00:00Z","credits":{"charged":1.5,"held":1.5},"failure":{"code":"example","message":"Example text"}}],"nextCursor":"eyJ2IjoxfQ"}""")]
     [HttpGet("projects/{projectId:guid}/runs")]
     [RequireScope(ApiScopes.RunsRead)]
     [ProducesResponseType(typeof(PublicApiPage<PublicRunSummaryView>), StatusCodes.Status200OK)]
@@ -280,6 +291,8 @@ public sealed class RunsController(
         return Ok(new PublicApiPage<PublicRunSummaryView>(data, next));
     }
 
+    [PublicOperationId("runs.get")]
+    [PublicApiExample(200, """{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","workflowId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","status":"ok","initiator":"example","startedAt":"2026-12-06T10:00:00Z","finishedAt":"2026-12-06T10:00:00Z","credits":{"charged":1.5,"held":1.5},"failure":{"code":"example","message":"Example text"},"steps":[{"order":1,"type":"example","name":"Example","status":"ok","startedAt":"2026-12-06T10:00:00Z","finishedAt":"2026-12-06T10:00:00Z","failureCode":"example"}],"mediaEgress":{"allowed":true,"steps":[{"stepName":"example","sends":"example"}]}}""")]
     [HttpGet("projects/{projectId:guid}/runs/{runId:guid}")]
     [RequireScope(ApiScopes.RunsRead)]
     [ProducesResponseType(typeof(PublicRunView), StatusCodes.Status200OK)]
@@ -294,11 +307,13 @@ public sealed class RunsController(
         return view is null ? PublicError(StatusCodes.Status404NotFound, PublicApiErrorCodes.NotFound, "Run not found.") : Ok(view);
     }
 
+    [PublicOperationId("runs.stop")]
+    [PublicApiExample(200, """{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","workflowId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","status":"ok","initiator":"example","startedAt":"2026-12-06T10:00:00Z","finishedAt":"2026-12-06T10:00:00Z","credits":{"charged":1.5,"held":1.5},"failure":{"code":"example","message":"Example text"},"steps":[{"order":1,"type":"example","name":"Example","status":"ok","startedAt":"2026-12-06T10:00:00Z","finishedAt":"2026-12-06T10:00:00Z","failureCode":"example"}],"mediaEgress":{"allowed":true,"steps":[{"stepName":"example","sends":"example"}]}}""")]
     [HttpPost("projects/{projectId:guid}/runs/{runId:guid}/stop")]
     [Idempotent]
     [RequireScope(ApiScopes.RunsExecute)]
     [ProducesResponseType(typeof(PublicRunView), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(typeof(PublicRunView), StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
@@ -314,11 +329,13 @@ public sealed class RunsController(
         return await ControlResultAsync(result, projectId, runId, ct);
     }
 
+    [PublicOperationId("runs.resume")]
+    [PublicApiExample(200, """{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","workflowId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","status":"ok","initiator":"example","startedAt":"2026-12-06T10:00:00Z","finishedAt":"2026-12-06T10:00:00Z","credits":{"charged":1.5,"held":1.5},"failure":{"code":"example","message":"Example text"},"steps":[{"order":1,"type":"example","name":"Example","status":"ok","startedAt":"2026-12-06T10:00:00Z","finishedAt":"2026-12-06T10:00:00Z","failureCode":"example"}],"mediaEgress":{"allowed":true,"steps":[{"stepName":"example","sends":"example"}]}}""", Request = """{"acceptEstimateCredits":1.5}""")]
     [HttpPost("projects/{projectId:guid}/runs/{runId:guid}/resume")]
     [Idempotent]
     [RequireScope(ApiScopes.RunsExecute)]
     [ProducesResponseType(typeof(PublicRunView), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(typeof(PublicRunView), StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status402PaymentRequired)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -335,11 +352,13 @@ public sealed class RunsController(
                 ?? new OkResult(), ct);
     }
 
+    [PublicOperationId("runs.retry")]
+    [PublicApiExample(200, """{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","workflowId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","status":"ok","initiator":"example","startedAt":"2026-12-06T10:00:00Z","finishedAt":"2026-12-06T10:00:00Z","credits":{"charged":1.5,"held":1.5},"failure":{"code":"example","message":"Example text"},"steps":[{"order":1,"type":"example","name":"Example","status":"ok","startedAt":"2026-12-06T10:00:00Z","finishedAt":"2026-12-06T10:00:00Z","failureCode":"example"}],"mediaEgress":{"allowed":true,"steps":[{"stepName":"example","sends":"example"}]}}""", Request = """{"acceptEstimateCredits":1.5}""")]
     [HttpPost("projects/{projectId:guid}/runs/{runId:guid}/retry")]
     [Idempotent]
     [RequireScope(ApiScopes.RunsExecute)]
     [ProducesResponseType(typeof(PublicRunView), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(typeof(PublicRunView), StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status402PaymentRequired)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -474,9 +493,11 @@ public sealed class RunsController(
     /// </summary>
     private async Task<bool> IsOwnedByThisOrganizationsServiceAccountAsync(Guid? initiator, CancellationToken ct)
     {
-        if (initiator is not Guid userId || keyContext.KeyId is not Guid keyId) return false;
-        return await db.ApiKeys.IgnoreQueryFilters().AsNoTracking()
-            .AnyAsync(k => k.Id == keyId && k.ServiceUserId == userId, ct);
+        if (initiator is not Guid userId) return false;
+        if (keyContext.KeyId is Guid keyId)
+            return await db.ApiKeys.IgnoreQueryFilters().AsNoTracking()
+                .AnyAsync(k => k.Id == keyId && k.ServiceUserId == userId, ct);
+        return keyContext.IsOAuth && userId == currentUser.UserId;
     }
 
     /// <summary>The dashboard's own controller, in this request's context (same user, same project access).</summary>

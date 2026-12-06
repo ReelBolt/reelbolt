@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -570,8 +571,32 @@ public class EditTimelinesController : ControllerBase
         }
 
         document = PreserveSeedWarning(timeline, document);
-        document = await TimelineAnchorAttachment.ReconcileAsync(_db, projectId, document, ct);
+        IReadOnlyCollection<Guid> placedClips = [.. (await TimelineAudioCompanion.WithoutKnownClipsAsync(
+            _db, id, TimelineAudioCompanion.PlacedClipIds(request.Ops), ct)).Union(TimelineAudioCompanion.ReplacedClipIds(request.Ops))];
+        TimelineAudioCompanion.Result companions = await TimelineAnchorAttachment.ReconcileWithAudioAsync(
+            _db, projectId, document, placedClips,
+            ReelBolt.Shared.Editing.TimelineEditOrigin.Human, ct);
+        document = companions.Document;
+        if (companions.Ops.Count > 0) opsJson = AppendOps(opsJson, companions.Ops);
         documentJson = SerializeDocument(document);
+
+        if (Encoding.UTF8.GetByteCount(documentJson) > MaxDocumentBytes)
+        {
+            return StatusCode(StatusCodes.Status413PayloadTooLarge, new
+            {
+                message = $"the serialized document exceeds the {MaxDocumentBytes}-byte limit",
+                maxDocumentBytes = MaxDocumentBytes
+            });
+        }
+
+        if (Encoding.UTF8.GetByteCount(opsJson) > MaxOpsBytes)
+        {
+            return StatusCode(StatusCodes.Status413PayloadTooLarge, new
+            {
+                message = $"the serialized ops exceed the {MaxOpsBytes}-byte limit",
+                maxOpsBytes = MaxOpsBytes
+            });
+        }
 
         EditTimelineValidationContext context = await BuildValidationContextAsync(projectId, document, ct);
         ValidationResult validation = EditTimelineValidator.Validate(document, context);
@@ -4125,6 +4150,15 @@ public class EditTimelinesController : ControllerBase
         ops is { } element && element.ValueKind is not JsonValueKind.Undefined and not JsonValueKind.Null
             ? element.GetRawText()
             : "[]";
+
+    /// <summary>The stored ops plus the server-derived ops (a companion placement), so undo reverses them together.</summary>
+    internal static string AppendOps(string opsJson, IReadOnlyList<JsonObject> extra)
+    {
+        if (extra.Count == 0) return opsJson;
+        JsonArray output = JsonNode.Parse(opsJson) as JsonArray ?? [];
+        foreach (JsonObject op in extra) output.Add(op.DeepClone());
+        return output.ToJsonString();
+    }
 
     private static string SerializeDocument(EditTimeline document) =>
         JsonSerializer.Serialize(document, DocumentJsonOptions);

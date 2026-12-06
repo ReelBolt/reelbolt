@@ -205,7 +205,7 @@ Waker (`reelbolt-scaler loop`):
 | `RUNNER_GATEWAY_CA_FILE`, `RUNNER_GATEWAY_CLIENT_CERT_FILE`, `RUNNER_GATEWAY_CLIENT_KEY_FILE` | none | Mutual TLS to the gateway (TLS 1.3 minimum): the CA, and the waker's own client certificate and key. Set all three or none; an inconsistent set is refused. |
 | `REELBOLT_ROLE` | none | With `media`, the scaler refuses to start with a provider token unless `POOL_WAKER_ALLOW_ON_MEDIA_HOST=true`. The waker belongs on the control host. |
 | `RUNNER_INTERNAL_TOKEN` | none | Gateway internal bearer token. Required. |
-| `POOL_NODE_GATEWAY_URL` | none | The URL nodes dial. Required. On the two-box deployment it is `ws://<ENGINE_PRIVATE_IP>:8091/v1/connect`, the private `pool-edge` listener, which forwards only `/v1/connect` to the gateway. |
+| `POOL_NODE_GATEWAY_URL` | none | The URL nodes dial. Required. On the two-box deployment it is `ws://<POOL_EDGE_BIND_IP>:8091/v1/connect` (`POOL_EDGE_BIND_IP` defaults to `ENGINE_PRIVATE_IP`), the private `pool-edge` listener, which forwards only `/v1/connect` to the gateway. |
 | `SANDBOX_CPU_LIMIT` | `all` | Passed to each node; slots = floor(vCPU / limit). `all` = every core of the node, one slot (see "All cores"). |
 | `POOL_SIZE_REFUSAL_BACKOFF_SECONDS` | `3600` | How long a server size the provider refused is left alone (see "Server sizes"). |
 | `HCLOUD_TOKEN` | none | Hetzner API token. If unset, `~/.config/reelbolt/hcloud.token`. |

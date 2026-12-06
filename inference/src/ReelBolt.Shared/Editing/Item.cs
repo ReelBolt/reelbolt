@@ -204,7 +204,8 @@ public record MediaClip(
     double? FadeOutSec = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     ReframeZoompanTrack? ReframeZoompan = null,
-    IReadOnlyList<ClipWhip>? Whips = null
+    IReadOnlyList<ClipWhip>? Whips = null,
+    string? Audio = null
 ) : Item(Id, Name, RecordIn, RecordOut, Provenance)
 {
     /// <summary>
@@ -347,6 +348,13 @@ public record MediaClip(
     /// <summary>duration-neutral whips at the clip's own edges — a horizontal slide and a horizontal Gaussian blur over its first or last frames, from the compile's whip seams. <c>null</c> is none.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ClipWhip>? Whips { get; } = Whips;
+
+    /// <summary>
+    /// The clip's own program audio: <c>"muted"</c> contributes none of the source's sound, <c>"mix"</c> (and absent)
+    /// lets it play. <c>null</c> is <c>"mix"</c>, so a document without the field serializes and renders exactly as before.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Audio { get; } = Audio;
 }
 
 /// <summary>

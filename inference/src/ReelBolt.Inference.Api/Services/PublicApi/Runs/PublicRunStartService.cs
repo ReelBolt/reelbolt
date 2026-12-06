@@ -81,6 +81,11 @@ public sealed class PublicRunStartService(
     AppInputValueValidator? appInputs = null,
     bool? newEngineEnabled = null)
 {
+    public const string MediaEgressOAuthRefusedCode = "media_egress_not_available_for_oauth";
+
+    public const string MediaEgressOAuthRefusedMessage =
+        "Sending media to an outside provider can only be allowed with an API key that holds the media.egress scope, not with a CLI sign-in.";
+
     /// <summary>The refusal of <c>inputs.allowMediaEgress = true</c> from a key without the <c>media.egress</c> scope.</summary>
     public const string MediaEgressScopeMessage =
         "This key may not allow sending media. Add the media.egress permission to the key in the app.";
@@ -93,8 +98,9 @@ public sealed class PublicRunStartService(
     /// records <c>started</c> there so the claim and the start are one unit as far as a crash can tell.
     /// </param>
     public async Task<RunStartOutcome> StartAsync(
-        Guid projectId, Guid workflowId, PublicStartRunRequest? request, Guid apiKeyId, string? correlationId,
-        Func<Guid, CancellationToken, Task>? onStarted, CancellationToken ct)
+        Guid projectId, Guid workflowId, PublicStartRunRequest? request, Guid? apiKeyId, string? correlationId,
+        Func<Guid, CancellationToken, Task>? onStarted, CancellationToken ct,
+        Guid? oauthFamilyId = null, IReadOnlyCollection<string>? credentialScopes = null)
     {
         RunStartGate gate = new(db, currentUser, planGate!, costEstimator!,
             designBuildGate ?? new DesignBuildEstimateGate(db, costEstimator, null),
@@ -136,7 +142,15 @@ public sealed class PublicRunStartService(
         string? mediaEgressBy = null;
         if (ReelBolt.Shared.Workflows.Apps.MediaEgressPermission.IsRequested(request?.Brief?.Inputs))
         {
-            string[]? scopes = await db.ApiKeys.AsNoTracking().Where(k => k.Id == apiKeyId).Select(k => k.Scopes).FirstOrDefaultAsync(ct);
+            if (oauthFamilyId is not null)
+            {
+                return RunStartOutcome.Refused(PublicApiEnvelope.Result(
+                    StatusCodes.Status403Forbidden, MediaEgressOAuthRefusedCode, MediaEgressOAuthRefusedMessage));
+            }
+
+            string[]? scopes = apiKeyId is Guid keyId
+                ? await db.ApiKeys.AsNoTracking().Where(k => k.Id == keyId).Select(k => k.Scopes).FirstOrDefaultAsync(ct)
+                : credentialScopes?.ToArray();
             if (scopes?.Contains(ApiScopes.MediaEgress, StringComparer.Ordinal) != true)
             {
                 return RunStartOutcome.Refused(PublicApiEnvelope.Result(

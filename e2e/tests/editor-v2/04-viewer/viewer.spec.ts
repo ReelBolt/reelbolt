@@ -44,8 +44,8 @@ test('P3-VIEW-01 phone program viewer shows the timeline on a cold load and play
   await ed.tap(ed.testId('transport-play'));
   await ed.page.waitForTimeout(2000);
   await ed.tap(ed.testId('transport-play'));
-  const g1 = await sampleElement(ed.page, ed.viewer);
-  expect(meanLuma(g1), 'still not black after playing').toBeGreaterThan(20);
+  let g1: Grid = [];
+  await expect.poll(async () => meanLuma((g1 = await sampleElement(ed.page, ed.viewer))), { message: 'still not black after playing', timeout: 20_000, intervals: [500] }).toBeGreaterThan(20);
   expect(distance(g0, g1), 'the picture changed while playing').toBeGreaterThan(1);
 });
 

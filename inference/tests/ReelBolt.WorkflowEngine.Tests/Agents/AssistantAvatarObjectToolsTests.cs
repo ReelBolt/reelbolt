@@ -283,6 +283,27 @@ public class AssistantAvatarObjectToolsTests
     }
 
     [Fact]
+    public async Task Through_an_api_key_the_statement_is_required_verbatim_like_over_MCP()
+    {
+        Rig rig = new();
+        rig.H.AddImage("kettle-front.png", salt: 3);
+        rig.H.AddImage("kettle-side.png", salt: 4);
+        using InferenceApiDbContext db = rig.H.NewDb();
+        H.User user = rig.H.Owner();
+        AssistantAvatarTools tools = Tools(rig, db, user, ConfirmationTokenService.CreateEphemeral());
+        var api = new AssistantToolContext(user.UserId, rig.H.Project.Id, Initiator: ExecutionInitiator.Api);
+        AssistantMcpToolSurface.TryResolve("CreateObjectAvatar", tools.GetTools(api), out McpToolCallPlan plan).Should().BeTrue();
+
+        AIFunctionArguments without = new() { ["name"] = "Kettle", ["files"] = KettleFiles() };
+        (JsonElement refused, _) = Parse(await AssistantMcpToolSurface.InvokeAsync(plan, without, CancellationToken.None));
+        Code(refused).Should().Be("object_statement_required");
+        refused.TryGetProperty("confirmationToken", out _).Should().BeFalse();
+
+        AIFunctionArguments paraphrased = new() { ["name"] = "Kettle", ["files"] = KettleFiles(), ["statement"] = "I confirm it shows no person.", ["locale"] = "en" };
+        Code(Parse(await AssistantMcpToolSurface.InvokeAsync(plan, paraphrased, CancellationToken.None)).Json).Should().Be("object_statement_required");
+    }
+
+    [Fact]
     public async Task Over_MCP_the_caller_passes_the_statement_verbatim_and_without_it_is_answered_with_the_text()
     {
         Rig rig = new();

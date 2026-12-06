@@ -1762,3 +1762,24 @@ describe('P5 properties through setProperty / setTrackProperty', () => {
     expect(expectRefused(withTransition, { type: 'setProperty', itemId: 'x1', key: 'transitionType', value: undefined }).message).toContain('required');
   });
 });
+
+describe('T-053 a locked track accepts enabled and locked, never another key', () => {
+  const lockedDoc = () => timeline([track(TRACKS.video, 'video', [], { locked: true })]);
+
+  it('shows and hides a locked track', () => {
+    const hidden = apply(lockedDoc(), { type: 'setTrackProperty', trackId: TRACKS.video, key: 'enabled', value: false });
+    expect(hidden.doc.tracks[0]!.enabled).toBe(false);
+    expect(hidden.inverse).toEqual([{ type: 'setTrackProperty', trackId: TRACKS.video, key: 'enabled', value: true }]);
+  });
+
+  it('unlocks a locked track', () => {
+    expect(apply(lockedDoc(), { type: 'setTrackProperty', trackId: TRACKS.video, key: 'locked', value: false }).doc.tracks[0]!.locked).toBe(false);
+  });
+
+  it('still refuses every other key on a locked track', () => {
+    expect(expectRefused(lockedDoc(), { type: 'setTrackProperty', trackId: TRACKS.video, key: 'name', value: 'V' }).message).toContain('locked');
+    expect(expectRefused(lockedDoc(), { type: 'setTrackProperty', trackId: TRACKS.video, key: 'height', value: 80 }).message).toContain('locked');
+    expect(expectRefused(lockedDoc(), { type: 'setTrackProperty', trackId: TRACKS.video, key: 'mute', value: true }).message).toContain('locked');
+    expect(expectRefused(lockedDoc(), { type: 'setTrackProperty', trackId: TRACKS.video, key: 'color', value: '#ff0000' }).message).toContain('locked');
+  });
+});

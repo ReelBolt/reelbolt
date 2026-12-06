@@ -80,7 +80,13 @@ public enum MediaEgressVia
     AssistantChat,
 
     /// <summary>A tool called over MCP: only while the user's own "let connected tools allow sending my media" is on.</summary>
-    Mcp
+    Mcp,
+
+    /// <summary>
+    /// A shared tool run for a public API request. It counts like <see cref="Request"/> on the request being served: only the
+    /// surface's own public route, and only an API key that holds the <c>media.egress</c> scope. Appended.
+    /// </summary>
+    PublicApi
 }
 
 /// <summary>
@@ -113,7 +119,12 @@ public sealed record MediaEgressCall(
         ArgumentNullException.ThrowIfNull(context);
         return new MediaEgressCall(
             surface,
-            context.Initiator == ExecutionInitiator.Mcp ? MediaEgressVia.Mcp : MediaEgressVia.AssistantChat,
+            context.Initiator switch
+            {
+                ExecutionInitiator.Mcp => MediaEgressVia.Mcp,
+                ExecutionInitiator.Api => MediaEgressVia.PublicApi,
+                _ => MediaEgressVia.AssistantChat
+            },
             context.UserId,
             projectId,
             null,
@@ -176,11 +187,13 @@ public static class MediaEgressCallPermissionExtensions
 public sealed class MediaEgressCallPermission : IMediaEgressCallPermission
 {
     private readonly InferenceApiDbContext? _db;
+    private readonly IHttpContextAccessor? _http;
 
     /// <summary>The rule over the request's database (the MCP switch and an API key's scopes are read from it).</summary>
-    public MediaEgressCallPermission(InferenceApiDbContext db)
+    public MediaEgressCallPermission(InferenceApiDbContext db, IHttpContextAccessor? http = null)
     {
         _db = db;
+        _http = http;
     }
 
     /// <summary>The rule with no database: an MCP call and an API key are refused (fail closed); the rest is unchanged.</summary>
@@ -198,8 +211,16 @@ public sealed class MediaEgressCallPermission : IMediaEgressCallPermission
                 call.ChatApproved && AssistantMediaEgressApproval.IsApproved ? MediaEgressPermission.ByAssistantCard : null,
             MediaEgressVia.Mcp => call.Surface != MediaEgressSurface.WorkflowEdit && await McpSwitchOnAsync(call.UserId, ct) ? MediaEgressPermission.ByMcp : null,
             MediaEgressVia.Request => await RequestGrantorAsync(call, ct),
+            MediaEgressVia.PublicApi => await PublicApiGrantorAsync(call, ct),
             _ => null
         };
+    }
+
+    private async ValueTask<string?> PublicApiGrantorAsync(MediaEgressCall call, CancellationToken ct)
+    {
+        HttpContext? http = _http?.HttpContext;
+        if (http is null || !McpScopeGuard.IsApiKey(http.User)) return null;
+        return await RequestGrantorAsync(call with { HttpContext = http }, ct);
     }
 
     private async ValueTask<string?> RequestGrantorAsync(MediaEgressCall call, CancellationToken ct)
@@ -215,7 +236,7 @@ public sealed class MediaEgressCallPermission : IMediaEgressCallPermission
         // Only the surface's own route: an in-process call from a chat or tool-call request never counts here.
         if (!IsOwnRoute(call.Surface, http.Request)) return null;
 
-        if (McpScopeGuard.IsApiKey(user))
+        if (McpScopeGuard.IsPublicApiCredential(user))
             return await ApiKeyHoldsMediaEgressAsync(user, ct) ? MediaEgressPermission.ByApiKey : null;
 
         // A scoped principal that is not a key (an MCP OAuth token) is not a session: AppSession answers null for it.
@@ -252,7 +273,9 @@ public sealed class MediaEgressCallPermission : IMediaEgressCallPermission
         ArgumentNullException.ThrowIfNull(request);
         if (!HttpMethods.IsPost(request.Method)) return false;
 
-        string[] segments = (request.Path.Value ?? string.Empty).Split('/', StringSplitOptions.RemoveEmptyEntries);
+        string[] raw = (request.Path.Value ?? string.Empty).Split('/', StringSplitOptions.RemoveEmptyEntries);
+        bool publicRoute = raw.Length > 2 && Is(raw[0], "api") && Is(raw[1], "public");
+        string[] segments = publicRoute ? [raw[0], .. raw[2..]] : raw;
         bool project = segments.Length >= 5
                        && Is(segments[0], "api") && Is(segments[1], "v1") && Is(segments[2], "projects") && Guid.TryParse(segments[3], out _);
         if (!project) return false;
@@ -267,10 +290,12 @@ public sealed class MediaEgressCallPermission : IMediaEgressCallPermission
                 segments.Length is 5 or 6 && Is(segments[4], "subject-clips") && (segments.Length == 5 || Is(segments[5], "estimate")),
             // /api/v1/projects/{projectId}/avatars/{avatarId}/variants
             MediaEgressSurface.AvatarVariant =>
-                segments.Length == 7 && Is(segments[4], "avatars") && Guid.TryParse(segments[5], out _) && Is(segments[6], "variants"),
+                segments.Length is 7 or 8 && Is(segments[4], "avatars") && Guid.TryParse(segments[5], out _) && Is(segments[6], "variants")
+                && (segments.Length == 7 || publicRoute && Is(segments[7], "estimate")),
             // /api/v1/projects/{projectId}/avatars/extract-object
             MediaEgressSurface.ObjectExtraction =>
-                segments.Length == 6 && Is(segments[4], "avatars") && Is(segments[5], "extract-object"),
+                segments.Length is 6 or 7 && Is(segments[4], "avatars") && Is(segments[5], "extract-object")
+                && (segments.Length == 6 || publicRoute && Is(segments[6], "estimate")),
             // The run start reads its grantor in the run gate; nothing is granted to a request through this surface.
             MediaEgressSurface.WorkflowRun => false,
             MediaEgressSurface.WorkflowEdit => false,

@@ -109,7 +109,8 @@ describe('R08.1 companion creation', () => {
     const linked = doc([track('V1', 'video', [media('v', 0, 30, 0, { linkId: 'keep' })]), track('A9', 'audio', [])]);
     const again = compileExtractAudio(linked, 'v', newId);
     if (typeof again === 'string') throw new Error(again);
-    expect(again.ops.some((o) => o.type === 'setProperty')).toBe(false);
+    const sets = again.ops.filter((o) => o.type === 'setProperty');
+    expect(sets).toEqual([{ type: 'setProperty', itemId: 'v', key: 'audio', value: 'muted' }]);
     expect(JSON.stringify(again.ops[0])).toContain('"linkId":"keep"');
   });
 });

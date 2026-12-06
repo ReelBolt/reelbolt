@@ -78,7 +78,7 @@ export function TrackMenu(p: TrackMenuProps) {
           {locked ? t('unlock') : t('lock')}
         </Menu.Item>
         {track.kind === 'video' ? (
-          <Menu.Item style={itemStyle} onClick={() => p.onToggle('enabled')} disabled={locked} data-testid={`track-menu-enable-${track.id}`}>
+          <Menu.Item style={itemStyle} onClick={() => p.onToggle('enabled')} data-testid={`track-menu-enable-${track.id}`}>
             {p.flags.enabled ? t('hide') : t('show')}
           </Menu.Item>
         ) : (

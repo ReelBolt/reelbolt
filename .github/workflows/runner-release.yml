@@ -34,10 +34,12 @@ name: Runner release
 #   repository variables (public, so no approval gate on every build):
 #     RUNNER_RELEASE_PUBLIC_KEY_CURRENT  <id>:<hex>  the key a release is signed with
 #     RUNNER_RELEASE_PUBLIC_KEY_NEXT     <id>:<hex>  optional; a staged rotation
+#     RUNNER_RELEASE_PUBLIC_KEY_MLDSA    <id>:<hex>  optional; the ML-DSA-65 key from "gen-mldsa-key"
 #
 #   environment "release" (approval-gated; read ONLY by the jobs that sign or
 #   publish, never by a build job):
 #     RUNNER_MANIFEST_SIGNING_KEY     the Ed25519 private key, from "gen-key"
+#     RUNNER_MANIFEST_MLDSA_SIGNING_KEY  optional; the ML-DSA-65 seed, from "gen-mldsa-key"
 #     R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
 #     RUNNER_WINDOWS_SIGNING (variable)  trusted-signing | pfx
 #       trusted-signing: no static Azure secret. The package-windows job exchanges
@@ -256,6 +258,7 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
           CURRENT_KEY: ${{ vars.RUNNER_RELEASE_PUBLIC_KEY_CURRENT }}
           NEXT_KEY: ${{ vars.RUNNER_RELEASE_PUBLIC_KEY_NEXT }}
+          MLDSA_KEY: ${{ vars.RUNNER_RELEASE_PUBLIC_KEY_MLDSA }}
           # The opt-in crash collector stamped into telemetry.CollectorEndpoint.
           # Unset (the normal case) means the production gateway's
           # https://reelbolt.ai/runner/telemetry/v1/reports; "none" stamps nothing.
@@ -272,7 +275,8 @@ jobs:
             # this keeps -next-key out of the command line when it is unset.
             # shellcheck disable=SC2086
             go run ./cmd/reelbolt-manifest ldflags -version "$VERSION" -release \
-              -current-key "$CURRENT_KEY" ${NEXT_KEY:+-next-key} ${NEXT_KEY:+"$NEXT_KEY"} >> "$GITHUB_OUTPUT"
+              -current-key "$CURRENT_KEY" ${NEXT_KEY:+-next-key} ${NEXT_KEY:+"$NEXT_KEY"} \
+              ${MLDSA_KEY:+-mldsa-key} ${MLDSA_KEY:+"$MLDSA_KEY"} >> "$GITHUB_OUTPUT"
             echo "has_key=true" >> "$GITHUB_OUTPUT"
           else
             go run ./cmd/reelbolt-manifest ldflags -version "$VERSION" -no-release-key >> "$GITHUB_OUTPUT"
@@ -555,6 +559,8 @@ jobs:
           NOTES: ${{ needs.prepare.outputs.notes }}
           RUNNER_RELEASE_PUBLIC_KEY_CURRENT: ${{ vars.RUNNER_RELEASE_PUBLIC_KEY_CURRENT }}
           RUNNER_MANIFEST_SIGNING_KEY: ${{ secrets.RUNNER_MANIFEST_SIGNING_KEY }}
+          RUNNER_MANIFEST_MLDSA_SIGNING_KEY: ${{ secrets.RUNNER_MANIFEST_MLDSA_SIGNING_KEY }}
+          RUNNER_RELEASE_PUBLIC_KEY_MLDSA: ${{ vars.RUNNER_RELEASE_PUBLIC_KEY_MLDSA }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}

@@ -226,17 +226,16 @@ export function TrackHeaders({ doc, ui, targetedTrackIds, onToggle, onTarget, on
               {flags.locked ? <IconLock size={glyph} /> : <IconLockOpen size={glyph} />}
             </EditorIcon>
             {track.kind === 'video' ? (
-              <LockedTip locked={flags.locked}><EditorIcon
+              <EditorIcon
                 dense
                 color={flags.enabled ? 'gray' : 'red'}
                 label={flags.enabled ? t('disable', { track: track.name }) : t('enable', { track: track.name })}
                 aria-pressed={!flags.enabled}
                 onClick={() => onToggle(track.id, 'enabled')}
-                disabled={flags.locked}
                 data-testid={`track-enable-${track.id}`}
               >
                 {flags.enabled ? <IconEye size={glyph} /> : <IconEyeOff size={glyph} />}
-              </EditorIcon></LockedTip>
+              </EditorIcon>
             ) : (
               <>
                 <LockedTip locked={flags.locked}><EditorIcon

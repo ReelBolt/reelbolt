@@ -764,14 +764,13 @@ public sealed partial class McpTimelineToolFactory(
 
     internal sealed class SpecialistHost(
         InferenceApiDbContext db, EditProposalRateLimiter? rateLimiter, string viewText, Guid? org, ReelBolt.Shared.Inference.ResolvedInferenceProvider? provider,
-        EditTimelineEntity timeline, ITimelineHost sessionHost) : ISpecialistHost
+        EditTimelineEntity timeline, ITimelineHost sessionHost, bool viaApiKey = false) : ISpecialistHost
     {
         public async Task<bool> PaidToolsAllowedAsync(Guid userId, CancellationToken ct) =>
-            // Read fresh on every call, never memoized; a missing user row is off (fail closed).
-            await db.ApplicationUsers.AsNoTracking()
+            viaApiKey || (await db.ApplicationUsers.AsNoTracking()
                 .Where(u => u.Id == userId)
                 .Select(u => (bool?)u.McpPaidToolsEnabled)
-                .FirstOrDefaultAsync(ct) ?? false;
+                .FirstOrDefaultAsync(ct) ?? false);
 
         public async Task<int> RunsTodayAsync(Guid userId, Guid projectId, CancellationToken ct)
         {
@@ -864,12 +863,13 @@ public sealed partial class McpTimelineToolFactory(
             }
         }
 
-        SpecialistHost host = new(db, rateLimiter, view.Text, granted.Project?.OrganizationId, provider, timeline, session.Host);
+        SpecialistHost host = new(db, rateLimiter, view.Text, granted.Project?.OrganizationId, provider, timeline, session.Host, context.Initiator == ExecutionInitiator.Api);
         SpecialistAskService service = new(host, specialistLoop, editorAgents, charges, egress);
         SpecialistAskResult result;
         int batchesBeforeTurn = (await session.Host.ListBatchesAsync(ct)).Count;
         using (EditorAgentLoop.UseHost(session.Host))
-            result = await service.AskAsync(projectId, timeline.Id, context.UserId, craft, instruction, scope, quote, ct);
+            result = await service.AskAsync(projectId, timeline.Id, context.UserId, craft, instruction, scope, quote, ct,
+                context.Initiator == ExecutionInitiator.Api ? ReelBolt.Inference.Api.Services.Avatars.MediaEgressVia.PublicApi : ReelBolt.Inference.Api.Services.Avatars.MediaEgressVia.Mcp);
 
         if (result.Status == SpecialistAskStatus.Done && result.StagedChanges > 0)
         {
@@ -2174,7 +2174,7 @@ public sealed partial class McpTimelineToolFactory(
         TimelineRenderQueue.StartResult result = await TimelineRenderQueue.QueueAsync(
             db, executions, entitlements, charges, costEstimator, time, logger,
             retention?.CurrentValue ?? new EditingRetentionOptions(), previewLimit: 0,
-            projectId, timeline, granted.Project, context.UserId, ExecutionInitiator.Mcp, request, audioJobKind: null, ct);
+            projectId, timeline, granted.Project, context.UserId, context.Initiator, request, audioJobKind: null, ct);
 
         if (result.Status == StatusCodes.Status202Accepted && result.Body is RenderEditTimelineResponse accepted)
         {

@@ -1,11 +1,12 @@
 /** Locale-aware number/date/credit/currency/relative formatting, all through Intl with the active locale. */
 
-export type DateStyle = 'short' | 'medium' | 'long' | 'time' | 'dateTime';
+export type DateStyle = 'short' | 'medium' | 'long' | 'time' | 'dateTime' | 'month';
 
 const DATE_OPTIONS: Record<DateStyle, Intl.DateTimeFormatOptions> = {
   short: { day: 'numeric', month: 'short', year: 'numeric' },
   medium: { day: 'numeric', month: 'long', year: 'numeric' },
   long: { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' },
+  month: { month: 'long', year: 'numeric', timeZone: 'UTC' },
   time: { hour: '2-digit', minute: '2-digit' },
   dateTime: { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' },
 };

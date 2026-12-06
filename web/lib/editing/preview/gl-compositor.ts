@@ -53,6 +53,28 @@ export const COMPOSITOR_CONTEXT_ATTRIBUTES: Readonly<WebGLContextAttributes> = O
 });
 
 /** Width and height of anything the decoder hands the compositor (0×0 when unknown). */
+export interface TextureEntry {
+  texture: WebGLTexture;
+  hasImage: boolean;
+  width: number;
+  height: number;
+  uploaded: CanvasImageSource | null;
+  storageWidth: number;
+  storageHeight: number;
+  uploadedTimestamp: number | null;
+}
+
+/** The presentation timestamp of a decoded video frame (microseconds), or null for any other image source. */
+export function frameTimestamp(image: CanvasImageSource): number | null {
+  const stamp = (image as { timestamp?: unknown }).timestamp;
+  return typeof stamp === 'number' && Number.isFinite(stamp) ? stamp : null;
+}
+
+/** True when `image` is the very picture already held by `entry` (same decoded frame time and size), so uploading it again changes nothing. */
+export function sameUploadedFrame(entry: Pick<TextureEntry, 'hasImage' | 'width' | 'height' | 'uploadedTimestamp'>, stamp: number | null, size: readonly [number, number]): boolean {
+  return entry.hasImage && stamp !== null && entry.uploadedTimestamp === stamp && entry.width === size[0] && entry.height === size[1];
+}
+
 export function imageSize(image: CanvasImageSource): [number, number] {
   const i = image as Partial<{ displayWidth: number; displayHeight: number; videoWidth: number; videoHeight: number; naturalWidth: number; naturalHeight: number; width: number | { baseVal: { value: number } }; height: number | { baseVal: { value: number } } }>;
   if (typeof i.displayWidth === 'number' && typeof i.displayHeight === 'number') return [i.displayWidth, i.displayHeight];
@@ -279,6 +301,8 @@ export interface CompositorLayer {
 export interface DrawOptions {
   /** Default true (the live viewer). Every export-like readback of the canvas runs with false. */
   applyViewingLut?: boolean;
+  /** Debug instrumentation: count texture uploads and draw calls, and time the uploads. Off by default. */
+  perf?: boolean;
 }
 
 export interface DrawResult {
@@ -286,6 +310,12 @@ export interface DrawResult {
   repeats: number;
   /** Layer ids that drew NOTHING: no image this frame and no held picture of the same content. */
   blank: readonly string[];
+  /** Texture uploads made during this draw (new decoded pictures). Present only with `DrawOptions.perf`. */
+  uploads?: number;
+  /** `gl.drawArrays` calls made during this draw, including effect and viewing passes in this module. Present only with `DrawOptions.perf`. */
+  drawCalls?: number;
+  /** Milliseconds spent inside those uploads. Present only with `DrawOptions.perf`. */
+  uploadMs?: number;
 }
 
 export interface Compositor {
@@ -294,6 +324,12 @@ export interface Compositor {
   resize(width: number, height: number): void;
   /** Draws the layers back-to-front. */
   draw(layers: readonly CompositorLayer[], options?: DrawOptions): DrawResult;
+  /**
+   * The alpha (0..1) of the layer's own pixels at canvas point `x`, `y`, or null when the layer has no
+   * picture to read (source still opening). Renders that one layer offscreen at the canvas size and reads
+   * a single pixel; the on-screen picture is left untouched. The hit test's one readback per candidate.
+   */
+  sampleAlpha(layer: CompositorLayer, x: number, y: number): number | null;
   /** Sets (or clears) the viewing LUT: the last step of the live viewer, never part of a readback. */
   setViewingLut(lut: ViewingLutSpec | null): void;
   /**
@@ -1061,10 +1097,39 @@ export function createGlCompositor(canvas: HTMLCanvasElement, hooks?: Compositor
     viewTarget = { w, h, texture, fbo };
     return viewTarget;
   };
+  let sampleTarget: { w: number; h: number; fbo: WebGLFramebuffer; texture: WebGLTexture } | null = null;
+  const releaseSampleTarget = () => {
+    if (!sampleTarget) return;
+    gl!.deleteTexture(sampleTarget.texture);
+    gl!.deleteFramebuffer(sampleTarget.fbo);
+    sampleTarget = null;
+  };
+  const sampleTargetFor = (w: number, h: number) => {
+    if (sampleTarget && sampleTarget.w === w && sampleTarget.h === h) return sampleTarget;
+    releaseSampleTarget();
+    const texture = gl!.createTexture()!;
+    gl!.bindTexture(gl!.TEXTURE_2D, texture);
+    gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, w, h, 0, gl!.RGBA, gl!.UNSIGNED_BYTE, null);
+    gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MIN_FILTER, gl!.NEAREST);
+    gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MAG_FILTER, gl!.NEAREST);
+    gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_S, gl!.CLAMP_TO_EDGE);
+    gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_T, gl!.CLAMP_TO_EDGE);
+    const fbo = gl!.createFramebuffer()!;
+    gl!.bindFramebuffer(gl!.FRAMEBUFFER, fbo);
+    gl!.framebufferTexture2D(gl!.FRAMEBUFFER, gl!.COLOR_ATTACHMENT0, gl!.TEXTURE_2D, texture, 0);
+    gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
+    sampleTarget = { w, h, fbo, texture };
+    return sampleTarget;
+  };
   /** Where layers and the overlay are drawn: the offscreen target while the viewing pass is active, else the canvas. */
   /** While an xfade leg is drawn, everything lands on that leg's target instead of the main one. */
   let legTarget: WebGLFramebuffer | null = null;
+  let sampleFbo: WebGLFramebuffer | null = null;
   const bindMain = () => {
+    if (sampleFbo) {
+      gl!.bindFramebuffer(gl!.FRAMEBUFFER, sampleFbo);
+      return;
+    }
     if (blend.active && !legTarget) {
       blend.bindCurrent();
       return;
@@ -1072,6 +1137,13 @@ export function createGlCompositor(canvas: HTMLCanvasElement, hooks?: Compositor
     if (legTarget) gl!.bindFramebuffer(gl!.FRAMEBUFFER, legTarget);
     else if (viewActive && viewTarget) gl!.bindFramebuffer(gl!.FRAMEBUFFER, viewTarget.fbo);
     else gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
+  };
+  let perfFrame = false;
+  let perfUploads = 0;
+  let perfDraws = 0;
+  let perfUploadMs = 0;
+  const countDraw = () => {
+    if (perfFrame) perfDraws += 1;
   };
   /** The last step: the composited target through the viewing LUT (`useLut` false = a plain copy) onto the canvas. */
   const presentView = (useLut: boolean) => {
@@ -1110,26 +1182,31 @@ export function createGlCompositor(canvas: HTMLCanvasElement, hooks?: Compositor
       dummy3dTexture(VIEWING_LUT_UNIT);
     }
     gl!.uniform1f(viewLoc.on, useLut && (lut || lut1d) ? 1 : 0);
+    countDraw();
     gl!.drawArrays(gl!.TRIANGLES, 0, 6);
     gl!.enable(gl!.BLEND);
     gl!.useProgram(program);
   };
 
-  const textures = new Map<string, { texture: WebGLTexture; hasImage: boolean; width: number; height: number; uploaded: CanvasImageSource | null }>();
+  const textures = new Map<string, TextureEntry>();
   let overlayTexture: WebGLTexture | null = null;
   let overlayUploaded = false;
 
   const textureKey = (layer: CompositorLayer) => (layer.contentKey === undefined ? layer.layerId : `${layer.layerId}\u0000${layer.contentKey}`);
+  const newTexture = (): WebGLTexture => {
+    const texture = gl!.createTexture()!;
+    gl!.bindTexture(gl!.TEXTURE_2D, texture);
+    gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MIN_FILTER, gl!.LINEAR);
+    gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MAG_FILTER, gl!.LINEAR);
+    gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_S, gl!.CLAMP_TO_EDGE);
+    gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_T, gl!.CLAMP_TO_EDGE);
+    return texture;
+  };
   const textureFor = (key: string) => {
     let entry = textures.get(key);
     if (!entry) {
-      const texture = gl!.createTexture()!;
-      gl!.bindTexture(gl!.TEXTURE_2D, texture);
-      gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MIN_FILTER, gl!.LINEAR);
-      gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MAG_FILTER, gl!.LINEAR);
-      gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_S, gl!.CLAMP_TO_EDGE);
-      gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_T, gl!.CLAMP_TO_EDGE);
-      entry = { texture, hasImage: false, width: 0, height: 0, uploaded: null };
+      const texture = newTexture();
+      entry = { texture, hasImage: false, width: 0, height: 0, uploaded: null, storageWidth: 0, storageHeight: 0, uploadedTimestamp: null };
       textures.set(key, entry);
     }
     return entry;
@@ -1137,7 +1214,9 @@ export function createGlCompositor(canvas: HTMLCanvasElement, hooks?: Compositor
 
   let canvasWidth = canvas.width;
   let canvasHeight = canvas.height;
+  let samplingDraw = false;
   const drawQuad = (texture: WebGLTexture, opacity: number, transform?: LayerTransform, grade?: readonly PreviewGradeNode[], fit: [number, number] = [1, 1], flipV = false, matte?: Matte, srcSize: [number, number] = [1, 1], inputStage?: CompositorLayer, pictureWindow: SourceWindow = FULL_WINDOW, shape?: ShapeParams) => {
+    if (samplingDraw) gl!.disable(gl!.BLEND);
     // The input stage binds a 3D texture on its own unit; bind the picture last so unit 0 holds it.
     setInput(inputStage);
     activate(PICTURE_UNIT);
@@ -1194,6 +1273,7 @@ export function createGlCompositor(canvas: HTMLCanvasElement, hooks?: Compositor
       gl!.uniform2f(uUvOrigin, placed.x, placed.y);
       gl!.uniform2f(uUvSize, placed.w, placed.h);
     }
+    countDraw();
     gl!.drawArrays(gl!.TRIANGLES, 0, 6);
   };
 
@@ -1211,6 +1291,7 @@ export function createGlCompositor(canvas: HTMLCanvasElement, hooks?: Compositor
       console.error('[preview] compositor init failed: program link', ctx.getProgramInfoLog(program));
       return false;
     }
+    ctx.pixelStorei(ctx.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
 
     vao = ctx.createVertexArray();
     vbo = ctx.createBuffer();
@@ -1481,6 +1562,7 @@ export function createGlCompositor(canvas: HTMLCanvasElement, hooks?: Compositor
           gl!.uniform4f(fxLoc.vig, vig[0], vig[1], vig[2], vig[3]);
           break;
       }
+      countDraw();
       gl!.drawArrays(gl!.TRIANGLES, 0, 6);
       input = targets.textures[next];
       next = 1 - next;
@@ -1594,10 +1676,12 @@ export function createGlCompositor(canvas: HTMLCanvasElement, hooks?: Compositor
         activate(PICTURE_UNIT);
         gl!.bindTexture(gl!.TEXTURE_2D, current);
         gl!.uniform2f(fxLoc.step, 1 / plan.width, 0);
+        countDraw();
         gl!.drawArrays(gl!.TRIANGLES, 0, 6);
         gl!.bindFramebuffer(gl!.FRAMEBUFFER, low.fbos[1]);
         gl!.bindTexture(gl!.TEXTURE_2D, low.textures[0]);
         gl!.uniform2f(fxLoc.step, 0, 1 / plan.height);
+        countDraw();
         gl!.drawArrays(gl!.TRIANGLES, 0, 6);
         alt = low.textures[1];
       }
@@ -1646,6 +1730,7 @@ export function createGlCompositor(canvas: HTMLCanvasElement, hooks?: Compositor
         gl!.uniform1f(regionLoc.feather, 3.2 * m.matte.featherPx * proxyScale);
       }
       gl!.uniform1f(regionLoc.round, REGION_BOX_ROUNDNESS);
+      countDraw();
       gl!.drawArrays(gl!.TRIANGLES, 0, 6);
       current = full.textures[slot];
       slot = 1 - slot;
@@ -1693,6 +1778,7 @@ export function createGlCompositor(canvas: HTMLCanvasElement, hooks?: Compositor
     gl!.uniform1f(pinLoc.opacity, opacity);
     // The picture's own pixel in picture fractions: the target's size (the effects target when the layer ran effects).
     gl!.uniform2f(pinLoc.px, 1 / Math.max(1, px ? px.w : canvasWidth), 1 / Math.max(1, px ? px.h : canvasHeight));
+    countDraw();
     gl!.drawArrays(gl!.TRIANGLES, 0, 6);
     gl!.useProgram(program);
   };
@@ -1721,6 +1807,7 @@ export function createGlCompositor(canvas: HTMLCanvasElement, hooks?: Compositor
     xfadePassFailed = false;
     legTarget = null;
     viewTarget = null;
+    sampleTarget = null;
     viewHasFrame = false;
     overlayTexture = null;
     overlayUploaded = false;
@@ -1806,18 +1893,25 @@ export function createGlCompositor(canvas: HTMLCanvasElement, hooks?: Compositor
   };
 
   /** Composites the layers (onto the offscreen target when the viewing pass is active), then runs the viewing pass. */
-  const drawLayers = (layers: readonly CompositorLayer[], applyViewingLut: boolean): DrawResult => {
-    viewActive = planViewingPass(viewingLut, applyViewingLut) && ensureViewProgram();
+  const used = new Set<string>();
+  const usedMasks = new Set<string>();
+  const heldLayers: CompositorLayer[] = [];
+  const drawLayers = (layers: readonly CompositorLayer[], applyViewingLut: boolean, perf = false, sampling = false): DrawResult => {
+    perfFrame = perf;
+    perfUploads = 0;
+    perfDraws = 0;
+    perfUploadMs = 0;
+    viewActive = !sampling && planViewingPass(viewingLut, applyViewingLut) && ensureViewProgram();
     if (viewActive) viewTargetFor(canvasWidth, canvasHeight);
-    const blending = layers.some((l) => isBlendingWord(l.blendMode) || l.adjustment) && blend.begin(canvasWidth, canvasHeight);
+    const blending = !sampling && layers.some((l) => isBlendingWord(l.blendMode) || l.adjustment) && blend.begin(canvasWidth, canvasHeight);
     bindMain();
-    gl!.clearColor(0, 0, 0, 1);
+    gl!.clearColor(0, 0, 0, sampling ? 0 : 1);
     gl!.clear(gl!.COLOR_BUFFER_BIT);
-    overlayShown = false;
+    if (!sampling) overlayShown = false;
     let repeats = 0;
     const blank: string[] = [];
-    const used = new Set<string>();
-    const usedMasks = new Set<string>();
+    used.clear();
+    usedMasks.clear();
     let pass: XfadePass | null = null;
     for (const layer of layers) {
       if (layer.adjustment) {
@@ -1833,13 +1927,36 @@ export function createGlCompositor(canvas: HTMLCanvasElement, hooks?: Compositor
       const entry = textureFor(key);
       if (layer.image && layer.image === entry.uploaded && entry.hasImage) {
         // The very image already on this texture (a held frame at a render rate above the source's): no re-upload.
+      } else if (layer.image && sameUploadedFrame(entry, frameTimestamp(layer.image), imageSize(layer.image))) {
+        entry.uploaded = layer.image;
       } else if (layer.image) {
-        gl!.bindTexture(gl!.TEXTURE_2D, entry.texture);
+        const uploadStarted = perfFrame ? performance.now() : 0;
         try {
-          gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, layer.image as TexImageSource);
+          const [imageWidth, imageHeight] = imageSize(layer.image);
+          if (imageWidth > 0 && imageHeight > 0) {
+            if (entry.storageWidth !== imageWidth || entry.storageHeight !== imageHeight) {
+              if (entry.storageWidth > 0 || entry.hasImage) {
+                gl!.deleteTexture(entry.texture);
+                entry.texture = newTexture();
+              }
+              gl!.bindTexture(gl!.TEXTURE_2D, entry.texture);
+              gl!.texStorage2D(gl!.TEXTURE_2D, 1, gl!.RGBA8, imageWidth, imageHeight);
+              entry.storageWidth = imageWidth;
+              entry.storageHeight = imageHeight;
+            } else gl!.bindTexture(gl!.TEXTURE_2D, entry.texture);
+            gl!.texSubImage2D(gl!.TEXTURE_2D, 0, 0, 0, gl!.RGBA, gl!.UNSIGNED_BYTE, layer.image as TexImageSource);
+          } else {
+            gl!.bindTexture(gl!.TEXTURE_2D, entry.texture);
+            gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, layer.image as TexImageSource);
+          }
           entry.uploaded = layer.image;
+          entry.uploadedTimestamp = frameTimestamp(layer.image);
           entry.hasImage = true;
           [entry.width, entry.height] = imageSize(layer.image);
+          if (perfFrame) {
+            perfUploads += 1;
+            perfUploadMs += performance.now() - uploadStarted;
+          }
         } catch {
           // An image that cannot be uploaded (e.g. a closed VideoFrame) is a repeat.
           repeats += 1;
@@ -1885,22 +2002,29 @@ export function createGlCompositor(canvas: HTMLCanvasElement, hooks?: Compositor
         }
       }
     }
-    // A texture whose content left the screen is never shown again: free it.
-    for (const [key, entry] of textures) {
-      if (used.has(key)) continue;
-      gl!.deleteTexture(entry.texture);
-      textures.delete(key);
-    }
-    for (const [key, entry] of maskTextures) {
-      if (usedMasks.has(key)) continue;
-      gl!.deleteTexture(entry.texture);
-      maskTextures.delete(key);
+    if (!sampling) {
+      for (const [key, entry] of textures) {
+        if (used.has(key)) continue;
+        gl!.deleteTexture(entry.texture);
+        textures.delete(key);
+      }
+      for (const [key, entry] of maskTextures) {
+        if (usedMasks.has(key)) continue;
+        gl!.deleteTexture(entry.texture);
+        maskTextures.delete(key);
+      }
     }
     if (blending) blend.end(bindMain);
-    viewHasFrame = viewActive;
-    lastLayers = layers.map((l) => ({ ...l, image: null }));
-    presentView(true);
-    return { repeats, blank };
+    if (!sampling) {
+      viewHasFrame = viewActive;
+      if (layers !== heldLayers) {
+        heldLayers.length = 0;
+        for (const layer of layers) heldLayers.push({ ...layer, image: null });
+      }
+      lastLayers = heldLayers;
+      presentView(true);
+    }
+    return perf ? { repeats, blank, uploads: perfUploads, drawCalls: perfDraws, uploadMs: perfUploadMs } : { repeats, blank };
   };
 
   const drawOverlayInner = (overlay: CanvasImageSource, options?: { cached?: boolean }) => {
@@ -1953,7 +2077,45 @@ export function createGlCompositor(canvas: HTMLCanvasElement, hooks?: Compositor
     },
     draw(layers, options) {
       if (lost) return { repeats: 0, blank: [] };
-      return drawLayers(layers, options?.applyViewingLut ?? true);
+      return drawLayers(layers, options?.applyViewingLut ?? true, options?.perf === true);
+    },
+    sampleAlpha(layer, x, y) {
+      if (lost || canvasWidth <= 0 || canvasHeight <= 0) return null;
+      const px = Math.floor(x);
+      const py = Math.floor(y);
+      if (px < 0 || py < 0 || px >= canvasWidth || py >= canvasHeight) return 0;
+      const target = sampleTargetFor(canvasWidth, canvasHeight);
+      if (!target) return null;
+      const prevViewActive = viewActive;
+      const prevViewHasFrame = viewHasFrame;
+      const prevOverlayShown = overlayShown;
+      const prevLastLayers = lastLayers;
+      sampleFbo = target.fbo;
+      samplingDraw = true;
+      let blank: readonly string[];
+      try {
+        gl!.bindFramebuffer(gl!.FRAMEBUFFER, target.fbo);
+        gl!.viewport(0, 0, canvasWidth, canvasHeight);
+        gl!.disable(gl!.BLEND);
+        blank = drawLayers([layer], false, false, true).blank;
+      } finally {
+        samplingDraw = false;
+        sampleFbo = null;
+        viewActive = prevViewActive;
+        viewHasFrame = prevViewHasFrame;
+        overlayShown = prevOverlayShown;
+        lastLayers = prevLastLayers;
+        gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
+        gl!.viewport(0, 0, canvasWidth, canvasHeight);
+        gl!.enable(gl!.BLEND);
+        gl!.clearColor(0, 0, 0, 1);
+      }
+      if (blank.some((id) => id === layer.layerId)) return null;
+      const out = new Uint8Array(4);
+      gl!.bindFramebuffer(gl!.FRAMEBUFFER, target.fbo);
+      gl!.readPixels(px, canvasHeight - 1 - py, 1, 1, gl!.RGBA, gl!.UNSIGNED_BYTE, out);
+      gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
+      return out[3]! / 255;
     },
     setViewingLut(lut) {
       const before = viewingLut;
@@ -1991,6 +2153,7 @@ export function createGlCompositor(canvas: HTMLCanvasElement, hooks?: Compositor
       viewActive = false;
       viewHasFrame = false;
       lastLayers = null;
+      heldLayers.length = 0;
       overlayShown = false;
       gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
       gl!.clearColor(0, 0, 0, 1);
@@ -2009,6 +2172,7 @@ export function createGlCompositor(canvas: HTMLCanvasElement, hooks?: Compositor
       lutTextures.clear();
       if (dummy3d) gl!.deleteTexture(dummy3d);
       dummy3d = null;
+      releaseSampleTarget();
       releaseViewTarget();
       if (viewProgram) gl!.deleteProgram(viewProgram);
       if (overlayTexture) gl!.deleteTexture(overlayTexture);

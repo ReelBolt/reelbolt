@@ -1186,4 +1186,94 @@ public sealed class WebhookTests
         using InferenceApiDbContext check = SqliteDb();
         check.ApiIdempotencyRecords.AsNoTracking().Select(r => r.ResponseBody).ToList().Should().OnlyContain(b => b == null);
     }
+
+    private sealed class OAuthKeyContext(Guid tokenId) : IApiKeyContext
+    {
+        public bool IsApiKey => false;
+        public bool IsOAuth => true;
+        public Guid? KeyId => null;
+        public Guid? OAuthTokenId => tokenId;
+        public Guid? OAuthFamilyId => tokenId;
+        public Guid? OrganizationId => null;
+        public IReadOnlyList<Guid>? AllowedProjectIds => null;
+        public IReadOnlyCollection<string> Scopes => [];
+    }
+
+    private WebhooksController NewOAuthController(InferenceApiDbContext db, OrganizationRole role, Guid user) => new(
+        NewService(db), new ApiKeyTestSupport.FakeUser(_org, role, user), new OAuthKeyContext(Guid.NewGuid()))
+    {
+        ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+    };
+
+    private static string CodeOf(ObjectResult result) => ((JsonObject)result.Value!)["error"]!["code"]!.GetValue<string>();
+
+    [Theory]
+    [InlineData(OrganizationRole.Member)]
+    [InlineData(OrganizationRole.Billing)]
+    public async Task An_oauth_principal_below_admin_is_refused_every_webhook_route_by_name_and_nothing_is_written(OrganizationRole role)
+    {
+        WebhookEndpointView existing = await CreateAsync();
+        using InferenceApiDbContext db = NewDb();
+        WebhooksController controller = NewOAuthController(db, role, _member);
+
+        List<ObjectResult> refusals =
+        [
+            (ObjectResult)await controller.List(default),
+            (ObjectResult)await controller.Create(new WebhookEndpointCreate(Url, null, null, null), default),
+            (ObjectResult)await controller.Get(existing.Id, default),
+            (ObjectResult)await controller.Update(existing.Id, new WebhookEndpointPatch(null, "x", null, null, null), default),
+            (ObjectResult)await controller.Delete(existing.Id, default),
+            (ObjectResult)await controller.RotateSecret(existing.Id, false, default),
+            (ObjectResult)await controller.Test(existing.Id, default),
+            (ObjectResult)await controller.Deliveries(existing.Id, null, null, default),
+            (ObjectResult)await controller.Redeliver(existing.Id, "msg_x", default)
+        ];
+
+        refusals.Should().OnlyContain(r => r.StatusCode == 403);
+        refusals.Select(CodeOf).Should().OnlyContain(c => c == WebhooksController.AdminRoleRequiredCode);
+        db.WebhookEndpoints.Count().Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(OrganizationRole.Owner)]
+    [InlineData(OrganizationRole.Admin)]
+    public async Task An_oauth_principal_that_is_owner_or_admin_manages_webhooks(OrganizationRole role)
+    {
+        using InferenceApiDbContext db = NewDb();
+        WebhooksController controller = NewOAuthController(db, role, role == OrganizationRole.Owner ? _owner : _admin);
+
+        ObjectResult created = (ObjectResult)await controller.Create(new WebhookEndpointCreate(Url, "d", null, null), default);
+        created.StatusCode.Should().Be(201);
+        ((OkObjectResult)await controller.List(default)).StatusCode.Should().Be(200);
+    }
+
+    [Fact]
+    public async Task An_oauth_principal_acts_only_on_the_endpoints_its_user_created_like_a_key()
+    {
+        WebhookEndpointView byAdmin = await CreateAsync(actor: new WebhookActor(_org, _admin, null, null, ViaOAuth: true));
+        WebhookEndpointView byOwner = await CreateAsync(actor: new WebhookActor(_org, _owner, null, null));
+        using InferenceApiDbContext db = NewDb();
+        WebhookEndpointService service = NewService(db);
+        WebhookActor viaOAuth = new(_org, _admin, null, null, ViaOAuth: true);
+
+        (await service.UpdateAsync(viaOAuth, byAdmin.Id, new WebhookEndpointPatch(null, "mine", null, null, null), default)).Failure.Should().BeNull();
+        (await service.UpdateAsync(viaOAuth, byOwner.Id, new WebhookEndpointPatch(null, "theirs", null, null, null), default)).Failure!.Status.Should().Be(404);
+        (await service.DeleteAsync(viaOAuth, byOwner.Id, default)).Failure!.Status.Should().Be(404);
+    }
+
+    [Fact]
+    public async Task The_dashboard_admin_manages_the_endpoints_another_user_or_a_key_created()
+    {
+        WebhookEndpointView byKey = await CreateAsync(actor: new WebhookActor(_org, _owner, _key, null));
+        WebhookEndpointView byOwner = await CreateAsync(actor: new WebhookActor(_org, _owner, null, null));
+        using InferenceApiDbContext db = NewDb();
+        WebhookEndpointService service = NewService(db);
+        WebhookActor dashboardAdmin = new(_org, _admin, null, null);
+
+        (await service.UpdateAsync(dashboardAdmin, byOwner.Id, new WebhookEndpointPatch(null, "edited", null, null, null), default)).Failure.Should().BeNull();
+        (await service.RotateSecretAsync(dashboardAdmin, byOwner.Id, false, default)).Failure.Should().BeNull();
+        (await service.TestAsync(dashboardAdmin, byKey.Id, default)).Failure.Should().BeNull();
+        (await service.DeleteAsync(dashboardAdmin, byKey.Id, default)).Failure.Should().BeNull();
+        db.WebhookEndpoints.Count().Should().Be(1);
+    }
 }

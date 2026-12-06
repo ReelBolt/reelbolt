@@ -55,6 +55,9 @@ public sealed class ObjectAvatarCreator
     /// <summary>Made by a connected tool over MCP, with the object statement it sent.</summary>
     public const string ViaMcp = "mcp";
 
+    /// <summary>Made through the public API by an API key, with the object statement it sent.</summary>
+    public const string ViaApi = "api";
+
     private readonly InferenceApiDbContext _db;
     private readonly AvatarReferenceChecks _checks;
     private readonly AvatarOptions _options;

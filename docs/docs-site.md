@@ -211,7 +211,7 @@ browser. No external service, no analytics, no third-party request at runtime. I
 
 ## Container
 
-`docs-site/Dockerfile` builds the static site and serves it from `nginx:1.31.9-alpine` under `/docs/`. Its build
+`docs-site/Dockerfile` builds the static site and serves it from `nginx:1.31.10-alpine` under `/docs/`. Its build
 context is `./docs-site`; the Markdown arrives through a **named build context** `docs=./docs/user-guide`
 (`additional_contexts` in `docker-compose.yml`, `build_contexts` in CI), copied to `/docs/user-guide/` in the
 build stage, and the translations through `docs_i18n=./docs/user-guide-i18n` (copied to `/docs/user-guide-i18n/`). **Only the user guide is handed to this image**, so the developer docs never enter its build
@@ -230,7 +230,28 @@ docker compose up --build -d docs nginx
 
 ## CI
 
-The `docs-site` job runs `npm ci`, `npm run build` (every language, with the user-guide-only guard),
+The `docs-site` job runs `npm ci`, `npm run api:reference` followed by `git diff --exit-code` on the generated pages (see
+[Generated API reference](#generated-api-reference)), `npm run build` (every language, with the user-guide-only guard),
 `npm run i18n:test` and `npm run i18n:stale -- --strict` (fails on stale, unstamped, orphaned and missing translations)
 whenever `docs/**` or `docs-site/**` changes, and the `docker` job builds the `docs-site` image from the
 `docs/user-guide` and `docs/user-guide-i18n` contexts. See [ci.md](ci.md).
+
+## Generated API reference
+
+The pages under `docs/user-guide/api/reference/` (one per resource, plus an overview of every operation) are
+generated from `docs/public-api/openapi-v1.json` by `docs-site/scripts/generate-api-reference.mjs`. Do not edit
+them by hand. They list, for every operation, the method, path, operation id, scopes, parameters, request and
+response fields, the examples in the description and the error codes. The output is deterministic: operations
+and fields are sorted and nothing depends on the date or the machine.
+
+After you change the description, regenerate and commit the pages:
+
+```bash
+cd docs-site && npm run api:reference
+```
+
+CI runs the same command and fails on `git diff --exit-code -- docs/user-guide/api/reference` when the committed
+pages are out of date. The pages live in the `api/` folder, which is English-only: Italian readers get the
+English page, so no translation or stamp is needed (`npm run i18n:stale` ignores that folder). The command-line
+verbs (`cli/internal/verbs/verbs_gen.go`) and `docs-site/static/api/index.json` are generated from the same file;
+regenerate them with `cd cli && go run ./tools/genverbs && go run ./tools/genindex` (see `cli/README.md`).

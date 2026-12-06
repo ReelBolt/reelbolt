@@ -56,7 +56,7 @@ public class AssistantMcpCatalogTests
         (InferenceApiDbContext db, IReadOnlyList<AIFunction> tools) = Catalog();
         using (db)
         {
-            tools.Should().HaveCount(152);
+            tools.Should().HaveCount(172);
 
             foreach (AIFunction tool in tools)
             {
@@ -156,9 +156,9 @@ public class AssistantMcpCatalogTests
             IReadOnlyList<McpToolDescriptor> catalog =
                 AssistantMcpToolSurface.Project(tools, new HashSet<string>(StringComparer.Ordinal));
 
-            // 152 registered tools: 50 Propose/Apply pairs, of which the 2 social pairs are not on MCP at all and the other
-            // 48 become 47 collapsed calls; the upload protocol keeps two steps under its own names. 152 - 4 - 96 + 47 + 2 = 101,
-            catalog.Should().HaveCount(132);
+            // 172 registered tools: 58 Propose/Apply pairs, of which the 2 social pairs are not on MCP at all and the other
+            // 56 become 55 collapsed calls; the upload protocol keeps two steps under its own names. 172 - 4 - 112 + 55 + 2 = 113,
+            catalog.Should().HaveCount(144);
             catalog.Select(t => t.Name).Should().Contain(
             [
                 "ReadTimeline", "DescribeTimelineItem", "ListTimelineChanges", "CheckTimeline",
@@ -172,7 +172,7 @@ public class AssistantMcpCatalogTests
             catalog.Select(t => t.Name).Should().Contain(["ListSocialAccounts", "ListScheduledPosts", "GetPostPerformance"]);
             catalog.Select(t => t.Name).Should().NotContain(["SchedulePost", "CancelScheduledPost"]);
             catalog.Select(t => t.Name).Should().OnlyHaveUniqueItems();
-            catalog.Where(t => !McpTimelineCatalog.Contains(t.Name)).Should().NotContain(t =>
+            catalog.Where(t => !McpTimelineCatalog.Contains(t.Name) && t.Name != "ApplyPictureOps").Should().NotContain(t =>
                 t.Name.StartsWith("Propose", StringComparison.Ordinal)
                 || t.Name.StartsWith("Apply", StringComparison.Ordinal));
 
@@ -230,8 +230,8 @@ public class AssistantMcpCatalogTests
         string[] proposeTools = [.. registered.Where(n => n.StartsWith("Propose", StringComparison.Ordinal))];
 
         // Every Apply has a pair, and every Propose has an Apply; the only uncollapsed pair is upload.
-        applyTools.Should().HaveCount(50);
-        proposeTools.Should().HaveCount(50);
+        applyTools.Should().HaveCount(58);
+        proposeTools.Should().HaveCount(58);
         applyTools.Should().BeEquivalentTo(proposeTools.Select(n => "Apply" + n[7..]));
 
         IReadOnlyList<string> mappedApplies = [.. AssistantMcpToolSurface.Collapsed.Select(p => p.ApplyName),

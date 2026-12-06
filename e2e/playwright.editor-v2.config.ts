@@ -26,7 +26,7 @@ process.env.EDITOR_E2E_SUITE = '1';
 
 const READONLY = process.env.EDITOR_E2E_READONLY === '1';
 const BASE_URL = (process.env.EDITOR_E2E_BASE_URL ?? 'http://localhost:18080').replace(/\/+$/, '');
-const ARTIFACTS = '/tmp/editor-remediation';
+const ARTIFACTS = process.env.EDITOR_E2E_ARTIFACTS ?? '/tmp/editor-remediation';
 
 /** Headless Chromium needs SwiftShader for the WebGL2 program monitor. */
 const CHROMIUM_ARGS = ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'];

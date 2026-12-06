@@ -51,6 +51,7 @@ export function AppShell({
   videoEditorEnabled = true,
   workflowAppsEnabled = true,
   publicApiEnabled = false,
+  affiliatesEnabled = false,
   welcomeFlowEnabled = true,
   turnstileSiteKey = '',
 }: {
@@ -58,6 +59,7 @@ export function AppShell({
   videoEditorEnabled?: boolean;
   workflowAppsEnabled?: boolean;
   publicApiEnabled?: boolean;
+  affiliatesEnabled?: boolean;
   /** `WELCOME_FLOW_ENABLED`: whether a brand-new account is sent to the welcome questions first. */
   welcomeFlowEnabled?: boolean;
   /** Cloudflare Turnstile site key for the email-resend challenge; '' when not configured. */
@@ -275,7 +277,7 @@ export function AppShell({
             data-testid="nav-links-scroll"
             pb="xs"
           >
-            <NavLinks onClick={close} videoEditorEnabled={videoEditorEnabled} publicApiEnabled={publicApiEnabled} />
+            <NavLinks onClick={close} videoEditorEnabled={videoEditorEnabled} publicApiEnabled={publicApiEnabled} affiliatesEnabled={affiliatesEnabled} />
           </MantineAppShell.Section>
         </MantineAppShell.Navbar>
 

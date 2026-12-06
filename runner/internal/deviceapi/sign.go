@@ -17,6 +17,7 @@ package deviceapi
 
 import (
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -34,7 +35,14 @@ const (
 	HeaderTimestamp = "X-ReelBolt-Timestamp"
 	HeaderNonce     = "X-ReelBolt-Nonce"
 	HeaderSignature = "X-ReelBolt-Signature"
+
+	HeaderSignatureMLDSA = "X-ReelBolt-Signature-MLDSA"
+	HeaderSignatureAlg   = "X-ReelBolt-Signature-Alg"
 )
+
+const AlgMLDSA65 = "ml-dsa-65"
+
+const mldsaContext = "reelbolt-device-request-v1"
 
 // SignaturePrefix versions the signed string. A server that changes the
 // construction changes this prefix, so an old client fails closed.
@@ -66,6 +74,8 @@ func SigningString(deviceID, timestamp, nonce, method, pathAndQuery string, body
 type Signer struct {
 	DeviceID string
 	Key      ed25519.PrivateKey
+	// MLDSAKey, when set, adds an ML-DSA-65 signature next to the Ed25519 one.
+	MLDSAKey *mldsa.PrivateKey
 	// Now and Rand are injectable so a test can produce a golden vector.
 	Now  func() time.Time
 	Rand io.Reader
@@ -95,12 +105,21 @@ func (s *Signer) Headers(method, pathAndQuery string, body []byte) (map[string]s
 	nonce := base64.RawURLEncoding.EncodeToString(raw)
 	msg := SigningString(s.DeviceID, ts, nonce, method, pathAndQuery, body)
 	sig := ed25519.Sign(s.Key, []byte(msg))
-	return map[string]string{
+	headers := map[string]string{
 		HeaderDevice:    s.DeviceID,
 		HeaderTimestamp: ts,
 		HeaderNonce:     nonce,
 		HeaderSignature: base64.RawURLEncoding.EncodeToString(sig),
-	}, nil
+	}
+	if s.MLDSAKey != nil {
+		pq, err := s.MLDSAKey.Sign(nil, []byte(msg), &mldsa.Options{Context: mldsaContext})
+		if err != nil {
+			return nil, fmt.Errorf("deviceapi: ml-dsa sign: %w", err)
+		}
+		headers[HeaderSignatureMLDSA] = base64.RawURLEncoding.EncodeToString(pq)
+		headers[HeaderSignatureAlg] = AlgMLDSA65
+	}
+	return headers, nil
 }
 
 // Sign sets the headers on a request whose body is body. The path and query
@@ -124,4 +143,14 @@ func Verify(pub ed25519.PublicKey, deviceID, timestamp, nonce, method, pathAndQu
 		return false
 	}
 	return ed25519.Verify(pub, []byte(SigningString(deviceID, timestamp, nonce, method, pathAndQuery, body)), sig)
+}
+
+// VerifyMLDSA checks the ML-DSA-65 signature the way the server does.
+func VerifyMLDSA(pub *mldsa.PublicKey, deviceID, timestamp, nonce, method, pathAndQuery string, body []byte, signature string) bool {
+	sig, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(signature, "="))
+	if err != nil {
+		return false
+	}
+	msg := []byte(SigningString(deviceID, timestamp, nonce, method, pathAndQuery, body))
+	return mldsa.Verify(pub, msg, sig, &mldsa.Options{Context: mldsaContext}) == nil
 }

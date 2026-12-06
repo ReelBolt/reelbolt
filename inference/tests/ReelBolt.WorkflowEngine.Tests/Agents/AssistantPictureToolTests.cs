@@ -314,6 +314,25 @@ public class AssistantPictureToolTests
     }
 
     [Fact]
+    public async Task LookAtPicture_as_the_api_initiator_is_refused_even_when_the_users_mcp_setting_is_on()
+    {
+        using World w = new();
+        WithVision(w);
+        await AddAvatarAsync(w);
+        w.Db.ApplicationUsers.Add(new ApplicationUser { Id = w.Me, Email = "me@example.com", McpMediaEgressEnabled = true });
+        await w.Db.SaveChangesAsync();
+        RecordingVision vision = new("no");
+        w.Storage.Objects[w.Source.StorageKey] = [1, 2, 3];
+
+        JsonElement result = await Invoke(w.Tools(chatClients: vision),
+            new AssistantToolContext(w.Me, w.Project.Id, null, w.Document.Id, ExecutionInitiator.Api), "LookAtPicture", ("allowMediaEgress", true));
+
+        vision.Sent.Should().BeEmpty();
+        ErrorOf(result).Should().Contain("media consent");
+        result.GetProperty("code").GetString().Should().Be("media_egress_not_allowed");
+    }
+
+    [Fact]
     public async Task LookAtPicture_of_a_project_with_no_avatars_is_unchanged()
     {
         using World w = new();
@@ -664,16 +683,16 @@ public class AssistantPictureToolTests
     // ------------------------------------------------------------------ the closed set
 
     [Fact]
-    public void The_surface_is_three_reads_and_six_propose_apply_pairs()
+    public void The_surface_is_seven_reads_and_fourteen_propose_apply_pairs()
     {
         using World w = new();
         string[] names = [.. w.Tools().GetTools(w.Context()).Select(t => t.Name)];
 
-        names.Should().HaveCount(15);
-        names.Where(n => n.StartsWith("Propose", StringComparison.Ordinal)).Should().HaveCount(6);
+        names.Should().HaveCount(35);
+        names.Where(n => n.StartsWith("Propose", StringComparison.Ordinal)).Should().HaveCount(14);
         foreach (string propose in names.Where(n => n.StartsWith("Propose", StringComparison.Ordinal)))
             names.Should().Contain("Apply" + propose["Propose".Length..], "every mutation is a propose/apply pair");
-        names.Should().Contain(["DescribePictureDocument", "ListPictureTools", "LookAtPicture"]);
+        names.Should().Contain(["DescribePictureDocument", "ListPictureTools", "LookAtPicture", "CheckPicture", "ListPictureDocuments", "ListPictureExports", "GetPictureUsage"]);
     }
 
     // ------------------------------------------------------------------ authority and absence
@@ -685,7 +704,7 @@ public class AssistantPictureToolTests
         AssistantPictureTools tools = w.Tools();
         AssistantToolContext noPicture = new(w.Me, w.Project.Id);
 
-        foreach (AIFunction tool in tools.GetTools(noPicture))
+        foreach (AIFunction tool in tools.GetTools(noPicture).Where(t => !ProjectLevelReads.Contains(t.Name)))
         {
             JsonElement result = await Invoke(tools, noPicture, tool.Name, ArgumentsFor(tool.Name, w));
             ErrorOf(result).Should().Be(AssistantPictureTools.NoPictureMessage, tool.Name);
@@ -707,7 +726,7 @@ public class AssistantPictureToolTests
         foreach (AIFunction tool in tools.GetTools(context))
         {
             JsonElement result = await Invoke(tools, context, tool.Name, ArgumentsFor(tool.Name, w));
-            ErrorOf(result).Should().Be(AssistantPictureTools.PictureNotFoundMessage, tool.Name);
+            ErrorOf(result).Should().Be(ProjectLevelReads.Contains(tool.Name) ? "project not found" : AssistantPictureTools.PictureNotFoundMessage, tool.Name);
         }
 
         w.Db.SaveCount.Should().Be(0);
@@ -1453,6 +1472,8 @@ public class AssistantPictureToolTests
         heard[0].ProjectId.Should().Be(w.Project.Id);
     }
 
+    private static readonly string[] ProjectLevelReads = ["ListPictureDocuments", "GetPictureUsage"];
+
     /// <summary>A plausible argument set per tool, so the authority sweeps reach each tool's refusal, not its argument binding.</summary>
     private static (string Key, object? Value)[] ArgumentsFor(string tool, World w) => tool switch
     {
@@ -1466,6 +1487,23 @@ public class AssistantPictureToolTests
         "ApplyChangePictureCanvas" => [("width", 800), ("height", 600), ("confirmationToken", "x")],
         "ProposeRunPictureTool" => [("tool", "upscale"), ("layerId", w.Source.Id)],
         "ApplyRunPictureTool" => [("tool", "upscale"), ("layerId", w.Source.Id), ("confirmationToken", "x")],
+        "ProposePictureOps" => [("baseRevision", 1), ("ops", new List<PictureOp> { new("editLayer", Layer: "Logo", X: 1) })],
+        "ApplyPictureOps" => [("baseRevision", 1), ("ops", new List<PictureOp> { new("editLayer", Layer: "Logo", X: 1) }), ("confirmationToken", "x")],
+        "GetPictureUsage" => [("fileId", Guid.NewGuid())],
+        "ProposeDuplicatePictureDocument" => [],
+        "ApplyDuplicatePictureDocument" => [("confirmationToken", "x")],
+        "ProposeDeletePictureDocument" => [],
+        "ApplyDeletePictureDocument" => [("confirmationToken", "x")],
+        "ProposeAddPictureLayerFromFile" => [("fileId", Guid.NewGuid())],
+        "ApplyAddPictureLayerFromFile" => [("fileId", Guid.NewGuid()), ("confirmationToken", "x")],
+        "ProposeCutOutPictureSubject" => [("prompt", "the car")],
+        "ApplyCutOutPictureSubject" => [("prompt", "the car"), ("confirmationToken", "x")],
+        "ProposeSetPictureLayerMatte" => [("layerId", w.Logo.Id), ("fileId", Guid.NewGuid())],
+        "ApplySetPictureLayerMatte" => [("layerId", w.Logo.Id), ("fileId", Guid.NewGuid()), ("confirmationToken", "x")],
+        "ProposeRemovePictureLayerMatte" => [("layerId", w.Logo.Id)],
+        "ApplyRemovePictureLayerMatte" => [("layerId", w.Logo.Id), ("confirmationToken", "x")],
+        "ProposeExportPicture" => [("fileId", Guid.NewGuid())],
+        "ApplyExportPicture" => [("fileId", Guid.NewGuid()), ("confirmationToken", "x")],
         "ProposeDesignGraphic" => [("description", "Badge")],
         "ApplyDesignGraphic" => [("description", "Badge"), ("confirmationToken", "x")],
         _ => []

@@ -20,6 +20,12 @@ public class RunnerDevice
     /// <summary>Base64 Ed25519 public key registered at pairing. Null for pool workers (pool credential instead).</summary>
     public string? PublicKey { get; set; }
 
+    /// <summary>
+    /// Optional base64 ML-DSA-65 public key registered at pairing. When set, every device request must
+    /// carry a verifying ML-DSA signature beside the Ed25519 one; when null, Ed25519 alone is accepted.
+    /// </summary>
+    public string? PublicKeyMlDsa { get; set; }
+
     /// <summary>Hex SHA-256 of <see cref="PublicKey"/>; globally unique so a key cannot pair twice.</summary>
     public string? PublicKeyFingerprint { get; set; }
 

@@ -469,6 +469,15 @@ public partial class ReactRemotionSandboxTools : Services.Compositions.IComposit
         if (effectiveRemotionArgs is { Count: > 0 })
             args.AddRange(effectiveRemotionArgs);
 
+        string renderExtension = Path.GetExtension(outputFileName);
+        bool isOverlayStep = OverlayLegibilityLedger.Current?.Canvas is not null;
+        bool alphaExpected = RequiresAlphaOutput(
+            IsVideo(InferContentType(outputFileName)),
+            isOverlayStep,
+            renderExtension);
+        if (alphaExpected)
+            args = WithAlphaRenderArgs(args, renderExtension);
+
         // Ensure we specify a Chromium-like executable so Remotion doesn't
         // try to launch whatever it bundled. Historically we pointed at the
         // full /usr/bin/chromium but that binary no longer supports the
@@ -599,7 +608,7 @@ public partial class ReactRemotionSandboxTools : Services.Compositions.IComposit
         if (policyCanAct)
         {
             fileLength = await UploadPolicyAppliedRenderAsync(
-                session, route, ctx, outputPath, outputFileName, storageKey, contentType, compositionId, outputPolicy);
+                session, route, ctx, outputPath, outputFileName, storageKey, contentType, compositionId, outputPolicy, isOverlayStep);
         }
         else if (route.RequiresVerification)
         {
@@ -662,6 +671,19 @@ public partial class ReactRemotionSandboxTools : Services.Compositions.IComposit
         SandboxRenderProgress? renderProgress = SandboxOutputCompactor.Compact(renderResult.Payload?.Output).Progress;
         int? framesRendered = renderProgress?.RenderedFrames ?? renderProgress?.EncodedFrames;
 
+        MediaProbeResult? uploadedProbe = alphaExpected
+            ? await ProbeUploadedRenderAsync(storageKey, outputFileName)
+            : null;
+        bool? alphaPreserved = uploadedProbe is null
+            ? null
+            : AlphaPixelFormats.HasAlpha(uploadedProbe.PixFmt, uploadedProbe.AlphaModeTag);
+        if (alphaPreserved == false)
+            _logger.LogWarning(
+                "Render {StorageKey} was rendered for alpha but probes as opaque ({PixFmt}, alpha_mode {AlphaMode})",
+                storageKey,
+                uploadedProbe!.PixFmt ?? "unknown",
+                uploadedProbe.AlphaModeTag ?? "absent");
+
         System.Text.Json.Nodes.JsonObject renderResultNode = JsonSerializer.SerializeToNode(new
         {
             success = true,
@@ -691,6 +713,16 @@ public partial class ReactRemotionSandboxTools : Services.Compositions.IComposit
         if (IsVideo(contentType) &&
             OutputResolutionReport.ForRemotion(chosenResolution, renderedComposition?.Width ?? 0, renderedComposition?.Height ?? 0, outputPolicy.MaxHeight) is { } resolutionNode)
             renderResultNode["outputResolution"] = resolutionNode;
+
+        if (alphaExpected)
+        {
+            renderResultNode["alphaExpected"] = true;
+            if (alphaPreserved is { } preserved)
+                renderResultNode["alphaPreserved"] = preserved;
+            if (alphaPreserved == false)
+                renderResultNode["alphaWarning"] =
+                    "The render was asked for a transparent output but the uploaded file probes as opaque; compositing it will show a solid fill.";
+        }
 
         if (renderEvents is { } events)
         {
@@ -1512,7 +1544,8 @@ public partial class ReactRemotionSandboxTools : Services.Compositions.IComposit
         string storageKey,
         string contentType,
         string compositionId,
-        ResolvedOutputPolicy policy)
+        ResolvedOutputPolicy policy,
+        bool isOverlayStep)
     {
         string scratchDirectory = Path.Combine(Path.GetTempPath(), $"reelbolt-render-policy-{Guid.NewGuid():N}");
         Directory.CreateDirectory(scratchDirectory);
@@ -1532,7 +1565,7 @@ public partial class ReactRemotionSandboxTools : Services.Compositions.IComposit
                 await raw.Content.CopyToAsync(scratchFile, CancellationToken.None);
             }
 
-            string uploadPath = await TryApplyOutputPolicyAsync(sourcePath, postProcessedPath, policy, storageKey)
+            string uploadPath = await TryApplyOutputPolicyAsync(sourcePath, postProcessedPath, policy, storageKey, isOverlayStep)
                 ?? sourcePath;
 
             // D8: the post-pass produced the bytes the platform will ship, and on a runner-backed
@@ -1585,7 +1618,8 @@ public partial class ReactRemotionSandboxTools : Services.Compositions.IComposit
         string sourcePath,
         string postProcessedPath,
         ResolvedOutputPolicy policy,
-        string storageKey)
+        string storageKey,
+        bool isOverlayStep)
     {
         bool capApplies;
         MediaProbeResult probe;
@@ -1605,6 +1639,16 @@ public partial class ReactRemotionSandboxTools : Services.Compositions.IComposit
 
         if (!capApplies && !policy.ApplyWatermark)
             return null;
+
+        if (isOverlayStep && AlphaPixelFormats.HasAlpha(probe.PixFmt, probe.AlphaModeTag))
+        {
+            _logger.LogInformation(
+                "Render {StorageKey} carries alpha ({PixFmt}, alpha_mode {AlphaMode}); the output policy post-pass is skipped so the alpha plane survives",
+                storageKey,
+                probe.PixFmt ?? "unknown",
+                probe.AlphaModeTag ?? "absent");
+            return null;
+        }
 
         try
         {
@@ -1703,6 +1747,40 @@ public partial class ReactRemotionSandboxTools : Services.Compositions.IComposit
         }
 
         args.Add("-c:a"); args.Add("copy");
+    }
+
+    internal static bool RequiresAlphaOutput(bool isVideo, bool isOverlayStep, string extension) =>
+        isVideo && isOverlayStep &&
+        (string.Equals(extension, ".webm", StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(extension, ".mov", StringComparison.OrdinalIgnoreCase));
+
+    internal static List<string> WithAlphaRenderArgs(List<string> args, string extension)
+    {
+        static bool IsFlag(string argument, string flag) =>
+            argument.Equals(flag, StringComparison.Ordinal) ||
+            argument.StartsWith(flag + "=", StringComparison.Ordinal);
+
+        args.RemoveAll(a =>
+            IsFlag(a, "--pixel-format") ||
+            IsFlag(a, "--image-format") ||
+            IsFlag(a, "--codec") ||
+            IsFlag(a, "--prores-profile"));
+
+        bool proRes = string.Equals(extension, ".mov", StringComparison.OrdinalIgnoreCase);
+        if (proRes)
+        {
+            args.Add("--codec=prores");
+            args.Add("--prores-profile=4444");
+            args.Add("--pixel-format=yuva444p10le");
+        }
+        else
+        {
+            args.Add("--codec=vp9");
+            args.Add("--pixel-format=yuva420p");
+        }
+
+        args.Add("--image-format=png");
+        return args;
     }
 
     /// <summary>
@@ -1908,6 +1986,32 @@ public partial class ReactRemotionSandboxTools : Services.Compositions.IComposit
     /// object is fetched to scratch and probed by the engine. Never wall-clock time. Stills record nothing, and a
     /// failure here is logged and never fails the render the model already paid for.
     /// </summary>
+    private async Task<MediaProbeResult?> ProbeUploadedRenderAsync(string storageKey, string outputFileName)
+    {
+        if (_mediaProbe is null) return null;
+
+        string scratch = Path.Combine(Path.GetTempPath(), $"reelbolt-render-alpha-{Guid.NewGuid():N}{Path.GetExtension(outputFileName)}");
+        try
+        {
+            using (GetObjectResponse stored = await _s3Client.GetObjectAsync(_bucketName, storageKey, CancellationToken.None))
+            {
+                await using FileStream file = File.Create(scratch);
+                await stored.ResponseStream.CopyToAsync(file, CancellationToken.None);
+            }
+
+            return await _mediaProbe.ProbeAsync(scratch, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not probe the uploaded render {StorageKey} for alpha; the render was not flagged", storageKey);
+            return null;
+        }
+        finally
+        {
+            try { File.Delete(scratch); } catch (IOException) { }
+        }
+    }
+
     private async Task RecordRenderUsageAsync(string storageKey, string outputFileName)
     {
         if (_usageRecorder is null || _mediaProbe is null) return;

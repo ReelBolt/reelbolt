@@ -57,11 +57,7 @@ func (s *Shell) deviceClient() (*deviceapi.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	key, err := s.opts.Keys.Load(cfg.DeviceID)
-	if err != nil {
-		return nil, err
-	}
-	return deviceapi.New(origin, cfg.DeviceID, key), nil
+	return deviceapi.NewFromStore(origin, cfg.DeviceID, s.opts.Keys)
 }
 
 // whoami asks ReelBolt who this device is.

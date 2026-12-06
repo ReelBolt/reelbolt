@@ -1,4 +1,8 @@
-/** Parses a `.cube` off the main thread. Replies with the table (transferred) or a stable error code. */
+/**
+ * The `.cube` parse a worker runs. It is hosted by the decode worker's module (`preview/decode-worker.ts`), not by a
+ * worker entry of its own: the production bundle gives every worker entry the same bootstrap and runtime chunk, so a
+ * second entry booted the decode module and never ran this one.
+ */
 
 import { CubeLutError, parseCubeLut, type CubeLut, type CubeLutErrorCode, type CubeLutErrorDetails } from './cube-lut';
 
@@ -7,18 +11,14 @@ export type CubeLutWorkerResponse =
   | { ok: true; lut: CubeLut }
   | { ok: false; code: CubeLutErrorCode | 'unknown'; details?: CubeLutErrorDetails };
 
-self.onmessage = (event: MessageEvent<string>) => {
+/** Parses `text` and returns the reply plus the buffers to transfer with it. */
+export function answerCubeLut(text: string): { reply: Exclude<CubeLutWorkerResponse, { ready: true }>; transfer: Transferable[] } {
   try {
-    const lut = parseCubeLut(event.data);
-    (self as unknown as Worker).postMessage({ ok: true, lut } satisfies CubeLutWorkerResponse, [lut.data.buffer, ...(lut.oneD ? [lut.oneD.data.buffer] : [])]);
+    const lut = parseCubeLut(text);
+    return { reply: { ok: true, lut }, transfer: [lut.data.buffer, ...(lut.oneD ? [lut.oneD.data.buffer] : [])] };
   } catch (err) {
     const code = err instanceof CubeLutError ? err.code : 'unknown';
     const details = err instanceof CubeLutError ? err.details : undefined;
-    (self as unknown as Worker).postMessage({ ok: false, code, ...(details ? { details } : {}) } satisfies CubeLutWorkerResponse);
+    return { reply: { ok: false, code, ...(details ? { details } : {}) }, transfer: [] };
   }
-};
-
-// Handshake: the bundler's worker bootstrap may load this module asynchronously, and a message posted before
-// `onmessage` exists is dropped (production build: every parse timed out as "could not be read"). The loader posts
-// the text only after this arrives.
-(self as unknown as Worker).postMessage({ ready: true } satisfies CubeLutWorkerResponse);
+}

@@ -66,4 +66,11 @@ public class ProductEvent
     /// row carries no user and no organization.
     /// </summary>
     public Guid? VisitorId { get; set; }
+
+    /// <summary>
+    /// The aggregate numbers of a sampled editor session (<c>editor.perf_summary</c>), as bounded by
+    /// <c>EditorPerfMetricsDto</c>. <c>jsonb</c>, null on every other row; the table stays append-only
+    /// and the column carries no free text.
+    /// </summary>
+    public string? Metrics { get; set; }
 }

@@ -1,0 +1,143 @@
+{
+  "pageTitle": "Partner",
+  "nav": "Partner",
+  "breadcrumbAdmin": "Admin",
+  "intro": "Affiliati e rivenditori guadagnano una commissione sui pagamenti di chi si registra dai loro link. I pagamenti avvengono fuori dal prodotto e si registrano qui.",
+  "newPartner": "Nuovo partner",
+  "loading": "Caricamento",
+  "workspaceRemoved": "Spazio di lavoro rimosso",
+  "loadError": "Impossibile caricare i partner",
+  "cancel": "Annulla",
+  "adminOnly": {
+    "title": "Solo amministratori di piattaforma",
+    "body": "I partner sono gestiti dagli amministratori di piattaforma. L'API risponde 403 a tutti gli altri."
+  },
+  "empty": {
+    "title": "Nessun partner",
+    "body": "Crea un partner da uno spazio di lavoro Team per iniziare a tracciare i referral."
+  },
+  "table": {
+    "name": "Partner",
+    "organization": "Spazio di lavoro",
+    "kind": "Tipo",
+    "commission": "Commissione",
+    "links": "Link",
+    "customers": "Clienti",
+    "owed": "Da pagare ora"
+  },
+  "kind": {
+    "affiliate": "Affiliato",
+    "reseller": "Rivenditore"
+  },
+  "status": {
+    "archived": "Archiviato"
+  },
+  "new": {
+    "title": "Nuovo partner",
+    "organization": "Spazio di lavoro del partner",
+    "organizationHint": "Cerca uno spazio Team per nome o slug",
+    "organizationNone": "Nessuno spazio Team trovato",
+    "kind": "Tipo",
+    "displayName": "Nome visualizzato",
+    "submit": "Crea partner"
+  },
+  "detail": {
+    "pageTitle": "Partner",
+    "loadError": "Impossibile caricare questo partner",
+    "organization": "Spazio di lavoro: {name}",
+    "workspaceRemoved": "Spazio di lavoro rimosso",
+    "archive": "Archivia partner",
+    "unarchive": "Ripristina partner",
+    "archivedNote": "Questo partner è archiviato: niente nuovi link, attribuzioni o commissioni. Lo storico resta."
+  },
+  "terms": {
+    "heading": "Condizioni",
+    "add": "Aggiungi condizioni",
+    "addHint": "Le nuove condizioni valgono dalla data scelta, oggi o dopo. Le precedenti non cambiano mai.",
+    "submit": "Aggiungi condizioni",
+    "effectiveFrom": "In vigore dal",
+    "commission": "Commissione (%)",
+    "monthsPerPeriod": "Durata del periodo",
+    "anchorDay": "Il periodo inizia il giorno (1-28)",
+    "payoutDelay": "Ritardo di pagamento (giorni)",
+    "attributionWindow": "Finestra di attribuzione (giorni)",
+    "earnMode": "Guadagna su",
+    "earnModes": {
+      "first_payment": "Solo il primo pagamento",
+      "recurring": "Ogni pagamento"
+    },
+    "recurringMonths": "Mesi di guadagno",
+    "recurringHint": "Lascia vuoto per tutta la vita del cliente",
+    "lifetime": "per sempre",
+    "months": "{count, plural, one {# mese} other {# mesi}}",
+    "days": "{count, plural, one {# giorno} other {# giorni}}",
+    "invalid": "Controlla questo valore"
+  },
+  "links": {
+    "heading": "Link",
+    "placement": "Posizione",
+    "destination": "Percorso di destinazione",
+    "code": "Codice",
+    "codeHint": "Facoltativo; lettere, cifre e trattini",
+    "create": "Crea link",
+    "empty": "Nessun link",
+    "clicks": "Clic",
+    "signups": "Registrazioni",
+    "paying": "Clienti paganti",
+    "archive": "Archivia",
+    "unarchive": "Ripristina"
+  },
+  "periods": {
+    "heading": "Periodi e pagamenti",
+    "loadError": "Impossibile caricare i periodi",
+    "empty": "Nessun periodo",
+    "range": "dal {start} al {end}",
+    "due": "Scadenza {date}",
+    "noTotals": "Nulla maturato",
+    "paidLine": "Pagato il {date}, riferimento {reference}:",
+    "showEntries": "Mostra voci",
+    "hideEntries": "Nascondi voci",
+    "recordPayout": "Registra pagamento",
+    "state": {
+      "open": "Aperto",
+      "closed": "Da pagare",
+      "paid": "Pagato"
+    }
+  },
+  "entries": {
+    "loadError": "Impossibile caricare le voci",
+    "empty": "Nessuna voce in questo periodo",
+    "customer": "Cliente",
+    "kind": "Tipo",
+    "date": "Data",
+    "base": "Importo netto",
+    "rate": "Aliquota",
+    "amount": "Commissione",
+    "held": "In sospeso",
+    "kinds": {
+      "commission": "Commissione",
+      "clawback": "Storno"
+    },
+    "netAmount": "Importo netto in {currency}",
+    "resolve": "Risolvi",
+    "resolveError": "Inserisci un importo valido",
+    "previous": "Precedente",
+    "next": "Successivo"
+  },
+  "payout": {
+    "currency": "Valuta",
+    "amount": "Importo",
+    "reference": "Riferimento bancario o fattura",
+    "paidAt": "Pagato il",
+    "submit": "Registra pagamento",
+    "error": "Impossibile registrare il pagamento. Controlla i valori."
+  },
+  "errors": {
+    "invalid": "Controlla i valori evidenziati",
+    "generic": "Qualcosa è andato storto. Riprova.",
+    "PARTNER_ORG_KIND": "Solo uno spazio di lavoro Team può essere partner",
+    "ALREADY_PARTNER": "Questo spazio di lavoro è già un partner",
+    "TERMS_DATE_TAKEN": "Esistono già condizioni da quella data",
+    "link_code_taken": "Questo codice è già in uso"
+  }
+}

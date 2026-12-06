@@ -117,6 +117,29 @@ them. **Do not add argument defaulting in the MCP layer**; that would be a secon
 diverging from chat. Fixing the underlying binder behaviour, if it is to be fixed at all, belongs to
 the assistant, not to the bridge.
 
+### Payload files: optional `payloadFileId`, stdio-only `payloadFile`
+
+The seventeen tools in `PayloadFileTools.Names` publish an optional `payloadFileId` (uuid) in their
+`inputSchema`. It is a normal tool argument: the API's `PayloadFileFunction` reads the project file,
+checks the caller has **View** on its project, merges the file's top-level members into the resolved
+arguments, and only then runs the inner tool — which re-checks its own authority on those resolved
+arguments. The payload may not set `payloadFileId`, `payloadFile`, `context` or `confirmationToken`.
+A successful result carries `payload: { fileId, sha256, bytes, arguments }`.
+
+The bridge adds one further property, `payloadFile` (a string path), and only to a tool whose schema
+already declares `payloadFileId`. The transport rule:
+
+- **stdio** passes `localFileAccess: true`. The bridge resolves the path under
+  `REELBOLT_MCP_PAYLOAD_ROOT` (trimmed, else the server's working directory), requires the real path
+  to stay inside that root, reads at most 1 MiB of JSON object, merges its members, and strips
+  `payloadFile` before forwarding. Every failure is a `{error, code}` result with a payload code
+  (`PAYLOAD_FILE_NOT_FOUND`, `PAYLOAD_PATH_OUTSIDE_ROOT`, `PAYLOAD_FILE_TOO_LARGE`,
+  `PAYLOAD_FILE_INVALID_JSON`, `PAYLOAD_KEY_CONFLICT`, `PAYLOAD_KEY_NOT_ALLOWED`).
+- **HTTP** passes `localFileAccess: false`, so a call carrying `payloadFile` is refused by name with
+  `PAYLOAD_FILE_UNSUPPORTED_ON_HTTP`, `isError: true`, naming `BeginUpload`/`CompleteUpload` and the
+  `payloadFileId` argument. The upload pair plus the returned file id is the HTTP path.
+- `payloadFile` is never added to `required`, and the schema object is never mutated in place.
+
 ## 5. MCP server requirements
 
 - Proper MCP protocol: `initialize`, `notifications/initialized`, `tools/list`, `tools/call`,

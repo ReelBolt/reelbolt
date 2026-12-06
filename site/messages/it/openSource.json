@@ -75,7 +75,7 @@
   "start": {
     "title": "Tre passaggi",
     "step": "Passaggio {n}",
-    "guide": "Trovi tutto nella <guide>guida al self-hosting</guide> (in inglese). Le immagini precompilate sono pubblicate con la release v0.5.0; la <images>guida alle immagini della release</images> (in inglese) spiega come usarle.",
+    "guide": "Trovi tutto nella <guide>guida al self-hosting</guide> (in inglese). Le immagini precompilate sono pubblicate con la release v0.6.0; la <images>guida alle immagini della release</images> (in inglese) spiega come usarle.",
     "steps": {
       "0": {
         "title": "Controlla di poterlo far girare",

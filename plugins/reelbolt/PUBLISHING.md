@@ -1,7 +1,7 @@
 # Publishing this plugin
 
 **The source of truth is `plugins/reelbolt/` in ReelBolt's source repository.** The copy in
-`github.com/ReelBolt/reelbolt-claude-plugin` is a published mirror: do not edit it there, because
+`github.com/ReelBolt/reelbolt-agent-plugin` is a published mirror: do not edit it there, because
 the next publish overwrites it. Open an issue instead.
 
 ## Publish a change
@@ -9,7 +9,7 @@ the next publish overwrites it. Open an issue instead.
 From `plugins/reelbolt/` in the ReelBolt source repository, with the mirror checked out locally:
 
 ```bash
-./publish.sh /path/to/reelbolt-claude-plugin
+./publish.sh /path/to/reelbolt-agent-plugin
 ```
 
 The script:
@@ -28,12 +28,12 @@ so a personal mailbox never appears in the public history. Override with
 
 A checkout of the mirror made under its old name, on the maintainer's personal account, is refused by the
 script. Point it at the new address first:
-`git -C /path/to/reelbolt-claude-plugin remote set-url origin https://github.com/ReelBolt/reelbolt-claude-plugin.git`.
+`git -C /path/to/reelbolt-agent-plugin remote set-url origin https://github.com/ReelBolt/reelbolt-agent-plugin.git`.
 
 ## Check for drift
 
 ```bash
-./publish.sh --check /path/to/reelbolt-claude-plugin
+./publish.sh --check /path/to/reelbolt-agent-plugin
 ```
 
 It prints every difference and exits non-zero when the mirror's content is stale, has uncommitted

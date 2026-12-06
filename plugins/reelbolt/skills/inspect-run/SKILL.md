@@ -1,12 +1,12 @@
 ---
+name: inspect-run
 description: Inspect a ReelBolt project's workflows and the status of a recent run through the ReelBolt MCP tools. Use when asked what workflows a ReelBolt project has, how a run went, which step failed, or why an execution is stuck.
 ---
 
 # Inspect a ReelBolt project and its runs
 
 Answer "what workflows does this project have?", "how did the last run go?" and "is it done yet?" with the ReelBolt MCP
-tools. The server is registered as `reelbolt`, so in this session its tools are named
-`mcp__plugin_reelbolt_reelbolt__<ToolName>`.
+tools. Your client shows each tool name with its own prefix; this skill uses the bare `<ToolName>`.
 
 ## How page context crosses MCP
 

@@ -400,7 +400,7 @@ public class AssistantAuthorityTests
         // Agents/AssistantAgentToolScopeTests: a new tool — gated or not — should be a conscious act
         // that shows up here as a failing count, prompting the author to confirm it landed in the
         // right surface and is covered by this matrix. Bump these only alongside that confirmation.
-        registered.Count.Should().Be(152, "this context has no chat thread, so the chat-only WatchExecution is not registered: 152 here, 153 with a thread (the cleanup pair, the voice tools, the twelve avatar tools, the two video event read tools and the six project-history tools and GetMusicBeats included)");
+        registered.Count.Should().Be(172, "this context has no chat thread, so the chat-only WatchExecution is not registered: 155 here, 156 with a thread (the cleanup pair, the voice tools, the twelve avatar tools, the two video event read tools and the six project-history tools and GetMusicBeats included)");
         gated.Count.Should().Be(13, "exactly 13 registered tools are admin-gated at this commit");
 
         var failures = new List<string>();

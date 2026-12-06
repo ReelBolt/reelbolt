@@ -4,8 +4,9 @@
  * clock. **Audio is the master clock** (`spike/BUDGET.md` §5): the session derives the playhead
  * from `AudioContext.currentTime`, never from the decoder.
  *
- * Decoding: a clip's proxy (or original) is fetched as an `ArrayBuffer` and decoded with
- * `decodeAudioData` once per URL, cached; a reversed clip (P5) plays a reversed copy of that
+ * Decoding: only the source span a clip uses (plus a margin) is demuxed and decoded, cached per
+ * (url, span); a source that cannot be span-decoded takes the counted whole-file path (fetched and
+ * decoded with `decodeAudioData` once per URL); a reversed clip (P5) plays a reversed copy of that
  * buffer, cached too. A clip whose buffer lands after its start time joins at the frame the audio
  * clock is at when it is scheduled (PA-5), so first-play sound is never late against the picture. The gain envelope (`gainDb` keyframes × the clip's fade ramps) is applied with
  * `setValueCurveAtTime` sampled per output frame over the clip's audible span, so an automation
@@ -26,6 +27,7 @@ import type { AudioBus, ChannelMap, EditTimeline, Keyframed, MediaClip, Track } 
 import { detectDspSupport, markWorkletUnavailable, planBusRouting, trackBusId, type DspSupport } from '../audio/dsp-preview';
 import { buildDynamicsChain, ensureDspWorklet, type DspChain } from './dsp-graph';
 import type { AudioMeterSnapshot } from './session';
+import { decodeSpanWithDemuxer, planAudioSpan, spanKey, type FullFileReason, type SpanDecoder } from './audio-span';
 import { activeAudioAt, clipFadeGain, dbToGain, evaluateKeyframed, fpsOf, type FlagsFor } from './scheduler';
 
 export interface AudioGraphOptions {
@@ -34,6 +36,18 @@ export interface AudioGraphOptions {
   flags: FlagsFor;
   /** Overrides feature detection (tests). */
   dspSupport?: DspSupport;
+  /** Debug measurements: audio was decoded (a span, or a whole file); the smoothed clock was pulled back to the device's. */
+  onBuffer?(record: { seconds: number; bytes: number }): void;
+  onClockResync?(): void;
+  /** A source took the whole-file path instead of a span decode, and why. */
+  onFullFile?(reason: FullFileReason): void;
+  decodeSpan?: SpanDecoder;
+  cacheLimits?: { entries: number; bytes: number };
+}
+
+interface LoadedAudio {
+  buffer: AudioBuffer;
+  originSec: number;
 }
 
 interface TrackBus {
@@ -68,6 +82,8 @@ export const MAX_CLOCK_LEAD_SEC = 0.04;
 const PRELOAD_MAX_CLIPS = 24;
 /** How far ahead of "now" a late-joining source is scheduled, so its start is never in the past. */
 const SCHEDULE_LEAD_SEC = 0.02;
+const CACHE_MAX_ENTRIES = 48;
+const CACHE_MAX_BYTES = 384 * 1024 * 1024;
 
 /** [from source channel, to output channel, gain] per channel map word (`AudioMixBuilder.ChannelMapFilter`). */
 export const CHANNEL_ROUTES: Readonly<Record<Exclude<ChannelMap, 'stereo'>, ReadonlyArray<readonly [number, number, number]>>> = {
@@ -89,7 +105,10 @@ export class AudioGraph {
   /** A worklet node can only be made once its module has loaded, which the first play awaits. */
   private workletLoaded = false;
   private busFallback = false;
-  private readonly buffers = new Map<string, Promise<AudioBuffer | null>>();
+  private readonly buffers = new Map<string, Promise<LoadedAudio | null>>();
+  private readonly spanFailedUrls = new Set<string>();
+  private readonly bufferBytes = new Map<string, number>();
+  private retained = new Set<string>();
   private readonly playing: AudioBufferSourceNode[] = [];
   private startedAt = 0;
   private startFrame = 0;
@@ -168,8 +187,13 @@ export class AudioGraph {
     const raw = this.context.currentTime;
     if (this.clockOffset === null) this.clockOffset = raw - wall;
     let lead = wall + this.clockOffset - raw;
-    if (lead > MAX_CLOCK_LEAD_SEC) lead = MAX_CLOCK_LEAD_SEC;
-    else if (lead < 0) lead = 0;
+    if (lead > MAX_CLOCK_LEAD_SEC) {
+      lead = MAX_CLOCK_LEAD_SEC;
+      this.options.onClockResync?.();
+    } else if (lead < 0) {
+      lead = 0;
+      this.options.onClockResync?.();
+    }
     this.clockOffset = raw - wall + lead;
     return wall + this.clockOffset;
   }
@@ -335,41 +359,147 @@ export class AudioGraph {
     return node;
   }
 
-  /**
-   * The decoded buffer for a clip's CURRENT url, cached per url: a source with no url yet is not
-   * cached as silence, and a proxy that arrives later is decoded on the next play.
-   */
-  private bufferFor(clip: MediaClip, reversed: boolean): Promise<AudioBuffer | null> {
+  private keysFor(clip: MediaClip, fps: number): { url: string; span: ReturnType<typeof planAudioSpan>; forward: string; reversed: string } | null {
     const url = this.options.urlFor(clip);
-    if (!url) return Promise.resolve(null);
-    const key = reversed ? `${url}#reversed` : url;
-    let pending = this.buffers.get(key);
+    if (!url) return null;
+    const span = planAudioSpan(clip, fps);
+    const forward = span ? spanKey(url, span) : JSON.stringify([url]);
+    return { url, span, forward, reversed: JSON.stringify(['reversed', forward]) };
+  }
+
+  private fullKey(url: string): string {
+    return JSON.stringify(['full', url]);
+  }
+
+  private retain(doc: EditTimeline, fps: number): void {
+    const keep = new Set<string>();
+    for (const track of doc.tracks) {
+      if (track.kind !== 'audio') continue;
+      for (const item of track.items) {
+        if (item.type !== 'mediaClip') continue;
+        const keys = this.keysFor(item, fps);
+        if (!keys) continue;
+        keep.add(keys.forward);
+        keep.add(keys.reversed);
+        keep.add(this.fullKey(keys.url));
+      }
+    }
+    this.retained = keep;
+    for (const key of [...this.buffers.keys()]) if (!keep.has(key)) this.evict(key);
+    this.trim();
+  }
+
+  private evict(key: string): void {
+    this.buffers.delete(key);
+    this.bufferBytes.delete(key);
+  }
+
+  private trim(): void {
+    const limits = this.options.cacheLimits ?? { entries: CACHE_MAX_ENTRIES, bytes: CACHE_MAX_BYTES };
+    let bytes = 0;
+    for (const n of this.bufferBytes.values()) bytes += n;
+    const over = () => this.buffers.size > limits.entries || bytes > limits.bytes;
+    for (const onlyUnretained of [true, false]) {
+      for (const key of [...this.buffers.keys()]) {
+        if (!over()) return;
+        if (onlyUnretained && this.retained.has(key)) continue;
+        bytes -= this.bufferBytes.get(key) ?? 0;
+        this.evict(key);
+      }
+    }
+  }
+
+  private remember(key: string, pending: Promise<LoadedAudio | null>): void {
+    this.buffers.set(key, pending);
+    void pending.then((loaded) => {
+      if (loaded && this.buffers.get(key) === pending) {
+        this.bufferBytes.set(key, loaded.buffer.length * loaded.buffer.numberOfChannels * 4);
+        this.trim();
+      }
+    });
+  }
+
+  private cached(key: string): Promise<LoadedAudio | null> | undefined {
+    const hit = this.buffers.get(key);
+    if (hit) {
+      this.buffers.delete(key);
+      this.buffers.set(key, hit);
+    }
+    return hit;
+  }
+
+  /**
+   * The decoded audio for a clip's CURRENT url and span: a source with no url yet is not cached as
+   * silence, and a proxy that arrives later is decoded on the next play.
+   */
+  private bufferFor(clip: MediaClip, reversed: boolean, fps: number): Promise<LoadedAudio | null> {
+    const keys = this.keysFor(clip, fps);
+    if (!keys) return Promise.resolve(null);
+    const key = reversed ? keys.reversed : keys.forward;
+    let pending = this.cached(key);
     if (!pending) {
       pending = reversed
-        ? this.bufferFor(clip, false).then((forward) => (forward ? reverseBuffer(this.context, forward) : null))
-        : fetch(url)
-            .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
-            .then((bytes) => this.context.decodeAudioData(bytes))
-            .catch(() => null);
-      this.buffers.set(key, pending);
+        ? this.bufferFor(clip, false, fps).then((forward) =>
+            forward ? { buffer: reverseBuffer(this.context, forward.buffer), originSec: forward.originSec } : null,
+          )
+        : this.loadForward(keys.url, keys.span);
+      this.remember(key, pending);
+    }
+    return pending;
+  }
+
+  private async loadForward(url: string, span: ReturnType<typeof planAudioSpan>): Promise<LoadedAudio | null> {
+    if (!span) return this.loadFullFile(url, 'no-span-plan');
+    if (this.spanFailedUrls.has(url)) return this.loadFullFile(url, 'span-decode-unavailable');
+    const decode = this.options.decodeSpan ?? decodeSpanWithDemuxer;
+    let decoded: Awaited<ReturnType<SpanDecoder>> = null;
+    try {
+      decoded = await decode(url, span, this.context);
+    } catch {
+      decoded = null;
+    }
+    if (!decoded) {
+      this.spanFailedUrls.add(url);
+      return this.loadFullFile(url, 'span-decode-unavailable');
+    }
+    this.options.onBuffer?.({ seconds: decoded.buffer.duration, bytes: decoded.bytes });
+    return { buffer: decoded.buffer, originSec: decoded.originSec };
+  }
+
+  private loadFullFile(url: string, reason: FullFileReason): Promise<LoadedAudio | null> {
+    const key = this.fullKey(url);
+    let pending = this.cached(key);
+    if (!pending) {
+      this.options.onFullFile?.(reason);
+      pending = fetch(url)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
+        .then(async (bytes) => {
+          const decoded = await this.context.decodeAudioData(bytes);
+          this.options.onBuffer?.({ seconds: decoded.duration, bytes: bytes.byteLength });
+          return { buffer: decoded, originSec: 0 };
+        })
+        .catch(() => null);
+      this.remember(key, pending);
     }
     return pending;
   }
 
   /**
-   * Fetches and decodes the audio of every audible clip in the background (cached per URL), so that
-   * pressing Play finds the buffers ready. Without it the first play downloaded and decoded each
-   * source (a 1080p original when no proxy exists) with the video already running, and the audio
-   * joined seconds late. Idempotent: a URL already fetched or in flight costs a map lookup.
+   * Decodes the span each audible clip uses in the background (cached per url and span), so that
+   * pressing Play finds the buffers ready, and drops cached audio no clip of the document uses.
+   * Idempotent: a span already decoded or in flight costs a map lookup.
    */
   preload(doc: EditTimeline): void {
+    const fps = fpsOf(doc.settings.rate);
+    this.retain(doc, fps);
     let count = 0;
     for (const track of doc.tracks) {
       if (track.kind !== 'audio') continue;
       for (const item of track.items) {
         if (item.type !== 'mediaClip' || item.hold === true || (item as { enabled?: boolean }).enabled === false) continue;
+        if (item.audio === 'muted') continue;
         if (++count > PRELOAD_MAX_CLIPS) return;
-        void this.bufferFor(item, false);
+        void this.bufferFor(item, false, fps);
       }
     }
   }
@@ -407,15 +537,16 @@ export class AudioGraph {
     this.startFrame = fromFrame;
     this.speed = speed;
     const token = ++this.playToken;
+    this.retain(doc, fps);
 
     // Start every fetch/decode at once (cached ones resolve immediately); scheduling below still goes in order.
-    const buffers = new Map<string, Promise<AudioBuffer | null>>();
+    const buffers = new Map<string, Promise<LoadedAudio | null>>();
     for (const track of doc.tracks) {
       if (track.kind !== 'audio') continue;
       for (const item of track.items) {
         if (item.type !== 'mediaClip' || item.recordOut <= fromFrame || item.hold === true) continue;
         if ((item as { enabled?: boolean }).enabled === false) continue;
-        buffers.set(item.id, this.bufferFor(item, item.reverse === true));
+        buffers.set(item.id, this.bufferFor(item, item.reverse === true, fps));
       }
     }
     this.buildBuses(doc, fromFrame, now, fps, speed);
@@ -428,9 +559,10 @@ export class AudioGraph {
         if (item.recordOut <= fromFrame) continue;
         if ((item as { enabled?: boolean }).enabled === false) continue;
         if (item.hold === true) continue; // a freeze frame is silent
+        if (item.audio === 'muted') continue;
         const reversed = item.reverse === true;
-        const buffer = await buffers.get(item.id)!;
-        if (!buffer || token !== this.playToken) continue;
+        const loaded = await buffers.get(item.id)!;
+        if (!loaded || token !== this.playToken) continue;
 
         // PA-5: the decode above may have taken seconds of audio-clock time. Schedule against a
         // FRESH reading of the clock: a clip whose start has already passed joins at the frame the
@@ -441,15 +573,18 @@ export class AudioGraph {
         const clipStartFrame = nominalStartFrame + lateSec * speed * fps;
         if (clipStartFrame >= item.recordOut) continue;
         const whenSec = nominalWhen + lateSec;
+        const buffer = loaded.buffer;
         const sourceIn = typeof item.sourceIn === 'number' ? item.sourceIn : 0;
         const playbackRate = typeof item.playbackRate === 'number' && item.playbackRate > 0 ? item.playbackRate : 1;
         const durationSec = ((item.recordOut - clipStartFrame) * playbackRate) / fps;
-        // Forward: read from the source position of the first audible frame. Reversed: the
-        // reversed buffer's position for source time t is (D - t), and the span starts at the clip's
-        // HIGHEST source frame, which is sourceIn + (recordOut - clipStartFrame) × rate.
+        /**
+         * Forward: read from the source position of the first audible frame, less the span origin.
+         * Reversed: the reversed buffer's position for source time t is (origin + D - t), and the
+         * span starts at the clip's HIGHEST source frame, sourceIn + (recordOut - clipStartFrame) x rate.
+         */
         const offsetSec = reversed
-          ? buffer.duration - (sourceIn + (item.recordOut - clipStartFrame) * playbackRate) / fps
-          : (sourceIn + (clipStartFrame - item.recordIn) * playbackRate) / fps;
+          ? loaded.originSec + buffer.duration - (sourceIn + (item.recordOut - clipStartFrame) * playbackRate) / fps
+          : (sourceIn + (clipStartFrame - item.recordIn) * playbackRate) / fps - loaded.originSec;
         if (durationSec <= 0 || offsetSec >= buffer.duration || offsetSec < 0) continue;
 
         const source = this.context.createBufferSource();

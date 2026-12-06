@@ -99,7 +99,7 @@ func TestMailFooterRendersVersionInEveryTemplate(t *testing.T) {
 					data := testData()
 					data.FooterNote = ProductFooterNote
 					out := executeEmbedded(t, name, htmlTmpl, textTmpl, data)
-					if !strings.Contains(out, "0.5.0") {
+					if !strings.Contains(out, "0.6.0") {
 						t.Errorf("rendered output does not carry the alpha version from .FooterNote:\n%s", excerpt(out))
 					}
 					if strings.Contains(out, "{{") {
@@ -133,7 +133,7 @@ func TestMailFooterEmptyFieldIsSafe(t *testing.T) {
 					if strings.Contains(empty, "{{") {
 						t.Errorf("empty .FooterNote left a template action in the output:\n%s", excerpt(empty))
 					}
-					if strings.Contains(empty, "0.5.0") {
+					if strings.Contains(empty, "0.6.0") {
 						t.Errorf("empty .FooterNote still rendered the alpha version:\n%s", excerpt(empty))
 					}
 

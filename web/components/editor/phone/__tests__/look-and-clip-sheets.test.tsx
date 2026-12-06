@@ -241,7 +241,7 @@ describe('R07.7 phone clip sheet', () => {
     expect(clipOf(store, 'v').transform ?? null).toBeNull();
   });
 
-  it('speed chips and the numeric speed retime the clip; Mute writes the floor', () => {
+  it('speed chips and the numeric speed retime the clip; Mute marks the clip muted', () => {
     const store = make();
     render(<Harness store={store} which="clip" />);
     select(store, ['c1']);
@@ -251,8 +251,8 @@ describe('R07.7 phone clip sheet', () => {
     type('phone-speed-custom', '1');
     expect(clipOf(store, 'c1').playbackRate).toBe(1);
     select(store, ['a1']);
-    tap('phone-volume-mute');
-    expect(clipOf(store, 'a1').gainDb?.value).toBe(-60);
+    tap('phone-volume-audio-mute');
+    expect(clipOf(store, 'a1').audio).toBe('muted');
   });
 
   it('fade in and out are stored in frames; a fade longer than the clip is refused', () => {

@@ -59,13 +59,13 @@ public sealed class PublicRunsTests : IDisposable
         public List<(Guid Request, Guid Execution)> Started { get; } = [];
         public List<(Guid Request, string Code)> Refused { get; } = [];
 
-        public Task StartedAsync(Guid requestId, Guid apiKeyId, Guid organizationId, Guid projectId, Guid executionId, CancellationToken ct)
+        public Task StartedAsync(Guid requestId, Guid? apiKeyId, Guid organizationId, Guid projectId, Guid executionId, CancellationToken ct)
         {
             Started.Add((requestId, executionId));
             return Task.CompletedTask;
         }
 
-        public Task RefusedAsync(Guid requestId, Guid apiKeyId, Guid organizationId, Guid projectId, string code, string message, CancellationToken ct)
+        public Task RefusedAsync(Guid requestId, Guid? apiKeyId, Guid organizationId, Guid projectId, string code, string message, CancellationToken ct)
         {
             Refused.Add((requestId, code));
             return Task.CompletedTask;
@@ -817,6 +817,282 @@ public sealed class PublicRunsTests : IDisposable
         row.ErrorMessage.Should().NotBeNullOrEmpty();
         _events.Refused.Should().ContainSingle().Which.Code.Should().Be("API_KEY_BUDGET_EXCEEDED");
         Count(d => d.WorkflowExecutions).Should().Be(0);
+    }
+
+    private (Guid User, Guid Request, Guid Family) SeedOAuthRequest()
+    {
+        using InferenceApiDbContext db = NewDb();
+        Guid user = Guid.NewGuid();
+        Guid family = Guid.NewGuid();
+        Guid accessId = Guid.NewGuid();
+        DateTime now = _clock.Now.UtcDateTime;
+        db.ApplicationUsers.Add(new ApplicationUser { Id = user, Email = $"p-{user:N}@example.com", DisplayName = "person", EmailVerifiedAt = DateTime.UtcNow });
+        db.OrganizationMemberships.Add(new OrganizationMembership { OrganizationId = _org, UserId = user, Role = OrganizationRole.Member });
+        db.PublicOAuthTokens.Add(new PublicOAuthToken
+        {
+            Id = accessId,
+            FamilyId = family,
+            TokenHash = "a" + accessId.ToString("N"),
+            Kind = "access",
+            ClientId = "reelbolt-cli",
+            UserId = user,
+            OrganizationId = _org,
+            Scope = "runs.read runs.execute",
+            CreatedAt = now.AddMinutes(-90),
+            ExpiresAt = now.AddMinutes(-30)
+        });
+        db.PublicOAuthTokens.Add(new PublicOAuthToken
+        {
+            Id = Guid.NewGuid(),
+            FamilyId = family,
+            TokenHash = "r" + accessId.ToString("N"),
+            Kind = "refresh",
+            ClientId = "reelbolt-cli",
+            UserId = user,
+            OrganizationId = _org,
+            Scope = "runs.read runs.execute",
+            CreatedAt = now.AddMinutes(-90),
+            ExpiresAt = now.AddDays(29)
+        });
+        Guid request = Guid.NewGuid();
+        db.ApiRunRequests.Add(new ApiRunRequest
+        {
+            Id = request,
+            ApiKeyId = null,
+            OAuthFamilyId = family,
+            OrganizationId = _org,
+            ProjectId = _project,
+            WorkflowId = _workflow,
+            RequestJson = "{\"userRequest\":\"queued\"}",
+            Status = ApiRunRequest.Queued,
+            NotBefore = now.AddMinutes(-1),
+            CreatedAt = now,
+            UpdatedAt = now
+        });
+        db.SaveChanges();
+        return (user, request, family);
+    }
+
+    private sealed class RefreshedOAuthContext(Guid familyId, Guid tokenId, Guid orgId) : IApiKeyContext
+    {
+        public bool IsApiKey => false;
+        public bool IsOAuth => true;
+        public Guid? KeyId => null;
+        public Guid? OAuthTokenId => tokenId;
+        public Guid? OAuthFamilyId => familyId;
+        public Guid? OrganizationId => orgId;
+        public IReadOnlyList<Guid>? AllowedProjectIds => null;
+        public IReadOnlyCollection<string> Scopes => [];
+    }
+
+    [Fact]
+    public async Task A_refreshed_oauth_token_still_owns_and_sees_its_queued_requests()
+    {
+        (Guid user, Guid request, Guid family) = SeedOAuthRequest();
+        using InferenceApiDbContext db = NewDb();
+        ProjectAccessService access = new(db, new ApiKeyTestSupport.FakeUser(_org, OrganizationRole.Member, user));
+        RunRequestsController refreshed = new(db, access,
+            new RefreshedOAuthContext(family, Guid.NewGuid(), _org), _clock);
+        ((ObjectResult)await refreshed.Get(_project, request, default)).StatusCode.Should().Be(200);
+
+        RunRequestsController otherGrant = new(db, access,
+            new RefreshedOAuthContext(Guid.NewGuid(), Guid.NewGuid(), _org), _clock);
+        ((ObjectResult)await otherGrant.Get(_project, request, default)).StatusCode.Should().Be(404);
+    }
+
+    private RunsController ControllerOfOAuth(InferenceApiDbContext db, Guid family, Guid user, int maxQueued)
+    {
+        ApiKeyTestSupport.FakeUser who = new(_org, OrganizationRole.Member, user);
+        IApiKeyContext keyContext = new RefreshedOAuthContext(family, Guid.NewGuid(), _org);
+        _options.RunQueue.MaxQueuedPerKey = maxQueued;
+        return new RunsController(
+            db, who, new ProjectAccessService(db, who, keyContext), keyContext,
+            NewStart(db, who, keyContext), new AssistantExecutionGuard(db, Config()), Options.Create(_options), _clock)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+    }
+
+    [Fact]
+    public async Task The_queue_cap_of_an_oauth_grant_survives_a_token_refresh()
+    {
+        _paidPerHour = 1;
+        (Guid user, _, Guid family) = SeedOAuthRequest();
+        using InferenceApiDbContext db = NewDb();
+        RunsController refreshed = ControllerOfOAuth(db, family, user, maxQueued: 1);
+        await refreshed.Start(_project, _workflow, null, default);
+
+        ObjectResult full = (ObjectResult)await refreshed.Start(_project, _workflow, null, default);
+
+        full.StatusCode.Should().Be(429);
+        Err(full)["code"]!.GetValue<string>().Should().Be("run_queue_full");
+    }
+
+    [Fact]
+    public async Task A_different_oauth_grant_has_its_own_queue_cap()
+    {
+        _paidPerHour = 1;
+        (Guid user, _, _) = SeedOAuthRequest();
+        using InferenceApiDbContext db = NewDb();
+        RunsController other = ControllerOfOAuth(db, Guid.NewGuid(), user, maxQueued: 1);
+
+        ObjectResult answer = (ObjectResult)await other.Start(_project, _workflow, null, default);
+
+        answer.StatusCode.Should().NotBe(429, "the seeded queued request belongs to another grant");
+    }
+
+    private static string EgressBodyJson() => System.Text.Json.JsonSerializer.Serialize(
+        new PublicStartRunRequest(Brief: new ReelBolt.Shared.Briefs.RunBrief(
+            Inputs: ReelBolt.WorkflowEngine.Tests.AppInputs.AppInputsTestKit.Values(
+                (ReelBolt.Shared.Workflows.Apps.MediaEgressPermission.InputId, "true")))),
+        PublicApiEnvelope.Json);
+
+    [Fact]
+    public async Task An_oauth_credential_cannot_allow_media_egress_on_a_run_start()
+    {
+        (Guid user, _, Guid family) = SeedOAuthRequest();
+        using InferenceApiDbContext db = NewDb();
+        RunsController controller = ControllerOfOAuth(db, family, user, maxQueued: 5);
+        PublicStartRunRequest body = System.Text.Json.JsonSerializer.Deserialize<PublicStartRunRequest>(EgressBodyJson(), PublicApiEnvelope.Json)!;
+
+        ObjectResult refused = (ObjectResult)await controller.Start(_project, _workflow, body, default);
+
+        refused.StatusCode.Should().Be(403);
+        Err(refused)["code"]!.GetValue<string>().Should().Be(PublicRunStartService.MediaEgressOAuthRefusedCode);
+        Count(d => d.WorkflowExecutions).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_queued_oauth_run_that_allows_media_egress_is_refused_by_the_dispatcher_with_the_named_code()
+    {
+        (_, Guid request, _) = SeedOAuthRequest();
+        using (InferenceApiDbContext db = NewDb())
+        {
+            db.ApiRunRequests.Single(r => r.Id == request).RequestJson = EgressBodyJson();
+            db.SaveChanges();
+        }
+
+        using ServiceProvider sp = Provider();
+        (await Dispatcher(sp).TickAsync(default)).Should().Be(0);
+
+        Request(request).Status.Should().Be(ApiRunRequest.Refused);
+        Request(request).ErrorCode.Should().Be(PublicRunStartService.MediaEgressOAuthRefusedCode);
+        Count(d => d.WorkflowExecutions).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_queued_oauth_run_starts_through_the_newest_access_token_of_its_family()
+    {
+        (_, Guid request, Guid family) = SeedOAuthRequest();
+        using (InferenceApiDbContext db = NewDb())
+        {
+            PublicOAuthToken first = db.PublicOAuthTokens.Single(t => t.FamilyId == family && t.Kind == "access");
+            db.PublicOAuthTokens.Add(new PublicOAuthToken
+            {
+                Id = Guid.NewGuid(),
+                FamilyId = family,
+                TokenHash = "n" + Guid.NewGuid().ToString("N"),
+                Kind = "access",
+                ClientId = first.ClientId,
+                UserId = first.UserId,
+                OrganizationId = first.OrganizationId,
+                Scope = first.Scope,
+                CreatedAt = _clock.Now.UtcDateTime,
+                ExpiresAt = _clock.Now.UtcDateTime.AddMinutes(60)
+            });
+            db.SaveChanges();
+        }
+
+        using ServiceProvider sp = Provider();
+        (await Dispatcher(sp).TickAsync(default)).Should().Be(1);
+        Request(request).Status.Should().Be(ApiRunRequest.Started);
+    }
+
+    [Fact]
+    public async Task A_queued_oauth_run_starts_by_its_live_grant_after_the_one_hour_access_token_expired()
+    {
+        (Guid user, Guid request, _) = SeedOAuthRequest();
+        using ServiceProvider sp = Provider();
+
+        (await Dispatcher(sp).TickAsync(default)).Should().Be(1);
+
+        Request(request).Status.Should().Be(ApiRunRequest.Started);
+        using InferenceApiDbContext db = NewDb();
+        WorkflowExecution run = db.WorkflowExecutions.Single();
+        run.InitiatedByUserId.Should().Be(user);
+        run.ApiKeyId.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("family_revoked", "oauth_token_revoked")]
+    [InlineData("sessions_invalidated", "oauth_token_revoked")]
+    [InlineData("refresh_expired", "oauth_token_expired")]
+    [InlineData("membership_removed", "oauth_token_inactive")]
+    [InlineData("became_service_account", "oauth_token_inactive")]
+    [InlineData("org_deleted", "oauth_token_inactive")]
+    [InlineData("token_row_gone", "oauth_token_inactive")]
+    public async Task A_queued_oauth_run_is_refused_when_its_grant_is_no_longer_live(string change, string code)
+    {
+        (Guid user, Guid request, Guid family) = SeedOAuthRequest();
+        using (InferenceApiDbContext db = NewDb())
+        {
+            DateTime now = _clock.Now.UtcDateTime;
+            switch (change)
+            {
+                case "family_revoked":
+                    foreach (PublicOAuthToken t in db.PublicOAuthTokens.Where(t => t.FamilyId == family)) t.RevokedAt = now;
+                    break;
+                case "sessions_invalidated":
+                    db.ApplicationUsers.Single(u => u.Id == user).TokensInvalidatedAt = now.AddMinutes(-5);
+                    break;
+                case "refresh_expired":
+                    db.PublicOAuthTokens.Single(t => t.FamilyId == family && t.Kind == "refresh").ExpiresAt = now.AddMinutes(-1);
+                    break;
+                case "membership_removed":
+                    db.OrganizationMemberships.RemoveRange(db.OrganizationMemberships.Where(m => m.UserId == user));
+                    break;
+                case "became_service_account":
+                    db.ApplicationUsers.Single(u => u.Id == user).IsServiceAccount = true;
+                    break;
+                case "org_deleted":
+                    db.Organizations.Single(o => o.Id == _org).DeletedAt = now;
+                    break;
+                default:
+                    db.PublicOAuthTokens.RemoveRange(db.PublicOAuthTokens.Where(t => t.FamilyId == family));
+                    break;
+            }
+
+            db.SaveChanges();
+        }
+
+        using ServiceProvider sp = Provider();
+        (await Dispatcher(sp).TickAsync(default)).Should().Be(0);
+
+        ApiRunRequest row = Request(request);
+        row.Status.Should().Be(ApiRunRequest.Refused);
+        row.ErrorCode.Should().Be(code);
+        Count(d => d.WorkflowExecutions).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Queued_oauth_runs_of_one_grant_start_oldest_first_and_apart_from_an_api_keys_queue()
+    {
+        (_, Guid first, _) = SeedOAuthRequest();
+        Guid keyed = SeedRequest();
+        using (InferenceApiDbContext db = NewDb())
+        {
+            ApiRunRequest second = db.ApiRunRequests.AsNoTracking().Single(r => r.Id == first);
+            second.Id = Guid.NewGuid();
+            second.CreatedAt = second.CreatedAt.AddSeconds(5);
+            db.ApiRunRequests.Add(second);
+            db.SaveChanges();
+        }
+
+        using ServiceProvider sp = Provider();
+        (await Dispatcher(sp).TickAsync(default)).Should().Be(2, "the key's request and the grant's oldest request are independent queues");
+        Request(first).Status.Should().Be(ApiRunRequest.Started);
+        Request(keyed).Status.Should().Be(ApiRunRequest.Started);
+        Count(d => d.ApiRunRequests.Where(r => r.Status == ApiRunRequest.Queued)).Should().Be(1);
     }
 
     [Fact]

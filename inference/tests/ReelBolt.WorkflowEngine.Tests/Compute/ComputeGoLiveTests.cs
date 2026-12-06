@@ -334,6 +334,17 @@ public class ComposePoolWakerWiringTests
     }
 
     [Fact]
+    public void RabbitMq_PinsItsNodeName_SoARecreateKeepsItsUsers()
+    {
+        string compose = Read("docker-compose.yml");
+        int start = compose.IndexOf("\n  rabbitmq:", StringComparison.Ordinal);
+        start.Should().BeGreaterThan(0);
+        int end = compose.IndexOf("\n  whisper:", start, StringComparison.Ordinal);
+        end.Should().BeGreaterThan(start);
+        compose[start..end].Should().Contain("hostname: ${RABBITMQ_HOSTNAME:-rabbitmq}");
+    }
+
+    [Fact]
     public void PoolEdge_PublishesOnlyOnThePrivateAddress_AndForwardsOnlyTheConnectPath()
     {
         string media = Read("docker-compose.media.yml");
@@ -343,7 +354,8 @@ public class ComposePoolWakerWiringTests
         end.Should().BeGreaterThan(start);
         string block = media[start..end];
 
-        block.Should().Contain("\"${ENGINE_PRIVATE_IP:?set ENGINE_PRIVATE_IP in .env}:${POOL_EDGE_PORT:-8091}:8080\"");
+        block.Should().Contain("\"${POOL_EDGE_BIND_IP:-${ENGINE_PRIVATE_IP:?set ENGINE_PRIVATE_IP in .env}}:${POOL_EDGE_PORT:-8091}:8080\"");
+        block.Should().NotContain(":-0.0.0.0", "the bind address has no wildcard default; it is POOL_EDGE_BIND_IP or the required ENGINE_PRIVATE_IP");
         Regex.Matches(block, "(?m)^      - \"[^\"]*\\d+\"$").Count.Should().Be(1, "exactly one published port");
         block.Should().NotContain("0.0.0.0").And.NotContain("docker.sock").And.NotContain("network_mode");
         block.Should().Contain("profiles: [\"poolwaker\"]");

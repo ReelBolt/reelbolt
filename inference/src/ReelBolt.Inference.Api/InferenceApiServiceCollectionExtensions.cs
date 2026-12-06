@@ -196,6 +196,11 @@ public static class InferenceApiServiceCollectionExtensions
         services.AddAuthorization();
         services.Configure<Services.ApiKeys.PublicApiOptions>(configuration.GetSection(Services.ApiKeys.PublicApiOptions.SectionName));
         services.AddScoped<Services.ApiKeys.IApiKeyService, Services.ApiKeys.ApiKeyService>();
+        services.AddScoped<Services.OAuth.IPublicOAuthService, Services.OAuth.PublicOAuthService>();
+        services.AddSingleton<Services.OAuth.PublicOAuthAttemptLimiter>();
+        services.AddSingleton<Services.OAuth.PublicApiTrustedProxies>(sp => new Services.OAuth.PublicApiTrustedProxies(
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Services.ApiKeys.PublicApiOptions>>()));
+        services.AddAntiforgery(Services.OAuth.PublicOAuthAntiforgery.Configure);
         services.AddHostedService<Services.ApiKeys.ApiKeyExpirySweeper>();
         services.AddScoped<Services.ApiKeys.IApiKeyUsageReader, Services.ApiKeys.ApiKeyUsageReader>();
         services.AddScoped<Services.ApiKeys.IApiKeyContext, Services.ApiKeys.HttpApiKeyContext>();
@@ -398,6 +403,8 @@ public static class InferenceApiServiceCollectionExtensions
         services.AddScoped<ReelBolt.Inference.Api.Services.Uploads.IUploadAnalysisSetting, ReelBolt.Inference.Api.Services.Uploads.UploadAnalysisSetting>();
         services.AddScoped<ReelBolt.Inference.Api.Services.Uploads.UploadTranscriptDecision>();
         services.AddScoped<ReelBolt.Inference.Api.Services.Uploads.IUploadAutoAnalysis, ReelBolt.Inference.Api.Services.Uploads.UploadAutoAnalysis>();
+        services.AddScoped<ReelBolt.Inference.Api.Services.Analysis.MediaAnalysisReader>();
+        services.AddScoped<ReelBolt.Inference.Api.Services.Analysis.ProjectTranscriptReader>();
         services.AddSingleton<ReelBolt.Inference.Api.Services.Uploads.DeferredUploadTranscriptService>();
         services.AddHostedService(sp => sp.GetRequiredService<ReelBolt.Inference.Api.Services.Uploads.DeferredUploadTranscriptService>());
         services.Configure<ReelBolt.Inference.Api.Services.Uploads.UrlImportOptions>(configuration.GetSection(ReelBolt.Inference.Api.Services.Uploads.UrlImportOptions.SectionName));
@@ -675,6 +682,8 @@ public static class InferenceApiServiceCollectionExtensions
         services.AddScoped<IAppManifestOrphanSource, AppManifestOrphanSource>();
         services.AddScoped<IWorkflowLinter, WorkflowLinter>();
         services.AddScoped<WorkflowLintGate>();
+        services.AddScoped<IWorkflowValidationService, WorkflowValidationService>();
+        services.AddScoped<ReelBolt.Inference.Api.Services.PublicApi.IPublicPictureToolRunner, ReelBolt.Inference.Api.Services.PublicApi.PublicPictureToolRunner>();
         // App inputs (docs/design/app-inputs.md 6.2, 11.2): the run-start check and WL033's pricer. Lane L4: the model source re-reads the organization's selectable models at
         // every check (docs/design/app-inputs.md 8.3), and the options endpoint lists them for one model input.
         services.AddScoped<IAppInputModelResolverSource>(sp => new AppInputModelResolverSource(
@@ -773,6 +782,7 @@ public static class InferenceApiServiceCollectionExtensions
         // GetTools(context) lists — so a new surface is a registration plus one append there.
         services.AddScoped<AssistantProjectTools>();
         services.AddScoped<AssistantFileTools>();
+        services.AddScoped<IPayloadFileReader, PayloadFileReader>();
         services.AddScoped<AssistantUploadTools>();
         services.AddScoped<AssistantWorkflowTools>();
         // Patch and clone tools. The provider lists their tools.
@@ -880,6 +890,7 @@ public static class InferenceApiServiceCollectionExtensions
 
         services.AddSingleton<ReelBolt.Inference.Api.Services.Assistant.McpTimelineSessions>();
         services.AddScoped<ReelBolt.Inference.Api.Services.Assistant.McpTimelineToolFactory>();
+        services.AddScoped<ReelBolt.Inference.Api.Services.PublicApi.IPublicToolInvoker, ReelBolt.Inference.Api.Services.PublicApi.PublicToolInvoker>();
 
         // --- File Summarizer Agent ---
         services.AddSingleton<IReelBoltAgent, FileSummarizerAgentImpl>();
@@ -1340,9 +1351,16 @@ public static class InferenceApiServiceCollectionExtensions
         // Go API's ATTRIBUTION_URL_CAPTURE_ENABLED so the links funnel can say whether its account counts are complete.
         services.Configure<ReelBolt.Inference.Api.Services.Marketing.Links.MarketingLinksOptions>(
             configuration.GetSection(ReelBolt.Inference.Api.Services.Marketing.Links.MarketingLinksOptions.SectionName));
+        services.Configure<ReelBolt.Inference.Api.Services.Affiliates.AffiliatesOptions>(
+            configuration.GetSection(ReelBolt.Inference.Api.Services.Affiliates.AffiliatesOptions.SectionName));
         services.Configure<ReelBolt.Inference.Api.Services.Telemetry.AttributionOptions>(
             configuration.GetSection(ReelBolt.Inference.Api.Services.Telemetry.AttributionOptions.SectionName));
+        services.AddScoped<ReelBolt.Inference.Api.Services.Affiliates.AffiliateReferralService>();
+        services.AddScoped<ReelBolt.Inference.Api.Services.Affiliates.AffiliateLedgerService>();
+        services.AddHostedService<ReelBolt.Inference.Api.Services.Affiliates.AffiliateReferralSweeper>();
+        services.AddHostedService<ReelBolt.Inference.Api.Services.Affiliates.AffiliateLedgerSweeper>();
         services.AddScoped<ReelBolt.Inference.Api.Services.Marketing.Links.TrackedLinkService>();
+        services.AddScoped<ReelBolt.Inference.Api.Services.Affiliates.AffiliateAdminService>();
         services.AddScoped<ReelBolt.Inference.Api.Services.Marketing.Links.ITrackedLinkDirectory>(
             sp => sp.GetRequiredService<ReelBolt.Inference.Api.Services.Marketing.Links.TrackedLinkService>());
         services.AddScoped<ReelBolt.Inference.Api.Services.Marketing.Links.ITrackedLinkFunnelReader,

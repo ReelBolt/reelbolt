@@ -175,6 +175,11 @@ test('llms-full.txt starts with the whole of llms.txt and then lists every post 
   }
 });
 
+test('the download page is listed only when something is published', () => {
+  assert.doesNotMatch(buildLlmsTxt(input({ downloadAvailable: false, downloadPath: '/download' })), /\[Download\]/);
+  assert.ok(buildLlmsTxt(input({ downloadAvailable: true, downloadPath: '/download' })).includes(`](${ORIGIN}/download)`));
+});
+
 test('the desktop runner is listed only when it is available', () => {
   assert.doesNotMatch(buildLlmsTxt(input({ runnerAvailable: false })), /Desktop runner/);
   assert.ok(buildLlmsTxt(input({ runnerAvailable: true })).includes(`](${ORIGIN}/runner)`));

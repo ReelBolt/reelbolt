@@ -43,7 +43,7 @@ A compile-and-vet check that needs no desktop, used while writing this and safe 
 
 ```sh
 docker run --rm -v "$PWD:/src" -v reelforge-go-modcache:/go/pkg/mod \
-  -w /src/runner/cmd/reelbolt-runner-desktop -e GOFLAGS= golang:1.26-alpine sh -c '
+  -w /src/runner/cmd/reelbolt-runner-desktop -e GOFLAGS= golang:1.27-alpine sh -c '
     apk add --no-cache build-base pkgconf gtk4.0-dev webkit2gtk-6.0-dev || exit 1
     gofmt -l . && go vet ./... && go build -o /tmp/desktop . && ls -la /tmp/desktop'
 ```
@@ -101,10 +101,8 @@ serves the webview's requests *inside the process* — it is not a port. `runner
 ## Windows
 
 Built on Linux by `runner/build/windows/build-binaries.sh` (inside the pinned container from
-`runner/build/windows/run-in-container.sh`), not on a Windows runner. Known drift found on the way:
-this module's `go.mod` says `go 1.25.0` but requires the runner module (`go 1.26.0`) through
-`replace`, so a plain `go build` stops with "updates to go.mod needed"; the build script works
-around it with a scratch modfile. The fix is to bump `go.mod` to `go 1.26.0` and `go mod tidy`.
+`runner/build/windows/run-in-container.sh`), not on a Windows runner. The module's `go` directive must be at least the runner module's (`go 1.27.0`, reached through `replace`),
+or a plain `go build` stops with "updates to go.mod needed"; keep them equal and run `go mod tidy`.
 
 ## What was verified, and what was not
 

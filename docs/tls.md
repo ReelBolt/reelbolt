@@ -99,7 +99,7 @@ anyone proposes the enforcing header.
 
 ## How the pieces fit together
 
-- `nginx/Dockerfile` — extends `nginx:1.31.9-alpine` with `openssl` (self-signed
+- `nginx/Dockerfile` — extends `nginx:1.31.10-alpine` with `openssl` (self-signed
   cert generation) and `gettext` (`envsubst`, used to render the HTTPS
   server block's certificate paths).
 - `nginx/docker-entrypoint.sh` — on every container start: picks a
@@ -358,7 +358,7 @@ customer's subscription never activates (`docs/billing.md` § "Webhooks are auth
 
 ## Patching nginx (deploy checklist note)
 
-The `nginx` and `docs` images pin `nginx:1.31.9-alpine` (fixes the November 2026 HTTP/2 CVE-2026-123007 and
+The `nginx` and `docs` images pin `nginx:1.31.10-alpine` (fixes the November 2026 HTTP/2 CVE-2026-123007 and
 CVE-2026-123633; 1.31.8 and older are affected). Only the `nginx` service answers HTTP/2 (`listen 443 ssl http2` in
 `nginx/https-server.conf.template` and `nginx/runner-server.conf.template`); `docs` serves plain HTTP/1.1 on the
 internal network. We use no HTTP/3 (`quic`), no `mail` or `stream` block, and `resolver` only for Docker DNS
@@ -368,3 +368,55 @@ Rolling it out needs a rebuild and recreate of both images (`docker compose buil
 `up -d nginx docs`); a restart alone keeps the old binary. Nothing deploys without a owner order. The two media-box
 edges (`engine-edge`, `pool-edge`) are in the repo too and pinned to the same version; see
 `two-box-deployment.md`.
+
+## Post-quantum transport rules
+
+Two rules keep TLS post-quantum-capable without anyone having to remember it.
+
+- **G2, hybrid only.** The key-exchange groups of every TLS listener and client we run stay at the library default
+  (OpenSSL 3.5+ and Go 1.24+ offer and prefer `X25519MLKEM768`). A deliberately configured group list must contain
+  a hybrid group.
+- **G3, never pin groups.** No `ssl_ecdh_curve`, no `ssl_conf_command Groups|Curves`, no Go `tls.Config.CurvePreferences`,
+  no .NET group list in non-test code, unless the list includes a hybrid group. Pinning `X25519` alone silently turns
+  the hybrid off and nothing would fail.
+
+Enforced by:
+
+| Check | Where | Fails when |
+|---|---|---|
+| `infra/scripts/check-pq-groups.sh` | `infra/scripts/tests/pq-probe.test.sh` (CI infra-lint) | a group-list setting without a hybrid group appears in `nginx/` or non-test Go/.NET code |
+| `nginx/tests/pq-kex.sh` | CI `nginx-live` (static half in infra-lint) | the shipped nginx image plus the TLS lines of `nginx/https-server.conf.template` stops negotiating `X25519MLKEM768` (set `PQ_KEX_IMAGE` to reuse a built image) |
+| `infra/scripts/pq-probe.sh edge` | `.github/workflows/pq-probe.yml`, daily and manual | `reelbolt.ai` (or `PQ_PROBE_HOST`) does not negotiate `X25519MLKEM768` over TLS 1.3 when only it is offered; the run goes red |
+| `infra/scripts/pq-probe.sh interbox` | `reelbolt-pq-probe.timer` on each box | `INTERBOX_WG_ENABLED` is true and the WireGuard handshake is older than 3 minutes, or `ss` shows established TCP to 5432, 5672, 8080 or 8090 on the Hetzner private network |
+
+The probe prints one line, `pq-probe: FAIL <CODE>: <reason>`, with codes `PQ_EDGE_NO_HYBRID`, `PQ_EDGE_CONNECT_FAILED`,
+`PQ_EDGE_NO_OPENSSL`, `PQ_WG_UNAVAILABLE`, `PQ_WG_NO_HANDSHAKE`, `PQ_WG_STALE_HANDSHAKE`, `PQ_PLAINTEXT_INTERBOX`. With
+`INTERBOX_WG_ENABLED` not true, `interbox` prints `SKIP PQ_INTERBOX_DISABLED` and exits 10 (the unit treats 10 as success).
+The edge probe uses the local OpenSSL when it is 3.5 or newer, else the docker image in `PQ_PROBE_IMAGE`.
+
+Origin PQ from Cloudflare: the analytics access log carries `tls_group` (`$ssl_curve`). `X25519MLKEM768` there for
+requests that come through Cloudflare proves the origin leg is hybrid; `X25519` means Cloudflare fell back.
+
+Install on a box (not auto-enabled), like pool-isolation:
+
+```bash
+sudo /opt/reelbolt/infra/scripts/pq-probe.sh install
+sudo systemctl enable --now reelbolt-pq-probe.timer
+```
+
+Enable it only after the inter-box cutover; while plaintext ports are still in use on the Hetzner network the probe
+fails by design. Failures show in `systemctl --failed` and trigger `reelbolt-pq-probe-alert.service`
+(`infra/scripts/pq-probe-alert.sh`, the delivery pattern of `backup-alert.sh`). `pq-probe.sh uninstall` removes it all.
+
+The interbox probe reads the WireGuard interface from `INTERBOX_WG_IFACE` (default `rbwg0`) and finds the Hetzner
+private network from `INTERBOX_PROBE_OUTER_IFACE` (its IPv4), else `INTERBOX_WG_CONTROL_OUTER_IP` /
+`INTERBOX_WG_MEDIA_OUTER_IP`, else `10.0.0.`; `PQ_PROBE_OUTER_PREFIX` overrides all three.
+
+Plaintext detection sees host sockets (`ss`, IPv4-mapped `::ffff:` addresses included) and, when `conntrack` is installed
+(`PQ_PROBE_CONNTRACK_BIN`), ESTABLISHED flows in the connection-tracking table, which is where Docker published-port
+traffic and sockets inside container network namespaces show up (original tuple, before DNAT). Limits: without
+`conntrack` only host sockets are seen; both are samples (`PQ_PROBE_SAMPLES`), so a flow that opens and closes between
+samples is missed; UDP and non-listed ports are not inspected; reading conntrack needs root.
+
+The interbox probe also fails with `PQ_WG_NO_PSK` (exit 33) when `wg show <iface> preshared-keys` reports `(none)` for any
+peer, or no peer exists: a WireGuard link without the preshared key is classical-only. Key values are never printed.

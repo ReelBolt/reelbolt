@@ -377,11 +377,14 @@ func (f *EngineFolders) client() (*deviceapi.Client, error) {
 		return nil, err
 	}
 	store := identity.Open(filepath.Dir(f.opts.ConfigPath), nil)
-	key, err := store.Load(cfg.DeviceID)
+	client, err := deviceapi.NewFromStore(origin, cfg.DeviceID, store)
+	if errors.Is(err, deviceapi.ErrMLDSAKeyUnreadable) {
+		return nil, sayWrap("This computer's quantum-safe sign-in couldn't be read. Pair it again.", err)
+	}
 	if err != nil {
 		return nil, sayWrap("This computer's sign-in couldn't be read. Pair it again.", err)
 	}
-	return deviceapi.New(origin, cfg.DeviceID, key), nil
+	return client, nil
 }
 
 func (f *EngineFolders) projectURL(projectID string) string {

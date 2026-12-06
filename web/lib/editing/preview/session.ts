@@ -128,6 +128,11 @@ export interface PreviewSession {
   meters?(): AudioMeterSnapshot | null;
   /** PA-13: the layers missing from the frame last shown (empty when everything was drawn). */
   missingLayers?(): readonly MissingLayer[];
+  /**
+   * The alpha (0..1) of `itemId`'s own pixels at canvas point `x`, `y` on the frame last shown, or null
+   * when it cannot be read (the source is still opening, or the item is not drawn). Paused only.
+   */
+  alphaAt?(itemId: string, x: number, y: number): number | null;
   /** Fires after every presented or dropped frame and on every stats change. */
   subscribe(listener: () => void): () => void;
   /** The document changed; the session re-plans what is active at each frame. */

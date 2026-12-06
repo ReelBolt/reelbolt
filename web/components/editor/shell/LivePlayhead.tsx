@@ -9,6 +9,8 @@ import { useEditorStore } from '@/lib/editing/store/use-editor-store';
 export const PANEL_PLAYHEAD_QUANTUM_SEC = 0.25;
 /** The refresh ceiling for leaves that only paint the playhead. */
 export const PAINT_MAX_HZ = 30;
+/** The refresh ceiling for the program viewer's badge and overlays while playing. */
+export const VIEWER_BADGE_MAX_HZ = 4;
 
 /**
  * Re-renders ONLY its own subtree on every playhead tick. The editor shell reads a UI state whose playhead
@@ -36,4 +38,20 @@ export function withLivePlayhead<P extends { playheadFrame?: number }>(Component
   }
   WithLivePlayhead.displayName = `WithLivePlayhead(${Component.displayName ?? Component.name ?? 'Component'})`;
   return WithLivePlayhead;
+}
+
+/** The playhead as a plain subscription (no render): the listener runs only when `ui.playheadFrame` changes. */
+export function createPlayheadSource(store: EditorStore): { get: () => number; subscribe: (listener: (frame: number) => void) => () => void } {
+  return {
+    get: () => store.getState().ui.playheadFrame,
+    subscribe: (listener) => {
+      let last = store.getState().ui.playheadFrame;
+      return store.subscribe(() => {
+        const next = store.getState().ui.playheadFrame;
+        if (next === last) return;
+        last = next;
+        listener(next);
+      });
+    },
+  };
 }

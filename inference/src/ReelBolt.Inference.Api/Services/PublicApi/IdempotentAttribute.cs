@@ -101,7 +101,8 @@ public sealed class IdempotentAttribute : Attribute, IAsyncResourceFilter
         HttpContext http = context.HttpContext;
         IServiceProvider services = http.RequestServices;
         IApiKeyContext keyContext = services.GetRequiredService<IApiKeyContext>();
-        if (!keyContext.IsApiKey || keyContext.KeyId is not Guid apiKeyId)
+        Guid? credentialId = keyContext.KeyId ?? keyContext.OAuthFamilyId;
+        if (credentialId is not Guid apiKeyId)
         {
             await next();
             return;

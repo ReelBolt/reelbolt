@@ -589,6 +589,7 @@
       ],
       "properties": {
         "purpose": { "anyOf": [{ "type": "string", "enum": ["cutaway", "coldOpen", "endCard", "seamBridge"] }, { "type": "null" }], "description": "C2: why the clip is there" },
+        "audio": { "anyOf": [{ "type": "string", "enum": ["mix", "muted"] }, { "type": "null" }], "description": "The clip's own program audio: muted contributes none of the source's sound, mix (and absent) lets it play" },
         "overlay": { "anyOf": [{ "$ref": "#/$defs/MediaOverlay" }, { "type": "null" }], "description": "C2: the clip is an overlay on the picture below" },
         "speedRamp": { "anyOf": [{ "$ref": "#/$defs/SpeedRamp" }, { "type": "null" }], "description": "C2: variable speed across the clip; null or absent is constant playbackRate" },
         "border": { "anyOf": [{ "$ref": "#/$defs/ClipBorder" }, { "type": "null" }], "description": "C2: a border around the picture; null or absent is none" },

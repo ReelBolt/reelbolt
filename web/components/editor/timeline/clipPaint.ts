@@ -48,6 +48,8 @@ export interface ClipArt {
   thumbAspect(item: Item): number | null;
   /** Peaks for the item's source, or null. */
   peaks(item: Item): PeakData | null;
+  /** A still's original picture (no filmstrip exists for an image), or null. */
+  still?(item: Item): ClipImage | null;
   /** True when the source is known to be unavailable. */
   offline(item: Item): boolean;
   /** T-023: true once the source was looked up and its length is still unknown (the trim limit cannot be checked). */
@@ -110,6 +112,26 @@ export function trimHandles(
 export function shadeWidth(handlePx: number): number {
   if (!(handlePx > 0.5)) return 0;
   return Math.min(14, Math.max(4, Math.round(handlePx)));
+}
+
+/** Intrinsic size of a drawable picture, when the source reports one. */
+function pictureSize(image: ClipImage): { w: number; h: number } | null {
+  const p = image as { naturalWidth?: number; naturalHeight?: number; width?: number; height?: number };
+  const w = p.naturalWidth || p.width || 0;
+  const h = p.naturalHeight || p.height || 0;
+  return w > 0 && h > 0 ? { w, h } : null;
+}
+
+/** Fills the rect with the picture, cropped (never squashed) to its centre: a still's own aspect, not the clip's. */
+function drawCover(ctx: PaintContext, image: ClipImage, x: number, y: number, w: number, h: number): boolean {
+  if (!ctx.drawImage) return false;
+  const size = pictureSize(image);
+  if (!size) return false;
+  const scale = Math.max(w / size.w, h / size.h);
+  const dw = size.w * scale;
+  const dh = size.h * scale;
+  ctx.drawImage(image, 0, 0, size.w, size.h, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+  return true;
 }
 
 /** "3.2s", "12s", "1:05" for a clip length. */
@@ -386,6 +408,10 @@ export function paintClipContent(ctx: PaintContext, a: ClipPaintArgs): { thumbs:
           result.thumbs += 1;
         }
       }
+    }
+    if (result.thumbs === 0 && a.trackKind === 'video' && a.view.thumbnails) {
+      const picture = art.still?.(item);
+      if (picture) drawCover(ctx, picture, x0 + 0.5, artY, Math.max(1, w - 1), artH);
     }
     const peaks = a.view.waveforms ? art.peaks(item) : null;
     if (peaks && visR > visL) {

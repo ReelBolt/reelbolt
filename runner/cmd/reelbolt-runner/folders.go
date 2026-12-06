@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"flag"
 	"fmt"
@@ -66,29 +65,20 @@ func apiOrigin(cfg *config.Config) (string, error) {
 	return origin, nil
 }
 
-// deviceKey loads the Ed25519 key this device signs with.
-func deviceKey(e *env) (ed25519.PrivateKey, error) {
-	if e.cfg.DeviceID == "" {
-		return nil, errNotPaired
-	}
-	key, err := e.keys.Load(e.cfg.DeviceID)
-	if err != nil {
-		return nil, fmt.Errorf("the device key could not be read: %w", err)
-	}
-	return key, nil
-}
-
 // deviceClient builds the signed client folder sync uses.
 func deviceClient(e *env) (*deviceapi.Client, error) {
 	origin, err := apiOrigin(e.cfg)
 	if err != nil {
 		return nil, err
 	}
-	key, err := deviceKey(e)
-	if err != nil {
-		return nil, err
+	if e.cfg.DeviceID == "" {
+		return nil, errNotPaired
 	}
-	return deviceapi.New(origin, e.cfg.DeviceID, key), nil
+	client, err := deviceapi.NewFromStore(origin, e.cfg.DeviceID, e.keys)
+	if err != nil {
+		return nil, fmt.Errorf("the device key could not be read: %w", err)
+	}
+	return client, nil
 }
 
 // syncUnavailable explains, in one sentence, why the engine cannot run here.

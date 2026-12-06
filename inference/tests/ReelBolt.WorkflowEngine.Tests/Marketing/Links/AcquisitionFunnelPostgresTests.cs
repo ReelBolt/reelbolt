@@ -149,7 +149,8 @@ public class AcquisitionFunnelPostgresTests
                 "cost_currency character varying(3)",
                 "created_at timestamp with time zone not null",
                 "created_by_user_id uuid",
-                "archived_at timestamp with time zone");
+                "archived_at timestamp with time zone",
+                "affiliate_partner_id uuid");
 
             (await Columns("marketing_link_daily_stats")).Should().Equal(
                 "link_id uuid not null",
@@ -178,7 +179,8 @@ public class AcquisitionFunnelPostgresTests
                 "answered_at timestamp with time zone",
                 "skipped_at timestamp with time zone",
                 "created_at timestamp with time zone not null",
-                "updated_at timestamp with time zone not null");
+                "updated_at timestamp with time zone not null",
+                "picked_plan character varying(32)");
 
             (await Columns("user_attribution")).Should().Contain("capture character varying(16)");
 
