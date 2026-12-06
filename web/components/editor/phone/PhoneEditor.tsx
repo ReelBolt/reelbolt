@@ -10,6 +10,7 @@ import { DeliverPreview } from './DeliverPreview';
 import type { WorkspaceId } from '@/lib/editing/store';
 import type { SaveState } from '@/lib/editing/sync';
 import { BottomSheet, type SheetDetent } from './BottomSheet';
+import { closePhoneSheet, openPhoneSheet, useOpenPhoneSheet } from './phone-sheet-store';
 import { LookSheetBody, type PhoneFixEnv } from './LookSheet';
 import { PhoneActionBar } from './PhoneActionBar';
 import type { PhoneActions } from './phone-actions';
@@ -25,6 +26,9 @@ import { useFollowHost } from '@/lib/editing/follow/follow-host';
 import { useT } from '@/i18n';
 
 export type PhoneSheetId = DockItem | OverflowSheet | 'deliver';
+
+const EDITOR_SHEETS: ReadonlySet<string> = new Set<PhoneSheetId>(['media', 'edit', 'audio', 'look', 'captions', 'deliver', 'assist', 'review', 'history']);
+const AI_TOOLS_SHEET = 'ai-tools';
 
 
 /** Where each sheet opens: the export and the media pool want room; the rest start at half. */
@@ -128,9 +132,10 @@ function prepare(sheet: PhoneSheetId): { workspace: WorkspaceId; right?: string;
 export function PhoneEditor(props: PhoneEditorProps) {
   const t = useT('editor.phone.phoneEditor');
   const { workspace, onWorkspace, onLeftTab, onRightTab } = props;
-  const [sheet, setSheet] = useState<PhoneSheetId | null>(null);
+  const openSheetId = useOpenPhoneSheet();
+  const sheet: PhoneSheetId | null = openSheetId !== null && EDITOR_SHEETS.has(openSheetId) ? (openSheetId as PhoneSheetId) : null;
   const [detent, setDetent] = useState<SheetDetent>('half');
-  const [aiToolsOpen, setAiToolsOpen] = useState(false);
+  const aiToolsOpen = openSheetId === AI_TOOLS_SHEET;
   const landscape = useMediaQuery('(max-height: 499.98px)', false, { getInitialValueInEffect: false }) ?? false;
   const touchDrag = useTouchDragEnabled();
   // A render finished while the Export sheet was closed: the Export button says so until the sheet opens.
@@ -157,11 +162,11 @@ export function PhoneEditor(props: PhoneEditorProps) {
       if (need.left) onLeftTab(need.left);
       if (next === 'deliver') setExportBadge(false);
       setDetent(SHEET_DETENT[next]);
-      setSheet(next);
+      openPhoneSheet(next);
     },
     [onWorkspace, onLeftTab, onRightTab],
   );
-  const close = useCallback(() => setSheet(null), []);
+  const close = useCallback(() => closePhoneSheet(sheet ?? undefined), [sheet]);
   // "Review" on a finished AI suggestion opens the Assist sheet on it.
   useEffect(() => onProposalReviewRequested(() => open('assist')), [open]);
 
@@ -191,7 +196,7 @@ export function PhoneEditor(props: PhoneEditorProps) {
             touchDrag={touchDrag}
             onToggleTouchDrag={() => setTouchDragEnabled(!touchDrag)}
             onAskAssistant={props.onAskAssistant}
-            onOpenAiTools={props.renderAiTools ? () => setAiToolsOpen(true) : undefined}
+            onOpenAiTools={props.renderAiTools ? () => openPhoneSheet(AI_TOOLS_SHEET) : undefined}
             onRetry={props.onRetry}
             onSignIn={props.onSignIn}
             landscape={landscape}
@@ -234,7 +239,7 @@ export function PhoneEditor(props: PhoneEditorProps) {
       >
         {props.dialogs}
       </PhoneShell>
-      {props.renderAiTools?.({ opened: aiToolsOpen, onClose: () => setAiToolsOpen(false), openSheet: open })}
+      {props.renderAiTools?.({ opened: aiToolsOpen, onClose: () => closePhoneSheet(AI_TOOLS_SHEET), openSheet: open })}
       <UndoSnackbar />
     </>
   );

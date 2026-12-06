@@ -17,7 +17,7 @@ public static class MediaEgressCallers
     /// </summary>
     public static string? AppSession(ClaimsPrincipal? user) =>
         user?.Identity?.IsAuthenticated == true
-        && !McpScopeGuard.IsApiKey(user)
+        && !McpScopeGuard.IsPublicApiCredential(user)
         && !McpScopeGuard.IsScoped(user)
         && !user.HasClaim(c => c.Type == OnBehalfOfTokenIssuer.ActorClaim)
             ? MediaEgressPermission.ByApp

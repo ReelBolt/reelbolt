@@ -27,6 +27,7 @@ import { parseCubeLut } from '../../../web/lib/editing/color/cube-lut';
 import { applyPreviewGradeNodes, previewGradeNodesOf } from '../../../web/lib/editing/color/preview-grade';
 import type { GradeStack } from '../../../web/lib/editing/types';
 import { createLivePreviewSession } from '../../../web/lib/editing/preview/live-session';
+import { openMediabunnyReader } from '../../../web/lib/editing/preview/mediabunny-reader';
 import { doc, media, title, track } from '../../../web/lib/editing/__tests__/fixtures';
 
 const CANVAS_W = 512;
@@ -808,6 +809,107 @@ async function runAdaptiveSession(): Promise<Record<string, unknown>> {
   return { paused, playing, rightAfterPause, pausedAgain, glError };
 }
 
+async function runAlphaOverlay(base64: string): Promise<{ transparent: number[]; opaque: number[]; missing: unknown[]; error: string | null }> {
+  const bytes = Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'video/webm' }));
+  const red = document.createElement('canvas');
+  red.width = 320;
+  red.height = 180;
+  const redCtx = red.getContext('2d');
+  if (!redCtx) throw new Error('2d context unavailable');
+  redCtx.fillStyle = 'rgb(255, 0, 0)';
+  redCtx.fillRect(0, 0, 320, 180);
+  const base = doc([
+    track('v1', 'video', [media('bottom', 0, 60)]),
+    track('v2', 'video', [media('top', 0, 60)]),
+  ]);
+  const overlayDoc = { ...base, settings: { ...base.settings, width: 320, height: 180 } };
+  const canvas = document.createElement('canvas');
+  canvas.width = 320;
+  canvas.height = 180;
+  let readerPromise: ReturnType<typeof openMediabunnyReader> | null = null;
+  const session = createLivePreviewSession({
+    canvas,
+    getDoc: () => overlayDoc,
+    flags: (t) => ({ locked: t.locked, enabled: t.enabled, mute: t.mute, solo: t.solo }),
+    proxyUrlFor: (clip) => (clip.id === 'bottom' ? 'red:' : url),
+    openSource: async (sourceUrl) => {
+      if (sourceUrl === 'red:') {
+        return {
+          async getFrame(sourceFrame: number) {
+            return { sourceFrame, image: red, close: () => undefined };
+          },
+          dispose: () => undefined,
+        };
+      }
+      readerPromise ??= openMediabunnyReader(sourceUrl);
+      const reader = await readerPromise;
+      if (!reader) return null;
+      return {
+        async getFrame(sourceFrame: number) {
+          const image = await reader.read((sourceFrame + 0.5) / 30);
+          return image ? { sourceFrame, image, close: () => image.close() } : null;
+        },
+        dispose: () => undefined,
+      };
+    },
+    audioContext: null,
+    playbackResolution: 'full',
+    adaptive: false,
+    requestFrame: () => 1,
+    cancelFrame: () => undefined,
+    now: () => 0,
+  });
+  if (!session) throw new Error('live session unavailable');
+  session.seek(0);
+  await new Promise<void>((resolve) => setTimeout(resolve, 1200));
+  const gl = canvas.getContext('webgl2');
+  if (!gl) throw new Error('webgl2 context unavailable');
+  const sample = (x: number, y: number): number[] => {
+    const pixel = new Uint8Array(4);
+    gl.readPixels(x, canvas.height - 1 - y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    return Array.from(pixel);
+  };
+  const transparent = sample(10, 10);
+  const opaque = sample(160, 90);
+  const glError = gl.getError();
+  const missing = [...(session.missingLayers?.() ?? [])];
+  session.dispose();
+  URL.revokeObjectURL(url);
+  return { transparent, opaque, missing, error: glError === gl.NO_ERROR ? null : `gl error ${glError}` };
+}
+
+async function runAlphaProbe(base64: string, timestampSec: number, points: Array<[number, number]>): Promise<{ size: [number, number]; pixels: number[][]; error: string | null }> {
+  const bytes = Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'video/webm' }));
+  const reader = await openMediabunnyReader(url);
+  if (!reader) {
+    URL.revokeObjectURL(url);
+    return { size: [0, 0], pixels: [], error: 'reader unavailable' };
+  }
+  const image = await reader.read(timestampSec);
+  if (!image) {
+    reader.dispose();
+    URL.revokeObjectURL(url);
+    return { size: [0, 0], pixels: [], error: 'no frame' };
+  }
+  const width = 'displayWidth' in image ? image.displayWidth : image.width;
+  const height = 'displayHeight' in image ? image.displayHeight : image.height;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2d context unavailable');
+  ctx.fillStyle = 'rgb(255, 0, 0)';
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(image as CanvasImageSource, 0, 0, width, height);
+  const pixels = points.map(([x, y]) => Array.from(ctx.getImageData(x, y, 1, 1).data));
+  image.close();
+  reader.dispose();
+  URL.revokeObjectURL(url);
+  return { size: [width, height], pixels, error: null };
+}
+
 (globalThis as { __glc?: unknown }).__glc = {
   runAdaptiveSession,
   runResizeRepaint,
@@ -817,4 +919,6 @@ async function runAdaptiveSession(): Promise<Record<string, unknown>> {
   runViewingLut,
   runBaseline,
   profileProbe,
+  runAlphaOverlay,
+  runAlphaProbe,
 };

@@ -223,7 +223,8 @@ public static class LineageSeeder
                 AssetRef: finalRender,
                 SourceIn: recIn,
                 Provenance: new Provenance(ProvenanceOrigin.Generated, StepResultId: final.StepResultId, Rationale: message),
-                LinkId: finalHasAudio ? link : null));
+                LinkId: finalHasAudio ? link : null,
+                Audio: finalHasAudio ? "muted" : null));
             if (finalHasAudio)
             {
                 audio.Add(new MediaClip(
@@ -463,21 +464,21 @@ public static class LineageSeeder
         }
     }
 
-    private static MediaClip WithInputProfile(MediaClip c, string inputProfile) =>
+    internal static MediaClip WithInputProfile(MediaClip c, string inputProfile) =>
         new(c.Id, c.Name, c.RecordIn, c.RecordOut, c.AssetRef, c.SourceIn, c.PlaybackRate, c.Enabled, c.Provenance,
             c.GainDb, c.Transform, c.Crop, c.Reverse, c.Hold, c.FadeInFrames, c.FadeOutFrames,
             c.Grade, c.Mask, c.Keyer, c.Effects, c.Stabilize, c.Reframe, c.RetimeQuality, c.CornerPin, c.ChannelMap, c.LinkId, c.RegionEffects,
             inputProfile, c.SourceRotation, c.BlendMode, c.SpeedRamp, c.Border, c.Purpose, c.Overlay, FadeOutSec: c.FadeOutSec,
-            ReframeZoompan: c.ReframeZoompan)
+            ReframeZoompan: c.ReframeZoompan, Audio: c.Audio)
         { Intent = c.Intent };
 
     /// <summary>MediaClip's fields are read-only on the record, so a fade is written by rebuilding it field for field.</summary>
-    private static MediaClip WithFades(MediaClip c, long? fadeIn, long? fadeOut) =>
+    internal static MediaClip WithFades(MediaClip c, long? fadeIn, long? fadeOut) =>
         new(c.Id, c.Name, c.RecordIn, c.RecordOut, c.AssetRef, c.SourceIn, c.PlaybackRate, c.Enabled, c.Provenance,
             c.GainDb, c.Transform, c.Crop, c.Reverse, c.Hold,
             fadeIn ?? c.FadeInFrames, fadeOut ?? c.FadeOutFrames,
             c.Grade, c.Mask, c.Keyer, c.Effects, c.Stabilize, c.Reframe, c.RetimeQuality, c.CornerPin, c.ChannelMap, c.LinkId, c.RegionEffects, c.InputProfile, c.SourceRotation, c.BlendMode, c.SpeedRamp, c.Border, c.Purpose, c.Overlay, FadeOutSec: c.FadeOutSec,
-            ReframeZoompan: c.ReframeZoompan)
+            ReframeZoompan: c.ReframeZoompan, Audio: c.Audio)
         { Intent = c.Intent };
 
     /// <summary>
@@ -835,7 +836,9 @@ public static class LineageSeeder
 
         // Region effects / censor belong to the INNERMOST compile (their analysis tracks are on the original).
         List<(string Key, string Name, MediaClip Clip)> region = [];
-        MediaClip main = BuildClip(piece, origin, acc, ow, oh, finalW, finalH, fps, cut, index, "main", effects: null, mask: null, opacity: 1, linkId: link);
+        bool hasCameraAudio = !innerToOuter.Any(l => l.Level.Config!.MuteSourceAudio) && hasAudio(piece.Origin!.StorageKey);
+        MediaClip main = BuildClip(piece, origin, acc, ow, oh, finalW, finalH, fps, cut, index, "main", effects: null, mask: null, opacity: 1, linkId: link,
+            audio: hasCameraAudio ? "muted" : null);
 
         // Outer levels carrying their own region effects / censor would act on a picture the original has no track for.
         for (int i = 1; i < innerToOuter.Count; i++)
@@ -963,7 +966,7 @@ public static class LineageSeeder
         }
 
         MediaClip? cameraAudio = null;
-        if (!innerToOuter.Any(l => l.Level.Config!.MuteSourceAudio) && hasAudio(piece.Origin!.StorageKey))
+        if (hasCameraAudio)
         {
             cameraAudio = new MediaClip(
                 Id: EditTimelineSeeder.DeterministicItemId($"lineage:audio:{cut.Id}:{index}:{main.RecordIn}"),
@@ -1004,7 +1007,8 @@ public static class LineageSeeder
     /// </summary>
     private static MediaClip BuildClip(
         Piece piece, AssetRef origin, Affine a, int ow, int oh, int cw, int ch, double fps, TimelineItem cut, int index,
-        string kind, IReadOnlyList<ClipEffect>? effects, ShapeMask? mask, double opacity, GradeStack? grade = null, string? linkId = null, string? note = null)
+        string kind, IReadOnlyList<ClipEffect>? effects, ShapeMask? mask, double opacity, GradeStack? grade = null, string? linkId = null, string? note = null,
+        string? audio = null)
     {
         double imgW = a.Scale * ow, imgH = a.Scale * oh;
         double left = Math.Max(0, -a.OffsetX) / imgW;
@@ -1049,7 +1053,8 @@ public static class LineageSeeder
             Grade: grade,
             Mask: mask,
             Effects: effects,
-            LinkId: linkId);
+            LinkId: linkId,
+            Audio: audio);
     }
 
     /// <summary>

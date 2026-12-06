@@ -26,6 +26,7 @@
     "stabilize": "Stabilizza",
     "reframe": "Riquadro automatico",
     "cornerPin": "Angoli fissati",
+    "audio": "Audio",
     "moreTitle": "{count, plural, one {# regolazione} other {# regolazioni}}. Apri il menu della clip per vederle.",
     "titleWithReason": "{name}: {reason}",
     "titleOff": "{name} (disattivato)",

@@ -70,6 +70,12 @@ public static class ProductEventNames
     /// <summary>An upgrade prompt was clicked (client, detail = a closed surface token; see <see cref="UpgradeSurfaces"/>).</summary>
     public const string UpgradeClicked = "billing.upgrade_clicked";
 
+    /// <summary>
+    /// One sampled editor session's aggregate performance summary (client, no detail; claimed once per session
+    /// as <c>editor.perf_summary:&lt;sessionId&gt;</c> and capped per user per UTC day). Its numbers are in the <c>metrics</c> column.
+    /// </summary>
+    public const string EditorPerfSummary = "editor.perf_summary";
+
     /// <summary>The closed surface tokens the two client upgrade events accept as detail.</summary>
     public static readonly IReadOnlyList<string> UpgradeSurfaces = ["insufficient_credits_alert", "insufficient_credits_toast", "plan_gate", "pricing"];
 

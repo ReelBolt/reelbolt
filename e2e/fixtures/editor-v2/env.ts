@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 /** Everything the suite writes lives here (never in the repository): traces carry the session cookie. */
-export const ARTIFACTS = '/tmp/editor-remediation';
+export const ARTIFACTS = process.env.EDITOR_E2E_ARTIFACTS ?? '/tmp/editor-remediation';
 export const READONLY = process.env.EDITOR_E2E_READONLY === '1';
 /** The kept audit seed project on the test box, used by the read-only smoke. */
 export const READONLY_PROJECT = process.env.EDITOR_E2E_READONLY_PROJECT ?? 'audit-seed-20261012-2202';

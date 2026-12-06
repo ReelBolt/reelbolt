@@ -8,7 +8,7 @@ export const LOGIN_PATH = '/app/login';
  * cannot drift from the repo-root `VERSION` file that `infra/scripts/check-version.sh` asserts
  * against.
  */
-export const productVersion = '0.5.0';
+export const productVersion = '0.6.0';
 
 /**
  * The alpha notice, verbatim as the launch plan pins it, built from `productVersion` so the
@@ -115,6 +115,8 @@ export const siteConfig = {
   signupPath: SIGNUP_PATH,
   /** The desktop runner's page. Whether it is *live* is `lib/runner-downloads`'s call, not this one. */
   runnerPath: '/runner',
+  /** The download page for the command line and the runner. Whether it is *live* is `lib/downloads`'s call. */
+  downloadPath: '/download',
   /** See `siteCtas` — the D25 launch switch, read once at build time. */
   signupEnabled: ctas.signupEnabled,
   primaryCta: ctas.primary,

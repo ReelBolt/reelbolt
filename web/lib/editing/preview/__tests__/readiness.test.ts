@@ -6,7 +6,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { PREPARING_PREVIEW } from '../honesty';
-import { pictureSourceRefs, prepareSources, readinessRows, readinessWords, ReadinessStore, sourceReadiness, summarizeReadiness, viewerReason } from '../readiness';
+import { LIGHTER_COPY_MAX_PER_PASS, LIGHTER_COPY_REQUEST_TIMEOUT_MS, lighterCopyRefsAt, pictureSourceRefs, prepareSources, requestLighterCopies, wantsLighterCopy, readinessRows, readinessWords, ReadinessStore, sourceReadiness, summarizeReadiness, viewerReason } from '../readiness';
 import type { ProxyStatus } from '../proxy-urls';
 import { assetRef, doc, media, track } from '../../__tests__/fixtures';
 import type { EditTimeline, MediaClip } from '../../types';
@@ -40,6 +40,10 @@ describe('sourceReadiness', () => {
     expect(sourceReadiness(original, undefined, undefined)).toEqual({ state: 'ready', original: true });
     expect(sourceReadiness(original, { stage: 'Skipped', percent: null }, undefined)).toEqual({ state: 'ready', original: true });
   });
+  it('T-053: a Done or Skipped stage is terminal, never "preparing 100%"', () => {
+    expect(sourceReadiness(pending, { stage: 'Done', percent: 100 }, undefined)).toEqual({ state: 'ready', original: false });
+    expect(sourceReadiness(pending, { stage: 'Skipped', percent: null }, undefined)).toEqual({ state: 'ready', original: false });
+  });
 });
 
 describe('ReadinessStore', () => {
@@ -62,6 +66,18 @@ describe('ReadinessStore', () => {
     store.apply({ mediaRef: REF, stage: 'Failed', percentComplete: null });
     store.restart(REF);
     expect(store.progressOf(REF)).toEqual({ stage: 'Queued', percent: null });
+  });
+  it('T-053: a terminal stage deletes the progress row, and a failure keeps its reason', () => {
+    const store = new ReadinessStore();
+    store.apply({ mediaRef: REF, stage: 'Proxy', percentComplete: 100 });
+    expect(store.progressOf(REF)).toEqual({ stage: 'Proxy', percent: 100 });
+    store.apply({ mediaRef: REF, stage: 'Done', percentComplete: null });
+    expect(store.progressOf(REF)).toBeUndefined();
+    expect(store.readinessOf(media('c1', 0, 60) as MediaClip, () => proxy).state).toBe('ready');
+
+    store.apply({ mediaRef: REF, stage: 'Failed', percentComplete: null });
+    const reason = store.readinessOf(media('c1', 0, 60) as MediaClip, () => original);
+    expect(reason).toMatchObject({ state: 'failed', reason: expect.stringMatching(/could not be converted/) });
   });
 });
 
@@ -136,5 +152,88 @@ describe('prepareSources', () => {
     expect(request).toHaveBeenCalledTimes(2);
     const clip = media('x', 0, 1) as MediaClip;
     expect(store.readinessOf({ ...clip, assetRef: { kind: 'projectFile', projectFileId: 'a' } }, () => pending).state).toBe('failed');
+  });
+});
+
+describe('lighter copy', () => {
+  const timeline = doc([
+    track('v1', 'video', [media('a', 0, 60, 0, { assetRef: assetRef(1) }), media('b', 60, 120, 0, { assetRef: assetRef(2) })]),
+    track('v2', 'video', [media('c', 0, 120, 0, { assetRef: assetRef(1) })]),
+  ]);
+  const refOf = (n: number) => `file:${assetRef(n).projectFileId}`;
+  const noProxy = (clip: MediaClip) => clip.id !== 'b';
+
+  it('lists the sources on screen at the frame that play from an original, each once', () => {
+    expect(lighterCopyRefsAt(timeline, 10, noProxy)).toEqual([refOf(1)]);
+    expect(lighterCopyRefsAt(timeline, 70, noProxy)).toEqual([refOf(1)]);
+    expect(lighterCopyRefsAt(timeline, 70, () => false)).toEqual([]);
+    expect(lighterCopyRefsAt(timeline, 500, noProxy)).toEqual([]);
+  });
+
+  it('asks the pipeline once per source and looks them up again, even when the request fails', async () => {
+    const asked = new Set<string>();
+    const request = vi.fn(async (ref: string) => {
+      if (ref === refOf(1)) throw new Error('offline');
+    });
+    const refresh = vi.fn();
+    await requestLighterCopies(asked, timeline, () => true, { request, refresh });
+    expect(request.mock.calls.map((call) => call[0]).sort()).toEqual([refOf(1), refOf(2)].sort());
+    expect(refresh).toHaveBeenCalledWith(expect.arrayContaining([refOf(1), refOf(2)]));
+    await requestLighterCopies(asked, timeline, () => true, { request, refresh });
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks for one source at a time', async () => {
+    let running = 0;
+    let peak = 0;
+    const request = vi.fn(async () => {
+      running += 1;
+      peak = Math.max(peak, running);
+      await Promise.resolve();
+      running -= 1;
+    });
+    await requestLighterCopies(new Set(), timeline, () => true, { request, refresh: vi.fn() });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(peak).toBe(1);
+  });
+
+  it('a request that never answers is given up on after the timeout and the next source goes', async () => {
+    vi.useFakeTimers();
+    try {
+      const request = vi.fn((ref: string) => (ref === refOf(1) ? new Promise<unknown>(() => undefined) : Promise.resolve()));
+      const refresh = vi.fn();
+      const pass = requestLighterCopies(new Set(), timeline, () => true, { request, refresh });
+      await vi.advanceTimersByTimeAsync(LIGHTER_COPY_REQUEST_TIMEOUT_MS + 1);
+      await pass;
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(refresh).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks for at most the cap in one pass and the rest on the next', async () => {
+    const many = doc(Array.from({ length: LIGHTER_COPY_MAX_PER_PASS + 3 }, (_, i) => track(`v${i}`, 'video', [media(`m${i}`, 0, 60, 0, { assetRef: assetRef(i + 1) })])));
+    const asked = new Set<string>();
+    const request = vi.fn(async () => undefined);
+    await requestLighterCopies(asked, many, () => true, { request, refresh: vi.fn() });
+    expect(request).toHaveBeenCalledTimes(LIGHTER_COPY_MAX_PER_PASS);
+    await requestLighterCopies(asked, many, () => true, { request, refresh: vi.fn() });
+    expect(request).toHaveBeenCalledTimes(LIGHTER_COPY_MAX_PER_PASS + 3);
+  });
+
+  it('asks nothing for a timeline whose sources all have a lighter copy', async () => {
+    const request = vi.fn(async () => undefined);
+    await requestLighterCopies(new Set(), timeline, () => false, { request, refresh: vi.fn() });
+    expect(request).not.toHaveBeenCalled();
+  });
+});
+
+describe('wantsLighterCopy', () => {
+  it('is true only for a plain original with a known source; an alpha original is never flagged', () => {
+    expect(wantsLighterCopy(REF, false, 'original')).toBe(true);
+    expect(wantsLighterCopy(REF, true, 'original')).toBe(false);
+    expect(wantsLighterCopy(REF, false, 'proxy')).toBe(false);
+    expect(wantsLighterCopy(null, false, 'original')).toBe(false);
   });
 });

@@ -26,9 +26,11 @@ public sealed class RunRequestsController(
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
+    [PublicOperationId("runRequests.list")]
+    [PublicApiExample(200, """{"data":[{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","status":"ok","estimatedStartAt":"2026-12-06T10:00:00Z","runId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","error":{"code":"example","message":"Example text"},"createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:00:00Z"}],"nextCursor":"eyJ2IjoxfQ"}""")]
     [HttpGet("projects/{projectId:guid}/run-requests")]
     [RequireScope(ApiScopes.RunsRead)]
-    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PublicApiPage<PublicRunRequestView>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> List(
@@ -36,10 +38,11 @@ public sealed class RunRequestsController(
     {
         ProjectAccessResult access = await projectAccess.GetAsync(projectId, ProjectPermission.View, ct);
         if (access.Failure is { } denied) return PublicRefusal(denied);
-        if (keyContext.KeyId is not Guid keyId) return PublicError(401, PublicApiErrorCodes.ApiKeyRequired, PublicApiErrorCodes.ApiKeyRequiredMessage);
+        if (keyContext.KeyId is null && keyContext.OAuthFamilyId is null)
+            return PublicError(401, PublicApiErrorCodes.ApiKeyRequired, PublicApiErrorCodes.ApiKeyRequiredMessage);
 
         int take = PublicApiPagination.NormalizeLimit(limit);
-        IQueryable<ApiRunRequest> query = db.ApiRunRequests.AsNoTracking().Where(r => r.ApiKeyId == keyId && r.ProjectId == projectId);
+        IQueryable<ApiRunRequest> query = Owned(db.ApiRunRequests.AsNoTracking()).Where(r => r.ProjectId == projectId);
         if (!string.IsNullOrWhiteSpace(cursor))
         {
             if (!PublicApiPagination.TryDecodeCursor(cursor, out DateTime at, out Guid id))
@@ -54,9 +57,11 @@ public sealed class RunRequestsController(
             rows.Select(View).ToList(), more ? PublicApiPagination.EncodeCursor(rows[^1].CreatedAt, rows[^1].Id) : null));
     }
 
+    [PublicOperationId("runRequests.get")]
+    [PublicApiExample(200, """{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","status":"ok","estimatedStartAt":"2026-12-06T10:00:00Z","runId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","error":{"code":"example","message":"Example text"},"createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:00:00Z"}""")]
     [HttpGet("projects/{projectId:guid}/run-requests/{requestId:guid}")]
     [RequireScope(ApiScopes.RunsRead)]
-    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PublicRunRequestView), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> Get(Guid projectId, Guid requestId, CancellationToken ct)
@@ -68,10 +73,12 @@ public sealed class RunRequestsController(
         return row is null ? PublicError(404, PublicApiErrorCodes.NotFound, "Run request not found.") : Ok(View(row));
     }
 
+    [PublicOperationId("runRequests.cancel")]
+    [PublicApiExample(200, """{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","status":"ok","estimatedStartAt":"2026-12-06T10:00:00Z","runId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","error":{"code":"example","message":"Example text"},"createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:00:00Z"}""")]
     [HttpPost("projects/{projectId:guid}/run-requests/{requestId:guid}/cancel")]
     [Idempotent]
     [RequireScope(ApiScopes.RunsExecute)]
-    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PublicRunRequestView), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -117,10 +124,15 @@ public sealed class RunRequestsController(
 
     private async Task<ApiRunRequest?> FindAsync(Guid projectId, Guid requestId, bool track, CancellationToken ct)
     {
-        if (keyContext.KeyId is not Guid keyId) return null;
+        if (keyContext.KeyId is null && keyContext.OAuthFamilyId is null) return null;
         IQueryable<ApiRunRequest> query = track ? db.ApiRunRequests : db.ApiRunRequests.AsNoTracking();
-        return await query.FirstOrDefaultAsync(r => r.Id == requestId && r.ProjectId == projectId && r.ApiKeyId == keyId, ct);
+        return await Owned(query).FirstOrDefaultAsync(r => r.Id == requestId && r.ProjectId == projectId, ct);
     }
+
+    private IQueryable<ApiRunRequest> Owned(IQueryable<ApiRunRequest> query) =>
+        keyContext.KeyId is Guid keyId
+            ? query.Where(r => r.ApiKeyId == keyId)
+            : query.Where(r => r.OAuthFamilyId == keyContext.OAuthFamilyId);
 
     private static PublicRunRequestView View(ApiRunRequest r) => new(
         r.Id, r.Status, r.Status == ApiRunRequest.Queued ? r.EstimatedStartAt : null, r.ExecutionId,

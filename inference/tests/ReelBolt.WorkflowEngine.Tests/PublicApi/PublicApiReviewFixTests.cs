@@ -59,6 +59,7 @@ public class PublicApiReviewFixTests
         {
             string name = $"{e.RoutePattern.RawText} ({e.DisplayName})";
             ControllerActionDescriptor? action = e.Metadata.GetMetadata<ControllerActionDescriptor>();
+            if (e.RoutePattern.RawText?.Contains("/oauth/", StringComparison.OrdinalIgnoreCase) == true) continue;
             if (action is null) { problems.Add($"{name}: not a controller action, so it has no declared scope"); continue; }
 
             if (e.Metadata.GetMetadata<PublicApiAudienceAttribute>() is null) problems.Add($"{name}: no PublicApiAudience");

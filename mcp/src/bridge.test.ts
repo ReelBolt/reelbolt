@@ -1,5 +1,7 @@
 import { strict as assert } from "node:assert";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 import type {
   CatalogPrompt,
@@ -12,11 +14,13 @@ import {
   fetchGuidance,
   renderPrompt,
   injectContextWrapper,
+  injectPayloadFile,
   makeProxyServer,
   splitContext,
   toMcpContent,
   withResourceLinks,
 } from "./bridge.js";
+import type { ProxyServerOptions } from "./bridge.js";
 import type {
   CallResult,
   ReelBoltApiClient,
@@ -156,7 +160,7 @@ class LoopbackTransport implements Transport {
 }
 
 /* ---------------------------------------------------------------------------
- * A representative 101-tool catalog: the MCP surface the C# API publishes.
+ * A representative 113-tool catalog: the MCP surface the C# API publishes.
  * It is the 40 collapsed Propose/Apply pairs (at their new MCP names), the
  * BeginUpload/CompleteUpload upload protocol, and every registered tool that is
  * neither `Propose*`, `Apply*` nor the chat-only `WatchExecution`.
@@ -167,7 +171,7 @@ class LoopbackTransport implements Transport {
  * ------------------------------------------------------------------------- */
 
 /**
- * The catalog fixture: the REAL 101 MCP tool names, derived from the C# registry and
+ * The catalog fixture: the REAL 113 MCP tool names, derived from the C# registry and
  * `AssistantMcpToolSurface`:
  *   -39 collapsed pairs: `ApplyX` -> `X` where the MCP name is the Apply name minus
  *     its prefix, with the documented overrides (`ApplyWorkflow` -> `SaveWorkflow`);
@@ -176,7 +180,7 @@ class LoopbackTransport implements Transport {
  *   - every registered tool that is neither `Propose*`, `Apply*` nor the chat-only
  *     `WatchExecution`.
  *   Registered: 130 (including WatchExecution). Over MCP: 129 pre-collapse.
- *   153 chat tools, 48 pairs collapsed to 47 (the 2 social pairs are not on MCP), the upload protocol under its own names = 101 (pinned in AssistantMcpCatalogTests).
+ *   The exact chat, collapsed and MCP counts are pinned in AssistantMcpCatalogTests (the upload protocol is under its own names).
  *
  * These are deliberately the real names. An earlier version of this fixture padded itself to the
  * then-current count with synthetic names (`Tool07`, `PadTool00`, ...), which made the count
@@ -188,14 +192,15 @@ class LoopbackTransport implements Transport {
  * re-derive the names from `AssistantMcpToolSurface.Collapsed` and the registrations. What this
  * fixture can and cannot prove: it checks the PROXY plumbing, and the count + duplicate +
  * no-retired-names checks keep it honest. True parity is asserted where it can genuinely fail, on
- * the C# side, in AssistantMcpCatalogTests (101 catalog entries equal to the derived set).
+ * the C# side, in AssistantMcpCatalogTests (113 catalog entries equal to the derived set).
  */
 function makeStubCatalog(): CatalogResponse {
   const realNames = [
     // the 47 collapsed Propose/Apply pairs (MCP names), plus WritePostText
-    "AddLibraryVoice", "AddSoundEffect", "AddTextLayer", "AssignAgentSkills", "ChangePictureCanvas", "CleanAudio", "CloneWorkflow",
-    "CreateAvatarVariant", "CreateFromTemplate", "CreateInferenceProvider", "CreateObjectAvatar", "CreatePictureDocument", "CreateProject",
-    "DecideDesignChange", "DeleteInferenceProvider", "DeletePictureLayers", "DeleteProject",
+    "AddLibraryVoice", "AddPictureLayerFromFile", "AddSoundEffect", "AddTextLayer", "ApplyPictureOps", "AssignAgentSkills", "ChangePictureCanvas", "CleanAudio", "CloneWorkflow",
+    "CreateAvatarVariant", "CutOutPictureSubject", "CreateFromTemplate", "CreateInferenceProvider", "CreateObjectAvatar", "CreatePictureDocument", "CreateProject",
+    "DecideDesignChange", "DeleteInferenceProvider", "DeletePictureDocument", "DeletePictureLayers", "DeleteProject",
+    "DuplicatePictureDocument", "ExportPicture", "RemovePictureLayerMatte", "SetPictureLayerMatte",
     "DeleteProjectFile", "DeleteWorkflow", "DesignGraphic", "EditPictureLayers",
     "EditProjectFile", "EnhanceVideo", "ExtractObjectFromVideo", "GenerateSubjectClip", "GreenScreenInsert", "ImportFileFromUrl",
     "ImportLibraryAvatar", "InsertProjectFileLines",
@@ -205,11 +210,11 @@ function makeStubCatalog(): CatalogResponse {
     // 2 upload protocol names (kept: the client PUTs bytes between them)
     "BeginUpload", "CompleteUpload",
     // the registered tools that are neither Propose*/Apply* nor WatchExecution
-    "DescribePictureDocument", "DescribeVideoWindow", "EstimateWorkflowRun", "ExecuteWorkflow", "GetChangeOptions",
+    "CheckPicture", "DescribePictureDocument", "DescribeVideoWindow", "EstimateWorkflowRun", "ExecuteWorkflow", "GetChangeOptions",
     "GetCreditBalance", "GetDecisionCalibration", "GetDesignSystem", "GetExecutionStatus",
-    "GetMarketplaceRecipe", "GetMusicBeats", "GetOutput", "GetPostPerformance", "GetProject", "GetProjectChanges", "GetProjectFileOutline", "GetProjectReadiness", "GetStepCatalog",
+    "GetMarketplaceRecipe", "GetMusicBeats", "GetPictureUsage", "GetOutput", "GetPostPerformance", "GetProject", "GetProjectChanges", "GetProjectFileOutline", "GetProjectReadiness", "GetStepCatalog",
     "GetWorkflow", "GetWorkflowExecution", "GetWorkflowTemplate", "ListAgents",
-    "ListAgentsAdmin", "ListAvatarLibrary", "ListDesignChanges", "ListInferenceProviders", "ListPictureTools",
+    "ListAgentsAdmin", "ListAvatarLibrary", "ListDesignChanges", "ListInferenceProviders", "ListPictureDocuments", "ListPictureExports", "ListPictureTools",
     "ListProjectAvatars", "ListProjectFiles", "ListProjectVersions", "ListProjectVoices", "ListProjects", "ListScheduledPosts", "ListSkills", "ListSocialAccounts", "ListStepSchemas", "ListStyles", "ListVideoEvents",
     "ListWorkflowExecutions", "ListWorkflowTemplates", "ListWorkflows", "LookAtOutput",
     "LookAtPicture", "ReadProjectFile", "ReadProjectFileLines", "SearchMarketplaceRecipes", "SearchPlatformDocs", "SearchSoundEffects", "SearchVoiceLibrary",
@@ -225,10 +230,10 @@ function makeStubCatalog(): CatalogResponse {
     [...registry].sort(),
     "the catalog fixture drifted from the C# MCP catalog (mcp/test-fixtures/assistant-tool-names.json)",
   );
-  assert.equal(realNames.length, 101, "the recorded fixture must be the full 101-tool MCP set");
-  assert.equal(new Set(realNames).size, 101, "the recorded fixture must have no duplicates");
+  assert.equal(realNames.length, 113, "the recorded fixture must be the full 113-tool MCP set");
+  assert.equal(new Set(realNames).size, 113, "the recorded fixture must have no duplicates");
   assert.ok(
-    realNames.every((name) => !name.startsWith("Propose") && !name.startsWith("Apply")),
+    realNames.every((name) => !name.startsWith("Propose") && (!name.startsWith("Apply") || name === "ApplyPictureOps")),
     "the MCP catalog must not expose the retired Propose*/Apply* names",
   );
   assert.ok(!realNames.includes("WatchExecution"), "WatchExecution is chat-only, never over MCP");
@@ -264,7 +269,7 @@ function makeStubCatalog(): CatalogResponse {
  */
 function stubAnnotations(name: string): CatalogToolAnnotations {
   const readOnly =
-    /^(List|Get|Read|Describe|Look|Search|Estimate|Validate)/.test(name) ||
+    /^(List|Get|Read|Describe|Look|Search|Estimate|Validate|Check)/.test(name) ||
     name === "BeginUpload";
   const openWorld =
     name === "ExecuteWorkflow" ||
@@ -391,7 +396,7 @@ test("GUARD: no bridged (raw catalog) tool declares a property named `context`",
   );
 });
 
-test("GUARD: the 101-tool catalog contains a tool declaring workflowId (the wrapper rationale)", () => {
+test("GUARD: the 113-tool catalog contains a tool declaring workflowId (the wrapper rationale)", () => {
   const catalog = makeStubCatalog();
   const withWorkflow = catalog.tools.filter(
     (t) => "workflowId" in ((t.inputSchema?.properties as Record<string, unknown>) ?? {})
@@ -410,7 +415,7 @@ interface Session {
   close: () => Promise<void>;
 }
 
-function startSession(catalog: CatalogResponse): Session {
+function startSession(catalog: CatalogResponse, overrides?: Partial<ProxyServerOptions>): Session {
   const apiClient = makeStubApiClient(catalog);
   const transport = new LoopbackTransport();
   const server = makeProxyServer({
@@ -421,6 +426,7 @@ function startSession(catalog: CatalogResponse): Session {
       const m = typeof v === "string" ? v.match(/^Bearer\s+(.+)$/i) : null;
       return m ? m[1] : undefined;
     },
+    ...overrides,
   });
   // connect() is async but the handshake completes on first messages; fire and keep.
   server.connect(transport);
@@ -462,7 +468,7 @@ test("protocol: initialize, notifications/initialized, tools/list, tools/call, p
     // 2. notifications/initialized — a notification; no response expected, no crash.
     transport.notify({ jsonrpc: "2.0", method: "notifications/initialized" });
 
-    // 3. tools/list — full catalog, context injected, no nextCursor, count = 101.
+    // 3. tools/list — full catalog, context injected, no nextCursor, count = 113.
     const list = await transport.request({
       jsonrpc: "2.0",
       id: 2,
@@ -471,7 +477,7 @@ test("protocol: initialize, notifications/initialized, tools/list, tools/call, p
     });
     assert.equal(list.error, undefined, `tools/list should not error: ${JSON.stringify(list)}`);
     const listResult = list.result as { tools: Array<{ name: string; inputSchema: Record<string, unknown> }>; nextCursor?: string };
-    assert.equal(listResult.tools.length, 101, `expected 101 tools, got ${listResult.tools.length}`);
+    assert.equal(listResult.tools.length, 113, `expected 113 tools, got ${listResult.tools.length}`);
     for (const tool of listResult.tools) {
       const props = tool.inputSchema.properties as Record<string, unknown>;
       assert.ok(
@@ -571,7 +577,7 @@ test("protocol: tools/list forwards title and annotations verbatim (not dropped,
     ).tools;
 
     const sourceByName = new Map(catalog.tools.map((tool) => [tool.name, tool]));
-    assert.equal(tools.length, 101);
+    assert.equal(tools.length, 113);
     for (const tool of tools) {
       const entry = sourceByName.get(tool.name);
       assert.ok(entry, `tools/list returned an unknown tool ${tool.name}`);
@@ -882,5 +888,249 @@ test("tools/call passes the initialize clientInfo (title, else name) to the API 
     } finally {
       await session.close();
     }
+  }
+});
+
+/* ---------------------------------------------------------------------------
+ * payloadFile: schema injection, stdio merge, refusals, HTTP refusal
+ * ------------------------------------------------------------------------- */
+
+test("injectPayloadFile adds payloadFile only when payloadFileId is declared, never to required", () => {
+  const withId = {
+    type: "object",
+    properties: { projectId: { type: "string" }, payloadFileId: { type: "string" } },
+    required: ["projectId"],
+  };
+  const out = injectPayloadFile(withId);
+  assert.ok(out.properties?.payloadFile, "payloadFile must be injected");
+  assert.deepEqual(out.properties?.payloadFileId, { type: "string" });
+  assert.deepEqual(out.required, ["projectId"]);
+  assert.equal((withId.properties as Record<string, unknown>).payloadFile, undefined);
+});
+
+test("injectPayloadFile returns any other schema unchanged", () => {
+  const plain = { type: "object", properties: { projectId: { type: "string" } }, required: ["projectId"] };
+  assert.equal(injectPayloadFile(plain), plain);
+  assert.equal(injectPayloadFile(undefined), undefined);
+  const noProps = { type: "object" };
+  assert.equal(injectPayloadFile(noProps), noProps);
+});
+
+test("tools/list injects payloadFile on a payloadFileId tool and leaves the count unchanged", async () => {
+  const catalog: CatalogResponse = {
+    tools: [
+      {
+        name: "SaveWorkflow",
+        description: "stub",
+        inputSchema: {
+          type: "object",
+          properties: { projectId: { type: "string" }, payloadFileId: { type: "string" } },
+          required: ["projectId"],
+        },
+      },
+    ],
+  };
+  const session = startSession(catalog);
+  try {
+    const list = await session.transport.request({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
+    const tools = (list.result as { tools: Array<{ name: string; inputSchema: Record<string, unknown> }> }).tools;
+    assert.equal(tools.length, 1);
+    const schema = tools[0].inputSchema;
+    assert.ok((schema.properties as Record<string, unknown>).payloadFile);
+    assert.ok((schema.properties as Record<string, unknown>).context);
+    assert.deepEqual(schema.required, ["projectId"]);
+  } finally {
+    await session.close();
+  }
+});
+
+function withPayloadRoot<T>(root: string, run: () => Promise<T>): Promise<T> {
+  const previous = process.env.REELBOLT_MCP_PAYLOAD_ROOT;
+  process.env.REELBOLT_MCP_PAYLOAD_ROOT = root;
+  return run().finally(() => {
+    if (previous === undefined) delete process.env.REELBOLT_MCP_PAYLOAD_ROOT;
+    else process.env.REELBOLT_MCP_PAYLOAD_ROOT = previous;
+  });
+}
+
+async function listedSession(overrides?: Partial<ProxyServerOptions>): Promise<Session> {
+  const session = startSession(makeStubCatalog(), overrides);
+  await session.transport.request({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "test", version: "1" } },
+  });
+  session.transport.notify({ jsonrpc: "2.0", method: "notifications/initialized" });
+  await session.transport.request({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+  return session;
+}
+
+function callPayload(
+  transport: LoopbackTransport,
+  name: string,
+  args: Record<string, unknown>
+): Promise<AnyMessage> {
+  return transport.request({ jsonrpc: "2.0", id: 99, method: "tools/call", params: { name, arguments: args } });
+}
+
+function textResult(message: AnyMessage): { isError?: boolean; content: Array<{ type: string; text: string }> } {
+  assert.equal(message.error, undefined, `expected an MCP result, got protocol error ${JSON.stringify(message.error)}`);
+  return message.result as { isError?: boolean; content: Array<{ type: string; text: string }> };
+}
+
+function refusalCode(message: AnyMessage): string {
+  const result = textResult(message);
+  assert.equal(result.isError, true, "a refusal must be an MCP error result");
+  return (JSON.parse(result.content[0].text) as { code: string }).code;
+}
+
+test("stdio payloadFile merges its members and appends the digest; context still works", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "reelbolt-payload-"));
+  const file = path.join(root, "workflow.json");
+  const body = { projectId: "p-from-file", workflowId: "w-from-file" };
+  writeFileSync(file, JSON.stringify(body));
+  const session = await listedSession({ localFileAccess: true });
+  try {
+    await withPayloadRoot(root, async () => {
+      const message = await callPayload(session.transport, "SaveWorkflow", {
+        payloadFile: "workflow.json",
+        context: { projectId: "p-context" },
+      });
+      const result = textResult(message);
+      assert.equal(result.isError, false);
+      const recorded = session.apiClient.calls.at(-1)!;
+      assert.deepEqual(recorded.arguments, body);
+      assert.equal("payloadFile" in recorded.arguments, false);
+      assert.deepEqual(recorded.context, { projectId: "p-context" });
+      const digest = result.content.at(-1)!;
+      assert.match(digest.text, /^payload: .+ \(\d+ bytes, sha256 [0-9a-f]{64}\)$/);
+      assert.ok(digest.text.includes("payload: workflow.json "));
+      assert.equal(result.content.length, 2);
+    });
+  } finally {
+    await session.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("stdio payloadFile refusals: missing, outside root, too large, invalid JSON, array root", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "reelbolt-payload-root-"));
+  const outside = mkdtempSync(path.join(tmpdir(), "reelbolt-payload-outside-"));
+  const outsideFile = path.join(outside, "secret.json");
+  writeFileSync(outsideFile, JSON.stringify({ projectId: "stolen" }));
+  writeFileSync(path.join(root, "large.json"), " ".repeat(1024 * 1024 + 1));
+  writeFileSync(path.join(root, "invalid.json"), "{not-json");
+  writeFileSync(path.join(root, "array.json"), "[1,2,3]");
+  mkdirSync(path.join(root, "a-directory"));
+  symlinkSync(outsideFile, path.join(root, "escape.json"));
+  const session = await listedSession({ localFileAccess: true });
+  try {
+    await withPayloadRoot(root, async () => {
+      const cases: Array<[string, string]> = [
+        ["missing.json", "PAYLOAD_FILE_NOT_FOUND"],
+        [outsideFile, "PAYLOAD_PATH_OUTSIDE_ROOT"],
+        ["escape.json", "PAYLOAD_PATH_OUTSIDE_ROOT"],
+        ["a-directory", "PAYLOAD_FILE_NOT_FOUND"],
+        ["large.json", "PAYLOAD_FILE_TOO_LARGE"],
+        ["invalid.json", "PAYLOAD_FILE_INVALID_JSON"],
+        ["array.json", "PAYLOAD_FILE_INVALID_JSON"],
+      ];
+      for (const [payloadFile, code] of cases) {
+        const message = await callPayload(session.transport, "SaveWorkflow", { payloadFile });
+        assert.equal(refusalCode(message), code, `expected ${code} for ${payloadFile}`);
+      }
+      assert.equal(session.apiClient.calls.length, 0, "a refused payload must not reach the API");
+    });
+  } finally {
+    await session.close();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("stdio payloadFile refusals: conflict, denylisted key, unknown key", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "reelbolt-payload-keys-"));
+  writeFileSync(path.join(root, "conflict.json"), JSON.stringify({ projectId: "p" }));
+  writeFileSync(path.join(root, "denied.json"), JSON.stringify({ confirmationToken: "t" }));
+  writeFileSync(path.join(root, "unknown.json"), JSON.stringify({ payloadFileId: "x" }));
+  writeFileSync(path.join(root, "not-a-argument.json"), JSON.stringify({ notAnArgument: 1 }));
+  const session = await listedSession({ localFileAccess: true });
+  try {
+    await withPayloadRoot(root, async () => {
+      const conflict = await callPayload(session.transport, "SaveWorkflow", {
+        projectId: "already-here",
+        payloadFile: "conflict.json",
+      });
+      assert.equal(refusalCode(conflict), "PAYLOAD_KEY_CONFLICT");
+
+      const denied = await callPayload(session.transport, "SaveWorkflow", { payloadFile: "denied.json" });
+      assert.equal(refusalCode(denied), "PAYLOAD_KEY_NOT_ALLOWED");
+
+      const unknown = await callPayload(session.transport, "SaveWorkflow", {
+        payloadFile: "not-a-argument.json",
+      });
+      assert.equal(refusalCode(unknown), "PAYLOAD_KEY_NOT_ALLOWED");
+
+      const knownId = await callPayload(session.transport, "SaveWorkflow", { payloadFile: "unknown.json" });
+      assert.equal(refusalCode(knownId), "PAYLOAD_KEY_NOT_ALLOWED");
+      assert.equal(session.apiClient.calls.length, 0);
+    });
+  } finally {
+    await session.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("stdio payloadFile enforces the key allowlist even before tools/list", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "reelbolt-payload-unlisted-"));
+  writeFileSync(path.join(root, "unknown.json"), JSON.stringify({ notAnArgument: 1 }));
+  const session = startSession(makeStubCatalog(), { localFileAccess: true });
+  try {
+    await session.transport.request({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "test", version: "1" } },
+    });
+    session.transport.notify({ jsonrpc: "2.0", method: "notifications/initialized" });
+    await withPayloadRoot(root, async () => {
+      const message = await callPayload(session.transport, "SaveWorkflow", { payloadFile: "unknown.json" });
+      assert.equal(refusalCode(message), "PAYLOAD_KEY_NOT_ALLOWED");
+      assert.equal(session.apiClient.calls.length, 0);
+    });
+  } finally {
+    await session.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("payloadFile over HTTP (localFileAccess absent) is refused by name and never calls the API", async () => {
+  const session = await listedSession();
+  try {
+    const message = await callPayload(session.transport, "SaveWorkflow", {
+      projectId: "p",
+      payloadFile: "/tmp/whatever.json",
+    });
+    const result = textResult(message);
+    assert.equal(result.isError, true);
+    const body = JSON.parse(result.content[0].text) as Record<string, unknown>;
+    assert.equal(body.code, "PAYLOAD_FILE_UNSUPPORTED_ON_HTTP");
+    assert.deepEqual(body.use, ["BeginUpload", "CompleteUpload"]);
+    assert.equal(body.argument, "payloadFileId");
+    assert.equal(session.apiClient.calls.length, 0, "HTTP must not reach the API or the filesystem");
+  } finally {
+    await session.close();
+  }
+});
+
+test("payloadFile over HTTP with localFileAccess false is refused the same way", async () => {
+  const session = await listedSession({ localFileAccess: false });
+  try {
+    const message = await callPayload(session.transport, "SaveWorkflow", { payloadFile: "/tmp/x.json" });
+    assert.equal(refusalCode(message), "PAYLOAD_FILE_UNSUPPORTED_ON_HTTP");
+    assert.equal(session.apiClient.calls.length, 0);
+  } finally {
+    await session.close();
   }
 });

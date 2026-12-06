@@ -5,7 +5,7 @@ FROM alpine:3.24 AS legal
 RUN for f in LICENSE THIRD_PARTY_NOTICES.md GPL-SOURCE-OFFER.md; do \
 	echo "PLACEHOLDER: build with --build-context legal=<repository root>" > "/$f"; done
 
-FROM nginx:1.31.9-alpine
+FROM nginx:1.31.10-alpine
 COPY --from=legal /LICENSE /THIRD_PARTY_NOTICES.md /GPL-SOURCE-OFFER.md /licenses/
 
 RUN apk add --no-cache openssl gettext curl

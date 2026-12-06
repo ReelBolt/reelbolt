@@ -99,7 +99,7 @@ func TestMailsAreLocalized(t *testing.T) {
 		if !strings.Contains(it.HTML, c.itHTML) || !strings.Contains(it.HTML, `lang="it"`) {
 			t.Errorf("%s html not localized", c.tmpl)
 		}
-		if !strings.Contains(it.Text, "0.5.0") || !strings.Contains(it.Text, "alpha pubblica") {
+		if !strings.Contains(it.Text, "0.6.0") || !strings.Contains(it.Text, "alpha pubblica") {
 			t.Errorf("%s italian footer missing", c.tmpl)
 		}
 		if !strings.Contains(it.Text, "https://reelbolt.ai/app/verify") {

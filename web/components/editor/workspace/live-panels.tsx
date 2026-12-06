@@ -5,6 +5,7 @@ import { Stack, Button, Text } from '@mantine/core';
 import { IconWaveSine } from '@tabler/icons-react';
 import { withLivePlayhead } from '../shell/LivePlayhead';
 import { PAIRED_AUDIO_TRACK_NAME } from '@/lib/editing/media/pool-insert';
+import type { MediaClip } from '@/lib/editing/types';
 import { useFrameDraft, applyFrameDraft } from '@/lib/editing/viewer-transform';
 import { MarkersPanel } from '../panels/MarkersPanel';
 import { InspectorPanel } from '../panels/InspectorPanel';
@@ -79,6 +80,17 @@ export function LiveComposeProperties(props: React.ComponentProps<typeof Playhea
 }
 
 export const LiveCutWorkspace = withLivePlayhead(CutWorkspace);
+
+/** T-051: the clip's own audio on/off (`audio: 'mix' | 'muted'`), one undo step. */
+export function ClipAudioMuteButton({ clip, readOnly, onSet }: { clip: MediaClip; readOnly: boolean; onSet: (next: 'mix' | 'muted') => void }) {
+  const tx = useT('editor.editorWorkspace');
+  const muted = clip.audio === 'muted';
+  return (
+    <Button size="xs" fz="xs" variant="light" leftSection={<IconWaveSine size={14} />} disabled={readOnly} onClick={() => onSet(muted ? 'mix' : 'muted')} data-testid="inspector-clip-audio-mute">
+      {muted ? tx('unmuteAudio') : tx('muteAudio')}
+    </Button>
+  );
+}
 
 /** "Extract audio" for a footage clip: its sound onto the paired audio track (one undo step). */
 export function ExtractAudioButton({ silent, disabled, onExtract }: { silent: boolean; disabled: boolean; onExtract: () => void }) {

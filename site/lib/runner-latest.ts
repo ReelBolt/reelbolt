@@ -9,7 +9,8 @@ export interface RunnerArtifact {
   platform: RunnerPlatform;
   label: string;
   url: string;
-  sha256: string;
+  /** Null only for a GitHub release asset that reports no digest: no checksum is shown rather than an invented one. */
+  sha256: string | null;
   /** Bytes. */
   size: number;
   recommended: boolean;
@@ -20,6 +21,10 @@ export interface RunnerRelease {
   /** ISO timestamp from latest.json, or '' when the document carries none. */
   publishedAt: string;
   artifacts: RunnerArtifact[];
+  /** Where the list came from: the signed download host, or the public GitHub Releases. */
+  source: 'r2' | 'github';
+  /** The release page, for the GitHub source. */
+  releaseUrl?: string;
 }
 
 export const RUNNER_DOWNLOAD_HOST = 'downloads.reelbolt.ai';
@@ -110,5 +115,5 @@ export function parseRunnerLatest(doc: unknown): RunnerRelease | null {
     });
   }
   if (artifacts.length === 0) return null;
-  return { version: doc.version.trim(), publishedAt, artifacts };
+  return { version: doc.version.trim(), publishedAt, artifacts, source: 'r2' };
 }

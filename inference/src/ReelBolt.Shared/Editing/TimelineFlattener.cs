@@ -263,7 +263,7 @@ public static class TimelineFlattener
                     return new MediaClip(id, clip.Name, newIn, newOut, clip.AssetRef, Math.Max(0, sourceIn), clip.PlaybackRate, clip.Enabled, clip.Provenance,
                         ShiftKeys(clip.GainDb, shift), ShiftTransform(clip.Transform, shift), clip.Crop, clip.Reverse, clip.Hold,
                         Math.Max(0, Math.Min(clip.FadeInFrames - headTrim, newOut - newIn)), Math.Max(0, Math.Min(clip.FadeOutFrames - tailTrim, newOut - newIn)),
-                        clip.Grade, clip.Mask, clip.Keyer, clip.Effects, clip.Stabilize, clip.Reframe, clip.RetimeQuality, clip.CornerPin, clip.ChannelMap, clip.LinkId, clip.RegionEffects, clip.InputProfile, clip.SourceRotation, clip.BlendMode, clip.SpeedRamp, clip.Border, clip.Purpose, clip.Overlay, clip.FadeOutSec, clip.ReframeZoompan, clip.Whips)
+                        clip.Grade, clip.Mask, clip.Keyer, clip.Effects, clip.Stabilize, clip.Reframe, clip.RetimeQuality, clip.CornerPin, clip.ChannelMap, clip.LinkId, clip.RegionEffects, clip.InputProfile, clip.SourceRotation, clip.BlendMode, clip.SpeedRamp, clip.Border, clip.Purpose, clip.Overlay, clip.FadeOutSec, clip.ReframeZoompan, clip.Whips, clip.Audio)
                     { Intent = clip.Intent };
                 }
             case TitleClip title:

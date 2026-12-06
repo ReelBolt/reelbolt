@@ -258,6 +258,7 @@ export function compilePoolPlacement(doc: EditTimeline, input: PoolPlacementInpu
   const wantsCompanion = input.track.kind === 'video' && input.item.kind === 'video' && hasAudioStream(input.item) === true;
   const linkId = wantsCompanion ? input.newId() : null;
   if (linkId !== null) clip.linkId = linkId;
+  if (wantsCompanion) clip.audio = 'mix';
 
   const ops: EditOp[] = [];
   let atFrame: number;
@@ -321,6 +322,7 @@ export function compileExtractAudio(doc: EditTimeline, itemId: string, newId: ()
   const linkId = item.linkId ?? newId();
   companion.linkId = linkId;
   const ops: EditOp[] = [companionAudioOp(doc, companion, newId, { ripple: false, isLocked })];
+  ops.push({ type: 'setProperty', itemId: item.id, key: 'audio', value: 'muted' });
   if (item.linkId == null) ops.push({ type: 'setProperty', itemId: item.id, key: 'linkId', value: linkId });
   return { ops, companionId: companion.id };
 }

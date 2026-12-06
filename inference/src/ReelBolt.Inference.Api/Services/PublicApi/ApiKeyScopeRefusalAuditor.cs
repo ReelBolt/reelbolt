@@ -18,7 +18,8 @@ public sealed class ApiKeyScopeRefusalAuditor(IApiKeyAuditWriter audit, TimeProv
     public void RecordScopeRefusal(HttpContext context, string code)
     {
         _ = code; // the audit row carries the status; the refusal code is already in the response body
-        if (!Guid.TryParse(context.User.FindFirst(AuthClaims.ApiKeyId)?.Value, out Guid keyId))
+        if (!Guid.TryParse(context.User.FindFirst(AuthClaims.ApiKeyId)?.Value, out Guid keyId)
+            && !Guid.TryParse(context.User.FindFirst(AuthClaims.OAuthTokenId)?.Value, out keyId))
             return;
 
         Guid organizationId = AuthClaims.ReadOrganizationId(context.User)

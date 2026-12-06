@@ -61,6 +61,7 @@ async function runStdio(): Promise<void> {
   const server = makeProxyServer({
     apiClient,
     getAuthToken: () => token,
+    localFileAccess: true,
   });
   const transport = new StdioServerTransport();
   await server.connect(transport);

@@ -1,3 +1,4 @@
+using ReelBolt.Inference.Api.Services.PublicApi;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
@@ -184,8 +185,11 @@ public sealed class AssistantAudioCleanupTools
         _ => target.ToString(),
     };
 
-    private static string Failed(AudioCleanupFailure failure) =>
-        JsonSerializer.Serialize(new { error = failure.Message, code = failure.Code, retryAfterSeconds = failure.RetryAfterSeconds });
+    private static string Failed(AudioCleanupFailure failure)
+    {
+        ToolRefusalStatus.Report((failure.Result as Microsoft.AspNetCore.Mvc.ObjectResult)?.StatusCode ?? (failure.Result as Microsoft.AspNetCore.Mvc.StatusCodeResult)?.StatusCode);
+        return JsonSerializer.Serialize(new { error = failure.Message, code = failure.Code, retryAfterSeconds = failure.RetryAfterSeconds });
+    }
 
     private static string Error(string message, string? code = null) =>
         code is null

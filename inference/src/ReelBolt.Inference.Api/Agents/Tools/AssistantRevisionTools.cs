@@ -252,7 +252,7 @@ public sealed class AssistantRevisionTools
         return JsonSerializer.Serialize(body, Json);
     }
 
-    private static bool TryBuildRequest(
+    internal static bool TryBuildRequest(
         string? instruction, string[]? scenes, RevisionFrameRangeArg[]? frameRanges, Guid? fromVersionId, string? cutPolicy,
         out CreateCompositionRevisionRequest? body, out string? error)
     {

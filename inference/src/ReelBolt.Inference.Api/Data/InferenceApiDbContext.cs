@@ -119,6 +119,9 @@ public class InferenceApiDbContext : DbContext
     public DbSet<ApiKeySpend> ApiKeySpends => Set<ApiKeySpend>();
     public DbSet<ApiKeyAuditEvent> ApiKeyAuditEvents => Set<ApiKeyAuditEvent>();
     public DbSet<ApiKeyRateCounter> ApiKeyRateCounters => Set<ApiKeyRateCounter>();
+    public DbSet<PublicOAuthAuthorizationCode> PublicOAuthAuthorizationCodes => Set<PublicOAuthAuthorizationCode>();
+    public DbSet<PublicOAuthDeviceCode> PublicOAuthDeviceCodes => Set<PublicOAuthDeviceCode>();
+    public DbSet<PublicOAuthToken> PublicOAuthTokens => Set<PublicOAuthToken>();
     public DbSet<ApiIdempotencyRecord> ApiIdempotencyRecords => Set<ApiIdempotencyRecord>();
     public DbSet<ApiRunRequest> ApiRunRequests => Set<ApiRunRequest>();
     public DbSet<WebhookEndpoint> WebhookEndpoints => Set<WebhookEndpoint>();
@@ -375,6 +378,7 @@ public class InferenceApiDbContext : DbContext
             entity.Property(e => e.Event).HasMaxLength(64);
             entity.Property(e => e.Source).HasMaxLength(16);
             entity.Property(e => e.Detail).HasMaxLength(64);
+            entity.Property(e => e.Metrics).HasColumnType("jsonb");
             entity.HasIndex(e => new { e.UserId, e.OccurredAt })
                 .HasDatabaseName("ix_product_events_user_id_occurred_at");
             entity.HasIndex(e => new { e.Event, e.OccurredAt })
@@ -1839,10 +1843,60 @@ public class InferenceApiDbContext : DbContext
             entity.HasIndex(e => e.CreatedAt);
         });
 
+        modelBuilder.Entity<PublicOAuthAuthorizationCode>(entity =>
+        {
+            entity.ToTable("public_oauth_authorization_codes");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.ClientId).HasMaxLength(100).IsRequired();
+            entity.Property(e => e.CodeHash).HasMaxLength(64);
+            entity.HasIndex(e => e.CodeHash).IsUnique();
+            entity.Property(e => e.RedirectUri).HasMaxLength(1000).IsRequired();
+            entity.Property(e => e.CodeChallenge).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.Scope).HasMaxLength(1000).IsRequired();
+            entity.Property(e => e.State).HasMaxLength(500).IsRequired();
+            entity.Property(e => e.ConsumedAt).IsConcurrencyToken();
+            entity.HasIndex(e => e.ExpiresAt);
+        });
+
+        modelBuilder.Entity<PublicOAuthDeviceCode>(entity =>
+        {
+            entity.ToTable("public_oauth_device_codes");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.DeviceCodeHash).HasMaxLength(64).IsRequired();
+            entity.HasIndex(e => e.DeviceCodeHash).IsUnique();
+            entity.Property(e => e.UserCodeHash).HasMaxLength(64).IsRequired();
+            entity.HasIndex(e => e.UserCodeHash);
+            entity.Property(e => e.ClientId).HasMaxLength(100).IsRequired();
+            entity.Property(e => e.Scope).HasMaxLength(1000).IsRequired();
+            entity.Property(e => e.Status).HasMaxLength(16).IsRequired();
+            entity.Property(e => e.ConsumedAt).IsConcurrencyToken();
+            entity.HasIndex(e => e.ExpiresAt);
+        });
+
+        modelBuilder.Entity<PublicOAuthToken>(entity =>
+        {
+            entity.ToTable("public_oauth_tokens");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.TokenHash).HasMaxLength(64).IsRequired();
+            entity.HasIndex(e => e.TokenHash).IsUnique();
+            entity.Property(e => e.Kind).HasMaxLength(16).IsRequired();
+            entity.Property(e => e.ClientId).HasMaxLength(100).IsRequired();
+            entity.Property(e => e.Scope).HasMaxLength(1000).IsRequired();
+            entity.Property(e => e.ConsumedAt).IsConcurrencyToken();
+            entity.HasIndex(e => e.FamilyId);
+            entity.HasIndex(e => e.ExpiresAt);
+        });
+
         // Queued public-API run starts (public-api T-007): reached only through the key, so no tenant filter.
         modelBuilder.Entity<ApiRunRequest>(entity =>
         {
-            entity.ToTable("api_run_requests");
+            entity.ToTable("api_run_requests_v2",
+                table => table.HasCheckConstraint(
+                    "ck_api_run_requests_v2_credential",
+                    "(api_key_id IS NULL) <> (oauth_family_id IS NULL)"));
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).ValueGeneratedNever();
             entity.Property(e => e.Status).HasMaxLength(16).IsRequired();

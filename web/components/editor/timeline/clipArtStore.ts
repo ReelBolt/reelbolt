@@ -7,10 +7,10 @@
  */
 
 import type { Item, MediaClip } from '@/lib/editing/types';
-import type { FilmstripIndex, MediaDerivativeRow, MediaRef } from '@/lib/editing/media/types';
+import type { FilmstripIndex, MediaDerivativeRow, MediaKind, MediaRef } from '@/lib/editing/media/types';
 import { filmstripDurationSec, resolveFilmstripThumb } from '@/lib/editing/media/filmstrip';
 import { mediaRefOf } from '@/lib/editing/preview/scheduler';
-import { derivativeContentUrl, fetchMediaDerivatives, fetchMediaFilmstrip, filmstripSheetUrl } from '@/lib/editing/api/media';
+import { derivativeContentUrl, fetchMediaDerivatives, fetchMediaFilmstrip, filmstripSheetUrl, originalContentUrl } from '@/lib/editing/api/media';
 import { peakLodsBySize, peaksBucketMs, type ClipArt, type ClipImage, type PeakData, type ThumbCell } from './clipPaint';
 
 export interface ClipArtLoaders {
@@ -19,6 +19,10 @@ export interface ClipArtLoaders {
   bytes(url: string): Promise<ArrayBuffer>;
   image(url: string): Promise<ClipImage>;
 }
+
+/** What the media pool knows about a source: enough to tell a still from a probed video and give a length. */
+export type ClipArtSourceInfo = (ref: MediaRef) => { kind: MediaKind; durationSec: number | null } | null;
+
 
 export const defaultLoaders: ClipArtLoaders = {
   derivatives: fetchMediaDerivatives,
@@ -43,6 +47,7 @@ interface SourceState {
   peaks: PeakData | null;
   filmstrip: FilmstripIndex | null;
   images: Map<string, ClipImage | 'loading' | 'failed'>;
+  still: ClipImage | 'loading' | 'failed' | undefined;
   offline: boolean;
   /** The first lookup settled (success or not): a still-null duration now means "unknown", not "not yet". */
   loaded: boolean;
@@ -65,7 +70,14 @@ export class ClipArtStore implements ClipArt {
   constructor(
     private readonly projectId: string,
     private readonly loaders: ClipArtLoaders = defaultLoaders,
+    private sourceInfo?: ClipArtSourceInfo,
   ) {}
+
+  /** The media pool arrived (or changed): answer the new kind/length from now on, and repaint. */
+  setSourceInfo(sourceInfo: ClipArtSourceInfo | undefined): void {
+    this.sourceInfo = sourceInfo;
+    this.bump();
+  }
 
   subscribe(cb: () => void): () => void {
     this.listeners.add(cb);
@@ -81,11 +93,16 @@ export class ClipArtStore implements ClipArt {
     for (const l of this.listeners) l();
   }
 
+  private info(ref: MediaRef): { kind: MediaKind; durationSec: number | null } | null {
+    return this.sourceInfo?.(ref) ?? null;
+  }
+
   /** Starts loading a source once. Safe to call every paint. */
   ensure(ref: MediaRef): SourceState {
     const have = this.sources.get(ref);
     if (have) return have;
-    const state: SourceState = { durationSec: null, peaks: null, filmstrip: null, images: new Map(), offline: false, loaded: false };
+    const probe = this.info(ref)?.durationSec ?? null;
+    const state: SourceState = { durationSec: probe !== null && probe > 0 ? probe : null, peaks: null, filmstrip: null, images: new Map(), still: undefined, offline: false, loaded: false };
     this.sources.set(ref, state);
     void this.load(ref, state);
     return state;
@@ -104,7 +121,7 @@ export class ClipArtStore implements ClipArt {
     }
     if (rows.status === 'fulfilled') {
       const durations = rows.value.map((r) => r.durationSec).filter((d): d is number => typeof d === 'number' && d > 0);
-      if (durations.length > 0) state.durationSec = Math.max(...durations);
+      if (durations.length > 0 && state.durationSec === null) state.durationSec = Math.max(...durations);
       const peakRows = rows.value.filter((r) => r.kind === 'waveformPeaks');
       // Prefer the finest LOD that is still cheap to draw (100 ms); fall back to whichever exists.
       const bySize = peakLodsBySize(peakRows.map((r) => r.sizeBytes));
@@ -128,7 +145,11 @@ export class ClipArtStore implements ClipArt {
 
   sourceDurationSec(item: Item): number | null {
     const ref = refOf(item);
-    return ref ? this.ensure(ref).durationSec : null;
+    if (!ref) return null;
+    const state = this.ensure(ref);
+    if (state.durationSec !== null) return state.durationSec;
+    const probe = this.info(ref)?.durationSec ?? null;
+    return probe !== null && probe > 0 ? probe : null;
   }
 
   thumbAspect(item: Item): number | null {
@@ -166,11 +187,37 @@ export class ClipArtStore implements ClipArt {
     return ref ? this.ensure(ref).peaks : null;
   }
 
+  still(item: Item): ClipImage | null {
+    const ref = refOf(item);
+    if (!ref || this.info(ref)?.kind !== 'image') return null;
+    const state = this.ensure(ref);
+    if (state.still === undefined) {
+      const url = originalContentUrl(this.projectId, ref);
+      if (!url) {
+        state.still = 'failed';
+        return null;
+      }
+      state.still = 'loading';
+      this.loaders.image(url).then(
+        (img) => {
+          state.still = img;
+          this.bump();
+        },
+        () => {
+          state.still = 'failed';
+        },
+      );
+      return null;
+    }
+    return state.still === 'loading' || state.still === 'failed' ? null : state.still;
+  }
+
   lengthUnchecked(item: Item): boolean {
     const ref = refOf(item);
     if (!ref) return false;
+    if (this.info(ref)?.kind === 'image') return false;
     const state = this.ensure(ref);
-    return state.loaded && !state.offline && state.durationSec === null;
+    return state.loaded && !state.offline && this.sourceDurationSec(item) === null;
   }
 
   offline(item: Item): boolean {

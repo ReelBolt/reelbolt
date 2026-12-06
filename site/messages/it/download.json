@@ -1,0 +1,72 @@
+{
+  "page": {
+    "title": "Scarica ReelBolt",
+    "introAvailable": "Scarica la riga di comando e il runner desktop direttamente dalle versioni pubbliche di ReelBolt su GitHub, per Windows e Linux. La riga di comando è disponibile anche per macOS.",
+    "introSoon": "La riga di comando e il runner desktop saranno scaricabili da qui. Per ora non è stato pubblicato nulla.",
+    "cta": {
+      "title": "Non sai quale ti serve?",
+      "body": "La riga di comando usa ReelBolt da un terminale o da uno script. Il runner elabora i video su un computer tuo. Raccontaci cosa vuoi fare e ti indichiamo quello giusto.",
+      "talk": "Parla con noi",
+      "seeRunner": "Il runner"
+    }
+  },
+  "notReady": {
+    "label": "Non ancora disponibile",
+    "p1": "Per ora non c’è nulla da scaricare: non è stata pubblicata nessuna versione, e questa pagina non mostrerà un link che non funziona.",
+    "p2": "Quando uscirà la prima versione, qui troverai i file, le dimensioni e i checksum, senza una data che dovremmo inventare."
+  },
+  "cli": {
+    "title": "Riga di comando",
+    "blurb": "Usa ReelBolt da un terminale o da uno script: accedi, avvia i lavori e recupera i risultati senza aprire il browser.",
+    "installTitle": "Installa con un solo comando",
+    "installLinux": "Linux e macOS",
+    "installWindows": "Windows (PowerShell)",
+    "docs": "Guida all’installazione della riga di comando",
+    "missing": "Non è ancora stata pubblicata nessuna versione della riga di comando."
+  },
+  "runner": {
+    "title": "Runner desktop",
+    "blurb": "Un’app desktop che elabora i video su un computer tuo. Elaborare sul tuo computer non consuma crediti.",
+    "docsLinux": "Installa su Linux",
+    "docsWindows": "Installa su Windows",
+    "about": "Il runner",
+    "missing": "Non è ancora stata pubblicata nessuna versione del runner."
+  },
+  "os": {
+    "windows": "Windows",
+    "linux": "Linux",
+    "macos": "macOS"
+  },
+  "arch": {
+    "amd64": "64 bit (x86-64)",
+    "arm64": "ARM64"
+  },
+  "format": {
+    "tar.gz": "archivio tar.gz",
+    "zip": "archivio zip",
+    "deb": "pacchetto .deb",
+    "rpm": "pacchetto .rpm",
+    "msi": "installer .msi",
+    "exe": "installer .exe",
+    "appimage": "AppImage"
+  },
+  "version": "Versione {version}",
+  "released": " · pubblicata il {date}",
+  "prerelease": " · alpha pubblica",
+  "download": "Scarica",
+  "fileMeta": "{arch} · {format} · {size}",
+  "releasePage": "Pagina della versione su GitHub",
+  "checksums": "Checksum (SHA256SUMS)",
+  "signature": "Firma (SHA256SUMS.sig)",
+  "copySha": "Copia lo SHA-256 di {name}",
+  "copyCmd": "Copia il comando di installazione: {label}",
+  "sha": "SHA-256 {sha}",
+  "noSha": "Per questo file non è indicato nessun checksum. Vedi la pagina della versione.",
+  "notes": {
+    "title": "Da sapere",
+    "alpha": "ReelBolt è in alpha pubblica. Aspettati qualche asperità e segnalaci cosa incontri.",
+    "unsigned": "I file per Windows non sono ancora firmati digitalmente, quindi Windows SmartScreen mostrerà un avviso quando ne avvii uno. Prima di continuare confronta lo SHA-256 del file con quello mostrato qui.",
+    "noUpdate": "Il runner non si aggiorna ancora da solo. Per passare a una versione più recente, scaricala da qui e installala sopra la precedente.",
+    "verify": "Ogni file è pubblicato su GitHub da ReelBolt. Dopo averlo scaricato, confronta il suo SHA-256 con quello indicato qui."
+  }
+}

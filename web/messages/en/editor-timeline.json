@@ -26,6 +26,7 @@
     "stabilize": "Stabilise",
     "reframe": "Reframe",
     "cornerPin": "Corner pin",
+    "audio": "Audio",
     "moreTitle": "{count, plural, one {# adjustment} other {# adjustments}}. Open the clip menu to see them.",
     "titleWithReason": "{name}: {reason}",
     "titleOff": "{name} (off)",

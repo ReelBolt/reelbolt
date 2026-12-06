@@ -86,6 +86,8 @@ public class AudioCleanupToolsTests
 
     private sealed class Rig : IDisposable
     {
+        public ExecutionInitiator Initiator { get; set; } = ExecutionInitiator.Assistant;
+
         public InferenceApiDbContext Db { get; }
         public Guid User { get; } = Guid.NewGuid();
         public Project Project { get; }
@@ -145,7 +147,7 @@ public class AudioCleanupToolsTests
         public async Task<JsonElement> CallAsync(string tool, Dictionary<string, object?> args, Guid? user = null)
         {
             Guid who = user ?? User;
-            AIFunction fn = Tools(who).GetTools(new AssistantToolContext(who, Project.Id)).Single(t => t.Name == tool);
+            AIFunction fn = Tools(who).GetTools(new AssistantToolContext(who, Project.Id, Initiator: Initiator)).Single(t => t.Name == tool);
             object? raw = await fn.InvokeAsync(new AIFunctionArguments(args));
             string text = raw is JsonElement { ValueKind: JsonValueKind.String } s ? s.GetString()! : raw is JsonElement e ? e.GetRawText() : raw!.ToString()!;
             return JsonDocument.Parse(text).RootElement.Clone();
@@ -206,6 +208,25 @@ public class AudioCleanupToolsTests
         fabricated.GetProperty("error").GetString().Should().Contain("stale confirmationToken");
         rig.Exec.Queued.Should().Be(0);
         rig.Db.WorkflowDefinitions.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("IsolateVoice")]
+    [InlineData("RemoveMusic")]
+    public async Task Through_an_api_key_a_hosted_target_is_refused_by_name_and_runs_nothing(string target)
+    {
+        using Rig rig = new() { Initiator = ExecutionInitiator.Api };
+
+        JsonElement propose = await rig.CallAsync("ProposeCleanAudio", rig.Args(target));
+        JsonElement apply = await rig.CallAsync("ApplyCleanAudio", rig.Args(target, "any"));
+
+        foreach (JsonElement answer in new[] { propose, apply })
+        {
+            answer.GetProperty("code").GetString().Should().Be("NEEDS_CUSTOMER_OK");
+            answer.TryGetProperty("confirmationToken", out _).Should().BeFalse();
+        }
+
+        rig.Exec.Queued.Should().Be(0);
     }
 
     [Theory]

@@ -215,14 +215,14 @@ describe('RM.5 speed and volume chips', () => {
     expect(item(store, 'c1')!.playbackRate).toBe(2);
     expect(item(store, 'c1')!.recordOut).toBe(30);
   });
-  it('Mute writes the muted floor on a sound clip', () => {
+  it('Mute marks the sound clip muted', () => {
     const store = make();
     render(<Harness store={store} />);
     select(store, ['a1']);
     tap('phone-action-more');
     tap('phone-more-volume');
-    tap('phone-volume-mute');
-    expect(item(store, 'a1')!.gainDb?.value).toBe(-60);
+    tap('phone-volume-audio-mute');
+    expect(item(store, 'a1')!.audio).toBe('muted');
   });
 });
 

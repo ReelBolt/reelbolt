@@ -37,6 +37,7 @@ export class EditorPage {
     // existing specs assert the live compositor, so they run on the explicit "Half" pick unless a spec has already
     // chosen otherwise (a spec that wants Auto registers its own init script BEFORE opening the editor).
     await page.addInitScript(() => {
+      (window as unknown as { __rbE2e?: boolean }).__rbE2e = true;
       try {
         if (localStorage.getItem('reelbolt:editor:preview-quality') === null) localStorage.setItem('reelbolt:editor:preview-quality', 'half');
       } catch { /* storage off */ }

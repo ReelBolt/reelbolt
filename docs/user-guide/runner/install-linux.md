@@ -1,43 +1,38 @@
 ---
 title: Install on Linux
 sidebar_position: 3
-description: Install the ReelBolt Runner on Linux from a .deb package, an AppImage or a tar.gz archive.
+description: Install the ReelBolt Runner on Linux from a .deb package or a tar.gz archive, downloaded from the public GitHub releases.
 ---
 
 # Install on Linux
 
-Pick one format from [reelbolt.ai/runner](https://reelbolt.ai/runner). Replace `<version>` below with the version in the file name you downloaded.
+Download one format from [reelbolt.ai/download](https://reelbolt.ai/download) or from the [ReelBolt releases on GitHub](https://github.com/ReelBolt/reelbolt/releases) (releases tagged `runner-vX.Y.Z`; the release also lists a `SHA256SUMS` file, see [Verify a download](verify-download.md)). Replace `<version>` below with the version in the file name you downloaded.
 
 ## .deb (Ubuntu 24.04 or newer, and equivalent Debian releases)
 
-The package needs GTK 4 and WebKitGTK 6.0 (`libgtk-4-1`, `libwebkitgtk-6.0-4`), which Ubuntu 22.04 does not provide. On an older system use the AppImage or the archive instead.
+The package needs GTK 4 and WebKitGTK 6.0 (`libgtk-4-1`, `libwebkitgtk-6.0-4`), which Ubuntu 22.04 does not provide. On an older system use the archive instead.
 
 ```sh
 sudo apt install ./reelbolt-runner_<version>_amd64.deb
 reelbolt-runner pair
 ```
 
-The package installs the Runner under `/opt/reelbolt/runner`. Your package manager owns these files, so the Runner does not replace them itself. When a new version is available it checks it and tells you how to install it; update with the same `apt install` command.
-
-## AppImage
-
-```sh
-chmod +x reelbolt-runner-<version>-linux-amd64.AppImage
-./reelbolt-runner-<version>-linux-amd64.AppImage
-```
-
-An AppImage runs without installing anything. It updates in place: the Runner replaces the file with the new version. Keep it in a folder you own, such as `~/Applications`.
+The package installs the Runner under `/opt/reelbolt/runner`. Your package manager owns these files. To update, download the newer `.deb` and run the same `apt install` command again.
 
 ## tar.gz archive
 
+The archive has no top-level folder, so extract it into a folder you own:
+
 ```sh
-tar -xzf reelbolt-runner-<version>-linux-amd64.tar.gz
-cd reelbolt-runner-<version>-linux-amd64
-./reelbolt-runner pair
-./reelbolt-runner run
+mkdir -p ~/.local/opt/reelbolt-runner
+tar -xzf reelbolt-runner-<version>-linux-amd64.tar.gz -C ~/.local/opt/reelbolt-runner
+~/.local/opt/reelbolt-runner/opt/reelbolt/runner/reelbolt-runner pair
+~/.local/opt/reelbolt-runner/opt/reelbolt/runner/reelbolt-runner run
 ```
 
-Put the extracted folder somewhere you own, such as `~/.local/opt/reelbolt-runner`, and add it to your `PATH` if you want to run `reelbolt-runner` from anywhere.
+The program is `opt/reelbolt/runner/reelbolt-runner` inside that folder. Run it from there, or add that folder to your `PATH` if you want to run `reelbolt-runner` from anywhere.
+
+This build does not update itself. To update, download the newer archive and extract it over the same folder.
 
 ## Next
 

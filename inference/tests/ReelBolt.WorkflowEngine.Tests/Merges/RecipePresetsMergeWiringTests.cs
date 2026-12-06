@@ -182,6 +182,6 @@ public sealed class RecipePresetsMergeWiringTests
         names.Should().OnlyHaveUniqueItems();
         names.Should().Contain(["ListAvatarLibrary", "ProposeCreateObjectAvatar", "ApplyCreateObjectAvatar", "ProposeGenerateSubjectClip",
             "ApplyGenerateSubjectClip"], "avatars and objects");
-        names.Should().HaveCount(153, "the documented chat surface (CLAUDE.md, docs/platform-assistant-mcp.md) with a thread");
+        names.Should().HaveCount(173, "the documented chat surface (CLAUDE.md, docs/platform-assistant-mcp.md) with a thread");
     }
 }

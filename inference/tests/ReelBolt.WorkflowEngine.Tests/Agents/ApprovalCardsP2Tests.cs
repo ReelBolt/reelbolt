@@ -284,6 +284,48 @@ public sealed class ApprovalCardsP2Tests : IDisposable
     }
 
     [Fact]
+    public async Task A_picture_batch_card_lists_its_steps_by_name_and_is_destructive_only_with_a_delete()
+    {
+        System.Collections.Generic.List<ReelBolt.Inference.Api.Services.Assistant.PictureOp> edits =
+            [new("editLayer", Layer: "Title", Opacity: 0.5), new("reorder", Layer: "Badge", Position: 1)];
+        ApprovalVerdict plain = await BuildAsync("ApplyPictureOps", null, ("documentId", Guid.NewGuid()), ("baseRevision", 1), ("ops", edits));
+
+        plain.Card!.Risk.Should().Be(AssistantActionRisk.Normal);
+        plain.Card.Changes!.Select(c => c.Text).Should().HaveCount(2).And.Contain(t => t.Contains("Title")).And.Contain(t => t.Contains("Badge"));
+
+        ApprovalVerdict destructive = await BuildAsync("ApplyPictureOps", null, ("documentId", Guid.NewGuid()), ("baseRevision", 1),
+            ("ops", new System.Collections.Generic.List<ReelBolt.Inference.Api.Services.Assistant.PictureOp>([.. edits, new("deleteLayer", Layer: "Logo")])));
+
+        destructive.Card!.Risk.Should().Be(AssistantActionRisk.Destructive);
+        destructive.Card.Changes!.Select(c => c.Text).Should().Contain(t => t.Contains("Delete") && t.Contains("Logo"));
+    }
+
+    [Theory]
+    [InlineData("""[{"op":"addText","text":"hi","Op":"deleteLayer","layer":"Logo"}]""")]
+    [InlineData("""[{"op":"addText","op":"deleteLayer","layer":"Logo"}]""")]
+    [InlineData("""[{"op":"editLayer","layer":"Logo","opacity":1,"Opacity":0}]""")]
+    [InlineData("""[{"op":"editLayer","layer":"Logo","id":"x"}]""")]
+    [InlineData("""[{"op":"addText","text":"x","shadow":{"color":"#000","blur":1,"offsetX":0,"offsetY":0,"blur ":2}}]""")]
+    public async Task A_picture_batch_with_repeated_case_variant_or_unknown_keys_has_no_card(string ops)
+    {
+        ApprovalVerdict verdict = await BuildAsync("ApplyPictureOps", null,
+            ("documentId", Guid.NewGuid()), ("baseRevision", 1), ("ops", Json(ops)));
+
+        verdict.Card.Should().BeNull();
+        verdict.Refusal.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_picture_batch_given_as_json_shows_the_steps_the_tool_will_run()
+    {
+        ApprovalVerdict verdict = await BuildAsync("ApplyPictureOps", null, ("documentId", Guid.NewGuid()), ("baseRevision", 1),
+            ("ops", Json("""[{"op":"deleteLayer","layer":"Logo"}]""")));
+
+        verdict.Card!.Risk.Should().Be(AssistantActionRisk.Destructive);
+        verdict.Card.Changes!.Should().ContainSingle().Which.Text.Should().Contain("Logo");
+    }
+
+    [Fact]
     public async Task CreatePictureDocument_without_a_proposal_still_says_what_it_does()
     {
         ApprovalVerdict verdict = await BuildAsync("ApplyCreatePictureDocument", null, ("fileId", Guid.NewGuid()));

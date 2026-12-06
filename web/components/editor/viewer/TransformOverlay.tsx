@@ -31,6 +31,7 @@ import {
   fitValues,
   frameFor,
   hitTest,
+  hitTestVisible,
   markTransformHintSeen,
   nearestTextPosition,
   pictureTargetsAt,
@@ -65,6 +66,8 @@ export interface TransformOverlayProps {
   /** The picture's size in pixels for a clip (from the media pool's probe); null = unknown (treated as canvas-shaped). */
   sourceSizeFor: (clip: MediaClip) => { width: number; height: number } | null;
   readOnly: boolean;
+  /** The alpha of an item's own pixels at a canvas point (null = not readable yet); the click falls through transparent overlays. */
+  alphaAt?: (itemId: string, point: Vec) => number | null;
 }
 
 type Gesture = {
@@ -98,7 +101,7 @@ export function selectedVisualClip(doc: EditTimeline, selection: readonly string
  * Transform tool is on. While PLAYING only the outline shows; the first press on it pauses and then edits.
  * Gestures draft into {@link draftFor} (preview only) and write ONE batch of ops on release.
  */
-export function TransformOverlay({ store, sourceSizeFor, readOnly }: TransformOverlayProps) {
+export function TransformOverlay({ store, sourceSizeFor, readOnly, alphaAt }: TransformOverlayProps) {
   const pickable = useEditorStore(store, (s) => s.ui.tool === 'select' && (s.ui.viewerTool === 'select' || s.ui.viewerTool === 'transform'));
   const handlesOn = useEditorStore(store, (s) => s.ui.transformTool !== false);
   const playing = useEditorStore(store, (s) => s.ui.playbackSpeed !== 0);
@@ -109,7 +112,7 @@ export function TransformOverlay({ store, sourceSizeFor, readOnly }: TransformOv
   const picked = handlesOn ? selectedPicture(doc, selection, frame) : null;
   return (
     <>
-      <PickLayer store={store} sourceSizeFor={sourceSizeFor} />
+      <PickLayer store={store} sourceSizeFor={sourceSizeFor} alphaAt={alphaAt} />
       {picked && picked.kind !== 'caption' && <OverlayFor key={picked.item.id} store={store} doc={doc} clip={picked.item as MediaClip | TitleClip} frame={frame} playing={playing} sourceSizeFor={sourceSizeFor} readOnly={readOnly} />}
       {picked && picked.kind === 'caption' && <TextOverlayFor key={picked.item.id} store={store} doc={doc} item={picked.item as Caption} playing={playing} readOnly={readOnly} />}
     </>
@@ -117,7 +120,7 @@ export function TransformOverlay({ store, sourceSizeFor, readOnly }: TransformOv
 }
 
 /** Click the picture to select what is under the pointer (Alt-click: the next one below); empty canvas clears the selection. */
-function PickLayer({ store, sourceSizeFor }: { store: EditorStore; sourceSizeFor: TransformOverlayProps['sourceSizeFor'] }) {
+function PickLayer({ store, sourceSizeFor, alphaAt }: { store: EditorStore; sourceSizeFor: TransformOverlayProps['sourceSizeFor']; alphaAt?: TransformOverlayProps['alphaAt'] }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const onDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || !ref.current) return;
@@ -127,7 +130,10 @@ function PickLayer({ store, sourceSizeFor }: { store: EditorStore; sourceSizeFor
     const p = { x: ((e.clientX - r.left) / r.width) * s.doc.settings.width, y: ((e.clientY - r.top) / r.height) * s.doc.settings.height };
     const targets = pictureTargetsAt(s.doc, s.ui.playheadFrame, sourceSizeFor);
     const current = s.ui.selection.length === 1 ? s.ui.selection[0] : null;
-    const hit = hitTest(targets, p, e.altKey ? current : null);
+    const hit =
+      e.altKey || s.ui.playbackSpeed !== 0 || !alphaAt
+        ? hitTest(targets, p, e.altKey ? current : null)
+        : hitTestVisible(targets, p, (itemId) => alphaAt(itemId, p));
     store.setUi({ selection: hit ? [hit.id] : [] });
   };
   return <div ref={ref} data-testid="viewer-pick-layer" onPointerDown={onDown} style={{ position: 'absolute', inset: 0, zIndex: 2, touchAction: 'manipulation' }} />;

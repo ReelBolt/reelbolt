@@ -51,7 +51,8 @@ public class AvatarLibraryHardDeleteInventoryTests
         "AssistantFileTools.cs", "AssistantProjectTools.cs", "GitHubRepositoryPullService.cs", "ProjectAvatarsController.cs",
         "ProjectVoicesController.cs", "FileRestoreKindHandler.cs", "ProjectFilesController.cs", "CloudSyncService.cs",
         "ProjectAvatarDeletion.cs", "ArchiveUnpackProcessor.cs", "OutputsController.cs", "AccountPurgeService.cs",
-        "ProjectFileDeletionService.cs", "StorageRetentionService.cs", "LocalFolderSyncService.cs", "ProjectsController.cs"
+        "ProjectFileDeletionService.cs", "StorageRetentionService.cs", "LocalFolderSyncService.cs", "ProjectsController.cs",
+        "PublicProjectsController.cs"
     ];
 
     [Fact]

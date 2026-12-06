@@ -30,6 +30,7 @@ const PRODUCT_LINKS = [
   // the link never promises a download — while an unlinked page would be an orphan nobody could
   // reach or review. The label names the surface, not a claim about it.
   { key: 'desktopRunner', href: siteConfig.runnerPath },
+  { key: 'download', href: siteConfig.downloadPath },
   { key: 'whatYouGet', href: '/#whats-inside' },
   { key: 'faq', href: '/#faq' },
 ] as ReadonlyArray<{ key: string; href: string; external?: boolean }>;
