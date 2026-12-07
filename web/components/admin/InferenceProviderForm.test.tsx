@@ -4,7 +4,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
+import orgMessages from '@/messages/en/org.json';
 import { InferenceProviderForm } from './InferenceProviderForm';
+
+const beta = vi.hoisted(() => ({ on: false }));
+vi.mock('@/lib/hooks/use-open-beta', () => ({ OPEN_BETA_MODE: 'openBeta', useOpenBeta: () => beta.on }));
 
 const HIGGSFIELD_DATA_TERMS_TITLE = "Check Higgsfield's data terms before sending footage";
 const HIGGSFIELD_DEFAULT_ENDPOINT = 'https://api.higgsfield.ai';
@@ -715,6 +719,21 @@ describe('InferenceProviderForm', () => {
       expect(vi.mocked(createProvider).mock.calls[0][0]).toMatchObject({ name: 'Acme vLLM' });
       // A workspace row never carries PersonalOAuthMode, whatever the kind.
       expect(vi.mocked(createProvider).mock.calls[0][0].personalOAuthMode).toBe(false);
+    });
+
+    it('under open beta shows the catalogue refusal text and does not blame the key', async () => {
+      beta.on = true;
+      try {
+        vi.mocked(createProvider).mockRejectedValue(new ApiError('refused', 402, [], { code: 'byo_not_in_plan' }));
+        renderOrg();
+        await fillRequiredFields();
+        fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+        const box = await screen.findByTestId('byo-refused');
+        expect(box.textContent).toBe(orgMessages.providers.byoRefused);
+        expect(box.textContent).not.toMatch(/key/i);
+      } finally {
+        beta.on = false;
+      }
     });
 
     it('never offers the Dev/OAuth switch, even for Anthropic', async () => {

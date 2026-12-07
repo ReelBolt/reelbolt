@@ -1,0 +1,33 @@
+{
+  "featureList": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    "Team workspaces with roles and invitations"
+  ],
+  "pages": {
+    "pricing": {
+      "title": "Free open beta: what is free and what you bring",
+      "description": "ReelBolt is a free open beta, non-commercial and open source. Bring your own AI provider keys, see an estimate before every run, and read the limits."
+    },
+    "contact": {
+      "description": "Questions about ReelBolt, your team or self-hosting? Send us a note about what you want to make and the team will get back to you with an answer."
+    }
+  }
+}

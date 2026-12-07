@@ -1,5 +1,6 @@
 import type { BillingPlan, BillingSummary, PlanChangeResult } from '@/lib/types/billing';
 import { formatCredits } from '@/lib/utils/usage-labels';
+import { isOpenBetaSummary } from '@/lib/utils/billing';
 
 /**
  * Pure rules for the Plan & billing page: whether the workspace has a live paid plan, which way a
@@ -157,10 +158,10 @@ export const CHECKOUT_START_PARAM = 'start';
  */
 export function pickedPlanCheckoutHref(
   planKey: string | undefined,
-  summary: Pick<BillingSummary, 'subscription' | 'plans' | 'canManageBilling'> | undefined,
+  summary: Pick<BillingSummary, 'subscription' | 'plans' | 'canManageBilling' | 'mode'> | undefined,
   emailVerified: boolean | undefined,
 ): string | null {
-  if (!planKey || !summary || emailVerified === false || !summary.canManageBilling) return null;
+  if (!planKey || !summary || emailVerified === false || !summary.canManageBilling || isOpenBetaSummary(summary)) return null;
   const plan = summary.plans.find((p) => p.key === planKey);
   if (!plan || plan.current || plan.kind === 'PerSeat' || plan.key === TRIAL_PLAN_KEY) return null;
   if (hasLivePaidPlan(summary)) return null;

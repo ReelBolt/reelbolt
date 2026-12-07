@@ -16,6 +16,8 @@ import {
   IconSearch,
 } from '@tabler/icons-react';
 import { applyWorkflowTemplate } from '@/lib/api/workflows';
+import { useBillingSummary } from '@/lib/hooks/use-billing';
+import { isOpenBetaSummary } from '@/lib/utils/billing';
 import { useWorkflowApps } from '@/lib/hooks/use-workflow-apps';
 import { useProjectFiles } from '@/lib/hooks/use-files';
 import { useOnboarding } from '@/lib/hooks/use-onboarding';
@@ -68,7 +70,7 @@ function CostBadgeChip({ badge }: { badge: CostBadge }) {
   );
 }
 
-function AppCard({ projectId, app }: { projectId: string; app: WorkflowAppCard }) {
+function AppCard({ projectId, app, openBeta }: { projectId: string; app: WorkflowAppCard; openBeta: boolean }) {
   const t = useT('apps.gallery');
   const tr = useT();
   const fm = useFormat();
@@ -81,7 +83,7 @@ function AppCard({ projectId, app }: { projectId: string; app: WorkflowAppCard }
         <h3 className={styles.cardTitle} id={titleId}>{app.title}</h3>
         {app.tagline && <p className={styles.tagline}>{app.tagline}</p>}
         <div className={styles.badgeRow}>
-          <CostBadgeChip badge={costBadgeFor(app.costClass)} />
+          <CostBadgeChip badge={costBadgeFor(app.costClass, openBeta)} />
         </div>
         <div
           className={`${styles.statusLine} ${status.kind === 'finished' ? styles.statusOk : ''} ${status.kind === 'failed' ? styles.statusBad : ''}`}
@@ -105,6 +107,7 @@ function RecipeCardView({
   suggested,
   busy,
   anyBusy,
+  openBeta,
   onPick,
 }: {
   projectId: string;
@@ -112,6 +115,7 @@ function RecipeCardView({
   suggested: boolean;
   busy: boolean;
   anyBusy: boolean;
+  openBeta: boolean;
   onPick: (recipe: WorkflowRecipeCard) => void;
 }) {
   const t = useT('apps.gallery');
@@ -138,7 +142,7 @@ function RecipeCardView({
             )}
             {recipe.tagline && <p className={styles.tagline}>{recipe.tagline}</p>}
             <div className={styles.badgeRow}>
-              <CostBadgeChip badge={costBadgeFor(recipe.costClass)} />
+              <CostBadgeChip badge={costBadgeFor(recipe.costClass, openBeta)} />
             </div>
             {ready ? (
               <div className={`${styles.needsRow} ${styles.statusOk}`}>
@@ -192,6 +196,7 @@ export function AppsGallery({ projectId, initialCategory = 'all' }: { projectId:
   const t = useT('apps.gallery');
   const tMarket = useT('marketplace');
   const tAll = useT();
+  const openBeta = isOpenBetaSummary(useBillingSummary().data);
   const router = useRouter();
   const assistant = useOptionalAssistant();
   const tGoal = useT('apps.goals');
@@ -365,7 +370,7 @@ export function AppsGallery({ projectId, initialCategory = 'all' }: { projectId:
         ) : (
           <ul className={styles.grid}>
             {apps.map((a) => (
-              <AppCard key={a.workflowId} projectId={projectId} app={a} />
+              <AppCard key={a.workflowId} projectId={projectId} app={a} openBeta={openBeta} />
             ))}
           </ul>
         )}
@@ -384,6 +389,7 @@ export function AppsGallery({ projectId, initialCategory = 'all' }: { projectId:
               suggested={suggestedKeys.has(r.key)}
               busy={provisioning === r.key}
               anyBusy={anyBusy}
+              openBeta={openBeta}
               onPick={pick}
             />
           ))}

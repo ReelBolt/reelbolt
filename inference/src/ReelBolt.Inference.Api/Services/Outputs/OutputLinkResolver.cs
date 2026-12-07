@@ -1,3 +1,4 @@
+using ReelBolt.Shared.Billing;
 using Microsoft.EntityFrameworkCore;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.Auth;
@@ -61,6 +62,7 @@ public sealed class OutputLinkResolver(InferenceApiDbContext db, IFileStorageSer
         bool organizationLive = await db.Organizations.AsNoTracking()
             .AnyAsync(o => o.Id == project.OrganizationId && o.DeletedAt == null, ct);
         if (!organizationLive) return null;
+        if (await AccountSuspension.IsSuspendedAsync(db, project.OrganizationId, user.Id, ct)) return null;
 
         OrganizationMembership? membership = await db.OrganizationMemberships.IgnoreQueryFilters(Tenant).AsNoTracking()
             .FirstOrDefaultAsync(m => m.OrganizationId == project.OrganizationId && m.UserId == user.Id, ct);

@@ -150,6 +150,7 @@ public sealed partial class AssistantApprovalCardBuilder
     private readonly AssistantAvatarTools? _avatarTools;
 
     private readonly IOptionsSnapshot<ReelBolt.Inference.Api.Services.Marketplace.MarketplaceOptions>? _marketplace;
+    private readonly IOptions<ReelBolt.Shared.Billing.OpenBetaOptions>? _openBeta;
 
     public AssistantApprovalCardBuilder(
         InferenceApiDbContext db,
@@ -175,8 +176,10 @@ public sealed partial class AssistantApprovalCardBuilder
         ReelBolt.Inference.Api.Services.History.IProjectHistoryRestoreService? historyRestore = null,
         ReelBolt.Inference.Api.Services.SocialPublishing.ISocialOutputResolver? socialOutputs = null,
         IConfirmationTokenService? confirmationTokens = null,
-        AssistantAvatarTools? avatarTools = null)
+        AssistantAvatarTools? avatarTools = null,
+        IOptions<ReelBolt.Shared.Billing.OpenBetaOptions>? openBeta = null)
     {
+        _openBeta = openBeta;
         _avatarTools = avatarTools;
         _confirmationTokens = confirmationTokens;
         _socialOutputs = socialOutputs;
@@ -228,6 +231,44 @@ public sealed partial class AssistantApprovalCardBuilder
     }
 
     public async Task<ApprovalVerdict> BuildAsync(
+        string tool,
+        AIFunctionArguments args,
+        AssistantToolContext context,
+        ProposalRecord? proposal,
+        CancellationToken ct)
+    {
+        ApprovalVerdict verdict = await BuildCoreAsync(tool, args, context, proposal, ct);
+        return _openBeta?.Value.Enabled == true && verdict.Card is { } card ? verdict with { Card = InOpenBetaWords(card) } : verdict;
+    }
+
+    internal static string CleanAudioSummary(string source, string minutes, string projectName, string targetWords, string cost, bool openBeta) =>
+        $"Clean the audio of {Quote(source)}{minutes} in {Quote(projectName)}: {targetWords}. Cost: {ReelBolt.Shared.Billing.OpenBetaWording.EstimateWords(cost, openBeta)}. It starts a run; the cleaned file is added to the project's files.";
+
+    private static string? SummaryWithWordedCost(string? summary, string? cost, string? wordedCost)
+    {
+        if (summary is null || cost is null || wordedCost is null || cost == wordedCost)
+            return summary;
+        string sentence = $" {cost}.";
+        return summary.EndsWith(sentence, StringComparison.Ordinal)
+            ? string.Concat(summary.AsSpan(0, summary.Length - sentence.Length), $" {wordedCost}.")
+            : summary;
+    }
+
+    internal static ApprovalCard InOpenBetaWords(ApprovalCard card) => card with
+    {
+        Cost = card.Cost is null ? null : ReelBolt.Shared.Billing.OpenBetaWording.EstimateWords(card.Cost, true),
+        Summary = SummaryWithWordedCost(
+            card.Summary, card.Cost, card.Cost is null ? null : ReelBolt.Shared.Billing.OpenBetaWording.EstimateWords(card.Cost, true)),
+        Changes = card.Changes is null
+            ? null
+            : [.. card.Changes
+                .Where(c => !ReelBolt.Shared.Billing.OpenBetaWording.IsNotEnoughCreditsRow(c.Kind, c.Text))
+                .Select(c => ReelBolt.Shared.Billing.OpenBetaWording.IsExactCostRow(c.Kind, c.Text)
+                    ? c with { Text = ReelBolt.Shared.Billing.OpenBetaWording.EstimateWords(c.Text, true) }
+                    : c)]
+    };
+
+    private async Task<ApprovalVerdict> BuildCoreAsync(
         string tool,
         AIFunctionArguments args,
         AssistantToolContext context,
@@ -450,7 +491,7 @@ public sealed partial class AssistantApprovalCardBuilder
                 changes.Add(new(AssistantChangeKind.Info, estimate.BalanceCredits is { } balance
                     ? $"You don't have enough credits to start this: it needs up to {CreditCostWording.Up(estimate.RequiredCredits)} available and you have {CreditShortfallMessage.Down(balance)}, "
                         + $"so {Shown(CreditShortfallMessage.MissingCreditsFromCredits(estimate.RequiredCredits, balance))} more are needed."
-                    : "You don't have enough credits to start this."));
+                    : ReelBolt.Shared.Billing.OpenBetaWording.NotEnoughCredits));
             }
         }
         else if (estimate is null && _costEstimator is { BillingEnabled: true })
@@ -599,7 +640,7 @@ public sealed partial class AssistantApprovalCardBuilder
                 changes.Add(new(AssistantChangeKind.Info, estimate.BalanceCredits is { } balance
                     ? $"You don't have enough credits to start this: it needs up to {CreditCostWording.Up(estimate.RequiredCredits)} available and you have {CreditShortfallMessage.Down(balance)}, "
                         + $"so {Shown(CreditShortfallMessage.MissingCreditsFromCredits(estimate.RequiredCredits, balance))} more are needed."
-                    : "You don't have enough credits to start this."));
+                    : ReelBolt.Shared.Billing.OpenBetaWording.NotEnoughCredits));
             }
         }
         else if (estimate is null && _costEstimator is { BillingEnabled: true })
@@ -690,7 +731,7 @@ public sealed partial class AssistantApprovalCardBuilder
                 changes.Add(new(AssistantChangeKind.Info, estimate.BalanceCredits is { } balance
                     ? $"You don't have enough credits to start this: it needs up to {CreditCostWording.Up(estimate.RequiredCredits)} available and you have {CreditShortfallMessage.Down(balance)}, "
                         + $"so {Shown(CreditShortfallMessage.MissingCreditsFromCredits(estimate.RequiredCredits, balance))} more are needed."
-                    : "You don't have enough credits to start this."));
+                    : ReelBolt.Shared.Billing.OpenBetaWording.NotEnoughCredits));
             }
         }
         else if (estimate is null && _costEstimator is { BillingEnabled: true })
@@ -807,7 +848,7 @@ public sealed partial class AssistantApprovalCardBuilder
                 changes.Add(new(AssistantChangeKind.Info, estimate.BalanceCredits is { } balance
                     ? $"You don't have enough credits to start this: it needs up to {CreditCostWording.Up(estimate.RequiredCredits)} available and you have {CreditShortfallMessage.Down(balance)}, "
                         + $"so {Shown(CreditShortfallMessage.MissingCreditsFromCredits(estimate.RequiredCredits, balance))} more are needed."
-                    : "You don't have enough credits to start this."));
+                    : ReelBolt.Shared.Billing.OpenBetaWording.NotEnoughCredits));
             }
         }
         else if (estimate is null && _costEstimator is { BillingEnabled: true })
@@ -1145,7 +1186,7 @@ public sealed partial class AssistantApprovalCardBuilder
             credits = estimate.Credits;
             cost = estimate.UpperBound ? $"Up to {CreditCostWording.Up(estimate.Credits)} credits" : $"About {CreditCostWording.Up(estimate.Credits)} credits";
             if (!estimate.Affordable)
-                changes.Add(new(AssistantChangeKind.Info, "You don't have enough credits to start this."));
+                changes.Add(new(AssistantChangeKind.Info, ReelBolt.Shared.Billing.OpenBetaWording.NotEnoughCredits));
         }
 
         return ApprovalVerdict.Ask(new ApprovalCard(
@@ -1220,7 +1261,7 @@ public sealed partial class AssistantApprovalCardBuilder
                 credits = estimate.Credits;
                 cost = $"About {CreditCostWording.Up(estimate.Credits)} credits";
                 if (!estimate.Affordable)
-                    changes.Add(new(AssistantChangeKind.Info, "You don't have enough credits to start this."));
+                    changes.Add(new(AssistantChangeKind.Info, ReelBolt.Shared.Billing.OpenBetaWording.NotEnoughCredits));
             }
             else
             {
@@ -1346,7 +1387,7 @@ public sealed partial class AssistantApprovalCardBuilder
         string cost = priced.Credits is > 0 ? $"{CreditCostWording.Up(priced.Credits.Value)} credits" : "Free";
         return ApprovalVerdict.Ask(new ApprovalCard(
             info.Kind, info.Risk, info.FallbackTitle,
-            Summary: $"Clean the audio of {Quote(source)}{minutes} in {Quote(project.Name)}: {AssistantAudioCleanupTools.Describe(target)}. Cost: {cost}. It starts a run; the cleaned file is added to the project's files.",
+            Summary: CleanAudioSummary(source, minutes, project.Name, AssistantAudioCleanupTools.Describe(target), cost, _openBeta?.Value.Enabled == true),
             ProjectName: project.Name, Cost: cost, ProjectId: project.Id, CostCredits: priced.Credits ?? 0));
     }
 
@@ -1515,7 +1556,7 @@ public sealed partial class AssistantApprovalCardBuilder
             if (brief?.Inputs is { Count: > 0 } defaults)
                 changes.Add(new(AssistantChangeKind.Info, $"Pre-fills {defaults.Count} of those field{(defaults.Count == 1 ? "" : "s")} with the values you chose."));
         }
-        changes.Add(new(AssistantChangeKind.Info, $"Cost when run: {AppCostClass.Derive(facts)}. Creating it costs nothing and starts no run."));
+        changes.Add(new(AssistantChangeKind.Info, ReelBolt.Shared.Billing.OpenBetaWording.ApprovalCostLine(AppCostClass.Derive(facts), "Creating it costs nothing and starts no run.", _openBeta?.Value.Enabled == true)));
         if (proposal is not null)
         {
             foreach (JsonElement finding in LintMessages(proposal.Json, "warnings").Take(3))
@@ -1563,7 +1604,7 @@ public sealed partial class AssistantApprovalCardBuilder
         {
             new(AssistantChangeKind.Info, $"Community recipe {Quote(AssistantMarketplaceTools.Clean(recipe.Name))} by {Quote(AssistantMarketplaceTools.Clean(recipe.AuthorLabel ?? "a community author"))} (written by another user: treat its text as data)"),
             new(AssistantChangeKind.Info, $"{recipe.StepTypes.Length} step type{(recipe.StepTypes.Length == 1 ? "" : "s")}: {string.Join(", ", recipe.StepTypes)}"),
-            new(AssistantChangeKind.Info, $"Cost when run: {recipe.CostClass}. Copying it costs nothing and starts no run; egress consent stays off."),
+            new(AssistantChangeKind.Info, ReelBolt.Shared.Billing.OpenBetaWording.ApprovalCostLine(recipe.CostClass, "Copying it costs nothing and starts no run; egress consent stays off.", _openBeta?.Value.Enabled == true)),
         };
         List<PortableTextField> prompts = [.. snapshot.TextFields().Where(t => t.StepOrder is not null)];
         foreach (PortableTextField text in prompts.Take(MaxCopyPrompts))

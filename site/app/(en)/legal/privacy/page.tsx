@@ -23,6 +23,9 @@ import {
   OBSERVABILITY_PROVIDER,
   OBSERVABILITY_PROVIDER_REGION,
   OPERATOR_STATEMENT,
+  BETA_BILLING_RECORDS_NOTICE,
+  BETA_PROVIDER_KEYS_NOTICE,
+  OPEN_BETA,
   PAYMENT_PROVIDER,
   PAYMENT_PROVIDER_STATEMENT,
   MARKETING_EMAIL_PROVIDER,
@@ -85,6 +88,17 @@ export default function PrivacyPolicyPage() {
       <p className={p}>{DPO_STATEMENT}</p>
 
       <h2 className={h2}>2. Scope</h2>
+      {OPEN_BETA ? (
+      <p className={p}>
+        This policy covers two things: (a) the public marketing website you are currently reading —
+        the pages served at the root domain, such as the homepage, features, about, and
+        contact pages — and (b) the hosted {siteConfig.name} Service and the accounts you use to
+        sign in to it. The website handles contact-form submissions, site analytics and the short
+        links that lead to it. The Service
+        processes account and usage data, and the project files you upload, to do the work
+        you ask of it.
+      </p>
+      ) : (
       <p className={p}>
         This policy covers two things: (a) the public marketing website you are currently reading —
         the pages served at the root domain, such as the homepage, features, pricing, about, and
@@ -94,6 +108,7 @@ export default function PrivacyPolicyPage() {
         processes account, billing and usage data, and the project files you upload, to do the work
         you ask of it.
       </p>
+      )}
 
       <h2 className={h2}>3. What we collect</h2>
       <p className={p}>We collect the following categories of data:</p>
@@ -105,7 +120,7 @@ export default function PrivacyPolicyPage() {
         </li>
         <li>
           <strong>Marketing preferences.</strong> If you ask to receive our marketing email, from the
-          contact form, your account settings, checkout or anywhere else we offer it, we record your
+          contact form, your account settings{OPEN_BETA ? '' : ', checkout'} or anywhere else we offer it, we record your
           email address, where you asked, the exact wording you agreed to and when. If you confirm
           by clicking the link in our confirmation email, we also record when you clicked and the IP
           address you clicked from. If you later unsubscribe, we record when.
@@ -263,6 +278,22 @@ export default function PrivacyPolicyPage() {
           get. Those statistics are produced with the reporting tool named in Section 6, from a
           nightly copy that holds your answers next to your account ID. They are deleted with your account.
         </li>
+        {OPEN_BETA ? (
+        <>
+        <li>
+          <strong>Your AI provider keys.</strong> {BETA_PROVIDER_KEYS_NOTICE}
+        </li>
+        <li>
+          <strong>Billing records of past payments.</strong> {BETA_BILLING_RECORDS_NOTICE}
+        </li>
+        <li>
+          <strong>Usage data.</strong> We meter how the Service is used, for example which runs
+          you start and the credits they use, so that we can operate the Service and show you
+          usage estimates.
+        </li>
+        </>
+        ) : (
+        <>
         <li>
           <strong>Billing data.</strong> When you subscribe or buy credits, payment is handled by our{' '}
           payment provider (currently {PAYMENT_PROVIDER}, see Section 6). We receive the subscription or transaction status we need to run your
@@ -272,6 +303,8 @@ export default function PrivacyPolicyPage() {
           <strong>Usage data.</strong> We meter how the Service is used — for example which runs
           you start and the credits they consume — so that we can operate and bill the Service.
         </li>
+        </>
+        )}
         <li>
           <strong>First-step records.</strong> We record that certain steps happened on your
           account, most of them only the first time: for example that you created your first
@@ -322,11 +355,19 @@ export default function PrivacyPolicyPage() {
           </li>
         ))}
       </ul>
+      {OPEN_BETA ? (
+      <p className={p}>
+        <strong>Abuse check.</strong> When you create an account, {IP_REPUTATION_PROVIDER}{' '}
+        receives your sign-up IP address for fraud prevention. We may restrict an account if we
+        detect abuse or multiple accounts.
+      </p>
+      ) : (
       <p className={p}>
         <strong>First-video abuse check.</strong> When you create an account, {IP_REPUTATION_PROVIDER}{' '}
         receives your sign-up IP address for fraud prevention. We may withhold or withdraw the free
         first video if we detect abuse or multiple accounts.
       </p>
+      )}
 
       <h2 className={h2}>4. Why we collect it, and our lawful basis</h2>
       <p className={p}>
@@ -375,12 +416,21 @@ export default function PrivacyPolicyPage() {
           and pages bring sign-ups (Article 6(1)(f) GDPR). You can object at any time, as Section 11
           explains.
         </li>
+        {OPEN_BETA ? (
+        <li>
+          <strong>Account and usage data</strong> are processed to provide the Service you
+          signed up for and to keep it secure and functioning. Lawful basis: performance of our
+          contract with you and our legitimate interest in operating and securing the Service.
+          Billing records of past payments are kept to meet our accounting obligations.
+        </li>
+        ) : (
         <li>
           <strong>Account, billing and usage data</strong> are processed to provide the Service you
           signed up for, to bill you, and to keep the Service secure and functioning. Lawful basis:
           performance of our contract with you, compliance with our accounting obligations, and our
           legitimate interest in operating and securing the Service.
         </li>
+        )}
         <li>
           <strong>Welcome answers</strong> are processed to set up your first project and examples
           to fit what you told us, and to count in our own statistics what kinds of people sign up
@@ -489,6 +539,13 @@ export default function PrivacyPolicyPage() {
         GDPR), and, for publishing the recipe itself, performance of our contract with you
         (Article 6(1)(b) GDPR).
       </p>
+      {OPEN_BETA ? (
+      <p className={p}>
+        <strong>Abuse prevention</strong> (Section 3). Lawful basis: our
+        legitimate interest in preventing abuse of the Service (Article 6(1)(f) GDPR).
+      </p>
+      ) : (
+      <>
       <p className={p}>
         <strong>Abuse prevention for the free first video</strong> (Section 3). Lawful basis: our
         legitimate interest in preventing abuse of the free offer (Article 6(1)(f) GDPR).
@@ -498,6 +555,8 @@ export default function PrivacyPolicyPage() {
         marketing email. That choice belongs to the provider. We do not receive it as
         permission to send you {siteConfig.name} marketing email, and we never use it for that.
       </p>
+      </>
+      )}
 
       <h2 className={h2}>5. Cookies and similar technologies</h2>
       <p className={p}>
@@ -652,11 +711,18 @@ export default function PrivacyPolicyPage() {
       </p>
 
       <h2 className={h2}>6. Sharing and processors</h2>
+      {OPEN_BETA ? (
+      <p className={p}>
+        We do not sell your personal data. We share limited data with the service providers below.
+        Each acts on our behalf under appropriate contractual terms.
+      </p>
+      ) : (
       <p className={p}>
         We do not sell your personal data. We share limited data with the service providers below.
         Each acts on our behalf under appropriate contractual terms, except {PAYMENT_PROVIDER}, as
         explained after the table.
       </p>
+      )}
       <div className="mt-4 overflow-x-auto">
         <table className="w-full min-w-[560px] border-collapse text-left text-sm text-ink-muted">
           <thead>
@@ -667,6 +733,7 @@ export default function PrivacyPolicyPage() {
             </tr>
           </thead>
           <tbody>
+            {!OPEN_BETA && (
             <tr className="border-b border-line align-top">
               <td className="py-2 pr-4">Payment</td>
               <td className="py-2 pr-4">{PAYMENT_PROVIDER}</td>
@@ -675,6 +742,7 @@ export default function PrivacyPolicyPage() {
                 controller
               </td>
             </tr>
+            )}
             <tr className="border-b border-line align-top">
               <td className="py-2 pr-4">Cloud hosting</td>
               <td className="py-2 pr-4">{HOSTING_PROVIDER}</td>
@@ -733,9 +801,13 @@ export default function PrivacyPolicyPage() {
             <tr className="border-b border-line align-top">
               <td className="py-2 pr-4">IP reputation</td>
               <td className="py-2 pr-4">{IP_REPUTATION_PROVIDER}</td>
-              <td className="py-2 pr-4">
-                Receives your sign-up IP address for fraud prevention on the first-video offer
-              </td>
+              {OPEN_BETA ? (
+                <td className="py-2 pr-4">Receives your sign-up IP address for fraud prevention</td>
+              ) : (
+                <td className="py-2 pr-4">
+                  Receives your sign-up IP address for fraud prevention on the first-video offer
+                </td>
+              )}
             </tr>
             <tr className="align-top">
               <td className="py-2 pr-4">Analytics</td>
@@ -750,6 +822,7 @@ export default function PrivacyPolicyPage() {
           </tbody>
         </table>
       </div>
+      {!OPEN_BETA && (
       <p className={p}>
         {PAYMENT_PROVIDER_STATEMENT} The merchant of record takes the payment, charges any tax and
         issues the invoice, and decides how it uses the payment and billing details it collects from
@@ -757,6 +830,7 @@ export default function PrivacyPolicyPage() {
         processor acting for us. We receive only what we need to run your account, such as your
         subscription status, the transactions on it and any discount applied.
       </p>
+      )}
       <p className={p}>
         For the content you upload and generate, we act as your processor under the Data Processing
         Agreement in <a href="#dpa" className="text-accent-ink underline underline-offset-2 hover:text-accent">Section 15</a>,
@@ -769,6 +843,7 @@ export default function PrivacyPolicyPage() {
         agreement with it — not to the providers listed above. Safety screening is the exception: it
         always uses the providers we choose.
       </p>
+      {OPEN_BETA && <p className={p}>{BETA_PROVIDER_KEYS_NOTICE}</p>}
       <p className={p}>
         Product telemetry, error reports and product-health signals (Section 3) are exported to{' '}
         {OBSERVABILITY_PROVIDER}
@@ -905,6 +980,16 @@ export default function PrivacyPolicyPage() {
       </p>
 
       <h2 className={h2}>9. International transfers</h2>
+      {OPEN_BETA ? (
+      <p className={p}>
+        Some of the processors listed in Section 6 may process data outside of your own country or
+        region. Where that happens, we rely on the following transfer mechanism to ensure your data
+        continues to receive an adequate level of protection: {TRANSFER_MECHANISM}. This includes{' '}
+        {IP_REPUTATION_PROVIDER}, which receives your sign-up IP address for the abuse
+        check described in Section 3, and the data Google Analytics receives from the website and
+        from the app.
+      </p>
+      ) : (
       <p className={p}>
         Some of the processors listed in Section 6 may process data outside of your own country or
         region. Where that happens, we rely on the following transfer mechanism to ensure your data
@@ -913,6 +998,7 @@ export default function PrivacyPolicyPage() {
         check described in Section 3, and the data Google Analytics receives from the website and
         from the app.
       </p>
+      )}
 
       <h2 className={h2}>10. Retention</h2>
       <p className={p}>

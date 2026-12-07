@@ -15,6 +15,7 @@ using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.GitHub;
 using ReelBolt.Inference.Api.Services.Storage;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Tenancy;
 using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests.GitHub;
@@ -162,6 +163,25 @@ public class GitHubSyncWorkerTests
         (await fixture.Sync.DrainAsync()).Should().Be(1);
 
         fixture.GitHub.TreeRequests.Should().BeEmpty();
+        fixture.Throttle.IsRunning(fixture.ProjectId).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_queued_sync_of_a_suspended_organization_does_nothing_and_frees_the_slot()
+    {
+        using Fixture fixture = await NewAsync();
+        fixture.Enqueue();
+        using (InferenceApiDbContext db = GitHubTestDb.New(fixture.Tenant, fixture.DatabaseName, fixture.Root))
+        {
+            Guid organizationId = db.ProjectGitHubLinks.Single(l => l.ProjectId == fixture.ProjectId).OrganizationId;
+            db.Organizations.Add(new Organization { Id = organizationId, Name = "o", Slug = "o", Kind = OrganizationKind.Team, SuspendedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+
+        (await fixture.Sync.DrainAsync()).Should().Be(1);
+
+        fixture.GitHub.TreeRequests.Should().BeEmpty();
+        fixture.PulledFiles().Should().Be(0);
         fixture.Throttle.IsRunning(fixture.ProjectId).Should().BeFalse();
     }
 

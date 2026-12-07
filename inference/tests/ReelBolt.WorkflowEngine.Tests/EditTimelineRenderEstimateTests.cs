@@ -82,6 +82,52 @@ public class EditTimelineRenderEstimateTests
     }
 
     [Fact]
+    public async Task Estimate_in_the_open_beta_with_billing_off_prices_the_render_and_says_it_is_not_charged()
+    {
+        using Harness h = await Harness.CreateAsync(balanceMillis: 0);
+        h.SetPrice(7_500);
+
+        EditTimelineRenderEstimateResponse body = await h.EstimateAsync(
+            h.Controller(billing: false, openBeta: true), new RenderEditTimelineRequest(Preset: TimelineRenderPreset.Hd1080p16x9));
+
+        body.BillingEnabled.Should().BeFalse();
+        body.Charged.Should().BeFalse();
+        body.Note.Should().Be(WorkflowCostEstimator.OpenBetaNote);
+        body.Credits.Should().Be(7.5);
+        body.CreditsHigh.Should().Be(7.5);
+        body.BalanceCredits.Should().BeNull();
+        body.Affordable.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Estimate_with_the_open_beta_off_and_billing_on_carries_no_charged_or_note()
+    {
+        using Harness h = await Harness.CreateAsync(balanceMillis: 20_000);
+        h.SetPrice(7_500);
+
+        EditTimelineRenderEstimateResponse body = await h.EstimateAsync(
+            h.Controller(billing: true), new RenderEditTimelineRequest(Preset: TimelineRenderPreset.Hd1080p16x9));
+
+        body.BillingEnabled.Should().BeTrue();
+        body.Charged.Should().BeNull();
+        body.Note.Should().BeNull();
+        body.BalanceCredits.Should().Be(20);
+        JsonSerializer.Serialize(body, Json).Should().NotContain("charged").And.NotContain("note");
+    }
+
+    [Fact]
+    public async Task Estimate_with_billing_off_and_the_open_beta_off_stays_unpriced_and_unmarked()
+    {
+        using Harness h = await Harness.CreateAsync();
+
+        EditTimelineRenderEstimateResponse body = await h.EstimateAsync(h.Controller(), new RenderEditTimelineRequest());
+
+        body.Credits.Should().BeNull();
+        body.Charged.Should().BeNull();
+        JsonSerializer.Serialize(body, Json).Should().NotContain("charged").And.NotContain("note");
+    }
+
+    [Fact]
     public async Task Estimate_with_billing_on_prices_the_resolution_tier_and_length_and_reads_the_balance()
     {
         using Harness h = await Harness.CreateAsync(balanceMillis: 20_000);
@@ -360,7 +406,7 @@ public class EditTimelineRenderEstimateTests
                 .Callback<PriceRequest, CancellationToken>((r, _) => LastPrice = r)
                 .ReturnsAsync(millis);
 
-        public EditTimelinesController Controller(bool billing = false, bool viewOnly = false)
+        public EditTimelinesController Controller(bool billing = false, bool viewOnly = false, bool openBeta = false)
         {
             Mock<ICurrentUser> user = new();
             user.SetupGet(u => u.UserId).Returns(OwnerId);
@@ -390,7 +436,8 @@ public class EditTimelineRenderEstimateTests
 
             return new EditTimelinesController(
                 Db, user.Object, access, new Mock<IFileStorageService>().Object, Executions.Object,
-                _charges.Object, null, entitlements.Object, null, null, costEstimator: estimator.Object);
+                _charges.Object, null, entitlements.Object, null, null, costEstimator: estimator.Object,
+                openBeta: openBeta ? Microsoft.Extensions.Options.Options.Create(new ReelBolt.Shared.Billing.OpenBetaOptions { Enabled = true }) : null);
         }
 
         public async Task<EditTimelineRenderEstimateResponse> EstimateAsync(EditTimelinesController controller, RenderEditTimelineRequest request) =>

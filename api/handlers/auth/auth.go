@@ -149,8 +149,6 @@ func handleToken(w http.ResponseWriter, r *http.Request) {
 // account rather than to a workspace that is scheduled to disappear, and the response says so
 // (deletionCancelled) so the sign-in page can tell them their account is no longer leaving.
 func finishPasswordLogin(w http.ResponseWriter, r *http.Request, user *models.ApplicationUser) {
-	cancelled := cancelPendingDeletion(r, user)
-
 	m, err := acct.resolveMembership(r.Context(), user)
 	if err != nil {
 		log.Printf("resolve active organization for %s: %v", user.ID, err)
@@ -158,8 +156,19 @@ func finishPasswordLogin(w http.ResponseWriter, r *http.Request, user *models.Ap
 		http.Error(w, `{"error":"no workspace available for this account"}`, http.StatusForbidden)
 		return
 	}
+	if suspendedFor(user, m) {
+		logAuthEvent(r, "login", "failure", user.ID, "suspended")
+		writeAccountSuspended(w)
+		return
+	}
+	cancelled := cancelPendingDeletion(r, user)
 
 	resp, err := issueSession(w, user, m)
+	if errors.Is(err, errAccountSuspended) {
+		logAuthEvent(r, "login", "failure", user.ID, "suspended")
+		writeAccountSuspended(w)
+		return
+	}
 	if err != nil {
 		logAuthEvent(r, "login", "failure", user.ID, "session_error")
 		http.Error(w, `{"error":"failed to generate token"}`, http.StatusInternalServerError)
@@ -189,6 +198,10 @@ var sess = sessionDeps{termsVersion: services.LatestTermsVersion, privacyVersion
 // verification, invite acceptance and every re-issue.
 func writeSession(w http.ResponseWriter, user *models.ApplicationUser, m *services.ActiveMembership) bool {
 	resp, err := issueSession(w, user, m)
+	if errors.Is(err, errAccountSuspended) {
+		writeAccountSuspended(w)
+		return false
+	}
 	if err != nil {
 		http.Error(w, `{"error":"failed to generate token"}`, http.StatusInternalServerError)
 		return false
@@ -203,9 +216,26 @@ func writeSession(w http.ResponseWriter, user *models.ApplicationUser, m *servic
 // sets both cookies and returns the payload the JSON response would carry. The
 // OAuth callback (C10) uses it because it answers with a redirect, and a
 // handler that has already written a 200 cannot redirect afterwards.
+var errAccountSuspended = errors.New("account suspended")
+
+func writeAccountSuspended(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	http.Error(w, middleware.AccountSuspendedBody, http.StatusForbidden)
+}
+
+func suspendedFor(user *models.ApplicationUser, m *services.ActiveMembership) bool {
+	if user.IsAdmin || (m != nil && m.PlatformAdmin) {
+		return false
+	}
+	return user.SuspendedAt != nil || (m != nil && m.OrgSuspended)
+}
+
 func issueSession(w http.ResponseWriter, user *models.ApplicationUser, m *services.ActiveMembership) (TokenResponse, error) {
 	if models.IsServiceAccount(user) {
 		return TokenResponse{}, errors.New("service accounts never get a session")
+	}
+	if suspendedFor(user, m) {
+		return TokenResponse{}, errAccountSuspended
 	}
 	termsVersion := ""
 	if sess.termsVersion != nil {

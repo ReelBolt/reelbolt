@@ -40,7 +40,7 @@ const detail = (over: Partial<MarketplaceRecipeDetail> = {}): MarketplaceRecipeD
 });
 
 const me = (over: Partial<MarketplaceMe> = {}): MarketplaceMe => ({ copied: false, canRate: false, myStars: null, reported: false, ...over });
-const mount = () => render(<MantineProvider><RecipeDetailView id="r1" /></MantineProvider>);
+const mount = (openBeta?: boolean) => render(<MantineProvider><RecipeDetailView id="r1" openBeta={openBeta} /></MantineProvider>);
 
 beforeEach(() => {
   global.matchMedia = ((q: string) => ({ matches: false, media: q, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true })) as unknown as typeof matchMedia;
@@ -53,6 +53,14 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('RecipeDetailView content', () => {
+  it('words the cost badge for the open beta only when told to', () => {
+    const { unmount } = mount();
+    expect(screen.getByText('Uses credits and a voice')).toBeTruthy();
+    unmount();
+    mount(true);
+    expect(screen.getByText('Uses your AI keys and a voice')).toBeTruthy();
+  });
+
   it('shows the prompts in full as plain text: a script string stays text and nothing is linked', () => {
     const { container } = mount();
     expect(screen.getByRole('heading', { name: 'Text this recipe sends to AI models' })).toBeTruthy();

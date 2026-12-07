@@ -1,3 +1,4 @@
+using ReelBolt.Shared.Billing;
 using System.Text;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
@@ -63,6 +64,7 @@ public sealed class WebhookDeliveryWorker(
     private static readonly TimeSpan Lease = TimeSpan.FromMinutes(2);
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
+    internal const int SuspendedRetryMinutes = 15;
     private DateTime _lastPurge = DateTime.MinValue;
     private DateTime _lastSecretSweep = DateTime.MinValue;
 
@@ -158,6 +160,8 @@ public sealed class WebhookDeliveryWorker(
                     FROM webhook_deliveries d
                     JOIN webhook_endpoints e ON e.id = d.endpoint_id
                     WHERE d.status IN ('pending', 'failed') AND d.next_attempt_at <= {now} AND e.enabled
+                      AND NOT EXISTS (SELECT 1 FROM organizations o WHERE o.id = e.organization_id AND o.suspended_at IS NOT NULL)
+                      AND NOT EXISTS (SELECT 1 FROM application_users u WHERE u.id = e.created_by_user_id AND u.suspended_at IS NOT NULL AND NOT u.is_admin)
                 )
                 SELECT d.* FROM webhook_deliveries d
                 JOIN due ON due.id = d.id AND due.rn = 1
@@ -172,7 +176,9 @@ public sealed class WebhookDeliveryWorker(
         }
 
         // Other providers (tests): same rule, no row lock (one worker).
-        HashSet<Guid> enabled = (await db.WebhookEndpoints.AsNoTracking().Where(e => e.Enabled).Select(e => e.Id).ToListAsync(ct)).ToHashSet();
+        IQueryable<Guid> suspendedOrganizations = AccountSuspension.SuspendedOrganizationIds(db);
+        IQueryable<Guid> suspendedUsers = AccountSuspension.SuspendedUserIds(db);
+        HashSet<Guid> enabled = (await db.WebhookEndpoints.AsNoTracking().Where(e => e.Enabled && !suspendedOrganizations.Contains(e.OrganizationId) && !suspendedUsers.Contains(e.CreatedByUserId)).Select(e => e.Id).ToListAsync(ct)).ToHashSet();
         List<WebhookDelivery> due = (await db.WebhookDeliveries
                 .Where(d => (d.Status == WebhookDelivery.Pending || d.Status == WebhookDelivery.Failed) && d.NextAttemptAt <= now)
                 .ToListAsync(ct))
@@ -202,6 +208,13 @@ public sealed class WebhookDeliveryWorker(
 
         WebhookOptions settings = options.Value.Webhooks;
         DateTime now = _time.GetUtcNow().UtcDateTime;
+        if (await AccountSuspension.IsSuspendedAsync(db, endpoint.OrganizationId, endpoint.CreatedByUserId, ct))
+        {
+            delivery.NextAttemptAt = now.AddMinutes(SuspendedRetryMinutes);
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+
         (int? status, string? error) = await SendAsync(endpoint, delivery, now, settings, ct);
 
         delivery.Attempts++;

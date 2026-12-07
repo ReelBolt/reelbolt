@@ -50,6 +50,8 @@ export interface LlmsInput {
   downloadPath?: string;
   /** Whether the recipe gallery had recipes when the site was built. Left out of the page list otherwise. */
   recipesAvailable?: boolean;
+  /** The open-beta catalog row. When set, the text describes the free open beta and no plan, price or credit grant. */
+  openBeta?: Plan;
 }
 
 function absolute(origin: string, path: string): string {
@@ -87,11 +89,15 @@ function section(title: string, lines: readonly string[]): string {
   return `## ${title}\n\n${lines.join('\n')}`;
 }
 
-function summaryParagraphs(name: string): string[] {
+function summaryParagraphs(name: string, openBeta: boolean): string[] {
   return [
     `${name} is an AI video team for anyone who has a story to tell and no time to tell it. You drop in the clips you already shot and say what the video is for, and a group of specialized AI agents find the story and cut the footage; captions, titles, narration and sound are added when the recipe or the person asks for them. A reviewer agent scores every edited cut and sends weak ones back, so what reaches you is a reviewed cut you can still change. Subtitles, thumbnails and post text are made in a single pass. Software teams can also start from their product's source code instead of footage.`,
     `Every finished video also opens as an editable timeline, so a person can change anything the agents did. ${name} is in public alpha. It runs as a hosted service with a free trial and monthly plans, and the code is open source under AGPL-3.0. Self-hosting is free and the hosted service is the easy path; a commercial licence is available on request.`,
-  ];
+  ].map((paragraph, index) =>
+    openBeta && index === 1
+      ? `Every finished video also opens as an editable timeline, so a person can change anything the agents did. ${name} is a free open beta: non-commercial and open source under AGPL-3.0. You bring your own AI provider keys, and self-hosting is free too.`
+      : paragraph,
+  );
 }
 
 // One line per audience page, in English like the rest of this file. The record is keyed by the
@@ -150,6 +156,8 @@ const USED_FOR = [
   '- AI-generated clips and b-roll, on the paid plans whose catalog entry allows video generation.',
 ];
 
+const OPEN_BETA_USED_FOR_LAST = '- AI-generated clips and b-roll, run with the AI provider keys the customer brings.';
+
 const KEY_FEATURES = [
   '- Automatic editing of raw recordings: pauses, stumbles and weaker takes removed, cuts on full sentences, best take kept.',
   '- A timeline editor (early preview) for every finished video: trim, re-cut from the transcript, grade, mix, subtitles, version history, review comments, and export to other editors (OTIO, EDL, Final Cut XML, SRT, VTT).',
@@ -168,7 +176,55 @@ const KEY_FEATURES = [
   '- Team workspaces with roles, invitations and a shared credit pool.',
 ];
 
+const OPEN_BETA_KEY_FEATURES: ReadonlyArray<{ startsWith: string; line: string }> = [
+  {
+    startsWith: '- Generated b-roll',
+    line: '- Generated b-roll (cutaways, cold opens, end cards) planned from the edit, under a spending cap, with several takes per shot. Included in the free open beta.',
+  },
+  {
+    startsWith: '- Editing rooms',
+    line: '- Editing rooms where several AI editors and a director decide the cut, the graphics or the color look. Included in the free open beta.',
+  },
+  {
+    startsWith: '- Output resolution',
+    line: '- Output resolution chosen per run, up to the open beta limit, in landscape, vertical, square, portrait or audio-only.',
+  },
+  {
+    startsWith: '- Team workspaces',
+    line: '- Team workspaces with roles, invitations and shared projects.',
+  },
+];
+
+function openBetaKeyFeatures(): string[] {
+  return KEY_FEATURES.map((line) => OPEN_BETA_KEY_FEATURES.find((entry) => line.startsWith(entry.startsWith))?.line ?? line);
+}
+
+const OPEN_BETA_POST_DESCRIPTIONS: Record<string, string> = {
+  'hello-reelbolt':
+    'ReelBolt is an AI video team for software companies. Here is what it makes, who it is for, how a video gets made, and how the free open beta works.',
+};
+
+function postDescription(post: LlmsPost, openBeta: boolean): string {
+  return (openBeta && OPEN_BETA_POST_DESCRIPTIONS[post.slug]) || post.description;
+}
+
+function openBetaLines(plan: Plan, name: string): string[] {
+  const limits = [
+    `exports up to ${plan.limits.maxResolution}${plan.limits.watermark ? ' with a watermark' : ' without a watermark'}`,
+    plan.entitlements.storageGb === null ? undefined : `${plan.entitlements.storageGb} GB of storage`,
+    plan.entitlements.maxConcurrentExecutions === null ? undefined : `${plan.entitlements.maxConcurrentExecutions} runs at a time`,
+    plan.entitlements.assistantUnlimited ? 'unlimited assistant use' : undefined,
+  ].filter((part): part is string => part !== undefined);
+  return [
+    `- ${name} is a free open beta. It is non-commercial and open source. There are no plans, no prices and no payment details to enter.`,
+    `- You bring your own AI provider keys. The AI services you connect bill you directly; ${name} does not resell them.`,
+    "- Before each run, an estimate shows about how much it will use and usually a range, in credits. The estimate is a guide to the size of a run. It is not a charge.",
+    `- Limits: ${limits.join(', ')}.`,
+  ];
+}
+
 function pricingLines(input: LlmsInput): string[] {
+  if (input.openBeta) return openBetaLines(input.openBeta, input.name);
   const lines = [
     `- Plans: ${joinNames(input.plans.map((plan) => plan.name))}. Prices are monthly or yearly, in ${input.currency} on the pricing page. ${input.taxNote}`,
     ...input.plans.map((plan) => planLine(plan, input.currency)),
@@ -192,7 +248,7 @@ function pricingLines(input: LlmsInput): string[] {
 function nextLines(input: LlmsInput, abs: (path: string) => string): string[] {
   const lines = [`- [${input.cta.label}](${abs(input.cta.href)}): try ReelBolt on your own footage.`];
   if (input.cta.href !== '/contact') {
-    lines.push(`- [Talk to the team](${abs('/contact')}): questions about plans, what you want to make or your team.`);
+    lines.push(`- [Talk to the team](${abs('/contact')}): questions about ${input.openBeta ? 'the open beta' : 'plans'}, what you want to make or your team.`);
   }
   lines.push(
     `- [Comparisons with other video tools](${abs('/blog/tag/comparisons')}): how ReelBolt compares with the other tools people use.`,
@@ -207,10 +263,12 @@ function pageLines(input: LlmsInput, abs: (path: string) => string): string[] {
         `- [Example](${abs('/examples')}): the ReelBolt launch film, showing the product at work, to watch before you sign up.`,
     ...AUDIENCES.map(
       (audience) =>
-        `- [${name} for ${AUDIENCE_LINES[audience.persona].name.toLowerCase()}](${abs(audience.path)}): what this audience can make today and what needs a paid plan.`,
+        `- [${name} for ${AUDIENCE_LINES[audience.persona].name.toLowerCase()}](${abs(audience.path)}): what this audience can make today${input.openBeta ? ' in the free open beta' : ' and what needs a paid plan'}.`,
     ),
     `- [Features](${abs('/features')}): editing, the timeline and picture editors, designed graphics, brand kit, narration, dubs, generated b-roll, rooms, screen inserts, privacy, the assistant, sync, your own machine, output and control, in detail.`,
-    `- [Pricing](${abs('/pricing')}): the plans, what a credit is, and what ${name} does and does not charge for.`,
+    input.openBeta
+      ? `- [Free open beta](${abs('/pricing')}): what is free, what you bring, what is estimated and not charged, and the limits.`
+      : `- [Pricing](${abs('/pricing')}): the plans, what a credit is, and what ${name} does and does not charge for.`,
     `- [Open source](${abs('/open-source')}): the code, self-hosting versus the hosted service, the licence and how to contribute.`,
     `- [About](${abs('/about')}): why ${name} exists and the principles it is built on.`,
     `- [Contact](${abs('/contact')}): talk to us or reach the team.`,
@@ -229,7 +287,7 @@ function pageLines(input: LlmsInput, abs: (path: string) => string): string[] {
     `- [Privacy policy](${abs('/legal/privacy')})`,
     `- [Terms of service](${abs('/legal/terms')})`,
     `- [Acceptable use policy](${abs('/legal/acceptable-use')})`,
-    `- [Refund and cancellation policy](${abs('/legal/refunds')})`,
+    ...(input.openBeta ? [] : [`- [Refund and cancellation policy](${abs('/legal/refunds')})`]),
   );
   return lines;
 }
@@ -240,18 +298,20 @@ function openSourceLines(input: LlmsInput, abs: (path: string) => string): strin
     `${name} is open source under AGPL-3.0. The code is at https://github.com/ReelBolt/reelbolt, and you can read it, change it, or run it yourself for free.`,
     `- Current release: ${productVersion}, at ${RELEASE_URL}.`,
     `- Self-hosting is free; you pay for your own server and the AI services you connect. It is an early alpha, and support for self-hosted copies is community support through GitHub issues.`,
-    `- The hosted service is the easy path: no setup, and support by plan. See [Pricing](${abs('/pricing')}).`,
+    input.openBeta
+      ? `- The hosted service is the easy path: no setup, and you bring your own AI provider keys. See [Free open beta](${abs('/pricing')}).`
+      : `- The hosted service is the easy path: no setup, and support by plan. See [Pricing](${abs('/pricing')}).`,
     `- A commercial licence is available on request for companies that do not want the AGPL obligations: legal@reelbolt.ai.`,
     `- The ${name} name and logo are trademarks of the project owner and are reserved; a fork needs its own name.`,
     `- [Open source page](${abs('/open-source')}): what you can run yourself, hosted versus self-hosted, and how to start.`,
   ];
 }
 
-function blogLines(posts: readonly LlmsPost[], abs: (path: string) => string): string[] {
+function blogLines(posts: readonly LlmsPost[], abs: (path: string) => string, openBeta: boolean): string[] {
   const lines = [`- [Blog](${abs('/blog')}): guides, product news and comparisons with other video tools.`];
   for (const post of posts) {
     const kind = post.tags.includes('comparisons') ? 'Comparison. ' : '';
-    lines.push(`- [${post.title}](${abs(`/blog/${post.slug}`)}): ${kind}${post.description}`);
+    lines.push(`- [${post.title}](${abs(`/blog/${post.slug}`)}): ${kind}${postDescription(post, openBeta)}`);
   }
   return lines;
 }
@@ -263,17 +323,17 @@ export function buildLlmsTxt(input: LlmsInput): string {
   const blocks = [
     `# ${input.name}`,
     `> ${input.shortDescription}`,
-    summaryParagraphs(input.name).join('\n\n'),
+    summaryParagraphs(input.name, input.openBeta !== undefined).join('\n\n'),
     section('Who it is for', whoItIsFor(abs)),
-    section('What it is used for', USED_FOR),
-    section('Key features', KEY_FEATURES),
-    section('How pricing works', pricingLines(input)),
+    section('What it is used for', input.openBeta ? [...USED_FOR.slice(0, -1), OPEN_BETA_USED_FOR_LAST] : USED_FOR),
+    section('Key features', input.openBeta ? openBetaKeyFeatures() : KEY_FEATURES),
+    section(input.openBeta ? 'The free open beta' : 'How pricing works', pricingLines(input)),
     section('Where to go next', nextLines(input, abs)),
     section('Open source', openSourceLines(input, abs)),
     section('Pages', pageLines(input, abs)),
-    section('Blog', blogLines(input.posts, abs)),
+    section('Blog', blogLines(input.posts, abs, input.openBeta !== undefined)),
     `## Frequently asked questions\n\n${input.faqs.home.map(faqBlock).join('\n\n')}`,
-    `## Pricing, credits and your data\n\n${input.faqs.pricing.map(faqBlock).join('\n\n')}`,
+    `## ${input.openBeta ? 'The free open beta and your data' : 'Pricing, credits and your data'}\n\n${input.faqs.pricing.map(faqBlock).join('\n\n')}`,
   ];
   return `${blocks.join('\n\n')}\n`;
 }
@@ -288,7 +348,7 @@ export function buildLlmsFullTxt(input: LlmsInput): string {
   if (input.posts.length === 0) return base;
   const origin = input.siteUrl.replace(/\/+$/, '');
   const posts = input.posts.map(
-    (post) => `### ${post.title}\n\nURL: ${absolute(origin, `/blog/${post.slug}`)}\n\n${post.description}`,
+    (post) => `### ${post.title}\n\nURL: ${absolute(origin, `/blog/${post.slug}`)}\n\n${postDescription(post, input.openBeta !== undefined)}`,
   );
   return `${base.trimEnd()}\n\n## Blog posts in full\n\n${posts.join('\n\n')}\n`;
 }

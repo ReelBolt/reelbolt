@@ -173,7 +173,7 @@ func handleOAuthProviders(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"providers":      ConfiguredOAuthProviders(),
-		"createsAccount": config.Cfg.SignupEnabled,
+		"createsAccount": config.Cfg.SignupEnabled && !config.Cfg.SignupInviteOnly,
 	})
 }
 
@@ -491,7 +491,7 @@ func resolveOAuthUser(w http.ResponseWriter, r *http.Request, p *oauthProvider, 
 		return existing, nil
 	}
 
-	if !config.Cfg.SignupEnabled {
+	if !config.Cfg.SignupEnabled || config.Cfg.SignupInviteOnly {
 		return nil, errOAuthSignupClosed
 	}
 

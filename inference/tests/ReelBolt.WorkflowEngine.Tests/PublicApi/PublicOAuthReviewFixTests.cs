@@ -134,6 +134,37 @@ public class PublicOAuthReviewFixTests
         rig.Db.PublicOAuthTokens.Count().Should().Be(2, "no new token was minted");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_suspended_user_or_organization_gets_403_at_the_API_and_no_refreshed_token(bool suspendUser)
+    {
+        using Rig rig = await NewRigAsync();
+        PublicOAuthTokenSet tokens = await SignInAsync(rig);
+        (await AuthenticateAsync(rig, tokens.AccessToken)).Succeeded.Should().BeTrue();
+
+        if (suspendUser) rig.User.SuspendedAt = rig.Time.Now.UtcDateTime;
+        else rig.Org.SuspendedAt = rig.Time.Now.UtcDateTime;
+        await rig.Db.SaveChangesAsync();
+
+        AuthenticateResult result = await AuthenticateAsync(rig, tokens.AccessToken);
+        result.Succeeded.Should().BeFalse();
+        result.Failure!.Message.Should().Be("ACCOUNT_SUSPENDED");
+
+        (PublicOAuthTokenSet? refreshed, PublicOAuthError? error) = await rig.OAuth.RefreshAsync(
+            tokens.RefreshToken, PublicOAuthTokenCodec.ClientId, null, default);
+        refreshed.Should().BeNull();
+        error!.Code.Should().Be("access_denied");
+
+        rig.User.SuspendedAt = null;
+        rig.Org.SuspendedAt = null;
+        await rig.Db.SaveChangesAsync();
+        (PublicOAuthTokenSet? after, PublicOAuthError? afterError) = await rig.OAuth.RefreshAsync(
+            tokens.RefreshToken, PublicOAuthTokenCodec.ClientId, null, default);
+        afterError.Should().BeNull("a hold must not revoke the grant");
+        after.Should().NotBeNull();
+    }
+
     [Fact]
     public async Task A_code_approved_before_the_invalidation_cannot_be_exchanged_after_it()
     {

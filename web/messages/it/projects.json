@@ -303,7 +303,8 @@
     "requireBriefHint": "Puoi sempre aggiungere un brief (che video vuoi) quando avvii un'esecuzione. Attivalo per renderlo obbligatorio.",
     "runHistory": "Cronologia delle esecuzioni",
     "deleteTitle": "Elimina flusso di lavoro",
-    "deleteMessage": "Il flusso di lavoro e tutte le sue esecuzioni verranno eliminati in modo definitivo."
+    "deleteMessage": "Il flusso di lavoro e tutte le sue esecuzioni verranno eliminati in modo definitivo.",
+    "costNotCharged": ", non addebitato"
   },
   "execution": {
     "openRunInEditor": {

@@ -24,7 +24,7 @@ function previewEnvironmentAllows(): boolean {
  * One recipe in the grid. The poster shows on load; the preview video is mounted only while the card is hovered or has
  * keyboard focus, muted and looping, and never on touch devices or with reduced motion (a tap opens the detail page).
  */
-export function RecipeCardView({ recipe }: { recipe: MarketplaceRecipeCard }) {
+export function RecipeCardView({ recipe, openBeta = false }: { recipe: MarketplaceRecipeCard; openBeta?: boolean }) {
   const t = useT('marketplace.card');
   const fm = useFormat();
   const titleId = useId();
@@ -87,7 +87,7 @@ export function RecipeCardView({ recipe }: { recipe: MarketplaceRecipeCard }) {
           </h3>
           <p className={styles.description}>{recipe.description}</p>
           <div className={styles.badgeRow}>
-            <CostBadge costClass={recipe.costClass} />
+            <CostBadge costClass={recipe.costClass} openBeta={openBeta} />
           </div>
           <div className={styles.meta}>
             <span>{t('by', { author: recipe.authorLabel })}</span>

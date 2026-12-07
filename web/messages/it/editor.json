@@ -1983,6 +1983,7 @@
       "seePlans": "Vedi i piani",
       "addCredits": "Aggiungi crediti",
       "usuallyBetween": "Di solito tra {low} e {high} crediti",
+      "aboutNotCharged": "{credits, plural, one {Circa # credito equivalente, non addebitato} other {Circa # crediti equivalenti, non addebitati}}",
       "noFigure": "Per queste impostazioni non c'è ancora una stima del costo.",
       "yourCredits": "I tuoi crediti",
       "balance": "{balance, plural, one {Hai # credito} other {Hai # crediti}}",

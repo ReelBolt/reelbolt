@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using ReelBolt.Shared.Billing;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Metering;
 using ReelBolt.Shared.IntegrationEvents;
@@ -29,6 +30,8 @@ public class MediaAnalysisConsumer : IConsumer<MediaAnalysisRequested>
     private readonly IMediaDerivativeProgressSink _progress;
     private readonly VideoEditingOptions _options;
     private readonly ILogger<MediaAnalysisConsumer> _logger;
+    private readonly IUsageRecorder? _usageRecorder;
+    private readonly bool _openBeta;
 
     public MediaAnalysisConsumer(
         IDbContextFactory<WorkflowEngineDbContext> dbFactory,
@@ -39,8 +42,12 @@ public class MediaAnalysisConsumer : IConsumer<MediaAnalysisRequested>
         ILogger<MediaAnalysisConsumer> logger,
         IScratchDiskGuard? scratchGuard = null,
         MediaAnalysisInFlight? inFlight = null,
-        IWorkflowExecutionContextAccessor? executionContext = null)
+        IWorkflowExecutionContextAccessor? executionContext = null,
+        IUsageRecorder? usageRecorder = null,
+        IOptions<OpenBetaOptions>? openBeta = null)
     {
+        _usageRecorder = usageRecorder;
+        _openBeta = openBeta?.Value.Enabled == true;
         _executionContext = executionContext;
         _scratchGuard = scratchGuard;
         _inFlight = inFlight;
@@ -117,6 +124,12 @@ public class MediaAnalysisConsumer : IConsumer<MediaAnalysisRequested>
                     long spent = scope?.RunningCreditsMillis ?? 0;
                     bool unpriced = scope?.SawUnpricedPlatformUsage == true;
                     fresh = fresh.Select(o => o.Kind is MediaAnalysisKinds.Transcript or MediaAnalysisKinds.ShotCaptions && o.Ok ? o with { ActualMillis = spent, UnpricedUsage = unpriced } : o).ToList();
+                    if (_openBeta)
+                    {
+                        double measured = fresh.Where(o => o.Ok && !o.FromCache).Select(o => o.MeasuredSeconds ?? 0).DefaultIfEmpty(0).Max();
+                        await ComputeMetering.RecordSecondsAsync(
+                            _usageRecorder, UsageKind.AnalyzeMediaSeconds, measured, 0, 0, _logger, context.CancellationToken).ConfigureAwait(false);
+                    }
                 }
 
                 outcomes.AddRange(fresh);

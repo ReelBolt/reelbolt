@@ -819,6 +819,51 @@ public sealed class PublicRunsTests : IDisposable
         Count(d => d.WorkflowExecutions).Should().Be(0);
     }
 
+    [Theory]
+    [InlineData("org")]
+    [InlineData("creator")]
+    public async Task A_queued_key_run_of_a_suspended_organization_or_creator_is_refused_with_ACCOUNT_SUSPENDED(string who)
+    {
+        Guid id = SeedRequest();
+        using (InferenceApiDbContext db = NewDb())
+        {
+            if (who == "org") db.Organizations.Single(o => o.Id == _org).SuspendedAt = DateTime.UtcNow;
+            else
+            {
+                Guid creator = db.ApiKeys.Single().CreatedByUserId;
+                ApplicationUser? row = db.ApplicationUsers.SingleOrDefault(u => u.Id == creator);
+                if (row is null) db.ApplicationUsers.Add(new ApplicationUser { Id = creator, Email = $"c-{creator:N}@example.com", SuspendedAt = DateTime.UtcNow });
+                else row.SuspendedAt = DateTime.UtcNow;
+            }
+
+            db.SaveChanges();
+        }
+
+        using ServiceProvider sp = Provider();
+        (await Dispatcher(sp).TickAsync(default)).Should().Be(0);
+
+        Request(id).Status.Should().Be(ApiRunRequest.Refused);
+        Request(id).ErrorCode.Should().Be("ACCOUNT_SUSPENDED");
+        Count(d => d.WorkflowExecutions).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_queued_oauth_run_of_a_suspended_user_is_refused_with_ACCOUNT_SUSPENDED()
+    {
+        (Guid user, Guid request, _) = SeedOAuthRequest();
+        using (InferenceApiDbContext db = NewDb())
+        {
+            db.ApplicationUsers.Single(u => u.Id == user).SuspendedAt = DateTime.UtcNow;
+            db.SaveChanges();
+        }
+
+        using ServiceProvider sp = Provider();
+        await Dispatcher(sp).TickAsync(default);
+
+        Request(request).Status.Should().Be(ApiRunRequest.Refused);
+        Request(request).ErrorCode.Should().Be("ACCOUNT_SUSPENDED");
+    }
+
     private (Guid User, Guid Request, Guid Family) SeedOAuthRequest()
     {
         using InferenceApiDbContext db = NewDb();

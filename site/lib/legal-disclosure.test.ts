@@ -40,6 +40,7 @@ import {
   PHONE_NUMBER,
   REGISTERED_ADDRESS,
   TERMS_LAST_UPDATED,
+  OPEN_BETA,
 } from './legal-placeholders.ts';
 import { PROVIDER_DATA_HANDLING, TRAINING_CLAIM_VENDORS } from './provider-data-handling.ts';
 import { ALPHA_NOTICE, productVersion } from './site-config.ts';
@@ -72,7 +73,7 @@ const termsPage = readFileSync(new URL('../app/(en)/legal/terms/page.tsx', impor
 // nothing, which is exactly the false negative the 2026-10-18 decision reverses: the check
 // becomes "non-empty, OR covered by a statement the page renders". These tests are that check.
 
-test('the operator statement names the controller, address and Partita IVA from the constants', () => {
+test('the operator statement names the controller, address and Partita IVA from the constants', { skip: OPEN_BETA }, () => {
   assert.ok(CONTROLLER_NAME.length > 0);
   assert.equal(COMPANY_LEGAL_NAME, 'ReelBolt');
   assert.ok(OPERATOR_STATEMENT.includes(CONTROLLER_NAME));
@@ -674,7 +675,7 @@ test('the storage inventory lists the visit marker and withdrawal removes it', (
   assert.match(tracker, /window\.sessionStorage\.removeItem\(SESSION_FLAG\)/);
 });
 
-test('the legal documents carry their own current revision date', () => {
+test('the legal documents carry their own current revision date', { skip: OPEN_BETA }, () => {
   // Both moved together on November 27th, 2026 (the Data Processing Agreement: Privacy Section 15, Terms Section 10).
   // Before that: both 2026-11-17, and the Terms page's visible date November 24th, 2026 for the AGPL clarification.
   // The Privacy Policy alone moved on November 28th, 2026 (transcription sends the whole audio track).

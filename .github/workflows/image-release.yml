@@ -1,6 +1,6 @@
 name: Image release
 
-# Publishes the container images for a release tag (v<VERSION>, for example v0.6.0):
+# Publishes the container images for a release tag (v<VERSION>, for example v0.6.1):
 # ghcr.io/<owner>/reelbolt-<name>:<version> and :<sha>, with the BuildKit SBOM and provenance and a
 # keyless cosign signature. No floating tag is pushed (alpha policy).
 # The image matrix and the publish steps mirror the `docker` / `docker-publish` jobs of ci.yml (YAML
@@ -48,6 +48,9 @@ jobs:
             echo "::error::${GITHUB_SHA} is not an ancestor of origin/main; tag a commit that is on the default branch"
             exit 1
           fi
+
+      - name: Every image base has a pinned source-bundle helper
+        run: infra/scripts/check-gpl-helper-pins.sh
 
   publish:
     name: Publish · ${{ matrix.name }}

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Alert, Button, Group, Text } from '@mantine/core';
 import { IconTag } from '@tabler/icons-react';
 import { isBillingUnavailable } from '@/lib/api/billing';
+import { isOpenBetaSummary } from '@/lib/utils/billing';
 import { useBillingSummary } from '@/lib/hooks/use-billing';
 import { useT } from '@/i18n';
 
@@ -30,13 +31,14 @@ export function PickedPlanNotice({ planKey, onForget }: { planKey: string; onFor
   const plan = data?.plans?.find((candidate) => candidate.key === planKey) ?? null;
   // Known not to apply: billing is switched off here, or the summary answered and there is nothing
   // to offer. A summary that merely failed to load forgets nothing: the next visit asks again.
-  const pointless = isBillingUnavailable(error) || (!error && data !== undefined && (plan === null || plan.current));
+  const openBeta = isOpenBetaSummary(data);
+  const pointless = openBeta || isBillingUnavailable(error) || (!error && data !== undefined && (plan === null || plan.current));
 
   useEffect(() => {
     if (pointless) onForget();
   }, [pointless, onForget]);
 
-  if (!plan || plan.current) return null;
+  if (openBeta || !plan || plan.current) return null;
   return (
     <Alert icon={<IconTag size={16} />} color="violet" variant="light" title={t('title', { plan: plan.name })} mb="md" data-testid="picked-plan-notice">
       <Text size="sm">{t('body')}</Text>

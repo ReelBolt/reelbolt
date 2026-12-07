@@ -22,7 +22,7 @@ import { useWorkflow } from '@/lib/hooks/use-workflows';
 import { emitFunnelEvent, userKeyFromEmail } from '@/lib/telemetry';
 import { runBlockDetailOf } from '@/lib/telemetry/run-events';
 import { useStylePresets } from '@/lib/hooks/use-styles';
-import { formatCreditAmount } from '@/lib/utils/billing';
+import { estimateNotCharged, formatCreditAmount } from '@/lib/utils/billing';
 import type { RunBrief, WorkflowLintResponse } from '@/lib/types/workflow';
 import { decideOneClick, oneClickBrief, reviewBlockDetail, type ReviewReason } from './one-click-model';
 import { roundEstimate, roundUpEstimate, typicalCredits } from './run-model';
@@ -98,6 +98,12 @@ function OneClickCard({ projectId, workflowId }: { projectId: string; workflowId
 
   const priceLine = (() => {
     if (!oneClick || !estimate) return pending ? t('priceChecking') : null;
+    if (estimateNotCharged(estimate)) {
+      const figure = roundEstimate(typicalCredits(estimate));
+      if (figure <= 0) return null;
+      const shown = formatCreditAmount(figure, { locale: fm.locale });
+      return t('priceAboutNotCharged', { amount: shown, unit: shown === '1' ? 'one' : 'other' });
+    }
     if (!estimate.billingEnabled) return null;
     const typical = typicalCredits(estimate);
     if (app.costClass === 'No credits' || (typical <= 0 && estimate.highCredits <= 0 && (estimate.fixedMaxCredits ?? 0) <= 0)) return t('priceFree');

@@ -15,7 +15,8 @@ RUN apk add --no-cache openssl gettext curl
 COPY nginx.conf auth.js i18n.js pick-locale.js locales.json locations.conf proxy-client-headers.conf security-headers.conf cloudflare-realip.conf /etc/nginx/
 COPY http-server-dev.conf http-server-redirect.conf https-server.conf.template \
      common.conf.template runner-server.conf.template runner-locations.conf.template \
-     private-server.conf.template slots-vars.conf.template slots-locations.conf /etc/nginx/
+     private-server.conf.template slots-vars.conf.template slots-locations.conf \
+     open-beta-downloads-zone.conf open-beta-downloads-locations.conf /etc/nginx/
 COPY fetch-paddle-ips.sh /etc/nginx/fetch-paddle-ips.sh
 COPY render-config.sh reload-config.sh /etc/nginx/
 COPY docker-entrypoint.sh /docker-entrypoint.sh

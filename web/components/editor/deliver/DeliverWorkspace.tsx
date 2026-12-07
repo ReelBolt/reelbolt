@@ -230,7 +230,7 @@ export function DeliverWorkspace({
     : !answer || answer.key !== estimateKey ? { kind: 'loading' }
     : answer.failed ? { kind: 'error', onRetry: () => setEstimateRetry((n) => n + 1) }
     : answer.refusal ? { kind: 'refused', message: showMsg(answer.refusal.message) ?? '', link: answer.refusal.planLink ? 'plans' : answer.refusal.missingCredits !== undefined ? 'credits' : null }
-    : answer.estimate && answer.estimate.billingEnabled ? { kind: 'ready', estimate: answer.estimate }
+    : answer.estimate && (answer.estimate.billingEnabled || answer.estimate.charged === false) ? { kind: 'ready', estimate: answer.estimate }
     : { kind: 'billingOff', estimate: answer.estimate };
 
   // Follow the newest active render by default, or the one just started.

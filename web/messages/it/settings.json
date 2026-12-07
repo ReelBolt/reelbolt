@@ -254,6 +254,35 @@
       "empty": "Nulla di misurato in questo periodo.",
       "shareAria": "Quota di crediti: {mode}",
       "note": "Il lavoro sui tuoi provider o runner viene addebitato alla tariffa della piattaforma, mai al prezzo del provider."
+    },
+    "openBeta": {
+      "title": "Il tuo utilizzo",
+      "intro": "Ciò che hai eseguito, valorizzato ai prezzi di listino dei provider che usi. ReelBolt non addebita nulla durante la fase di prova aperta; il tuo provider fattura l'uso delle tue chiavi.",
+      "estimated": {
+        "title": "Costo stimato, ultimi 30 giorni",
+        "credits": "Circa {credits} crediti equivalenti ai prezzi di listino dei provider"
+      },
+      "charged": {
+        "title": "Addebitato da ReelBolt",
+        "note": "Niente. Il tuo provider fattura l'uso delle tue chiavi."
+      },
+      "unpriced": {
+        "title": "Nessun prezzo di listino noto",
+        "body": "{events, plural, one {# chiamata su {total} non ha} other {# chiamate su {total} non hanno}} un prezzo di listino noto e {events, plural, one {è esclusa} other {sono escluse}} dalla stima."
+      },
+      "groups": {
+        "provider": "Per provider",
+        "feature": "Per funzione",
+        "day": "Per giorno"
+      },
+      "columns": {
+        "estimated": "Costo stimato",
+        "credits": "Crediti equivalenti",
+        "calls": "Chiamate"
+      },
+      "noListPrice": "nessun prezzo di listino noto",
+      "partlyUnpriced": "{count, plural, one {# chiamata} other {# chiamate}} senza prezzo di listino",
+      "empty": "Negli ultimi 30 giorni non è stato misurato nulla."
     }
   },
   "emailChange": {

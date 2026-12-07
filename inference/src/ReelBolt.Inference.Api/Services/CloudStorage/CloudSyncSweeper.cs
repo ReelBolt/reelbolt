@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.Tenancy;
+using ReelBolt.Shared.Billing;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Tenancy;
 
@@ -92,8 +93,12 @@ public sealed class CloudSyncSweeper : BackgroundService
         if (configured.Count == 0) return 0;
 
         DateTime dueBefore = _clock.GetUtcNow().UtcDateTime - TimeSpan.FromMinutes(minutes);
+        IQueryable<Guid> suspendedOrganizations = AccountSuspension.SuspendedOrganizationIds(db);
+        IQueryable<Guid> suspendedUsers = AccountSuspension.SuspendedUserIds(db);
         List<Guid> due = await db.ProjectCloudLinks
             .Where(l => l.ConnectionId != null && configured.Contains(l.Provider))
+            .Where(l => !suspendedOrganizations.Contains(l.OrganizationId))
+            .Where(l => !db.CloudStorageConnections.Any(c => c.Id == l.ConnectionId && suspendedUsers.Contains(c.UserId)))
             .Where(l => l.LastSyncedAt == null || l.LastSyncedAt < dueBefore)
             .Where(l => db.CloudStorageConnections.Any(c => c.Id == l.ConnectionId && c.LastError == null))
             .Select(l => l.Id)

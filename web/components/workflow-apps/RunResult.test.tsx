@@ -9,6 +9,9 @@ const outputsState = vi.hoisted(() => ({ value: { data: undefined as unknown, er
 vi.mock('@/lib/hooks/use-outputs', () => ({ useOutputVideos: () => outputsState.value }));
 vi.mock('@/components/shell/VideoEditorFlag', () => ({ useVideoEditorEnabled: () => false }));
 vi.mock('@/components/outputs/CheckedVideo', () => ({ CheckedVideo: () => null, CheckedOutputMedia: () => null }));
+const betaState = vi.hoisted(() => ({ on: false }));
+vi.mock('@/lib/hooks/use-open-beta', () => ({ useOpenBeta: () => betaState.on }));
+vi.mock('@/components/providers/ConnectCapabilityAction', () => ({ ConnectCapabilityAction: ({ code }: { code: string }) => (code.includes('PROVIDER') ? <span data-testid="connect-capability">Connect</span> : null) }));
 vi.mock('@/lib/outputs/output-check', () => ({ useDownloadGuard: () => () => undefined }));
 
 import { ApiError } from '@/lib/api/client';
@@ -20,7 +23,7 @@ beforeEach(() => {
 beforeEach(() => {
   outputsState.value = { data: undefined, error: undefined, mutate: () => undefined };
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); betaState.on = false; });
 
 const failed = (code: string, charged: number | null): WorkflowExecution =>
   ({ id: 'e1', status: 'Failed', stepResults: [{ id: 'r', workflowStepId: 's', status: 'Failed', failureCode: code, creditsCharged: charged }] }) as never;
@@ -70,6 +73,28 @@ describe('RunResult insert next step', () => {
     mount(failed('INSERT_FILTER_UNAVAILABLE', 0), { onChooseAnotherClip: vi.fn() });
     expect(screen.getByTestId('insert-next-step')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Choose another clip' })).toBeNull();
+  });
+});
+
+describe('RunResult no-provider failures', () => {
+  it('keeps today\'s copy and no Connect link when open beta is off', () => {
+    mount(failed('NO_AUDIO_PROVIDER', 0));
+    expect(screen.getByTestId('failed-banner').textContent).toContain('Ask your admin to connect one.');
+    expect(screen.queryByTestId('connect-capability')).toBeNull();
+    cleanup();
+    mount(failed('NO_CHAT_PROVIDER', 0));
+    expect(screen.queryByTestId('connect-capability')).toBeNull();
+    expect(screen.getByTestId('failed-banner').textContent).not.toContain('AI providers');
+  });
+  it('shows the new copy and the Connect link under open beta', () => {
+    betaState.on = true;
+    mount(failed('NO_AUDIO_PROVIDER', 0));
+    expect(screen.getByTestId('failed-banner').textContent).toContain('Connect one under AI providers.');
+    expect(screen.getByTestId('connect-capability')).toBeTruthy();
+    cleanup();
+    mount(failed('NO_CHAT_PROVIDER', 0));
+    expect(screen.getByTestId('failed-banner').textContent).toContain('Connect it under AI providers.');
+    expect(screen.getByTestId('connect-capability')).toBeTruthy();
   });
 });
 

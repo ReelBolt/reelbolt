@@ -20,6 +20,8 @@ const gallery = vi.hoisted(() => ({
 vi.mock('@/lib/hooks/use-workflow-apps', () => ({ useWorkflowApps: () => gallery.state }));
 const projectFiles = vi.hoisted(() => ({ data: [] as { originalFileName: string; mimeType: string }[] }));
 vi.mock('@/lib/hooks/use-files', () => ({ useProjectFiles: () => ({ data: projectFiles.data }) }));
+const billing = vi.hoisted(() => ({ mode: undefined as string | undefined }));
+vi.mock('@/lib/hooks/use-billing', () => ({ useBillingSummary: () => ({ data: billing.mode ? { mode: billing.mode } : undefined }) }));
 const applyTemplate = vi.hoisted(() => vi.fn());
 // The welcome answer ("what do you have"): none by default, as for anyone who was never asked.
 const onboarding = vi.hoisted(() => ({ profile: null as { material: string | null } | null }));
@@ -72,6 +74,7 @@ beforeEach(() => {
   applyTemplate.mockReset();
   projectFiles.data = [];
   onboarding.profile = null;
+  billing.mode = undefined;
 });
 afterEach(cleanup);
 
@@ -153,6 +156,16 @@ describe('AppsGallery', () => {
     expect(screen.getByText(/^Finished/)).toBeTruthy();
     expect(screen.getByText(/^Failed/)).toBeTruthy();
     expect(screen.getByText('Not run yet')).toBeTruthy();
+  });
+
+  it('words the cost badges as AI keys, not credits, in the open beta', () => {
+    billing.mode = 'openBeta';
+    renderGallery();
+    const apps = within(screen.getByRole('region', { name: 'Your apps' }));
+    expect(apps.getByText('Uses your AI keys and a voice')).toBeTruthy();
+    expect(apps.queryByText('Uses credits and a voice')).toBeNull();
+    const recipes = within(screen.getByRole('region', { name: 'All apps' }));
+    expect(recipes.queryByText(/credits/i)).toBeNull();
   });
 
   it('opens an app on its page', () => {

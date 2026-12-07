@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as path from 'path';
 import {
   test, expect, openFresh, freshProject, hubUrl, isPhone, press, openTab, solidPng, getFull, pollPicture, savedBadge, createFull,
   decodeImage, saveDownload, layerOf,
@@ -90,14 +91,14 @@ test('R13.3 changing the shape fits the layers in one undo step; Keep positions 
 
 test('R13.4 "Upload an image" adds a picture from this device as a layer and puts it in the project files', async ({ page, api, pics }, testInfo) => {
   const { pic } = await openFresh(page, api, pics, `r134-${testInfo.project.name}`);
-  const logo = '/tmp/editor-remediation/media/picture-lane/upload-logo.png';
+  const logo = `/tmp/editor-remediation/media/picture-lane/upload-logo-${testInfo.project.name}-${testInfo.workerIndex}.png`;
   fs.writeFileSync(logo, solidPng(300, 200, [10, 120, 240]));
   await openTab(page, 'Layers');
   await expect(page.getByTestId('layer-upload-image')).toBeVisible();
   await page.locator('input[type=file]').first().setInputFiles(logo);
   const stored = await pollFull(api, pics.projectId, pic.id, (p) => p.layers.length === 2, 'the upload became a layer');
   expect(stored.layers.some((l) => l.label.includes('upload-logo')), 'the layer is named after the file').toBe(true);
-  expect((await api.listFiles(pics.projectId)).some((f) => f.originalFileName === 'upload-logo.png'), 'and the file is in the project').toBe(true);
+  expect((await api.listFiles(pics.projectId)).some((f) => f.originalFileName === path.basename(logo)), 'and the file is in the project').toBe(true);
 });
 
 test('R13.9 the export dialog lists web formats first; AVIF, PSD and ORA sit under "More formats" with plain wording', async ({ page, api, pics }, testInfo) => {

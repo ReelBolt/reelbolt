@@ -174,6 +174,19 @@ func (d accountDeps) emailTokenAllowed(userID uuid.UUID) bool {
 	return false
 }
 
+var signupInvites services.SignupInvites = services.GormSignupInvites{}
+
+func signupInviteUse(code string, now time.Time) *services.SignupInviteUse {
+	if !config.Cfg.SignupInviteOnly {
+		return nil
+	}
+	return &services.SignupInviteUse{Code: code, Now: now}
+}
+
+func writeSignupInviteRequired(w http.ResponseWriter) {
+	writeJSONError(w, http.StatusForbidden, "invite_required")
+}
+
 func writeAccepted(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
@@ -347,20 +360,35 @@ func handleSignup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// A valid team invite proves the address, so it takes its own path (C8).
-	if strings.TrimSpace(req.InviteToken) != "" {
-		signupViaInvite(w, r, req, email, displayName, current)
-		return
+	if config.Cfg.SignupInviteOnly {
+		usable, err := signupInvites.Usable(req.InviteCode, acct.now().UTC())
+		if err != nil {
+			log.Printf("signup invite lookup: %v", err)
+			writeJSONError(w, http.StatusServiceUnavailable, "service unavailable")
+			return
+		}
+		if !usable {
+			writeSignupInviteRequired(w)
+			return
+		}
 	}
-	if config.Cfg.AbuseBlockDisposable && services.IsDisposableEmail(email) {
+	checkAddress := strings.TrimSpace(req.InviteToken) == "" || config.Cfg.OpenBetaEnabled
+	if checkAddress && config.Cfg.AbuseBlockDisposable && services.IsDisposableEmail(email) {
 		writeJSONError(w, http.StatusBadRequest, "please use a permanent email address")
 		return
 	}
-	if config.Cfg.AbuseMXCheck {
+	if checkAddress && config.Cfg.AbuseMXCheck {
 		if err := acct.checkMX(r.Context(), email); err != nil {
 			writeJSONError(w, http.StatusBadRequest, "that email domain cannot receive mail")
 			return
 		}
+	}
+
+	// A valid team invite proves the address, so it takes its own path (C8). It still passes the
+	// invite-only, disposable and MX checks above, and uses one platform invite code when required.
+	if strings.TrimSpace(req.InviteToken) != "" {
+		signupViaInvite(w, r, req, email, displayName, current)
+		return
 	}
 
 	// Hash before the existence check so both branches cost one bcrypt.
@@ -405,7 +433,11 @@ func handleSignup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	optIn := marketingOptIn(r, req, now, ip)
-	if err := acct.store.RegisterUser(user, acceptances, tok, optIn); err != nil {
+	if err := acct.store.RegisterUser(user, acceptances, tok, optIn, signupInviteUse(req.InviteCode, now)); err != nil {
+		if errors.Is(err, services.ErrSignupInviteUnusable) {
+			writeSignupInviteRequired(w)
+			return
+		}
 		// A concurrent signup for the same address loses the unique index
 		// race; answer like every other case.
 		log.Printf("signup register: %v", err)

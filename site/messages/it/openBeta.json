@@ -1,0 +1,87 @@
+{
+  "hero": {
+    "title": "Open beta gratuita",
+    "intro": "ReelBolt è una open beta gratuita, portata avanti come progetto open source non commerciale. Non c'è nulla da acquistare e nessuna carta da inserire."
+  },
+  "free": {
+    "title": "Cosa è gratis",
+    "intro": "Durante la open beta, usare ReelBolt non costa nulla.",
+    "items": {
+      "noCharge": "ReelBolt non incassa pagamenti e non chiede una carta.",
+      "noWatermark": "Esportazioni senza filigrana.",
+      "assistant": "Uso illimitato dell'assistente, nell'app e in Claude Code.",
+      "rooms": "Stanze di montaggio, dove più montatori AI e un regista decidono il taglio.",
+      "videoGen": "Clip e b-roll generati, entro un tetto di spesa che imposti tu."
+    }
+  },
+  "bring": {
+    "title": "Cosa porti tu",
+    "intro": "Le tue chiavi di un provider AI. Colleghi il tuo account con il provider che scegli e decidi quale modello usa ogni agente. Il provider ti fattura direttamente quello che usi, e ReelBolt non aggiunge nulla.",
+    "docs": "Leggi nella documentazione come collegare un provider"
+  },
+  "estimate": {
+    "title": "Cosa è stimato, non addebitato",
+    "intro": "Prima di ogni esecuzione vedi una stima in crediti: più o meno quanto userà, e di solito un intervallo. La stima ti dice la dimensione di un'esecuzione. ReelBolt non la addebita."
+  },
+  "limits": {
+    "title": "Limiti",
+    "intro": "Sono i limiti della open beta.",
+    "items": {
+      "resolution": "Esportazioni fino a {resolution}.",
+      "storage": "{gb} GB di spazio.",
+      "runs": "{runs, plural, one {# esecuzione} other {# esecuzioni}} in contemporanea."
+    }
+  },
+  "source": {
+    "title": "Open source",
+    "intro": "Il codice è pubblico con licenza AGPL-3.0. Puoi leggerlo o farlo girare da te.",
+    "repo": "Vedi il codice su GitHub",
+    "more": "Sul progetto open source"
+  },
+  "faq": {
+    "title": "Domande sulla open beta gratuita"
+  },
+  "cta": {
+    "title": "Provalo sulle tue riprese",
+    "body": "Porta le tue clip e le tue chiavi di un provider AI.",
+    "seeFeatures": "Guarda cosa fa"
+  },
+  "breadcrumb": {
+    "home": "Home",
+    "pricing": "Open beta gratuita"
+  },
+  "faqItems": {
+    "0": {
+      "q": "ReelBolt è gratuito?",
+      "a": "Sì. ReelBolt è una open beta gratuita. È non commerciale e open source, non c'è nulla da acquistare e non inserisci nessuna carta."
+    },
+    "1": {
+      "q": "Cosa devo portare io?",
+      "a": "Le tue chiavi di un provider AI. Colleghi il tuo account con il provider che scegli, decidi quale modello usa ogni agente e il provider ti fattura direttamente quello che usi."
+    },
+    "2": {
+      "q": "Come so cosa userà un'esecuzione prima che parta?",
+      "a": "Prima di ogni esecuzione vedi una stima in crediti: più o meno quanto userà, e di solito un intervallo tra un valore basso e uno alto. Il video generato è mostrato come importo «fino a». La stima è un'indicazione della dimensione di un'esecuzione. ReelBolt non la addebita."
+    },
+    "3": {
+      "q": "Quali sono i limiti?",
+      "a": "La beta limita la risoluzione di esportazione, lo spazio e quante esecuzioni girano insieme. Sono elencati in questa pagina."
+    },
+    "4": {
+      "q": "Ci sono piani, codici promozionali o rimborsi?",
+      "a": "No. C'è una sola offerta gratuita, quindi non ci sono piani tra cui scegliere, né codici promozionali, né nulla da rimborsare."
+    },
+    "5": {
+      "q": "Posso fare il render sul mio computer?",
+      "a": "Non ancora. Il download self-service per collegare allo spazio di lavoro un computer Windows o Linux non è stato ancora rilasciato."
+    },
+    "6": {
+      "q": "Le mie riprese vengono usate per addestrare modelli AI?",
+      "a": "No. Non addestriamo modelli sui tuoi contenuti e non li vendiamo. Con le tue chiavi di un provider, i prompt e i media che servono a un lavoro vanno al provider che hai scelto, secondo i termini di quel provider. Puoi anche farlo girare da te: il codice è open source."
+    },
+    "7": {
+      "q": "Posso far girare ReelBolt da me?",
+      "a": "Sì. Il codice è open source con licenza AGPL-3.0 e il repository è linkato in questa pagina."
+    }
+  }
+}

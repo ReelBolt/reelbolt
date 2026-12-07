@@ -34,6 +34,8 @@ import { formatMoneyT, sharedPaidLinesT } from '@/lib/pricing/localized';
 import { localizedFaqs } from '@/lib/faq-localized';
 import { siteConfig } from '@/lib/site-config';
 import { PageMessages } from '@/components/layout/PageMessages';
+import { OpenBetaPricingPage } from '@/components/pages/OpenBetaPricingPage';
+import { OPEN_BETA } from '@/lib/open-beta';
 
 // No price appears in this metadata: it comes from the catalog at render time, and a number typed
 // in here would be the one price on the page that drifts. The visible prices, the comparison table
@@ -224,6 +226,7 @@ function PricingPageBody({ locale }: { locale: string }) {
 export const PRICING_CLIENT_NAMESPACES = ['plans'] as const;
 
 export function PricingPage({ locale }: { locale: string }) {
+  if (OPEN_BETA) return <OpenBetaPricingPage locale={locale} />;
   return (
     <PageMessages locale={locale} extra={PRICING_CLIENT_NAMESPACES}>
       <PricingPageBody locale={locale} />

@@ -35,6 +35,9 @@ type Device struct {
 	CapabilitiesJSON string
 	// RevokedAt is the zero time while the device is trusted.
 	RevokedAt time.Time
+	// Suspended is true when the device's organization or the user who approved its pairing is
+	// suspended and that user is not a platform admin.
+	Suspended bool
 }
 
 // Revoked reports whether the device has been revoked.
@@ -89,7 +92,10 @@ func NewPostgresDeviceStore(ctx context.Context, databaseURL string, maxConns in
 func (s *PostgresDeviceStore) Close() { s.pool.Close() }
 
 const deviceColumns = `id::text, kind, coalesce(organization_id::text, ''), name,
-	coalesce(public_key, ''), coalesce(capabilities_json::text, ''), revoked_at`
+	coalesce(public_key, ''), coalesce(capabilities_json::text, ''), revoked_at,
+	(EXISTS (SELECT 1 FROM organizations o WHERE o.id = runner_devices.organization_id AND o.suspended_at IS NOT NULL)
+	 OR EXISTS (SELECT 1 FROM application_users u WHERE u.id = runner_devices.created_by_user_id AND u.suspended_at IS NOT NULL))
+	AND NOT EXISTS (SELECT 1 FROM application_users a WHERE a.id = runner_devices.created_by_user_id AND a.is_admin)`
 
 // Ping reports whether the database answers.
 func (s *PostgresDeviceStore) Ping(ctx context.Context) error {
@@ -126,7 +132,7 @@ func (s *PostgresDeviceStore) lookup(ctx context.Context, query string, args ...
 		revoked *time.Time
 	)
 	err := s.pool.QueryRow(ctx, query, args...).Scan(
-		&d.ID, &d.Kind, &d.OrganizationID, &d.Name, &d.PublicKey, &d.CapabilitiesJSON, &revoked)
+		&d.ID, &d.Kind, &d.OrganizationID, &d.Name, &d.PublicKey, &d.CapabilitiesJSON, &revoked, &d.Suspended)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Device{}, ErrDeviceNotFound
 	}

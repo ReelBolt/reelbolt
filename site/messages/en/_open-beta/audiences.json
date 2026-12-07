@@ -1,0 +1,79 @@
+{
+  "page": {
+    "support": "No card required.",
+    "make": {
+      "intro": "Everything here ships today and is included in the free open beta. You see an estimate before every run.",
+      "gate": {
+        "trial": "Free open beta",
+        "paid": "Free open beta"
+      },
+      "resolutionTier": "up to {resolution}",
+      "pricing": "About the free open beta"
+    },
+    "final": {
+      "bodySignup": "Create a free workspace, drop in your clips and see the first cut. No card required.",
+      "pricing": "About the free open beta"
+    }
+  },
+  "costFaq": {
+    "a": "Nothing to start, and no card is required. ReelBolt is a free open beta. You bring your own AI provider keys, and the provider bills you directly for what you use. The free open beta page lists the limits."
+  },
+  "capabilities": {
+    "thumbnail": {
+      "description": "A cover picture taken from your video, with a title on it. It is a small run, and the estimate shows it before you start."
+    },
+    "ownProvider": {
+      "description": "Connect your own provider keys and choose the model each agent uses. Your provider bills that usage, not ReelBolt."
+    },
+    "fullResolution": {
+      "title": "No watermark",
+      "description": "Exports without a watermark: {tiers}."
+    }
+  },
+  "items": {
+    "creator": {
+      "seo": {
+        "description": "Drop in this week’s clips and get a first cut with the dead air gone, subtitles, a thumbnail and post text. See what works in the free open beta and what does not yet."
+      },
+      "faq": {
+        "2": {
+          "a": "There is no built-in music library. You can upload a track you have the rights to and ReelBolt mixes it under the edit. Generating a music track or a sound effect from a description works with your own AI provider keys."
+        }
+      }
+    },
+    "business": {
+      "faq": {
+        "1": {
+          "a": "Not from a text prompt alone. ReelBolt edits clips you filmed, and no recipe turns only a text prompt or only photos into a video. A handful of phone clips is enough to start. AI-generated clips can be added with your own AI provider keys."
+        }
+      }
+    },
+    "nonprofit": {
+      "seo": {
+        "description": "Turn clips from the event, the visit or the interview into a narrated story with captions or a testimonial reel. See what runs in the free open beta."
+      },
+      "faq": {
+        "1": {
+          "a": "There is nothing to discount: ReelBolt is a free open beta. What it includes and the limits are on the free open beta page."
+        }
+      }
+    },
+    "software": {
+      "faq": {
+        "1": {
+          "a": "Yes. You bring your own AI provider keys and choose which model each agent uses. Your provider bills that usage directly; ReelBolt does not."
+        },
+        "2": {
+          "a": "Yes. Connect Claude Code to your workspace and it can do what the assistant in the app does. Claude Code asks you before a step that changes something."
+        }
+      }
+    },
+    "agency": {
+      "faq": {
+        "2": {
+          "a": "Yes. A team workspace holds the projects, the footage and the run history, with roles for owners, admins and members, and invitations in place of shared passwords."
+        }
+      }
+    }
+  }
+}

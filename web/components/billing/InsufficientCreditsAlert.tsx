@@ -6,6 +6,7 @@ import { IconAlertTriangle } from '@tabler/icons-react';
 import type { InsufficientCredits } from '@/lib/types/billing';
 import { useT } from '@/i18n';
 import { useBillingSummary } from '@/lib/hooks/use-billing';
+import { isOpenBetaSummary } from '@/lib/utils/billing';
 import { emitUpgradeEvent } from '@/lib/telemetry/upgrade';
 import { useUpgradePromptShown } from '@/lib/telemetry/useUpgradePromptShown';
 import { useCreditAmount, useCreditRange } from './useCreditAmount';
@@ -31,7 +32,9 @@ export function InsufficientCreditsAlert({ data, onDismiss }: InsufficientCredit
   // The server's own answer to "may this workspace buy credits?": a Trial workspace may not, so the
   // way forward for it is a plan, and a "Top up" button would land on a page that says "paid plans only".
   const summary = useBillingSummary();
-  useUpgradePromptShown('insufficient_credits_alert');
+  const openBeta = isOpenBetaSummary(summary.data);
+  useUpgradePromptShown('insufficient_credits_alert', !openBeta);
+  if (openBeta) return null;
   const needsPlan = summary.data?.topUp?.available === false;
   return (
     <Alert

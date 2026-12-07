@@ -469,7 +469,7 @@ export function clientIdentity(info: { name?: unknown; title?: unknown } | undef
 }
 
 export function makeProxyServer(options: ProxyServerOptions): Server {
-  const serverInfo = options.serverInfo ?? { name: "reelbolt", version: "0.6.0" };
+  const serverInfo = options.serverInfo ?? { name: "reelbolt", version: "0.6.1" };
   const prompts = options.prompts ?? [];
   const knownToolProperties = new Map<string, Set<string>>();
 

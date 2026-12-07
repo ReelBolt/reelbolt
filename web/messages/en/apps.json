@@ -64,6 +64,24 @@
       "label": "Uses credits and AI-made clips",
       "hint": "This app uses credits and generates video or audio. That spend is capped for each run."
     },
+    "openBeta": {
+      "noKeys": {
+        "label": "Uses no AI keys",
+        "hint": "Free to run. Very large files can use processing time from your plan."
+      },
+      "keys": {
+        "label": "Uses your AI keys",
+        "hint": "This app uses your AI keys when it runs. Nothing is charged; the estimated cost is shown, not charged."
+      },
+      "keysVoice": {
+        "label": "Uses your AI keys and a voice",
+        "hint": "This app uses your AI keys and generates a voice-over. Nothing is charged; the estimated cost is shown, not charged."
+      },
+      "keysShots": {
+        "label": "Uses your AI keys and AI shots",
+        "hint": "This app uses your AI keys and generates video or audio. Nothing is charged; the estimated cost is shown, not charged."
+      }
+    },
     "other": "{label}"
   },
   "run": {
@@ -115,7 +133,8 @@
       "run": "Run",
       "noCreditsUsed": "No credits used",
       "about": "Run, about {amount} {unit, select, one {credit} other {credits}}",
-      "rangeUsually": "usually {low} to {high}"
+      "rangeUsually": "usually {low} to {high}",
+      "aboutNotCharged": "Run, about {amount} {unit, select, one {credit-equivalent} other {credit-equivalents}}, not charged"
     },
     "strip": {
       "label": "Readiness check",
@@ -454,6 +473,7 @@
     "SOURCE_INVALID": "One of the clips could not be read.",
     "CONFIG_INVALID": "This app is set up in a way that cannot run. Open Edit the steps to fix it, or ask the assistant.",
     "NO_AUDIO_PROVIDER": "No voice service is connected. Ask your admin to connect one.",
+    "NO_AUDIO_PROVIDER_BETA": "No voice service is connected. Connect one under AI providers.",
     "VOICE_CONSENT_MISSING": "The chosen voice has no consent on file. Choose another voice.",
     "VOICE_NOT_FOUND": "The chosen voice could not be found.",
     "VOICE_RESOLVER_UNAVAILABLE": "The narration service was not available.",
@@ -474,7 +494,8 @@
     "INSERT_CONTENT_UNUSABLE": "The picture or video you chose for the screen could not be used, so nothing was changed. Choose a different picture or video (a common format such as PNG, JPG or MP4) and run it again.",
     "INSERT_CONTENT_MISSING": "Nothing was chosen to put on the screen. Choose a picture or video for the screen, then run it again.",
     "INSERT_FILTER_UNAVAILABLE": "Our video tools are missing a feature needed to put content on a screen. This was on our side. Try again later or ask the assistant.",
-    "generic": "Something went wrong while making your video."
+    "generic": "Something went wrong while making your video.",
+    "NO_PROVIDER": "A step needs an AI service you have not connected yet. Connect it under AI providers."
   },
   "viewToggle": {
     "label": "Workflow view",
@@ -913,6 +934,7 @@
     "review": "Review and run",
     "starting": "Starting",
     "priceAbout": "About {amount} {unit, select, one {credit} other {credits}}, you have {have}",
+    "priceAboutNotCharged": "About {amount} {unit, select, one {credit-equivalent} other {credit-equivalents}}, not charged",
     "priceFree": "No credits used",
     "priceChecking": "Checking the price",
     "reason": {

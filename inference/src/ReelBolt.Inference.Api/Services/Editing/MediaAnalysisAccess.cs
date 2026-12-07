@@ -1,3 +1,4 @@
+using ReelBolt.Shared.Billing;
 using ReelBolt.Shared.Storage;
 using ReelBolt.Shared.Analysis;
 using System.Text.Json;
@@ -316,6 +317,15 @@ public static class MediaAnalysisAccess
         ShotCaptionPricing? captionPricing = null)
     {
         if (fresh.Count == 0) return true;
+
+        if (OpenBetaQuota.ConfiguredComputeSecondsPerDay > 0
+            && OpenBetaQuota.CheckCompute(
+                await OpenBetaQuota.ComputeSecondsTodayAsync(db.UsageEvents.AsNoTracking(), organizationId, DateTime.UtcNow, ct),
+                OpenBetaQuota.ConfiguredComputeSecondsPerDay) is not null)
+        {
+            logger?.LogInformation("Media analysis not queued: organization {OrganizationId} used its daily compute allowance", organizationId);
+            return false;
+        }
 
         Guid requestId = fresh[0].RequestId;
         db.MediaAnalysisRequests.AddRange(fresh);

@@ -16,10 +16,12 @@ import type { ThirdStep } from './first-result';
 import { FirstResultMoment } from './FirstResultMoment';
 import { FirstRunFailedLead, FirstRunFailedNext } from './FirstRunFailed';
 import { useFirstResult } from './use-first-result';
+import { ConnectCapabilityAction } from '@/components/providers/ConnectCapabilityAction';
 import { UpgradeCallout } from '@/components/billing/UpgradeCallout';
 import { ReportProblem } from '@/components/feedback/ReportProblem';
 import { failedRunPlanRefusal } from '@/lib/utils/plan-refusal';
 import { useAuth } from '@/lib/hooks/use-auth';
+import { useOpenBeta } from '@/lib/hooks/use-open-beta';
 import { emitFunnelEvent, userKeyFromEmail } from '@/lib/telemetry';
 import { useFormat, useLocale, useT } from '@/i18n';
 import type { T } from '@/i18n/translator';
@@ -120,6 +122,7 @@ export function RunResult({
   const tr = useT();
   const tFirst = useT('apps.run.first');
   const { user } = useAuth();
+  const openBeta = useOpenBeta();
   const locale = useLocale();
   const guardDownload = useDownloadGuard();
   const f = useFormat();
@@ -213,7 +216,8 @@ export function RunResult({
             <strong>{t('failed')}</strong>
           </div>
           {first.failedFirst && <FirstRunFailedLead />}
-          <Text size="sm">{resolveText(t, failureMessage(failedStepCode(execution), execution.errorMessage))}</Text>
+          <Text size="sm">{resolveText(t, failureMessage(failedStepCode(execution), execution.errorMessage, openBeta))}</Text>
+          {openBeta && <ConnectCapabilityAction code={failedStepCode(execution)} />}
           {failedRunPlanRefusal(execution) && (
             <UpgradeCallout feature={failedRunPlanRefusal(execution)?.feature} testId="plan-refusal-upgrade" />
           )}

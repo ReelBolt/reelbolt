@@ -58,6 +58,9 @@ type RunnerStore interface {
 
 	ListActiveDevices(ctx context.Context, orgID uuid.UUID) ([]models.RunnerDevice, error)
 	FindDeviceByID(ctx context.Context, id uuid.UUID) (*models.RunnerDevice, error)
+	// DeviceSuspended reports whether the device's organization or the user who approved its pairing
+	// is suspended; a platform admin approver is never suspended.
+	DeviceSuspended(ctx context.Context, device *models.RunnerDevice) (bool, error)
 	FindDeviceByFingerprint(ctx context.Context, fingerprint string) (*models.RunnerDevice, error)
 	// RevokeDevice reports whether this call is the one that revoked the device.
 	RevokeDevice(ctx context.Context, id, byUser uuid.UUID, now time.Time) (bool, error)
@@ -200,6 +203,15 @@ func (GormRunnerStore) FindDeviceByID(ctx context.Context, id uuid.UUID) (*model
 		return nil, err
 	}
 	return &device, nil
+}
+
+func (GormRunnerStore) DeviceSuspended(ctx context.Context, device *models.RunnerDevice) (bool, error) {
+	var suspended bool
+	err := database.DB.WithContext(ctx).Raw(`SELECT (EXISTS (SELECT 1 FROM organizations o WHERE o.id = ? AND o.suspended_at IS NOT NULL)
+		OR EXISTS (SELECT 1 FROM application_users u WHERE u.id = ? AND u.suspended_at IS NOT NULL))
+		AND NOT EXISTS (SELECT 1 FROM application_users a WHERE a.id = ? AND a.is_admin)`,
+		device.OrganizationID, device.CreatedByUserID, device.CreatedByUserID).Scan(&suspended).Error
+	return suspended, err
 }
 
 func (GormRunnerStore) FindDeviceByFingerprint(ctx context.Context, fingerprint string) (*models.RunnerDevice, error) {

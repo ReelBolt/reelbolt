@@ -1978,6 +1978,29 @@ public class AssistantToolBridgeControllerTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ToolCatalog_rewords_the_timeline_render_tool_only_in_the_open_beta(bool openBeta)
+    {
+        using WriteCountingDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        var user = new FakeCurrentUser(userId);
+        SeedUser(db, userId, mcpAdminToolsEnabled: true);
+        Action<IServiceCollection> timeline = WithTimelineTools(db, user);
+
+        AssistantToolCatalogResponse catalog = await CatalogOf(CreateController(
+            db, user, configureServices: timeline,
+            overrideServices: s => s.AddSingleton(Microsoft.Extensions.Options.Options.Create(
+                new ReelBolt.Shared.Billing.OpenBetaOptions { Enabled = openBeta }))));
+
+        string description = catalog.Tools.Single(t => t.Name == "RenderTimeline").Description;
+        if (openBeta)
+            description.Should().NotContain("INSUFFICIENT_CREDITS").And.Contain("nothing is charged in the open beta");
+        else
+            description.Should().Contain("INSUFFICIENT_CREDITS");
+    }
+
+    [Theory]
     [InlineData("ReadTimeline")]
     [InlineData("RemoveSpan")]
     public async Task A_timeline_tool_call_is_logged_in_mcp_tool_calls_and_a_run_watch_token_is_refused(string tool)

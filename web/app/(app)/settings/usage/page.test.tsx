@@ -18,6 +18,7 @@ vi.stubGlobal(
 );
 Element.prototype.scrollIntoView = vi.fn();
 
+vi.mock('@/components/billing/VideoSpendLimitCard', () => ({ VideoSpendLimitCard: ({ openBeta }: { openBeta?: boolean }) => <div data-testid="video-spend-limit-card" data-open-beta={String(Boolean(openBeta))} /> }));
 vi.mock('@/lib/hooks/use-billing', () => ({ useBillingSummary: vi.fn(), useBillingUsage: vi.fn() }));
 const summaryMock = vi.mocked(useBillingSummary);
 const usageMock = vi.mocked(useBillingUsage);
@@ -283,5 +284,46 @@ describe('UsagePage', () => {
     summaryMock.mockReturnValue(summaryResult({ data: summary() }));
     renderPage();
     expect(screen.queryByTestId('assistant-allowance-card')).toBeNull();
+  });
+});
+
+describe('Settings > Usage in the free open beta', () => {
+  const beta = (over: Partial<BillingSummary> = {}) => summary({
+    mode: 'openBeta',
+    charged: 0,
+    estimated: { usd: 2.5, credits: 125 },
+    byProvider: [{ key: 'Chat', usd: 2.5, credits: 125, events: 4, unpriced: 0 }],
+    byFeature: [],
+    byDay: [],
+    unpriced: { events: 0, total: 4 },
+    ...over,
+  });
+
+  beforeEach(() => {
+    summaryMock.mockReset();
+    usageMock.mockReset();
+  });
+  afterEach(cleanup);
+
+  it('becomes "Your usage": estimated cost, nothing charged, no credit balance', () => {
+    summaryMock.mockReturnValue(summaryResult({ data: beta() }));
+    usageMock.mockReturnValue(usageResult({ data: usage() }));
+    renderPage();
+    expect(screen.getAllByText('Your usage').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('open-beta-estimated').textContent).toContain('$2.50');
+    expect(screen.getByTestId('open-beta-charged').textContent).toMatch(/Nothing/);
+    expect(screen.queryByTestId('credits-card')).toBeNull();
+    expect(screen.queryByTestId('who-pays-card')).toBeNull();
+    expect(screen.getByTestId('video-spend-limit-card').getAttribute('data-open-beta')).toBe('true');
+  });
+
+  it('is unchanged when the summary names no mode', () => {
+    summaryMock.mockReturnValue(summaryResult({ data: summary() }));
+    usageMock.mockReturnValue(usageResult({ data: usage() }));
+    renderPage();
+    expect(screen.getByTestId('credits-card')).toBeTruthy();
+    expect(screen.queryByTestId('open-beta-usage')).toBeNull();
+    expect(screen.getAllByTestId('video-spend-limit-card')).toHaveLength(1);
+    expect(screen.getByTestId('video-spend-limit-card').getAttribute('data-open-beta')).toBe('false');
   });
 });

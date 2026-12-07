@@ -167,6 +167,62 @@ public sealed class AssistantRunWakeTests : IDisposable
         (await Sweeper().SweepOnceAsync(default)).Should().Be(1, "the claim lapsed, so the watch went back to Pending and fired");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_finished_run_of_a_suspended_user_or_organization_does_not_start_a_turn(bool suspendUser)
+    {
+        AssistantRunWatch w = Arm();
+        Finish();
+        if (suspendUser) _db.ApplicationUsers.Single(u => u.Id == _user).SuspendedAt = DateTime.UtcNow;
+        else _db.Organizations.Single(o => o.Id == _org).SuspendedAt = DateTime.UtcNow;
+        _db.SaveChanges();
+
+        await Sweeper().SweepOnceAsync(default);
+
+        _runner.Texts.Should().BeEmpty();
+        AssistantRunWatch held = Reload(w.Id);
+        held.Status.Should().Be(AssistantRunWatchStatus.Pending);
+        held.Attempts.Should().Be(0);
+
+        if (suspendUser) _db.ApplicationUsers.Single(u => u.Id == _user).SuspendedAt = null;
+        else _db.Organizations.Single(o => o.Id == _org).SuspendedAt = null;
+        _db.SaveChanges();
+        (await Sweeper().SweepOnceAsync(default)).Should().Be(1);
+        _runner.Texts.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_suspended_users_many_finished_watches_do_not_block_another_users_watch_in_one_batch()
+    {
+        Guid suspendedUser = Guid.NewGuid();
+        _db.ApplicationUsers.Add(new ApplicationUser { Id = suspendedUser, Email = "s@example.com", SuspendedAt = DateTime.UtcNow });
+        for (int i = 0; i < 8; i++)
+        {
+            _db.AssistantRunWatches.Add(new AssistantRunWatch
+            {
+                Id = Guid.NewGuid(),
+                ThreadId = Guid.NewGuid(),
+                ExecutionId = _run.Id,
+                UserId = suspendedUser,
+                OrganizationId = _org,
+                ProjectId = _project.Id,
+                WorkflowName = "Film",
+                CreatedAt = _clock.Now.UtcDateTime.AddMinutes(-60 + i),
+                ExpiresAt = _clock.Now.UtcDateTime.AddHours(24)
+            });
+        }
+
+        _db.SaveChanges();
+        AssistantRunWatch healthy = Arm();
+        Finish();
+
+        int fired = await Sweeper(new Dictionary<string, string?> { [AssistantRunWakeLimits.BatchSizeKey] = "1" }).SweepOnceAsync(default);
+
+        fired.Should().Be(1);
+        Reload(healthy.Id).Status.Should().Be(AssistantRunWatchStatus.Fired);
+    }
+
     [Fact]
     public async Task A_watch_past_its_ttl_expires_without_a_turn()
     {

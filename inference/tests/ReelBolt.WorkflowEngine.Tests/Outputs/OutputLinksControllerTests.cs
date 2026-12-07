@@ -84,6 +84,22 @@ public class OutputLinksControllerTests
     private static void ShouldBeTheOneNotFound(IActionResult result) =>
         result.Should().BeOfType<NotFoundResult>("every failure answers the same empty 404");
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_link_of_a_suspended_user_or_organization_answers_like_an_ended_link(bool suspendUser)
+    {
+        using OutputsWorld w = new();
+        string token = Mint(w, RenderTarget(w));
+        (await BodyOf(await Controller(w).Get(token, CancellationToken.None))).Length.Should().Be(1000);
+
+        if (suspendUser) w.Db.ApplicationUsers.Single(u => u.Id == w.UserId).SuspendedAt = DateTime.UtcNow;
+        else w.Db.Organizations.Single(o => o.Id == w.Project.OrganizationId).SuspendedAt = DateTime.UtcNow;
+        await w.Db.SaveChangesAsync();
+
+        ShouldBeTheOneNotFound(await Controller(w).Get(token, CancellationToken.None));
+    }
+
     [Fact]
     public void The_route_is_anonymous_and_is_the_documented_path()
     {

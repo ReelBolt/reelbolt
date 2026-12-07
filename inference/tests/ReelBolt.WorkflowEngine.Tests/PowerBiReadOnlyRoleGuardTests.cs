@@ -45,6 +45,7 @@ public class PowerBiReadOnlyRoleGuardTests
             ["run_timeline_batches"] = "run internals: the action log (agent actions and reasons); not a BI fact",
             ["run_timeline_snapshots"] = "run internals: a document per revision; not a BI fact",
             ["team_turn_records"] = "team session internals: board and cost of each turn; not a BI fact",
+            ["signup_invites"] = "holds invite codes, which are credentials; never in the BI extract",
             // --- customer-chosen labels: not in the BI extract scope ---
             ["project_tags"] = "customer-chosen labels; not in the BI extract scope",
             ["project_tag_links"] = "customer-chosen labels; not in the BI extract scope",

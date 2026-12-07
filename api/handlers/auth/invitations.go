@@ -159,7 +159,11 @@ func signupViaInvite(w http.ResponseWriter, r *http.Request, req SignupRequest, 
 		Locale: requestLocalePtr(r, req.Locale),
 	}
 	acceptances := legalAcceptances(user.ID, now, ip, current)
-	if err := acct.store.RegisterInvitedUser(user, acceptances, inv, marketingOptIn(r, req, now, ip)); err != nil {
+	if err := acct.store.RegisterInvitedUser(user, acceptances, inv, marketingOptIn(r, req, now, ip), signupInviteUse(req.InviteCode, now)); err != nil {
+		if errors.Is(err, services.ErrSignupInviteUnusable) {
+			writeSignupInviteRequired(w)
+			return
+		}
 		// Most likely the invite was consumed or the address registered a moment ago.
 		log.Printf("invite signup register: %v", err)
 		writeJSONError(w, http.StatusConflict, "this invitation can no longer be used")

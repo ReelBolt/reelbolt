@@ -1,0 +1,21 @@
+{
+  "trust": {
+    "items": {
+      "noCard": {
+        "body": "Inizi senza inserire dati di pagamento."
+      },
+      "firstVideo": {
+        "title": "Porti le tue chiavi",
+        "body": "Colleghi il tuo provider AI e il provider ti fattura direttamente quello che usi."
+      },
+      "refund": {
+        "title": "Prima vedi una stima",
+        "body": "Prima di un'esecuzione vedi una stima in crediti. ReelBolt non la addebita."
+      },
+      "alpha": {
+        "title": "Open beta gratuita, detto chiaramente",
+        "body": "ReelBolt è una open beta gratuita. Aspettati qualche spigolo: le cose possono cambiare."
+      }
+    }
+  }
+}

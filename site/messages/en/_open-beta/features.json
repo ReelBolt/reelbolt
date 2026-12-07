@@ -1,0 +1,64 @@
+{
+  "blocks": {
+    "rooms": {
+      "notes": {
+        "0": "Rooms are included in the free open beta. A room has a bigger estimate than a single step, and the estimate shows it before you start."
+      }
+    },
+    "b-roll": {
+      "notes": {
+        "0": "Generated video is included in the free open beta, with your own AI provider keys. The estimate shows the most it can use before you start."
+      }
+    },
+    "assistant": {
+      "notes": {
+        "0": "Lookups are free. Assistant chat is unlimited in the free open beta, in the app and in Claude Code. Runs, picture tools, designed graphics and generated video show an estimate before they start."
+      },
+      "bullets": {
+        "1": "Each change appears as an approval card with the exact edit, and waits for your yes; auto mode is there if you want it",
+        "3": "Connect Claude Code or another MCP client to your workspace and it can do what the assistant here does; there, your own client asks you before a step that changes something"
+      }
+    },
+    "sync": {
+      "notes": {
+        "0": "Storage has a limit in the free open beta. The free open beta page lists it."
+      }
+    },
+    "teams": {
+      "bullets": {
+        "1": "Roles for owners, admins and members",
+        "3": "An estimate before every run, shared by everyone in the workspace"
+      }
+    },
+    "resolution": {
+      "bullets": {
+        "0": "Exports up to the free open beta limit, listed on the free open beta page",
+        "3": "A higher resolution makes a bigger run and a lower one a smaller run, and the estimate shows it before you start"
+      }
+    },
+    "control": {
+      "bullets": {
+        "0": "Bring your own AI provider keys",
+        "2": "You pay your provider directly; ReelBolt does not charge for that usage"
+      }
+    },
+    "timeline": {
+      "notes": {
+        "1": "Want a second opinion? Assist suggests a re-cut, graphics, a grade, sound effects or a review note, and you accept or reject each one. Each suggestion shows an estimate first."
+      }
+    },
+    "pictures": {
+      "notes": {
+        "0": "The AI tools in the picture editor show an estimate before they run. Layers, text and export do not."
+      }
+    },
+    "graphics": {
+      "bullets": {
+        "4": "Nothing is charged if the designer fails"
+      }
+    },
+    "own-machine": {
+      "intro": "Pair a Windows or Linux machine with your workspace and it takes on the rendering and media work. Work done there uses no credits, while model calls go to your AI provider."
+    }
+  }
+}

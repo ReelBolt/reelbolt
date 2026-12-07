@@ -72,6 +72,19 @@ describe('OneClickRun', () => {
     expect(screen.getByTestId('one-click-price').textContent).toBe('About 40 credits, you have 120');
   });
 
+  it('open beta: says about how much, not charged, with no balance', () => {
+    state.estimate = est({ billingEnabled: false, charged: false, balanceCredits: null });
+    mount();
+    expect(screen.getByTestId('one-click-price').textContent).toBe('About 40 credit-equivalents, not charged');
+    expect(screen.getByTestId('one-click-price').textContent).not.toMatch(/you have/);
+  });
+
+  it('open beta with no figure shows no price line', () => {
+    state.estimate = est({ billingEnabled: false, charged: false, typicalCredits: 0, lowCredits: 0, highCredits: 0, balanceCredits: null });
+    mount();
+    expect(screen.queryByTestId('one-click-price')).toBeNull();
+  });
+
   it('does not run until clicked, then runs with the footage filled and opens the run page', async () => {
     execute.mockResolvedValue({ id: 'e1' });
     mount();

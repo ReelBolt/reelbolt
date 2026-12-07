@@ -117,6 +117,61 @@ func (GormOrgStore) ListUserOrgs(ctx context.Context, userID uuid.UUID) ([]OrgSu
 	return out, nil
 }
 
+// ErrTeamOrgLimit means the user already owns the most Team organizations the open beta allows.
+var ErrTeamOrgLimit = errors.New("team organization limit reached")
+
+// TeamOrgCapWindow is how long a deleted Team organization still counts against the creation cap.
+const TeamOrgCapWindow = 30 * 24 * time.Hour
+
+// CreateTeamOrgCapped is CreateTeamOrg with a cap on the Team organizations the user created, counted and
+// inserted in one transaction under an advisory lock on the user, so parallel requests cannot pass it together.
+func CreateTeamOrgCapped(ctx context.Context, userID uuid.UUID, name string, max int) (*models.Organization, error) {
+	if max <= 0 {
+		return GormOrgStore{}.CreateTeamOrg(ctx, userID, name)
+	}
+	var created *models.Organization
+	err := database.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "team-org-cap:"+userID.String()).Error; err != nil {
+			return err
+		}
+		var owned int64
+		if err := tx.Model(&models.Organization{}).
+			Where("created_by_user_id = ? AND kind = ? AND (deleted_at IS NULL OR created_at > ?)", userID, models.OrgKindTeam, time.Now().UTC().Add(-TeamOrgCapWindow)).
+			Count(&owned).Error; err != nil {
+			return err
+		}
+		if owned >= int64(max) {
+			return ErrTeamOrgLimit
+		}
+		org, err := createTeamOrgTx(tx, userID, name)
+		created = org
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	RecordProductEventBestEffort(database.DB, userID, &created.ID, ProductEventWorkspaceCreated)
+	return created, nil
+}
+
+func createTeamOrgTx(tx *gorm.DB, userID uuid.UUID, name string) (*models.Organization, error) {
+	now := time.Now().UTC()
+	org := models.Organization{
+		ID: uuid.New(), Name: name, Slug: TeamOrgSlug(name),
+		Kind: models.OrgKindTeam, CreatedByUserID: &userID,
+		ComputePreference: "Auto", CreatedAt: now, UpdatedAt: now,
+	}
+	if err := tx.Create(&org).Error; err != nil {
+		return nil, err
+	}
+	if err := tx.Create(&models.OrganizationMembership{
+		OrganizationID: org.ID, UserID: userID, Role: models.OrgRoleOwner, CreatedAt: now,
+	}).Error; err != nil {
+		return nil, err
+	}
+	return &org, nil
+}
+
 func (GormOrgStore) CreateTeamOrg(ctx context.Context, userID uuid.UUID, name string) (*models.Organization, error) {
 	now := time.Now().UTC()
 	org := models.Organization{

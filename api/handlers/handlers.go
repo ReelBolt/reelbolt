@@ -6,6 +6,7 @@ import (
 	"github.com/ReelBolt/reelbolt/handlers/admin"
 	"github.com/ReelBolt/reelbolt/handlers/auth"
 	"github.com/ReelBolt/reelbolt/handlers/health"
+	"github.com/ReelBolt/reelbolt/handlers/internalauth"
 	"github.com/ReelBolt/reelbolt/handlers/internalmail"
 	"github.com/ReelBolt/reelbolt/handlers/oauth"
 	"github.com/ReelBolt/reelbolt/handlers/orgs"
@@ -53,6 +54,7 @@ func RegisterHandlers() {
 	// Private surface, reachable only inside the compose network (nginx does not route
 	// /internal/*): the Inference API sends the mails it triggers through here (C0/C9a).
 	internalmail.RegisterRoutes(Router)
+	internalauth.RegisterRoutes(Router)
 
 	// Authenticated routes
 	authenticated := Router.PathPrefix("").Subrouter()

@@ -1,3 +1,4 @@
+using ReelBolt.Shared.Billing;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -33,7 +34,8 @@ public enum DeviceAuthFailure
     ReplayedNonce,
     BadSignatureAlgorithm,
     MissingPostQuantumSignature,
-    BadPostQuantumSignature
+    BadPostQuantumSignature,
+    Suspended
 }
 
 public sealed record DeviceAuthResult(DeviceContext? Device, DeviceAuthFailure Failure)
@@ -304,6 +306,8 @@ public sealed class DeviceRequestAuthenticator
         // Recorded only after the signature verified, so an unauthenticated flood cannot fill the cache
         // or burn a legitimate device's nonces.
         if (!_nonces.TryRecord(deviceId, nonce, now)) return Fail(DeviceAuthFailure.ReplayedNonce);
+
+        if (await AccountSuspension.IsSuspendedAsync(_db, organizationId, userId, ct)) return Fail(DeviceAuthFailure.Suspended);
 
         if (device.LastSeenAt is not { } lastSeen || now.UtcDateTime - lastSeen >= LastSeenResolution)
         {

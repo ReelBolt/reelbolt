@@ -1032,3 +1032,26 @@ func TestOAuthCallback_RefusedSignInEmitsNoAuthLogin(t *testing.T) {
 		t.Fatalf("a refused sign-in must emit nothing, got %v", *got)
 	}
 }
+
+func TestFinishPasswordLogin_SuspendedUserIs403AndKeepsAPendingDeletion(t *testing.T) {
+	h := oauthSetup(t)
+	useFakeTermsVersion(t, h.store)
+	store, _, _ := oauthDeletionHarness(t, h)
+	store.clearPending = true
+
+	requested, suspended := h.now.Add(-time.Hour), h.now.Add(-time.Minute)
+	user := &models.ApplicationUser{
+		ID: uuid.New(), Email: "s@b.co", EmailVerifiedAt: ptrTime(h.now), DeletionRequestedAt: &requested, SuspendedAt: &suspended,
+	}
+	h.store.users[user.ID] = user
+
+	rec := httptest.NewRecorder()
+	finishPasswordLogin(rec, httptest.NewRequestWithContext(context.Background(), "POST", "/api/v1/auth/token", nil), user)
+
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "ACCOUNT_SUSPENDED") {
+		t.Fatalf("got %d %s", rec.Code, rec.Body)
+	}
+	if store.clearCalls != 0 {
+		t.Fatalf("a refused sign-in must not cancel the pending deletion (clearCalls=%d)", store.clearCalls)
+	}
+}

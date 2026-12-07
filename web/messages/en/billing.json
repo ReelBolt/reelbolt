@@ -156,7 +156,9 @@
     "stepsTitle": "What each step costs",
     "videoLimit": "Your daily video limit: {used} of {limit} credits used today, {left} left. Change it in Settings > Usage.",
     "videoLimitNone": "No daily video limit set. Used today: {used} credits. You can set one in Settings > Usage.",
-    "videoLimitAlert": "You have reached your alert level for today's video spend."
+    "videoLimitAlert": "You have reached your alert level for today's video spend.",
+    "notChargedHeadline": "This run is estimated at {figure}. It is not charged.",
+    "notChargedNote": "An estimate at provider list prices. ReelBolt charges nothing during the open beta; your own provider bills any usage of your own keys."
   },
   "lowBalance": {
     "title": "Your credits are running low",
@@ -361,6 +363,13 @@
     "save": "Save",
     "clear": "Remove limit",
     "saveFailed": "Could not save your limit. Try again.",
-    "footnote": "Only video generation counts. Audio and other steps are not part of this limit."
+    "footnote": "Only video generation counts. Audio and other steps are not part of this limit.",
+    "openBeta": {
+      "intro": "The most estimated credit-equivalents your runs may use on generated video per day (UTC). Leave it empty for no limit. Nothing is charged during the open beta; a limit only stops a run before it goes over.",
+      "statusNone": "No daily limit. Used today: about {used} credit-equivalents (estimated, not charged).",
+      "statusLimit": "Used today: about {used} of {limit} credit-equivalents ({left} left), estimated and not charged. It starts over at 00:00 UTC.",
+      "limitLabel": "Daily limit (credit-equivalents)",
+      "alertLabel": "Alert at (credit-equivalents)"
+    }
   }
 }

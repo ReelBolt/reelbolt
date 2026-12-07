@@ -570,7 +570,7 @@ public class AssistantAgent : ReelBoltAgentBase
             PromptFor(configuration),
             tools: toolProvider.GetTools(context),
             outputSchemaType: null,
-            systemPromptSuffix: sessionContext)
+            systemPromptSuffix: ReelBolt.Shared.Billing.OpenBetaWording.PromptSuffix(configuration, sessionContext))
     {
     }
 }

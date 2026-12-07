@@ -484,6 +484,8 @@ public static class AssistantMcpToolSurface
         string description = AppInputNotes.TryGetValue(pair.Name, out (Func<AIFunction, bool> Takes, string Note) note) && note.Takes(schemaSource)
             ? pair.Description + note.Note
             : pair.Description;
+        if (schemaSource is ReelBolt.Inference.Api.Agents.Tools.OpenBetaToolDescription)
+            description = ReelBolt.Shared.Billing.OpenBetaWording.Describe(description, true);
         return new McpToolDescriptor(
             pair.Name,
             description,

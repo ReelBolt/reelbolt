@@ -7,9 +7,9 @@ import type { AppCostClass } from '@/lib/types/workflow';
 import styles from './marketplace.module.css';
 
 /** The app gallery's cost vocabulary ("Free", "Uses credits", ...): icon and words together, never colour alone. */
-export function CostBadge({ costClass, withHint = false }: { costClass: AppCostClass; withHint?: boolean }) {
+export function CostBadge({ costClass, withHint = false, openBeta = false }: { costClass: AppCostClass; withHint?: boolean; openBeta?: boolean }) {
   const t = useT();
-  const badge = costBadgeFor(costClass);
+  const badge = costBadgeFor(costClass, openBeta);
   return (
     <>
       <span className={`${styles.badge} ${badge.tone === 'amber' ? styles.badgeAmber : ''}`}>

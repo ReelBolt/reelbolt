@@ -1,6 +1,6 @@
 import { buildMetadata } from '@/lib/seo';
 import { siteConfig } from '@/lib/site-config';
-import { PRIVACY_EMAIL, SUPPORT_EMAIL, TERMS_LAST_UPDATED } from '@/lib/legal-placeholders';
+import { OPEN_BETA, PRIVACY_EMAIL, SUPPORT_EMAIL, TERMS_LAST_UPDATED } from '@/lib/legal-placeholders';
 
 export const metadata = buildMetadata({
   title: 'Acceptable Use Policy',
@@ -99,12 +99,21 @@ export default function AcceptableUsePage() {
         content is checked in advance. Content checks run on parts of the Service where we have
         enabled them, and they are not a substitute for your own responsibility under this policy.
       </p>
+      {OPEN_BETA ? (
+      <p className={p}>
+        If we find or are told that you have broken this policy, we may suspend or terminate your
+        access to the Service, as described in Section 15 of the Terms. Where it is lawful and
+        practical, we will tell you. We may also restrict an account if we detect abuse or
+        multiple accounts.
+      </p>
+      ) : (
       <p className={p}>
         If we find or are told that you have broken this policy, we may suspend or terminate your
         access to the Service, as described in Section 15 of the Terms. Where it is lawful and
         practical, we will tell you. We may also withhold or withdraw the free first video if we
         detect abuse or multiple accounts.
       </p>
+      )}
 
       <h2 className={h2}>5. Report abuse</h2>
       <p className={p}>

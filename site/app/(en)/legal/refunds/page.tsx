@@ -1,7 +1,10 @@
 import { buildMetadata } from '@/lib/seo';
 import { siteConfig } from '@/lib/site-config';
 import {
+  BETA_CREDITS_NOTICE,
+  BETA_NO_PAYMENTS_NOTICE,
   CREDIT_EXPIRY_PERIOD,
+  OPEN_BETA,
   PAYMENT_PROVIDER_STATEMENT,
   REFUND_WINDOW,
   SUPPORT_EMAIL,
@@ -9,8 +12,10 @@ import {
 } from '@/lib/legal-placeholders';
 
 export const metadata = buildMetadata({
-  title: 'Refund & Cancellation Policy',
-  description: `How to cancel your ${siteConfig.name} subscription and how to ask for a refund.`,
+  title: OPEN_BETA ? 'Payments & Cancellation' : 'Refund & Cancellation Policy',
+  description: OPEN_BETA
+    ? `${siteConfig.name} is free in the open beta: no payments are taken and there is nothing to refund.`
+    : `How to cancel your ${siteConfig.name} subscription and how to ask for a refund.`,
   path: '/legal/refunds',
 });
 
@@ -19,6 +24,34 @@ const p = 'mt-4 font-sans text-ink-muted';
 const link = 'text-accent-ink hover:text-accent';
 
 export default function RefundsPage() {
+  if (OPEN_BETA) {
+    return (
+      <>
+        <p className="font-mono text-xs uppercase tracking-eyebrow text-ink-muted">
+          Last updated: {TERMS_LAST_UPDATED}
+        </p>
+        <h1 className="mt-2 font-display text-3xl font-bold text-ink sm:text-4xl">
+          Payments &amp; Cancellation
+        </h1>
+        <p className={p}>
+          {siteConfig.name} is a free open beta. This page summarises Section 8 of our{' '}
+          <a className={link} href="/legal/terms#refunds">Terms &amp; Conditions</a>, which remain the
+          binding text. If the two ever differ, the Terms apply.
+        </p>
+
+        <h2 className={h2}>1. No payments</h2>
+        <p className={p}>{BETA_NO_PAYMENTS_NOTICE}</p>
+
+        <h2 className={h2}>2. Credits</h2>
+        <p className={p}>{BETA_CREDITS_NOTICE}</p>
+
+        <h2 className={h2}>3. Questions</h2>
+        <p className={p}>
+          Write to <a href={`mailto:${SUPPORT_EMAIL}`} className={link}>{SUPPORT_EMAIL}</a>.
+        </p>
+      </>
+    );
+  }
   return (
     <>
       <p className="font-mono text-xs uppercase tracking-eyebrow text-ink-muted">

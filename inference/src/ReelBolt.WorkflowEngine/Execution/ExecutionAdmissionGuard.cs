@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using ReelBolt.Shared.Billing;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Tenancy;
 using ReelBolt.WorkflowEngine.Data;
@@ -32,6 +34,12 @@ public enum AdmissionRefusal
 
     /// <summary>This engine instance is already running (or admitting) this execution id. Decided by WorkflowExecutionRunner before the admission guard; not a platform deferral, never counted on executions_deferred.</summary>
     AlreadyRunningHere,
+
+    /// <summary>The organization, or the user who started the run, is suspended by a platform admin; the run stays queued.</summary>
+    AccountSuspended,
+
+    /// <summary>The suspension state could not be read; the run stays queued rather than being admitted unchecked.</summary>
+    SuspensionUnavailable,
 }
 
 /// <summary>The outcome of one admission check.</summary>
@@ -52,6 +60,8 @@ public readonly record struct AdmissionDecision(bool Admitted, AdmissionRefusal 
         AdmissionRefusal.OrganizationConcurrencyLimit => "organization_concurrency",
         AdmissionRefusal.SettingsUnavailable => "settings_unavailable",
         AdmissionRefusal.AlreadyRunningHere => "already_running_here",
+        AdmissionRefusal.AccountSuspended => "account_suspended",
+        AdmissionRefusal.SuspensionUnavailable => "suspension_unavailable",
         _ => "admitted",
     };
 }
@@ -88,6 +98,7 @@ public sealed class ExecutionAdmissionGuard
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ExecutionLeaseService? _leases;
     private readonly IOrganizationEntitlements? _entitlements;
+    private readonly bool _openBeta;
     private readonly ILogger<ExecutionAdmissionGuard> _logger;
 
     public ExecutionAdmissionGuard(
@@ -95,8 +106,10 @@ public sealed class ExecutionAdmissionGuard
         IServiceScopeFactory scopeFactory,
         ILogger<ExecutionAdmissionGuard> logger,
         ExecutionLeaseService? leases = null,
-        IOrganizationEntitlements? entitlements = null)
+        IOrganizationEntitlements? entitlements = null,
+        IOptions<OpenBetaOptions>? openBeta = null)
     {
+        _openBeta = openBeta?.Value.Enabled == true;
         _switches = switches;
         _scopeFactory = scopeFactory;
         _logger = logger;
@@ -139,6 +152,17 @@ public sealed class ExecutionAdmissionGuard
                 return Refuse(executionId, organizationId, AdmissionRefusal.PlatformInferencePaused);
             }
 
+            bool? suspended = await IsSuspendedAsync(executionId, organizationId, cancellationToken).ConfigureAwait(false);
+            if (suspended is null)
+            {
+                return Refuse(executionId, organizationId, AdmissionRefusal.SuspensionUnavailable);
+            }
+
+            if (suspended is true)
+            {
+                return Refuse(executionId, organizationId, AdmissionRefusal.AccountSuspended);
+            }
+
             AdmissionDecision? concurrency = await CheckOrganizationConcurrencyAsync(executionId, organizationId, cancellationToken).ConfigureAwait(false);
             if (concurrency is { } decision)
             {
@@ -147,6 +171,32 @@ public sealed class ExecutionAdmissionGuard
         }
 
         return AdmissionDecision.Admit;
+    }
+
+    private async Task<bool?> IsSuspendedAsync(Guid executionId, Guid organizationId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using IServiceScope scope = _scopeFactory.CreateScope();
+            WorkflowEngineDbContext? db = scope.ServiceProvider.GetService<WorkflowEngineDbContext>();
+            if (db is null)
+            {
+                return false;
+            }
+
+            Guid? initiator = await db.WorkflowExecutions.IgnoreQueryFilters().AsNoTracking()
+                .Where(e => e.Id == executionId).Select(e => e.InitiatedByUserId).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            return await ReelBolt.Shared.Billing.AccountSuspension.IsSuspendedAsync(db, organizationId, initiator, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not read the suspension state of organization {OrganizationId}; {Outcome}", organizationId, _openBeta ? "refusing admission" : "admitting the run");
+            return _openBeta ? null : false;
+        }
     }
 
     /// <summary>

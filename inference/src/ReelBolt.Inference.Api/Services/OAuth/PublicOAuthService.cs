@@ -1,3 +1,4 @@
+using ReelBolt.Shared.Billing;
 using Microsoft.EntityFrameworkCore;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Shared.Auth;
@@ -311,6 +312,8 @@ public sealed class PublicOAuthService(InferenceApiDbContext db, TimeProvider? t
             await db.SaveChangesAsync(ct);
             return (null, InvalidGrant());
         }
+        if (state == GrantState.Suspended)
+            return (null, new PublicOAuthError("access_denied", "This account or organization is suspended."));
         if (state != GrantState.Active)
             return (null, InvalidGrant());
 
@@ -559,6 +562,7 @@ public sealed class PublicOAuthService(InferenceApiDbContext db, TimeProvider? t
     {
         Active,
         Inactive,
+        Suspended,
         SessionsInvalidated
     }
 
@@ -572,6 +576,8 @@ public sealed class PublicOAuthService(InferenceApiDbContext db, TimeProvider? t
         bool orgActive = await db.Organizations.AsNoTracking()
             .AnyAsync(o => o.Id == organizationId && o.DeletedAt == null, ct);
         if (!orgActive) return GrantState.Inactive;
+        if (await AccountSuspension.IsSuspendedAsync(db, organizationId, userId, ct))
+            return GrantState.Suspended;
         bool member = await db.OrganizationMemberships.AsNoTracking()
             .AnyAsync(m => m.UserId == userId && m.OrganizationId == organizationId, ct);
         if (!member) return GrantState.Inactive;

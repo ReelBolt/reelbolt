@@ -2,7 +2,7 @@
 
 ReelBolt releases are published as container images on GitHub Container Registry, one per service, named
 `ghcr.io/reelbolt/reelbolt-<name>:<version>`. Running from them means nothing is compiled on your machine:
-Docker downloads the images and starts them. The current release is `0.6.0`. Alpha releases have no
+Docker downloads the images and starts them. The current release is `0.6.1`. Alpha releases have no
 `latest` tag, so always name the exact version.
 
 For a from-source install, or for hardening a public install, see
@@ -17,7 +17,7 @@ For a from-source install, or for hardening a public install, see
   from GitHub:
 
   ```bash
-  git clone --branch v0.6.0 https://github.com/ReelBolt/reelbolt.git
+  git clone --branch v0.6.1 https://github.com/ReelBolt/reelbolt.git
   cd reelbolt
   ```
 
@@ -33,7 +33,7 @@ Edit `.env`. These values have no default and the stack will not start without t
 
 | Variable | What to put |
 |----------|-------------|
-| `REELBOLT_IMAGE_TAG` | The release to run, for example `0.6.0` |
+| `REELBOLT_IMAGE_TAG` | The release to run, for example `0.6.1` |
 | `RABBITMQ_PASSWORD` | A long random value |
 | `SANDBOX_API_TOKEN` | A long random value (`openssl rand -hex 32`) |
 | `IMPORT_WORKER_TOKEN` | A long random value (`openssl rand -hex 32`) |
@@ -74,7 +74,7 @@ Every published image is signed with keyless signing from the release workflow. 
 cosign verify \
   --certificate-identity-regexp '^https://github\.com/ReelBolt/reelbolt/\.github/workflows/image-release\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  ghcr.io/reelbolt/reelbolt-go-api:0.6.0
+  ghcr.io/reelbolt/reelbolt-go-api:0.6.1
 ```
 
 Replace `go-api` with any image name: `go-api`, `inference-api`, `docs-site`, `workflow-engine`, `web`, `site`,
@@ -102,7 +102,7 @@ The images include GPL-licensed programs, for example FFmpeg and poppler. The wr
 corresponding source is in every image at `/licenses/GPL-SOURCE-OFFER.md`:
 
 ```bash
-docker run --rm --entrypoint cat ghcr.io/reelbolt/reelbolt-sandbox-runtime:0.6.0 /licenses/GPL-SOURCE-OFFER.md
+docker run --rm --entrypoint cat ghcr.io/reelbolt/reelbolt-sandbox-runtime:0.6.1 /licenses/GPL-SOURCE-OFFER.md
 ```
 
 The licences of all bundled components are listed in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).

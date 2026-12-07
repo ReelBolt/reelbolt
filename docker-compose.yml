@@ -519,6 +519,8 @@ services:
       # /api/v1/billing endpoint answers 404. Paddle values are SECRETS in the cloud (docs/secrets.md).
       Billing__Enabled: ${BILLING_ENABLED:-false}
       OpenBeta__Enabled: ${OPEN_BETA_ENABLED:-false}
+      OpenBeta__ComputeSecondsPerDay: ${OPEN_BETA_COMPUTE_SECONDS_PER_DAY:-7200}
+      OpenBeta__UploadBytesPerDay: ${OPEN_BETA_UPLOAD_BYTES_PER_DAY:-5368709120}
       Providers__PlatformServesCustomers: ${PLATFORM_PROVIDERS_FOR_CUSTOMERS:-true}
       Providers__PlatformOrgAllowlist: ${PLATFORM_PROVIDER_ORG_ALLOWLIST:-}
       # Recipe marketplace (docs/marketplace.md "Before switching it on"). Off by default: every marketplace
@@ -811,6 +813,8 @@ services:
       # Off by default, exactly like the API, so self-host is unchanged.
       Billing__Enabled: ${BILLING_ENABLED:-false}
       OpenBeta__Enabled: ${OPEN_BETA_ENABLED:-false}
+      OpenBeta__ComputeSecondsPerDay: ${OPEN_BETA_COMPUTE_SECONDS_PER_DAY:-7200}
+      OpenBeta__UploadBytesPerDay: ${OPEN_BETA_UPLOAD_BYTES_PER_DAY:-5368709120}
       Providers__PlatformServesCustomers: ${PLATFORM_PROVIDERS_FOR_CUSTOMERS:-true}
       Providers__PlatformOrgAllowlist: ${PLATFORM_PROVIDER_ORG_ALLOWLIST:-}
       # Recipe marketplace (docs/marketplace.md "Before switching it on"). Off by default: every marketplace
@@ -1103,6 +1107,9 @@ services:
       MARKETING_RELAY_PER_DOMAIN_PER_HOUR: ${MARKETING_RELAY_PER_DOMAIN_PER_HOUR:-30}
       MARKETING_RELAY_GLOBAL_PER_HOUR: ${MARKETING_RELAY_GLOBAL_PER_HOUR:-100}
       SIGNUP_ENABLED: ${SIGNUP_ENABLED:-false}
+      SIGNUP_INVITE_ONLY: ${SIGNUP_INVITE_ONLY:-false}
+      OPEN_BETA_ENABLED: ${OPEN_BETA_ENABLED:-false}
+      OPEN_BETA_MAX_TEAM_ORGS: ${OPEN_BETA_MAX_TEAM_ORGS:-3}
       # New-user funnel (docs/design/new-user-funnel.md section 7): record the campaign labels and
       # the landing path a signup request itself carries (no cookie) on the new account, as
       # capture = 'url', and let both travel through a Google or GitHub sign-in. Off by default:
@@ -1349,6 +1356,9 @@ services:
       - FORCE_HTTPS=${FORCE_HTTPS:-false}
       # Cloud-only knobs (docs/tls.md); every default reproduces the single-host stack.
       - REAL_IP_FROM_CLOUDFLARE=${REAL_IP_FROM_CLOUDFLARE:-false}
+      # Open beta: per-address rate limit on explicit downloads and exports (docs/open-beta.md). Read at container
+      # creation, so changing it needs `docker compose up -d --force-recreate nginx`.
+      - OPEN_BETA_ENABLED=${OPEN_BETA_ENABLED:-false}
       # The storage (R2/S3) origin the browser fetches media from; named in the report-only
       # Content-Security-Policy (media-src, connect-src). Empty = omitted. docs/tls.md "Security headers".
       - MINIO_PUBLIC_ENDPOINT=${MINIO_PUBLIC_ENDPOINT:-}

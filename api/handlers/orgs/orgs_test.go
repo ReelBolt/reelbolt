@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ReelBolt/reelbolt/config"
 	"github.com/ReelBolt/reelbolt/middleware"
 	"github.com/ReelBolt/reelbolt/models"
 	"github.com/ReelBolt/reelbolt/services"
@@ -766,4 +767,34 @@ func TestInviteMailFailureLogsNoAddress(t *testing.T) {
 	if out := buf.String(); strings.Contains(out, "@") || !strings.Contains(out, "rcpt=") || !strings.Contains(out, "550") {
 		t.Fatalf("log: %s", out)
 	}
+}
+
+func TestCreateOrg_OpenBetaCapsOwnedTeamOrgs(t *testing.T) {
+	oldCfg, oldCreate := config.Cfg, createCappedTeamOrg
+	t.Cleanup(func() { config.Cfg, createCappedTeamOrg = oldCfg, oldCreate })
+	config.Cfg.OpenBetaEnabled = true
+	config.Cfg.OpenBetaMaxTeamOrgs = 2
+	capped := false
+	createCappedTeamOrg = func(_ context.Context, userID uuid.UUID, name string, max int) (*models.Organization, error) {
+		if max != 2 {
+			t.Fatalf("cap passed to the store = %d", max)
+		}
+		if capped {
+			return nil, services.ErrTeamOrgLimit
+		}
+		return &models.Organization{ID: uuid.New(), Name: name, Kind: models.OrgKindTeam}, nil
+	}
+
+	tm := newTeam()
+	want(t, tm.f.do(tm.member, "POST", "/api/v1/orgs", `{"name":"One more"}`), 201)
+
+	capped = true
+	rec := tm.f.do(tm.member, "POST", "/api/v1/orgs", `{"name":"Too many"}`)
+	want(t, rec, 409)
+	if !strings.Contains(rec.Body.String(), "ORG_LIMIT_REACHED") {
+		t.Fatalf("body %s", rec.Body)
+	}
+
+	config.Cfg.OpenBetaEnabled = false
+	want(t, tm.f.do(tm.member, "POST", "/api/v1/orgs", `{"name":"Beta off"}`), 201)
 }

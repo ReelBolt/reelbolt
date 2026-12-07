@@ -9,11 +9,12 @@
 // The English text prevails; the Italian is a translation provided for convenience. Clauses are numbered 15.1-15.11 and the
 // appendices A and B; the sub-processor and measure rows are the same in both languages.
 
+import { OPEN_BETA, OPEN_BETA_LEGAL_DATE, OPEN_BETA_LEGAL_DATE_IT, OPEN_BETA_LEGAL_VERSION } from './legal-placeholders.ts';
 
 /** Same value as the legal_documents Privacy version this text ships with. Only the label on the DPA page reads it: no acceptance, seeder or migration does. */
-export const DPA_VERSION = '2026-11-30';
-export const DPA_EFFECTIVE_DATE = 'November 30th, 2026';
-export const DPA_EFFECTIVE_DATE_IT = '30 novembre 2026';
+export const DPA_VERSION = OPEN_BETA ? OPEN_BETA_LEGAL_VERSION : '2026-11-30';
+export const DPA_EFFECTIVE_DATE = OPEN_BETA ? OPEN_BETA_LEGAL_DATE : 'November 30th, 2026';
+export const DPA_EFFECTIVE_DATE_IT = OPEN_BETA ? OPEN_BETA_LEGAL_DATE_IT : '30 novembre 2026';
 
 export type DpaLanguage = 'en' | 'it';
 
@@ -235,5 +236,54 @@ export const DPA_IT: DpaTexts = {
   ],
 };
 
-export const DPA_TEXTS: Record<DpaLanguage, DpaTexts> = { en: DPA_EN, it: DPA_IT };
+const OPEN_BETA_CLAUSE_TEXT: Record<DpaLanguage, Record<string, string>> = {
+  en: {
+    '15.4': "The processing lasts as long as the Client has an account. When the account is closed, clause 15.9 applies.",
+    '15.6':
+      'The Client gives general authorisation to the sub-processors listed in Appendix A. The Provider ' +
+      'announces changes to the list at least 30 days in advance, by updating its privacy notice; the ' +
+      'Client may object on data-protection grounds and, if no solution is found, stop using the service and ' +
+      'delete the account. The Provider imposes obligations on sub-processors equivalent to those of this agreement.',
+    '15.9':
+      'When the account is closed, the Client may download its content for the retention period stated in the ' +
+      'Privacy Policy; after that the Provider deletes it, unless the law requires otherwise. On written request, ' +
+      'the Provider confirms that deletion has taken place.',
+    '15.11':
+      "If the Client connects its own account or key with an AI provider, the key is stored encrypted and the data " +
+      'sent to that provider is processed under the direct agreement between the Client and that provider, which ' +
+      'is not a sub-processor of the Provider. Automatic safety checks still use the providers chosen by the Provider.',
+  },
+  it: {
+    '15.4': "Il trattamento dura quanto l'account del Cliente. Alla chiusura dell'account si applica il punto 15.9.",
+    '15.6':
+      "Il Cliente autorizza in via generale i sub-responsabili elencati nell'Appendice A. Il Fornitore comunica le " +
+      "modifiche all'elenco con almeno 30 giorni di preavviso, aggiornando la propria informativa privacy; il " +
+      "Cliente può opporsi per motivi legati alla protezione dei dati e, se non si trova una soluzione, smettere di " +
+      "usare il servizio e cancellare l'account. Il Fornitore impone ai sub-responsabili obblighi equivalenti a quelli di questo accordo.",
+    '15.9':
+      "Alla chiusura dell'account il Cliente può scaricare i propri contenuti per il periodo di conservazione indicato " +
+      "nell'informativa privacy; poi il Fornitore li cancella, salvo obblighi di legge. Su richiesta scritta, il " +
+      "Fornitore conferma l'avvenuta cancellazione.",
+    '15.11':
+      "Se il Cliente collega un proprio account o una propria chiave di un fornitore di AI, la chiave è conservata " +
+      "cifrata e i dati inviati a quel fornitore sono trattati in base all'accordo diretto tra il Cliente e quel " +
+      "fornitore, che non è un sub-responsabile del Fornitore. I controlli automatici di sicurezza usano comunque i fornitori scelti dal Fornitore.",
+  },
+};
+
+function forOpenBeta(texts: DpaTexts, lang: DpaLanguage): DpaTexts {
+  if (!OPEN_BETA) return texts;
+  const replacements = OPEN_BETA_CLAUSE_TEXT[lang];
+  return {
+    ...texts,
+    clauses: texts.clauses.map((clause) =>
+      replacements[clause.id] ? { ...clause, text: replacements[clause.id] } : clause,
+    ),
+  };
+}
+
+export const DPA_TEXTS: Record<DpaLanguage, DpaTexts> = {
+  en: forOpenBeta(DPA_EN, 'en'),
+  it: forOpenBeta(DPA_IT, 'it'),
+};
 

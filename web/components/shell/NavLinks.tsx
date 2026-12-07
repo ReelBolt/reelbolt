@@ -40,6 +40,8 @@ import { useAuth } from '@/lib/hooks/use-auth';
 import { canOpenPartnerWorkspace } from '@/lib/affiliates/partner-roles';
 import { usePartnerOverview } from '@/lib/hooks/use-partner-workspace';
 import { useAvatarLibraryAvailable } from '@/lib/hooks/use-avatar-library';
+import { useBillingSummary } from '@/lib/hooks/use-billing';
+import { isOpenBetaSummary } from '@/lib/utils/billing';
 import classes from './chrome.module.css';
 import { useT, msg, type Msg } from '@/i18n';
 
@@ -133,6 +135,8 @@ const orgLinks: NavItem[] = [
 ];
 
 const PARTNERS_HREF = '/admin/partners';
+const PLAN_ONLY_HREFS: ReadonlySet<string> = new Set(['/settings/billing', '/admin/billing', '/admin/promotions']);
+const USAGE_OVERVIEW_ITEM: NavItem = { label: 'Usage overview', href: '/admin/usage-overview', icon: IconChartBar };
 const PARTNER_WORKSPACE_ITEM: NavItem = { label: msg('shell.nav.partner'), href: '/partner', icon: IconHeartHandshake };
 
 // Platform group (A15-UI: renamed from "Admin"): platform-wide administration, shown only
@@ -281,10 +285,12 @@ export function NavLinks({
   const { data: partnerOverview } = usePartnerOverview(affiliatesEnabled && partnerRoleAllowed);
   const showPartner = affiliatesEnabled && partnerRoleAllowed && partnerOverview !== undefined;
   const avatarLibrary = useAvatarLibraryAvailable();
+  const openBeta = isOpenBetaSummary(useBillingSummary().data);
   const sectionIdPrefix = useId();
   const text = (label: string | Msg) => (typeof label === 'string' ? label : t.msg(label));
 
   const sections = useMemo(() => {
+    const visible = (links: NavItem[]) => (openBeta ? links.filter((link) => !PLAN_ONLY_HREFS.has(link.href)) : links);
     const list: NavSection[] = [{
       id: 'more',
       label: msg('shell.nav.sectionMore'),
@@ -293,7 +299,7 @@ export function NavLinks({
       id: 'settings',
       label: msg('shell.nav.sectionSettings'),
       items: [
-        ...(avatarLibrary ? settingsLinks : settingsLinks.filter((link) => link.href !== AVATAR_LIBRARY_HREF)),
+        ...visible(avatarLibrary ? settingsLinks : settingsLinks.filter((link) => link.href !== AVATAR_LIBRARY_HREF)),
         ...(showPartner ? [PARTNER_WORKSPACE_ITEM] : []),
       ],
     }];
@@ -304,9 +310,12 @@ export function NavLinks({
         items: publicApiEnabled ? orgLinks : orgLinks.filter((link) => link.href !== '/org/api-keys'),
       });
     }
-    if (isPlatformAdmin) list.push({ id: 'platform', label: 'Platform', items: affiliatesEnabled ? platformLinks : platformLinks.filter((link) => link.href !== PARTNERS_HREF) });
+    if (isPlatformAdmin) {
+      const platformItems = affiliatesEnabled ? platformLinks : platformLinks.filter((link) => link.href !== PARTNERS_HREF);
+      list.push({ id: 'platform', label: 'Platform', items: openBeta ? [...visible(platformItems), USAGE_OVERVIEW_ITEM] : platformItems });
+    }
     return list;
-  }, [isOrgAdmin, isPlatformAdmin, publicApiEnabled, affiliatesEnabled, avatarLibrary, showPartner]);
+  }, [isOrgAdmin, isPlatformAdmin, publicApiEnabled, affiliatesEnabled, avatarLibrary, showPartner, openBeta]);
 
   /**
    * Only EXPLICIT choices are stored; an absent key means "no opinion", which sectionOpen resolves

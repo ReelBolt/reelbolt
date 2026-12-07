@@ -1,0 +1,19 @@
+{
+  "home": {
+    "2": {
+      "a": "Most videos start from footage you already shot, which ReelBolt edits into a finished cut. Software teams can also start from their product’s code, with no footage at all. Generated video can add clips and b-roll you never shot. ReelBolt does not make a video from a text prompt alone or from photos alone."
+    },
+    "5": {
+      "a": "A reviewer agent scores every draft against the brief before you see it, and drafts that fall short go back through production. With editing rooms, several AI editors and a director also weigh the big decisions before the cut is made."
+    },
+    "6": {
+      "a": "On the hosted service, your projects, footage and finished videos stay in your workspace, and the AI services only receive what a job needs. You bring your own AI provider keys and choose which model each agent uses. The code is open source, so you can also run the whole platform on your own infrastructure."
+    },
+    "8": {
+      "a": "Yes. A shot director plans short clips such as cutaways, a cold open or an end card, and they are generated under a spending cap you set, with your own AI provider keys. Your provider bills you for the generation, and the estimate shows the most a run can use before you start."
+    },
+    "12": {
+      "a": "It is built for short videos, about a minute and a half or less. It does not make long presenter videos or image carousels, and it cannot yet re-cut a finished video into another shape. Several different shots make a real edit, while one long take can only be trimmed. ReelBolt is a free open beta, so expect rough edges."
+    }
+  }
+}

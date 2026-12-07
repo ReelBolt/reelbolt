@@ -1,0 +1,79 @@
+{
+  "page": {
+    "support": "Nessuna carta richiesta.",
+    "make": {
+      "intro": "Tutto quello che vedi qui esiste già ed è incluso nella open beta gratuita. Prima di ogni esecuzione vedi una stima.",
+      "gate": {
+        "trial": "Open beta gratuita",
+        "paid": "Open beta gratuita"
+      },
+      "resolutionTier": "fino a {resolution}",
+      "pricing": "Sulla open beta gratuita"
+    },
+    "final": {
+      "bodySignup": "Crea uno spazio di lavoro gratuito, carica le tue clip e guarda il primo montaggio. Nessuna carta richiesta.",
+      "pricing": "Sulla open beta gratuita"
+    }
+  },
+  "costFaq": {
+    "a": "Per iniziare niente, e non serve una carta. ReelBolt è una open beta gratuita. Porti le tue chiavi di un provider AI e il provider ti fattura direttamente quello che usi. I limiti sono nella pagina della open beta gratuita."
+  },
+  "capabilities": {
+    "thumbnail": {
+      "description": "Un'immagine di copertina presa dal tuo video, con sopra un titolo. È un'esecuzione piccola, e la stima la mostra prima che tu inizi."
+    },
+    "ownProvider": {
+      "description": "Collega le tue chiavi di un provider e scegli il modello usato da ogni agente. Quell'utilizzo lo fattura il tuo provider, non ReelBolt."
+    },
+    "fullResolution": {
+      "title": "Senza filigrana",
+      "description": "Esportazioni senza filigrana: {tiers}."
+    }
+  },
+  "items": {
+    "creator": {
+      "seo": {
+        "description": "Carica le clip della settimana e ricevi un primo montaggio senza tempi morti, con sottotitoli, miniatura e testo del post. Scopri cosa funziona nella open beta gratuita e cosa ancora no."
+      },
+      "faq": {
+        "2": {
+          "a": "Non c'è una libreria musicale integrata. Puoi caricare un brano di cui hai i diritti e ReelBolt lo mixa sotto il montaggio. Generare un brano o un effetto sonoro da una descrizione funziona con le tue chiavi di un provider AI."
+        }
+      }
+    },
+    "business": {
+      "faq": {
+        "1": {
+          "a": "Non partendo solo da un testo. ReelBolt monta le clip che hai girato tu, e nessuna ricetta crea un video partendo solo da un testo o solo da foto. Per iniziare basta qualche clip fatta con il telefono. Le clip generate dall'AI si possono aggiungere con le tue chiavi di un provider AI."
+        }
+      }
+    },
+    "nonprofit": {
+      "seo": {
+        "description": "Trasforma le clip dell'evento o dell'intervista in una storia con voce narrante e sottotitoli o in un video di testimonianza. Scopri cosa funziona nella open beta gratuita."
+      },
+      "faq": {
+        "1": {
+          "a": "Non c'è nulla da scontare: ReelBolt è una open beta gratuita. Cosa include e i limiti sono nella pagina della open beta gratuita."
+        }
+      }
+    },
+    "software": {
+      "faq": {
+        "1": {
+          "a": "Sì. Porti le tue chiavi di un provider AI e scegli il modello usato da ogni agente. Quell'utilizzo lo fattura direttamente il tuo provider, non ReelBolt."
+        },
+        "2": {
+          "a": "Sì. Collega Claude Code al tuo spazio di lavoro e può fare quello che fa l'assistente nell'app. Claude Code ti chiede conferma prima di un passaggio che modifica qualcosa."
+        }
+      }
+    },
+    "agency": {
+      "faq": {
+        "2": {
+          "a": "Sì. Uno spazio di lavoro del team contiene i progetti, le riprese e la cronologia delle esecuzioni, con ruoli per proprietari, amministratori e membri, e inviti al posto delle password condivise."
+        }
+      }
+    }
+  }
+}

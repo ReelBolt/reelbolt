@@ -10,7 +10,7 @@ import { ALPHA_NOTICE, SIGNUP_PATH, productVersion, siteCtas, siteConfig } from 
 // `AlphaBanner.tsx` renders this same constant rather than a second copy of the sentence.
 
 test('the shipped version is the pinned alpha literal', () => {
-  assert.equal(productVersion, '0.6.0');
+  assert.equal(productVersion, '0.6.1');
 });
 
 test('the alpha notice names the version and the early-access state', () => {
