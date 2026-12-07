@@ -1,0 +1,30 @@
+{
+  "hero": {
+    "intro": "Open source under AGPL-3.0. Run it on your own machine for free, or let us host it. Version {version} is a free open beta, so expect rough edges."
+  },
+  "compare": {
+    "note": "Hosted adds what is not code: managed servers and support. For what the hosted beta includes, see the <link>free open beta page</link>.",
+    "rows": {
+      "cost": {
+        "hosted": "Free open beta.",
+        "hostedNote": "See the free open beta page for what it includes."
+      },
+      "providers": {
+        "hosted": "You bring your own AI provider keys."
+      },
+      "support": {
+        "hosted": "By email."
+      }
+    }
+  },
+  "faq": {
+    "items": {
+      "1": {
+        "a": "Hosted means no setup. You bring your own AI provider keys, and support comes by email. Self-hosting means you run everything yourself and get community help through GitHub issues."
+      },
+      "3": {
+        "a": "It is a free open beta and this is the first open-source release, so expect rough edges and changes between versions. If you need something steady today, the hosted service is the safer path."
+      }
+    }
+  }
+}

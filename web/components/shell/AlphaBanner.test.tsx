@@ -26,7 +26,7 @@ import {
 // The one pinned sentence, written out whole (em dash U+2014) rather than rebuilt from parts, so a
 // change to the notice fails here instead of silently following the source.
 const PINNED_NOTICE =
-  'ReelBolt 0.6.0 — public alpha. Expect rough edges; things may change.';
+  'ReelBolt 0.6.1 — public alpha. Expect rough edges; things may change.';
 
 // MantineProvider reads the colour scheme through matchMedia, which jsdom does not implement.
 Object.defineProperty(window, 'matchMedia', {
@@ -77,7 +77,7 @@ describe('AlphaBanner', () => {
   });
 
   it('takes its version from web/lib/version.ts', () => {
-    expect(PRODUCT_VERSION).toBe('0.6.0');
+    expect(PRODUCT_VERSION).toBe('0.6.1');
     renderBanner();
     expect(screen.getByTestId('alpha-banner').textContent).toContain(PRODUCT_VERSION);
   });
@@ -89,7 +89,7 @@ describe('AlphaBanner', () => {
 
   it('scopes the stored key by the notice version, on the shipped base key', () => {
     expect(ALPHA_DISMISSED_KEY).toBe('reelbolt.alpha-banner.dismissed');
-    expect(alphaDismissalKey('0.6.0')).toBe(`${ALPHA_DISMISSED_KEY}:0.6.0`);
+    expect(alphaDismissalKey('0.6.1')).toBe(`${ALPHA_DISMISSED_KEY}:0.6.1`);
   });
 
   it('dismisses for the device, not the session', () => {

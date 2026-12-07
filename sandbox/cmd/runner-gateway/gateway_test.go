@@ -75,6 +75,17 @@ func (f *fakeStore) revoke(id string) {
 	f.devices[id] = device
 }
 
+func (f *fakeStore) suspend(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	device, ok := f.devices[id]
+	if !ok {
+		return
+	}
+	device.Suspended = true
+	f.devices[id] = device
+}
+
 func (f *fakeStore) touchCount(id string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -789,6 +800,11 @@ func TestRefusals(t *testing.T) {
 		{
 			name: "revoked device", metric: "revoked_device", code: protocol.CloseUnauthenticated,
 			prepare: func(tg *testGateway, r *runner) { tg.store.revoke(r.deviceID) },
+			frame:   signedHello,
+		},
+		{
+			name: "suspended account", metric: "account_suspended", code: protocol.CloseForbidden,
+			prepare: func(tg *testGateway, r *runner) { tg.store.suspend(r.deviceID) },
 			frame:   signedHello,
 		},
 		{

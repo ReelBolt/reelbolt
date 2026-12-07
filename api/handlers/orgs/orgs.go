@@ -252,6 +252,8 @@ func (h *Handler) listOrgs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+var createCappedTeamOrg = services.CreateTeamOrgCapped
+
 func (h *Handler) createOrg(w http.ResponseWriter, r *http.Request) {
 	c, ok := callerOf(w, r)
 	if !ok {
@@ -266,7 +268,17 @@ func (h *Handler) createOrg(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "name is required (1-100 characters)")
 		return
 	}
-	org, err := h.Store.CreateTeamOrg(r.Context(), c.userID, name)
+	var org *models.Organization
+	var err error
+	if config.Cfg.OpenBetaEnabled && config.Cfg.OpenBetaMaxTeamOrgs > 0 {
+		org, err = createCappedTeamOrg(r.Context(), c.userID, name, config.Cfg.OpenBetaMaxTeamOrgs)
+		if errors.Is(err, services.ErrTeamOrgLimit) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "ORG_LIMIT_REACHED"})
+			return
+		}
+	} else {
+		org, err = h.Store.CreateTeamOrg(r.Context(), c.userID, name)
+	}
 	if err != nil {
 		serverError(w, "failed to create organization", err)
 		return

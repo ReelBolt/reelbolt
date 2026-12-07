@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Alert, Button, Group, Text } from '@mantine/core';
 import { IconLock } from '@tabler/icons-react';
 import { useBillingSummary } from '@/lib/hooks/use-billing';
+import { isOpenBetaSummary } from '@/lib/utils/billing';
 import { planFeatureMsg } from '@/lib/utils/plan-refusal';
 import { useT } from '@/i18n';
 import { emitUpgradeEvent, useUpgradePromptShown } from '@/lib/telemetry';
@@ -31,8 +32,9 @@ export interface UpgradeCalloutProps {
 export function UpgradeCallout({ feature, plan, compact = false, testId = 'upgrade-callout' }: UpgradeCalloutProps) {
   const t = useT('billing.upgrade');
   const { data } = useBillingSummary();
-  useUpgradePromptShown('plan_gate', !!data);
-  if (!data) return null;
+  const openBeta = isOpenBetaSummary(data);
+  useUpgradePromptShown('plan_gate', !!data && !openBeta);
+  if (!data || openBeta) return null;
 
   const fromSummary = feature ? data.entitlements?.unlocks?.find((u) => u.feature === feature) : undefined;
   const planName = plan?.name ?? fromSummary?.planName ?? null;

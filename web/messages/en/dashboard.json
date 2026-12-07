@@ -86,7 +86,30 @@
     "optional": "optional",
     "available": "Provider available",
     "prompt": "Help me finish setting up inference providers. Missing defaults: {missing}.",
-    "ask": "Ask the assistant how"
+    "ask": "Ask the assistant how",
+    "needs": {
+      "title": "What you need for what",
+      "minimum": {
+        "goal": "The minimum for useful results",
+        "what": "Chat, Transcription and Vision."
+      },
+      "narration": {
+        "goal": "Narration",
+        "what": "Speech synthesis."
+      },
+      "avatars": {
+        "goal": "Avatars",
+        "what": "Image edit and lip sync."
+      },
+      "broll": {
+        "goal": "AI b-roll",
+        "what": "Video generation."
+      },
+      "music": {
+        "goal": "Music and sound effects",
+        "what": "A fal.ai music and sound effect model."
+      }
+    }
   },
   "firstVideo": {
     "header": "{material, select, idea {Five short clips from your phone are enough for a first cut. Your shot list is ready.} code {You built it. Now show it in a video.} other {{persona, select, creator {The footage is already on your phone. Get a first cut while you plan the next video.} business {You did not start this to become a video editor. Your first video starts here.} educator {Your best lessons deserve a shorter cut. Record the point in a few short takes and get a tight clip.} nonprofit {You have the stories and the clips. Tell the first one.} software {You shipped it. Now show it in a video.} agency {First cuts should not eat the margin. Start one here.} other {You have a story. Make the video.}}}}",

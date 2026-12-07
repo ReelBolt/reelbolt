@@ -25,7 +25,8 @@ public sealed class MarketplaceBadRequestException : Exception
 public sealed partial class MarketplacePublicQuery(
     InferenceApiDbContext db,
     IRecipeSearch search,
-    IOptionsSnapshot<MarketplaceOptions> options)
+    IOptionsSnapshot<MarketplaceOptions> options,
+    IOptions<ReelBolt.Shared.Billing.OpenBetaOptions>? openBeta = null)
 {
     public const int DefaultLimit = 24;
     public const int MaxLimit = 50;
@@ -296,14 +297,8 @@ public sealed partial class MarketplacePublicQuery(
         }
     }
 
-    private static string CostNote(string costClass) => costClass switch
-    {
-        AppCostClass.NoCredits => "Running this recipe does not use credits.",
-        AppCostClass.UsesCredits => "Running this recipe uses credits.",
-        AppCostClass.UsesCreditsAndVoice => "Running this recipe uses credits and needs a voice.",
-        AppCostClass.UsesCreditsAndAiShots => "Running this recipe uses credits and generates AI shots.",
-        _ => ""
-    };
+    private string CostNote(string costClass) =>
+        ReelBolt.Shared.Billing.OpenBetaWording.RecipeCostNote(costClass, openBeta?.Value.Enabled == true);
 
     private static string Humanize(string pascal) => WordBoundary().Replace(pascal, " ");
 

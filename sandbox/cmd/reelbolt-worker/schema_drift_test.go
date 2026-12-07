@@ -116,3 +116,22 @@ func itoa(n int) string {
 	}
 	return string(digits)
 }
+
+func TestSmokeSuspensionSchemaMatchesTheGateways(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("..", "runner-gateway", "devices_integration_test.go"))
+	if err != nil {
+		t.Fatalf("read the gateway's device-registry DDL: %v", err)
+	}
+	smoke, err := os.ReadFile(filepath.Join("..", "..", "scripts", "runner-smoke-suspension-schema.sql"))
+	if err != nil {
+		t.Fatalf("read the suspension schema: %v", err)
+	}
+	flatten := func(sql string) string {
+		return strings.ReplaceAll(strings.Join(strings.Fields(strings.ReplaceAll(stripSQLComments(sql), "IF NOT EXISTS ", "")), " "), ";", "")
+	}
+	want := flatten(extractRawString(t, string(source), "const suspensionTablesDDL = "))
+	got := flatten(string(smoke))
+	if want != got {
+		t.Fatalf("sandbox/scripts/runner-smoke-suspension-schema.sql has diverged from suspensionTablesDDL in runner-gateway/devices_integration_test.go:\n  gateway: %s\n  smoke:   %s", want, got)
+	}
+}

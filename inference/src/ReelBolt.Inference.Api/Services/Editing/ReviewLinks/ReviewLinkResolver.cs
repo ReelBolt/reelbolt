@@ -1,3 +1,4 @@
+using ReelBolt.Shared.Billing;
 using Microsoft.EntityFrameworkCore;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.Auth;
@@ -59,6 +60,7 @@ public sealed class ReviewLinkResolver(InferenceApiDbContext db, ReviewRenderRes
         ApplicationUser? creator = await db.ApplicationUsers.AsNoTracking()
             .FirstOrDefaultAsync(u => u.Id == link.CreatedByUserId, ct);
         if (creator is null || creator.DeletionRequestedAt is not null) return null;
+        if (await AccountSuspension.IsSuspendedAsync(db, link.OrganizationId, creator.Id, ct)) return null;
 
         OrganizationMembership? membership = await db.OrganizationMemberships.IgnoreQueryFilters(Tenant).AsNoTracking()
             .FirstOrDefaultAsync(m => m.OrganizationId == link.OrganizationId && m.UserId == creator.Id, ct);

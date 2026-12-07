@@ -114,6 +114,9 @@ func (g *gateway) handshakeDevice(ctx context.Context, hello protocol.HelloPaylo
 		return nil, refuse(protocol.CloseUnauthenticated, "revoked_device",
 			"device was revoked at %s", device.RevokedAt.UTC().Format(time.RFC3339))
 	}
+	if device.Suspended {
+		return nil, refuse(protocol.CloseForbidden, "account_suspended", "the organisation or the user who paired this device is suspended")
+	}
 	if device.PublicKey == "" {
 		return nil, refuse(protocol.CloseUnauthenticated, "no_public_key", "device has no registered public key")
 	}

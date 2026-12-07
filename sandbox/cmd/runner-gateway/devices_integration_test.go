@@ -33,9 +33,15 @@ CREATE TABLE runner_devices (
 	runner_version text NULL,
 	last_seen_at timestamp with time zone NULL,
 	revoked_at timestamp with time zone NULL,
+	created_by_user_id uuid NULL,
 	created_at timestamp with time zone NOT NULL DEFAULT now(),
 	CONSTRAINT ck_runner_devices_org_or_pool CHECK (kind = 'CloudPool' OR organization_id IS NOT NULL)
 )
+`
+
+const suspensionTablesDDL = `
+CREATE TABLE organizations (id uuid PRIMARY KEY, suspended_at timestamp with time zone NULL);
+CREATE TABLE application_users (id uuid PRIMARY KEY, is_admin boolean NOT NULL DEFAULT false, suspended_at timestamp with time zone NULL)
 `
 
 // TestPostgresDeviceStore exercises the gateway's raw SQL against a real
@@ -65,14 +71,17 @@ func TestPostgresDeviceStore(t *testing.T) {
 		t.Fatalf("ping: %v", err)
 	}
 
-	if _, err := store.pool.Exec(ctx, "DROP TABLE IF EXISTS runner_devices"); err != nil {
+	if _, err := store.pool.Exec(ctx, "DROP TABLE IF EXISTS runner_devices, organizations, application_users"); err != nil {
 		t.Fatalf("drop: %v", err)
 	}
 	if _, err := store.pool.Exec(ctx, runnerDevicesDDL); err != nil {
 		t.Fatalf("create: %v", err)
 	}
+	if _, err := store.pool.Exec(ctx, suspensionTablesDDL); err != nil {
+		t.Fatalf("create suspension tables: %v", err)
+	}
 	t.Cleanup(func() {
-		if _, err := store.pool.Exec(context.Background(), "DROP TABLE IF EXISTS runner_devices"); err != nil {
+		if _, err := store.pool.Exec(context.Background(), "DROP TABLE IF EXISTS runner_devices, organizations, application_users"); err != nil {
 			t.Logf("drop runner_devices: %v", err)
 		}
 	})
@@ -123,6 +132,50 @@ func TestPostgresDeviceStore(t *testing.T) {
 		if device.Name != "study-mac-mini" {
 			t.Errorf("name = %q", device.Name)
 		}
+	})
+
+	t.Run("LookupDevice reports suspension of the organization or the approving user, never for an admin", func(t *testing.T) {
+		const (
+			userID  = "a1a1a1a1-2b4c-4d8e-9a10-6e5f7b8c9d01"
+			adminID = "a1a1a1a1-2b4c-4d8e-9a10-6e5f7b8c9d02"
+		)
+		exec := func(q string, args ...any) {
+			t.Helper()
+			if _, err := store.pool.Exec(ctx, q, args...); err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+		}
+		suspended := func() bool {
+			t.Helper()
+			device, err := store.LookupDevice(ctx, desktopID)
+			if err != nil {
+				t.Fatalf("LookupDevice: %v", err)
+			}
+			return device.Suspended
+		}
+		exec("INSERT INTO organizations (id) VALUES ($1::uuid)", orgID)
+		exec("INSERT INTO application_users (id) VALUES ($1::uuid)", userID)
+		exec("INSERT INTO application_users (id, is_admin, suspended_at) VALUES ($1::uuid, true, now())", adminID)
+		exec("UPDATE runner_devices SET created_by_user_id = $1::uuid WHERE id = $2::uuid", userID, desktopID)
+		if suspended() {
+			t.Fatal("a healthy device reports suspended")
+		}
+		exec("UPDATE organizations SET suspended_at = now() WHERE id = $1::uuid", orgID)
+		if !suspended() {
+			t.Fatal("a suspended organization must suspend its devices")
+		}
+		exec("UPDATE organizations SET suspended_at = NULL WHERE id = $1::uuid", orgID)
+		exec("UPDATE application_users SET suspended_at = now() WHERE id = $1::uuid", userID)
+		if !suspended() {
+			t.Fatal("a suspended approving user must suspend the device")
+		}
+		exec("UPDATE runner_devices SET created_by_user_id = $1::uuid WHERE id = $2::uuid", adminID, desktopID)
+		exec("UPDATE organizations SET suspended_at = now() WHERE id = $1::uuid", orgID)
+		if suspended() {
+			t.Fatal("a platform admin is exempt")
+		}
+		exec("UPDATE organizations SET suspended_at = NULL WHERE id = $1::uuid", orgID)
+		exec("UPDATE runner_devices SET created_by_user_id = NULL WHERE id = $1::uuid", desktopID)
 	})
 
 	t.Run("LookupDevice missing and malformed", func(t *testing.T) {

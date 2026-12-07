@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.CloudStorage;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Tenancy;
 using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests.CloudStorage.Core;
@@ -73,6 +74,30 @@ public class CloudSyncServiceTests
         stored.LastSyncedAt.Should().Be(f.Clock.UtcNow);
         stored.LastSyncedFileCount.Should().Be(2);
         stored.LastError.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_sync_of_a_suspended_organization_or_connection_owner_does_not_run_even_when_forced()
+    {
+        (CloudFixture f, Project project, ProjectCloudLink link) = await NewAsync();
+        f.Provider.AddFile("intro.md", "hello", "r1");
+        f.Db.ApplicationUsers.Add(new ApplicationUser { Id = f.UserId, Email = "u@x.y", SuspendedAt = DateTime.UtcNow });
+        await f.Db.SaveChangesAsync();
+
+        (await f.Sync.SyncAsync(link.Id, force: true, CancellationToken.None)).Status.Should().Be("suspended");
+        (await f.SyncedFilesAsync(project.Id)).Should().BeEmpty();
+
+        f.Db.ApplicationUsers.Single(u => u.Id == f.UserId).IsAdmin = true;
+        await f.Db.SaveChangesAsync();
+        (await f.Sync.SyncAsync(link.Id, force: true, CancellationToken.None)).Status.Should().Be("synced");
+
+        f.Db.ApplicationUsers.Single(u => u.Id == f.UserId).IsAdmin = false;
+        f.Db.ApplicationUsers.Single(u => u.Id == f.UserId).SuspendedAt = null;
+        f.Db.Organizations.Add(new Organization { Id = f.OrganizationId, Name = "o", Slug = "o", Kind = OrganizationKind.Team, SuspendedAt = DateTime.UtcNow });
+        await f.Db.SaveChangesAsync();
+        f.Provider.AddFile("two.md", "two", "r1");
+        (await f.Sync.SyncAsync(link.Id, force: true, CancellationToken.None)).Status.Should().Be("suspended");
+        (await f.SyncedFilesAsync(project.Id)).Should().ContainSingle();
     }
 
     [Fact]

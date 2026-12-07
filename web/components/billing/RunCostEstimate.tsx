@@ -17,7 +17,7 @@ import {
   spreadReasonMsgs,
   stepEstimateMsg,
 } from '@/lib/billing-msg';
-import { mayRunOutPartway } from '@/lib/utils/billing';
+import { estimateNotCharged, estimateVisible, mayRunOutPartway } from '@/lib/utils/billing';
 
 interface RunCostEstimateProps {
   projectId?: string;
@@ -64,7 +64,8 @@ export function RunCostEstimate({ projectId, workflowId, showBreakdown = true, o
       </Text>
     );
   }
-  if (!data.billingEnabled) return null;
+  if (!estimateVisible(data)) return null;
+  const notCharged = estimateNotCharged(data);
 
   const balance = data.balanceCredits;
   const shortfall = balance === null ? 0 : Math.max(0, data.requiredCredits - balance);
@@ -84,7 +85,9 @@ export function RunCostEstimate({ projectId, workflowId, showBreakdown = true, o
             <IconCoin size={14} />
           </ThemeIcon>
           <Text size="sm" fw={600}>
-            {typeof data.typicalCredits === 'number' ? (
+            {notCharged ? (
+              <>{t('notChargedHeadline', { figure: t.msg(typeof data.typicalCredits === 'number' ? creditEstimateHeadlineMsg(data.typicalCredits, data.lowCredits, data.highCredits) : creditRangeMsg(data.lowCredits, data.highCredits)) })}</>
+            ) : typeof data.typicalCredits === 'number' ? (
               <>{t('shouldCost', { figure: t.msg(creditEstimateHeadlineMsg(data.typicalCredits, data.lowCredits, data.highCredits)) })}</>
             ) : (
               // An older backend sends no typical figure: the range alone, as it always read.
@@ -138,7 +141,13 @@ export function RunCostEstimate({ projectId, workflowId, showBreakdown = true, o
           </Stack>
         ) : null}
 
-        {!data.affordable && (
+        {notCharged ? (
+          <Text size="xs" c="dimmed" data-testid="run-cost-not-charged">
+            {t('notChargedNote')}
+          </Text>
+        ) : null}
+
+        {!notCharged && !data.affordable && (
           <Alert
             color="yellow"
             variant="light"
@@ -158,13 +167,13 @@ export function RunCostEstimate({ projectId, workflowId, showBreakdown = true, o
           </Alert>
         )}
 
-        {data.affordable && balance !== null && (
+        {!notCharged && data.affordable && balance !== null && (
           <Text size="xs" c="dimmed">
             {t('covers', { balance: creditFigure(balance), required: creditFigureUp(data.requiredCredits) })}
           </Text>
         )}
 
-        {runOutRisk ? (
+        {!notCharged && runOutRisk ? (
           <Alert
             color="yellow"
             variant="light"

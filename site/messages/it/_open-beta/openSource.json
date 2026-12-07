@@ -1,0 +1,30 @@
+{
+  "hero": {
+    "intro": "Open source con licenza AGPL-3.0. Fallo girare gratis sulla tua macchina, oppure lascia che lo ospitiamo noi. La versione {version} è una open beta gratuita: aspettati qualche spigolo."
+  },
+  "compare": {
+    "note": "Il servizio ospitato aggiunge ciò che non è codice: server gestiti e assistenza. Per cosa include la beta ospitata, vedi la <link>pagina della open beta gratuita</link>.",
+    "rows": {
+      "cost": {
+        "hosted": "Open beta gratuita.",
+        "hostedNote": "Nella pagina della open beta gratuita trovi cosa include."
+      },
+      "providers": {
+        "hosted": "Porti le tue chiavi di un provider AI."
+      },
+      "support": {
+        "hosted": "Via email."
+      }
+    }
+  },
+  "faq": {
+    "items": {
+      "1": {
+        "a": "Ospitata significa nessuna configurazione. Porti le tue chiavi di un provider AI e l'assistenza arriva via email. Con il self-hosting fai girare tutto da te e ricevi aiuto dalla community tramite le issue su GitHub."
+      },
+      "3": {
+        "a": "È una open beta gratuita e questo è il primo rilascio open source: aspettati qualche spigolo e cambiamenti tra una versione e l'altra. Se ti serve qualcosa di stabile oggi, il servizio ospitato è la strada più sicura."
+      }
+    }
+  }
+}

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { bannerPromotion, promoLabel, type ActivePromotion } from '@/lib/promotions/active';
 import { useT } from '@/i18n';
 import { usePromotions } from './usePromotions';
+import { OPEN_BETA } from '@/lib/open-beta';
 
 const DISMISS_KEY = 'reelbolt:promo-banner-dismissed';
 
@@ -30,7 +31,7 @@ function readDismissed(): string | null {
  * any hook runs, so with NEXT_PUBLIC_PROMO_BANNER=off nothing is fetched.
  */
 export function PromoBanner() {
-  if (process.env.NEXT_PUBLIC_PROMO_BANNER === 'off') return null;
+  if (OPEN_BETA || process.env.NEXT_PUBLIC_PROMO_BANNER === 'off') return null;
   return <PromoBar />;
 }
 

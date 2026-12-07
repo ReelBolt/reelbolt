@@ -790,6 +790,14 @@ public class AssistantAvatarObjectToolsTests
             .And.Contain(t => t.Contains("Car") && t.Contains("(object)"))
             .And.Contain(t => t.Contains("voice/hello.wav"));
         GuidShape.IsMatch(Visible(card.Title, card.Summary, card.ProjectName, card.Cost, card.Changes, card.Statement)).Should().BeFalse("a card never shows an id");
+        card.Summary.Should().Contain($"{card.Cost}. It starts a run").And.Contain("credits");
+
+        var betaCards = new AssistantApprovalCardBuilder(
+            db, TestTenancy.Access(db, user), user, avatarTools: tools,
+            openBeta: Microsoft.Extensions.Options.Options.Create(new ReelBolt.Shared.Billing.OpenBetaOptions { Enabled = true }));
+        ApprovalCard betaCard = (await betaCards.BuildAsync("ApplyGenerateSubjectClip", cardArgs, chat, null, CancellationToken.None)).Card!;
+        betaCard.Summary.Should().Contain("credit-equivalents (estimated, not charged). It starts a run").And.NotContain(" credits.");
+        betaCard.Cost.Should().Contain("credit-equivalents (estimated, not charged)");
 
         (JsonElement started, string startedRaw) = await InvokeAsync(tools, chat, "ApplyGenerateSubjectClip",
             [.. args, ("confirmationToken", proposal.GetProperty("confirmationToken").GetString())]);

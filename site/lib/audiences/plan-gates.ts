@@ -7,6 +7,7 @@
 // vendored catalog file directly. Pure, so `node --test` can load it.
 import catalog from '../pricing/plans.catalog.json' with { type: 'json' };
 import type { PaidGate } from './registry.ts';
+import { OPEN_BETA } from '../open-beta.ts';
 
 interface CatalogPlan {
   id: string;
@@ -17,7 +18,11 @@ interface CatalogPlan {
   entitlements?: Record<string, unknown>;
 }
 
-const PLANS = (catalog as { plans: CatalogPlan[] }).plans.filter((plan) => plan.kind !== 'free');
+const SELLABLE_PLANS = (catalog as { plans: CatalogPlan[] }).plans.filter((plan) => plan.kind !== 'free');
+const OPEN_BETA_PLANS = (catalog as { plans: CatalogPlan[] }).plans.filter((plan) => plan.kind === 'free');
+
+/** The plans the gate names are read from: the sellable plans, or the open-beta row alone when the build is the open beta. */
+export const PLANS = OPEN_BETA ? OPEN_BETA_PLANS : SELLABLE_PLANS;
 
 const flag = (key: string) => (plan: CatalogPlan) => plan.entitlements?.[key] === true;
 
@@ -35,7 +40,7 @@ export function planNamesFor(gate: PaidGate, plans: readonly CatalogPlan[] = PLA
 }
 
 /** The free trial's own facts, for the lines that state them: credits, export ceiling, watermark. */
-export function trialFacts(plans: readonly CatalogPlan[] = PLANS): { credits: number; resolution: string; watermark: boolean } {
+export function trialFacts(plans: readonly CatalogPlan[] = SELLABLE_PLANS): { credits: number; resolution: string; watermark: boolean } {
   const trial = plans.find((plan) => plan.kind === 'trial');
   if (!trial || trial.creditsOneTime === undefined) {
     throw new Error('plans.catalog.json has no trial plan with one-time credits');

@@ -26,7 +26,13 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const mount = (r: MarketplaceRecipeCard = recipe()) => render(<MantineProvider><ul><RecipeCardView recipe={r} /></ul></MantineProvider>);
+const mount = (r: MarketplaceRecipeCard = recipe(), openBeta?: boolean) => render(<MantineProvider><ul><RecipeCardView recipe={r} openBeta={openBeta} /></ul></MantineProvider>);
+
+it('passes the open beta on to the cost badge', () => {
+  mount(recipe(), true);
+  expect(screen.getByText('Uses your AI keys')).toBeTruthy();
+  expect(screen.queryByText('Uses credits')).toBeNull();
+});
 
 describe('RecipeCardView preview', () => {
   it('shows only the poster on load: no video, nothing plays', () => {

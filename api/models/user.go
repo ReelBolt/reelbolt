@@ -27,8 +27,11 @@ type ApplicationUser struct {
 	EmailVerifiedAt     *time.Time `gorm:"column:email_verified_at"`
 	TokensInvalidatedAt *time.Time `gorm:"column:tokens_invalidated_at"`
 	DeletionRequestedAt *time.Time `gorm:"column:deletion_requested_at"`
-	SignupIP            *string    `gorm:"column:signup_ip"`
-	AuthProvider        string     `gorm:"column:auth_provider;default:Password"`
+	// SuspendedAt is set by a platform admin through the Inference API (EF-owned column, read-only
+	// here): every authenticated route and every sign-in answers 403 ACCOUNT_SUSPENDED while it is set.
+	SuspendedAt  *time.Time `gorm:"column:suspended_at;->"`
+	SignupIP     *string    `gorm:"column:signup_ip"`
+	AuthProvider string     `gorm:"column:auth_provider;default:Password"`
 
 	// McpAdminToolsEnabled is the per-user opt-in for the gated assistant tools over MCP
 	// (docs/design/mcp-oauth.md §3/§6). Off by default and set from the web portal. It is read

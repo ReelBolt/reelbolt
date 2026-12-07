@@ -10,6 +10,44 @@ import { TRADEMARK_SYMBOL } from './trademark.ts';
 // data: this constant and the marketing-email footer are the ONLY places it may appear. No test,
 // doc, log or fixture may contain the literal; tests assert shape through this import.
 
+export const OPEN_BETA = process.env.NEXT_PUBLIC_OPEN_BETA === 'true';
+export const OPEN_BETA_DECISION_MARKER = '[OPERATOR TO DECIDE';
+export const OPEN_BETA_LEGAL_VERSION = '2026-12-07';
+export const OPEN_BETA_LEGAL_DATE = 'December 7th, 2026';
+export const OPEN_BETA_LEGAL_DATE_IT = '7 dicembre 2026';
+
+export const BETA_OPERATOR_STATEMENT =
+  'ReelBolt is operated by Tommaso Celano. [OPERATOR TO DECIDE: how the operator is named in the free beta. ' +
+  'Option A: keep the current line, an individual trader at the registered address with the Partita IVA. ' +
+  'Option B: name and registered address, without the Partita IVA. ' +
+  'Option C: name and a contact email only. A professional confirms what a free, non-commercial service must show.]';
+export const BETA_FREE_NOTICE =
+  'ReelBolt is a free open beta. There are no fees, no paid plans and no payments. There is no service level ' +
+  'agreement: we do not commit to any uptime, response time or support level. The beta, or any part of it, may ' +
+  'change, be limited or end at any time. Where it is practical we will tell you first, and where the law ' +
+  'allows you can download your files before an account is closed.';
+export const BETA_CREDITS_NOTICE =
+  'Where the Service shows credits, they are estimates of how much a run will use. They are not money, have no ' +
+  'cash value, are not a balance you own and are not a promise of any amount of use. An estimate can differ ' +
+  'from what your AI provider charges you.';
+export const BETA_PROVIDER_KEYS_NOTICE =
+  'You bring your own AI provider keys, and they stay yours. We store them encrypted and use them to call the ' +
+  'provider for the runs you start. The prompts, files and media of a step go to the provider whose key it ' +
+  'uses, so the provider you choose decides how that content is handled. Your agreement with that provider, ' +
+  'and any cost it charges, is between you and the provider, not us.';
+export const BETA_NO_PAYMENTS_NOTICE =
+  'We take no payments and sell nothing in the open beta, so there is nothing to cancel and nothing to refund. ' +
+  'You can stop using the Service and delete your account at any time. ' +
+  '[OPERATOR TO DECIDE: what we say to people who paid before the beta (refund of the current period, no refund, ' +
+  'or case by case on request). A professional confirms the withdrawal-right wording.]';
+export const BETA_LIABILITY_CAP =
+  '[OPERATOR TO DECIDE: the liability cap for a free service. Option A: a fixed sum, for example EUR 100. ' +
+  'Option B: keep the existing wording, which for a free service reduces to nothing and may not hold against a ' +
+  'consumer. A professional confirms.]';
+export const BETA_BILLING_RECORDS_NOTICE =
+  'We take no new payments. For payments made before the open beta, we keep the billing and invoice records for ' +
+  'the period the law requires, and no longer. [OPERATOR TO DECIDE: the retention period, confirmed by a professional.]';
+
 export const COMPANY_LEGAL_NAME = 'ReelBolt';
 export const CONTROLLER_NAME = 'Tommaso Celano';
 export const REGISTERED_ADDRESS = 'Via Fratelli Castaldi 7, 28060 Cureggio (NO), Italy';
@@ -29,10 +67,11 @@ export const GOVERNING_LAW = 'the laws of Italy';
 // The legal pages render this sentence wherever they name who operates the Service. It is built from
 // the constants above, so the identity can never differ between the Terms, the Privacy Policy and the
 // Runner EULA. The Partita IVA part is dropped while PARTITA_IVA is empty.
-export const OPERATOR_STATEMENT =
-  `ReelBolt is operated by ${CONTROLLER_NAME}, an individual trader, at ${REGISTERED_ADDRESS}` +
-  (PARTITA_IVA_LABEL ? `, ${PARTITA_IVA_LABEL}` : '') +
-  '.';
+export const OPERATOR_STATEMENT = OPEN_BETA
+  ? BETA_OPERATOR_STATEMENT
+  : `ReelBolt is operated by ${CONTROLLER_NAME}, an individual trader, at ${REGISTERED_ADDRESS}` +
+    (PARTITA_IVA_LABEL ? `, ${PARTITA_IVA_LABEL}` : '') +
+    '.';
 
 // ── The trademark notice ───────────────────────────────────────────────────
 // Pending application, so the unregistered symbol only (see ./trademark.ts). No application number,
@@ -62,8 +101,8 @@ export const COURTS_JURISDICTION = 'the courts of Novara, Italy';
 // versions 2026-11-27; a Terms bump asks every user to re-accept. Before that both were at 2026-11-17,
 // and on November 24th, 2026 the Terms page gained one non-material AGPL clarification (12.1, visible
 // date only); the 2026-11-27 Terms version includes it.
-export const LAST_UPDATED = 'November 30th, 2026';
-export const TERMS_LAST_UPDATED = 'November 27th, 2026';
+export const LAST_UPDATED = OPEN_BETA ? OPEN_BETA_LEGAL_DATE : 'November 30th, 2026';
+export const TERMS_LAST_UPDATED = OPEN_BETA ? OPEN_BETA_LEGAL_DATE : 'November 27th, 2026';
 export const PHONE_NUMBER = '';
 
 // Sub-processors. Disclosed only as far as the privacy policy needs.
@@ -120,8 +159,9 @@ export const PENDING_SUBSCRIPTION_PERIOD = '30 days';
 // Marketing email: how long the consent record is kept after withdrawal, before only the
 // suppression entry remains. Proposed in the 2026-10-12 compliance check; counsel confirms.
 export const MARKETING_CONSENT_RETENTION_PERIOD = '3 years';
-export const LIABILITY_CAP =
-  'the fees paid in the twelve (12) months preceding the event giving rise to liability';
+export const LIABILITY_CAP = OPEN_BETA
+  ? BETA_LIABILITY_CAP
+  : 'the fees paid in the twelve (12) months preceding the event giving rise to liability';
 export const SERVICE_AGREEMENT_REFERENCE = 'these Terms';
 export const TRANSFER_MECHANISM = 'the European Commission Standard Contractual Clauses';
 export const RESPONSE_TIME_SLA = 'best effort; no committed response time';

@@ -185,6 +185,7 @@ public class InferenceApiDbContext : DbContext
     public DbSet<EditImageGraphicRequest> EditImageGraphicRequests => Set<EditImageGraphicRequest>();
     public DbSet<EditingStyle> EditingStyles => Set<EditingStyle>();
     public DbSet<Organization> Organizations => Set<Organization>();
+    public DbSet<SignupInvite> SignupInvites => Set<SignupInvite>();
     public DbSet<OrganizationMembership> OrganizationMemberships => Set<OrganizationMembership>();
     public DbSet<OrganizationInvite> OrganizationInvites => Set<OrganizationInvite>();
     public DbSet<OrganizationAgentProviderOverride> OrganizationAgentProviderOverrides => Set<OrganizationAgentProviderOverride>();
@@ -1217,6 +1218,20 @@ public class InferenceApiDbContext : DbContext
             entity.HasIndex(e => new { e.OrganizationId, e.MarkedAt });
             entity.HasQueryFilter(TenantFilterName,
                 e => TenantUnfiltered || (TenantOrgId != null && e.OrganizationId == TenantOrgId));
+        });
+
+        modelBuilder.Entity<SignupInvite>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.CodeHash).IsUnique();
+            entity.Property(e => e.CodeHash).HasMaxLength(64).IsRequired();
+            entity.Property(e => e.Label).HasMaxLength(200);
+            entity.Property(e => e.MaxUses).HasDefaultValue(1);
+            entity.Property(e => e.UsedCount).HasDefaultValue(0);
+            entity.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(e => e.CreatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<Organization>(entity =>

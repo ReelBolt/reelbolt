@@ -10,8 +10,10 @@ import type {
 import type { ProjectFile } from '@/lib/types/project';
 import { msg, type Msg } from '@/i18n/msg';
 import type { T } from '@/i18n/translator';
+import { providerCodeCapability } from '@/lib/utils/provider-codes';
 import { docsHomeHref } from '@/lib/onboarding/guide-links';
 import { findingMessage, fixLabel, type LintTranslator } from '@/lib/lint-messages';
+import { estimateVisible } from '@/lib/utils/billing';
 
 /** Text that is either a server-supplied string or a catalogue message. */
 export type MaybeMsg = string | Msg;
@@ -222,6 +224,19 @@ export function sortItems(items: readonly ReadinessItem[]): ReadinessItem[] {
 
 // --------------------------------------------------------------------------- failures
 
+const OPEN_BETA_PROVIDER_SENTENCES: Record<string, Msg> = {
+  NO_AUDIO_PROVIDER: msg('apps.failures.NO_AUDIO_PROVIDER_BETA'),
+  NO_CHAT_PROVIDER: msg('apps.failures.NO_PROVIDER'),
+  NO_VISION_PROVIDER: msg('apps.failures.NO_PROVIDER'),
+  NO_TRANSCRIPTION_PROVIDER: msg('apps.failures.NO_PROVIDER'),
+  NO_EMBEDDING_PROVIDER: msg('apps.failures.NO_PROVIDER'),
+  NO_IMAGE_PROVIDER: msg('apps.failures.NO_PROVIDER'),
+  NO_AUDIO_ISOLATION_PROVIDER: msg('apps.failures.NO_PROVIDER'),
+  NO_VIDEO_ENHANCE_PROVIDER: msg('apps.failures.NO_PROVIDER'),
+  SEGMENTATION_NO_PROVIDER: msg('apps.failures.NO_PROVIDER'),
+  NO_SPEECH_PROVIDER: msg('apps.failures.NO_PROVIDER'),
+};
+
 const FAILURE_SENTENCES: Record<string, Msg> = {
   INPUT_MISSING: msg('apps.failures.INPUT_MISSING'),
   INPUT_TOO_LARGE: msg('apps.failures.INPUT_TOO_LARGE'),
@@ -335,9 +350,13 @@ export function isOldLimitText(text: string | null | undefined): boolean {
 }
 
 /** A failure code in plain words; the run page keeps the technical detail one click away. */
-export function failureMessage(code: string | null | undefined, fallback?: string | null): MaybeMsg {
-  const known = code ? FAILURE_SENTENCES[code.toUpperCase()] : undefined;
+export function failureMessage(code: string | null | undefined, fallback?: string | null, openBeta = false): MaybeMsg {
+  const upper = code?.toUpperCase();
+  const beta = openBeta && upper ? OPEN_BETA_PROVIDER_SENTENCES[upper] : undefined;
+  if (beta) return beta;
+  const known = upper ? FAILURE_SENTENCES[upper] : undefined;
   if (known) return known;
+  if (openBeta && providerCodeCapability(code)) return msg('apps.failures.NO_PROVIDER');
   if (isOldLimitText(fallback)) return FAILURE_SENTENCES.INPUT_TOO_LARGE!;
   const text = fallback?.trim();
   if (text && text.length <= MAX_PLAIN_FAILURE_CHARS) return text;
@@ -468,6 +487,7 @@ export function pageBrief(fields: PageBriefFields): RunBrief {
 export function priceLines(
   estimate: {
     billingEnabled: boolean;
+    charged?: boolean;
     typicalCredits?: number;
     lowCredits: number;
     highCredits: number;
@@ -476,14 +496,14 @@ export function priceLines(
   format: (n: number) => string,
   costClass: string | null | undefined,
 ): { label: Msg; range: Msg | null } {
-  if (!estimate.billingEnabled) return { label: msg('apps.run.price.run'), range: null };
+  if (!estimateVisible(estimate)) return { label: msg('apps.run.price.run'), range: null };
   const typical = typicalCredits(estimate);
   const fixed = estimate.fixedMaxCredits ?? 0;
   if (costClass === 'No credits' || (typical <= 0 && fixed <= 0 && estimate.highCredits <= 0)) {
     return { label: msg('apps.run.price.run'), range: msg('apps.run.price.noCreditsUsed') };
   }
   // A price shown to the cent promised more than an estimate knows: round to 10, and give one range.
-  const label = msg('apps.run.price.about', { amount: format(roundEstimate(typical)), unit: format(roundEstimate(typical)) === '1' ? 'one' : 'other' });
+  const label = msg(estimate.billingEnabled ? 'apps.run.price.about' : 'apps.run.price.aboutNotCharged', { amount: format(roundEstimate(typical)), unit: format(roundEstimate(typical)) === '1' ? 'one' : 'other' });
   // The range never understates: its low end rounds down and its high end up.
   const low = roundDownEstimate(estimate.lowCredits);
   const high = roundUpEstimate(estimate.highCredits + fixed);

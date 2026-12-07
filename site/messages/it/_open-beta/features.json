@@ -1,0 +1,64 @@
+{
+  "blocks": {
+    "rooms": {
+      "notes": {
+        "0": "Le stanze sono incluse nella open beta gratuita. Una stanza ha una stima più grande di un singolo passaggio, e la stima lo mostra prima che tu inizi."
+      }
+    },
+    "b-roll": {
+      "notes": {
+        "0": "Il video generato è incluso nella open beta gratuita, con le tue chiavi di un provider AI. La stima mostra il massimo che può usare prima di iniziare."
+      }
+    },
+    "assistant": {
+      "notes": {
+        "0": "Le consultazioni sono gratuite. La chat con l'assistente è illimitata nella open beta gratuita, nell'app e in Claude Code. Esecuzioni, strumenti per immagini, grafiche progettate e video generato mostrano una stima prima di partire."
+      },
+      "bullets": {
+        "1": "Ogni modifica compare come scheda di approvazione con l'intervento esatto, e aspetta il tuo sì; c'è la modalità automatica se la vuoi",
+        "3": "Collega Claude Code o un altro client MCP al tuo spazio di lavoro e può fare quello che fa l'assistente qui; lì è il tuo client a chiederti conferma prima di un passaggio che modifica qualcosa"
+      }
+    },
+    "sync": {
+      "notes": {
+        "0": "Lo spazio ha un limite nella open beta gratuita. Lo trovi nella pagina della open beta gratuita."
+      }
+    },
+    "teams": {
+      "bullets": {
+        "1": "Ruoli per proprietari, amministratori e membri",
+        "3": "Una stima prima di ogni esecuzione, visibile a tutto lo spazio di lavoro"
+      }
+    },
+    "resolution": {
+      "bullets": {
+        "0": "Esportazioni fino al limite della open beta gratuita, indicato nella sua pagina",
+        "3": "Una risoluzione più alta rende l'esecuzione più grande e una più bassa più piccola, e la stima lo mostra prima di iniziare"
+      }
+    },
+    "control": {
+      "bullets": {
+        "0": "Usa le tue chiavi di un provider AI",
+        "2": "Paghi direttamente il tuo provider; ReelBolt non fattura quell'utilizzo"
+      }
+    },
+    "timeline": {
+      "notes": {
+        "1": "Vuoi un secondo parere? L'assistente suggerisce un nuovo taglio, grafiche, una correzione colore, effetti sonori o una nota di revisione, e tu accetti o rifiuti ogni proposta. Ogni suggerimento mostra prima una stima."
+      }
+    },
+    "pictures": {
+      "notes": {
+        "0": "Gli strumenti AI dell'editor di immagini mostrano una stima prima di partire. Livelli, testo ed esportazione no."
+      }
+    },
+    "graphics": {
+      "bullets": {
+        "4": "Se il designer fallisce, non viene addebitato nulla"
+      }
+    },
+    "own-machine": {
+      "intro": "Collega una macchina Windows o Linux al tuo spazio di lavoro e si occupa del rendering e del lavoro sui media. Il lavoro svolto lì non usa crediti, mentre le chiamate ai modelli vanno al tuo provider AI."
+    }
+  }
+}

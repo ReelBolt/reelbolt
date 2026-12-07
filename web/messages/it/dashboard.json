@@ -86,7 +86,30 @@
     "optional": "facoltativo",
     "available": "Provider disponibile",
     "prompt": "Aiutami a completare la configurazione dei provider di inferenza. Impostazioni predefinite mancanti: {missing}.",
-    "ask": "Chiedi all'assistente come fare"
+    "ask": "Chiedi all'assistente come fare",
+    "needs": {
+      "title": "Cosa serve per cosa",
+      "minimum": {
+        "goal": "Il minimo per risultati utili",
+        "what": "Chat, Trascrizione e Visione."
+      },
+      "narration": {
+        "goal": "Narrazione",
+        "what": "Sintesi vocale."
+      },
+      "avatars": {
+        "goal": "Avatar",
+        "what": "Modifica immagini e lip sync."
+      },
+      "broll": {
+        "goal": "B-roll con AI",
+        "what": "Generazione video."
+      },
+      "music": {
+        "goal": "Musica ed effetti sonori",
+        "what": "Un modello fal.ai per musica ed effetti sonori."
+      }
+    }
   },
   "firstVideo": {
     "header": "{material, select, idea {Cinque clip brevi girate con lo smartphone bastano per un primo montaggio. Il tuo elenco di riprese è pronto.} code {L'hai creato. Ora fallo vedere in un video.} other {{persona, select, creator {Le riprese sono già sul tuo smartphone. Ottieni un primo montaggio mentre pensi al prossimo video.} business {Non hai aperto la tua attività per fare il montatore. Il tuo primo video parte da qui.} educator {Le tue lezioni migliori meritano un montaggio più breve. Registra il punto in qualche ripresa breve e ottieni una clip essenziale.} nonprofit {Hai le storie e le clip. Racconta la prima.} software {L'hai rilasciato. Ora fallo vedere in un video.} agency {I primi montaggi non devono mangiarsi il margine. Iniziane uno qui.} other {Hai una storia. Fai il video.}}}}",

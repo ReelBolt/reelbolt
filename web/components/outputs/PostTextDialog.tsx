@@ -1,5 +1,7 @@
 'use client';
 
+import { ConnectCapabilityAction } from '@/components/providers/ConnectCapabilityAction';
+import { providerCodeCapability } from '@/lib/utils/provider-codes';
 import { describeError, readableServerMessage } from '@/lib/api/describe-error';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
@@ -23,6 +25,8 @@ const isEgressRefusal = (e: unknown): boolean => (e as { code?: unknown } | null
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 type PlatformMeta = { hashtagsInBody: boolean };
+
+const TRANSCRIPTION_NOTE = "Transcription isn't set up for this workspace.";
 
 /** "Write post text" button plus its dialog, for one finished output (a step result or a saved render file). */
 export function PostTextButton({ projectId, outputId, size = 'sm' }: { projectId: string; outputId: string; size?: 'xs' | 'sm' }) {
@@ -164,12 +168,14 @@ export function PostTextDialog({ projectId, outputId, onClose }: { projectId: st
     }
   };
   /** Known server sentences get the reader's language; any other note is shown as the server sent it. */
-  const noteLabel = (note: string): string => {
+  const noteLabel = (note: string, code?: string | null): string => {
+    if (code === 'NO_TRANSCRIPTION_PROVIDER') return t('note.noTranscription');
+    if (code === 'NO_VISION_PROVIDER') return t('note.noVision');
     switch (note) {
+      case "Transcription isn't set up for this workspace.": return t('note.noTranscription');
       case "The video has no speech to read.": return t('note.noSpeech');
       case "Only video and audio can be transcribed.": return t('note.onlyAv');
       case "The video's length is not known yet, so a transcript cannot be priced.": return t('note.noLength');
-      case "Transcription isn't set up for this workspace.": return t('note.noTranscription');
       case "Frames are read from videos only.": return t('note.framesVideoOnly');
       case "No vision service is set up, so the frames are skipped.": return t('note.noVision');
       case "Too many frame sets were asked for recently, so the frames are skipped.": return t('note.tooManyFrames');
@@ -179,6 +185,10 @@ export function PostTextDialog({ projectId, outputId, onClose }: { projectId: st
       case "This search provider is not usable here, so the writer's own tags are used.": return t('note.searchUnusable');
       default: return note;
     }
+  };
+  const noteCodeOf = (li: { note?: string | null; noteCode?: string | null }): string | null => {
+    const code = li.noteCode ?? (li.note === TRANSCRIPTION_NOTE ? 'NO_TRANSCRIPTION_PROVIDER' : null);
+    return code && providerCodeCapability(code) ? code : null;
   };
   const stateLabel = (state: string): string | null => {
     switch (state) {
@@ -257,7 +267,8 @@ export function PostTextDialog({ projectId, outputId, onClose }: { projectId: st
                       {kindLabel(li.kind)}
                       {li.credits !== null && li.credits > 0 ? `: ${t('estimate.about', { credits: f.credits(li.credits * 1000) })}` : ''}
                       {stateLabel(li.state) ? ` (${stateLabel(li.state)}${li.heldSeparately ? `, ${t('estimate.separately')}` : ''})` : ''}
-                      {li.note ? ` ${noteLabel(li.note)}` : ''}
+                      {li.note ? ` ${noteLabel(li.note, li.noteCode)}` : ''}
+                      {noteCodeOf(li) ? <> <ConnectCapabilityAction code={noteCodeOf(li)} /></> : null}
                     </Text>
                   ))}
                 </Stack>

@@ -81,8 +81,11 @@ func (f *fakeOrgs) AcceptInvite(_ context.Context, inv *models.OrganizationInvit
 
 // RegisterInvitedUser makes the fake account store behave like the real one:
 // user + invite acceptance together.
-func (f *fakeStore) RegisterInvitedUser(u *models.ApplicationUser, a []models.LegalAcceptance, inv *models.OrganizationInvite, optIn *services.MarketingOptIn) error {
+func (f *fakeStore) RegisterInvitedUser(u *models.ApplicationUser, a []models.LegalAcceptance, inv *models.OrganizationInvite, optIn *services.MarketingOptIn, invite *services.SignupInviteUse) error {
 	if err := f.invOrgs.acceptTx(inv, u.ID, *u.EmailVerifiedAt); err != nil {
+		return err
+	}
+	if err := f.useInvite(invite); err != nil {
 		return err
 	}
 	f.mu.Lock()

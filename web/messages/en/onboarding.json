@@ -96,5 +96,27 @@
     },
     "describeScene": "Describe a video instead",
     "describeFailedTitle": "Could not open the video app"
+  },
+  "connectKeys": {
+    "title": "Connect your AI keys",
+    "body": "ReelBolt runs on your own AI accounts. Pick a provider, paste its key, test it, and we set up its models for you.",
+    "presets": "AI providers",
+    "getKey": "Get a {name} key",
+    "keyLabel": "{name} key",
+    "test": "Test the key",
+    "save": "Save",
+    "testOk": "The key works.",
+    "testFailed": "The provider did not accept this key.",
+    "connected": "Connected: {list}.",
+    "continue": "Continue",
+    "later": "Do it later",
+    "askOwner": "Ask your workspace owner to connect the AI keys. You can carry on in the meantime."
+  },
+  "sampleProject": {
+    "title": "No AI key yet? Try the sample project",
+    "body": "It holds a short sample clip and a prepared Sample results.md that shows what an analysis finds: the scenes, the pauses worth trimming and the next step. Nothing is generated and no AI key is needed.",
+    "action": "Try the sample project",
+    "unavailable": "The sample project is not available right now.",
+    "failed": "We could not open the sample project. Try again in a moment."
   }
 }

@@ -1,3 +1,4 @@
+import { OPEN_BETA_MODE } from '../types/billing';
 import type {
   BillingSummary,
   CreditEstimateBasis,
@@ -528,4 +529,22 @@ export function stepChargeLabel(creditsCharged: number | null | undefined, t: T 
   if (creditsCharged < 0.01) return t('libLabels.billing.chargeTiny', { amount: formatCreditAmount(0.01, { locale }) });
   const amount = formatCreditAmount(creditsCharged, { locale });
   return t('libLabels.billing.creditCount', { amount, count: amount === '1' ? 1 : 2 });
+}
+
+/** True while the free open beta runs: the summary says so, and nothing is charged. */
+export function isOpenBetaSummary(summary: Pick<BillingSummary, 'mode'> | null | undefined): boolean {
+  return summary?.mode === OPEN_BETA_MODE;
+}
+
+/**
+ * Whether an estimate is worth showing: it is a charge (`billingEnabled`) or an open-beta estimate the API marks as not
+ * charged (`charged: false`). A self-host install with billing off answers neither and shows nothing.
+ */
+export function estimateVisible(estimate: Pick<WorkflowCostEstimate, 'billingEnabled' | 'charged'>): boolean {
+  return estimate.billingEnabled || estimate.charged === false;
+}
+
+/** An estimate the API marks as not charged (open beta). */
+export function estimateNotCharged(estimate: Pick<WorkflowCostEstimate, 'billingEnabled' | 'charged'>): boolean {
+  return !estimate.billingEnabled && estimate.charged === false;
 }

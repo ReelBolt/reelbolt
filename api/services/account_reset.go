@@ -60,6 +60,10 @@ type SessionState struct {
 	TokensInvalidatedAt *time.Time
 	// IsServiceAccount: the token's subject is an API-key service account, which never holds a session.
 	IsServiceAccount bool
+	// Suspended: a platform admin suspended the account (application_users.suspended_at).
+	// IsAdmin exempts a platform admin so an operator can never be locked out of the admin routes.
+	Suspended bool
+	IsAdmin   bool
 }
 
 // SessionLookup reads SessionState for a user.
@@ -72,14 +76,17 @@ type GormSessionLookup struct{}
 
 func (GormSessionLookup) GetSessionState(userID uuid.UUID) (SessionState, error) {
 	var u models.ApplicationUser
-	err := database.DB.Select("id", "tokens_invalidated_at", "is_service_account").First(&u, "id = ?", userID).Error
+	err := database.DB.Select("id", "tokens_invalidated_at", "is_service_account", "suspended_at", "is_admin").First(&u, "id = ?", userID).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return SessionState{}, nil
 	}
 	if err != nil {
 		return SessionState{}, err
 	}
-	return SessionState{Exists: true, TokensInvalidatedAt: u.TokensInvalidatedAt, IsServiceAccount: u.IsServiceAccount}, nil
+	return SessionState{
+		Exists: true, TokensInvalidatedAt: u.TokensInvalidatedAt, IsServiceAccount: u.IsServiceAccount,
+		Suspended: u.SuspendedAt != nil, IsAdmin: u.IsAdmin,
+	}, nil
 }
 
 // TokenIssuedBeforeInvalidation reports whether a token issued at iat predates

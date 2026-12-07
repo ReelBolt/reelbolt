@@ -21,6 +21,8 @@ type ActiveMembership struct {
 	// PlatformAdmin is the user's current platform authority, read in the same
 	// query so a demotion takes effect with the membership cache TTL.
 	PlatformAdmin bool
+	// OrgSuspended: a platform admin suspended the organization (organizations.suspended_at).
+	OrgSuspended bool
 }
 
 // MembershipLookup resolves a user's membership in one organization. It
@@ -40,13 +42,14 @@ type membershipRow struct {
 	OrgKind       string    `gorm:"column:org_kind"`
 	Role          string    `gorm:"column:role"`
 	PlatformAdmin bool      `gorm:"column:platform_admin"`
+	OrgSuspended  bool      `gorm:"column:org_suspended"`
 }
 
 func (GormMembershipLookup) GetMembership(ctx context.Context, userID, orgID uuid.UUID) (*ActiveMembership, error) {
 	var rows []membershipRow
 	err := database.DB.WithContext(ctx).
 		Table("organization_memberships AS m").
-		Select("o.id AS org_id, o.name AS org_name, o.kind AS org_kind, m.role AS role, u.is_admin AS platform_admin").
+		Select("o.id AS org_id, o.name AS org_name, o.kind AS org_kind, m.role AS role, u.is_admin AS platform_admin, o.suspended_at IS NOT NULL AS org_suspended").
 		Joins("JOIN organizations o ON o.id = m.organization_id AND o.deleted_at IS NULL").
 		Joins("JOIN application_users u ON u.id = m.user_id").
 		Where("m.user_id = ? AND m.organization_id = ? AND u.is_service_account = false", userID, orgID).
@@ -59,7 +62,7 @@ func (GormMembershipLookup) GetMembership(ctx context.Context, userID, orgID uui
 		return nil, nil
 	}
 	r := rows[0]
-	return &ActiveMembership{OrgID: r.OrgID, OrgName: r.OrgName, OrgKind: r.OrgKind, Role: r.Role, PlatformAdmin: r.PlatformAdmin}, nil
+	return &ActiveMembership{OrgID: r.OrgID, OrgName: r.OrgName, OrgKind: r.OrgKind, Role: r.Role, PlatformAdmin: r.PlatformAdmin, OrgSuspended: r.OrgSuspended}, nil
 }
 
 // ErrNoWorkspace means the user belongs to no organization they can work in.
@@ -87,7 +90,7 @@ func ResolveActiveMembership(ctx context.Context, user *models.ApplicationUser) 
 	var rows []membershipRow
 	err := database.DB.WithContext(ctx).
 		Table("organization_memberships AS m").
-		Select("o.id AS org_id, o.name AS org_name, o.kind AS org_kind, m.role AS role, u.is_admin AS platform_admin").
+		Select("o.id AS org_id, o.name AS org_name, o.kind AS org_kind, m.role AS role, u.is_admin AS platform_admin, o.suspended_at IS NOT NULL AS org_suspended").
 		Joins("JOIN organizations o ON o.id = m.organization_id AND o.deleted_at IS NULL").
 		Joins("JOIN application_users u ON u.id = m.user_id").
 		Where("m.user_id = ? AND o.kind <> ?", user.ID, models.OrgKindPlatform).
@@ -102,7 +105,7 @@ func ResolveActiveMembership(ctx context.Context, user *models.ApplicationUser) 
 		return nil, ErrNoWorkspace
 	}
 	r := rows[0]
-	return &ActiveMembership{OrgID: r.OrgID, OrgName: r.OrgName, OrgKind: r.OrgKind, Role: r.Role, PlatformAdmin: r.PlatformAdmin}, nil
+	return &ActiveMembership{OrgID: r.OrgID, OrgName: r.OrgName, OrgKind: r.OrgKind, Role: r.Role, PlatformAdmin: r.PlatformAdmin, OrgSuspended: r.OrgSuspended}, nil
 }
 
 // SetLastActiveOrganization records the org a user switched to.

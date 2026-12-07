@@ -61,12 +61,13 @@ public sealed class ApprovalCardsP0Tests : IDisposable
 
     private AssistantApprovalCardBuilder Builder(
         IOutputDescriber? outputs = null, ICompositionRevisionService? revisions = null,
-        IWorkflowCostEstimator? costEstimator = null, long? importMaxBytes = null)
+        IWorkflowCostEstimator? costEstimator = null, long? importMaxBytes = null, bool openBeta = false)
     {
         var caller = new Caller(_user);
         return new AssistantApprovalCardBuilder(
             _db, TestTenancy.Access(_db, caller), caller, costEstimator: costEstimator, outputs: outputs, revisions: revisions,
-            importOptions: importMaxBytes is { } max ? Options.Create(new UrlImportOptions { MaxBytes = max }) : null);
+            importOptions: importMaxBytes is { } max ? Options.Create(new UrlImportOptions { MaxBytes = max }) : null,
+            openBeta: openBeta ? Options.Create(new ReelBolt.Shared.Billing.OpenBetaOptions { Enabled = true }) : null);
     }
 
     private static AIFunctionArguments Args(params (string Key, object? Value)[] values)
@@ -263,6 +264,23 @@ public sealed class ApprovalCardsP0Tests : IDisposable
         card.CostCredits.Should().Be(8, "the figure compared with the auto-approve limit is the required credits");
         card.CostUnestimated.Should().BeFalse();
         card.Changes.Should().BeNull("an affordable revision carries no warning");
+    }
+
+    [Fact]
+    public async Task Priced_card_says_credits_with_the_switch_off_and_credit_equivalents_with_it_on()
+    {
+        var estimate = new RevisionCostEstimateResponse(true, 4, 6, 8, 100, true);
+        async Task<ApprovalCard> Card(bool openBeta) => (await BuildAsync(
+            Builder(revisions: Revisions(History(estimate: estimate)).Object, openBeta: openBeta), "ApplyReviseComposition",
+            ("executionId", _run.Id), ("instruction", "Bigger intro title"), ("scenes", new[] { "Intro" }), ("confirmationToken", "t"))).Card!;
+
+        ApprovalCard off = await Card(false);
+        ApprovalCard on = await Card(true);
+
+        off.Cost.Should().Contain("needs up to 8 credits").And.NotContain("credit-equivalents");
+        on.Cost.Should().Contain("needs up to 8 credit-equivalents (estimated, not charged)").And.NotContain("8 credits");
+        on.CostCredits.Should().Be(off.CostCredits);
+        on.Title.Should().Be(off.Title);
     }
 
     [Fact]

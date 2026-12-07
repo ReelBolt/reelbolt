@@ -1,0 +1,19 @@
+{
+  "home": {
+    "2": {
+      "a": "La maggior parte dei video parte dalle riprese che hai già girato, che ReelBolt monta in un video finito. I team software possono partire anche dal codice del loro prodotto, senza nessuna ripresa. Il video generato può aggiungere clip e b-roll che non hai mai girato. ReelBolt non crea un video partendo solo da un testo o solo da foto."
+    },
+    "5": {
+      "a": "Un agente revisore valuta ogni bozza rispetto al brief prima che tu la veda, e le bozze che non bastano tornano in produzione. Con le stanze di montaggio, anche più editor AI e un regista valutano insieme le decisioni importanti prima del montaggio."
+    },
+    "6": {
+      "a": "Sul servizio ospitato, i tuoi progetti, le tue riprese e i video finiti restano nel tuo spazio di lavoro, e i servizi AI ricevono solo ciò che serve a un lavoro. Porti le tue chiavi di un provider AI e scegli quale modello usa ogni agente. Il codice è open source, quindi puoi anche far girare l'intera piattaforma sulla tua infrastruttura."
+    },
+    "8": {
+      "a": "Sì. Un regista delle inquadrature pianifica clip brevi come stacchi, un cold open o una scheda finale, e vengono generate entro un tetto di spesa che imposti tu, con le tue chiavi di un provider AI. Il tuo provider ti fattura la generazione, e la stima mostra il massimo che un'esecuzione può usare prima di iniziare."
+    },
+    "12": {
+      "a": "È pensato per video brevi, di circa un minuto e mezzo o meno. Non realizza lunghi video con un presentatore né caroselli di immagini, e non può ancora rimontare un video finito in un altro formato. Più inquadrature diverse danno un vero montaggio, mentre un'unica ripresa lunga può solo essere accorciata. ReelBolt è una open beta gratuita: aspettati qualche spigolo."
+    }
+  }
+}

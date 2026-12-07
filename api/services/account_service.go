@@ -29,15 +29,17 @@ type AccountStore interface {
 	FindUserByID(id uuid.UUID) (*models.ApplicationUser, error)
 	// RegisterUser atomically inserts the user, their workspaces
 	// (ProvisionUserTenancy), the legal acceptances, the first token and, when
-	// optIn is non-nil, the marketing consent row and its Granted event.
-	RegisterUser(user *models.ApplicationUser, acceptances []models.LegalAcceptance, token *models.UserToken, optIn *MarketingOptIn) error
+	// optIn is non-nil, the marketing consent row and its Granted event. A non-nil
+	// invite uses one platform signup invite in the same transaction and returns
+	// ErrSignupInviteUnusable, creating nothing, when it is no longer usable.
+	RegisterUser(user *models.ApplicationUser, acceptances []models.LegalAcceptance, token *models.UserToken, optIn *MarketingOptIn, invite *SignupInviteUse) error
 	// RegisterInvitedUser is RegisterUser for someone holding a valid team
 	// invite: the user is created already verified (the invite token proved the
 	// address), gets the same workspaces and legal acceptances, and the invite
 	// is accepted (membership created) in the SAME transaction, so a lost race
 	// for the invite leaves no half-made account. A non-nil optIn is recorded
 	// in the same transaction, already confirmed (the address is proven).
-	RegisterInvitedUser(user *models.ApplicationUser, acceptances []models.LegalAcceptance, inv *models.OrganizationInvite, optIn *MarketingOptIn) error
+	RegisterInvitedUser(user *models.ApplicationUser, acceptances []models.LegalAcceptance, inv *models.OrganizationInvite, optIn *MarketingOptIn, invite *SignupInviteUse) error
 	// IssueToken stores a token, first marking every earlier unused token of
 	// the same user and purpose as used (only the newest link works).
 	IssueToken(token *models.UserToken) error
@@ -182,8 +184,11 @@ func supersedeTokens(tx *gorm.DB, userID uuid.UUID, purpose string, now time.Tim
 		Update("used_at", now).Error
 }
 
-func (GormAccountStore) RegisterUser(user *models.ApplicationUser, acceptances []models.LegalAcceptance, token *models.UserToken, optIn *MarketingOptIn) error {
+func (GormAccountStore) RegisterUser(user *models.ApplicationUser, acceptances []models.LegalAcceptance, token *models.UserToken, optIn *MarketingOptIn, invite *SignupInviteUse) error {
 	err := database.DB.Transaction(func(tx *gorm.DB) error {
+		if err := consumeSignupInviteTx(tx, invite); err != nil {
+			return err
+		}
 		if err := tx.Create(user).Error; err != nil {
 			return fmt.Errorf("create user: %w", err)
 		}
@@ -209,8 +214,11 @@ func (GormAccountStore) RegisterUser(user *models.ApplicationUser, acceptances [
 	return nil
 }
 
-func (GormAccountStore) RegisterInvitedUser(user *models.ApplicationUser, acceptances []models.LegalAcceptance, inv *models.OrganizationInvite, optIn *MarketingOptIn) error {
+func (GormAccountStore) RegisterInvitedUser(user *models.ApplicationUser, acceptances []models.LegalAcceptance, inv *models.OrganizationInvite, optIn *MarketingOptIn, invite *SignupInviteUse) error {
 	err := database.DB.Transaction(func(tx *gorm.DB) error {
+		if err := consumeSignupInviteTx(tx, invite); err != nil {
+			return err
+		}
 		if err := tx.Create(user).Error; err != nil {
 			return fmt.Errorf("create user: %w", err)
 		}

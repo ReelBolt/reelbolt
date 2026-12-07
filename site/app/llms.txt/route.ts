@@ -1,10 +1,11 @@
 import { fetchRecipeList } from '@/lib/recipes/server';
 import { siteConfig } from '@/lib/site-config';
-import { HOME_FAQS, PRICING_FAQS } from '@/lib/faqs';
+import { homeFaqs, pricingFaqs } from '@/lib/open-beta-faqs';
+import { OPEN_BETA } from '@/lib/open-beta';
 import { runnerDownloadAvailable } from '@/lib/runner-downloads';
 import { downloadAvailable } from '@/lib/downloads';
 import { listedPosts } from '@/lib/blog/posts';
-import { currency, plans, taxNote } from '@/lib/pricing';
+import { currency, openBetaPlan, plans, taxNote } from '@/lib/pricing';
 import catalog from '@/lib/pricing/plans.catalog.json';
 import { buildLlmsTxt, type LlmsInput } from '@/lib/llms';
 
@@ -27,7 +28,8 @@ function input(): LlmsInput {
     taxNote,
     topUpExpiresAfterMonths: catalog.topUp?.expiresAfterMonths,
     posts: listedPosts().map(({ slug, title, description, tags }) => ({ slug, title, description, tags })),
-    faqs: { home: HOME_FAQS, pricing: PRICING_FAQS },
+    faqs: { home: homeFaqs(OPEN_BETA), pricing: pricingFaqs(OPEN_BETA) },
+    openBeta: OPEN_BETA ? openBetaPlan : undefined,
     // `/runner` is listed only once the desktop runner has something to download.
     runnerAvailable: runnerDownloadAvailable(),
     runnerPath: siteConfig.runnerPath,

@@ -12,6 +12,7 @@ using Microsoft.Extensions.Options;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.GitHub;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Tenancy;
 using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests.GitHub;
@@ -236,6 +237,24 @@ public class GitHubPushSyncServiceTests
             NullLogger<GitHubPushSyncService>.Instance);
 
         return (db, worker, pull);
+    }
+
+    [Fact]
+    public async Task A_delivery_for_a_suspended_organization_is_settled_without_a_pull()
+    {
+        (InferenceApiDbContext db, GitHubPushSyncService worker, ScriptedPullService pull) =
+            await NewAsync(3, GitHubTestData.PushPayload("commit-1"));
+        Guid organizationId = db.ProjectGitHubLinks.Single().OrganizationId;
+        db.Organizations.Add(new Organization { Id = organizationId, Name = "o", Slug = "o", Kind = OrganizationKind.Team, SuspendedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+
+        int processed = await worker.SweepOnceAsync(CancellationToken.None);
+
+        processed.Should().Be(1);
+        pull.Commits.Should().BeEmpty();
+        GitHubWebhookDelivery delivery = await db.GitHubWebhookDeliveries.SingleAsync();
+        delivery.ProcessedAt.Should().NotBeNull();
+        delivery.Outcome.Should().Be("suspended");
     }
 
     [Fact]

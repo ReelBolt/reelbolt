@@ -29,6 +29,24 @@ public sealed class OpenBetaOptions
     /// </summary>
     public bool Enabled { get; set; }
 
+    /// <summary>Default compute allowance per organization per UTC day, in seconds of render, encode and media analysis (2 hours).</summary>
+    public const int DefaultComputeSecondsPerDay = 7200;
+
+    /// <summary>Default bytes an organization may add to its workspace per UTC day (5 GB).</summary>
+    public const long DefaultUploadBytesPerDay = 5L * 1024 * 1024 * 1024;
+
+    /// <summary>
+    /// Compute seconds one organization may use per UTC day (env <c>OPEN_BETA_COMPUTE_SECONDS_PER_DAY</c>); a run or step
+    /// that would start past it is refused with <c>COMPUTE_QUOTA_EXCEEDED</c>. Zero or less turns the limit off.
+    /// </summary>
+    public int ComputeSecondsPerDay { get; set; } = DefaultComputeSecondsPerDay;
+
+    /// <summary>
+    /// Bytes one organization may add to its workspace per UTC day (env <c>OPEN_BETA_UPLOAD_BYTES_PER_DAY</c>); an upload past
+    /// it is refused with <c>UPLOAD_DAILY_LIMIT_EXCEEDED</c>. Zero or less turns the limit off.
+    /// </summary>
+    public long UploadBytesPerDay { get; set; } = DefaultUploadBytesPerDay;
+
     /// <summary>Reads the master switch straight from configuration, for registration code that runs before options exist.</summary>
     public static bool IsEnabled(IConfiguration configuration) => configuration.GetValue<bool>(EnabledKey);
 }

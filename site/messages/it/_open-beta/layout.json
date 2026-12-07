@@ -1,0 +1,6 @@
+{
+  "footer": {
+    "alpha": "ReelBolt {version} — open beta gratuita. Aspettati qualche spigolo: le cose possono cambiare.",
+    "disclosure": "{name} crea video finiti a partire dai materiali che porti tu: le tue riprese, le tue parole e il tuo brand. Usarlo significa inviare parte del tuo materiale ad API di terze parti: provider AI per la generazione e un provider di archiviazione e hosting per i tuoi file. Google è uno di questi, usato solo per l'accesso facoltativo e la sincronizzazione con Drive. La nostra <privacy>informativa sulla privacy</privacy> (in inglese) descrive cosa viene inviato a ciascun provider e perché. Non usiamo le API di Google né alcun altro servizio AI di terze parti per generare immagini intime non consensuali (NCII) o qualsiasi contenuto sessualmente esplicito."
+  }
+}

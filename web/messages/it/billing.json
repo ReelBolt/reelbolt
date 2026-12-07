@@ -156,7 +156,9 @@
     "stepsTitle": "Quanto costa ogni passaggio",
     "videoLimit": "Il tuo limite giornaliero video: {used} di {limit} crediti usati oggi, {left} rimasti. Cambialo in Impostazioni > Utilizzo.",
     "videoLimitNone": "Nessun limite giornaliero video impostato. Usati oggi: {used} crediti. Puoi impostarlo in Impostazioni > Utilizzo.",
-    "videoLimitAlert": "Hai raggiunto il livello di avviso per la spesa video di oggi."
+    "videoLimitAlert": "Hai raggiunto il livello di avviso per la spesa video di oggi.",
+    "notChargedHeadline": "Questa esecuzione è stimata in {figure}. Non viene addebitata.",
+    "notChargedNote": "Una stima ai prezzi di listino dei provider. ReelBolt non addebita nulla durante la fase di prova aperta; il tuo provider fattura l'uso delle tue chiavi."
   },
   "lowBalance": {
     "title": "I tuoi crediti stanno finendo",
@@ -361,6 +363,13 @@
     "save": "Salva",
     "clear": "Rimuovi limite",
     "saveFailed": "Impossibile salvare il limite. Riprova.",
-    "footnote": "Conta solo la generazione video. Audio e altri passaggi non rientrano in questo limite."
+    "footnote": "Conta solo la generazione video. Audio e altri passaggi non rientrano in questo limite.",
+    "openBeta": {
+      "intro": "Il massimo di crediti equivalenti stimati che le tue esecuzioni possono usare ogni giorno per i video generati (UTC). Lascia vuoto per nessun limite. Durante la fase di prova aperta non viene addebitato nulla; un limite ferma solo un'esecuzione prima che lo superi.",
+      "statusNone": "Nessun limite giornaliero. Usati oggi: circa {used} crediti equivalenti (stimati, non addebitati).",
+      "statusLimit": "Usati oggi: circa {used} di {limit} crediti equivalenti ({left} rimasti), stimati e non addebitati. Si azzera alle 00:00 UTC.",
+      "limitLabel": "Limite giornaliero (crediti equivalenti)",
+      "alertLabel": "Avviso a (crediti equivalenti)"
+    }
   }
 }

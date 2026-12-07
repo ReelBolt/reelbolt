@@ -1,0 +1,16 @@
+{
+  "hero": {
+    "support": "Nessuna carta richiesta."
+  },
+  "page": {
+    "features": {
+      "broll": {
+        "description": "Stacchi, cold open e schede finali sono pianificati a partire dal tuo montaggio e generati entro un tetto di spesa che imposti tu. Ogni inquadratura ha più take e si tiene il migliore. Inclusi nella open beta gratuita."
+      }
+    },
+    "start": {
+      "bodySignup": "Crea uno spazio di lavoro gratuito, carica le tue clip e guarda il primo montaggio. Nessuna carta richiesta.",
+      "pricing": "Sulla open beta gratuita"
+    }
+  }
+}

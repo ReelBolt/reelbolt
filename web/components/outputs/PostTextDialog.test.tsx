@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { NextIntlClientProvider } from 'next-intl';
 import en from '../../messages/en/postText.json';
+import itMessages from '../../messages/it/postText.json';
 import { ApiError } from '@/lib/api/client';
 import { PostTextButton } from './PostTextDialog';
 
@@ -13,6 +14,8 @@ vi.mock('@/lib/api/post-text', async (orig) => {
 });
 vi.mock('@/lib/hooks/use-post-texts', () => ({ useSavedPostTexts: () => ({ data: { items: [] }, mutate: vi.fn() }) }));
 
+vi.mock('@/components/providers/ConnectCapabilityAction', () => ({ ConnectCapabilityAction: ({ code }: { code: string }) => <span data-testid="connect-capability">{code}</span> }));
+
 const estimate = {
   billingEnabled: true, credits: 1, balance: 50, affordable: true, included: false, model: 'm', language: 'en',
   platforms: { version: 1, lastChecked: '2026-11-10', items: [] },
@@ -20,9 +23,9 @@ const estimate = {
   disclosure: 'Frames go to the provider.', video: null, totalCredits: 1,
 };
 
-function view() {
+function view(locale: 'en' | 'it' = 'en') {
   return render(
-    <NextIntlClientProvider locale="en" messages={{ postText: en }}>
+    <NextIntlClientProvider locale={locale} messages={{ postText: locale === 'it' ? itMessages : en }}>
       <MantineProvider><PostTextButton projectId="p" outputId="o" /></MantineProvider>
     </NextIntlClientProvider>,
   );
@@ -135,6 +138,40 @@ describe('PostTextDialog write flow', () => {
     await waitFor(() => expect(box.textContent).toContain(en.lineKind.webSearch));
     expect(box.textContent).toContain(en.note.noWebSearch);
     expect(box.textContent).toContain('Something new.');
+  });
+
+  it('shows the Connect action and the translated note for a code or for the sentence alone', async () => {
+    api.estimate.mockResolvedValue({ ...estimate, lineItems: [
+      { kind: 'transcript', credits: null, state: 'skipped', note: "Transcription isn't set up for this workspace.", noteCode: 'NO_TRANSCRIPTION_PROVIDER', heldSeparately: false },
+    ] });
+    view();
+    fireEvent.click(screen.getByTestId('post-text-open'));
+    const withCode = await screen.findByTestId('post-text-estimate');
+    await waitFor(() => expect(withCode.textContent).toContain(en.note.noTranscription));
+    expect(screen.getByTestId('connect-capability').textContent).toBe('NO_TRANSCRIPTION_PROVIDER');
+  });
+
+  it('falls back to the sentence when the API sends no note code', async () => {
+    api.estimate.mockResolvedValue({ ...estimate, lineItems: [
+      { kind: 'transcript', credits: null, state: 'skipped', note: "Transcription isn't set up for this workspace.", heldSeparately: false },
+    ] });
+    view();
+    fireEvent.click(screen.getByTestId('post-text-open'));
+    const box = await screen.findByTestId('post-text-estimate');
+    await waitFor(() => expect(box.textContent).toContain(en.note.noTranscription));
+    expect(screen.getByTestId('connect-capability').textContent).toBe('NO_TRANSCRIPTION_PROVIDER');
+  });
+
+  it('shows the Italian note and the Connect action for the sentence-only API answer', async () => {
+    api.estimate.mockResolvedValue({ ...estimate, lineItems: [
+      { kind: 'transcript', credits: null, state: 'skipped', note: "Transcription isn't set up for this workspace.", heldSeparately: false },
+    ] });
+    view('it');
+    fireEvent.click(screen.getByTestId('post-text-open'));
+    const box = await screen.findByTestId('post-text-estimate');
+    await waitFor(() => expect(box.textContent).toContain(itMessages.note.noTranscription));
+    expect(box.textContent).not.toContain(en.note.noTranscription);
+    expect(screen.getByTestId('connect-capability')).toBeTruthy();
   });
 
   it('copies, edits, saves and regenerates a card', async () => {

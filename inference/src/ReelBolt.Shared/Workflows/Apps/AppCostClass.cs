@@ -13,6 +13,36 @@ public static class AppCostClass
     public const string UsesCreditsAndVoice = "Uses credits and a voice";
     public const string UsesCreditsAndAiShots = "Uses credits and AI shots";
 
+    /// <summary>The open-beta words for <see cref="NoCredits"/>.</summary>
+    public const string OpenBetaNoKeys = "Uses no AI keys";
+
+    /// <summary>The open-beta words for <see cref="UsesCredits"/>.</summary>
+    public const string OpenBetaUsesKeys = "Uses your AI keys";
+
+    /// <summary>The open-beta words for <see cref="UsesCreditsAndVoice"/>.</summary>
+    public const string OpenBetaUsesKeysAndVoice = "Uses your AI keys and a voice";
+
+    /// <summary>The open-beta words for <see cref="UsesCreditsAndAiShots"/>.</summary>
+    public const string OpenBetaUsesKeysAndAiShots = "Uses your AI keys and AI shots";
+
+    /// <summary>
+    /// How a class reads to a person. The wire value never changes; with the open beta on the words say what a free beta
+    /// means (your own AI keys), and with it off the class comes back unchanged. An unknown class is returned as it is.
+    /// </summary>
+    public static string Present(string costClass, bool openBeta)
+    {
+        if (!openBeta)
+            return costClass;
+        return costClass switch
+        {
+            NoCredits => OpenBetaNoKeys,
+            UsesCredits => OpenBetaUsesKeys,
+            UsesCreditsAndVoice => OpenBetaUsesKeysAndVoice,
+            UsesCreditsAndAiShots => OpenBetaUsesKeysAndAiShots,
+            _ => costClass
+        };
+    }
+
     /// <summary>
     /// Generation (video or audio) wins over a voice, which wins over plain credits, because real money capped per run
     /// is the disclosure that matters most. No step that spends anything: "No credits".

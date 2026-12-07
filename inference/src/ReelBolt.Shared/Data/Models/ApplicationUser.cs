@@ -24,6 +24,9 @@ public class ApplicationUser
     /// <summary>Session kill switch: the Go auth middleware rejects JWTs issued before this instant.</summary>
     public DateTime? TokensInvalidatedAt { get; set; }
 
+    /// <summary>Set by a platform admin to suspend the account: every authenticated route answers 403 <c>ACCOUNT_SUSPENDED</c> while it is set. Null when active.</summary>
+    public DateTime? SuspendedAt { get; set; }
+
     /// <summary>Set when the user asked for deletion; cleared if they log in within the grace period.</summary>
     public DateTime? DeletionRequestedAt { get; set; }
 

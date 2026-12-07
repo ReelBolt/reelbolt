@@ -26,6 +26,16 @@ describe('gallery model', () => {
     expect(costBadgeFor('Uses credits and a voice').tone).toBe('plain');
   });
 
+  it('keeps the credit words with the open beta off and says AI keys with it on', () => {
+    expect(en(costBadgeFor('Uses credits').label)).toBe('Uses credits');
+    expect(en(costBadgeFor('Uses credits', false).label)).toBe('Uses credits');
+    expect(en(costBadgeFor('Uses credits', true).label)).toBe('Uses your AI keys');
+    expect(en(costBadgeFor('Uses credits and a voice', true).label)).toBe('Uses your AI keys and a voice');
+    expect(en(costBadgeFor('Uses credits and AI shots', true).label)).toBe('Uses your AI keys and AI shots');
+    expect(en(costBadgeFor('Uses credits', true).hint!)).toContain('estimated cost');
+    expect(costBadgeFor('Uses credits and AI shots', true).tone).toBe('amber');
+  });
+
   it('turns the last run into a word', () => {
     expect(en(runStatusFor(null).word)).toBe('Not run yet');
     expect(en(runStatusFor({ status: 'Passed', finishedAt: null }).word)).toBe('Finished');

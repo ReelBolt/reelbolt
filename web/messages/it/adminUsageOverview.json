@@ -1,0 +1,30 @@
+{
+  "pageTitle": "Panoramica dell'utilizzo",
+  "breadcrumbAdmin": "Admin",
+  "intro": "Quanto costa ospitare ogni spazio di lavoro durante la fase di prova aperta: archiviazione, tempo di calcolo e di rendering, moderazione e trascrizione, accanto alla spesa stimata sui provider dello spazio di lavoro.",
+  "adminOnly": {
+    "title": "Solo amministratori della piattaforma",
+    "body": "La panoramica dell'utilizzo è riservata agli amministratori della piattaforma. L'API risponde 403 a chiunque altro."
+  },
+  "period": "Periodo",
+  "days": "{days, plural, one {Ultimo # giorno} other {Ultimi # giorni}}",
+  "loading": "Caricamento della panoramica dell'utilizzo",
+  "loadError": "Impossibile caricare la panoramica dell'utilizzo",
+  "notAvailable": "La panoramica dell'utilizzo è disponibile solo durante la fase di prova aperta.",
+  "totals": {
+    "platform": "Costo della piattaforma",
+    "byo": "Spesa stimata sui provider propri"
+  },
+  "empty": "Nessun utilizzo in questo periodo.",
+  "columns": {
+    "organization": "Spazio di lavoro",
+    "platform": "Costo della piattaforma",
+    "storage": "Archiviazione (GB-giorni)",
+    "compute": "Calcolo (s)",
+    "moderation": "Moderazione",
+    "asr": "Trascrizione (s)",
+    "asrCost": "Costo di trascrizione",
+    "byo": "Spesa stimata sui provider propri"
+  },
+  "unnamed": "Spazio di lavoro senza nome"
+}

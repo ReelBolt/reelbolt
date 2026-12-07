@@ -169,6 +169,9 @@ public class AssistantToolProvider
     public Action<string, object?>? OnToolResult { get; set; }
 
     private readonly AppInputValueValidator _appInputs;
+    private readonly Microsoft.Extensions.Options.IOptions<ReelBolt.Shared.Billing.OpenBetaOptions>? _openBetaOptions;
+
+    private bool OpenBeta => _openBetaOptions?.Value.Enabled == true;
     private readonly ReelBolt.Inference.Api.Services.Avatars.IMediaEgressCallPermission _mediaEgress;
 
     public AssistantToolProvider(
@@ -223,8 +226,10 @@ public class AssistantToolProvider
         IWorkflowCostEstimator? costEstimator = null,
         IOrganizationEntitlements? entitlements = null,
         TimeProvider? clock = null,
-        IPayloadFileReader? payloadFiles = null)
+        IPayloadFileReader? payloadFiles = null,
+        Microsoft.Extensions.Options.IOptions<ReelBolt.Shared.Billing.OpenBetaOptions>? openBeta = null)
     {
+        _openBetaOptions = openBeta;
         _payloadFiles = payloadFiles;
         _newEngineEnabled = newEngineEnabled;
         _charges = charges;
@@ -439,7 +444,10 @@ public class AssistantToolProvider
         // Outermost: the turn's step gate (T-032), so a refused or capped call shows no caption and never runs.
         IReadOnlyList<AIFunction> wrapped = WrapTool is { } wrap ? reported.Select(wrap).ToList() : reported;
 
-        return _payloadFiles is null ? wrapped : PayloadFileTools.Wrap(wrapped, _payloadFiles);
+        IReadOnlyList<AIFunction> worded = OpenBeta
+            ? wrapped.Select(t => (AIFunction)new OpenBetaToolDescription(t)).ToList()
+            : wrapped;
+        return _payloadFiles is null ? worded : PayloadFileTools.Wrap(worded, _payloadFiles);
     }
 
     /// <summary>
@@ -598,16 +606,19 @@ public class AssistantToolProvider
             pathPrefix, mimePrefix, since, nameContains, limit, cursor);
     }
 
-    private static object GetStepCatalog(string? stepType)
+    private object GetStepCatalog(string? stepType)
     {
         // docs/design/app-inputs.md 13.2: each card carries its bindableFields.
         if (string.IsNullOrWhiteSpace(stepType))
-            return new { steps = StepCatalog.GetAll(includeBindableFields: true) };
+            return new { steps = StepCatalog.GetAll(includeBindableFields: true).Select(PresentCard).ToList() };
         if (!Enum.TryParse(stepType.Trim(), ignoreCase: true, out StepType parsed) || !Enum.IsDefined(parsed)
             || StepCatalog.Get(parsed, includeBindableFields: true) is not { } card)
             return new { error = $"Unknown step type '{stepType}'. Call GetStepCatalog without an argument to list every step type." };
-        return card;
+        return PresentCard(card);
     }
+
+    private StepCard PresentCard(StepCard card) =>
+        OpenBeta ? card with { CostClass = AppCostClass.Present(card.CostClass, true) } : card;
 
     private string ListStepSchemas()
     {

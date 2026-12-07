@@ -47,7 +47,7 @@ import { uploadFile } from '@/lib/api/files';
 import { FIRST_FILM_SAMPLE_PARAM, sampleFootageChoice } from '@/lib/onboarding/first-film';
 import { insufficientCredits } from '@/lib/api/billing';
 import { emitFunnelEvent, runBlockDetailFromKey, runBlockDetailOf, userKeyFromEmail } from '@/lib/telemetry';
-import { formatCreditAmount } from '@/lib/utils/billing';
+import { estimateVisible, formatCreditAmount } from '@/lib/utils/billing';
 import { pollInterval } from '@/lib/utils/poll-interval';
 import type { InsufficientCredits } from '@/lib/types/billing';
 import type { ProjectVoice } from '@/lib/types/voices';
@@ -1423,7 +1423,7 @@ function AppRunForm({
             running={running}
             runningText={running ? t('beingMade') : null}
             onStop={() => void doStop()}
-            showBreakdown={Boolean(estimate?.billingEnabled)}
+            showBreakdown={Boolean(estimate && estimateVisible(estimate))}
             why={why}
             onToggleWhy={() => setWhy((v) => !v)}
             onRun={run}
@@ -1432,7 +1432,7 @@ function AppRunForm({
         </div>
 
         <div className={styles.results}>
-          <Collapse expanded={why && Boolean(estimate?.billingEnabled)}>
+          <Collapse expanded={why && Boolean(estimate && estimateVisible(estimate))}>
             <RunCostEstimate
               projectId={projectId}
               workflowId={workflowId}

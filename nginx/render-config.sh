@@ -34,7 +34,8 @@ if [ -d "$SRC_DIR" ]; then
              proxy-client-headers.conf security-headers.conf cloudflare-realip.conf http-server-dev.conf \
              http-server-redirect.conf https-server.conf.template common.conf.template \
              runner-server.conf.template runner-locations.conf.template private-server.conf.template \
-             slots-vars.conf.template slots-locations.conf fetch-paddle-ips.sh; do
+             slots-vars.conf.template slots-locations.conf fetch-paddle-ips.sh \
+             open-beta-downloads-zone.conf open-beta-downloads-locations.conf; do
         if [ -f "$SRC_DIR/$f" ]; then cp "$SRC_DIR/$f" "/etc/nginx/$f"; fi
     done
     chmod +x /etc/nginx/fetch-paddle-ips.sh 2>/dev/null || true
@@ -118,6 +119,15 @@ if [ "$REAL_IP_FROM_CLOUDFLARE" = "true" ]; then
     cp /etc/nginx/cloudflare-realip.conf /etc/nginx/conf.d/realip.conf
 else
     : > /etc/nginx/conf.d/realip.conf
+fi
+
+# Open beta download rate limit (docs/open-beta.md). Rendered only while OPEN_BETA_ENABLED=true;
+# otherwise nothing is written and the config carries no project_downloads zone or limit_req line.
+rm -f /etc/nginx/conf.d/open-beta-downloads-zone.conf /etc/nginx/conf.d/open-beta-downloads-locations.conf
+if [ "${OPEN_BETA_ENABLED:-false}" = "true" ]; then
+    echo "[nginx] OPEN_BETA_ENABLED=true: rate limiting explicit downloads and exports per address"
+    cp /etc/nginx/open-beta-downloads-zone.conf /etc/nginx/conf.d/open-beta-downloads-zone.conf
+    cp /etc/nginx/open-beta-downloads-locations.conf /etc/nginx/conf.d/open-beta-downloads-locations.conf
 fi
 
 # Paddle webhook source-IP allowlist (docs/billing.md). Rendered unconditionally on

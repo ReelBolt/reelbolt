@@ -4,6 +4,8 @@ import { Section } from '@/components/layout/Section';
 import { PrimaryCta } from '@/components/ui/PrimaryCta';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { ArticleHeader } from '@/components/blog/ArticleHeader';
+import { openBetaNoteFor } from '@/lib/blog/open-beta-note';
+import { OPEN_BETA } from '@/lib/open-beta';
 import { ArticleFaq } from '@/components/blog/ArticleFaq';
 import { Figure } from '@/components/blog/Figure';
 import { PostCard } from '@/components/blog/PostCard';
@@ -60,6 +62,7 @@ export default async function ArticlePage({ params }: { params: Params }) {
   if (!post) notFound();
   const { Body } = post;
   const related = relatedPosts(post, listedPosts());
+  const openBetaNote = openBetaNoteFor(post.slug, OPEN_BETA);
 
   return (
     <>
@@ -75,9 +78,20 @@ export default async function ArticlePage({ params }: { params: Params }) {
             priority
           />
         )}
-        <Prose>
-          <Body />
-        </Prose>
+        {openBetaNote ? (
+          <>
+            <p className="mx-auto mb-6 max-w-[40rem] border border-line bg-paper-2 p-4 font-sans text-sm text-ink-muted">
+              {openBetaNote}
+            </p>
+            <Prose>
+              <Body />
+            </Prose>
+          </>
+        ) : (
+          <Prose>
+            <Body />
+          </Prose>
+        )}
         {post.faqs && <ArticleFaq faqs={post.faqs} />}
       </Section>
 

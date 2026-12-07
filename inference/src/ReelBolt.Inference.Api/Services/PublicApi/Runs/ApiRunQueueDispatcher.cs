@@ -1,3 +1,4 @@
+using ReelBolt.Shared.Billing;
 using ReelBolt.Inference.Api.Services.OAuth;
 using System.Globalization;
 using System.Security.Claims;
@@ -260,6 +261,7 @@ public sealed class ApiRunQueueDispatcher(
         string? oauthGrantFailure = null;
         (Guid UserId, string Email, bool EmailVerified, bool IsAdmin, OrganizationRole Role)? actor = null;
         bool membershipOk = false;
+        bool suspended = false;
         Guid organizationId;
         string[] grantedScopes = [];
         using (IServiceScope lookup = scopes.CreateScope())
@@ -286,6 +288,8 @@ public sealed class ApiRunQueueDispatcher(
                     // start, before AccountPurgeService removes the workspace and its service accounts.
                     bool organizationActive = await db.Organizations.AsNoTracking()
                         .AnyAsync(o => o.Id == key.OrganizationId && o.DeletedAt == null, ct);
+                    suspended = membership.Suspended
+                        || await AccountSuspension.IsSuspendedAsync(db, key.OrganizationId, key.CreatedByUserId, ct);
                     membershipOk = organizationActive && user is { IsServiceAccount: true }
                         && membership.UserExists && membership.Role is OrganizationRole.Member;
                     if (user is not null)
@@ -311,6 +315,7 @@ public sealed class ApiRunQueueDispatcher(
                         .FirstOrDefaultAsync(ct);
                     bool organizationActive = await db.Organizations.AsNoTracking()
                         .AnyAsync(o => o.Id == oauthToken.OrganizationId && o.DeletedAt == null, ct);
+                    suspended = await AccountSuspension.IsSuspendedAsync(db, oauthToken.OrganizationId, oauthToken.UserId, ct);
                     membershipOk = organizationActive && user is { IsServiceAccount: false } && role is not null;
                     var family = await db.PublicOAuthTokens.AsNoTracking()
                         .Where(t => t.FamilyId == oauthToken.FamilyId)
@@ -340,7 +345,9 @@ public sealed class ApiRunQueueDispatcher(
 
         // Q-5: the same codes and words the synchronous path's authentication gives, so a refusal at start time
         // says exactly what a request with the same key would have said.
-        string? keyFailure = request.OAuthFamilyId is not null
+        string? keyFailure = suspended
+            ? ApiKeyAuthentication.Suspended
+            : request.OAuthFamilyId is not null
             ? oauthToken is null
                 ? ApiKeyAuthentication.OAuthInactive
                 : oauthGrantFailure is not null
