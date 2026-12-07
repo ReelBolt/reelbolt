@@ -7,6 +7,7 @@ import { fetchAllListedRecipes } from '@/lib/recipes/server';
 import { recipeSitemapEntries } from '@/lib/recipes/sitemap';
 import { listedPosts, postsByTag, tagsWithPosts } from '@/lib/blog/posts';
 import { AUDIENCE_PATHS } from '@/lib/audiences/registry';
+import { OPEN_BETA } from '@/lib/open-beta';
 
 interface SitemapEntry {
   path: string;
@@ -51,7 +52,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // the two can never disagree. See `lib/runner-downloads` and decision D25.
   // `/download` follows the same rule, fed by the public GitHub Releases (`lib/downloads`).
   const base: SitemapEntry[] = [
-    ...routes,
+    ...routes.filter((route) => !(OPEN_BETA && route.path === '/legal/refunds')),
     ...(runnerDownloadAvailable() ? [{ path: siteConfig.runnerPath, changeFrequency: 'monthly' as const, priority: 0.6 }] : []),
     ...(downloadAvailable() ? [{ path: siteConfig.downloadPath, changeFrequency: 'monthly' as const, priority: 0.7 }] : []),
   ];

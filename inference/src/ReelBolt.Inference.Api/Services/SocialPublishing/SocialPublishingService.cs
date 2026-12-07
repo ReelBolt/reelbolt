@@ -127,18 +127,24 @@ public sealed class SocialPublishingService : ISocialPublishingService
         int unknown = await MarkExpiredLeasesUnknownAsync(now, ct);
         int missed = await FailMissedWindowAsync(now, ct);
 
-        List<Guid> due = await _db.SocialPosts.IgnoreQueryFilters().AsNoTracking()
+        IQueryable<Guid> suspendedOrganizations = AccountSuspension.SuspendedOrganizationIds(_db);
+        IQueryable<Guid> suspendedUsers = AccountSuspension.SuspendedUserIds(_db);
+        var due = await _db.SocialPosts.IgnoreQueryFilters().AsNoTracking()
             .Where(p => p.Status == SocialPostStatus.Scheduled && p.ScheduledAt != null && p.ScheduledAt <= now
-                        && (p.NextAttemptAt == null || p.NextAttemptAt <= now))
+                        && (p.NextAttemptAt == null || p.NextAttemptAt <= now)
+                        && !suspendedOrganizations.Contains(p.OrganizationId)
+                        && !suspendedUsers.Contains(p.CreatedByUserId))
             .OrderBy(p => p.ScheduledAt)
-            .Select(p => p.Id)
+            .Select(p => new { p.Id, p.OrganizationId, p.CreatedByUserId })
             .Take(Math.Max(1, _options.ClaimBatchSize) * 3)
             .ToListAsync(ct);
 
         List<SocialClaim> claims = [];
-        foreach (Guid id in due)
+        foreach (var candidate in due)
         {
+            Guid id = candidate.Id;
             if (claims.Count >= Math.Max(1, _options.ClaimBatchSize)) break;
+            if (await AccountSuspension.IsSuspendedAsync(_db, candidate.OrganizationId, candidate.CreatedByUserId, ct)) continue;
             if (await TryClaimAsync(id, ct) is { } claim) claims.Add(claim);
         }
 
@@ -326,6 +332,9 @@ public sealed class SocialPublishingService : ISocialPublishingService
         Project? project = await _db.Projects.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(p => p.Id == post.ProjectId, ct);
         if (project is null || project.OrganizationId != post.OrganizationId)
             return (new SocialRefusal(SocialFailureCodes.OutputMissing, "The project this post was made from no longer exists."), null);
+
+        if (await AccountSuspension.IsSuspendedAsync(_db, post.OrganizationId, post.CreatedByUserId, ct))
+            return (new SocialRefusal(SocialFailureCodes.AccessLost, "This account is suspended, so the post was not sent."), null);
 
         // The person who scheduled it must still be a member who may edit this project, now, not when they scheduled it.
         OrganizationMembership? member = await _db.OrganizationMemberships.IgnoreQueryFilters().AsNoTracking()

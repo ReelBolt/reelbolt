@@ -1,0 +1,21 @@
+{
+  "trust": {
+    "items": {
+      "noCard": {
+        "body": "Start without entering any payment details."
+      },
+      "firstVideo": {
+        "title": "Bring your own keys",
+        "body": "You connect your own AI provider, and the provider bills you directly for what you use."
+      },
+      "refund": {
+        "title": "You see an estimate first",
+        "body": "Before a run you see an estimate in credits. ReelBolt does not charge for it."
+      },
+      "alpha": {
+        "title": "Free open beta, said plainly",
+        "body": "ReelBolt is a free open beta. Expect rough edges; things may change."
+      }
+    }
+  }
+}

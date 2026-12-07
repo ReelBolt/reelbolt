@@ -145,6 +145,7 @@ done
 [ "$pg_ready" = "1" ] || fail "postgres never became healthy"
 DB_URL="postgres://postgres:postgres@127.0.0.1:$PG_PORT/postgres?sslmode=disable"
 docker exec -i "$PG_NAME" psql -U postgres -v ON_ERROR_STOP=1 -q < "$SANDBOX/scripts/runner-smoke-schema.sql"
+docker exec -i "$PG_NAME" psql -U postgres -v ON_ERROR_STOP=1 -q < "$SANDBOX/scripts/runner-smoke-suspension-schema.sql"
 pass "runner_devices, runner_jobs and runner_sessions created from the migration-faithful schema"
 
 # ── gateway ─────────────────────────────────────────────────────────────────

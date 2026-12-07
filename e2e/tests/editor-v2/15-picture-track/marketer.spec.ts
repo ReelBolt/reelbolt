@@ -45,7 +45,7 @@ test('R13.1 R13.2 R13.3 R13.9 a marketer makes a 1080x1350 post from a phone pho
   test.setTimeout(240_000);
   const phone = isPhone(testInfo.project.name);
   const project = await freshProject(api, `r139-${testInfo.project.name}`, false);
-  const photo = path.join('/tmp/editor-remediation/media/picture-lane', 'phone-photo.png');
+  const photo = path.join('/tmp/editor-remediation/media/picture-lane', `phone-photo-${testInfo.project.name}-${testInfo.workerIndex}.png`);
   phonePhoto(photo);
 
   // Upload from the Pictures tab: the photo lands in the project's files and the editor opens on it.
@@ -54,7 +54,7 @@ test('R13.1 R13.2 R13.3 R13.9 a marketer makes a 1080x1350 post from a phone pho
   await expect(page).toHaveURL(/\/editor\/thumbnails\/[0-9a-f-]{36}\?project=/, { timeout: 90_000 });
   const docId = /thumbnails\/([0-9a-f-]{36})/.exec(page.url())![1];
   await expect(stageOf(page)).toBeVisible({ timeout: 60_000 });
-  expect((await api.listFiles(project.id)).some((f) => f.originalFileName === 'phone-photo.png'), 'the photo is in the project files').toBe(true);
+  expect((await api.listFiles(project.id)).some((f) => f.originalFileName === path.basename(photo)), 'the photo is in the project files').toBe(true);
 
   // The phone photo is 4:5 already; the 1080p size makes it a 1080 x 1350 post (the same shape, so the layer is refitted without asking).
   await openTab(page, 'Canvas');

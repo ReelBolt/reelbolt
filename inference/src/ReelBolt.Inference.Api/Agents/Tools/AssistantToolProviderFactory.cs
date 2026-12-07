@@ -130,7 +130,8 @@ public static class AssistantToolProviderFactory
             services.GetService<ReelBolt.Inference.Api.Services.Billing.INonWorkflowChargeService>(),
             services.GetService<ReelBolt.Inference.Api.Services.Billing.IWorkflowCostEstimator>(),
             services.GetService<ReelBolt.Shared.Tenancy.IOrganizationEntitlements>(),
-            payloadFiles: services.GetService<IPayloadFileReader>());
+            payloadFiles: services.GetService<IPayloadFileReader>(),
+            openBeta: services.GetService<Microsoft.Extensions.Options.IOptions<ReelBolt.Shared.Billing.OpenBetaOptions>>());
 
     }
 }

@@ -1,6 +1,7 @@
 package oauth
 
 import (
+	"context"
 	"encoding/json"
 	"html"
 	"io"
@@ -983,6 +984,11 @@ func exchangeRefreshToken(w http.ResponseWriter, r *http.Request, params url.Val
 		return
 	}
 
+	if grantSuspended(r.Context(), row.UserID, row.OrganizationID) {
+		oauthError(w, http.StatusForbidden, middleware.AccountSuspendedCode, "This account or organization is suspended.")
+		return
+	}
+
 	rotated, err := oauthDeps.store.RotateRefreshToken(r.Context(), row.ID, now.UTC())
 	if err != nil {
 		log.Printf("oauth token: rotate refresh token: %v", err)
@@ -1009,6 +1015,18 @@ func exchangeRefreshToken(w http.ResponseWriter, r *http.Request, params url.Val
 // The membership is re-read at this moment, not carried from consent: a user removed from the
 // organization between approving and redeeming has no grant to redeem, and the access token is never
 // minted against a workspace they no longer belong to.
+func grantSuspended(ctx context.Context, userID, orgID uuid.UUID) bool {
+	m, err := oauthDeps.membership.GetMembership(ctx, userID, orgID)
+	if err != nil || m == nil {
+		return false
+	}
+	user, err := oauthDeps.getUser(userID)
+	if err != nil || user == nil {
+		return false
+	}
+	return !user.IsAdmin && !m.PlatformAdmin && (user.SuspendedAt != nil || m.OrgSuspended)
+}
+
 func issueTokens(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -1034,6 +1052,11 @@ func issueTokens(
 	if err != nil || user == nil {
 		log.Printf("oauth token: load user %s: %v", userID, err)
 		oauthError(w, http.StatusInternalServerError, "server_error", "User lookup failed.")
+		return
+	}
+
+	if !user.IsAdmin && !m.PlatformAdmin && (user.SuspendedAt != nil || m.OrgSuspended) {
+		oauthError(w, http.StatusForbidden, middleware.AccountSuspendedCode, "This account or organization is suspended.")
 		return
 	}
 

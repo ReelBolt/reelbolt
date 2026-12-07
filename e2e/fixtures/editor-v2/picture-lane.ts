@@ -71,11 +71,11 @@ export const test = base.extend<Fixtures, Worker>({
       const dir = path.join(ARTIFACTS, 'media', 'picture-lane');
       fs.mkdirSync(dir, { recursive: true });
       const quadFile = path.join(dir, 'quad.png');
-      fs.writeFileSync(quadFile, quadrantPng(1920, 1080));
+      writeIfChanged(quadFile, quadrantPng(1920, 1080));
       const badgeFile = path.join(dir, 'badge.png');
-      fs.writeFileSync(badgeFile, solidPng(640, 360, [255, 0, 255]));
+      writeIfChanged(badgeFile, solidPng(640, 360, [255, 0, 255]));
       const notesFile = path.join(dir, 'notes.txt');
-      fs.writeFileSync(notesFile, 'not a picture\n');
+      writeIfChanged(notesFile, Buffer.from('not a picture\n'));
       const quad = await api.upload(project.id, quadFile, 'image/png');
       const badge = await api.upload(project.id, badgeFile, 'image/png');
       const notes = await api.upload(project.id, notesFile, 'text/plain');
@@ -102,6 +102,12 @@ const CRC_TABLE = (() => {
   }
   return t;
 })();
+
+/** Writes `data` only when the file differs, so a worker starting while another uploads the same file never changes it under the browser. */
+function writeIfChanged(file: string, data: Buffer): void {
+  if (fs.existsSync(file) && fs.readFileSync(file).equals(data)) return;
+  fs.writeFileSync(file, data);
+}
 
 function crc32(buf: Buffer): number {
   let c = 0xffffffff;
@@ -233,7 +239,7 @@ export async function freshProject(api: EditorApi, tag: string, withImages = tru
   const dir = path.join(ARTIFACTS, 'media', 'picture-lane');
   fs.mkdirSync(dir, { recursive: true });
   const quadFile = path.join(dir, 'quad.png');
-  if (!fs.existsSync(quadFile)) fs.writeFileSync(quadFile, quadrantPng(1920, 1080));
+  if (!fs.existsSync(quadFile)) writeIfChanged(quadFile, quadrantPng(1920, 1080));
   const quad = await api.upload(project.id, quadFile, 'image/png');
   return { ...project, quad };
 }

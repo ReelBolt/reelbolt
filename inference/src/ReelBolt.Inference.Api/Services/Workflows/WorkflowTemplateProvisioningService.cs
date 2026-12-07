@@ -35,6 +35,11 @@ public sealed class WorkflowTemplateProvisioningService
     private IReadOnlyList<WorkflowTemplateDefinition> WithoutAvatarRecipesWhenOff(IReadOnlyList<WorkflowTemplateDefinition> templates) =>
         AreAvatarsEnabled() ? templates : templates.Where(t => !WorkflowTemplateCatalog.IsAvatarTemplate(t.Key)).ToList();
 
+    private IReadOnlyList<WorkflowTemplateDefinition> Worded(IReadOnlyList<WorkflowTemplateDefinition> templates) =>
+        ReelBolt.Shared.Billing.OpenBetaOptions.IsEnabled(_configuration)
+            ? [.. templates.Select(t => t with { Description = ReelBolt.Shared.Billing.OpenBetaWording.Describe(t.Description, true) })]
+            : templates;
+
     public bool IsAdvancedTemplatesEnabled() =>
         _configuration.GetValue("WorkflowTemplates:EnableAdvancedTemplates", true);
 
@@ -84,7 +89,7 @@ public sealed class WorkflowTemplateProvisioningService
     public async Task<IReadOnlyList<WorkflowTemplateDefinition>> ListAvailableTemplatesAsync(CancellationToken ct)
     {
         _ = ct;
-        IReadOnlyList<WorkflowTemplateDefinition> all = WithoutAvatarRecipesWhenOff(WorkflowTemplateCatalog.GetAll());
+        IReadOnlyList<WorkflowTemplateDefinition> all = Worded(WithoutAvatarRecipesWhenOff(WorkflowTemplateCatalog.GetAll()));
         if (IsAdvancedTemplatesEnabled())
             return all;
 
@@ -96,7 +101,7 @@ public sealed class WorkflowTemplateProvisioningService
     /// </summary>
     public Task<IReadOnlyList<WorkflowTemplateDefinition>> ListRecipesAsync(CancellationToken ct)
     {
-        IReadOnlyList<WorkflowTemplateDefinition> listed = WithoutAvatarRecipesWhenOff(WorkflowTemplateCatalog.GetListed());
+        IReadOnlyList<WorkflowTemplateDefinition> listed = Worded(WithoutAvatarRecipesWhenOff(WorkflowTemplateCatalog.GetListed()));
         return Task.FromResult<IReadOnlyList<WorkflowTemplateDefinition>>(
             IsAdvancedTemplatesEnabled() ? listed : listed.Where(t => t.AutoCreateOnProject).ToList());
     }

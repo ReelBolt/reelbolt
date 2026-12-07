@@ -254,6 +254,35 @@
       "empty": "Nothing metered in this period.",
       "shareAria": "{mode} share of credits",
       "note": "Work on your own providers or runners is charged at the platform rate, never at the provider's own price."
+    },
+    "openBeta": {
+      "title": "Your usage",
+      "intro": "What you ran, priced at the list prices of the providers you use. ReelBolt charges nothing during the open beta; your own provider bills the usage of your own keys.",
+      "estimated": {
+        "title": "Estimated cost, last 30 days",
+        "credits": "About {credits} credit-equivalents at provider list prices"
+      },
+      "charged": {
+        "title": "Charged by ReelBolt",
+        "note": "Nothing. Your own provider bills any usage on your own keys."
+      },
+      "unpriced": {
+        "title": "No list price known",
+        "body": "{events, plural, one {# of {total} calls has} other {# of {total} calls have}} no list price known and {events, plural, one {is} other {are}} left out of the estimate."
+      },
+      "groups": {
+        "provider": "By provider",
+        "feature": "By feature",
+        "day": "By day"
+      },
+      "columns": {
+        "estimated": "Estimated cost",
+        "credits": "Credit-equivalents",
+        "calls": "Calls"
+      },
+      "noListPrice": "no list price known",
+      "partlyUnpriced": "{count, plural, one {# call} other {# calls}} without a list price",
+      "empty": "Nothing was metered in the last 30 days."
     }
   },
   "emailChange": {

@@ -25,6 +25,7 @@ public static class ApiKeyAuthentication
     public const string OAuthRevoked = "oauth_token_revoked";
     public const string OAuthExpired = "oauth_token_expired";
     public const string OAuthInactive = "oauth_token_inactive";
+    public const string Suspended = ReelBolt.Shared.Billing.OpenBetaQuota.SuspendedCode;
 
     /// <summary>
     /// True for <c>Authorization: Bearer rbk_...</c> (an API key) and <c>Bearer rbo_...</c> (a public CLI
@@ -49,6 +50,7 @@ public static class ApiKeyAuthentication
         OAuthRevoked => "This OAuth token has been revoked.",
         OAuthExpired => "This OAuth token has expired.",
         OAuthInactive => "This OAuth grant is no longer active.",
+        Suspended => "This account or organization is suspended.",
         _ => "The API key is not valid."
     };
 }
@@ -101,6 +103,14 @@ public sealed class ApiKeyAuthenticationHandler(
         // the moment the org is gone rather than serving it for the whole purge window.
         bool organizationActive = await db.Organizations.AsNoTracking()
             .AnyAsync(o => o.Id == key.OrganizationId && o.DeletedAt == null, ct);
+        bool creatorSuspended = await db.ApplicationUsers.AsNoTracking()
+            .AnyAsync(u => u.Id == key.CreatedByUserId && u.SuspendedAt != null && !u.IsAdmin, ct);
+        if (membership.Suspended || creatorSuspended)
+        {
+            Logger.LogInformation("API key {KeyId} rejected: account suspended", key.KeyId);
+            return Failure(ApiKeyAuthentication.Suspended);
+        }
+
         // Fail closed: row missing, not a service account, membership gone, org soft-deleted, or anything
         // above plain Member.
         if (user is null || !organizationActive || !user.IsServiceAccount || !membership.UserExists
@@ -143,10 +153,14 @@ public sealed class ApiKeyAuthenticationHandler(
         InferenceApiDbContext db = services.GetRequiredService<InferenceApiDbContext>();
         var user = await db.ApplicationUsers.AsNoTracking()
             .Where(u => u.Id == row.UserId)
-            .Select(u => new { u.Email, u.EmailVerifiedAt, u.IsServiceAccount, u.TokensInvalidatedAt })
+            .Select(u => new { u.Email, u.EmailVerifiedAt, u.IsServiceAccount, u.TokensInvalidatedAt, u.SuspendedAt, u.IsAdmin })
             .FirstOrDefaultAsync(ct);
         bool organizationActive = await db.Organizations.AsNoTracking()
             .AnyAsync(o => o.Id == row.OrganizationId && o.DeletedAt == null, ct);
+        bool organizationSuspended = await db.Organizations.AsNoTracking()
+            .AnyAsync(o => o.Id == row.OrganizationId && o.SuspendedAt != null, ct);
+        if (user is { IsAdmin: false } && (user.SuspendedAt is not null || organizationSuspended))
+            return Failure(ApiKeyAuthentication.Suspended);
         OrganizationRole? role = await db.OrganizationMemberships.AsNoTracking()
             .Where(m => m.UserId == row.UserId && m.OrganizationId == row.OrganizationId)
             .Select(m => (OrganizationRole?)m.Role)
@@ -192,7 +206,7 @@ public sealed class ApiKeyAuthenticationHandler(
         string code = Context.Items.TryGetValue(ApiKeyAuthentication.FailureItem, out object? value) && value is string s
             ? s
             : ApiKeyAuthentication.InvalidKey;
-        Response.StatusCode = StatusCodes.Status401Unauthorized;
+        Response.StatusCode = code == ApiKeyAuthentication.Suspended ? StatusCodes.Status403Forbidden : StatusCodes.Status401Unauthorized;
         Response.Headers["X-Request-Id"] = ReelBolt.Inference.Api.Services.PublicApi.PublicApiRequestContext.RequestId(Context);
         Response.Headers.WWWAuthenticate = "Bearer";
         Response.ContentType = "application/json";

@@ -22,6 +22,7 @@ import (
 // semantics as the GORM implementation (single use, TTL, supersession).
 type fakeStore struct {
 	mu          sync.Mutex
+	registerErr error
 	users       map[uuid.UUID]*models.ApplicationUser
 	tokens      []*models.UserToken
 	acceptances []models.LegalAcceptance
@@ -100,9 +101,15 @@ func (f *fakeStore) stampPersonalOrg(u *models.ApplicationUser) {
 	u.LastActiveOrganizationID = &id
 }
 
-func (f *fakeStore) RegisterUser(u *models.ApplicationUser, a []models.LegalAcceptance, t *models.UserToken, optIn *services.MarketingOptIn) error {
+func (f *fakeStore) RegisterUser(u *models.ApplicationUser, a []models.LegalAcceptance, t *models.UserToken, optIn *services.MarketingOptIn, invite *services.SignupInviteUse) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.registerErr != nil {
+		return f.registerErr
+	}
+	if err := f.useInvite(invite); err != nil {
+		return err
+	}
 	f.stampPersonalOrg(u)
 	c := *u
 	f.users[u.ID] = &c
@@ -484,4 +491,18 @@ func TestSignup_BlankNameFallbackIsSanitised(t *testing.T) {
 	if u == nil || len([]rune(u.DisplayName)) != 100 {
 		t.Fatalf("stored name: %+v", u)
 	}
+}
+
+func (f *fakeStore) useInvite(invite *services.SignupInviteUse) error {
+	if invite == nil {
+		return nil
+	}
+	ok, err := signupInvites.Consume(invite.Code, invite.Now)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return services.ErrSignupInviteUnusable
+	}
+	return nil
 }

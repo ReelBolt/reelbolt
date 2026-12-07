@@ -133,10 +133,12 @@ public class AssistantMediaOverlayToolsTests
             return file;
         }
 
-        public AssistantMediaOverlayTools Tools(bool emailVerified = true)
+        public AssistantMediaOverlayTools Tools(bool emailVerified = true, bool openBeta = false)
         {
             Caller caller = new(User, emailVerified);
-            return new AssistantMediaOverlayTools(Db, TestTenancy.Access(Db, caller), new WorkflowEditDiffService(Db), Tokens, caller);
+            return new AssistantMediaOverlayTools(
+                Db, TestTenancy.Access(Db, caller), new WorkflowEditDiffService(Db), Tokens, caller,
+                openBeta: openBeta ? Microsoft.Extensions.Options.Options.Create(new ReelBolt.Shared.Billing.OpenBetaOptions { Enabled = true }) : null);
         }
 
         public async Task<JsonElement> CallAsync(string tool, Dictionary<string, object?> args, AssistantMediaOverlayTools? tools = null)
@@ -203,6 +205,20 @@ public class AssistantMediaOverlayToolsTests
         result.GetProperty("stepOrder").GetInt32().Should().Be(2);
         rig.Db.WorkflowExecutions.Should().BeEmpty();
         ConfigOf(rig).MediaOverlays.Should().BeNull("a proposal writes nothing");
+    }
+
+    [Theory]
+    [InlineData(false, "Nothing has run yet. Run it with ExecuteWorkflow using this workflowId; the compile is charged by the workflow credit gate.")]
+    [InlineData(true, "Nothing has run yet. Run it with ExecuteWorkflow using this workflowId; the compile is not charged in the open beta.")]
+    public async Task Apply_hint_follows_the_open_beta_switch(bool openBeta, string expected)
+    {
+        using Rig rig = new();
+        AssistantMediaOverlayTools tools = rig.Tools(openBeta: openBeta);
+        string token = (await rig.CallAsync("ProposeSetMediaOverlay", rig.Args(form: "FullScreen"), tools)).GetProperty("confirmationToken").GetString()!;
+
+        JsonElement result = await rig.CallAsync("ApplySetMediaOverlay", rig.Args(token: token, form: "FullScreen"), tools);
+
+        result.GetProperty("hint").GetString().Should().Be(expected);
     }
 
     [Fact]

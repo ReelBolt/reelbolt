@@ -57,15 +57,8 @@ public sealed class InferenceProviderResolver : IInferenceProviderResolver
         _cacheTtl = TimeSpan.FromSeconds(Math.Max(1, cacheSeconds));
 
         _platformServesCustomers = configuration.GetValue("Providers:PlatformServesCustomers", true);
-        _platformOrgAllowlist = ParseAllowlist(configuration["Providers:PlatformOrgAllowlist"]);
+        _platformOrgAllowlist = PlatformProviderAccess.ParseAllowlist(configuration["Providers:PlatformOrgAllowlist"]);
     }
-
-    private static HashSet<Guid> ParseAllowlist(string? raw) =>
-        (raw ?? string.Empty)
-            .Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(token => Guid.TryParse(token, out Guid id) ? id : Guid.Empty)
-            .Where(id => id != Guid.Empty)
-            .ToHashSet();
 
     private bool IsBlockedFromPlatformProviders(Guid? organizationId) =>
         !_platformServesCustomers

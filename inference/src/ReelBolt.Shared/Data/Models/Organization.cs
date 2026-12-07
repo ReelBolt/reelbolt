@@ -29,5 +29,8 @@ public class Organization
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? DeletedAt { get; set; }
 
+    /// <summary>Set by a platform admin to suspend the whole organization: its members get 403 <c>ACCOUNT_SUSPENDED</c> while it is set. Null when active.</summary>
+    public DateTime? SuspendedAt { get; set; }
+
     public ICollection<OrganizationMembership> Memberships { get; set; } = new List<OrganizationMembership>();
 }

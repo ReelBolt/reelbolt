@@ -23,6 +23,14 @@ public static class PublicApiAuthResponses
     /// </summary>
     public static async Task WriteChallengeAsync(JwtBearerChallengeContext context)
     {
+        if (context.AuthenticateFailure?.Message == ReelBolt.Shared.Auth.TokenMembershipValidator.SuspendedFailure)
+        {
+            context.HandleResponse();
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await context.Response.WriteAsJsonAsync(new { error = ReelBolt.Shared.Billing.OpenBetaQuota.SuspendedCode });
+            return;
+        }
+
         if (!IsPublicPath(context.Request.Path)) return;
 
         context.HandleResponse();

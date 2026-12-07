@@ -1797,10 +1797,19 @@ public class BillingController(
         OpenBetaMeterReading meter = await OpenBetaMeter.ReadAsync(
             db.UsageEvents.AsNoTracking().Where(e => e.OrganizationId == orgId && e.OccurredAt >= meterEnd.AddDays(-UsageDefaultWindowDays) && e.OccurredAt < meterEnd), ct);
 
+        double computeUsed = await OpenBetaQuota.ComputeSecondsTodayAsync(db.UsageEvents.AsNoTracking(), orgId, meterEnd, ct);
+        int computeLimit = openBeta?.Value.ComputeSecondsPerDay ?? 0;
+
         return Ok(new
         {
             mode = OpenBetaMode,
             charged = 0.0,
+            computeToday = new
+            {
+                usedSeconds = Math.Round(computeUsed, 1),
+                limitSeconds = computeLimit > 0 ? computeLimit : (int?)null,
+                resetsAt = OpenBetaQuota.DayStart(meterEnd).AddDays(1)
+            },
             estimated = meter.Estimated,
             byProvider = meter.ByProvider,
             byFeature = meter.ByFeature,

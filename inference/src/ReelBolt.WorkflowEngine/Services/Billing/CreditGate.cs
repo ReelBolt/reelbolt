@@ -45,6 +45,7 @@ public sealed class CreditGate : ICreditGate
     private readonly TimeProvider _time;
     private readonly ILogger<CreditGate> _logger;
     private readonly bool _openBeta;
+    private readonly int _computeSecondsPerDay;
 
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _orgLocks;
 
@@ -75,12 +76,37 @@ public sealed class CreditGate : ICreditGate
         IOptions<OpenBetaOptions>? openBeta = null)
     {
         _openBeta = openBeta?.Value.Enabled == true;
+        _computeSecondsPerDay = _openBeta ? openBeta!.Value.ComputeSecondsPerDay : 0;
         _factory = factory;
         _options = options.Value;
         _logger = logger;
         _orgLocks = orgLocks;
         _entitlements = entitlements;
         _time = time ?? TimeProvider.System;
+    }
+
+    private async Task<CreditReservation> ReserveOpenBetaAsync(Guid organizationId, CancellationToken ct)
+    {
+        CreditReservation passThrough = new(CreditReserveOutcome.Allowed, null, OpenBetaOptions.PassThroughReason);
+        if (_computeSecondsPerDay <= 0 || organizationId == Guid.Empty)
+        {
+            return passThrough;
+        }
+
+        try
+        {
+            await using WorkflowEngineDbContext db = await _factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            double used = await OpenBetaQuota.ComputeSecondsTodayAsync(
+                db.UsageEvents.AsNoTracking(), organizationId, _time.GetUtcNow().UtcDateTime, ct).ConfigureAwait(false);
+            return OpenBetaQuota.CheckCompute(used, _computeSecondsPerDay) is null
+                ? passThrough
+                : new CreditReservation(CreditReserveOutcome.EntitlementDenied, null, OpenBetaQuota.ComputeCode);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Open-beta compute quota could not be read for organization {OrganizationId}; refusing the step", organizationId);
+            return new CreditReservation(CreditReserveOutcome.EntitlementDenied, null, OpenBetaQuota.ComputeUnavailableCode);
+        }
     }
 
     private static string ReserveKey(Guid stepResultId, int attempt) => $"gate-reserve:{stepResultId:N}:{attempt}";
@@ -92,7 +118,7 @@ public sealed class CreditGate : ICreditGate
     {
         if (_openBeta)
         {
-            return new CreditReservation(CreditReserveOutcome.Allowed, null, OpenBetaOptions.PassThroughReason);
+            return await ReserveOpenBetaAsync(organizationId, ct).ConfigureAwait(false);
         }
 
         if (!_options.Enabled)

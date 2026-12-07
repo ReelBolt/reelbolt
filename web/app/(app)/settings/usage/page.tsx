@@ -6,12 +6,14 @@ import {
 } from '@mantine/core';
 import { IconAlertCircle, IconInfoCircle } from '@tabler/icons-react';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { OpenBetaUsage } from '@/components/billing/OpenBetaUsage';
 import { UsageBreakdownTable } from '@/components/billing/UsageBreakdownTable';
 import { AssistantAllowanceCard } from '@/components/billing/AssistantAllowanceCard';
 import { VideoSpendLimitCard } from '@/components/billing/VideoSpendLimitCard';
 import { isBillingUnavailable } from '@/lib/api/billing';
 import { useBillingSummary, useBillingUsage } from '@/lib/hooks/use-billing';
 import type { BillingSummary, BillingUsage, UsageBillingMode, UsageGroupBy } from '@/lib/types/billing';
+import { isOpenBetaSummary } from '@/lib/utils/billing';
 import { formatCredits, usageModeLabel } from '@/lib/utils/usage-labels';
 import { useT, useFormat } from '@/i18n';
 import { describeError } from '@/lib/api/describe-error';
@@ -27,6 +29,26 @@ function windowStart(days: number, nowMs: number): string {
 }
 
 export default function UsagePage() {
+  const summary = useBillingSummary();
+  if (summary.data && isOpenBetaSummary(summary.data)) return <OpenBetaUsagePage summary={summary.data} />;
+  return <ClassicUsagePage />;
+}
+
+function OpenBetaUsagePage({ summary }: { summary: BillingSummary }) {
+  const t = useT('settings.usage');
+  return (
+    <>
+      <PageHeader
+        title={t('openBeta.title')}
+        breadcrumbs={[{ label: t('breadcrumbDashboard'), href: '/dashboard' }, { label: t('openBeta.title') }]}
+      />
+      <OpenBetaUsage summary={summary} />
+      <VideoSpendLimitCard openBeta />
+    </>
+  );
+}
+
+function ClassicUsagePage() {
   const t = useT('settings.usage');
   const tAll = useT();
   const rangeLabels = { '7': t('ranges.d7'), '30': t('ranges.d30'), '90': t('ranges.d90') };

@@ -13,12 +13,14 @@ import type {
   InsufficientCredits,
   UsageGroupBy,
   WorkflowCostEstimate,
+  UsageOverview,
 } from '../types/billing';
 import { readableServerMessage } from './describe-error';
 
 // Relative paths only: the JWT is an httpOnly cookie that nginx turns into an Authorization header.
 export const BILLING_SUMMARY_PATH = '/api/v1/billing/summary';
 export const BILLING_USAGE_PATH = '/api/v1/billing/usage';
+export const BILLING_USAGE_OVERVIEW_PATH = '/api/v1/billing/admin/usage-overview';
 
 export interface BillingUsageParams {
   /** Window start (inclusive). Omitted lets the backend default to the last 30 days. */
@@ -65,6 +67,11 @@ export function getBillingUsageUrl(params: BillingUsageParams = {}): string {
  */
 export function getBillingUsage(params: BillingUsageParams = {}): Promise<BillingUsage> {
   return apiFetch<BillingUsage>(getBillingUsageUrl(params));
+}
+
+/** The platform admin's per-organization hosting cost and estimated bring-your-own spend. 404 outside the open beta. */
+export function getUsageOverview(days: number): Promise<UsageOverview> {
+  return apiFetch<UsageOverview>(`${BILLING_USAGE_OVERVIEW_PATH}?days=${days}`);
 }
 
 /** The organization's plan, renewal date and credit balance. 404 when billing is not enabled. */

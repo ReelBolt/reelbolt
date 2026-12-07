@@ -190,6 +190,10 @@ export const taxNote = catalog.taxNote;
 export const plans: readonly Plan[] = catalog.plans.filter((p) => p.kind !== 'free').map(normalizePlan);
 export const topUp: TopUp | undefined = catalog.topUp;
 
+/** The non-purchasable open-beta row: the source of every limit the open beta page and the llms files state. */
+const openBetaRaw = catalog.plans.find((p) => p.kind === 'free');
+export const openBetaPlan: Plan | undefined = openBetaRaw ? normalizePlan(openBetaRaw) : undefined;
+
 /** Plans with a monthly price (subscription and per-seat). */
 export const paidPlans: readonly Plan[] = plans.filter((p) => p.priceMonthly !== undefined);
 

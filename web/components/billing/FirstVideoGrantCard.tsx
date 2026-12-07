@@ -3,6 +3,8 @@
 import { Card, Group, Text, ThemeIcon } from '@mantine/core';
 import { IconGift } from '@tabler/icons-react';
 import Link from 'next/link';
+import { useBillingSummary } from '@/lib/hooks/use-billing';
+import { isOpenBetaSummary } from '@/lib/utils/billing';
 import type { FirstVideoGrant, FirstVideoGrantStatus } from '@/lib/types/billing';
 import { useFormat, useT } from '@/i18n';
 import { useCreditAmount } from './useCreditAmount';
@@ -34,6 +36,8 @@ export function FirstVideoGrantCard({ grant, status }: { grant: FirstVideoGrant 
   const t = useT('billing.firstVideo');
   const formatCreditAmount = useCreditAmount();
   const formatGrantExpiry = useGrantExpiry();
+  const openBeta = isOpenBetaSummary(useBillingSummary().data);
+  if (openBeta) return null;
   if (status === 'unavailable') {
     return (
       <Card withBorder padding="md" data-testid="first-video-grant-card-unavailable">

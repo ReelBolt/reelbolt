@@ -1,0 +1,87 @@
+{
+  "hero": {
+    "title": "Free open beta",
+    "intro": "ReelBolt is a free open beta, run as a non-commercial open source project. There is nothing to buy and no card to enter."
+  },
+  "free": {
+    "title": "What is free",
+    "intro": "During the open beta, using ReelBolt costs nothing.",
+    "items": {
+      "noCharge": "ReelBolt takes no payments and does not ask for a card.",
+      "noWatermark": "Exports without a watermark.",
+      "assistant": "Unlimited use of the assistant, in the app and in Claude Code.",
+      "rooms": "Editing rooms, where several AI editors and a director decide the cut.",
+      "videoGen": "Generated clips and b-roll, under a spending cap you set."
+    }
+  },
+  "bring": {
+    "title": "What you bring",
+    "intro": "Your own AI provider keys. You connect your account with the provider you choose and pick which model each agent uses. The provider bills you directly for what you use, and ReelBolt adds nothing on top.",
+    "docs": "Read how to connect a provider in the documentation"
+  },
+  "estimate": {
+    "title": "What is estimated, not charged",
+    "intro": "Before every run you see an estimate in credits: about how much it will use, and usually a range. The estimate tells you the size of a run. ReelBolt does not charge for it."
+  },
+  "limits": {
+    "title": "Limits",
+    "intro": "These are the limits in the open beta.",
+    "items": {
+      "resolution": "Exports up to {resolution}.",
+      "storage": "{gb} GB of storage.",
+      "runs": "{runs, plural, one {# run} other {# runs}} at the same time."
+    }
+  },
+  "source": {
+    "title": "Open source",
+    "intro": "The code is public under AGPL-3.0. You can read it or run it yourself.",
+    "repo": "See the code on GitHub",
+    "more": "About the open source project"
+  },
+  "faq": {
+    "title": "Questions about the free open beta"
+  },
+  "cta": {
+    "title": "Try it on your own footage",
+    "body": "Bring your clips and your own AI provider keys.",
+    "seeFeatures": "See what it does"
+  },
+  "breadcrumb": {
+    "home": "Home",
+    "pricing": "Free open beta"
+  },
+  "faqItems": {
+    "0": {
+      "q": "Is ReelBolt free?",
+      "a": "Yes. ReelBolt is a free open beta. It is non-commercial and open source, there is nothing to buy, and you do not enter a card."
+    },
+    "1": {
+      "q": "What do I need to bring?",
+      "a": "Your own AI provider keys. You connect your account with the provider you choose, pick which model each agent uses, and the provider bills you directly for what you use."
+    },
+    "2": {
+      "q": "How do I know what a run will use before it starts?",
+      "a": "Before every run you see an estimate in credits: about how much it will use, and usually a range from a low to a high figure. Generated video is shown as an “up to” amount. The estimate is a guide to the size of a run. ReelBolt does not charge for it."
+    },
+    "3": {
+      "q": "What are the limits?",
+      "a": "The beta limits export resolution, storage and how many runs go at once. They are listed on this page."
+    },
+    "4": {
+      "q": "Are there plans, promo codes or refunds?",
+      "a": "No. There is one free offer, so there are no plans to choose between, no promo codes and nothing to refund."
+    },
+    "5": {
+      "q": "Can I render on my own computer?",
+      "a": "Not yet. The self-serve download for pairing a Windows or Linux machine with your workspace has not been released."
+    },
+    "6": {
+      "q": "Is my footage used to train AI models?",
+      "a": "No. We do not train models on your content, and we do not sell it. With your own provider keys, the prompts and media a job needs go to the provider you chose, under that provider’s terms. You can also run it yourself: the code is open source."
+    },
+    "7": {
+      "q": "Can I run ReelBolt myself?",
+      "a": "Yes. The code is open source under AGPL-3.0, and the repository is linked on this page."
+    }
+  }
+}

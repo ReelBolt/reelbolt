@@ -115,10 +115,13 @@ public sealed class MarketplacePublicReadTests
             return id;
         }
 
+        public bool OpenBeta { get; set; }
+
         public MarketplacePublicController Controller(string? range = null, string method = "GET")
         {
             IOptionsSnapshot<MarketplaceOptions> opts = Mock.Of<IOptionsSnapshot<MarketplaceOptions>>(o => o.Value == new MarketplaceOptions { Enabled = Enabled });
-            var query = new MarketplacePublicQuery(Db, new InMemoryRecipeSearch(), opts);
+            var query = new MarketplacePublicQuery(Db, new InMemoryRecipeSearch(), opts,
+                Microsoft.Extensions.Options.Options.Create(new ReelBolt.Shared.Billing.OpenBetaOptions { Enabled = OpenBeta }));
             IConfiguration cfg = new ConfigurationBuilder().Build();
             var c = new MarketplacePublicController(query, S3.Object, Objects, cfg, NullLogger<MarketplacePublicController>.Instance)
             {
@@ -308,6 +311,21 @@ public sealed class MarketplacePublicReadTests
         detail.Steps.Should().ContainSingle().Which.Label.Should().Be("Write");
         detail.Slots.Should().ContainSingle().Which.Kind.Should().Be("voice");
         detail.CostNote.Should().Contain("credits");
+    }
+
+    [Fact]
+    public async Task Cost_note_says_AI_keys_with_the_open_beta_on_and_credits_with_it_off()
+    {
+        H off = new();
+        Guid offId = off.Add("A recipe");
+        RecipeDetailDto offDetail = (RecipeDetailDto)((ObjectResult)await off.Controller().Detail(offId, default)).Value!;
+        offDetail.CostNote.Should().Contain("credits").And.NotContain("AI keys");
+
+        H on = new() { OpenBeta = true };
+        Guid onId = on.Add("A recipe");
+        RecipeDetailDto onDetail = (RecipeDetailDto)((ObjectResult)await on.Controller().Detail(onId, default)).Value!;
+        onDetail.CostNote.Should().Contain("AI keys").And.NotContain("credits");
+        onDetail.CostClass.Should().Be(offDetail.CostClass);
     }
 
     [Fact]

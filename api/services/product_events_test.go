@@ -243,7 +243,7 @@ func TestRegisterUser_StillSucceedsWhenTheProductEventsWriteFails(t *testing.T) 
 
 	var err error
 	logs := captureLogs(func() {
-		err = GormAccountStore{}.RegisterUser(user, nil, tok, nil)
+		err = GormAccountStore{}.RegisterUser(user, nil, tok, nil, nil)
 	})
 
 	if err != nil {

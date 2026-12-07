@@ -187,7 +187,7 @@ public sealed class OpenBetaStartupTests
                 services.AddWorkflowEngineServices(configuration);
                 captured = services;
             },
-            new Dictionary<string, string?> { ["OpenBeta:Enabled"] = openBeta ? "true" : "false" });
+            new Dictionary<string, string?> { ["OpenBeta:Enabled"] = openBeta ? "true" : "false", ["OpenBeta:ComputeSecondsPerDay"] = "0" });
 
         root.Services.GetRequiredService<IOptions<OpenBetaOptions>>().Value.Enabled.Should().Be(openBeta);
         IEnumerable<Type> hosted = captured!
@@ -226,7 +226,7 @@ public sealed class OpenBetaCreditGateTests
         => new(new Mock<IDbContextFactory<WorkflowEngineDbContext>>(MockBehavior.Strict).Object,
             Options.Create(new CreditGateOptions { Enabled = billing }),
             NullLogger<CreditGate>.Instance,
-            openBeta: Options.Create(new OpenBetaOptions { Enabled = openBeta }));
+            openBeta: Options.Create(new OpenBetaOptions { Enabled = openBeta, ComputeSecondsPerDay = 0 }));
 
     [Theory]
     [InlineData(false)]
@@ -265,7 +265,7 @@ public sealed class OpenBetaUsageRecordingTests
         UsageRecorder recorder = new(new NonChatPriceService(), sink, NullLogger<UsageRecorder>.Instance);
         CreditGate gate = new(new Mock<IDbContextFactory<WorkflowEngineDbContext>>(MockBehavior.Strict).Object,
             Options.Create(new CreditGateOptions { Enabled = false }), NullLogger<CreditGate>.Instance,
-            openBeta: Options.Create(new OpenBetaOptions { Enabled = true }));
+            openBeta: Options.Create(new OpenBetaOptions { Enabled = true, ComputeSecondsPerDay = 0 }));
         Guid org = Guid.NewGuid();
 
         CreditReservation reservation = await gate.ReserveAsync(org, Guid.NewGuid(), Guid.NewGuid(), 5_000);

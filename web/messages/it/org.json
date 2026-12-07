@@ -193,7 +193,8 @@
     "emptyTitle": "Nessun provider tuo",
     "emptyDescription": "Il tuo spazio di lavoro usa i provider di ReelBolt finché non ne aggiungi uno qui. Un provider tuo deve essere un endpoint pubblico e viene addebitato al tuo spazio di lavoro.",
     "deleteTitle": "Elimina provider",
-    "deleteMessage": "Eliminare {name} e tutti i modelli al suo interno? I passaggi e gli agenti che puntano ancora a uno dei suoi modelli tornano a quello predefinito."
+    "deleteMessage": "Eliminare {name} e tutti i modelli al suo interno? I passaggi e gli agenti che puntano ancora a uno dei suoi modelli tornano a quello predefinito.",
+    "byoRefused": "Non è stato possibile salvare ora il tuo fornitore. Riprova tra un momento."
   },
   "apiKeys": {
     "title": "Chiavi API",
@@ -510,6 +511,21 @@
       "waivedNote": "Nessun limite giornaliero (confermato)",
       "trialNotice": "Il tuo spazio di lavoro può leggere tramite l'API ma non può eseguire app né caricare file finché non passi a un piano superiore.",
       "readOnlyPlan": "Il tuo piano può leggere tramite l'API ma non può eseguire app né caricare file. Passa a un piano superiore per farlo."
+    }
+  },
+  "connect": {
+    "action": "Collega {capability}",
+    "askOwner": "Chiedi al proprietario del tuo spazio di lavoro di collegarlo.",
+    "capability": {
+      "chat": "un modello di chat",
+      "vision": "un modello di visione",
+      "transcription": "la trascrizione",
+      "embedding": "gli embedding di ricerca",
+      "image": "la generazione di immagini",
+      "voice": "un servizio vocale",
+      "audioIsolation": "la pulizia audio",
+      "videoEnhance": "il miglioramento video",
+      "segmentation": "il tracciamento di oggetti"
     }
   }
 }

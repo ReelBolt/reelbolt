@@ -45,8 +45,32 @@ const COST_BADGES: Record<AppCostClass, CostBadge> = {
   },
 };
 
-export function costBadgeFor(costClass: AppCostClass): CostBadge {
-  return COST_BADGES[costClass] ?? { label: msg('apps.cost.other', { label: costClass }), tone: 'plain', hint: null };
+const OPEN_BETA_COST_BADGES: Record<AppCostClass, CostBadge> = {
+  'No credits': {
+    label: msg('apps.cost.openBeta.noKeys.label'),
+    tone: 'plain',
+    hint: msg('apps.cost.openBeta.noKeys.hint'),
+  },
+  'Uses credits': {
+    label: msg('apps.cost.openBeta.keys.label'),
+    tone: 'plain',
+    hint: msg('apps.cost.openBeta.keys.hint'),
+  },
+  'Uses credits and a voice': {
+    label: msg('apps.cost.openBeta.keysVoice.label'),
+    tone: 'plain',
+    hint: msg('apps.cost.openBeta.keysVoice.hint'),
+  },
+  'Uses credits and AI shots': {
+    label: msg('apps.cost.openBeta.keysShots.label'),
+    tone: 'amber',
+    hint: msg('apps.cost.openBeta.keysShots.hint'),
+  },
+};
+
+/** `openBeta` is the billing summary's `mode === 'openBeta'`; the wire class is the same either way. */
+export function costBadgeFor(costClass: AppCostClass, openBeta = false): CostBadge {
+  return (openBeta ? OPEN_BETA_COST_BADGES : COST_BADGES)[costClass] ?? { label: msg('apps.cost.other', { label: costClass }), tone: 'plain', hint: null };
 }
 
 export type RunStatusKind = 'finished' | 'failed' | 'running' | 'stopped' | 'never';

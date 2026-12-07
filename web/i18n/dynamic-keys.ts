@@ -7,6 +7,8 @@
  * Format: the full dotted key path, `<namespace file>.<path>`; a trailing `.` is implied.
  */
 export const DYNAMIC_KEY_PREFIXES: readonly string[] = [
+  'dashboard.setup.needs',
+  'org.connect.capability',
   'adminPartners.kind',
   'partner.tabs',
   'partner.counts',

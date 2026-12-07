@@ -1983,6 +1983,7 @@
       "seePlans": "See plans",
       "addCredits": "Add credits",
       "usuallyBetween": "Usually between {low} and {high} credits",
+      "aboutNotCharged": "About {credits, plural, one {# credit-equivalent} other {# credit-equivalents}}, not charged",
       "noFigure": "There is no cost figure for these settings yet.",
       "yourCredits": "Your credits",
       "balance": "{balance, plural, one {You have # credit} other {You have # credits}}",

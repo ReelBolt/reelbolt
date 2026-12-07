@@ -90,6 +90,7 @@ const QUIET = args.includes('--quiet');
 const REPO_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const SANDBOX = join(REPO_ROOT, 'sandbox');
 const SCHEMA_SQL = join(SANDBOX, 'scripts', 'runner-smoke-schema.sql');
+const SUSPENSION_SCHEMA_SQL = join(SANDBOX, 'scripts', 'runner-smoke-suspension-schema.sql');
 const GO_IMAGE = process.env.GO_IMAGE || 'golang:1.27-alpine';
 const PG_IMAGE = process.env.PG_IMAGE || 'postgres:17-alpine';
 const RUNTIME_IMAGE = process.env.SANDBOX_IMAGE || 'reelbolt-sandbox-runtime:local';
@@ -281,7 +282,7 @@ async function startPostgres(binDir) {
   // script loaded is byte-identical to the tracked file.
   const schemaDir = join(binDir, 'schema');
   mkdirSync(schemaDir, { recursive: true });
-  writeFileSync(join(schemaDir, 'schema.sql'), readFileSync(SCHEMA_SQL));
+  writeFileSync(join(schemaDir, 'schema.sql'), Buffer.concat([readFileSync(SCHEMA_SQL), readFileSync(SUSPENSION_SCHEMA_SQL)]));
 
   let name = '';
   let ready = false;

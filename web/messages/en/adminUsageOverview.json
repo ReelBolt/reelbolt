@@ -1,0 +1,30 @@
+{
+  "pageTitle": "Usage overview",
+  "breadcrumbAdmin": "Admin",
+  "intro": "What each workspace costs to host while the open beta runs: storage, compute and render time, moderation and transcription, next to the estimated spend on the workspace's own providers.",
+  "adminOnly": {
+    "title": "Platform administrators only",
+    "body": "The usage overview is for platform administrators. The API answers 403 for anyone else."
+  },
+  "period": "Period",
+  "days": "{days, plural, one {Last # day} other {Last # days}}",
+  "loading": "Loading the usage overview",
+  "loadError": "Could not load the usage overview",
+  "notAvailable": "The usage overview is only served while the open beta runs.",
+  "totals": {
+    "platform": "Platform cost",
+    "byo": "Estimated spend on own providers"
+  },
+  "empty": "No usage in this period.",
+  "columns": {
+    "organization": "Workspace",
+    "platform": "Platform cost",
+    "storage": "Storage (GB-days)",
+    "compute": "Compute (s)",
+    "moderation": "Moderation",
+    "asr": "Transcription (s)",
+    "asrCost": "Transcription cost",
+    "byo": "Estimated own-provider spend"
+  },
+  "unnamed": "Unnamed workspace"
+}

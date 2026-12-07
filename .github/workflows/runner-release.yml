@@ -219,7 +219,7 @@ jobs:
           # or carriage return in any of them would inject another output.
           for pair in "version:$version" "channel:$channel" "rollout:$rollout" "min_supported:$min_supported" "notes:$notes"; do
             case "${pair#*:}" in
-              *"$(printf '\n')"* | *"$(printf '\r')"*)
+              *$'\n'* | *$'\r'*)
                 echo "::error::${pair%%:*} contains a line break, which is refused"
                 exit 1
                 ;;

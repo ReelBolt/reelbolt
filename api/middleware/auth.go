@@ -264,6 +264,12 @@ func (a *AuthMiddleware) membership(ctx context.Context, userID, orgID uuid.UUID
 	return info, nil
 }
 
+// AccountSuspendedCode is the code a suspended user or organization is refused with (403).
+const AccountSuspendedCode = "ACCOUNT_SUSPENDED"
+
+// AccountSuspendedBody is the 403 body for that refusal.
+const AccountSuspendedBody = `{"error":"` + AccountSuspendedCode + `"}`
+
 // MCPTokenScopeError is the error code returned when an MCP-scoped token reaches a route that
 // accepts only sessions.
 const MCPTokenScopeError = "mcp_token_scope"
@@ -358,6 +364,9 @@ func (a *AuthMiddleware) resolve(r *http.Request) (uc UserContext, expires time.
 			t := claims.IssuedAt.Time
 			iat = &t
 		}
+		if st.Exists && st.Suspended && !st.IsAdmin {
+			return refuse(http.StatusForbidden, AccountSuspendedBody)
+		}
 		if !st.Exists || st.IsServiceAccount || services.TokenIssuedBeforeInvalidation(iat, st.TokensInvalidatedAt) {
 			return refuse(http.StatusUnauthorized, `{"error":"session_invalidated"}`)
 		}
@@ -384,6 +393,9 @@ func (a *AuthMiddleware) resolve(r *http.Request) (uc UserContext, expires time.
 		}
 		if m == nil {
 			return refuse(http.StatusUnauthorized, `{"error":"org_membership_revoked"}`)
+		}
+		if m.OrgSuspended && !m.PlatformAdmin {
+			return refuse(http.StatusForbidden, AccountSuspendedBody)
 		}
 		uc.OrganizationID = m.OrgID
 		uc.OrgRole = m.Role
@@ -456,4 +468,19 @@ func (a *AuthMiddleware) InvalidateUser(userID uuid.UUID) {
 func GetUserContext(r *http.Request) (UserContext, bool) {
 	uc, ok := r.Context().Value(UserContextKey).(UserContext)
 	return uc, ok
+}
+
+// InvalidateOrganization drops every cached membership of an organization on this replica, for
+// a change that applies to all of its members at once (an admin suspension).
+func InvalidateOrganization(orgID uuid.UUID) { defaultAuth.InvalidateOrganization(orgID) }
+
+// InvalidateOrganization drops the cached memberships naming the organization.
+func (a *AuthMiddleware) InvalidateOrganization(orgID uuid.UUID) {
+	a.mu.Lock()
+	for k := range a.cache {
+		if k.org == orgID {
+			delete(a.cache, k)
+		}
+	}
+	a.mu.Unlock()
 }

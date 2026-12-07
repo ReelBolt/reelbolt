@@ -139,6 +139,8 @@ type harness struct {
 	// the verified session, so only the NAMING is unavailable.
 	noMembership bool
 
+	orgSuspended bool
+
 	now time.Time
 }
 
@@ -205,10 +207,11 @@ func (h *harness) GetMembership(_ context.Context, userID, orgID uuid.UUID) (*se
 		return nil, nil
 	}
 	return &services.ActiveMembership{
-		OrgID:   orgID,
-		OrgName: "Ada's workspace",
-		OrgKind: "Personal",
-		Role:    "Owner",
+		OrgID:        orgID,
+		OrgName:      "Ada's workspace",
+		OrgKind:      "Personal",
+		Role:         "Owner",
+		OrgSuspended: h.orgSuspended,
 	}, nil
 }
 
@@ -1909,5 +1912,40 @@ func TestRunsWatchConsentCannotBeWidened(t *testing.T) {
 	row := h.store.codes[services.HashOAuthSecret(code)]
 	if row == nil || row.Scope != "runs.watch" {
 		t.Fatalf("stored code scope = %+v, want runs.watch", row)
+	}
+}
+
+func TestRefreshRefusedWhenUserOrOrganizationIsSuspended(t *testing.T) {
+	for name, suspend := range map[string]func(h *harness){
+		"user": func(h *harness) { now := h.now; h.user.SuspendedAt = &now },
+		"org":  func(h *harness) { h.orgSuspended = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			client := h.registerClient("none")
+			code := h.authorizeAndGetCode(t, client, testRedirectURI, "assistant.tools")
+			rec := httptest.NewRecorder()
+			handleToken(rec, h.anonymous(http.MethodPost, "/oauth/token", tokenForm(client, url.Values{"code": {code}}), ""))
+			refresh := decodeTokenResponse(t, rec.Body.String()).RefreshToken
+
+			suspend(h)
+			out := httptest.NewRecorder()
+			handleToken(out, h.anonymous(http.MethodPost, "/oauth/token", url.Values{
+				"grant_type": {"refresh_token"}, "client_id": {client.ClientID}, "refresh_token": {refresh},
+			}, ""))
+			if out.Code != http.StatusForbidden || decodeOAuthError(t, out.Body.String()) != "ACCOUNT_SUSPENDED" {
+				t.Fatalf("got %d %s", out.Code, out.Body)
+			}
+
+			h.user.SuspendedAt = nil
+			h.orgSuspended = false
+			again := httptest.NewRecorder()
+			handleToken(again, h.anonymous(http.MethodPost, "/oauth/token", url.Values{
+				"grant_type": {"refresh_token"}, "client_id": {client.ClientID}, "refresh_token": {refresh},
+			}, ""))
+			if again.Code != http.StatusOK {
+				t.Fatalf("the same refresh token must still work after unsuspension, got %d %s", again.Code, again.Body)
+			}
+		})
 	}
 }

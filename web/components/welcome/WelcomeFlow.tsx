@@ -17,6 +17,10 @@ import { firstProjectHref, projectFilesHref, shotListHref } from '@/lib/onboardi
 import { emitFunnelEvent, userKeyFromEmail } from '@/lib/telemetry';
 import type { GitHubAccount } from '@/lib/types/github';
 import { useT } from '@/i18n';
+import { ConnectAiKeys } from '@/components/onboarding/ConnectAiKeys';
+import { useBillingSummary } from '@/lib/hooks/use-billing';
+import { OPEN_BETA_MODE } from '@/lib/hooks/use-open-beta';
+import { TrySampleProject } from '@/components/onboarding/TrySampleProject';
 import { DescribeSceneLink } from '@/components/onboarding/FirstFilmCard';
 import { MATERIAL_CARDS, PERSONA_CARDS, SHOT_LISTS } from './welcome-content';
 import classes from './welcome.module.css';
@@ -65,7 +69,31 @@ export interface WelcomeFlowProps {
  *   gets a shot list to film, then the drop zone.
  * - "Skip for now" is always one click and records the skip.
  */
-export function WelcomeFlow({ sampleClipUrls = [], shotsForProjectId = null }: WelcomeFlowProps) {
+export function WelcomeFlow(props: WelcomeFlowProps) {
+  const { data: billing, error: billingError } = useBillingSummary();
+  const t = useT('welcome');
+  const openBeta = billing?.mode === OPEN_BETA_MODE;
+  const [keysDone, setKeysDone] = useState(false);
+  if (!billing && !billingError && !props.shotsForProjectId) {
+    return (
+      <p className={classes.busy} role="status" data-testid="welcome-loading">
+        <Loader size="sm" aria-hidden />
+        {t('creating')}
+      </p>
+    );
+  }
+  if (openBeta && !keysDone && !props.shotsForProjectId) {
+    return (
+      <section className={classes.shell} data-testid="welcome-keys">
+        <ConnectAiKeys onDone={() => setKeysDone(true)} />
+        <TrySampleProject />
+      </section>
+    );
+  }
+  return <WelcomeSteps {...props} />;
+}
+
+function WelcomeSteps({ sampleClipUrls = [], shotsForProjectId = null }: WelcomeFlowProps) {
   const t = useT('welcome');
   const router = useRouter();
   const { mutate } = useSWRConfig();

@@ -89,6 +89,15 @@ grep -q -- '--user ' < <(grep -- ' run ' "$FAKE_DOCKER_LOG" | grep -- '-v ') && 
 : > "$FAKE_DOCKER_LOG"; rm -rf "$out"
 FAKE_OS_RELEASE=$'ID=debian\nVERSION_ID="12"\nVERSION_CODENAME=bookworm' "$script" --out "$out" debimg >/dev/null 2>&1
 grep -q 'debian:bookworm-slim@sha256:[0-9a-f]\{64\}' "$FAKE_DOCKER_LOG" && ok "debian: helper image pinned by digest" || ko "debian: helper image not digest-pinned"
+: > "$FAKE_DOCKER_LOG"; rm -rf "$out"
+FAKE_OS_RELEASE=$'ID=alpine\nVERSION_ID=3.25.0' "$script" --out "$out" alpineimg >/dev/null 2>&1
+grep -q 'alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc' "$FAKE_DOCKER_LOG" && ok "alpine 3.25: helper image pinned by digest" || ko "alpine 3.25: helper image not digest-pinned"
+for rel in 3.24.3 3.25.0; do
+  FAKE_OS_RELEASE=$'ID=alpine\nVERSION_ID='"$rel" "$script" --check-pin x >/dev/null 2>"$work/err" && ok "check-pin: alpine $rel is pinned" || ko "check-pin: alpine $rel: $(cat "$work/err")"
+done
+FAKE_OS_RELEASE=$'ID=debian\nVERSION_CODENAME=bookworm' "$script" --check-pin x >/dev/null 2>"$work/err" && ok "check-pin: debian bookworm is pinned" || ko "check-pin: debian bookworm: $(cat "$work/err")"
+FAKE_OS_RELEASE=$'ID=alpine\nVERSION_ID=3.99.1' "$script" --check-pin x >/dev/null 2>"$work/err" && ko "check-pin: an unpinned alpine release passed" || { grep -q "no pinned helper image for alpine:3.99" "$work/err" && ok "check-pin: an unpinned alpine release fails" || ko "check-pin message: $(cat "$work/err")"; }
+FAKE_OS_RELEASE=$'ID=debian\nVERSION_CODENAME=trixie' "$script" --check-pin x >/dev/null 2>"$work/err" && ko "check-pin: an unpinned debian release passed" || { grep -q "no pinned helper image for debian:trixie" "$work/err" && ok "check-pin: an unpinned debian release fails" || ko "check-pin message: $(cat "$work/err")"; }
 # VERSION_ID / codename are never spliced into a script: hostile values are refused
 rm -rf "$out"
 FAKE_OS_RELEASE=$'ID=alpine\nVERSION_ID=3.24$(touch /tmp/pwned)' "$script" --out "$out" x >/dev/null 2>"$work/err" && ko "hostile VERSION_ID accepted" || { grep -q "unusable VERSION_ID" "$work/err" && ok "hostile VERSION_ID refused" || ko "hostile VERSION_ID: $(cat "$work/err")"; }

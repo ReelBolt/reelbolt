@@ -6,7 +6,7 @@ description: Pick what you want to make with ReelBolt, from a promo video to cut
 
 :::note Alpha release
 
-ReelBolt 0.6.0 — public alpha. Expect rough edges; things may change.
+ReelBolt 0.6.1 — public alpha. Expect rough edges; things may change.
 
 Early access means features may change, there is no service-level guarantee, and your feedback is welcome.
 

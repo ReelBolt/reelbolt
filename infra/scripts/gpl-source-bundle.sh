@@ -22,9 +22,11 @@ usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-2}"; }
 
 out="./gpl-source-bundle"
 image=""
+check_pin=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) [ $# -ge 2 ] || usage; out="$2"; shift 2 ;;
+    --check-pin) check_pin=1; shift ;;
     -h|--help) usage 0 ;;
     -*) echo "gpl-source-bundle: unknown option $1" >&2; usage ;;
     *) [ -z "$image" ] || usage; image="$1"; shift ;;
@@ -56,6 +58,27 @@ os_field() { printf '%s\n' "$os_release" | sed -n "s/^$1=//p" | head -n 1 | tr -
 os_id="$(os_field ID)"
 os_ver="$(os_field VERSION_ID)"
 os_codename="$(os_field VERSION_CODENAME)"
+
+# Helper images are pinned by digest (tag kept for readers). A release without a pin is refused unless
+# GPL_BUNDLE_HELPER_IMAGE names one (pin it by digest too). Update the table when the base images move.
+helper_pin() {
+  case "$1" in
+    debian:bookworm) echo "debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e" ;;
+    alpine:3.24)     echo "alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a" ;;
+    alpine:3.25)     echo "alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc" ;;
+  esac
+}
+if [ "$check_pin" = 1 ]; then
+  pin_key=""
+  case "$os_id" in
+    debian|ubuntu) pin_key="$os_id:$os_codename" ;;
+    alpine) alp_rel="${os_ver%.*}"; [ "${alp_rel#*.}" != "$alp_rel" ] || alp_rel="$os_ver"; pin_key="alpine:$alp_rel" ;;
+  esac
+  [ -n "$pin_key" ] || die "unsupported base distribution '$os_id' (supported: debian, ubuntu, alpine)"
+  [ -n "$(helper_pin "$pin_key")" ] || die "no pinned helper image for $pin_key (add it to helper_pin)"
+  echo "gpl-source-bundle: $image -> $pin_key is pinned"
+  exit 0
+fi
 
 bundle="reelbolt-source-${ref}-${id12}"
 mkdir -p "$out"
@@ -131,14 +154,6 @@ printf '%s\n' "$os_release" > "$work/os-release"
 if grep -qv -P '^[A-Za-z0-9._+-]+\t[A-Za-z0-9._+:~-]+$' "$work/source-packages.tsv"; then
   die "a source package name or version in the image's package database has unexpected characters"
 fi
-# Helper images are pinned by digest (tag kept for readers). A release without a pin is refused unless
-# GPL_BUNDLE_HELPER_IMAGE names one (pin it by digest too). Update the table when the base images move.
-helper_pin() {
-  case "$1" in
-    debian:bookworm) echo "debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e" ;;
-    alpine:3.24)     echo "alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a" ;;
-  esac
-}
 # Retries and per-file timeouts: a stalled mirror must fail or resume, never hang the run. Finished
 # packages leave a marker in $work/done, so a rerun on the same image id resumes where it stopped
 # (set GPL_BUNDLE_FRESH=1 to start over).

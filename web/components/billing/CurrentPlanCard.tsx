@@ -15,6 +15,7 @@ import {
 } from '@mantine/core';
 import { IconCalendarEvent, IconExternalLink, IconInfoCircle } from '@tabler/icons-react';
 import type { BillingPlan, BillingSummary } from '@/lib/types/billing';
+import { isOpenBetaSummary } from '@/lib/utils/billing';
 import { useT } from '@/i18n';
 import { formatCredits } from '@/lib/utils/usage-labels';
 import { BillingConfirmModal } from './BillingConfirmModal';
@@ -73,6 +74,8 @@ export function CurrentPlanCard({
   const periodEndText = subscription?.periodEnd ? longDate(subscription.periodEnd) : null;
   const cancelDate = subscription?.cancelEffectiveAt ?? subscription?.periodEnd ?? null;
   const actions = canManage && livePaidPlan;
+
+  if (isOpenBetaSummary(summary)) return null;
 
   return (
     <Card withBorder radius="lg" padding="lg" data-testid="current-plan-card">

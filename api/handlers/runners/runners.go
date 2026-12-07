@@ -914,6 +914,16 @@ func (h *Handler) mintToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	suspended, err := h.Store.DeviceSuspended(ctx, device)
+	if err != nil {
+		serverError(w, "check suspension", err)
+		return
+	}
+	if suspended {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": middleware.AccountSuspendedCode})
+		return
+	}
+
 	token, expires, err := services.GenerateRunnerToken(device.ID, *device.OrganizationID)
 	if err != nil {
 		serverError(w, "mint runner token", err)

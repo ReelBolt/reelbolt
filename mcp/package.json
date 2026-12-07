@@ -1,6 +1,6 @@
 {
   "name": "reelbolt-mcp",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "ReelBolt Model Context Protocol server",
   "type": "module",
   "main": "dist/server.js",

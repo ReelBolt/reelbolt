@@ -25,7 +25,7 @@ RUN set -eux; \
 
 COPY . .
 
-ARG VERSION=0.6.0
+ARG VERSION=0.6.1
 RUN CGO_ENABLED=0 go build -mod=mod -ldflags="-s -w -X main.Version=${VERSION}" -o /app/reelbolt .
 
 FROM alpine:3.24

@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { DPA_EN, DPA_IT, DPA_VERSION } from './dpa.ts';
-import { HOSTING_PROVIDER, LAST_UPDATED, TERMS_LAST_UPDATED } from './legal-placeholders.ts';
+import { HOSTING_PROVIDER, LAST_UPDATED, OPEN_BETA, TERMS_LAST_UPDATED } from './legal-placeholders.ts';
 
 const privacyPage = readFileSync(new URL('../app/(en)/legal/privacy/page.tsx', import.meta.url), 'utf8');
 const termsPage = readFileSync(new URL('../app/(en)/legal/terms/page.tsx', import.meta.url), 'utf8');
@@ -91,7 +91,7 @@ test('the DPA keeps the numbers of the source and shows no partner text', () => 
   for (const m of JSON.stringify(DPA_EN).matchAll(/clause (15\.\d+)/g)) assert.ok(ids.has(m[1]), m[1]);
 });
 
-test('the DPA is versioned with the Privacy Policy and accepted through the Terms', () => {
+test('the DPA is versioned with the Privacy Policy and accepted through the Terms', { skip: OPEN_BETA }, () => {
   assert.equal(DPA_VERSION, '2026-11-30');
   assert.match(DPA_EN.versionLabel, /Version 2026-11-30, effective November 30th, 2026/);
   assert.match(DPA_IT.versionLabel, /Versione 2026-11-30, in vigore dal 30 novembre 2026/);

@@ -3,6 +3,10 @@ import { buildMetadata } from '@/lib/seo';
 import { siteConfig } from '@/lib/site-config';
 import {
   COMPANY_LEGAL_NAME,
+  BETA_CREDITS_NOTICE,
+  BETA_FREE_NOTICE,
+  BETA_NO_PAYMENTS_NOTICE,
+  BETA_PROVIDER_KEYS_NOTICE,
   COURTS_JURISDICTION,
   CONTROLLER_NAME,
   CREDIT_EXPIRY_PERIOD,
@@ -10,6 +14,7 @@ import {
   FIRST_VIDEO_GRANT_EXPIRY,
   GOVERNING_LAW,
   LIABILITY_CAP,
+  OPEN_BETA,
   OPERATOR_STATEMENT,
   PAYMENT_PROVIDER_STATEMENT,
   PRIVACY_EMAIL,
@@ -42,6 +47,15 @@ export default function TermsPage() {
       <h1 className="mt-2 font-display text-3xl font-bold text-ink sm:text-4xl">
         Terms &amp; Conditions
       </h1>
+      {OPEN_BETA ? (
+      <p className={p}>
+        These Terms &amp; Conditions (&quot;Terms&quot;) govern your access to and use of the{' '}
+        {siteConfig.name} hosted service (the &quot;Service&quot;), your account, and this public
+        marketing website. By creating an account or otherwise browsing or using the
+        Service or this website, you agree to these Terms. If you do not agree, please do not use
+        the Service or this website.
+      </p>
+      ) : (
       <p className={p}>
         These Terms &amp; Conditions (&quot;Terms&quot;) govern your access to and use of the{' '}
         {siteConfig.name} hosted service (the &quot;Service&quot;), your account, and this public
@@ -49,6 +63,7 @@ export default function TermsPage() {
         Service or this website, you agree to these Terms. If you do not agree, please do not use
         the Service or this website.
       </p>
+      )}
 
       <h2 className={h2}>1. Who these terms are with</h2>
       <p className={p}>
@@ -72,11 +87,20 @@ export default function TermsPage() {
         these Terms; where no separate agreement applies, these Terms govern in full.
       </p>
 
-      <h2 className={h2}>3.1 Public alpha</h2>
-      <p className={p}>
-        The Service is a public alpha. It works and is open to everyone, but you should expect rough
-        edges, and features, limits and prices may change as we learn from how it is used.
-      </p>
+      {OPEN_BETA ? (
+        <>
+          <h2 className={h2}>3.1 Free open beta</h2>
+          <p className={p}>{BETA_FREE_NOTICE}</p>
+        </>
+      ) : (
+        <>
+          <h2 className={h2}>3.1 Public alpha</h2>
+          <p className={p}>
+            The Service is a public alpha. It works and is open to everyone, but you should expect rough
+            edges, and features, limits and prices may change as we learn from how it is used.
+          </p>
+        </>
+      )}
 
       <h2 className={h2}>4. Accounts and workspaces</h2>
       <p className={p}>
@@ -88,6 +112,32 @@ export default function TermsPage() {
         your account within any workspace you belong to.
       </p>
 
+      {OPEN_BETA ? (
+        <>
+          <h2 className={h2}>5. Free of charge</h2>
+          <p className={p}>
+            The Service is free. We do not charge for the Service, offer paid plans or take payments
+            in the open beta.
+          </p>
+
+          <h2 className={h2}>6. Credits and usage estimates</h2>
+          <p className={p}>{BETA_CREDITS_NOTICE}</p>
+
+          <h2 className={h2}>7. Your AI provider keys</h2>
+          <p className={p}>{BETA_PROVIDER_KEYS_NOTICE}</p>
+
+          <h2 id="refunds" className={h2}>8. Cancellation and refunds</h2>
+          <p className={p}>{BETA_NO_PAYMENTS_NOTICE}</p>
+          <p className={p}>
+            A short summary is on our{' '}
+            <a className="text-accent-ink hover:text-accent" href="/legal/refunds">
+              Payments and Cancellation page
+            </a>
+            .
+          </p>
+        </>
+      ) : (
+        <>
       <h2 className={h2}>5. Plans, subscriptions and auto-renewal</h2>
       <p className={p}>
         Access to parts of the Service may require a paid plan or the purchase of credits. Paid
@@ -139,6 +189,8 @@ export default function TermsPage() {
         </a>
         .
       </p>
+        </>
+      )}
 
       <h2 className={h2}>9. Permitted use and restrictions</h2>
       <p className={p}>
@@ -442,6 +494,13 @@ export default function TermsPage() {
       </p>
 
       <h2 className={h2}>16. Availability and &quot;as is&quot; provision</h2>
+      {OPEN_BETA && (
+        <p className={p}>
+          The Service is a free beta with no service level agreement. We do not commit to any uptime,
+          response time or support level, and we may change, limit or end the Service or any part of
+          it at any time.
+        </p>
+      )}
       <p className={p}>
         We aim to keep the website and the Service available and up to date, but we do not guarantee
         that they will always be available, uninterrupted, secure, or error-free. The website and

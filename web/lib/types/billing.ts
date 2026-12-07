@@ -309,6 +309,64 @@ export interface BillingSummary {
   firstVideoGrant?: FirstVideoGrant | null;
   /** "unavailable": the grant was refused; show a plain note. "none": nothing to show. Optional for older APIs. */
   firstVideoGrantStatus?: FirstVideoGrantStatus;
+  /**
+   * `"openBeta"` while the free open beta runs: nothing is charged and every figure below is an estimate at provider list
+   * prices. Absent (or any other value) means the deployment behaves as it always did.
+   */
+  mode?: string;
+  /** What ReelBolt charged over the window; always 0 in the open beta. */
+  charged?: number;
+  /** The window's usage at provider list prices. Open beta only. */
+  estimated?: OpenBetaEstimate;
+  byProvider?: OpenBetaEstimateGroup[];
+  byFeature?: OpenBetaEstimateGroup[];
+  byDay?: OpenBetaEstimateGroup[];
+  /** Events with no known list price, left out of `estimated`. */
+  unpriced?: OpenBetaUnpriced;
+}
+
+export const OPEN_BETA_MODE = 'openBeta';
+
+/** What a window of usage would cost at provider list prices. */
+export interface OpenBetaEstimate {
+  usd: number;
+  credits: number;
+}
+
+/** One slice of the estimate: a provider kind, a feature (usage source) or a UTC day (`yyyy-MM-dd`). */
+export interface OpenBetaEstimateGroup {
+  key: string;
+  usd: number;
+  credits: number;
+  events: number;
+  unpriced: number;
+}
+
+export interface OpenBetaUnpriced {
+  events: number;
+  total: number;
+}
+
+/** One organization's row in `GET /api/v1/billing/admin/usage-overview`. */
+export interface OrgUsageOverview {
+  organizationId: string;
+  organizationName: string | null;
+  platformCostUsd: number;
+  storageGbDays: number;
+  computeSeconds: number;
+  moderationCostUsd: number;
+  asrSeconds: number;
+  asrCostUsd: number;
+  estimatedByoUsd: number;
+}
+
+export interface UsageOverview {
+  from: string;
+  to: string;
+  days: number;
+  platformCostUsd: number;
+  estimatedByoUsd: number;
+  organizations: OrgUsageOverview[];
 }
 
 /**
@@ -405,6 +463,10 @@ export interface WorkflowStepCostEstimate {
 export interface WorkflowCostEstimate {
   /** False when nothing is metered, estimated or gated on this deployment. */
   billingEnabled: boolean;
+  /** False while the free open beta runs: the range is an estimate and nothing is charged. Absent means charged. */
+  charged?: boolean;
+  /** Why the range is not a charge (open beta); the API's own sentence. */
+  note?: string | null;
   /**
    * Whether the organization has any recorded step usage to estimate from. False means every figure
    * came from the per-step-type defaults, which the UI states rather than presenting as measured.

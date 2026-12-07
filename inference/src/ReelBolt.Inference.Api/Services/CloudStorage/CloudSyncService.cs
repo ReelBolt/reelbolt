@@ -12,6 +12,7 @@ using ReelBolt.Inference.Api.Services.Csam;
 using ReelBolt.Inference.Api.Services.Storage;
 using ReelBolt.Inference.Api.Services.Uploads;
 using ReelBolt.Shared;
+using ReelBolt.Shared.Billing;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Storage;
 
@@ -21,7 +22,7 @@ namespace ReelBolt.Inference.Api.Services.CloudStorage;
 /// What one sync did. <see cref="Status"/>: <c>synced</c>; <c>skipped</c> (a non-forced sync of a link
 /// synced moments ago); <c>refused</c> (a limit the owner can fix, see <see cref="Code"/>); <c>failed</c>
 /// (the provider or the connection failed; <see cref="ProjectCloudLink.LastError"/> says why);
-/// <c>not_found</c> (the link no longer exists).
+/// <c>not_found</c> (the link no longer exists); <c>suspended</c> (the organization or the connection owner is suspended).
 /// </summary>
 public sealed record CloudSyncOutcome(
     string Status,
@@ -137,6 +138,12 @@ public sealed class CloudSyncService : ICloudSyncService
 
         if (!force && link.LastError is null && link.LastSyncedAt is { } last && last > Now() - RecentWindow)
             return new CloudSyncOutcome("skipped");
+
+        Guid? connectionOwner = link.ConnectionId is { } connectionId
+            ? await _db.CloudStorageConnections.AsNoTracking().Where(c => c.Id == connectionId).Select(c => (Guid?)c.UserId).FirstOrDefaultAsync(ct)
+            : null;
+        if (await AccountSuspension.IsSuspendedAsync(_db, link.OrganizationId, connectionOwner, ct))
+            return new CloudSyncOutcome("suspended");
 
         string provider = CloudStorageProviders.DisplayName(link.Provider);
         try

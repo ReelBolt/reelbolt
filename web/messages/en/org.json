@@ -193,7 +193,8 @@
     "emptyTitle": "No providers of your own",
     "emptyDescription": "Your workspace uses ReelBolt's own providers until you add one here. A provider of your own must be a public endpoint and is charged to your workspace.",
     "deleteTitle": "Delete provider",
-    "deleteMessage": "Delete {name} and every model under it? Steps and agents still pointing at one of its models fall back to the default."
+    "deleteMessage": "Delete {name} and every model under it? Steps and agents still pointing at one of its models fall back to the default.",
+    "byoRefused": "Your own provider could not be saved right now. Try again in a moment."
   },
   "apiKeys": {
     "title": "API keys",
@@ -510,6 +511,21 @@
       "waivedNote": "No daily limit (confirmed)",
       "trialNotice": "Your workspace can read through the API but cannot run apps or upload files until you upgrade.",
       "readOnlyPlan": "Your plan can read through the API but cannot run apps or upload files. Upgrade to do that."
+    }
+  },
+  "connect": {
+    "action": "Connect {capability}",
+    "askOwner": "Ask your workspace owner to connect this.",
+    "capability": {
+      "chat": "a chat model",
+      "vision": "a vision model",
+      "transcription": "transcription",
+      "embedding": "search embeddings",
+      "image": "image generation",
+      "voice": "a voice service",
+      "audioIsolation": "audio clean-up",
+      "videoEnhance": "video enhancement",
+      "segmentation": "object tracking"
     }
   }
 }

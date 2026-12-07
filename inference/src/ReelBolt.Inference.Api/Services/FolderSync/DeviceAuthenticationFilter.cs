@@ -22,7 +22,9 @@ public sealed class DeviceAuthenticationFilter(DeviceRequestAuthenticator authen
         {
             context.Result = result.Failure == DeviceAuthFailure.BodyTooLarge
                 ? new ObjectResult(new { error = "body_too_large", message = "A request to this endpoint is at most 4 MiB." }) { StatusCode = StatusCodes.Status413PayloadTooLarge }
-                : new UnauthorizedObjectResult(new { error = "device_unauthorized" });
+                : result.Failure == DeviceAuthFailure.Suspended
+                    ? new ObjectResult(new { error = ReelBolt.Shared.Billing.OpenBetaQuota.SuspendedCode }) { StatusCode = StatusCodes.Status403Forbidden }
+                    : new UnauthorizedObjectResult(new { error = "device_unauthorized" });
             return;
         }
 

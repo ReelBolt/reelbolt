@@ -7,7 +7,7 @@ deployment that sets nothing is unchanged.
 
 | Variable | Default | Config key | Read by |
 |---|---|---|---|
-| `OPEN_BETA_ENABLED` | `false` | `OpenBeta:Enabled` | Inference API, workflow engine, web |
+| `OPEN_BETA_ENABLED` | `false` | `OpenBeta:Enabled` | Inference API, workflow engine, web (public community pages, read per request) |
 | `PLATFORM_PROVIDERS_FOR_CUSTOMERS` | `true` | `Providers:PlatformServesCustomers` | Inference API, workflow engine |
 | `PLATFORM_PROVIDER_ORG_ALLOWLIST` | empty | `Providers:PlatformOrgAllowlist` | Inference API, workflow engine |
 | `NEXT_PUBLIC_OPEN_BETA` | `false` | build argument of `site` | marketing site (build time) |
@@ -28,6 +28,98 @@ deployment that sets nothing is unchanged.
 
 The Inference API and the engine must hold the same values on both hosts. Recreate the services through the
 normal release path; a plain restart does not re-read `.env`.
+
+## Abuse and cost controls
+
+These keep a free service from being drained. Quotas apply only while `OPEN_BETA_ENABLED=true`; the signup
+and suspension controls work in every mode.
+
+| Variable | Default | Recommended for the beta | What it does |
+|---|---|---|---|
+| `OPEN_BETA_COMPUTE_SECONDS_PER_DAY` | `7200` | `7200` | Seconds of render, encode and media analysis one organization may use per UTC day. Past it a run start answers `429 COMPUTE_QUOTA_EXCEEDED` and a step is refused with the same code. `0` turns it off. |
+| `OPEN_BETA_UPLOAD_BYTES_PER_DAY` | `5368709120` | `5368709120` | Bytes one organization may upload per UTC day (generated outputs do not count). Past it an upload answers `413 UPLOAD_DAILY_LIMIT_EXCEEDED`. `0` turns it off. |
+| `SIGNUP_INVITE_ONLY` | `false` | `true` the first week | Signup needs an invite code. Without a valid one `POST /api/v1/auth/signup` answers `403 invite_required` and writes nothing. A team invite link still works. Provider sign-in opens existing accounts only. |
+| `ABUSE_MX_CHECK` | `false` | `true` | The signup email domain must have a mail server. |
+| `TURNSTILE_SECRET`, `TURNSTILE_SITE_KEY` | empty | both set once signup is open | Cloudflare Turnstile on signup and resend. |
+| `ABUSE_BLOCK_DISPOSABLE` | `true` | `true` | Disposable email domains are refused. |
+
+Per-IP signup caps (3 an hour, 10 a day) and the storage quota of the free plan (10 GB, `413 STORAGE_QUOTA_EXCEEDED`)
+are always on. The free plan also holds 2 concurrent runs and 1080p, with no 4K. Nothing is deleted by any of these.
+
+Download rate limits (nginx, per client address, `nginx/open-beta-downloads-*.conf`): output links and guest review links
+120 requests a minute (burst 60) as always. With `OPEN_BETA_ENABLED=true` only, nginx also limits the explicit file
+download and export routes to 60 a minute (burst 30), answering `429` past it: `/projects/{id}/files/{id}/download`,
+`/projects/{id}/outputs/{id}/download`, `/projects/{id}/edit-timelines/{id}/export`, `/projects/{id}/design-system/export`
+and `/org/design-libraries/{id}/export`. The zone `project_downloads` and the `limit_req` lines are rendered at container
+start by `render-config.sh`; with the flag unset nothing is rendered and those routes use the default `/api/v1/` proxy.
+The editor's own traffic (media playback and scrubbing through `/files/{id}/content` and `/media`, filmstrip sheets,
+derivative and proxy content, previews, step results, layer images) is deliberately not limited: it makes many small and
+Range requests, and a burst of 30 with one a second would break it. Only a deliberate download action can reach 60 a
+minute. nginx reads `OPEN_BETA_ENABLED` when the container is created, so after changing it recreate nginx
+(`docker compose up -d --force-recreate nginx`); a release recycle or blue-green reload does not re-read the environment.
+Tune `rate=` in `nginx/open-beta-downloads-zone.conf` and recreate or reload nginx.
+
+The compute allowance shows in the usage summary (`GET /api/v1/billing/summary`) as `computeToday`
+(`usedSeconds`, `limitSeconds`, `resetsAt`).
+
+### Invite codes (platform admin)
+
+- `POST /api/v1/admin/signup-invites` with `{ "label": "...", "maxUses": 1, "expiresInDays": 7 }` returns the code
+  once (`XXXX-XXXX-XXXX`); only its SHA-256 is stored. `maxUses` is 1 to 1000.
+- `GET /api/v1/admin/signup-invites` lists them with `usedCount`; `DELETE /api/v1/admin/signup-invites/{id}` revokes one.
+- Open signup after the first week: set `SIGNUP_INVITE_ONLY=false` and recreate the Go API. Turn Turnstile on first.
+
+### Suspend and unsuspend (platform admin)
+
+- `PUT` or `DELETE /api/v1/admin/suspensions/users/{userId}` and `.../organizations/{organizationId}`.
+- A suspended user, or a member of a suspended organization, gets `403 ACCOUNT_SUSPENDED` on every
+  authenticated route and cannot sign in. It applies within the 30 second membership cache window. A platform
+  admin is never locked out, and nothing is deleted. A run already started keeps going until it ends.
+
+### Where suspension is enforced
+
+Enforced (403 `ACCOUNT_SUSPENDED`, or the path's own refusal): Go session middleware and SSE re-checks; password and
+OAuth sign-in and every session issue; the Go MCP OAuth token endpoint (code exchange and refresh rotation); every
+Inference API and engine JWT (this covers MCP tokens); API keys (the key's organization and its creator); public
+OAuth grants and queued API runs started with a key or an OAuth grant (`ACCOUNT_SUSPENDED`); the engine admission gate (a queued run of a suspended organization or initiator is held, not failed, and starts once restored); scheduled social posts of a suspended organization (held until restored or past their window); output links; webhook deliveries (held and retried every 15
+minutes, nothing deleted); unattended assistant wake-ups. Suspending evicts the Inference API membership cache at
+once on that replica. Platform admins are exempt everywhere and a platform admin user cannot be suspended, so an
+organization suspension never blocks admin routes.
+
+Gaps: other Inference API replicas lapse within 30 seconds; runs already started keep going; edit proposal jobs and
+background derivatives and imports already running are not stopped; a token already minted works until it is next
+checked.
+
+### Enforcement list
+
+All deferred starts use one helper, `AccountSuspension.IsSuspendedAsync` (a guard test lists them): queued API-key runs,
+webhook deliveries (held, retried after 15 minutes), assistant wake-ups (held, not cancelled), execution admission,
+social claim and publish, output links, guest review links, device-signed routes (403 `ACCOUNT_SUSPENDED`) and public
+OAuth grants (refresh is refused without revoking the family). Media analysis is refused at the compute quota.
+Team organizations are capped by `OPEN_BETA_MAX_TEAM_ORGS` (409 `ORG_LIMIT_REACHED`, atomic under an advisory lock).
+Signup invites are consumed after validation and refunded if registration fails (a refund, not one transaction).
+Invite-only also gates OAuth account creation and team-invite signups.
+
+Also enforced: a suspend or unsuspend asks the Go API to evict its cached session state (`POST /internal/auth/evict`,
+best effort, logged on failure); the engine compute quota fails closed with `COMPUTE_QUOTA_UNAVAILABLE` (a platform
+failure, refunded) when the usage read fails; on-demand media analysis counts toward the compute quota (checked before
+it is queued, recorded as `AnalyzeMediaSeconds` when it finishes). Held work (webhooks, assistant wake-ups, scheduled
+social posts) is filtered out in the query, so a suspended tenant never fills a batch window.
+
+Enforced at this head: sessions (including eviction of the Go API's cached session state), API keys, OAuth grants,
+runner and device tokens, review and output links, webhooks (the organization and the endpoint's creator), social
+posts, assistant wake-ups, execution admission (an unreadable suspension state holds the run with
+`suspension_unavailable`), cloud drive sync (the recurring sweep and the run itself; GitHub sync runs are checked
+when they start), the compute quota failing closed, and the per-IP download rate zone in nginx.
+
+Known gaps: an already connected runner stays connected until it next authenticates; an edit proposal job already in
+flight finishes; the download zone limits requests per IP, not bandwidth; queued API runs of a suspended account are
+refused, not held, on the first dispatch; the EvictAll cancellation race in the membership validator; the signup
+invite refund is not one transaction; the marketplace must stay off during the open beta.
+
+### Not done yet
+
+- Uploads are capped per organization, not per user: a file row does not record who uploaded it.
 
 ## Staged order
 
@@ -97,3 +189,40 @@ Safety paths keep a platform view: content moderation, its transcription, the pl
 CSAM scanning, and the guardrail and input screeners. They return a verdict only, never text a customer can read, so
 they are no free general-purpose model. Avatar builds and deferred upload transcripts run in the project's
 organization scope and refuse by name like any other customer path; an avatar build whose organization cannot be read fails closed with `AVATAR_BUILD_ORGANIZATION_MISSING` and never runs under system scope. Default (`true`) behaves exactly as before.
+
+## Wording
+
+With `OPEN_BETA_ENABLED=true` the product stops telling people a run "uses credits". Wire values (the cost class strings, ids,
+filter keys) never change; only what a person reads does, at one place per surface. With the switch off every string is
+byte-identical to before.
+
+| Surface | Off | On |
+|---|---|---|
+| Web cost badge (`costBadgeFor(costClass, openBeta)`, keys `apps.cost.openBeta.*`): the words exist; the badge follows the billing summary `mode` of `openBeta` once the components pass it | Uses credits | Uses your AI keys, "... and a voice", "... and AI shots", "Uses no AI keys" |
+| Marketplace recipe cost note (`RecipeCostNote`) | Running this recipe uses credits. | Running this recipe uses your AI keys. |
+| Assistant approval cards: cost line (`ApprovalCostLine`) | Cost when run: Uses credits. | Cost when run: Uses your AI keys, estimated and not charged. |
+| Assistant approval cards: every figure in credits, and the balance line | About 12 credits; You don't have enough credits | About 12 credit-equivalents (estimated, not charged); the balance line is dropped |
+| Assistant `GetStepCatalog` card cost class | Uses credits | Uses your AI keys |
+| Assistant and MCP tool descriptions, including the collapsed Propose/Apply pairs and the timeline tools (`OpenBetaToolDescription`) | credit phrases | the same phrases in open-beta words |
+| Avatar recipe descriptions (template listings) | Uses credits | Uses your AI keys |
+| Assistant system prompt | unchanged | a block appended at run time: nothing is charged, usage is an estimate, connect missing AI keys under AI providers |
+
+Not reworded: the public API `costClass` values, the generated step-card docs, retrieval filter keys, the credit balance tool.
+
+## Readiness and the sample project
+
+- `ProjectReadinessFacts` counts only the organization's own provider rows when the provider switch says the
+  organization cannot use platform providers, and then also reports `chat` (agent and room steps),
+  `transcription` and `vision` (VideoAnalyze) as missing, each with the action `connect-provider`, before a run.
+  With the switch at its default the snapshot and the needs are exactly as before.
+- `POST /api/v1/projects/sample-project` (edit access, verified email) creates the organization's sample project
+  only while `OPEN_BETA_ENABLED=true` (otherwise 404 `SAMPLE_PROJECT_UNAVAILABLE`). It holds the bundled sample clip
+  and a prepared `Sample results.md` with their summaries already marked done, `AnalyzeOnUpload` off, and no
+  summarization, indexing or model call queued: zero platform spend. It is idempotent (200 with the same project
+  after the first 201) and answers `{ projectId, created }`. The sample is identified by its prepared
+  `Sample results.md` file carrying the server-only source kind `sample_project` in the caller's organization (both files carry it, so renaming or deleting one changes nothing), never by
+  the project description, which a member can edit; creation is serialised per organization with a
+  `pg_advisory_xact_lock`, so concurrent first calls create one project. The plan storage quota is checked before anything is stored
+  (413 `STORAGE_QUOTA_EXCEEDED`), and blobs already uploaded are deleted if a later step fails. No schema change.
+- Not enforced: the sample project is an ordinary project that its members can edit or delete, because a
+  read-only flag needs a schema change. The prepared results are a text file, not a rendered video output.

@@ -25,7 +25,7 @@ const card = (id: string, name: string): MarketplaceRecipeCard => ({
 });
 
 const last = () => state.calls[state.calls.length - 1];
-const mount = () => render(<MantineProvider><CommunityGallery /></MantineProvider>);
+const mount = (openBeta?: boolean) => render(<MantineProvider><CommunityGallery openBeta={openBeta} /></MantineProvider>);
 
 beforeEach(() => {
   global.matchMedia = ((q: string) => ({ matches: false, media: q, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true })) as unknown as typeof matchMedia;
@@ -44,6 +44,16 @@ describe('CommunityGallery', () => {
     expect(screen.getByRole('link', { name: 'Alpha reel' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Beta cut' })).toBeTruthy();
     expect(last()).toEqual({ q: '', category: '', cost: '', stepType: '', language: '', sort: 'new' });
+  });
+
+  it('words the cost chips without credits in the open beta only', () => {
+    state.facets = { ...(state.facets as object), costClasses: [{ key: 'Uses credits', count: 1 }] };
+    const { unmount } = mount();
+    expect(screen.getByText('Uses credits')).toBeTruthy();
+    unmount();
+    mount(true);
+    expect(screen.queryByText('Uses credits')).toBeNull();
+    expect(screen.getByText('Uses your AI keys')).toBeTruthy();
   });
 
   it('debounces the search text before it reaches the request', () => {

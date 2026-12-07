@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.Tenancy;
+using ReelBolt.Shared.Billing;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Tenancy;
 
@@ -137,6 +138,12 @@ public sealed class GitHubSyncWorker : BackgroundService
             {
                 // Unlinked while the sync waited: nothing to do.
                 _logger.LogInformation("Skipped a queued GitHub sync of project {ProjectId}: it is no longer linked", request.ProjectId);
+                return null;
+            }
+
+            if (await AccountSuspension.IsSuspendedAsync(db, link.OrganizationId, link.CreatedByUserId, ct))
+            {
+                _logger.LogInformation("Skipped a queued GitHub sync of project {ProjectId}: the account is suspended", request.ProjectId);
                 return null;
             }
 

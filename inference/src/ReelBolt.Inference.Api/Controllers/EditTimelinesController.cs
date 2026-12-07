@@ -199,6 +199,8 @@ public class EditTimelinesController : ControllerBase
     private readonly TimelinePreviewOptions _preview;
     private readonly SilenceTrimService _silenceTrim;
 
+    private readonly Microsoft.Extensions.Options.IOptions<ReelBolt.Shared.Billing.OpenBetaOptions>? _openBeta;
+
     public EditTimelinesController(
         InferenceApiDbContext db,
         ICurrentUser currentUser,
@@ -218,8 +220,10 @@ public class EditTimelinesController : ControllerBase
         HandOffLimiter? handOffLimiter = null,
         Microsoft.Extensions.Options.IOptions<TimelinePreviewOptions>? previewOptions = null,
         Microsoft.Extensions.Options.IOptions<ReelBolt.Inference.Api.Services.Editing.EditProposalGroundingOptions>? proposalGrounding = null,
-        ISilenceTrimmer? silenceTrimmer = null)
+        ISilenceTrimmer? silenceTrimmer = null,
+        Microsoft.Extensions.Options.IOptions<ReelBolt.Shared.Billing.OpenBetaOptions>? openBeta = null)
     {
+        _openBeta = openBeta;
         _preview = previewOptions?.Value ?? new TimelinePreviewOptions();
         _maxTranscriptChars = Math.Max(0, proposalGrounding?.Value.MaxTranscriptChars ?? ProposalFactText.DefaultMaxTranscriptChars);
         _handOff = handOffOptions?.Value ?? new HandOffOptions();
@@ -1936,8 +1940,10 @@ public class EditTimelinesController : ControllerBase
             timeline, request, ct, request?.Preview is not null || request?.Preset == TimelineRenderPreset.Preview ? PreviewJobKind : null);
         if (invalid is not null) return invalid;
 
-        return Ok(await TimelineRenderQueue.EstimateAsync(
-            _db, _entitlements, _charges, _costEstimator, _clock, timeline, config, revision, access.Project, ct));
+        EditTimelineRenderEstimateResponse estimate = await TimelineRenderQueue.EstimateAsync(
+            _db, _entitlements, _charges, _costEstimator, _clock, timeline, config, revision, access.Project, ct,
+            _openBeta?.Value.Enabled == true);
+        return Ok(estimate);
     }
 
     private bool BillingOn => _costEstimator is { BillingEnabled: true } && _charges is not null;
@@ -4897,11 +4903,30 @@ public static class TimelineRenderQueue
         TimelineRenderStepConfig config,
         int revision,
         Project? project,
+        CancellationToken ct,
+        bool openBeta = false)
+    {
+        EditTimelineRenderEstimateResponse estimate = await EstimateCoreAsync(
+            db, entitlements, charges, costEstimator, clock, timeline, config, revision, project, openBeta && charges is not null, ct);
+        return openBeta ? estimate.InOpenBeta() : estimate;
+    }
+
+    private static async Task<EditTimelineRenderEstimateResponse> EstimateCoreAsync(
+        InferenceApiDbContext db,
+        IOrganizationEntitlements? entitlements,
+        INonWorkflowChargeService? charges,
+        IWorkflowCostEstimator? costEstimator,
+        TimeProvider clock,
+        EditTimelineEntity timeline,
+        TimelineRenderStepConfig config,
+        int revision,
+        Project? project,
+        bool priceWithBillingOff,
         CancellationToken ct)
     {
         (long? sizeBytes, bool? sizeApprox) = await EstimateSizeAsync(db, clock, timeline, config, revision, ct);
 
-        bool billing = costEstimator is { BillingEnabled: true } && charges is not null;
+        bool billing = priceWithBillingOff || (costEstimator is { BillingEnabled: true } && charges is not null);
         if (!billing)
             return new EditTimelineRenderEstimateResponse(false, null, null, null, null, null, true, null, sizeBytes, sizeApprox);
 

@@ -52,6 +52,8 @@ type SignupRequest struct {
 	// TurnstileToken is the Cloudflare Turnstile response, required only when
 	// the server has TURNSTILE_SECRET set.
 	TurnstileToken string `json:"turnstileToken,omitempty"`
+	// InviteCode is the platform invite code that opens signup while SIGNUP_INVITE_ONLY is on.
+	InviteCode string `json:"inviteCode,omitempty"`
 	// InviteToken is a team invite token. When valid for this email the account
 	// is created already verified and joins the organization (C8).
 	InviteToken string `json:"inviteToken,omitempty"`
