@@ -3,6 +3,7 @@
 import useSWR from 'swr';
 import { fetcher } from '../api/client';
 import { getBillingAdminOverviewUrl } from '../api/billing-admin';
+import { BILLING_USAGE_OVERVIEW_PATH, getUsageOverview } from '../api/billing';
 import {
   getPriceCoverage,
   getPricingSettings,
@@ -46,4 +47,9 @@ export function useBillingAdminOverview(params: BillingAdminOverviewParams = {},
     enabled ? getBillingAdminOverviewUrl(params) : null,
     fetcher,
   );
+}
+
+/** The open-beta hosting cost per organization over `days`. Pass `enabled: false` for a non-admin render. */
+export function useUsageOverview(days: number, enabled = true) {
+  return useSWR(enabled ? [BILLING_USAGE_OVERVIEW_PATH, days] : null, () => getUsageOverview(days));
 }

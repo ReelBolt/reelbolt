@@ -392,7 +392,21 @@ public sealed record EditTimelineRenderEstimateResponse(
     bool Affordable,
     string? UnavailableReason,
     long? EstimatedSizeBytes = null,
-    bool? SizeIsApproximate = null);
+    bool? SizeIsApproximate = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    bool? Charged = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? Note = null)
+{
+    public EditTimelineRenderEstimateResponse InOpenBeta() => this with
+    {
+        BillingEnabled = false,
+        Charged = false,
+        Note = ReelBolt.Inference.Api.Services.Billing.WorkflowCostEstimator.OpenBetaNote,
+        BalanceCredits = null,
+        Affordable = Affordable || Credits is not null
+    };
+}
 
 /// <summary>P6: body of <c>POST …/edit-timelines/import</c> — the OTIO JSON object and the new timeline's name.</summary>
 public sealed record ImportEditTimelineRequest(string? Name, System.Text.Json.JsonElement Otio);

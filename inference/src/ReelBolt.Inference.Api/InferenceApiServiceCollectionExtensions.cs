@@ -983,6 +983,9 @@ public static class InferenceApiServiceCollectionExtensions
             sp.GetService<IOptions<ReelBolt.Inference.Api.Services.Billing.BillingProviderOptions>>()));
         // The periodic sweep: overdue changes, lost renewals and cancellations, one org scope at a time.
         bool openBeta = OpenBetaOptions.IsEnabled(configuration);
+        OpenBetaQuota.ConfiguredComputeSecondsPerDay = openBeta
+            ? configuration.GetValue("OpenBeta:ComputeSecondsPerDay", OpenBetaOptions.DefaultComputeSecondsPerDay)
+            : 0;
         if (!openBeta)
         {
             services.AddHostedService(sp => new ReelBolt.Inference.Api.Services.Billing.Reconcile.BillingReconcileSweeper(
@@ -1313,6 +1316,8 @@ public static class InferenceApiServiceCollectionExtensions
             ReelBolt.Inference.Api.Services.Account.GoAccountMailClient>(
             ReelBolt.Inference.Api.Services.Account.IAccountMailClient.HttpClientName,
             client => client.Timeout = TimeSpan.FromSeconds(15));
+        services.AddHttpClient<ReelBolt.Inference.Api.Services.Account.IGoSessionEvictor, ReelBolt.Inference.Api.Services.Account.GoSessionEvictor>(
+            client => client.Timeout = TimeSpan.FromSeconds(5));
         services.AddSingleton<ReelBolt.Inference.Api.Services.Account.AccountExportService>();
         services.AddHostedService(sp => sp.GetRequiredService<ReelBolt.Inference.Api.Services.Account.AccountExportService>());
         services.AddScoped<ReelBolt.Inference.Api.Services.Account.IAccountBillingCanceller,

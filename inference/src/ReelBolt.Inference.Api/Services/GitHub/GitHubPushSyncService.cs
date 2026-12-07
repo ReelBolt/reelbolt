@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using ReelBolt.Inference.Api.Data;
+using ReelBolt.Shared.Billing;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Tenancy;
 using ReelBolt.Inference.Api.Services.Tenancy;
@@ -103,7 +104,13 @@ public sealed class GitHubPushSyncService : BackgroundService
             try
             {
                 GitHubDeliveryPlan plan = await processor.PlanAsync(delivery, ct);
-                if (plan.RequiresPull)
+                if (plan.RequiresPull && plan.Link is { } link
+                    && await AccountSuspension.IsSuspendedAsync(db, link.OrganizationId, link.CreatedByUserId, ct))
+                {
+                    delivery.Outcome = "suspended";
+                    _logger.LogInformation("Skipped GitHub delivery {DeliveryId}: the account is suspended", delivery.DeliveryId);
+                }
+                else if (plan.RequiresPull)
                 {
                     GitHubPullOutcome outcome = await processor.PullAsync(plan, delivery, ct);
                     delivery.Outcome = outcome.Status;

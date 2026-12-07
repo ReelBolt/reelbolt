@@ -26,7 +26,10 @@ const mocks = vi.hoisted(() => ({
   captured: {
     onSuccess: undefined as ((project?: { id: string }) => void) | undefined,
     rail: undefined as FirstVideoRailProps | undefined,
+    setup: undefined as { availableCapabilities: string[] | undefined; openBeta?: boolean } | undefined,
   },
+  platformProviders: [] as unknown[],
+  selectableProviders: [] as unknown[],
   auth: { user: { email: 'Ada@Example.com', displayName: 'Ada' }, isPlatformAdmin: false, isOrgAdmin: true },
   projects: { data: [] as Project[] | undefined, isLoading: false, error: undefined as unknown },
   overview: { data: undefined as DashboardOverview | undefined, isLoading: false, error: undefined as unknown },
@@ -53,10 +56,10 @@ vi.mock('@/lib/hooks/use-dashboard', () => ({
   useDashboardOverview: () => ({ ...mocks.overview, mutate: mocks.mutateOverview }),
   useWorkflowEvents: () => undefined,
 }));
-vi.mock('@/lib/hooks/use-billing', () => ({ useBillingSummary: () => mocks.billing }));
+vi.mock('@/lib/hooks/use-billing', () => ({ useBillingSummary: (enabled = true) => (enabled ? mocks.billing : { data: undefined, error: undefined }) }));
 vi.mock('@/lib/hooks/use-inference-providers', () => ({
-  useInferenceProviders: () => ({ data: [] }),
-  useSelectableProviders: () => ({ data: [] }),
+  useInferenceProviders: () => ({ data: mocks.platformProviders }),
+  useSelectableProviders: () => ({ data: mocks.selectableProviders }),
 }));
 // The real checklist helpers, a controllable state.
 vi.mock('@/lib/hooks/use-onboarding', async (importOriginal) => ({
@@ -79,14 +82,24 @@ vi.mock('@/components/dashboard/FirstVideoRail', () => ({
     return <div data-testid="first-video-rail" />;
   },
 }));
-vi.mock('@/components/dashboard/sections', () => ({
+vi.mock('@/components/dashboard/sections', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/dashboard/sections')>();
+  return {
   ContinueProjects: () => <div data-testid="continue-projects" />,
   LatestRenders: () => <div data-testid="latest-renders" />,
   LiveRuns: () => <div data-testid="live-runs" />,
   NeedsAttention: () => null,
   RecentRuns: () => null,
-  SetupChecklist: () => <div data-testid="setup-checklist" />,
-}));
+  SetupChecklist: (props: React.ComponentProps<typeof actual.SetupChecklist>) => {
+    mocks.captured.setup = props;
+    return (
+      <div data-testid="setup-checklist">
+        <actual.SetupChecklist {...props} />
+      </div>
+    );
+  },
+  };
+});
 // The form is the transition's source: capturing its `onSuccess` is how the funnel test drives it.
 vi.mock('@/components/projects/ProjectForm', () => ({
   ProjectForm: (props: { onSuccess: (project?: { id: string }) => void }) => {
@@ -141,6 +154,9 @@ beforeEach(() => {
   for (const fn of [mocks.emitFunnelEvent, mocks.push, mocks.replace, mocks.mutateProjects, mocks.mutateOverview, mocks.beginWelcome, mocks.clearPickedPlan]) fn.mockClear();
   mocks.captured.onSuccess = undefined;
   mocks.captured.rail = undefined;
+  mocks.captured.setup = undefined;
+  mocks.platformProviders = [];
+  mocks.selectableProviders = [];
   mocks.auth = { user: { email: 'Ada@Example.com', displayName: 'Ada' }, isPlatformAdmin: false, isOrgAdmin: true };
   mocks.projects = { data: [], isLoading: false, error: undefined };
   mocks.billing = { data: undefined, error: undefined };
@@ -454,6 +470,62 @@ describe('Dashboard: the provider checklist', () => {
     mocks.projects.data = [project('p1', '2026-11-11T10:00:00Z')];
     mount();
     expect(screen.queryByTestId('setup-checklist')).toBeNull();
+  });
+});
+
+describe.each([
+  { mode: 'openBeta', beta: true },
+  { mode: undefined, beta: false },
+])('Dashboard: the provider checklist audience, open beta $beta', ({ mode, beta }) => {
+  const project1 = () => [project('p1', '2026-11-11T10:00:00Z')];
+  const platformManaged = [
+    { capability: 'Chat', isPlatformManaged: true },
+    { capability: 'Transcription', isPlatformManaged: true },
+    { capability: 'Vision', isPlatformManaged: true },
+  ];
+
+  beforeEach(() => {
+    mocks.billing = { data: { canManageBilling: true, subscription: null, plans: [], ...(mode ? { mode } : {}) }, error: undefined };
+  });
+
+  it('is hidden from a member who is neither org admin nor platform admin', () => {
+    mocks.auth = { ...mocks.auth, isOrgAdmin: false, isPlatformAdmin: false };
+    mocks.projects.data = project1();
+    mocks.onboarding.server = serverWith(['create_project', 'upload_file', 'run_video']);
+    mount();
+    expect(screen.queryByTestId('setup-checklist')).toBe(null);
+  });
+
+  it('is hidden from an org admin whose workspace has no project yet', () => {
+    mocks.projects.data = [];
+    mount();
+    expect(screen.queryByTestId('setup-checklist')).toBe(null);
+  });
+
+  it(beta ? 'shows an org admin past the first run the checklist with the needs table' : 'shows an org admin past the first run the checklist without the needs table', () => {
+    mocks.projects.data = project1();
+    mocks.onboarding.server = serverWith(['create_project', 'upload_file', 'run_video']);
+    mount();
+    expect(screen.getByTestId('setup-checklist')).toBeTruthy();
+    expect(Boolean(screen.queryByTestId('setup-needs'))).toBe(beta);
+  });
+
+  it(beta ? 'does not count a platform-managed selectable provider as connected for an org admin' : 'counts a platform-managed selectable provider as connected for an org admin', () => {
+    mocks.projects.data = project1();
+    mocks.selectableProviders = platformManaged;
+    mocks.onboarding.server = serverWith(['create_project', 'upload_file', 'run_video']);
+    mount();
+    expect(mocks.captured.setup?.availableCapabilities).toEqual(beta ? [] : ['Chat', 'Transcription', 'Vision']);
+  });
+
+  it('shows a platform admin the checklist without the needs table or the sample project action', () => {
+    mocks.auth = { ...mocks.auth, isPlatformAdmin: true };
+    mocks.projects.data = project1();
+    mocks.onboarding.server = serverWith(['create_project', 'upload_file', 'run_video']);
+    mount();
+    expect(screen.getByTestId('setup-checklist')).toBeTruthy();
+    expect(screen.queryByTestId('setup-needs')).toBe(null);
+    expect(screen.queryByTestId('try-sample-project')).toBe(null);
   });
 });
 

@@ -53,12 +53,13 @@ export function CostStatement({ summary, cost }: CostStatementProps) {
   const t = useT('editor.deliver.costStatement');
   const fmt = useFormat();
   const estimate = cost.kind === 'ready' || cost.kind === 'billingOff' ? (cost.estimate ?? null) : null;
-  const estimateMsg = cost.kind === 'ready' ? formatEstimateMsg(estimate) : null;
+  const notCharged = cost.kind === 'ready' && estimate?.charged === false && typeof estimate.credits === 'number' && Number.isFinite(estimate.credits);
+  const estimateMsg = cost.kind === 'ready' && !notCharged ? formatEstimateMsg(estimate) : null;
   const sizeMsg = formatSizeMsg(estimate);
   const low = estimate?.creditsLow;
   const high = estimate?.creditsHigh;
-  const hasRange = cost.kind === 'ready' && typeof low === 'number' && typeof high === 'number' && Number.isFinite(low) && Number.isFinite(high) && high > low;
-  const balance = cost.kind === 'ready' && typeof estimate?.balanceCredits === 'number' && Number.isFinite(estimate.balanceCredits) ? estimate.balanceCredits : null;
+  const hasRange = cost.kind === 'ready' && !notCharged && typeof low === 'number' && typeof high === 'number' && Number.isFinite(low) && Number.isFinite(high) && high > low;
+  const balance = cost.kind === 'ready' && !notCharged && typeof estimate?.balanceCredits === 'number' && Number.isFinite(estimate.balanceCredits) ? estimate.balanceCredits : null;
 
   return (
     <Stack gap={6} data-testid="render-cost" data-cost={cost.kind}>
@@ -122,6 +123,8 @@ export function CostStatement({ summary, cost }: CostStatementProps) {
                     </Anchor>
                   ) : null}
                 </span>
+              ) : notCharged ? (
+                <span data-testid="render-estimate-not-charged">{t('aboutNotCharged', { credits: tenth(estimate?.credits as number) })}</span>
               ) : estimateMsg ? (
                 <>
                   <span data-testid="render-estimate">{t.msg(estimateMsg)}</span>

@@ -1,3 +1,4 @@
+import { openBetaOn } from './open-beta.ts';
 /** The one path self-serve signup lives at — a route in `/web`, reached through nginx as `/app/signup`. */
 export const SIGNUP_PATH = '/app/signup';
 export const LOGIN_PATH = '/app/login';
@@ -16,7 +17,11 @@ export const productVersion = '0.6.0';
  * repeating the text, which is what lets `site-config.test.ts` guard the notice: the component's
  * own `.tsx` test could not run under the site's `node --test` glob, which only reaches `lib`.
  */
-export const ALPHA_NOTICE = `ReelBolt ${productVersion} — public alpha. Expect rough edges; things may change.`;
+export function alphaNotice(openBeta: boolean): string {
+  return `ReelBolt ${productVersion} — ${openBeta ? 'free open beta' : 'public alpha'}. Expect rough edges; things may change.`;
+}
+
+export const ALPHA_NOTICE = alphaNotice(openBetaOn());
 
 /** A call to action: the words, where they go, and the GA event a click fires. */
 export interface Cta {

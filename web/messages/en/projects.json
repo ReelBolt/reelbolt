@@ -303,7 +303,8 @@
     "requireBriefHint": "You can always add a brief (what video you want) when you start a run. Turn this on to make it mandatory.",
     "runHistory": "Run history",
     "deleteTitle": "Delete Workflow",
-    "deleteMessage": "This will permanently delete this workflow and all its executions."
+    "deleteMessage": "This will permanently delete this workflow and all its executions.",
+    "costNotCharged": ", not charged"
   },
   "execution": {
     "openRunInEditor": {

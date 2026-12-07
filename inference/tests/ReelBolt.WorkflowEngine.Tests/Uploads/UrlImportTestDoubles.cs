@@ -31,6 +31,8 @@ internal sealed class ImportObjectStore : IFileStorageService
     /// <summary>When set, the upload reads this many bytes into the object and then throws (a storage outage mid-write).</summary>
     public int? FailAfterBytes { get; set; }
 
+    public int? FailUploadNumber { get; set; }
+
     /// <summary>Runs before a delete removes the object, so a test can observe what the caller held at that moment.</summary>
     public Func<Guid, string, Task>? OnDelete { get; set; }
 
@@ -52,6 +54,8 @@ internal sealed class ImportObjectStore : IFileStorageService
         string? directory = ProjectFilePath.GetDirectoryPath(normalized);
         string storageFileName = ProjectFilePath.BuildStorageFileName(fileId, name);
         string key = ProjectFilePath.BuildStorageKey(projectId, category, directory, storageFileName);
+        if (FailUploadNumber == Uploads.Count + 1)
+            throw new IOException("storage refused the upload");
         Uploads.Add((key, contentType));
 
         using MemoryStream copy = new();
@@ -203,9 +207,10 @@ internal sealed class UrlImportHarness
         Action<UrlImportOptions>? configure = null,
         OrganizationStorageLock? storageLock = null)
     {
-        Db = new InferenceApiDbContext(new DbContextOptionsBuilder<InferenceApiDbContext>()
+        DbOptions = new DbContextOptionsBuilder<InferenceApiDbContext>()
             .UseInMemoryDatabase($"url-import-{Guid.NewGuid():N}")
-            .Options);
+            .Options;
+        Db = new InferenceApiDbContext(DbOptions);
         Project = new Project { Id = Guid.NewGuid(), Name = "Launch Promo", OwnerId = Guid.NewGuid(), OrganizationId = organizationId ?? Guid.NewGuid() };
         Db.Projects.Add(Project);
         Db.SaveChanges();
@@ -218,6 +223,7 @@ internal sealed class UrlImportHarness
 
     public UrlImportLimiter Limiter { get; }
 
+    public DbContextOptions<InferenceApiDbContext> DbOptions { get; }
     public InferenceApiDbContext Db { get; }
 
     public Project Project { get; }

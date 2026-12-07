@@ -58,10 +58,10 @@ public sealed class CreditRefusalException : Exception
         }
 
         string code = reservation.Outcome == CreditReserveOutcome.EntitlementDenied
-            ? "PLAN_NOT_ENTITLED"
+            ? reservation.Reason is OpenBetaQuota.ComputeCode or OpenBetaQuota.ComputeUnavailableCode ? reservation.Reason : "PLAN_NOT_ENTITLED"
             : "INSUFFICIENT_CREDITS";
         FailureClass failureClass = reservation.Outcome == CreditReserveOutcome.EntitlementDenied
-            ? FailureClass.EntitlementDenied
+            ? reservation.Reason == OpenBetaQuota.ComputeUnavailableCode ? FailureClass.PlatformInternal : FailureClass.EntitlementDenied
             : FailureClass.InsufficientCredits;
 
         string detail = reservation.Reason switch

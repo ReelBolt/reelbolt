@@ -64,6 +64,24 @@
       "label": "Usa crediti e clip creati dall'AI",
       "hint": "Questa app usa crediti e genera video o audio. Questa spesa ha un limite per ogni esecuzione."
     },
+    "openBeta": {
+      "noKeys": {
+        "label": "Non usa le tue chiavi AI",
+        "hint": "Gratis da avviare. I file molto grandi possono usare tempo di elaborazione del tuo piano."
+      },
+      "keys": {
+        "label": "Usa le tue chiavi AI",
+        "hint": "Questa app usa le tue chiavi AI quando viene eseguita. Non viene addebitato nulla; il costo stimato è mostrato, non addebitato."
+      },
+      "keysVoice": {
+        "label": "Usa le tue chiavi AI e una voce",
+        "hint": "Questa app usa le tue chiavi AI e genera una voce narrante. Non viene addebitato nulla; il costo stimato è mostrato, non addebitato."
+      },
+      "keysShots": {
+        "label": "Usa le tue chiavi AI e scatti AI",
+        "hint": "Questa app usa le tue chiavi AI e genera video o audio. Non viene addebitato nulla; il costo stimato è mostrato, non addebitato."
+      }
+    },
     "other": "{label}"
   },
   "run": {
@@ -115,7 +133,8 @@
       "run": "Avvia",
       "noCreditsUsed": "Nessun credito usato",
       "about": "Avvia, circa {amount} {unit, select, one {credito} other {crediti}}",
-      "rangeUsually": "di solito da {low} a {high}"
+      "rangeUsually": "di solito da {low} a {high}",
+      "aboutNotCharged": "Avvia, circa {amount} {unit, select, one {credito equivalente} other {crediti equivalenti}}, non addebitati"
     },
     "strip": {
       "label": "Controllo di prontezza",
@@ -454,6 +473,7 @@
     "SOURCE_INVALID": "Una delle clip non si è potuta leggere.",
     "CONFIG_INVALID": "Questa app è impostata in un modo che non può funzionare. Apri Modifica i passaggi per correggerla o chiedi all'assistente.",
     "NO_AUDIO_PROVIDER": "Nessun servizio vocale è collegato. Chiedi al tuo amministratore di collegarne uno.",
+    "NO_AUDIO_PROVIDER_BETA": "Nessun servizio vocale è collegato. Collegane uno in Fornitori AI.",
     "VOICE_CONSENT_MISSING": "La voce scelta non ha un consenso registrato. Scegli un'altra voce.",
     "VOICE_NOT_FOUND": "La voce scelta non è stata trovata.",
     "VOICE_RESOLVER_UNAVAILABLE": "Il servizio di voce narrante non era disponibile.",
@@ -474,7 +494,8 @@
     "INSERT_CONTENT_UNUSABLE": "L'immagine o il video scelto per lo schermo non si può usare, quindi non è stato cambiato nulla. Scegli un'altra immagine o un altro video (in un formato comune come PNG, JPG o MP4) e riprova.",
     "INSERT_CONTENT_MISSING": "Non è stato scelto nulla da mettere sullo schermo. Scegli un'immagine o un video per lo schermo, poi riprova.",
     "INSERT_FILTER_UNAVAILABLE": "Ai nostri strumenti video manca una funzione necessaria per mettere un contenuto su uno schermo. Il problema è dalla nostra parte. Riprova più tardi o chiedi all'assistente.",
-    "generic": "Qualcosa è andato storto durante la creazione del video."
+    "generic": "Qualcosa è andato storto durante la creazione del video.",
+    "NO_PROVIDER": "Un passaggio richiede un servizio AI che non hai ancora collegato. Collegalo in Fornitori AI."
   },
   "viewToggle": {
     "label": "Vista del flusso di lavoro",
@@ -913,6 +934,7 @@
     "review": "Controlla e avvia",
     "starting": "Avvio in corso",
     "priceAbout": "Circa {amount} {unit, select, one {credito} other {crediti}}, ne hai {have}",
+    "priceAboutNotCharged": "{unit, select, one {Circa {amount} credito equivalente, non addebitato} other {Circa {amount} crediti equivalenti, non addebitati}}",
     "priceFree": "Nessun credito usato",
     "priceChecking": "Calcolo del prezzo",
     "reason": {

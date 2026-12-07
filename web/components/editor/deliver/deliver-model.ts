@@ -99,6 +99,8 @@ export function renderStatusLine(renderRevision: number | null, revision: number
 /** What the estimate endpoint answers (EditTimelineRenderEstimateResponse). */
 export interface RenderEstimate {
   billingEnabled: boolean;
+  /** False while the free open beta runs: the figure is an estimate and nothing is charged. Absent means charged. */
+  charged?: boolean;
   credits?: number | null;
   creditsLow?: number | null;
   creditsHigh?: number | null;

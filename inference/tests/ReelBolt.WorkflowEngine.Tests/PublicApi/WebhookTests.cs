@@ -851,6 +851,94 @@ public sealed class WebhookTests
     // ------------------------------------------------------------------ worker
 
     [Fact]
+    public async Task Worker_holds_deliveries_of_a_suspended_organization_and_sends_them_after_it_is_restored()
+    {
+        WebhookEndpointView endpoint = await CreateAsync();
+        WebhookDelivery seeded = await SeedDeliveryAsync(endpoint.Id);
+        using (InferenceApiDbContext db = NewDb())
+        {
+            db.Organizations.Single(o => o.Id == _org).SuspendedAt = DateTime.UtcNow;
+            db.SaveChanges();
+        }
+
+        StubHandler handler = new((_, _) => new HttpResponseMessage(HttpStatusCode.NoContent));
+        using ServiceProvider sp = Provider(handler);
+        await NewWorker(sp).TickAsync(default);
+
+        handler.Calls.Should().BeEmpty();
+        WebhookDelivery held = Deliveries().Single(d => d.Id == seeded.Id);
+        held.Status.Should().Be(WebhookDelivery.Pending);
+        held.Attempts.Should().Be(0);
+
+        using (InferenceApiDbContext db = NewDb())
+        {
+            db.Organizations.Single(o => o.Id == _org).SuspendedAt = null;
+            db.WebhookDeliveries.Single(d => d.Id == seeded.Id).NextAttemptAt = _clock.Now.UtcDateTime.AddSeconds(-1);
+            db.SaveChanges();
+        }
+
+        await NewWorker(sp).TickAsync(default);
+        handler.Calls.Should().ContainSingle();
+        Deliveries().Single(d => d.Id == seeded.Id).Status.Should().Be(WebhookDelivery.Delivered);
+    }
+
+    [Fact]
+    public async Task Worker_holds_deliveries_of_an_endpoint_whose_creator_is_suspended_unless_the_creator_is_an_admin()
+    {
+        WebhookEndpointView endpoint = await CreateAsync();
+        WebhookDelivery seeded = await SeedDeliveryAsync(endpoint.Id);
+        using (InferenceApiDbContext db = NewDb())
+        {
+            db.ApplicationUsers.Single(u => u.Id == _owner).SuspendedAt = DateTime.UtcNow;
+            db.SaveChanges();
+        }
+
+        StubHandler handler = new((_, _) => new HttpResponseMessage(HttpStatusCode.NoContent));
+        using ServiceProvider sp = Provider(handler);
+        await NewWorker(sp).TickAsync(default);
+
+        handler.Calls.Should().BeEmpty();
+        Deliveries().Single(d => d.Id == seeded.Id).Attempts.Should().Be(0);
+
+        using (InferenceApiDbContext db = NewDb())
+        {
+            db.ApplicationUsers.Single(u => u.Id == _owner).IsAdmin = true;
+            db.WebhookDeliveries.Single(d => d.Id == seeded.Id).NextAttemptAt = _clock.Now.UtcDateTime.AddSeconds(-1);
+            db.SaveChanges();
+        }
+
+        await NewWorker(sp).TickAsync(default);
+        handler.Calls.Should().ContainSingle();
+        Deliveries().Single(d => d.Id == seeded.Id).Status.Should().Be(WebhookDelivery.Delivered);
+    }
+
+    [Fact]
+    public async Task A_suspended_organization_with_many_endpoints_does_not_take_the_batch_window_from_another_organization()
+    {
+        _options.Webhooks.BatchSize = 2;
+        for (int i = 0; i < 6; i++)
+        {
+            WebhookEndpointView stuck = await CreateAsync(actor: Actor(org: _otherOrg), url: $"https://hooks.example.com/stuck{i}");
+            await SeedDeliveryAsync(stuck.Id);
+        }
+
+        _clock.Now = _clock.Now.AddSeconds(5);
+        WebhookEndpointView healthy = await CreateAsync();
+        WebhookDelivery mine = await SeedDeliveryAsync(healthy.Id);
+        using (InferenceApiDbContext db = NewDb())
+        {
+            db.Organizations.Single(o => o.Id == _otherOrg).SuspendedAt = DateTime.UtcNow;
+            db.SaveChanges();
+        }
+
+        StubHandler handler = new((_, _) => new HttpResponseMessage(HttpStatusCode.NoContent));
+        using ServiceProvider sp = Provider(handler);
+        await NewWorker(sp).TickAsync(default);
+
+        Deliveries().Single(d => d.Id == mine.Id).Status.Should().Be(WebhookDelivery.Delivered);
+    }
+
+    [Fact]
     public async Task Worker_posts_a_signed_body_and_marks_a_2xx_delivered()
     {
         WebhookEndpointView endpoint = await CreateAsync();

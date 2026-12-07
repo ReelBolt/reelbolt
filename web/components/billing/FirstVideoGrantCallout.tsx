@@ -4,6 +4,7 @@ import { Alert, Text } from '@mantine/core';
 import { IconGift } from '@tabler/icons-react';
 import { useBillingSummary } from '@/lib/hooks/use-billing';
 import { useT } from '@/i18n';
+import { isOpenBetaSummary } from '@/lib/utils/billing';
 import { FirstVideoUnavailableNote, useGrantExpiry } from './FirstVideoGrantCard';
 import { useCreditAmount } from './useCreditAmount';
 
@@ -13,6 +14,7 @@ export function FirstVideoGrantCallout() {
   const t = useT('billing.firstVideo');
   const formatCreditAmount = useCreditAmount();
   const formatGrantExpiry = useGrantExpiry();
+  if (isOpenBetaSummary(data)) return null;
   if (!error && data?.firstVideoGrantStatus === 'unavailable') {
     return (
       <Alert color="gray" data-testid="first-video-grant-callout-unavailable">

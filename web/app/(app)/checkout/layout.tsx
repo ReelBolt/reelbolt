@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { getT } from '@/i18n/server';
 import { routeTitle } from '@/lib/metadata';
+import { OpenBetaGate } from '@/components/billing/OpenBetaGate';
 
 // This route's tab title. It is here rather than in the page because the page is a client
 // component and Next reads `metadata` from Server Components only; see lib/metadata.ts for why
@@ -11,5 +12,5 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default function CheckoutLayout({ children }: { children: React.ReactNode }) {
-  return <>{children}</>;
+  return <OpenBetaGate>{children}</OpenBetaGate>;
 }

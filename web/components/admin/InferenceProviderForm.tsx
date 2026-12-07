@@ -1,5 +1,6 @@
 'use client';
 
+import { useOpenBeta } from '@/lib/hooks/use-open-beta';
 import { useEffect, useState } from 'react';
 import { useMediaQuery } from '@mantine/hooks';
 import {
@@ -106,6 +107,7 @@ export function InferenceProviderForm({ opened, onClose, onSuccess, provider, sc
   // A 402 `byo_not_in_plan` from this scope's API: the workspace's plan does not include bringing
   // its own provider. Presented as a plan limit with the upgrade path, never as a red error.
   const [planLimited, setPlanLimited] = useState(false);
+  const openBeta = useOpenBeta(planLimited);
   const isEdit = !!provider;
   const isOrg = scope === 'org';
 
@@ -309,7 +311,12 @@ export function InferenceProviderForm({ opened, onClose, onSuccess, provider, sc
     >
       <form onSubmit={handleSubmit}>
         <Stack>
-          {planLimited && (
+          {planLimited && openBeta && (
+            <Alert color="red" variant="light" data-testid="byo-refused">
+              <Text size="sm">{tAll('org.providers.byoRefused')}</Text>
+            </Alert>
+          )}
+          {planLimited && !openBeta && (
             <Alert
               icon={<IconInfoCircle size={16} />}
               color="yellow"

@@ -51,6 +51,30 @@ public class DeviceRequestAuthTests
         (await f.Reload()).LastSeenAt.Should().Be(Now.UtcDateTime);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_device_of_a_suspended_organization_or_pairing_user_is_refused_and_works_again_after_unsuspend(bool suspendUser)
+    {
+        Fixture f = new();
+        f.Db.ApplicationUsers.Add(new ReelBolt.Shared.Data.Models.ApplicationUser { Id = f.PairingUserId, Email = "p@x.y" });
+        f.Db.Organizations.Add(new ReelBolt.Shared.Data.Models.Organization { Id = f.OrganizationId, Name = "o", Slug = "o" });
+        f.Db.SaveChanges();
+        DateTime at = DateTime.UtcNow;
+        if (suspendUser) f.Db.ApplicationUsers.Single(u => u.Id == f.PairingUserId).SuspendedAt = at;
+        else f.Db.Organizations.Single(o => o.Id == f.OrganizationId).SuspendedAt = at;
+        f.Db.SaveChanges();
+
+        DeviceAuthResult refused = await f.Authenticate();
+        refused.Succeeded.Should().BeFalse();
+        refused.Failure.Should().Be(DeviceAuthFailure.Suspended);
+
+        if (suspendUser) f.Db.ApplicationUsers.Single(u => u.Id == f.PairingUserId).SuspendedAt = null;
+        else f.Db.Organizations.Single(o => o.Id == f.OrganizationId).SuspendedAt = null;
+        f.Db.SaveChanges();
+        (await f.Authenticate()).Succeeded.Should().BeTrue();
+    }
+
     [Fact]
     public async Task A_body_tampered_after_signing_is_refused()
     {

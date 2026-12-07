@@ -53,8 +53,14 @@ public interface IPlanGateService
 public sealed class PlanGateService(
     InferenceApiDbContext db,
     IOrganizationEntitlements entitlements,
-    IStorageUsageService? storageUsage = null) : IPlanGateService
+    IStorageUsageService? storageUsage = null,
+    Microsoft.Extensions.Options.IOptions<OpenBetaOptions>? openBeta = null,
+    TimeProvider? time = null) : IPlanGateService
 {
+    private readonly OpenBetaOptions? _openBeta = openBeta?.Value is { Enabled: true } enabled ? enabled : null;
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private static readonly string[] TenantFilter = [InferenceApiDbContext.TenantFilterName];
+
     private readonly IStorageUsageService _storageUsage = storageUsage ?? new StorageUsageService(db, entitlements);
 
     /// <inheritdoc />
@@ -161,6 +167,13 @@ public sealed class PlanGateService(
     /// <inheritdoc />
     public async Task<PlanGateViolation?> CheckExecuteAsync(Guid organizationId, CancellationToken ct)
     {
+        if (_openBeta is { ComputeSecondsPerDay: > 0 } beta)
+        {
+            double used = await OpenBetaQuota.ComputeSecondsTodayAsync(
+                db.UsageEvents.AsNoTracking().IgnoreQueryFilters(TenantFilter), organizationId, _time.GetUtcNow().UtcDateTime, ct);
+            if (OpenBetaQuota.CheckCompute(used, beta.ComputeSecondsPerDay) is { } exhausted) return exhausted;
+        }
+
         OrganizationEntitlementSet set = await entitlements.GetAsync(organizationId, ct);
         if (set.MaxConcurrentExecutions == OrganizationEntitlementSet.UnlimitedInt) return null;
         int running = await db.WorkflowExecutions
@@ -189,6 +202,17 @@ public sealed class PlanGateService(
     public async Task<PlanGateViolation?> CheckUploadAsync(Guid organizationId, long incomingBytes, CancellationToken ct)
     {
         if (incomingBytes <= 0) return null;
+        if (_openBeta is { UploadBytesPerDay: > 0 } beta)
+        {
+            DateTime dayStart = OpenBetaQuota.DayStart(_time.GetUtcNow().UtcDateTime);
+            IQueryable<Project> projects = db.Projects.IgnoreQueryFilters(TenantFilter);
+            long addedToday = await db.ProjectFiles.AsNoTracking().IgnoreQueryFilters(TenantFilter)
+                .Where(f => f.OutputProducedAt == null && f.UploadedAt >= dayStart)
+                .Where(f => projects.Any(p => p.Id == f.ProjectId && p.OrganizationId == organizationId))
+                .SumAsync(f => (long?)f.SizeBytes, ct) ?? 0;
+            if (OpenBetaQuota.CheckUpload(addedToday, incomingBytes, beta.UploadBytesPerDay) is { } dailyLimit) return dailyLimit;
+        }
+
         OrganizationEntitlementSet set = await entitlements.GetAsync(organizationId, ct);
         if (set.StorageGb == OrganizationEntitlementSet.UnlimitedInt) return null;
         long used = await _storageUsage.GetUsedBytesAsync(organizationId, ct);

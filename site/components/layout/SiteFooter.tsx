@@ -12,6 +12,7 @@ import { CookiePreferencesLink } from '@/components/consent/CookiePreferencesLin
 import { FooterNewsletter } from '@/components/layout/NewsletterSignup';
 import { TRADEMARK_STATEMENT } from '@/lib/legal-placeholders';
 import { AUDIENCES } from '@/lib/audiences/registry';
+import { OPEN_BETA } from '@/lib/open-beta';
 
 // In-page anchors on the homepage are deliberate: they are the deepest real entry points the
 // site has, and linking them here gives crawlers (and readers arriving on a legal page) a route
@@ -167,11 +168,13 @@ export function SiteFooter() {
                     {t('acceptableUse')}
                   </Link>
                 </li>
-                <li>
-                  <Link href="/legal/refunds" className="inline-flex min-h-11 items-center text-sm text-ink-muted hover:text-ink">
-                    {t('refunds')}
-                  </Link>
-                </li>
+                {!OPEN_BETA && (
+                  <li>
+                    <Link href="/legal/refunds" className="inline-flex min-h-11 items-center text-sm text-ink-muted hover:text-ink">
+                      {t('refunds')}
+                    </Link>
+                  </li>
+                )}
                 <li>
                   <Link href="/legal/runner-eula" className="inline-flex min-h-11 items-center text-sm text-ink-muted hover:text-ink">
                     {t('runnerEula')}

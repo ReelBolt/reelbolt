@@ -2715,6 +2715,10 @@ namespace ReelBolt.Inference.Api.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("signup_ip");
 
+                    b.Property<DateTime?>("SuspendedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("suspended_at");
+
                     b.Property<DateTime?>("TokensInvalidatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("tokens_invalidated_at");
@@ -8750,6 +8754,10 @@ namespace ReelBolt.Inference.Api.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("slug");
 
+                    b.Property<DateTime?>("SuspendedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("suspended_at");
+
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -10930,6 +10938,63 @@ namespace ReelBolt.Inference.Api.Migrations
                     b.HasIndex("IsEnabled", "Category", "SortOrder");
 
                     b.ToTable("sfx_library_items", (string)null);
+                });
+
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.SignupInvite", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("code_hash");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("label");
+
+                    b.Property<int>("MaxUses")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("max_uses");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<int>("UsedCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("used_count");
+
+                    b.HasKey("Id")
+                        .HasName("pk_signup_invites");
+
+                    b.HasIndex("CodeHash")
+                        .IsUnique();
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.ToTable("signup_invites");
                 });
 
             modelBuilder.Entity("ReelBolt.Shared.Data.Models.SocialAccount", b =>
@@ -13848,6 +13913,14 @@ namespace ReelBolt.Inference.Api.Migrations
                         .WithMany()
                         .HasForeignKey("ApprovedOrganizationId")
                         .OnDelete(DeleteBehavior.Cascade);
+                });
+
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.SignupInvite", b =>
+                {
+                    b.HasOne("ReelBolt.Shared.Data.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("ReelBolt.Shared.Data.Models.SocialAccount", b =>

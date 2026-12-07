@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using ReelBolt.Inference.Api.Data;
+using Microsoft.Extensions.Configuration;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.Storage;
 using ReelBolt.Shared.Workflows.Apps;
 
@@ -16,7 +18,8 @@ public sealed record ProjectReadinessSnapshot(
     bool HasDesignProfile,
     bool HasSelectableVoice,
     int ArchiveFiles = 0,
-    int UnpackingArchives = 0);
+    int UnpackingArchives = 0,
+    bool RequiresOwnProviders = false);
 
 /// <summary>One thing a recipe needs that the project does not have, with the action that fixes it.</summary>
 public sealed record ReadinessMissing(string Need, string Message, string Action, string? Detail = null);
@@ -56,8 +59,13 @@ public sealed class ProjectReadinessFacts : IProjectReadinessFacts
     public const string UnpackingCodeDetail = "Its files appear in the project in a moment; try again shortly";
 
     private readonly InferenceApiDbContext _db;
+    private readonly IConfiguration? _configuration;
 
-    public ProjectReadinessFacts(InferenceApiDbContext db) => _db = db;
+    public ProjectReadinessFacts(InferenceApiDbContext db, IConfiguration? configuration = null)
+    {
+        _db = db;
+        _configuration = configuration;
+    }
 
     /// <summary>
     /// The project's uploaded files by kind (video, audio, image, code). The one definition of "has code" and
@@ -109,8 +117,9 @@ public sealed class ProjectReadinessFacts : IProjectReadinessFacts
         int unpacking = code == 0 && archives > 0 ? await CountUnpackingAsync(project.Id, ct) : 0;
 
         Guid organizationId = project.OrganizationId;
+        bool ownOnly = _configuration is not null && PlatformProviderAccess.RequiresOwnProviders(_configuration, organizationId);
         List<InferenceProviderCapability> capabilities = await _db.ModelCapabilities.AsNoTracking()
-            .Where(c => c.IsEnabled && (c.OrganizationId == null || c.OrganizationId == organizationId)
+            .Where(c => c.IsEnabled && (c.OrganizationId == organizationId || (!ownOnly && c.OrganizationId == null))
                 && c.Model.IsEnabled && c.Model.Provider.IsEnabled)
             .Select(c => c.Capability)
             .Distinct()
@@ -130,7 +139,7 @@ public sealed class ProjectReadinessFacts : IProjectReadinessFacts
             && !string.IsNullOrWhiteSpace(v.RemoteVoiceId)
             && (v.Source == ProjectVoiceSource.Library || v.InferenceProviderId is not null));
 
-        return new ProjectReadinessSnapshot(video, audio, image, code, capabilities.ToHashSet(), profile, hasSelectableVoice, archives, unpacking);
+        return new ProjectReadinessSnapshot(video, audio, image, code, capabilities.ToHashSet(), profile, hasSelectableVoice, archives, unpacking, ownOnly);
     }
 
     /// <summary>
@@ -141,6 +150,8 @@ public sealed class ProjectReadinessFacts : IProjectReadinessFacts
         IReadOnlyList<AppStepFacts> steps, ProjectReadinessSnapshot facts, bool requiresProfile = false)
     {
         List<ReadinessMissing> missing = [];
+        if (facts.RequiresOwnProviders)
+            AddOwnProviderNeeds(steps, facts, missing);
         if (BriefFieldConsumers.AcceptsFileRole("video", steps) && facts.VideoFiles == 0)
             missing.Add(new ReadinessMissing("video", "Add clips", "add-files"));
         if (BriefFieldConsumers.AcceptsFileRole("code", steps) && facts.CodeFiles == 0)
@@ -163,5 +174,25 @@ public sealed class ProjectReadinessFacts : IProjectReadinessFacts
         if (generating.Any(s => s.IsTalkingHead) && !facts.Capabilities.Contains(InferenceProviderCapability.LipSync))
             missing.Add(new ReadinessMissing("lipSync", "Add a lip-sync model", "connect-provider"));
         return missing;
+    }
+
+    private static readonly StepType[] ChatStepTypes =
+    [
+        StepType.Agent, StepType.Parallel, StepType.ForEach, StepType.ReviewLoop,
+        StepType.EditRoom, StepType.GraphicsRoom, StepType.ColorGradeRoom, StepType.Revise
+    ];
+
+    private static void AddOwnProviderNeeds(
+        IReadOnlyList<AppStepFacts> steps, ProjectReadinessSnapshot facts, List<ReadinessMissing> missing)
+    {
+        if (steps.Any(s => ChatStepTypes.Contains(s.StepType)) && !facts.Capabilities.Contains(InferenceProviderCapability.Chat))
+            missing.Add(new ReadinessMissing("chat", "Connect a chat provider", "connect-provider"));
+        if (steps.Any(s => s.StepType == StepType.VideoAnalyze))
+        {
+            if (!facts.Capabilities.Contains(InferenceProviderCapability.Transcription))
+                missing.Add(new ReadinessMissing("transcription", "Connect a transcription provider", "connect-provider"));
+            if (!facts.Capabilities.Contains(InferenceProviderCapability.Vision))
+                missing.Add(new ReadinessMissing("vision", "Connect a vision provider", "connect-provider"));
+        }
     }
 }

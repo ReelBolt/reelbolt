@@ -140,6 +140,28 @@ public class ApiKeyHandlerTests
         ctx.Items[ApiKeyAuthentication.FailureItem].Should().Be("api_key_inactive");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_key_of_a_suspended_organization_or_creator_is_refused_with_403_ACCOUNT_SUSPENDED(bool suspendOrganization)
+    {
+        using Rig rig = NewRig();
+        var (creator, org) = await SeedCreatorAsync(rig.Db);
+        CreatedApiKey key = await Service(rig.Db).CreateAsync(Command(org.Id, creator.Id), default);
+        (await Ctx(rig, key.Token).AuthenticateAsync(ApiKeyAuthentication.Scheme)).Succeeded.Should().BeTrue();
+
+        if (suspendOrganization) rig.Db.Organizations.Single(o => o.Id == org.Id).SuspendedAt = DateTime.UtcNow;
+        else rig.Db.ApplicationUsers.Single(u => u.Id == creator.Id).SuspendedAt = DateTime.UtcNow;
+        await rig.Db.SaveChangesAsync();
+        rig.Root.GetRequiredService<MembershipValidator>().EvictAll();
+
+        DefaultHttpContext ctx = Ctx(rig, key.Token);
+        (await ctx.AuthenticateAsync(ApiKeyAuthentication.Scheme)).Succeeded.Should().BeFalse();
+        await ctx.ChallengeAsync(ApiKeyAuthentication.Scheme);
+        ctx.Response.StatusCode.Should().Be(403);
+        ctx.Items[ApiKeyAuthentication.FailureItem].Should().Be("ACCOUNT_SUSPENDED");
+    }
+
     [Fact]
     public async Task Revoked_flag_off_and_unknown_fail_with_a_401_json_challenge()
     {

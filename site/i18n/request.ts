@@ -2,8 +2,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getRequestConfig } from 'next-intl/server';
 import { defaultLocale, isLocale, type Locale } from './config';
-
-type Tree = { [key: string]: Tree | string };
+import { OPEN_BETA } from '../lib/open-beta';
+import { applyOverlay as overlay, type Tree } from './overlay';
 
 const cache = new Map<Locale, Tree>();
 
@@ -40,8 +40,8 @@ function readLocale(locale: Locale): Tree {
 export function loadMessages(locale: Locale): Tree {
   const hit = cache.get(locale);
   if (hit) return hit;
-  const en = readLocale(defaultLocale);
-  const merged = locale === defaultLocale ? en : merge(en, readLocale(locale));
+  const en = overlay(readLocale(defaultLocale), defaultLocale, OPEN_BETA);
+  const merged = locale === defaultLocale ? en : merge(en, overlay(readLocale(locale), locale, OPEN_BETA));
   cache.set(locale, merged);
   return merged;
 }

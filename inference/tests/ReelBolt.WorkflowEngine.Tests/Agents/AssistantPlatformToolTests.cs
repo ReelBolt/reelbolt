@@ -1456,7 +1456,8 @@ internal static class AssistantToolTestFactory
         ReelBolt.Inference.Api.Services.History.IProjectHistoryEraser? historyEraser = null,
         ReelBolt.Inference.Api.Services.Billing.INonWorkflowChargeService? charges = null,
         ReelBolt.Shared.Tenancy.IOrganizationEntitlements? entitlements = null,
-        IPayloadFileReader? payloadFiles = null)
+        IPayloadFileReader? payloadFiles = null,
+        bool openBeta = false)
     {
         IConfirmationTokenService tokens = confirmationTokens ?? ConfirmationTokenService.CreateEphemeral();
         var readiness = new ReelBolt.Inference.Api.Services.Workflows.ProjectReadinessFacts(db);
@@ -1520,7 +1521,8 @@ internal static class AssistantToolTestFactory
             costEstimator: costEstimator,
             charges: charges,
             entitlements: entitlements,
-            payloadFiles: payloadFiles);
+            payloadFiles: payloadFiles,
+            openBeta: openBeta ? Microsoft.Extensions.Options.Options.Create(new ReelBolt.Shared.Billing.OpenBetaOptions { Enabled = true }) : null);
     }
 
     /// <summary>The social publishing tools over stand-in services (the surface tests only count, classify and describe them).</summary>

@@ -72,6 +72,21 @@ type AppConfig struct {
 	// self-hosted installs stay invite-only; decision D12).
 	SignupEnabled bool
 
+	// SignupInviteOnly makes self-serve signup require an invite code created by a platform admin
+	// (SIGNUP_INVITE_ONLY, default false). It applies on top of SIGNUP_ENABLED: a provider sign-in
+	// still opens an existing account but cannot create a new one while it is on. A team invite
+	// token (C8) is its own proof and bypasses it.
+	SignupInviteOnly bool
+
+	// OpenBetaEnabled mirrors OPEN_BETA_ENABLED (the free open beta). While it is on, the per-user
+	// abuse caps below apply.
+	OpenBetaEnabled bool
+
+	// OpenBetaMaxTeamOrgs is how many Team organizations one user may own while the open beta runs
+	// (OPEN_BETA_MAX_TEAM_ORGS, default 3; 0 or less turns the cap off). Every organization carries
+	// its own daily allowances, so an unbounded count would multiply them.
+	OpenBetaMaxTeamOrgs int
+
 	// AttributionURLCaptureEnabled records campaign parameters carried in the account-creating
 	// request itself (ATTRIBUTION_URL_CAPTURE_ENABLED, default false): the `attribution` object of
 	// POST /api/v1/auth/signup (campaign labels and landing path), or the utm_* and lp query of the
@@ -196,6 +211,11 @@ func Load() {
 		CookieSecure: getBoolEnv("COOKIE_SECURE", false),
 
 		SignupEnabled: getBoolEnv("SIGNUP_ENABLED", false),
+
+		SignupInviteOnly: getBoolEnv("SIGNUP_INVITE_ONLY", false),
+
+		OpenBetaEnabled:     getBoolEnv("OPEN_BETA_ENABLED", false),
+		OpenBetaMaxTeamOrgs: getIntEnv("OPEN_BETA_MAX_TEAM_ORGS", 3),
 
 		AttributionURLCaptureEnabled: getBoolEnv("ATTRIBUTION_URL_CAPTURE_ENABLED", false),
 
@@ -326,6 +346,13 @@ func positiveIntEnv(getenv func(string) string, key string, fallback int) (int, 
 
 func getEnv(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func getIntEnv(key string, fallback int) int {
+	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv(key))); err == nil {
 		return v
 	}
 	return fallback

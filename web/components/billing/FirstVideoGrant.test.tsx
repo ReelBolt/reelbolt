@@ -23,12 +23,14 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('FirstVideoGrantCard', () => {
   it('shows credits left and the expiry date', () => {
+    summary(grant);
     wrap(<FirstVideoGrantCard grant={grant} />);
     expect(screen.getByText('Your first video is on us')).toBeTruthy();
     expect(screen.getByText(/Use them by March 4, 2027/)).toBeTruthy();
     expect(screen.getByText(/720p with a watermark/)).toBeTruthy();
   });
   it('renders nothing without a grant', () => {
+    summary(null);
     wrap(<FirstVideoGrantCard grant={null} />);
     expect(screen.queryByTestId('first-video-grant-card')).toBeNull();
   });

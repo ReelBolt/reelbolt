@@ -6,6 +6,7 @@ import type { BlogPost } from '@/lib/blog/types';
 import { defaultLocale, localeMeta, localizePath, type Locale } from '@/i18n/config';
 import { seoStrings } from '@/lib/seo-strings';
 import { productImageUrl } from '@/lib/product-image';
+import { OPEN_BETA } from '@/lib/open-beta';
 
 /** Absolute URL of a path in the given language (untranslated paths keep their one URL). */
 function pageUrl(locale: Locale, path = '/'): string {
@@ -66,7 +67,7 @@ export function softwareApplicationSchema(locale: Locale = defaultLocale) {
     description: seoStrings(locale).description,
     // The range across the recurring plans. Recomputed from the catalog on every render, so an
     // edited price moves the page and the markup together (see `lib/pricing/offers`).
-    offers: aggregateOfferNode(plans, pricedPlanOffers(plans, currency, siteConfig.url), currency),
+    ...(OPEN_BETA ? {} : { offers: aggregateOfferNode(plans, pricedPlanOffers(plans, currency, siteConfig.url), currency) }),
     featureList: seoStrings(locale).featureList,
   };
 }

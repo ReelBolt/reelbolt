@@ -138,6 +138,7 @@ public static class PowerBiReadOnlyRoleSql
                 "mcp_media_egress_enabled",
                 "mcp_paid_tools_enabled",
                 "must_change_password",
+                "suspended_at",
                 "tokens_invalidated_at"
             }
         };

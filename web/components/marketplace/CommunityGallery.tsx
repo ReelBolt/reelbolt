@@ -70,7 +70,7 @@ function ChipGroup({
 const STATIC_CATEGORIES = ['promo', 'footage', 'brand', 'utility'];
 
 /** The community recipe list: debounced search, filter chips, sort, a card grid and load-more. Public, no sign-in needed. */
-export function CommunityGallery() {
+export function CommunityGallery({ openBeta = false }: { openBeta?: boolean }) {
   const t = useT('marketplace.gallery');
   const tr = useT();
   const fm = useFormat();
@@ -96,12 +96,12 @@ export function CommunityGallery() {
       }),
       cost: (facets?.costClasses?.length ? facets.costClasses.map((c) => c.key) : COST_CLASSES).map((c) => ({
         value: c,
-        label: tr.msg(costBadgeFor(c as AppCostClass).label),
+        label: tr.msg(costBadgeFor(c as AppCostClass, openBeta).label),
       })),
       stepType: (facets?.stepTypes ?? []).map((s) => ({ value: s.key, label: s.key })),
       language: (facets?.languages ?? []).map((l) => ({ value: l.key, label: languageName(l.key, fm.locale) })),
     };
-  }, [facets, tr, fm.locale]);
+  }, [facets, tr, fm.locale, openBeta]);
 
   const filtering = hasActiveFilters(filters);
   const clear = () => {
@@ -149,7 +149,7 @@ export function CommunityGallery() {
       <>
         <ul className={styles.grid}>
           {items.map((r) => (
-            <RecipeCardView key={r.id} recipe={r} />
+            <RecipeCardView key={r.id} recipe={r} openBeta={openBeta} />
           ))}
         </ul>
         {error !== undefined && error !== null && <p className={styles.error} role="alert">{t('loadMoreFailed')}</p>}

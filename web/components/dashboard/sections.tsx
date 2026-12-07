@@ -22,6 +22,7 @@ import type { NeedsAttention as NeedsAttentionInfo } from '@/lib/types/workflow'
 import { executionHref, type DashboardExecution, type OverviewOutput, type ProjectOverview } from '@/lib/types/dashboard';
 import type { InferenceProviderCapability } from '@/lib/types/inference-provider';
 import type { Project } from '@/lib/types/project';
+import { TrySampleProject } from '@/components/onboarding/TrySampleProject';
 import { Panel, QuietText } from './Panel';
 import classes from './dashboard.module.css';
 import { useT, msg, type Msg } from '@/i18n';
@@ -277,6 +278,14 @@ const CAPABILITY_ITEMS: { cap: InferenceProviderCapability; label: Msg; hint: Ms
   { cap: 'Depth', label: msg('dashboard.caps.depth.label'), hint: msg('dashboard.caps.depth.hint'), core: false },
 ];
 
+const OPEN_BETA_NEEDS: { key: string; caps: InferenceProviderCapability[] }[] = [
+  { key: 'minimum', caps: ['Chat', 'Transcription', 'Vision'] },
+  { key: 'narration', caps: ['SpeechSynthesis'] },
+  { key: 'avatars', caps: ['ImageEdit', 'LipSync'] },
+  { key: 'broll', caps: ['VideoGeneration'] },
+  { key: 'music', caps: ['MusicGeneration', 'SoundEffectGeneration'] },
+];
+
 /**
  * Owner/Admin of the active workspace, or a platform admin. Full card while a core capability has
  * nothing to run on; a single line for the optional ones.
@@ -288,8 +297,10 @@ const CAPABILITY_ITEMS: { cap: InferenceProviderCapability; label: Msg; hint: Ms
  * Passing the wrong list would have made every workspace that relies on ReelBolt's own providers
  * look unconfigured, which is the opposite of what this panel is for.
  */
-export function SetupChecklist({ availableCapabilities, providersHref = '/admin/inference-providers', compact = false }: {
+export function SetupChecklist({ availableCapabilities, providersHref = '/admin/inference-providers', compact = false, openBeta = false }: {
   availableCapabilities: InferenceProviderCapability[] | undefined;
+  /** Open beta: the workspace brings its own keys, so the full card and the "what you need for what" table always show. */
+  openBeta?: boolean;
   /**
    * Collapse to one optional line, whatever is missing (A09). Used for a workspace Owner/Admin who is
    * not a platform administrator: a hosted user cannot act on "Chat model not configured", so the full
@@ -306,9 +317,10 @@ export function SetupChecklist({ availableCapabilities, providersHref = '/admin/
   const items = CAPABILITY_ITEMS.map((i) => ({ ...i, done: has(i.cap) }));
   const coreMissing = items.filter((i) => i.core && !i.done);
   const optionalMissing = items.filter((i) => !i.core && !i.done);
-  if (coreMissing.length === 0 && optionalMissing.length === 0) return null;
+  const needs = OPEN_BETA_NEEDS.map((n) => ({ ...n, done: n.caps.every(has) }));
+  if (coreMissing.length === 0 && optionalMissing.length === 0 && !(openBeta && needs.some((n) => !n.done))) return null;
 
-  if (coreMissing.length === 0 || compact) {
+  if (!openBeta && (coreMissing.length === 0 || compact)) {
     const missing = compact ? [...coreMissing, ...optionalMissing] : optionalMissing;
     return (
       <Panel id="setup">
@@ -343,6 +355,23 @@ export function SetupChecklist({ availableCapabilities, providersHref = '/admin/
           </Group>
         ))}
       </Stack>
+      {openBeta && (
+        <Stack gap={4} mt="sm" data-testid="setup-needs">
+          <Text size="sm" fw={600}>{t('needs.title')}</Text>
+          {needs.map((n) => (
+            <Group key={n.key} gap="sm" wrap="nowrap" mih={44}>
+              <ThemeIcon size={22} radius="xl" variant={n.done ? 'filled' : 'light'} color={n.done ? 'green' : 'gray'}>
+                {n.done ? <IconCheck size={13} /> : <span aria-hidden style={{ fontSize: 12 }} />}
+              </ThemeIcon>
+              <div style={{ minWidth: 0 }}>
+                <Text size="sm" fw={500}>{t(`needs.${n.key}.goal`)}</Text>
+                <Text size="xs" c="dimmed">{t(`needs.${n.key}.what`)}</Text>
+              </div>
+            </Group>
+          ))}
+          <TrySampleProject />
+        </Stack>
+      )}
       <Button
         mt="sm" variant="light" size="sm" fullWidth leftSection={<IconWand size={16} />} style={{ minHeight: 44 }}
         onClick={() => openWithPrompt(t('prompt', { missing: coreMissing.map((i) => t.msg(i.label)).join(', ') }))}

@@ -18,7 +18,7 @@ function toCredits(value: number | string): number | null {
  * The user's OWN daily limit on generated-video spend (docs/design/video-spend-limit.md). Empty means no limit: only the
  * credit balance and each step's own limit apply. The optional alert is shown here and on the run page; it sends nothing.
  */
-export function VideoSpendLimitCard() {
+export function VideoSpendLimitCard({ openBeta = false }: { openBeta?: boolean }) {
   const t = useT('billing.videoLimit');
   const credits = useCreditAmount();
   const { data, mutate } = useVideoSpendLimit();
@@ -39,6 +39,12 @@ export function VideoSpendLimitCard() {
     ? Math.min(100, (data.usedTodayCredits / data.dailyLimitCredits) * 100)
     : 0;
 
+  const limitFigures = {
+    used: credits(data.usedTodayCredits),
+    limit: credits(data.dailyLimitCredits ?? 0),
+    left: credits(data.remainingTodayCredits ?? 0),
+  };
+
   const save = async (body: { dailyLimitCredits: number | null; alertThresholdCredits: number | null }) => {
     setSaving(true);
     setError(null);
@@ -56,16 +62,16 @@ export function VideoSpendLimitCard() {
     <Card withBorder radius="lg" padding="lg" data-testid="video-spend-limit-card">
       <Stack gap="sm">
         <Text fw={600}>{t('title')}</Text>
-        <Text size="sm" c="dimmed">{t('intro')}</Text>
+        <Text size="sm" c="dimmed">{openBeta ? t('openBeta.intro') : t('intro')}</Text>
 
         <Text size="sm" data-testid="video-limit-status">
           {data.dailyLimitCredits === null
-            ? t('statusNone', { used: credits(data.usedTodayCredits) })
-            : t('statusLimit', {
-              used: credits(data.usedTodayCredits),
-              limit: credits(data.dailyLimitCredits),
-              left: credits(data.remainingTodayCredits ?? 0),
-            })}
+            ? openBeta
+              ? t('openBeta.statusNone', { used: credits(data.usedTodayCredits) })
+              : t('statusNone', { used: credits(data.usedTodayCredits) })
+            : openBeta
+              ? t('openBeta.statusLimit', limitFigures)
+              : t('statusLimit', limitFigures)}
         </Text>
         {data.dailyLimitCredits !== null && data.dailyLimitCredits > 0 && (
           <Progress value={percent} size="sm" radius="sm" color={data.limitReached ? 'red' : data.alertReached ? 'yellow' : undefined} aria-label={t('progressLabel')} />
@@ -76,7 +82,7 @@ export function VideoSpendLimitCard() {
 
         <Group align="flex-start" gap="md">
           <NumberInput
-            label={t('limitLabel')}
+            label={openBeta ? t('openBeta.limitLabel') : t('limitLabel')}
             description={t('limitHelp')}
             placeholder={t('noLimit')}
             min={0}
@@ -86,7 +92,7 @@ export function VideoSpendLimitCard() {
             data-testid="video-limit-input"
           />
           <NumberInput
-            label={t('alertLabel')}
+            label={openBeta ? t('openBeta.alertLabel') : t('alertLabel')}
             description={t('alertHelp')}
             placeholder={t('noAlert')}
             min={0}

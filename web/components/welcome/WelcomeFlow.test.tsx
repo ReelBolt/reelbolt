@@ -11,6 +11,7 @@ import { MantineProvider } from '@mantine/core';
 import { SWRConfig } from 'swr';
 import { PERSONAS, type Persona } from '@/lib/attribution/persona';
 import { MATERIALS, type Material } from '@/lib/onboarding/state';
+import { BILLING_SUMMARY_PATH } from '@/lib/api/billing';
 import { userKeyFromEmail } from '@/lib/telemetry';
 import en from '../../messages/en/welcome.json';
 
@@ -40,6 +41,8 @@ let canConnect: boolean;
 let projectGone: boolean;
 /** Per sample URL: the status the import answers with, and the body of a refusal. */
 let importAnswers: Record<string, { status: number; body?: unknown }>;
+let billingSeed: { mode: string } | null;
+let sampleStatus: number;
 
 const blank = { persona: null, material: null, suggestedPersona: null, answeredAt: null, skippedAt: null };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -61,6 +64,8 @@ beforeEach(() => {
   canConnect = false;
   projectGone = false;
   importAnswers = {};
+  billingSeed = { mode: 'standard' };
+  sampleStatus = 201;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -85,6 +90,10 @@ beforeEach(() => {
       if (url === `/api/v1/projects/${PROJECT_ID}` && method === 'GET') {
         return projectGone ? json({ message: 'Not found' }, 404) : json({ id: PROJECT_ID, name: 'My first video' });
       }
+      if (url === '/api/v1/billing/summary') return billingSeed ? json(billingSeed) : new Promise<Response>(() => undefined);
+      if (url === '/api/v1/projects/sample-project' && method === 'POST') {
+        return sampleStatus === 201 ? json({ projectId: PROJECT_ID, created: true }, 201) : json({ code: 'SAMPLE_PROJECT_UNAVAILABLE', message: 'no' }, sampleStatus);
+      }
       if (url === '/api/v1/github/account') return json({ connected: false, canConnect });
       if (url === `/api/v1/projects/${PROJECT_ID}/files/import-url`) {
         const answer = importAnswers[body.url] ?? { status: 201 };
@@ -102,7 +111,7 @@ afterEach(() => {
 const mount = (props: Parameters<typeof WelcomeFlow>[0] = {}) =>
   render(
     <MantineProvider>
-      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <SWRConfig value={{ provider: () => new Map(billingSeed ? [[BILLING_SUMMARY_PATH, { data: billingSeed }]] : []), dedupingInterval: 0 }}>
         <WelcomeFlow {...props} />
       </SWRConfig>
     </MantineProvider>,
@@ -537,5 +546,32 @@ describe('WelcomeFlow: sample clips', () => {
     expect(note.textContent).toContain('The sample clips could not be added');
     fireEvent.click(screen.getByRole('button', { name: 'Open my project' }));
     expect(mocks.push).toHaveBeenCalledWith(`/projects/${PROJECT_ID}?tab=files`);
+  });
+});
+
+describe('WelcomeFlow: open beta', () => {
+  it('shows the loading state, not the old steps, until the billing summary arrives', () => {
+    billingSeed = null;
+    mount();
+    expect(screen.getByTestId('welcome-loading')).toBeTruthy();
+    expect(screen.queryByTestId('welcome-flow')).toBeNull();
+    expect(screen.queryByTestId('welcome-keys')).toBeNull();
+  });
+
+  it('offers the sample project in the keys step and opens the project it returns', async () => {
+    billingSeed = { mode: 'openBeta' };
+    mount();
+    expect(screen.getByTestId('welcome-keys')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('try-sample-project-action'));
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(`/projects/${PROJECT_ID}`));
+  });
+
+  it('shows a visible message when the sample project is unavailable', async () => {
+    billingSeed = { mode: 'openBeta' };
+    sampleStatus = 404;
+    mount();
+    fireEvent.click(screen.getByTestId('try-sample-project-action'));
+    await waitFor(() => expect(screen.getByTestId('try-sample-project-error')).toBeTruthy());
+    expect(mocks.push).not.toHaveBeenCalled();
   });
 });

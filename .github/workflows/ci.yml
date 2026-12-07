@@ -887,6 +887,9 @@ jobs:
           bash infra/scripts/tests/image-release-matrix.test.sh
           bash infra/scripts/tests/release-compose.test.sh
 
+      - name: Every image base has a pinned source-bundle helper
+        run: infra/scripts/check-gpl-helper-pins.sh
+
       - name: Inter-box link, SSH key exchange and release-gate self-tests
         # Private-operations tests: the public tree does not ship these files (or the deploy scripts they test), so each is skipped there.
         run: |

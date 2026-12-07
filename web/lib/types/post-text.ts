@@ -28,6 +28,8 @@ export interface PostTextLineItem {
   credits: number | null;
   state: string;
   note: string | null;
+  /** A named refusal code (`NO_TRANSCRIPTION_PROVIDER`, `NO_VISION_PROVIDER`) when the note is one; optional on an older API. */
+  noteCode?: string | null;
   heldSeparately: boolean;
 }
 

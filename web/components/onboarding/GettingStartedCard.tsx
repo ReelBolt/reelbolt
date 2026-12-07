@@ -7,6 +7,7 @@ import { Button, CloseButton, Progress, Text, VisuallyHidden } from '@mantine/co
 import { useIsPhoneClass } from '@/lib/hooks/use-device-class';
 import { IconCheck, IconCircle } from '@tabler/icons-react';
 import { useBillingSummary } from '@/lib/hooks/use-billing';
+import { isOpenBetaSummary } from '@/lib/utils/billing';
 import { checklistFallback, mergeChecklist, useOnboarding } from '@/lib/hooks/use-onboarding';
 import { useLocale, useT } from '@/i18n';
 import { msg, type Msg } from '@/i18n/msg';
@@ -103,7 +104,7 @@ export function GettingStartedCard({ projects, overview, onAskAssistant }: Props
     open_result: passedRun ? executionHref(passedRun) : '/projects',
     open_editor: '/editor',
   };
-  const freeGrant = !billingError && (billing?.firstVideoGrant?.remaining ?? 0) > 0;
+  const freeGrant = !billingError && !isOpenBetaSummary(billing) && (billing?.firstVideoGrant?.remaining ?? 0) > 0;
   const open = expanded ?? !narrow;
   const percent = Math.round((doneCount / items.length) * 100);
 

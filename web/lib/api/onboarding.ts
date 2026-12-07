@@ -97,3 +97,10 @@ export function importSampleClip(projectId: string, url: string): Promise<Projec
     body: JSON.stringify({ url }),
   });
 }
+
+export const SAMPLE_PROJECT_URL = '/api/v1/projects/sample-project';
+export const SAMPLE_PROJECT_UNAVAILABLE_CODE = 'SAMPLE_PROJECT_UNAVAILABLE';
+
+export function createSampleProject(): Promise<{ projectId: string; created: boolean }> {
+  return apiFetch<{ projectId: string; created: boolean }>(SAMPLE_PROJECT_URL, { method: 'POST' });
+}

@@ -196,4 +196,42 @@ public class CloudSyncQueueTests
             f.Clock);
         (await disabled.SweepOnceAsync(CancellationToken.None)).Should().Be(0);
     }
+
+    [Fact]
+    public async Task The_sweep_skips_links_of_a_suspended_organization_or_connection_owner_and_never_lets_them_fill_the_batch()
+    {
+        CloudFixture f = new();
+        Guid suspendedUser = Guid.NewGuid();
+        Guid adminUser = Guid.NewGuid();
+        Guid suspendedOrg = Guid.NewGuid();
+        f.Db.ApplicationUsers.Add(new ApplicationUser { Id = suspendedUser, Email = "s@x.y", SuspendedAt = DateTime.UtcNow });
+        f.Db.ApplicationUsers.Add(new ApplicationUser { Id = adminUser, Email = "a@x.y", SuspendedAt = DateTime.UtcNow, IsAdmin = true });
+        f.Db.Organizations.Add(new Organization { Id = suspendedOrg, Name = "s", Slug = "s", Kind = OrganizationKind.Team, SuspendedAt = DateTime.UtcNow });
+        await f.Db.SaveChangesAsync();
+
+        ProjectCloudLink healthy = await f.AddLinkAsync(await f.AddProjectAsync(), await f.AddConnectionAsync());
+        ProjectCloudLink ownerSuspended = await f.AddLinkAsync(await f.AddProjectAsync(), await f.AddConnectionAsync(userId: suspendedUser));
+        ProjectCloudLink ownerAdmin = await f.AddLinkAsync(await f.AddProjectAsync(), await f.AddConnectionAsync(userId: adminUser));
+        ProjectCloudLink orgSuspended = await f.AddLinkAsync(await f.AddProjectAsync(suspendedOrg), await f.AddConnectionAsync(organizationId: suspendedOrg));
+        await f.Db.SaveChangesAsync();
+
+        ServiceCollection services = new();
+        services.AddScoped(_ => f.NewContext());
+        services.AddSingleton<ICloudStorageProviderRegistry>(f.Registry);
+        services.AddSingleton<ITenantContext>(f.Tenant);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        CloudSyncQueue queue = new(f.Clock);
+        CloudSyncSweeper sweeper = new(
+            queue,
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(new CloudStorageOptions { SweepIntervalMinutes = 30 }),
+            NullLogger<CloudSyncSweeper>.Instance,
+            f.Clock);
+
+        (await sweeper.SweepOnceAsync(CancellationToken.None)).Should().Be(2);
+        queue.IsSyncing(healthy.Id).Should().BeTrue();
+        queue.IsSyncing(ownerAdmin.Id).Should().BeTrue("a platform admin is exempt");
+        queue.IsSyncing(ownerSuspended.Id).Should().BeFalse();
+        queue.IsSyncing(orgSuspended.Id).Should().BeFalse();
+    }
 }

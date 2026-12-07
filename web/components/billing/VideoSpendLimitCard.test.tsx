@@ -25,7 +25,7 @@ const view = (over: Partial<VideoSpendLimit> = {}): VideoSpendLimit => ({
 const mutate = vi.fn();
 const show = (data: VideoSpendLimit | undefined) =>
   vi.mocked(useVideoSpendLimit).mockReturnValue({ data, mutate } as unknown as ReturnType<typeof useVideoSpendLimit>);
-const wrap = () => render(<MantineProvider><VideoSpendLimitCard /></MantineProvider>);
+const wrap = (openBeta?: boolean) => render(<MantineProvider><VideoSpendLimitCard openBeta={openBeta} /></MantineProvider>);
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -34,6 +34,15 @@ describe('VideoSpendLimitCard', () => {
     show(undefined);
     wrap();
     expect(screen.queryByTestId('video-spend-limit-card')).toBeNull();
+  });
+
+  it('open beta: speaks of estimated credit-equivalents, not credits or a balance', () => {
+    show(view({ dailyLimitCredits: 300, usedTodayCredits: 120, remainingTodayCredits: 180 }));
+    const { container } = wrap(true);
+    expect(screen.getByTestId('video-limit-status').textContent).toBe('Used today: about 120 of 300 credit-equivalents (180 left), estimated and not charged. It starts over at 00:00 UTC.');
+    expect(container.textContent).toContain('Daily limit (credit-equivalents)');
+    expect(container.textContent).not.toContain('credit balance');
+    expect(container.textContent).not.toContain('Daily limit (credits)');
   });
 
   it('says there is no limit by default', () => {

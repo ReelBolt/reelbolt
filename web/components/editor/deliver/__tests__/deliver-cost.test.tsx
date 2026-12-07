@@ -84,6 +84,14 @@ describe('CostStatement', () => {
     expect(screen.getByTestId('render-summary-size').textContent).toBe('About 12.5 MB');
   });
 
+  it('open beta: the figure reads as an estimate that is not charged, without a balance or range', () => {
+    statement({ kind: 'ready', estimate: { billingEnabled: false, charged: false, credits: 12, creditsLow: 10, creditsHigh: 14, balanceCredits: 100, affordable: true } });
+    expect(screen.getByTestId('render-estimate-not-charged').textContent).toBe('About 12 credit-equivalents, not charged');
+    expect(screen.queryByTestId('render-estimate')).toBeNull();
+    expect(screen.queryByTestId('render-estimate-range')).toBeNull();
+    expect(screen.queryByTestId('render-balance')).toBeNull();
+  });
+
   it('shows no range when the endpoint gave none, and no invented figure when it gave no credits', () => {
     const { unmount } = statement({ kind: 'ready', estimate: { billingEnabled: true, credits: 3, estimateSeconds: 20, affordable: true } });
     expect(screen.getByTestId('render-estimate').textContent).toBe('About 3 credits, under 1 min');
@@ -157,6 +165,14 @@ describe('the Deliver page states the cost before Render', () => {
     expect(screen.getByTestId('render-cost-loading')).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId('render-estimate').textContent).toContain('About 40 credits'));
     expect(estimateCalls[estimateCalls.length - 1].preset).toBe('Uhd4k16x9');
+  });
+
+  it('open beta: an estimate marked not charged reaches the page as a not-charged figure, never as "Ready to render"', async () => {
+    estimateImpl = async () => ({ billingEnabled: false, charged: false, credits: 12, balanceCredits: null, affordable: true });
+    page();
+    await waitFor(() => expect(screen.getByTestId('render-estimate-not-charged').textContent).toBe('About 12 credit-equivalents, not charged'));
+    expect(screen.queryByTestId('render-ready')).toBeNull();
+    expect(screen.queryByTestId('render-balance')).toBeNull();
   });
 
   it('billing off: "Ready to render", no credits anywhere, Render on', async () => {

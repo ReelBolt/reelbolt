@@ -6,6 +6,7 @@ import { stableT, type BaseTranslator } from '@/i18n/translator';
 import {
   acceptFor,
   failureMessage,
+  failureSentence,
   insertFailureAdvice,
   insertGuideHref,
   runChargedNothing,
@@ -401,5 +402,17 @@ describe('confirmCopy and acceptTotal', () => {
     expect(text).toContain('Usually 30 to 45.123');
     expect(text).toContain('Most it can use: 55.13 credits, including AI shots');
     expect(en(confirmCopy({ lowCredits: 5, highCredits: 5 }, String))).not.toContain('Usually');
+  });
+});
+
+describe('failure copy by open-beta mode', () => {
+  it('keeps today\'s sentences when the mode is off', () => {
+    expect(failureSentence('NO_AUDIO_PROVIDER')).toBe('No voice service is connected. Ask your admin to connect one.');
+    expect(failureSentence('NO_CHAT_PROVIDER', null)).toBe('Something went wrong while making your video.');
+    expect(en(failureMessage('NO_AUDIO_PROVIDER'))).toBe('No voice service is connected. Ask your admin to connect one.');
+  });
+  it('uses the new copy only on the open-beta path', () => {
+    expect(en(failureMessage('NO_AUDIO_PROVIDER', null, true))).toBe('No voice service is connected. Connect one under AI providers.');
+    expect(en(failureMessage('NO_CHAT_PROVIDER', null, true))).toContain('Connect it under AI providers.');
   });
 });

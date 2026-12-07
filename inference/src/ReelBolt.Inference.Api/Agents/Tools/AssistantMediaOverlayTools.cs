@@ -64,6 +64,7 @@ public sealed class AssistantMediaOverlayTools
     private readonly ICurrentUser _currentUser;
     private readonly IPlanGateService? _planGate;
     private readonly StepProviderOwnershipValidator _providerOwnership;
+    private readonly Microsoft.Extensions.Options.IOptions<ReelBolt.Shared.Billing.OpenBetaOptions>? _openBeta;
 
     public AssistantMediaOverlayTools(
         InferenceApiDbContext db,
@@ -72,8 +73,10 @@ public sealed class AssistantMediaOverlayTools
         IConfirmationTokenService confirmationTokens,
         ICurrentUser currentUser,
         IPlanGateService? planGate = null,
-        StepProviderOwnershipValidator? providerOwnership = null)
+        StepProviderOwnershipValidator? providerOwnership = null,
+        Microsoft.Extensions.Options.IOptions<ReelBolt.Shared.Billing.OpenBetaOptions>? openBeta = null)
     {
+        _openBeta = openBeta;
         _db = db;
         _projectAccess = projectAccess;
         _diffService = diffService;
@@ -160,7 +163,7 @@ public sealed class AssistantMediaOverlayTools
             stepLabel = prepared.Target.Label,
             mediaFileName = prepared.Media!.OriginalFileName,
             form = prepared.Overlay.Form.ToString(),
-            hint = "Nothing has run yet. Run it with ExecuteWorkflow using this workflowId; the compile is charged by the workflow credit gate.",
+            hint = ReelBolt.Shared.Billing.OpenBetaWording.OverlayRunHint(_openBeta?.Value.Enabled == true),
         }, Json);
     }
 

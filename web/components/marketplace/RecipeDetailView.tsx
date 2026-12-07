@@ -21,7 +21,7 @@ import styles from './marketplace.module.css';
  * One recipe, in full. Everything the author wrote is rendered as plain text (React escapes it; no markdown, no links made
  * from text), and the prompts the recipe sends to AI models are shown in full so the person copying can read them.
  */
-export function RecipeDetailView({ id }: { id: string }) {
+export function RecipeDetailView({ id, openBeta = false }: { id: string; openBeta?: boolean }) {
   const t = useT('marketplace.detail');
   const tr = useT();
   const fm = useFormat();
@@ -81,7 +81,7 @@ export function RecipeDetailView({ id }: { id: string }) {
           <span>{tr('marketplace.card.steps', { count: recipe.stepCount })}</span>
         </div>
         <div className={styles.badgeRow}>
-          <CostBadge costClass={recipe.costClass} withHint />
+          <CostBadge costClass={recipe.costClass} withHint openBeta={openBeta} />
           <span className={styles.badge}>{category ? tr.msg(category) : recipe.category}</span>
           <span className={styles.badge}>{languageName(recipe.language, fm.locale)}</span>
         </div>

@@ -96,5 +96,27 @@
     },
     "describeScene": "Descrivi invece un video",
     "describeFailedTitle": "Impossibile aprire l'app per i video"
+  },
+  "connectKeys": {
+    "title": "Collega le tue chiavi AI",
+    "body": "ReelBolt funziona con i tuoi account AI. Scegli un fornitore, incolla la chiave, provala e prepariamo noi i suoi modelli.",
+    "presets": "Fornitori AI",
+    "getKey": "Ottieni una chiave {name}",
+    "keyLabel": "Chiave {name}",
+    "test": "Prova la chiave",
+    "save": "Salva",
+    "testOk": "La chiave funziona.",
+    "testFailed": "Il fornitore non ha accettato questa chiave.",
+    "connected": "Collegati: {list}.",
+    "continue": "Continua",
+    "later": "Lo faccio dopo",
+    "askOwner": "Chiedi al proprietario del tuo spazio di lavoro di collegare le chiavi AI. Intanto puoi proseguire."
+  },
+  "sampleProject": {
+    "title": "Ancora nessuna chiave AI? Prova il progetto di esempio",
+    "body": "Contiene una breve clip di esempio e un file Sample results.md già pronto che mostra cosa trova un'analisi: le scene, le pause da tagliare e il passo successivo. Non viene generato nulla e non serve nessuna chiave AI.",
+    "action": "Prova il progetto di esempio",
+    "unavailable": "Il progetto di esempio non è disponibile al momento.",
+    "failed": "Non siamo riusciti ad aprire il progetto di esempio. Riprova tra un momento."
   }
 }

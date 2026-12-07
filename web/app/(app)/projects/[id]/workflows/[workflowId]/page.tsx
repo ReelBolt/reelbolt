@@ -29,7 +29,7 @@ import { InsufficientCreditsAlert } from '@/components/billing/InsufficientCredi
 import { useWorkflowCostEstimate } from '@/lib/hooks/use-billing';
 import { insufficientCredits } from '@/lib/api/billing';
 import { useEstimateGate } from '@/components/design-system/EstimateGateModal';
-import { creditEstimateHeadline, creditRange, formatCreditAmount } from '@/lib/utils/billing';
+import { creditEstimateHeadline, creditRange, estimateNotCharged, estimateVisible, formatCreditAmount } from '@/lib/utils/billing';
 import type { InsufficientCredits } from '@/lib/types/billing';
 import type { StepData } from '@/components/workflows/WorkflowStepList';
 import type { WorkflowDefinition, CreateWorkflowStepRequest } from '@/lib/types/workflow';
@@ -657,7 +657,7 @@ function WorkflowEditForm({
           {/* What the next run should cost, from B7's estimate. Nothing at all without billing (a
               self-host install answers `billingEnabled: false`), and nothing while it is still being
               fetched — the Run button must not shift under the pointer for a figure nobody needs yet. */}
-          {costEstimate?.billingEnabled && !costEstimateError && (
+          {costEstimate && estimateVisible(costEstimate) && !costEstimateError && (
             <Text size="sm" c={costEstimate.affordable ? 'dimmed' : 'orange'} data-testid="run-cost-chip">
               {typeof costEstimate.typicalCredits === 'number'
                 ? creditEstimateHeadline(costEstimate.typicalCredits, costEstimate.lowCredits, costEstimate.highCredits, tr, fm.locale)
@@ -666,7 +666,7 @@ function WorkflowEditForm({
               {(costEstimate.fixedMaxCredits ?? 0) > 0
                 ? t('costPlusUpTo', { amount: formatCreditAmount(costEstimate.fixedMaxCredits ?? 0, { locale: fm.locale }) })
                 : ''}
-              {costEstimate.affordable ? '' : t('notEnoughCredits')}
+              {estimateNotCharged(costEstimate) ? t('costNotCharged') : costEstimate.affordable ? '' : t('notEnoughCredits')}
             </Text>
           )}
           {/* The form's own submit button, living here so it stays reachable while the canvas

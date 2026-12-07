@@ -19,6 +19,16 @@ public class TokenMembershipValidator(IMemoryCache cache, TimeProvider? time = n
 {
     public static readonly TimeSpan Ttl = TimeSpan.FromSeconds(30);
 
+    private CancellationTokenSource _evict = new();
+
+    /// <summary>Drops every cached answer in this process, so a suspension applies on the next request here (other replicas within <see cref="Ttl"/>).</summary>
+    public void EvictAll()
+    {
+        CancellationTokenSource previous = Interlocked.Exchange(ref _evict, new CancellationTokenSource());
+        previous.Cancel();
+        previous.Dispose();
+    }
+
     protected TimeProvider Time { get; } = time ?? TimeProvider.System;
 
     /// <summary>What the database says about one (user, org) pair.</summary>
@@ -27,7 +37,11 @@ public class TokenMembershipValidator(IMemoryCache cache, TimeProvider? time = n
         bool IsPlatformAdmin,
         OrganizationRole? Role,
         DateTime? TokensInvalidatedAt = null,
-        bool IsServiceAccount = false);
+        bool IsServiceAccount = false,
+        bool Suspended = false);
+
+    /// <summary>The refusal reason of a suspended account or organization; the Inference API turns it into 403 <c>ACCOUNT_SUSPENDED</c>.</summary>
+    public const string SuspendedFailure = "ACCOUNT_SUSPENDED";
 
     /// <summary>
     /// Pure claim rewrite, separated so it is testable without a JwtBearer pipeline. Returns false (with a reason)
@@ -53,6 +67,12 @@ public class TokenMembershipValidator(IMemoryCache cache, TimeProvider? time = n
         if (membership.IsServiceAccount && !(honourEngineActor && IsEngineOnBehalfOf(principal)))
         {
             failure = "Service accounts cannot use a session token.";
+            return false;
+        }
+
+        if (membership.Suspended && !membership.IsPlatformAdmin)
+        {
+            failure = SuspendedFailure;
             return false;
         }
 
@@ -122,7 +142,7 @@ public class TokenMembershipValidator(IMemoryCache cache, TimeProvider? time = n
 
         var userRow = await db.Set<ApplicationUser>().AsNoTracking()
             .Where(u => u.Id == userId)
-            .Select(u => new { u.IsAdmin, u.TokensInvalidatedAt, u.IsServiceAccount })
+            .Select(u => new { u.IsAdmin, u.TokensInvalidatedAt, u.IsServiceAccount, u.SuspendedAt })
             .FirstOrDefaultAsync(ct);
         bool? isAdmin = userRow?.IsAdmin;
 
@@ -136,8 +156,12 @@ public class TokenMembershipValidator(IMemoryCache cache, TimeProvider? time = n
                 .FirstOrDefaultAsync(ct);
         }
 
-        Membership result = new(isAdmin is not null, isAdmin ?? false, role, userRow?.TokensInvalidatedAt, userRow?.IsServiceAccount ?? false);
-        cache.Set(key, result, Ttl);
+        bool orgSuspended = role is not null && orgId is { } suspendedOrg
+            && await db.Set<Organization>().AsNoTracking().AnyAsync(o => o.Id == suspendedOrg && o.SuspendedAt != null, ct);
+        bool suspended = userRow?.SuspendedAt is not null || orgSuspended;
+
+        Membership result = new(isAdmin is not null, isAdmin ?? false, role, userRow?.TokensInvalidatedAt, userRow?.IsServiceAccount ?? false, suspended);
+        cache.Set(key, result, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = Ttl }.AddExpirationToken(new Microsoft.Extensions.Primitives.CancellationChangeToken(_evict.Token)));
         return result;
     }
 

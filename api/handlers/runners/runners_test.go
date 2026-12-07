@@ -36,6 +36,7 @@ type sentMail struct {
 // device per public key.
 type fakeStore struct {
 	mu        sync.Mutex
+	suspended bool
 	pairings  []*models.RunnerPairingRequest
 	devices   []*models.RunnerDevice
 	orgs      map[uuid.UUID]*services.ActiveMembership
@@ -57,6 +58,12 @@ func newFake() *fakeStore {
 		owners: map[uuid.UUID][]string{},
 		now:    time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC),
 	}
+}
+
+func (f *fakeStore) DeviceSuspended(context.Context, *models.RunnerDevice) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.suspended, nil
 }
 
 func uniqueViolation() error { return &pgconn.PgError{Code: "23505"} }
@@ -794,6 +801,22 @@ func TestMintToken_RejectsBadSignaturesSkewAndNonces(t *testing.T) {
 		tokenBody(unknown, ts, "DDDDDDDDDDDDDDDDDDDDDD", k.sign(unknown.String(), ts, "DDDDDDDDDDDDDDDDDDDDDD")))
 	if rec.Code != http.StatusUnauthorized || errCode(t, rec) != "invalid_device" {
 		t.Fatalf("unknown device: status %d body %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestMintToken_SuspendedAccountIsRefused(t *testing.T) {
+	f := newFake()
+	org := uuid.New()
+	f.addOrg(org, "Personal", models.OrgKindPersonal, models.OrgRoleOwner)
+	owner := middleware.UserContext{UserID: uuid.NewString(), OrganizationID: org, OrgRole: models.OrgRoleOwner}
+	deviceID, k, _ := f.pairOnce(t, owner, org, "box")
+
+	f.mu.Lock()
+	f.suspended = true
+	f.mu.Unlock()
+	rec := f.mint(t, deviceID, f.now.Format(time.RFC3339), k)
+	if rec.Code != http.StatusForbidden || errCode(t, rec) != "ACCOUNT_SUSPENDED" {
+		t.Fatalf("suspended mint: status %d body %s", rec.Code, rec.Body.String())
 	}
 }
 

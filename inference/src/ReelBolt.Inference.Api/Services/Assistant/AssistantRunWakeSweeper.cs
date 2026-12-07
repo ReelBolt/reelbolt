@@ -1,3 +1,4 @@
+using ReelBolt.Shared.Billing;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -83,9 +84,12 @@ public sealed class AssistantRunWakeSweeper(
                 .SetProperty(w => w.ClaimedUntil, (DateTime?)null), ct);
 
         var terminal = new[] { ExecutionStatus.Passed, ExecutionStatus.Failed, ExecutionStatus.Cancelled };
+        IQueryable<Guid> suspendedOrganizations = AccountSuspension.SuspendedOrganizationIds(db);
+        IQueryable<Guid> suspendedUsers = AccountSuspension.SuspendedUserIds(db);
         var due = await (
             from w in db.AssistantRunWatches.AsNoTracking()
             where w.Status == AssistantRunWatchStatus.Pending && (w.ClaimedUntil == null || w.ClaimedUntil <= now)
+            && !suspendedOrganizations.Contains(w.OrganizationId) && !suspendedUsers.Contains(w.UserId)
             join e in db.WorkflowExecutions.AsNoTracking().IgnoreQueryFilters() on w.ExecutionId equals e.Id
             where terminal.Contains(e.Status)
             orderby w.CreatedAt
@@ -181,6 +185,14 @@ public sealed class AssistantRunWakeSweeper(
             .Where(w => w.Id == watchId && w.Status == AssistantRunWatchStatus.Claimed && w.Attempts == attempt);
 
         (WakeIdentity? identity, string? denied) = await AuthorizeAsync(watch, ct);
+        if (identity is null && denied == "suspended")
+        {
+            await mine.ExecuteUpdateAsync(s => s.SetProperty(w => w.Status, AssistantRunWatchStatus.Pending)
+                .SetProperty(w => w.ClaimedUntil, (DateTime?)null)
+                .SetProperty(w => w.Attempts, w => w.Attempts - 1), ct);
+            return false;
+        }
+
         if (identity is null)
         {
             await EndAsync(mine, watchId, AssistantRunWatchStatus.Cancelled, denied!, ct);
@@ -297,6 +309,9 @@ public sealed class AssistantRunWakeSweeper(
             .AnyAsync(o => o.Id == watch.OrganizationId && o.DeletedAt == null, ct);
         if (role is null || !orgLive)
             return (null, "not_a_member");
+
+        if (await AccountSuspension.IsSuspendedAsync(db, watch.OrganizationId, watch.UserId, ct))
+            return (null, "suspended");
 
         bool projectOk = await db.Projects.IgnoreQueryFilters().AsNoTracking()
             .AnyAsync(p => p.Id == watch.ProjectId && p.OrganizationId == watch.OrganizationId, ct);

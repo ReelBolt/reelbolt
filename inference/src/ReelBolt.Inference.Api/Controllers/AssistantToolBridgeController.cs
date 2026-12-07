@@ -635,7 +635,12 @@ public class AssistantToolBridgeController : ControllerBase
     /// </summary>
     /// <summary>MCP-only: the shared timeline tools join the catalog and the call path; the in-app tool set is unchanged.</summary>
     private IReadOnlyList<AIFunction> WithTimelineTools(IReadOnlyList<AIFunction> tools, AssistantToolContext context) =>
-        HttpContext.RequestServices.GetService<McpTimelineToolFactory>() is { } factory ? [.. tools, .. factory.Create(context)] : tools;
+        HttpContext.RequestServices.GetService<McpTimelineToolFactory>() is { } factory ? [.. tools, .. InOpenBetaWords(factory.Create(context))] : tools;
+
+    private IEnumerable<AIFunction> InOpenBetaWords(IEnumerable<AIFunction> tools) =>
+        HttpContext.RequestServices.GetService<Microsoft.Extensions.Options.IOptions<ReelBolt.Shared.Billing.OpenBetaOptions>>()?.Value.Enabled == true
+            ? tools.Select(t => (AIFunction)new OpenBetaToolDescription(t))
+            : tools;
 
     private AssistantToolProvider CreateToolProvider() =>
         AssistantToolProviderFactory.Create(

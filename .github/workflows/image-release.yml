@@ -49,6 +49,9 @@ jobs:
             exit 1
           fi
 
+      - name: Every image base has a pinned source-bundle helper
+        run: infra/scripts/check-gpl-helper-pins.sh
+
   publish:
     name: Publish · ${{ matrix.name }}
     needs: verify

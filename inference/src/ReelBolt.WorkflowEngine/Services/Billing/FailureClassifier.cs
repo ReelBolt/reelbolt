@@ -511,6 +511,8 @@ public static class FailureClassifier
         // side (not the person who started it), so the work done so far is kept like a user stop.
         ["API_KEY_REVOKED"] = FailureClass.UserCancelled,
         ["PLAN_NOT_ENTITLED"] = FailureClass.EntitlementDenied,
+        ["COMPUTE_QUOTA_EXCEEDED"] = FailureClass.EntitlementDenied,
+        ["COMPUTE_QUOTA_UNAVAILABLE"] = FailureClass.PlatformInternal,
 
         // --- D12: the organization's own runner, or the output it returned ----------------------
         // Every code OutputVerifier can produce. Mapped explicitly rather than left to the

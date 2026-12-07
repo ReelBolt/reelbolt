@@ -26,7 +26,10 @@ const H = vi.hoisted(() => ({
   avatarLibrary: false,
   orgRole: undefined as string | undefined,
   partner: undefined as object | undefined,
+  summary: undefined as { mode?: string } | undefined,
 }));
+
+vi.mock('@/lib/hooks/use-billing', () => ({ useBillingSummary: () => ({ data: H.summary }) }));
 
 vi.mock('next/navigation', () => ({ usePathname: () => H.pathname }));
 vi.mock('@/lib/hooks/use-auth', () => ({
@@ -83,6 +86,7 @@ beforeEach(() => {
   H.avatarLibrary = false;
   H.orgRole = undefined;
   H.partner = undefined;
+  H.summary = undefined;
 });
 
 afterEach(cleanup);
@@ -365,5 +369,36 @@ describe('NavLinks partner workspace entry', () => {
     H.partner = { displayName: 'Acme' };
     renderFlagged(false);
     expect(entry()).toBeNull();
+  });
+});
+
+describe('NavLinks in the free open beta', () => {
+  const hrefs = (label: string) =>
+    Array.from(panelFor(label).querySelectorAll('a')).map((a) => a.getAttribute('href') ?? '');
+
+  it('drops the plan, billing and promotion entries and adds the usage overview for a platform admin', () => {
+    H.summary = { mode: 'openBeta' };
+    renderNav();
+    expect(hrefs('Settings')).not.toContain('/settings/billing');
+    expect(hrefs('Settings')).toContain('/settings/usage');
+    expect(hrefs('Platform')).not.toContain('/admin/billing');
+    expect(hrefs('Platform')).not.toContain('/admin/promotions');
+    expect(hrefs('Platform')).toContain('/admin/usage-overview');
+  });
+
+  it('keeps every entry when the summary names no mode', () => {
+    H.summary = {};
+    renderNav();
+    expect(hrefs('Settings')).toContain('/settings/billing');
+    expect(hrefs('Platform')).toContain('/admin/billing');
+    expect(hrefs('Platform')).toContain('/admin/promotions');
+    expect(hrefs('Platform')).not.toContain('/admin/usage-overview');
+  });
+
+  it('shows no usage overview to someone who is not a platform admin', () => {
+    H.summary = { mode: 'openBeta' };
+    H.isPlatformAdmin = false;
+    renderNav();
+    expect(screen.queryByRole('button', { name: 'Platform' })).toBeNull();
   });
 });

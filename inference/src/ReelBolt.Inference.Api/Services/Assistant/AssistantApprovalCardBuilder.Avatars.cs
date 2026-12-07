@@ -89,7 +89,7 @@ public sealed partial class AssistantApprovalCardBuilder
             ? (AssistantActionRisk.Paid, $"About {CreditCostWording.Up(c)} credits", (double?)c)
             : (AssistantActionRisk.Normal, "Free", 0d);
         if (estimate.Credits is > 0 && !estimate.Affordable)
-            changes.Add(new(AssistantChangeKind.Info, "You don't have enough credits to start this."));
+            changes.Add(new(AssistantChangeKind.Info, ReelBolt.Shared.Billing.OpenBetaWording.NotEnoughCredits));
         return ApprovalVerdict.Ask(new ApprovalCard(
             info.Kind, risk, $"Take {Quote(prepared.ObjectDescription)} out of {Quote(prepared.VideoPath)}",
             Summary: $"Make the object avatar {Quote(prepared.Name)} in {Quote(prepared.Project.Name)} from the video {Quote(prepared.VideoPath)}. {cost}.",
@@ -141,7 +141,7 @@ public sealed partial class AssistantApprovalCardBuilder
                     : CreditCostWording.CostUnknown;
                 unestimated = credits is null;
                 if (!estimate.Affordable)
-                    changes.Add(new(AssistantChangeKind.Info, "You don't have enough credits to start this."));
+                    changes.Add(new(AssistantChangeKind.Info, ReelBolt.Shared.Billing.OpenBetaWording.NotEnoughCredits));
             }
             else
             {
@@ -232,16 +232,17 @@ public sealed partial class AssistantApprovalCardBuilder
             cost = credits is { } c ? $"Up to {CreditCostWording.Up(c)} credits" : CreditCostWording.CostUnknown;
             unestimated = credits is null;
             if (!estimate.Affordable)
-                changes.Add(new(AssistantChangeKind.Info, "You don't have enough credits to start this."));
+                changes.Add(new(AssistantChangeKind.Info, ReelBolt.Shared.Billing.OpenBetaWording.NotEnoughCredits));
         }
         else
         {
             cost = "Paid";
         }
 
+        string summaryCost = ReelBolt.Shared.Billing.OpenBetaWording.EstimateWords(cost, _openBeta?.Value.Enabled == true);
         return ApprovalVerdict.Ask(new ApprovalCard(
             info.Kind, AssistantActionRisk.Paid, $"Make a clip with {AssistantAvatarTools.SubjectsWords(prepared.Subjects)}",
-            Summary: $"Make a clip in {Quote(prepared.Project.Name)} that shows {AssistantAvatarTools.SubjectsWords(prepared.Subjects)}. {cost}. It starts a run; the clip is added to the project's files.",
+            Summary: $"Make a clip in {Quote(prepared.Project.Name)} that shows {AssistantAvatarTools.SubjectsWords(prepared.Subjects)}. {summaryCost}. It starts a run; the clip is added to the project's files.",
             Changes: changes, ProjectName: prepared.Project.Name, Cost: cost, ProjectId: prepared.Project.Id,
             CostCredits: credits, CostUnestimated: unestimated, AllowsMediaEgress: asksForMedia));
     }

@@ -5,7 +5,7 @@ import { Alert, Anchor, Text } from '@mantine/core';
 import { IconCoin } from '@tabler/icons-react';
 import { useBillingSummary } from '@/lib/hooks/use-billing';
 import { useT } from '@/i18n';
-import { lowBalance } from '@/lib/utils/billing';
+import { isOpenBetaSummary, lowBalance } from '@/lib/utils/billing';
 import { useCreditAmount } from './useCreditAmount';
 
 /**
@@ -27,7 +27,7 @@ export function LowBalanceBanner() {
   const formatCreditAmount = useCreditAmount();
   // A failed summary is not a low balance: it is a summary we could not read.
   const state = error ? null : lowBalance(data);
-  if (!state?.low) return null;
+  if (isOpenBetaSummary(data) || !state?.low) return null;
 
   const percent = Math.max(0, Math.round((state.available / state.allowance) * 100));
 

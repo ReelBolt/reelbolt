@@ -1,0 +1,16 @@
+{
+  "hero": {
+    "support": "No card required."
+  },
+  "page": {
+    "features": {
+      "broll": {
+        "description": "Cutaways, cold opens and end cards are planned from your edit and generated under a spending cap you set. Each shot gets several takes and the best one is kept. Included in the free open beta."
+      }
+    },
+    "start": {
+      "bodySignup": "Create a free workspace, drop in your clips and see the first cut. No card required.",
+      "pricing": "About the free open beta"
+    }
+  }
+}

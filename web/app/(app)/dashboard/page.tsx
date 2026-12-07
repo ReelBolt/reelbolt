@@ -25,8 +25,10 @@ import {
 } from '@/components/dashboard/sections';
 import { loginDestination, navigateToNext } from '@/lib/auth/redirect';
 import { useAuth } from '@/lib/hooks/use-auth';
+import { useOpenBeta } from '@/lib/hooks/use-open-beta';
 import { useSignupIntent } from '@/lib/hooks/use-signup-intent';
 import { useBillingSummary } from '@/lib/hooks/use-billing';
+import { isOpenBetaSummary } from '@/lib/utils/billing';
 import { CHECKOUT_START_TOKEN_KEY, pickedPlanCheckoutHref } from '@/components/billing/subscription';
 import { checklistFallback, mergeChecklist, useOnboarding } from '@/lib/hooks/use-onboarding';
 import { shouldOfferFirstFilm } from '@/lib/onboarding/first-film';
@@ -119,6 +121,8 @@ export default function DashboardPage() {
   // billing). `?next=` has the first word; the welcome questions wait for the answer.
   const pickedPlanKey = signupIntent.intent?.plan ?? serverPickedPlan;
   const pickedSummary = useBillingSummary(!!pickedPlanKey);
+  const { data: summaryForMode } = useBillingSummary();
+  const openBeta = isOpenBetaSummary(summaryForMode);
   const planDecisionPending = !!pickedPlanKey && !nextAfterSignup && pickedSummary.data === undefined && !pickedSummary.error;
   const checkoutHref = nextAfterSignup || leavingForNext ? null : pickedPlanCheckoutHref(pickedPlanKey, pickedSummary.data, user?.emailVerified);
   const [leavingForCheckout, setLeavingForCheckout] = useState(false);
@@ -166,9 +170,10 @@ export default function DashboardPage() {
   const showSetupToOrgAdmin = isOrgAdmin && !isNewUser;
   const { data: platformProviders } = useInferenceProviders(isAdmin);
   const { data: selectableProviders } = useSelectableProviders(null, isOrgAdmin && !isAdmin);
+  const ownKeysBeta = useOpenBeta(isOrgAdmin && !isAdmin);
   const setupCapabilities = isAdmin
     ? platformProviders?.filter((p) => p.isDefault && p.isEnabled).map((p) => p.capability)
-    : selectableProviders?.map((p) => p.capability);
+    : selectableProviders?.filter((p) => !ownKeysBeta || !p.isPlatformManaged).map((p) => p.capability);
   const setupHref = isAdmin ? '/admin/inference-providers' : '/org/inference-providers';
   const [live, setLive] = useState<Record<string, LiveExecutionState>>({});
   const [createOpen, setCreateOpen] = useState(false);
@@ -205,11 +210,13 @@ export default function DashboardPage() {
         send: true,
       });
     }
-    out.push({
-      key: 'plan-promo',
-      label: tn('promoLabel'),
-      prompt: tn('promoPrompt'),
-    });
+    if (!openBeta) {
+      out.push({
+        key: 'plan-promo',
+        label: tn('promoLabel'),
+        prompt: tn('promoPrompt'),
+      });
+    }
     if ((overview?.totals.failedLast7Days ?? 0) > 0) {
       out.push({
         key: 'week-failures',
@@ -219,7 +226,7 @@ export default function DashboardPage() {
       });
     }
     return out.slice(0, 4);
-  }, [projects, overviewByProject, overview, tn]);
+  }, [projects, overviewByProject, overview, tn, openBeta]);
 
   const totals = overview?.totals;
   // A failed refresh keeps the overview already loaded; only a first load that failed has nothing to show.
@@ -359,7 +366,7 @@ export default function DashboardPage() {
             </div>
             <div className={classes.col}>
               {!stacked && gettingStarted}
-              {(isAdmin || showSetupToOrgAdmin) && <SetupChecklist availableCapabilities={setupCapabilities} providersHref={setupHref} compact={!isAdmin} />}
+              {(isAdmin || showSetupToOrgAdmin || ownKeysBeta) && <SetupChecklist availableCapabilities={setupCapabilities} providersHref={setupHref} compact={!isAdmin} openBeta={ownKeysBeta} />}
               <Panel title={t('nudges')} id="nudges">
                 {loadingProjects ? <Skeleton height={120} radius="md" /> : <NudgeList nudges={nudges} />}
               </Panel>
