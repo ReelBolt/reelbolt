@@ -456,6 +456,9 @@ public class FileSummarizationService : BackgroundService
         }
     }
 
+    /// <summary>The reason code a file carries when it was not described because its organization has no vision provider.</summary>
+    public const string NoVisionProviderCode = "NO_VISION_PROVIDER";
+
     private async Task SkipAsync(InferenceApiDbContext db, ProjectFile file, string reason, CancellationToken ct, string? agentSummary = null)
     {
         file.AgentSummary = agentSummary;
@@ -481,6 +484,14 @@ public class FileSummarizationService : BackgroundService
         IInferenceProviderResolver? resolver = services.GetService<IInferenceProviderResolver>();
         IChatClientFactory? chatClients = services.GetService<IChatClientFactory>();
         ResolvedInferenceProvider? vision = resolver is null ? null : await resolver.ResolveVisionAsync(null, ct);
+        if (vision is null && resolver is { RequiresOwnProviders: true })
+        {
+            file.IndexingStatus = FileIndexingStatus.NotIndexed;
+            file.IndexingError = NoVisionProviderCode;
+            await SkipAsync(db, file, NoProviderException.MessageFor(InferenceProviderCapability.Vision), ct);
+            return;
+        }
+
         if (vision is null || chatClients is null)
         {
             await SkipAsync(db, file, "no vision provider is configured", ct);

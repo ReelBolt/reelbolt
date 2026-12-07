@@ -435,8 +435,12 @@ public sealed class SegmentationTrackingService(
         {
             return Outcome(SegmentationFailureCodes.NoProvider,
                 config.SegmentationProviderId is { } explicitId
-                    ? $"No enabled provider with the VideoSegmentation capability matches the id {explicitId:D} this step names, and no default VideoSegmentation provider is configured. Add one under Inference providers."
-                    : "No default VideoSegmentation provider is configured, so this step's segmentation targets cannot run. Add a fal provider for video segmentation and mark it the default.",
+                    ? resolver.RequiresOwnProviders
+                        ? $"No enabled provider with the VideoSegmentation capability matches the id {explicitId:D} this step names, and no default VideoSegmentation provider is set up. Add your own key under AI providers."
+                        : $"No enabled provider with the VideoSegmentation capability matches the id {explicitId:D} this step names, and no default VideoSegmentation provider is configured. Add one under Inference providers."
+                    : resolver.RequiresOwnProviders
+                        ? "No default VideoSegmentation provider is set up, so this step's segmentation targets cannot run. Add your own fal key under AI providers."
+                        : "No default VideoSegmentation provider is configured, so this step's segmentation targets cannot run. Add a fal provider for video segmentation and mark it the default.",
                 FailureClass.UserInput);
         }
 

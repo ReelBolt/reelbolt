@@ -10,6 +10,7 @@ import { useDeviceClass } from '@/lib/editing/use-device-class';
 import type { EditTimeline, Item, Rational, Track } from '@/lib/editing/types';
 import type { EditOp } from '@/lib/editing/engine';
 import { SeamControls } from './SeamControls';
+import { PlayheadLine, type TimelinePlayhead } from './PlayheadLine';
 import { hitTestEvent } from './eventsLane';
 import { EventsLaneKeys } from './EventsLaneKeys';
 import type { LaneEvent } from '@/lib/editing/events/events-data';
@@ -76,6 +77,7 @@ export interface EventsLaneProps {
 export interface TimelineCanvasProps {
   doc: EditTimeline;
   playheadFrame: number;
+  playhead?: TimelinePlayhead;
   selection: readonly string[];
   inFrame: number | null;
   outFrame: number | null;
@@ -212,6 +214,7 @@ export function TimelineCanvas(props: TimelineCanvasProps) {
   const {
     doc,
     playheadFrame,
+    playhead,
     selection,
     inFrame,
     outFrame,
@@ -316,10 +319,10 @@ export function TimelineCanvas(props: TimelineCanvasProps) {
     [eventsLane, hoverEventKey],
   );
   const ui: PaintUi = useMemo(
-    () => ({ labels, playheadFrame, selection: selectionSet, inFrame, outFrame, snapGuideFrame, snapGuideLabel, trackFlags, parityOf, rationaleFrames, beatGrid, events, renderRegions, ghosts, clipArt, view, isLinked, busyClipIds, badgesOf, unplacedOf, jobOf }),
+    () => ({ labels, playheadFrame, playheadOverlaid: playhead !== undefined, selection: selectionSet, inFrame, outFrame, snapGuideFrame, snapGuideLabel, trackFlags, parityOf, rationaleFrames, beatGrid, events, renderRegions, ghosts, clipArt, view, isLinked, busyClipIds, badgesOf, unplacedOf, jobOf }),
     // `artVersion` is a dependency on purpose: the art object is stable, its contents change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [playheadFrame, selectionSet, inFrame, outFrame, snapGuideFrame, snapGuideLabel, trackFlags, parityOf, rationaleFrames, beatGrid, events, renderRegions, ghosts, clipArt, view, isLinked, busyClipIds, badgesOf, unplacedOf, jobOf, artVersion, labels],
+    [playheadFrame, playhead, selectionSet, inFrame, outFrame, snapGuideFrame, snapGuideLabel, trackFlags, parityOf, rationaleFrames, beatGrid, events, renderRegions, ghosts, clipArt, view, isLinked, busyClipIds, badgesOf, unplacedOf, jobOf, artVersion, labels],
   );
 
   // The canvas follows the app's colour scheme like every other surface of the editor.
@@ -445,7 +448,7 @@ export function TimelineCanvas(props: TimelineCanvasProps) {
         return;
       }
       if (y < headerHeight(ui)) {
-        setDrag({ kind: 'scrub', fromFrame: playheadFrame });
+        setDrag({ kind: 'scrub', fromFrame: playhead?.get() ?? playheadFrame });
         onSeek(snap(xToFrame(x, viewport)));
         return;
       }
@@ -507,7 +510,7 @@ export function TimelineCanvas(props: TimelineCanvasProps) {
       }
       setDrag({ kind: 'marquee', startX: x, startY: y, x, y });
     },
-    [doc, viewport, ui, tool, scrollFrame, playheadFrame, phone, snap, onSeek, onSelect, onSelectGap, onBlade, trackFlags, selectionSet, eventsLane, coarsePointer, trimMode, bodyTrimApplies, bodyFallback, props.overview],
+    [doc, viewport, ui, tool, scrollFrame, playheadFrame, playhead, phone, snap, onSeek, onSelect, onSelectGap, onBlade, trackFlags, selectionSet, eventsLane, coarsePointer, trimMode, bodyTrimApplies, bodyFallback, props.overview],
   );
 
   const [hoverTitle, setHoverTitle] = useState<string | null>(null);
@@ -737,7 +740,7 @@ export function TimelineCanvas(props: TimelineCanvasProps) {
     }
     if (y < headerHeight(ui)) {
       gestureRef.current = { kind: 'drag', id, sub: 'ruler' };
-      setDrag({ kind: 'scrub', fromFrame: playheadFrame });
+      setDrag({ kind: 'scrub', fromFrame: playhead?.get() ?? playheadFrame });
       onSeek(snap(xToFrame(x, viewport)));
       return;
     }
@@ -1173,6 +1176,7 @@ export function TimelineCanvas(props: TimelineCanvasProps) {
         onContextMenu={onContextMenu}
         onDoubleClick={onDoubleClick}
       />
+      {playhead && <PlayheadLine playhead={playhead} viewport={viewport} theme={theme} />}
       {poolDrop && (() => {
         const row = trackRows(doc, ui).find((r) => r.track.id === poolDrop.trackId);
         if (!row) return null;
@@ -1412,6 +1416,7 @@ export function TimelineCanvas(props: TimelineCanvasProps) {
           viewport={viewport}
           top={RULER_HEIGHT + MARKER_LANE_HEIGHT}
           playheadFrame={playheadFrame}
+          readPlayhead={playhead?.get}
           canvasRef={canvasRef}
         />
       )}

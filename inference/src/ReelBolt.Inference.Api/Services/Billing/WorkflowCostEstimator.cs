@@ -145,6 +145,12 @@ public sealed record WorkflowCostEstimate(
     /// </summary>
     public bool PricedFromSeedFallback { get; init; }
 
+    /// <summary>False while the free open beta runs: the range is an estimate at provider list prices and nothing is charged.</summary>
+    public bool Charged { get; init; } = true;
+
+    /// <summary>Why the range is not a charge (open beta); null when it is one.</summary>
+    public string? Note { get; init; }
+
     /// <summary>For each Team step (by StepOrder), what its dearest turn can cost: one accepted extension is priced from it. Null without a team.</summary>
     public IReadOnlyDictionary<int, long>? TeamTurnWorstMillis { get; init; }
 }
@@ -303,8 +309,20 @@ public sealed class WorkflowCostEstimator(
     IOptions<BillingOptions> billing,
     IOptions<StepCreditEstimateOptions> estimateOptions,
     ILogger<WorkflowCostEstimator> logger,
-    TimeProvider? time = null) : IWorkflowCostEstimator
+    TimeProvider? time = null,
+    IOptions<OpenBetaOptions>? openBeta = null) : IWorkflowCostEstimator
 {
+    /// <summary>The note an open-beta estimate carries.</summary>
+    public const string OpenBetaNote =
+        "Estimated at provider list prices. Nothing is charged by ReelBolt while the open beta runs; your own provider bills any bring-your-own usage.";
+
+    private bool OpenBetaOn => openBeta?.Value.Enabled == true;
+
+    private static WorkflowCostEstimate AsOpenBetaEstimate(WorkflowCostEstimate estimate)
+        => estimate.BillingEnabled
+            ? estimate with { BillingEnabled = false, Charged = false, Note = OpenBetaNote }
+            : estimate;
+
     private readonly StepCreditEstimateOptions _options = estimateOptions.Value;
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
@@ -317,8 +335,11 @@ public sealed class WorkflowCostEstimator(
 
     public async Task<WorkflowCostEstimate> EstimateAsync(
         Guid? organizationId, IReadOnlyList<WorkflowStep> steps, int? outputResolution, CancellationToken ct = default)
-        => await EstimateOrUnknownAsync(organizationId, steps, outputResolution, ct).ConfigureAwait(false)
+    {
+        WorkflowCostEstimate estimate = await EstimateOrUnknownAsync(organizationId, steps, outputResolution, ct).ConfigureAwait(false)
             ?? WorkflowCostEstimate.Disabled;
+        return OpenBetaOn ? AsOpenBetaEstimate(estimate) : estimate;
+    }
 
     /// <summary>
     /// The estimate, or null when it cannot be trusted not to understate the hold (QA-EF-11): the agent
@@ -329,7 +350,7 @@ public sealed class WorkflowCostEstimator(
     private async Task<WorkflowCostEstimate?> EstimateOrUnknownAsync(
         Guid? organizationId, IReadOnlyList<WorkflowStep> steps, int? outputResolution, CancellationToken ct)
     {
-        if (!BillingEnabled)
+        if (!BillingEnabled && !OpenBetaOn)
         {
             return WorkflowCostEstimate.Disabled;
         }
@@ -653,8 +674,11 @@ public sealed class WorkflowCostEstimator(
     public async Task<WorkflowCostEstimate> EstimateChargedAsync(
         Guid? organizationId, IReadOnlyList<WorkflowStep> runSteps, IReadOnlyCollection<int> chargedStepOrders,
         int? outputResolution, CancellationToken ct = default)
-        => await EstimateChargedOrUnknownAsync(organizationId, runSteps, chargedStepOrders, outputResolution, ct).ConfigureAwait(false)
+    {
+        WorkflowCostEstimate estimate = await EstimateChargedOrUnknownAsync(organizationId, runSteps, chargedStepOrders, outputResolution, ct).ConfigureAwait(false)
             ?? WorkflowCostEstimate.Disabled;
+        return OpenBetaOn ? AsOpenBetaEstimate(estimate) : estimate;
+    }
 
     /// <summary>The charged estimate, or null when either estimate it is built from is unknown (QA-EF-11).</summary>
     private async Task<WorkflowCostEstimate?> EstimateChargedOrUnknownAsync(

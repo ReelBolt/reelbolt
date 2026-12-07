@@ -34,7 +34,7 @@ releases. Docusaurus renders it at **`/docs/next`**, or at **`/docs/`** while `d
 ## Cutting a version
 
 A release is cut from a green `next` working copy. The version name is the repository's **`VERSION`** file,
-without a leading `v` (today `0.5.0`); the git tag is `v<version>`. One version string is enforced by
+without a leading `v` (today `0.6.0`); the git tag is `v<version>`. One version string is enforced by
 `infra/scripts/check-version.sh`, so never type a second spelling.
 
 **A version name is only ever cut for a real release.** A docs-only `0.3.0-alpha` cut on 28 October 2026 made

@@ -130,7 +130,7 @@ public sealed class CreditAccountProvisioner : ICreditAccountProvisioner
 
     public async Task<TrialProvisioningOutcome> EnsureTrialGrantAsync(Guid userId, Guid? organizationId, CancellationToken ct = default)
     {
-        if (!_configuration.GetValue<bool>(EnabledKey))
+        if (!_configuration.GetValue<bool>(EnabledKey) || OpenBetaOptions.IsEnabled(_configuration))
         {
             return TrialProvisioningOutcome.Disabled;
         }

@@ -16,7 +16,7 @@ module's README for the exact commands.
 
 ```sh
 docker run --rm -v "$PWD:/src" -v reelforge-go-modcache:/go/pkg/mod -w /src/runner \
-  -e GOPROXY=off golang:1.26-alpine sh -c 'apk add --no-cache build-base; gofmt -l .; go vet ./...; go test ./... -race -timeout=15m'
+  -e GOPROXY=off golang:1.27-alpine sh -c 'apk add --no-cache build-base; gofmt -l .; go vet ./...; go test ./... -race -timeout=15m'
 ```
 
 Note the mount: the runner module has a `replace` to `../sandbox`, so the volume must be the
@@ -27,7 +27,7 @@ Cross-compilation, which is what proves the Windows-only files compile at all:
 
 ```sh
 docker run --rm -v "$PWD:/src" -v reelforge-go-modcache:/go/pkg/mod -w /src/runner -e GOPROXY=off \
-  golang:1.26-alpine sh -c 'apk add --no-cache build-base; \
+  golang:1.27-alpine sh -c 'apk add --no-cache build-base; \
     GOOS=windows GOARCH=amd64 go build ./... && GOOS=windows GOARCH=amd64 go vet ./... && \
     GOOS=linux   GOARCH=arm64 go build ./...'
 ```

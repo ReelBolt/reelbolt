@@ -54,6 +54,14 @@ const nextConfig: NextConfig = {
                 { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=()' },
               ],
             },
+            {
+              source: '/install.:ext(sh|ps1)',
+              headers: [
+                { key: 'Content-Type', value: 'text/plain; charset=utf-8' },
+                { key: 'Cache-Control', value: 'public, max-age=300, must-revalidate' },
+                { key: 'X-Content-Type-Options', value: 'nosniff' },
+              ],
+            },
           ];
         },
       }),

@@ -154,7 +154,7 @@ public sealed class InputSpanScreener : IInputSpanScreener
 
         try
         {
-            ResolvedDecisionProvider? provider = await _resolver.ResolveDecisionAsync(null, ct);
+            ResolvedDecisionProvider? provider = await _resolver.ResolveSafetyDecisionAsync(ct);
             if (provider is null)
             {
                 // Not a stub and not an error: this is the install's real state — zero Decision

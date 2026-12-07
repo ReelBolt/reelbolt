@@ -1171,6 +1171,22 @@ public sealed class AccountExportService : BackgroundService
             }
         }, attribution is null ? 0 : 1);
 
+        var referral = await (
+            from r in db.AffiliateReferrals.AsNoTracking()
+            join p in db.AffiliatePartners.AsNoTracking() on r.PartnerId equals p.Id
+            join l in db.MarketingLinks.AsNoTracking() on r.LinkId equals l.Id
+            where r.UserId == userId
+            select new { p.DisplayName, l.Code, r.SignedUpAt }).FirstOrDefaultAsync(ct);
+        Add("affiliate_referrals", new
+        {
+            referral = referral is null ? null : new
+            {
+                partnerDisplayName = referral.DisplayName,
+                linkCode = referral.Code,
+                signedUpAt = referral.SignedUpAt
+            }
+        }, referral is null ? 0 : 1);
+
         // --- The user's original files, up to the packing cap. ---
         long budget = Math.Max(0, Options.MaxPackedBytes);
         long packed = 0;

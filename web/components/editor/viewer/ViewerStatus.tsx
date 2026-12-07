@@ -8,6 +8,7 @@ import { IconAlertTriangle, IconInfoCircle, IconLoader2 } from '@tabler/icons-re
 import type { EditTimeline, MediaClip } from '@/lib/editing/types';
 import { useIsTouchSurface } from '@/lib/editing/use-device-class';
 import {
+  lighterCopyRefsAt,
   readinessRows,
   readinessWords,
   summarizeReadiness,
@@ -34,13 +35,16 @@ export interface ReadinessChipProps {
   onRetry?: (mediaRefs: string[]) => void;
   onPrepareAll?: () => void;
   onJumpToClip?: (itemId: string) => void;
+  playheadFrame?: number;
+  /** True for a clip that plays from its original file while a lighter copy is still to come. */
+  lighterCopyFor?: (clip: MediaClip) => boolean;
 }
 
 /**
  * The project-level preview line: "Preparing preview 42%", "Preview failed for 2 clips", or nothing when
  * every picture source is ready. It opens the per-clip list with "Try again" and "Prepare all".
  */
-export function ReadinessChip({ doc, readiness, proxyStatusFor, proxyVersion, onRetry, onPrepareAll, onJumpToClip }: ReadinessChipProps) {
+export function ReadinessChip({ doc, readiness, proxyStatusFor, proxyVersion, onRetry, onPrepareAll, onJumpToClip, playheadFrame, lighterCopyFor }: ReadinessChipProps) {
   const t = useT('editor.viewer.viewerStatus');
   const touchH = useIsTouchSurface() ? 44 : undefined;
   const version = useSyncExternalStore(readiness.subscribe, readiness.getVersion, readiness.getVersion);
@@ -52,7 +56,13 @@ export function ReadinessChip({ doc, readiness, proxyStatusFor, proxyVersion, on
   );
   const summary = useMemo(() => summarizeReadiness(rows), [rows]);
   const notReady = summary.preparing + summary.failed + summary.offline;
-  if (summary.total === 0 || notReady === 0) return null;
+  const lighter = useMemo(
+    () => (lighterCopyFor && playheadFrame !== undefined ? lighterCopyRefsAt(doc, playheadFrame, lighterCopyFor) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [doc, playheadFrame, lighterCopyFor, proxyVersion],
+  );
+  const lighterOnly = notReady === 0 && lighter.length > 0;
+  if (summary.total === 0 || (notReady === 0 && !lighterOnly)) return null;
 
   const failed = rows.filter((r) => r.readiness.state === 'failed');
   const label =
@@ -62,15 +72,17 @@ export function ReadinessChip({ doc, readiness, proxyStatusFor, proxyVersion, on
         ? summary.percent !== null
           ? t('preparingPreview4', { percent: summary.percent })
           : t('preparingPreview3')
-        : t('sourcesOffline', { n: summary.offline });
-  const color = summary.failed > 0 ? 'var(--mantine-color-red-4)' : summary.preparing > 0 ? 'var(--mantine-color-blue-3)' : 'var(--mantine-color-orange-4)';
+        : lighterOnly
+          ? t('preparingLighterCopy')
+          : t('sourcesOffline', { n: summary.offline });
+  const color = summary.failed > 0 ? 'var(--mantine-color-red-4)' : summary.preparing > 0 || lighterOnly ? 'var(--mantine-color-blue-3)' : 'var(--mantine-color-orange-4)';
 
   return (
     <Popover width={340} position="bottom-end" withArrow shadow="md" trapFocus>
       <Popover.Target>
         <UnstyledButton
           data-testid="readiness-chip"
-          data-state={summary.failed > 0 ? 'failed' : summary.preparing > 0 ? 'preparing' : 'offline'}
+          data-state={summary.failed > 0 ? 'failed' : summary.preparing > 0 || lighterOnly ? 'preparing' : 'offline'}
           aria-label={t('showTheClips', { label })}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: touchH ?? 32, minWidth: touchH, padding: '0 6px', color, fontSize: STATUS_TEXT }}
         >

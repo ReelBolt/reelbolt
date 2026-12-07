@@ -46,6 +46,7 @@ test("a 1D viewing LUT shaped like the owner's Samsung file turns on in the prog
 });
 
 /** Which module a worker is running, from its live `onmessage` (minified source carries these markers). */
+/** A worker the page already ended (the audio span decode uses a one-shot worker) is not a booted worker to check. */
 async function moduleOf(worker: PwWorker): Promise<'decode' | 'cube-lut' | 'other'> {
   const source = await worker.evaluate(() => String((self as unknown as { onmessage: unknown }).onmessage));
   if (source.includes('scaleToWidth')) return 'decode';
@@ -60,7 +61,10 @@ test('every decode worker of the program monitor boots the decode module (produc
   const ed = await openEditor(await freshTimeline('seeded'));
   await expect.poll(() => workers.length, { message: 'the monitor starts its decode workers' }).toBeGreaterThan(0);
   await ed.page.waitForTimeout(1_500);
-  for (const w of workers) expect(await moduleOf(w), w.url()).toBe('decode');
+  for (const w of workers) {
+    const module = await moduleOf(w).catch((error: Error) => (/closed/.test(error.message) ? 'ended' : Promise.reject(error)));
+    if (module !== 'ended') expect(module, w.url()).toBe('decode');
+  }
 });
 
 test('the viewing LUT worker boots its own parser module (production bundle)', async ({ page, freshTimeline, openEditor, api, seed }) => {

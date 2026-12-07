@@ -114,7 +114,7 @@ public sealed class NoPlanDailyVideoCapTests : IDisposable
     {
         ShippedCatalog().Should().NotContainEquivalentOf("videoGenerationDailyCredits");
         PlanCatalogSeeder.Load(ShippedCatalog()).Select(p => (p.Key, PlanEntitlements.ToSet(p).VideoGenAllowed))
-            .Should().Equal(("trial", false), ("creator", false), ("pro", true), ("team", true), ("enterprise", true));
+            .Should().Equal(("trial", false), ("creator", false), ("pro", true), ("team", true), ("enterprise", true), ("open-beta", true));
     }
 
     [Fact]

@@ -543,6 +543,10 @@ func (e *Engine) Resume(linkID string, confirmDelete bool) error {
 			l.ConfirmLargeDelete = true
 		}
 	})
+	e.mu.Lock()
+	delete(e.held, linkID)
+	delete(e.heldUntil, linkID)
+	e.mu.Unlock()
 	e.Reload()
 	return err
 }

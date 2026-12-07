@@ -45,9 +45,12 @@ public sealed class ProviderEmbeddingGenerator : IEmbeddingGenerator<string, Emb
 
         ResolvedEmbeddingProvider provider = resolved
             ?? throw new EmbeddingProviderUnavailableException(
-                "Vector search is unavailable: no Embedding provider is configured. Add one in " +
-                "Admin > Inference providers (Capability: Embedding, set as default), or set " +
-                "AzureOpenAI:Endpoint/ApiKey. File upload/download/list/move/delete work without it.");
+                _resolver.RequiresOwnProviders
+                    ? "Vector search is unavailable: no Embedding provider is set up. Add your own key under AI providers. " +
+                      "(NO_EMBEDDING_PROVIDER) File upload/download/list/move/delete work without it."
+                    : "Vector search is unavailable: no Embedding provider is configured. Add one in " +
+                      "Admin > Inference providers (Capability: Embedding, set as default), or set " +
+                      "AzureOpenAI:Endpoint/ApiKey. File upload/download/list/move/delete work without it.");
 
         IEmbeddingGenerator<string, Embedding<float>> client;
         try

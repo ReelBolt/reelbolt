@@ -37,6 +37,18 @@ public interface IProductEventLog
         => throw new NotSupportedException();
 
     /// <summary>
+    /// Like <see cref="ClaimAndAppendWithDetailAsync"/> but the row carries no detail and instead stores
+    /// <paramref name="metricsJson"/> in the <c>metrics</c> column. One statement; true only for the call
+    /// that newly claimed the key. Nothing is claimed or written when the user already has
+    /// <paramref name="maxSince"/> or more rows for the event since <paramref name="since"/>; the per-user
+    /// advisory lock taken first makes that cap atomic across concurrent beacons.
+    /// </summary>
+    Task<bool> ClaimAndAppendWithMetricsAsync(
+        Guid userId, Guid? organizationId, string eventName, string claimKey, string metricsJson, string source,
+        DateTimeOffset since, int maxSince, CancellationToken ct)
+        => throw new NotSupportedException();
+
+    /// <summary>
     /// Claims and appends the organization-activation funnel row (<c>alpha.first_payment</c>), at most one
     /// per organization. The partial unique index <c>ux_product_events_first_payment_organization</c> on
     /// <c>(organization_id, event)</c> is the claim, so this needs no advisory lock and no separate claim
@@ -100,6 +112,49 @@ public sealed class ProductEventLog(InferenceApiDbContext db) : IProductEventLog
         + "INSERT INTO product_events (user_id, organization_id, event, occurred_at, source, detail) "
         + "SELECT @p_user_id, @p_organization_id, @p_event, @p_occurred_at, @p_source, @p_detail FROM claimed "
         + "RETURNING 1";
+
+    /// <summary>The metrics-carrying claim-and-append (claim key separate from the event name).</summary>
+    public const string ClaimAndAppendWithMetricsSql =
+        "WITH claimed AS ("
+        + "INSERT INTO alpha_funnel_claims (user_id, event, claimed_at) "
+        + "SELECT @p_user_id, @p_claim_key, @p_occurred_at "
+        + "WHERE (SELECT count(*) FROM product_events WHERE user_id = @p_user_id AND event = @p_event AND occurred_at >= @p_since) < @p_max "
+        + "ON CONFLICT (user_id, event) DO NOTHING RETURNING 1"
+        + ") "
+        + "INSERT INTO product_events (user_id, organization_id, event, occurred_at, source, metrics) "
+        + "SELECT @p_user_id, @p_organization_id, @p_event, @p_occurred_at, @p_source, @p_metrics FROM claimed "
+        + "RETURNING 1";
+
+    /// <summary>Serialises one user's capped appends for the length of the transaction.</summary>
+    public const string UserAdvisoryLockSql = "SELECT pg_advisory_xact_lock(hashtextextended(@p_user_id::text, 0))";
+
+    public async Task<bool> ClaimAndAppendWithMetricsAsync(
+        Guid userId, Guid? organizationId, string eventName, string claimKey, string metricsJson, string source,
+        DateTimeOffset since, int maxSince, CancellationToken ct)
+    {
+        DateTimeOffset occurredAt = DateTimeOffset.UtcNow;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync(
+            UserAdvisoryLockSql,
+            [new NpgsqlParameter("p_user_id", NpgsqlDbType.Uuid) { Value = userId }],
+            ct);
+        int rows = await db.Database.ExecuteSqlRawAsync(
+            ClaimAndAppendWithMetricsSql,
+            [
+                new NpgsqlParameter("p_user_id", NpgsqlDbType.Uuid) { Value = userId },
+                new NpgsqlParameter("p_claim_key", NpgsqlDbType.Varchar) { Value = claimKey },
+                new NpgsqlParameter("p_event", NpgsqlDbType.Varchar) { Value = eventName },
+                new NpgsqlParameter("p_occurred_at", NpgsqlDbType.TimestampTz) { Value = occurredAt },
+                new NpgsqlParameter("p_organization_id", NpgsqlDbType.Uuid) { Value = (object?)organizationId ?? DBNull.Value },
+                new NpgsqlParameter("p_source", NpgsqlDbType.Varchar) { Value = source },
+                new NpgsqlParameter("p_metrics", NpgsqlDbType.Jsonb) { Value = metricsJson },
+                new NpgsqlParameter("p_since", NpgsqlDbType.TimestampTz) { Value = since },
+                new NpgsqlParameter("p_max", NpgsqlDbType.Integer) { Value = maxSince },
+            ],
+            ct);
+        await transaction.CommitAsync(ct);
+        return rows > 0;
+    }
 
     public async Task<bool> ClaimAndAppendWithDetailAsync(
         Guid userId, Guid? organizationId, string eventName, string claimKey, string? detail, string source, CancellationToken ct)

@@ -712,7 +712,7 @@
     "selectMedia": "Seleziona prima una clip video o audio.",
     "alreadySpeed": "La clip ha già quella velocità.",
     "retimeLabel": "Cambia velocità {rate}x",
-    "pictureSoundSilent": "L'audio di una clip su una traccia video non viene riprodotto. Usa Estrai audio, poi imposta lì il volume.",
+    "pictureSoundSilent": "L'audio di una clip su una traccia video non viene riprodotto. Usa Separa l'audio da questa clip, poi imposta lì il volume.",
     "setVolume": "Imposta il volume"
   },
   "deferred": {
@@ -1013,6 +1013,8 @@
     "simpleFallback": "Anteprima semplice: {reason} Le tue modifiche restano esatte nell'esportazione finale.",
     "simpleDefaultReason": "una clip alla volta, dalla sua copia leggera.",
     "lineWithTitle": "{title}: {reason}",
+    "noTransparency": "questo video non ha trasparenza; nasconde tutto ciò che sta sotto",
+    "alphaLost": "la trasparenza era presente ed è andata persa qui",
     "reducedQuality": "Qualità ridotta: {reason}",
     "verdictNotReady": "Anteprima non pronta",
     "verdictRender": "Esportazione necessaria ({n})",

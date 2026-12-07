@@ -556,7 +556,9 @@ public sealed class SilenceTrimService
         MediaClip clip => new MediaClip(id, clip.Name, recordIn, recordOut, clip.AssetRef, sourceIn, clip.PlaybackRate, clip.Enabled, clip.Provenance,
             gainDb, clip.Transform, clip.Crop, clip.Reverse, clip.Hold, clip.FadeInFrames, clip.FadeOutFrames, clip.Grade, clip.Mask, clip.Keyer,
             clip.Effects, clip.Stabilize, clip.Reframe, clip.RetimeQuality, clip.CornerPin, clip.ChannelMap, clip.LinkId, clip.RegionEffects,
-            clip.InputProfile, clip.SourceRotation, clip.BlendMode),
+            clip.InputProfile, clip.SourceRotation, clip.BlendMode, clip.SpeedRamp, clip.Border, clip.Purpose, clip.Overlay,
+            clip.FadeOutSec, clip.ReframeZoompan, clip.Whips, clip.Audio)
+        { Intent = clip.Intent },
         TitleClip title => new TitleClip(id, title.Name, recordIn, recordOut, title.Text, title.FontSize, title.FontFamily, title.Color,
             title.Enabled, title.Provenance, title.Template, title.Position, title.Transform),
         GeneratorClip generator => new GeneratorClip(id, generator.Name, recordIn, recordOut, generator.GeneratorType, generator.GeneratorConfig,

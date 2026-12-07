@@ -169,6 +169,23 @@ public sealed class AssistantListAgentsModelTests
     }
 
     [Fact]
+    public async Task A_blocked_org_gets_a_modelRefusal_row_instead_of_the_tool_throwing()
+    {
+        Agent(AgentType.AuthorAgent);
+        Agent(AgentType.ReviewAgent);
+        _resolver.Setup(r => r.ResolveAsync(AgentType.AuthorAgent, It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NoProviderException(InferenceProviderCapability.Chat));
+        ResolvesAs(AgentType.ReviewAgent, DefaultId, "Own model");
+
+        JsonElement[] rows = await ListAsync();
+
+        JsonElement refused = rows.Single(r => r.GetProperty("AgentType").GetString() == "AuthorAgent");
+        refused.GetProperty("model").ValueKind.Should().Be(JsonValueKind.Null);
+        refused.GetProperty("modelRefusal").GetString().Should().StartWith("NO_CHAT_PROVIDER:");
+        rows.Single(r => r.GetProperty("AgentType").GetString() == "ReviewAgent").TryGetProperty("modelRefusal", out _).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Without_a_resolver_the_model_is_null()
     {
         Agent(AgentType.AuthorAgent);

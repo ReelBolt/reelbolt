@@ -7,6 +7,13 @@
  * Format: the full dotted key path, `<namespace file>.<path>`; a trailing `.` is implied.
  */
 export const DYNAMIC_KEY_PREFIXES: readonly string[] = [
+  'adminPartners.kind',
+  'partner.tabs',
+  'partner.counts',
+  'adminPartners.periods.state',
+  'adminPartners.entries.kinds',
+  'adminPartners.errors.PARTNER_ORG_KIND',
+  'adminPartners.errors.ALREADY_PARTNER',
   // Server failure/error codes map to errors.<CODE> and failures.<CODE> (docs/i18n.md).
   'errors',
   // Plan card included-features lines are chosen by plan-features.ts from the plan's entitlements.

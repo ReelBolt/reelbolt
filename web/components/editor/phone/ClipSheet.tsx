@@ -64,18 +64,23 @@ export function ClipVolumeSection({ actions, sectionRef, onProblem }: { actions:
         </>
       ) : (
         <>
+          <Button
+            variant="default"
+            h={44}
+            disabled={ro}
+            aria-pressed={clip.audio === 'muted'}
+            onClick={() => set(a.setAudioMute(clip.audio !== 'muted'))}
+            data-testid="phone-volume-audio-mute"
+          >
+            {clip.audio === 'muted' ? t('unmute') : t('mute')}
+          </Button>
           <Text size="sm" data-testid="phone-volume-readout">
             {t('volume2', { percent })}
           </Text>
           <SliderField label={t('volume3')} value={percent} min={0} max={200} step={1} unit="%" disabled={ro} onCommit={(v) => set(a.setVolume(v))} testId="phone-volume" />
-          <div className={classes.sheetRow}>
-            <Button variant="default" h={44} disabled={ro} onClick={() => set(a.setVolume(0))} data-testid="phone-volume-mute">
-              {t('mute')}
-            </Button>
-            <Button variant="default" h={44} disabled={ro || percent === 100} onClick={() => set(a.setVolume(100))} data-testid="phone-volume-reset">
-              {t('backTo100')}
-            </Button>
-          </div>
+          <Button variant="default" h={44} disabled={ro || percent === 100} onClick={() => set(a.setVolume(100))} data-testid="phone-volume-reset">
+            {t('backTo100')}
+          </Button>
         </>
       )}
     </div>

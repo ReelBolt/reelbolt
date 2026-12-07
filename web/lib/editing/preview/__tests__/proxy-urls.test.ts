@@ -39,22 +39,24 @@ describe('ProxyUrlResolver', () => {
     expect(resolver.urlFor('file:a')).toBeNull();
   });
 
-  it('keeps an in-flight answer across re-runs and asks the API once', async () => {
-    const answer = deferred<MediaDerivativeRow[]>();
-    const fetchDerivatives = vi.fn(() => answer.promise);
+  it('keeps an in-flight answer across re-runs and retries a refresh that arrived during it', async () => {
+    const first = deferred<MediaDerivativeRow[]>();
+    const second = deferred<MediaDerivativeRow[]>();
+    const fetchDerivatives = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
     const resolver = resolverWith(fetchDerivatives);
     const changed = vi.fn();
     resolver.subscribe(changed);
-    // Mount, the pool SWR resolving, an edit, StrictMode's double run: the request is repeated.
     resolver.request(['file:a']);
     resolver.request(['file:a']);
     resolver.request(['file:a'], { refresh: true });
     expect(fetchDerivatives).toHaveBeenCalledTimes(1);
-    answer.resolve([proxyRow('p1')]);
-    await answer.promise;
-    await Promise.resolve();
-    expect(resolver.urlFor('file:a')).toBe('/proxy/p1');
-    expect(resolver.status('file:a')).toEqual({ state: 'proxy', url: '/proxy/p1' });
+    first.resolve([proxyRow('p1')]);
+    await first.promise;
+    await vi.waitFor(() => expect(fetchDerivatives).toHaveBeenCalledTimes(2));
+    second.resolve([proxyRow('p1b')]);
+    await second.promise;
+    await vi.waitFor(() => expect(resolver.urlFor('file:a')).toBe('/proxy/p1b'));
+    expect(resolver.status('file:a')).toEqual({ state: 'proxy', url: '/proxy/p1b' });
     expect(changed).toHaveBeenCalled();
   });
 

@@ -61,6 +61,11 @@
       "descriptionAvailable": "Scarica il runner di ReelBolt per fare il render su un computer tuo. Il rendering sul tuo computer non usa crediti.",
       "descriptionSoon": "Il runner di ReelBolt, che fa il render su un computer tuo, è ancora in costruzione. Per ora non c'è nulla da scaricare."
     },
+    "download": {
+      "title": "Scarica la riga di comando e il runner desktop",
+      "descriptionAvailable": "Scarica la riga di comando di ReelBolt e il runner desktop dalle versioni pubbliche, per Windows e Linux. La riga di comando è disponibile anche per macOS.",
+      "descriptionSoon": "La riga di comando e il runner desktop di ReelBolt saranno scaricabili da qui. Per ora non è stato pubblicato nulla."
+    },
     "features": {
       "title": "Funzionalità: montaggio, grafiche, voce e b-roll",
       "description": "Montaggio automatico, editor di timeline e immagini, grafiche progettate, brand kit, narrazione e doppiaggi, b-roll generato, stanze di montaggio, Claude Code e sincronizzazione dei file."

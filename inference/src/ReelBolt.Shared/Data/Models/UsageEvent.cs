@@ -101,6 +101,12 @@ public class UsageEvent
     public decimal CostUsd { get; set; }
 
     /// <summary>
+    /// The provider list price of this unit in USD, written only while the free open beta runs, also for BYO rows
+    /// (whose <see cref="CostUsd"/> stays zero). Null when no price row knows the model or the beta was off.
+    /// </summary>
+    public decimal? EstimatedCostUsd { get; set; }
+
+    /// <summary>
     /// History only: the rate card row that priced an event recorded before the model catalog. Never written again;
     /// <see cref="PriceId"/> replaced it.
     /// </summary>

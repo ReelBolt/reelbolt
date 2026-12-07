@@ -152,6 +152,7 @@ export function buildPlaceOps(doc: EditTimeline, input: PlaceInput): PlaceResult
   const wantsCompanion = kind === 'video' && input.item.kind === 'video' && hasAudioStream(input.item) === true;
   const linkId = wantsCompanion ? input.newId() : null;
   if (linkId !== null) clip.linkId = linkId;
+  if (wantsCompanion) clip.audio = 'mix';
 
   const ops: EditOp[] = [];
   let trackName: string;

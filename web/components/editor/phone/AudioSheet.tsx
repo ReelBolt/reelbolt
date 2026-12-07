@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { Button, Slider, Text } from '@mantine/core';
-import { IconHeadphones, IconVolume, IconVolumeOff, IconWaveSine } from '@tabler/icons-react';
+import { IconEye, IconEyeOff, IconHeadphones, IconVolume, IconVolumeOff, IconWaveSine } from '@tabler/icons-react';
 import type { EditOp } from '@/lib/editing/engine';
 import type { EditTimeline, Track } from '@/lib/editing/types';
 import { FADER_MAX_DB, FADER_MIN_DB, FADER_RESET_DB, FADER_STEP_DB, formatFaderDb } from '@/lib/editing/audio/fader';
@@ -20,7 +20,7 @@ export interface AudioSheetProps {
   readOnly: boolean;
   actions: PhoneActions;
   flags: (track: Track) => { enabled: boolean; mute: boolean; solo: boolean; locked: boolean };
-  onToggle: (trackId: string, flag: 'mute' | 'solo') => void;
+  onToggle: (trackId: string, flag: 'mute' | 'solo' | 'enabled') => void;
   /** A batch of ops as ONE undo step. */
   onApply: (ops: readonly EditOp[], label: string) => boolean | void;
   /** The track fader: one op, one undo step. */
@@ -34,12 +34,42 @@ export interface AudioSheetProps {
   onSilenceTrim?: () => void;
 }
 
-function TrackRow({ track, readOnly, flags, onToggle, onGain }: { track: Track; readOnly: boolean; flags: { mute: boolean; solo: boolean }; onToggle: AudioSheetProps['onToggle']; onGain: AudioSheetProps['onGain'] }) {
+function VideoTrackRow({ track, readOnly, enabled, onToggle }: { track: Track; readOnly: boolean; enabled: boolean; onToggle: AudioSheetProps['onToggle'] }) {
+  const th = useT('editor-timeline.headers');
+  const enableLabel = enabled ? th('disable', { track: track.name }) : th('enable', { track: track.name });
+  return (
+    <div className={classes.audioTrack} data-testid={`phone-track-row-${track.id}`}>
+      <div className={classes.sheetRow}>
+        <Text size="sm" fw={600} className={classes.audioTrackName}>
+          {track.name}
+        </Text>
+        <Button
+          variant={enabled ? 'default' : 'light'}
+          color={enabled ? 'gray' : 'red'}
+          h={44}
+          px={10}
+          disabled={readOnly}
+          aria-pressed={!enabled}
+          aria-label={enableLabel}
+          leftSection={enabled ? <IconEye size={20} aria-hidden /> : <IconEyeOff size={20} aria-hidden />}
+          onClick={() => onToggle(track.id, 'enabled')}
+          data-testid={`phone-track-enable-${track.id}`}
+        >
+          {enableLabel}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function TrackRow({ track, readOnly, flags, onToggle, onGain }: { track: Track; readOnly: boolean; flags: { enabled: boolean; mute: boolean; solo: boolean }; onToggle: AudioSheetProps['onToggle']; onGain: AudioSheetProps['onGain'] }) {
   const tx = useT('editor.phone.audioSheet');
+  const th = useT('editor-timeline.headers');
   const stored = typeof track.gainDb?.value === 'number' ? track.gainDb.value : 0;
   const automated = Array.isArray(track.gainDb?.keys) && (track.gainDb?.keys?.length ?? 0) > 0;
   const [draft, setDraft] = useState<number | null>(null);
   const shown = draft ?? stored;
+  const enableLabel = flags.enabled ? th('disable', { track: track.name }) : th('enable', { track: track.name });
   return (
     <div className={classes.audioTrack} data-testid={`phone-audio-track-${track.id}`}>
       <div className={classes.sheetRow}>
@@ -53,6 +83,18 @@ function TrackRow({ track, readOnly, flags, onToggle, onGain }: { track: Track; 
           <IconHeadphones size={20} aria-hidden />
         </Button>
       </div>
+      <Button
+        variant={flags.enabled ? 'default' : 'light'}
+        color={flags.enabled ? 'gray' : 'red'}
+        h={44}
+        disabled={readOnly}
+        aria-pressed={!flags.enabled}
+        aria-label={enableLabel}
+        onClick={() => onToggle(track.id, 'enabled')}
+        data-testid={`phone-audio-enable-${track.id}`}
+      >
+        {enableLabel}
+      </Button>
       <Text size="xs" c="dimmed" data-testid={`phone-audio-gain-readout-${track.id}`}>
         {tx('volumeReadout', { value: formatFaderDb(shown), automated: automated ? 'yes' : 'no' })}
       </Text>
@@ -90,7 +132,7 @@ function TrackRow({ track, readOnly, flags, onToggle, onGain }: { track: Track; 
 export function AudioSheet({ doc, readOnly, actions, flags, onToggle, onApply, onGain, voiceover, projectId, selection = [], onSilenceTrim }: AudioSheetProps) {
   const tx = useT('editor.phone.audioSheet');
   const show = useHelperText();
-  const audioTracks = doc.tracks.filter((t) => t.kind === 'audio');
+  const tracks = doc.tracks;
   const [savedDuck, setSavedDuck] = useState(() => loadDuckConfig(doc.id));
   const duck = duckState(doc, savedDuck);
   const selectedId = actions.selection[0] ?? null;
@@ -168,12 +210,18 @@ export function AudioSheet({ doc, readOnly, actions, flags, onToggle, onApply, o
         <Text size="sm" fw={600}>
           {tx('tracks2')}
         </Text>
-        {audioTracks.length === 0 ? (
+        {tracks.length === 0 ? (
           <Text size="xs" c="dimmed" data-testid="phone-audio-empty">
             {tx('thereIsNoAudio')}
           </Text>
         ) : (
-          audioTracks.map((track) => <TrackRow key={track.id} track={track} readOnly={readOnly} flags={flags(track)} onToggle={onToggle} onGain={onGain} />)
+          tracks.map((track) =>
+            track.kind === 'audio' ? (
+              <TrackRow key={track.id} track={track} readOnly={readOnly} flags={flags(track)} onToggle={onToggle} onGain={onGain} />
+            ) : (
+              <VideoTrackRow key={track.id} track={track} readOnly={readOnly} enabled={flags(track).enabled} onToggle={onToggle} />
+            ),
+          )
         )}
       </section>
 

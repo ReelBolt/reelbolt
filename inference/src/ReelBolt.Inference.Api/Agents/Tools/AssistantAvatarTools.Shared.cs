@@ -1,3 +1,4 @@
+using ReelBolt.Inference.Api.Services.PublicApi;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
@@ -135,10 +136,11 @@ public sealed partial class AssistantAvatarTools
     internal const string PersonInAppMessage =
         "A person's avatar, and a variant of one, is made only by the user in the project's Avatars tab, with the person's consent. It cannot be done from here.";
 
-    private static string Err(string message, string? code = null)
+    private static string Err(string message, string? code = null, int? status = null)
     {
         JsonObject body = new() { ["error"] = message };
         if (code is not null) body["code"] = code;
+        ToolRefusalStatus.Report(status);
         return body.ToJsonString();
     }
 
@@ -149,8 +151,9 @@ public sealed partial class AssistantAvatarTools
     internal static string FromRefusal(AvatarRefusal refusal)
     {
         if (refusal.StatusCode == StatusCodes.Status404NotFound && refusal.Code == "not_found")
-            return Err(NotAvailableMessage, NotAvailableCode);
+            return Err(NotAvailableMessage, NotAvailableCode, StatusCodes.Status404NotFound);
 
+        ToolRefusalStatus.Report(refusal.StatusCode);
         JsonObject body = new() { ["error"] = refusal.Message, ["code"] = refusal.Code };
         if (refusal.Extra is { } extra)
         {
@@ -165,7 +168,7 @@ public sealed partial class AssistantAvatarTools
     }
 
     private string? EmailRefusal() =>
-        _currentUser?.EmailVerified == true ? null : Err(EmailVerificationGate.Message, EmailVerificationGate.ErrorCode);
+        _currentUser?.EmailVerified == true ? null : Err(EmailVerificationGate.Message, EmailVerificationGate.ErrorCode, StatusCodes.Status403Forbidden);
 
     /// <summary>The plan feature of <paramref name="kind"/> (<c>avatars</c> / <c>avatar_objects</c>), re-read on this call.</summary>
     private async Task<string?> PlanRefusalAsync(Project project, AvatarSubjectKind kind, CancellationToken ct)
@@ -174,9 +177,10 @@ public sealed partial class AssistantAvatarTools
             return null;
         OrganizationEntitlementSet set = await _entitlements.GetAsync(project.OrganizationId, ct);
         PlanGateViolation? violation = kind == AvatarSubjectKind.Object ? PlanGate.CheckAvatarObjects(set) : PlanGate.CheckAvatars(set);
-        return violation is null
-            ? null
-            : new JsonObject { ["error"] = violation.Message, ["code"] = violation.Code, ["feature"] = violation.Feature }.ToJsonString();
+        if (violation is null)
+            return null;
+        ToolRefusalStatus.Report(violation.StatusCode);
+        return new JsonObject { ["error"] = violation.Message, ["code"] = violation.Code, ["feature"] = violation.Feature }.ToJsonString();
     }
 
     // ------------------------------------------------------------------ the object statement
@@ -222,7 +226,7 @@ public sealed partial class AssistantAvatarTools
     /// </summary>
     private static bool StatementConfirmed(AssistantToolContext context, string locale, string? statement)
     {
-        if (context.Initiator == ExecutionInitiator.Mcp)
+        if (context.Initiator.IsAutomation())
             return AvatarObjectStatement.Matches(locale, statement);
 
         return context.ChatApproved
@@ -237,7 +241,7 @@ public sealed partial class AssistantAvatarTools
     /// asks for it, so a proposal does not.
     /// </summary>
     private static string? ProposalStatementRefusal(AssistantToolContext context, string locale, string? statement) =>
-        context.Initiator == ExecutionInitiator.Mcp && !AvatarObjectStatement.Matches(locale, statement)
+        context.Initiator.IsAutomation() && !AvatarObjectStatement.Matches(locale, statement)
             ? StatementRequired(locale, mcp: true)
             : null;
 
@@ -266,7 +270,7 @@ public sealed partial class AssistantAvatarTools
     }
 
     private static string MediaNotAllowedJson(AssistantToolContext context) => Err(
-        context.Initiator == ExecutionInitiator.Mcp
+        context.Initiator.IsAutomation()
             ? AssistantToolProvider.MediaEgressMcpMessage
             : "Sending the media for this one call was not approved on the card, so nothing was started. " + MediaEgressPermission.NotAllowedHereMessage,
         MediaNotAllowedCode);

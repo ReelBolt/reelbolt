@@ -29,6 +29,10 @@ page links to it rather than repeating it.
 unlimited, leaves the credit gate a no-op, and 404s the billing endpoints — so an install with no
 billing configured records usage but charges nobody.
 
+## Open beta mode
+
+With `OPEN_BETA_ENABLED=true` the usage ledger keeps recording and nothing is charged. Every `usage_events` row is still written with its units and `cost_usd`, so cost reporting is unchanged. The credit gate and the non-workflow charge service answer `Allowed` with the reason `OPEN_BETA` instead of `BILLING_DISABLED`, and they never reserve, settle or refund credits. The entitlement set comes from the `open-beta` plan for every organization (see "Open beta mode" in `docs/billing.md`). `GET /api/v1/billing/usage` is served with `mode: "openBeta"` and 0 credits charged. The flag cannot be combined with `BILLING_ENABLED=true`: the services refuse to start.
+
 ## Usage kinds: the billable units
 
 ReelBolt's usage taxonomy is the `UsageKind` enum in
@@ -1885,3 +1889,11 @@ Measurement only (shared-project-engine, phase 0); it changes no run, price, hol
 `infra/metering/agent-step-baseline.sql` is the read-only report over them (per agent type x template key x step type, cache hits excluded, p25/p50/p75; snapshot runs resolve to the definition they were started from), and `tools/agent-step-baseline/` runs it and prints candidate `StepUsageProfiles` entries for a person to review. Nothing edits the profile numbers automatically. The report is operator-only (it reads across all organizations and is never shown to a tenant), runs as an operator login that can read `usage_events`, `workflow_step_results`, `workflow_steps`, `workflow_definitions`, `workflow_executions` and `agent_definitions` (not `powerbi_ro`, which cannot read `workflow_steps` or `workflow_definitions`), in a read-only session, using the standard `PG*` environment and `~/.pgpass`, groups by step status and defaults to `Completed`. The facts cover Agent and room steps only; `input_chars` is the full prompt for an agent step and the input view for a room; an agent run that throws records nothing; a room's `model_calls` counts one per seat turn (a lower bound) and leaves `tool_call_count` null for seat-only rooms.
 
 Cached input per provider: the OpenAI SDK adapter fills `UsageDetails.CachedInputTokenCount` from `prompt_tokens_details.cached_tokens` only. DeepSeek's own top-level `prompt_cache_hit_tokens` is not read, so a DeepSeek response that carries only that field meters its cache hits as uncached input; Gemini's OpenAI-compatible endpoint is metered correctly exactly when it reports the standard nested field. `CachedInputUsageMappingTests` pins this; the billing path is unchanged.
+
+## Meter-only usage in the open beta
+
+While `OpenBeta:Enabled` is on, usage is still recorded but nothing is charged. `usage_events.estimated_cost_usd` (numeric(18,8), null) holds the provider list price of each unit, filled at write time by `UsageRecorder` from the price book by provider kind, model and variant. Bring-your-own rows get an estimate too (their `cost_usd` stays 0); a model with no price row leaves it null, and runner rows are not estimated.
+
+- `GET /api/v1/billing/summary` and `GET /api/v1/billing/usage` answer `{mode:"openBeta", charged:0, estimated:{usd,credits}, byProvider, byFeature, byDay, unpriced:{events,total}}` (summary covers the last 30 days). `byFeature` groups by usage source. Credits are USD times markup divided by the credit value. With the switch off the bodies are unchanged.
+- `WorkflowCostEstimator` returns the usual range with `Charged=false` and a `Note`; `BillingEnabled` stays false and the preflight never refuses.
+- `GET /api/v1/billing/admin/usage-overview?days=N` (platform admin only, 404 when the beta is off): per organization, platform-borne cost, storage GB-days, compute seconds, moderation cost, ASR seconds and cost, and estimated BYO spend.

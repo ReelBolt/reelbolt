@@ -112,16 +112,21 @@ public class OrgAgentModelsController : ControllerBase
         {
             return null;
         }
+        catch (NoProviderException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The Chat models this workspace may use, by capability id (the resolver's visibility rules).</summary>
     private async Task<Dictionary<Guid, ModelCapabilityView>> UsableChatModelsAsync(Guid orgId, bool byo, CancellationToken ct)
     {
+        bool platformOffered = !_resolver.RequiresOwnProviders;
         IQueryable<ModelCapability> all = _db.ModelCapabilities.IgnoreQueryFilters([InferenceApiDbContext.TenantFilterName]);
         List<ModelCapabilityView> rows = await all
             .AsNoTracking()
             .Where(c => c.Capability == InferenceProviderCapability.Chat && c.IsEnabled && c.Model.IsEnabled && c.Model.Provider.IsEnabled
-                        && (c.OrganizationId == null || (byo && c.OrganizationId == orgId)))
+                        && ((platformOffered && c.OrganizationId == null) || (byo && c.OrganizationId == orgId)))
             .Select(ModelCapabilityView.Projection)
             .ToListAsync(ct);
 

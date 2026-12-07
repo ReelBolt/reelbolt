@@ -91,7 +91,7 @@ public sealed class EditTimelineOpsApplier
 
     private static readonly Dictionary<string, string[]> Allowlist = new(StringComparer.Ordinal)
     {
-        ["mediaClip"] = ["name", "enabled", "playbackRate", "sourceIn", "gainDb", "transform", "crop", "reverse", "sourceRotation", "hold", "fadeInFrames", "fadeOutFrames", "assetRef", "grade", "mask", "keyer", "effects", "regionEffects", "stabilize", "reframe", "retimeQuality", "cornerPin", "channelMap", "linkId", "inputProfile", "blendMode", "intent", "speedRamp", "whips", "border", "purpose", "overlay"],
+        ["mediaClip"] = ["name", "enabled", "playbackRate", "sourceIn", "gainDb", "transform", "crop", "reverse", "sourceRotation", "hold", "fadeInFrames", "fadeOutFrames", "assetRef", "grade", "mask", "keyer", "effects", "regionEffects", "stabilize", "reframe", "retimeQuality", "cornerPin", "channelMap", "linkId", "inputProfile", "blendMode", "intent", "speedRamp", "whips", "border", "purpose", "overlay", "audio"],
         ["titleClip"] = ["name", "enabled", "text", "fontSize", "fontFamily", "color", "template", "position", "transform", "intent", "box", "sizePolicy", "legibilityFloor", "band", "subtext", "fadeMs"],
         ["generatorClip"] = ["name", "enabled", "generatorType", "generatorConfig", "intent", "opacity", "purpose"],
         ["insertClip"] = ["name", "enabled", "matte", "quad", "intent", "surface", "reflections", "plates"],
@@ -2311,6 +2311,9 @@ public sealed class EditTimelineOpsApplier
                 return;
             case "channelMap":
                 if (kind != JsonValueKind.String || !EditTimelineValidator.ChannelMaps.Contains(StrFromNode(value) ?? "")) Fail(key, "a channel map from the catalogue", value, op);
+                return;
+            case "audio":
+                if (kind != JsonValueKind.String || !EditTimelineValidator.AudioWords.Contains(StrFromNode(value) ?? "")) Fail(key, "a clip-audio word from the catalogue", value, op);
                 return;
             case "blendMode":
                 if (kind != JsonValueKind.String || !BlendModes.IsKnown(StrFromNode(value))) Fail(key, "a blend mode from the catalogue", value, op);

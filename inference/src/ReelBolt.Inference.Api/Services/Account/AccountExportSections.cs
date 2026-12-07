@@ -101,7 +101,9 @@ public static class AccountExportSections
         // The campaign a person's account is attributed to is recorded about them (from the consented
         // first-touch cookie, or from the parameters of their own signup link), so it is theirs to see.
         new("user_attribution", "signup-attribution.json",
-            "How you first reached ReelBolt, as recorded on your account: the source, the campaign values of the link you followed, the page you landed on, and how we learned it.")
+            "How you first reached ReelBolt, as recorded on your account: the source, the campaign values of the link you followed, the page you landed on, and how we learned it."),
+        new("affiliate_referrals", "partner-referral.json",
+            "If your account was referred by a partner: the partner's display name, the link code you came through and when you signed up.")
     ];
 
     /// <summary>Every table this export covers.</summary>

@@ -107,6 +107,13 @@ public static class FailureClassifier
         // StepExecutionContext.RecordFailure and wins over this table; the entries below are the
         // conservative platform reading (refund) for any path that reaches classification without it.
         ["SEGMENTATION_NO_PROVIDER"] = FailureClass.UserInput,
+        // NoProviderException (ReelBolt.Shared.Inference): the organization has no provider of a capability and the platform
+        // does not serve customers. The person adds their own key, so nothing is refunded as a platform fault.
+        ["NO_CHAT_PROVIDER"] = FailureClass.UserInput,
+        ["NO_VISION_PROVIDER"] = FailureClass.UserInput,
+        ["NO_EMBEDDING_PROVIDER"] = FailureClass.UserInput,
+        ["NO_PROVIDER"] = FailureClass.UserInput,
+        ["AVATAR_BUILD_ORGANIZATION_MISSING"] = FailureClass.UserInput,
         ["SEGMENTATION_EGRESS_UNAVAILABLE"] = FailureClass.PlatformInternal,
         ["TEAM_HOLD_UNKNOWN"] = FailureClass.PlatformInternal,
         ["TEAM_NO_CLEAN_REVISION"] = FailureClass.PlatformInternal,
@@ -425,7 +432,7 @@ public static class FailureClassifier
         // (auth, transport, a lost object). The author's reference was fine, so the step is refunded, and the step
         // answers one fixed sentence — the exception's own text never reaches the output.
         ["FRAME_INPUT_UNAVAILABLE"] = FailureClass.PlatformInternal,
-        ["NO_TRANSCRIPTION_PROVIDER"] = FailureClass.PlatformInternal,
+        ["NO_TRANSCRIPTION_PROVIDER"] = FailureClass.UserInput,
         ["NO_WORDS"] = FailureClass.PlatformInternal,
         ["NOT_SUBMITTED"] = FailureClass.PlatformInternal,
         // The video provider's price lookup (Higgsfield's oracle) could not answer right now: not the person's doing, retryable.
@@ -627,6 +634,7 @@ public static class FailureClassifier
         "COLOR_GRADE_ROOM",  // ditto
         "DAILIES_ROOM",      // ditto (issue #93 phase 4)
         "BILLING_DISABLED",  // CreditGate reservation reason
+        "OPEN_BETA",
         "NO_PLATFORM_COST",  // CreditGate reservation reason
         "GATE_UNAVAILABLE",  // CreditGate reservation reason
         "RUNNER_INTERNAL_TOKEN", // the gateway's shared service token: an env var name, never a failure code
@@ -684,6 +692,7 @@ public static class FailureClassifier
         null => FailureClass.PlatformInternal,
         CreditRefusalException refusal => refusal.FailureClass,
         Agents.Tools.AgentWorkflowException => FailureClass.UserInput,
+        ReelBolt.Shared.Inference.NoProviderException => FailureClass.UserInput,
         ReelBolt.Shared.Inference.LocalRunnerUnavailableException => FailureClass.ByoProviderError,
         Execution.RunClassChangedException => FailureClass.UserInput,
         OperationCanceledException => IsUserStop(cancellationReason)
@@ -772,6 +781,7 @@ public static class FailureClassifier
     {
         null => null,
         CreditRefusalException refusal => refusal.Code,
+        ReelBolt.Shared.Inference.NoProviderException noProvider => noProvider.Code,
         ReelBolt.WorkflowEngine.Services.Video.MediaStageLimitExceededException => ReelBolt.Shared.Workflows.VideoSourceLimits.TooLargeCode,
         IOException io when ReelBolt.WorkflowEngine.Services.Video.ScratchDiskGuard.IsDiskFull(io) => "SCRATCH_BUSY",
         _ => CodeFromMessage(exception.Message),

@@ -163,7 +163,8 @@ public sealed class ProjectFileIndexingConsumer : IConsumer<ProjectFileIndexingR
         }
 
         file.IndexingStatus = FileIndexingStatus.Processing;
-        file.IndexingError = null;
+        if (file.IndexingError != FileSummarizationService.NoVisionProviderCode)
+            file.IndexingError = null;
         await _db.SaveChangesAsync(context.CancellationToken);
 
         try
@@ -338,7 +339,8 @@ public sealed class ProjectFileIndexingConsumer : IConsumer<ProjectFileIndexingR
     private async Task MarkNotIndexedAsync(ProjectFile file, CancellationToken ct)
     {
         file.IndexingStatus = FileIndexingStatus.NotIndexed;
-        file.IndexingError = null;
+        if (file.IndexingError != FileSummarizationService.NoVisionProviderCode)
+            file.IndexingError = null;
         await _db.SaveChangesAsync(ct);
     }
 

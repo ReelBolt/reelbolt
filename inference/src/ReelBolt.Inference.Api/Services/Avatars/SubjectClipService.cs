@@ -708,6 +708,13 @@ public sealed class SubjectClipService : ISubjectClipService
             _logger.LogWarning(ex, "Resolving the picture model for a subject clip's still failed");
         }
 
+        if (still is null && _providers is { RequiresOwnProviders: true })
+        {
+            return AvatarRefusal.Conflict(
+                NoProviderException.CodeFor(InferenceProviderCapability.ImageEdit),
+                NoProviderException.MessageFor(InferenceProviderCapability.ImageEdit));
+        }
+
         if (still is null || still.Kind != InferenceProviderKind.FalAi)
         {
             return AvatarRefusal.Conflict(SubjectClipCodes.StillProviderMissing,

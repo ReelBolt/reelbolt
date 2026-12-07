@@ -1,0 +1,45 @@
+{
+  "openapi": "3.0.1",
+  "info": {"title": "Stub", "version": "1.0.0"},
+  "paths": {
+    "/api/public/v1/widgets": {
+      "get": {
+        "tags": ["Widgets"],
+        "x-required-scopes": ["widgets.read"],
+        "security": [{"ApiKey": []}],
+        "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer"}}],
+        "responses": {"200": {"description": "OK"}}
+      },
+      "post": {
+        "tags": ["Widgets"],
+        "x-required-scopes": ["widgets.write"],
+        "security": [{"ApiKey": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateWidget"}}}},
+        "responses": {"201": {"description": "Created"}}
+      }
+    },
+    "/api/public/v1/widgets/{widgetId}": {
+      "parameters": [{"name": "widgetId", "in": "path", "required": true, "schema": {"type": "string"}}],
+      "get": {
+        "tags": ["Widgets"],
+        "x-required-scopes": ["widgets.read"],
+        "responses": {"200": {"description": "OK"}}
+      },
+      "delete": {
+        "operationId": "RemoveWidget",
+        "tags": ["Widgets"],
+        "x-required-scopes": ["widgets.write"],
+        "responses": {"204": {"description": "Gone"}}
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CreateWidget": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {"name": {"type": "string"}, "settings": {"type": "object"}, "parent": {"$ref": "#/components/schemas/CreateWidget"}}
+      }
+    }
+  }
+}

@@ -543,3 +543,29 @@ func missingFileMessage() string {
 	}
 	return "no such file"
 }
+
+func TestLdflagsStampsTheMLDSAKeyOnlyWhenGiven(t *testing.T) {
+	priv, err := update.GenerateMLDSAKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	var out bytes.Buffer
+	args := []string{"-version", "1.0.0", "-current-key", "k:" + hex.EncodeToString(pub), "-mldsa-key", "pq:" + hex.EncodeToString(priv.PublicKey().Bytes())}
+	if err := cmdLdflags(args, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "ReleaseMLDSAKeyHex=pq:") {
+		t.Fatalf("not stamped: %s", out.String())
+	}
+	out.Reset()
+	if err := cmdLdflags(args[:4], &out); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "ReleaseMLDSAKeyHex") || strings.Contains(out.String(), "ReleaseRequireMLDSA") {
+		t.Fatalf("stamped without a key: %s", out.String())
+	}
+	if err := cmdLdflags(append(args[:4:4], "-mldsa-key", "pq:abcd"), &out); err == nil {
+		t.Fatal("a malformed key was accepted")
+	}
+}

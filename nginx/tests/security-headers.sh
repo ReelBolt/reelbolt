@@ -70,7 +70,7 @@ docker build -q --network host -t "$TAG" "$DIR" >/dev/null
 docker network create "$NET" >/dev/null
 # An upstream that sends its OWN copies of the headers nginx owns, with values nginx must replace, plus an
 # enforced CSP of its own (the API does this on file responses) that must reach the client untouched.
-docker run -d --name "$ECHO" --network "$NET" nginx:1.31.9-alpine sh -c '
+docker run -d --name "$ECHO" --network "$NET" nginx:1.31.10-alpine sh -c '
     printf "%s\n" "server { listen 8080; default_type text/plain; absolute_redirect off; client_max_body_size 0;" \
       "add_header X-Content-Type-Options nosniff always;" \
       "add_header X-Frame-Options SAMEORIGIN always;" \

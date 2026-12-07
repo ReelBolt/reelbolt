@@ -55,6 +55,7 @@ export interface PhoneActionsDeps {
 export function usePhoneActions(deps: PhoneActionsDeps): PhoneActions {
   const tx = useT('editor.phone.usePhoneActions');
   const te = useT('editor-timeline.eventsLane');
+  const tc = useT('editor.phone.clipSheet');
   const { showRefusalMessage } = useRefusalToast();
   const { store, doc, ui, readOnly, editing, split, nudge, extractAudio, undo, addMarker, setInOut, selectMode, setSelectMode, sourceSizeFor, openSounds } = deps;
 
@@ -217,6 +218,18 @@ export function usePhoneActions(deps: PhoneActionsDeps): PhoneActions {
         if (!r.ok) return r.reason;
         return dispatchOps(r.ops, r.label);
       },
+      setAudioMute: (muted: boolean) => {
+        const s = store.getState();
+        const id = s.ui.selection[0];
+        if (!id) return tx('selectAClipFirst4');
+        const own = s.doc.tracks.flatMap((t) => t.items.map((item) => ({ item, kind: t.kind }))).find((x) => x.item.id === id);
+        const partner = own?.kind === 'audio' ? null : groupOf(s.doc, id).find((m) => m.track.kind === 'audio' && m.item.type === 'mediaClip');
+        const target = own?.kind === 'audio' ? id : (partner?.item.id ?? id);
+        const targetTrack = s.doc.tracks.find((t) => t.items.some((i) => i.id === target));
+        const problem = dispatchOps([{ type: 'setProperty', itemId: target, key: 'audio', value: muted ? 'muted' : 'mix' }], muted ? tc('mute') : tc('unmute'));
+        if (problem || muted || !targetTrack?.mute) return problem;
+        return dispatchOps([{ type: 'setTrackProperty', trackId: targetTrack.id, key: 'mute', value: false }], tc('unmute'));
+      },
       events: {
         store,
         doc,
@@ -319,6 +332,6 @@ export function usePhoneActions(deps: PhoneActionsDeps): PhoneActions {
           }
         : undefined,
     }),
-    [lookState, lookTargetHdr, lookTarget, titleClip, sheetInfo, sheetClip, sourceSizeFor, run, ui.gradeBypass, readOnly, doc.settings.rate, ui.selection, ui.snapping, ui.trimMode, clip, canSplit, selectMode, setSelectMode, store, editing, addMarker, split, withUndo, nudge, isLocked, dispatchOps, extractAudio, setInOut, linkOptions, tx, te, openSounds, showRefusalMessage],
+    [lookState, lookTargetHdr, lookTarget, titleClip, sheetInfo, sheetClip, sourceSizeFor, run, ui.gradeBypass, readOnly, doc.settings.rate, ui.selection, ui.snapping, ui.trimMode, clip, canSplit, selectMode, setSelectMode, store, editing, addMarker, split, withUndo, nudge, isLocked, dispatchOps, extractAudio, setInOut, linkOptions, tx, te, tc, openSounds, showRefusalMessage],
   );
 }

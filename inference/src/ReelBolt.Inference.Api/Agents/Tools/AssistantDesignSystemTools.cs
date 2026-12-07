@@ -1357,13 +1357,13 @@ public sealed class AssistantDesignSystemTools
         };
     }
 
-    private static string? ColorAt(JsonObject document, string path)
+    internal static string? ColorAt(JsonObject document, string path)
     {
         JsonObject? token = DesignDocument.FindToken(document, path);
         return (token?["$value"] as JsonObject)?["hex"]?.GetValue<string>();
     }
 
-    private static string? FontAt(JsonObject document, string path)
+    internal static string? FontAt(JsonObject document, string path)
     {
         JsonObject? token = DesignDocument.FindToken(document, path);
         return (token?["$value"] as JsonArray) is { Count: > 0 } families
@@ -1371,7 +1371,7 @@ public sealed class AssistantDesignSystemTools
             : null;
     }
 
-    private static IEnumerable<string> Taglines(JsonObject document)
+    internal static IEnumerable<string> Taglines(JsonObject document)
     {
         if (document["voice"] is not JsonObject voice || voice["taglines"] is not JsonArray taglines)
             return [];

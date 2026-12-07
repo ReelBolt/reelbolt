@@ -331,6 +331,12 @@ public static class AvatarBuildCodes
     /// <summary>The job could not go on for a reason of ours (refunded).</summary>
     public const string BuildFailed = "AVATAR_BUILD_FAILED";
 
+    /// <summary>The job has no organization, so no provider may be used for it; it is failed, never run, never charged.</summary>
+    public const string OrganizationMissing = "AVATAR_BUILD_ORGANIZATION_MISSING";
+
+    /// <summary>What the member sees when <see cref="OrganizationMissing"/> ended the job.</summary>
+    public const string OrganizationMissingMessage = "This avatar could not be built because it is not linked to a workspace. Ask for the avatar again from the Avatars tab.";
+
     /// <summary>The member cancelled it.</summary>
     public const string Cancelled = "CANCELLED";
 

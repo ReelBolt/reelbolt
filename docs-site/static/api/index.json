@@ -1,0 +1,1864 @@
+{
+  "version": 1,
+  "generatedFrom": "sha256:977c045987d8aa6699b90843a9683e40c456cc69b54d5d488d57f07f1e1eb642",
+  "operations": [
+    {
+      "name": "agents.list",
+      "command": "reelbolt api call agents.list",
+      "summary": "Agents list",
+      "method": "GET",
+      "path": "/api/public/v1/agents",
+      "scopes": [
+        "workflows.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "avatarLibrary.list",
+      "command": "reelbolt api call avatarLibrary.list",
+      "summary": "AvatarLibrary list",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/avatar-library",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "files.content.get",
+      "command": "reelbolt api call files.content.get",
+      "summary": "Files content get",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/files/{fileId}/content",
+      "scopes": [
+        "files.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "files.content.replace",
+      "command": "reelbolt api call files.content.replace",
+      "summary": "Files content replace",
+      "method": "PUT",
+      "path": "/api/public/v1/projects/{projectId}/files/{fileId}/content",
+      "scopes": [
+        "files.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "files.content.update",
+      "command": "reelbolt api call files.content.update",
+      "summary": "Files content update",
+      "method": "PATCH",
+      "path": "/api/public/v1/projects/{projectId}/files/{fileId}/content",
+      "scopes": [
+        "files.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "files.delete",
+      "command": "reelbolt api call files.delete",
+      "summary": "Files delete",
+      "method": "DELETE",
+      "path": "/api/public/v1/projects/{projectId}/files/{fileId}",
+      "scopes": [
+        "files.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "files.download-link.get",
+      "command": "reelbolt api call files.download-link.get",
+      "summary": "Files download link get",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/files/{fileId}/download-link",
+      "scopes": [
+        "files.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "files.get",
+      "command": "reelbolt api call files.get",
+      "summary": "Files get",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/files/{fileId}",
+      "scopes": [
+        "files.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "files.import",
+      "command": "reelbolt api call files.import",
+      "summary": "Files import",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/files/import",
+      "scopes": [
+        "files.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "files.lines.append",
+      "command": "reelbolt api call files.lines.append",
+      "summary": "Files lines append",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/files/{fileId}/lines",
+      "scopes": [
+        "files.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "files.lines.list",
+      "command": "reelbolt api call files.lines.list",
+      "summary": "Files lines list",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/files/{fileId}/lines",
+      "scopes": [
+        "files.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "files.list",
+      "command": "reelbolt api call files.list",
+      "summary": "Files list",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/files",
+      "scopes": [
+        "files.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "files.outline.get",
+      "command": "reelbolt api call files.outline.get",
+      "summary": "Files outline get",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/files/{fileId}/outline",
+      "scopes": [
+        "files.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "files.pictureUsage",
+      "command": "reelbolt api call files.pictureUsage",
+      "summary": "Files pictureUsage",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/files/{fileId}/picture-usage",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "files.text.create",
+      "command": "reelbolt api call files.text.create",
+      "summary": "Files text create",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/files/text",
+      "scopes": [
+        "files.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "files.uploads.complete",
+      "command": "reelbolt api call files.uploads.complete",
+      "summary": "Files uploads complete",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/files/uploads/{uploadId}/complete",
+      "scopes": [
+        "files.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "files.uploads.create",
+      "command": "reelbolt api call files.uploads.create",
+      "summary": "Files uploads create",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/files/uploads",
+      "scopes": [
+        "files.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "marketplace.recipes.get",
+      "command": "reelbolt api call marketplace.recipes.get",
+      "summary": "Marketplace recipes get",
+      "method": "GET",
+      "path": "/api/public/v1/marketplace/recipes/{recipeId}",
+      "scopes": [
+        "workflows.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "marketplace.recipes.list",
+      "command": "reelbolt api call marketplace.recipes.list",
+      "summary": "Marketplace recipes list",
+      "method": "GET",
+      "path": "/api/public/v1/marketplace/recipes",
+      "scopes": [
+        "workflows.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "me.get",
+      "command": "reelbolt api call me.get",
+      "summary": "Me get",
+      "method": "GET",
+      "path": "/api/public/v1/me",
+      "scopes": [],
+      "docs": ""
+    },
+    {
+      "name": "media.analysis.get",
+      "command": "reelbolt api call media.analysis.get",
+      "summary": "Media analysis get",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/media/{mediaRef}/analysis/{kind}",
+      "scopes": [
+        "files.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "media.beats",
+      "command": "reelbolt api call media.beats",
+      "summary": "Media beats",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/media/{mediaRef}/beats",
+      "scopes": [
+        "files.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "media.events.list",
+      "command": "reelbolt api call media.events.list",
+      "summary": "Media events list",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/media/video-events",
+      "scopes": [
+        "files.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "media.events.window",
+      "command": "reelbolt api call media.events.window",
+      "summary": "Media events window",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/media/video-events/window",
+      "scopes": [
+        "files.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "media.transcript.get",
+      "command": "reelbolt api call media.transcript.get",
+      "summary": "Media transcript get",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/media/{mediaRef}/transcript",
+      "scopes": [
+        "files.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "oauth.device.code.create",
+      "command": "reelbolt api call oauth.device.code.create",
+      "summary": "Oauth device code create",
+      "method": "POST",
+      "path": "/api/public/v1/oauth/device/code",
+      "scopes": [],
+      "docs": ""
+    },
+    {
+      "name": "oauth.revoke.create",
+      "command": "reelbolt api call oauth.revoke.create",
+      "summary": "Oauth revoke create",
+      "method": "POST",
+      "path": "/api/public/v1/oauth/revoke",
+      "scopes": [],
+      "docs": ""
+    },
+    {
+      "name": "oauth.token.create",
+      "command": "reelbolt api call oauth.token.create",
+      "summary": "Oauth token create",
+      "method": "POST",
+      "path": "/api/public/v1/oauth/token",
+      "scopes": [],
+      "docs": ""
+    },
+    {
+      "name": "outputs.link",
+      "command": "reelbolt api call outputs.link",
+      "summary": "Outputs link",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/outputs/{stepResultId}/link",
+      "scopes": [
+        "outputs.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.canvas.update",
+      "command": "reelbolt api call pictureDocuments.canvas.update",
+      "summary": "PictureDocuments canvas update",
+      "method": "PATCH",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.check",
+      "command": "reelbolt api call pictureDocuments.check",
+      "summary": "PictureDocuments check",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/check",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.create",
+      "command": "reelbolt api call pictureDocuments.create",
+      "summary": "PictureDocuments create",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.delete",
+      "command": "reelbolt api call pictureDocuments.delete",
+      "summary": "PictureDocuments delete",
+      "method": "DELETE",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.duplicate",
+      "command": "reelbolt api call pictureDocuments.duplicate",
+      "summary": "PictureDocuments duplicate",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/duplicate",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.exports.create",
+      "command": "reelbolt api call pictureDocuments.exports.create",
+      "summary": "PictureDocuments exports create",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/exports",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.exports.list",
+      "command": "reelbolt api call pictureDocuments.exports.list",
+      "summary": "PictureDocuments exports list",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/exports",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.get",
+      "command": "reelbolt api call pictureDocuments.get",
+      "summary": "PictureDocuments get",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.graphics.create",
+      "command": "reelbolt api call pictureDocuments.graphics.create",
+      "summary": "PictureDocuments graphics create",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/graphics",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.graphics.get",
+      "command": "reelbolt api call pictureDocuments.graphics.get",
+      "summary": "PictureDocuments graphics get",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/graphics/{graphicId}",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.graphics.quote",
+      "command": "reelbolt api call pictureDocuments.graphics.quote",
+      "summary": "PictureDocuments graphics quote",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/graphics/quote",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.layers.addFromFile",
+      "command": "reelbolt api call pictureDocuments.layers.addFromFile",
+      "summary": "PictureDocuments layers addFromFile",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/layers/from-file",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.layers.addText",
+      "command": "reelbolt api call pictureDocuments.layers.addText",
+      "summary": "PictureDocuments layers addText",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/layers/text",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.layers.delete",
+      "command": "reelbolt api call pictureDocuments.layers.delete",
+      "summary": "PictureDocuments layers delete",
+      "method": "DELETE",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/layers/{layerId}",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.layers.deleteMany",
+      "command": "reelbolt api call pictureDocuments.layers.deleteMany",
+      "summary": "PictureDocuments layers deleteMany",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/layers/delete",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.layers.edit",
+      "command": "reelbolt api call pictureDocuments.layers.edit",
+      "summary": "PictureDocuments layers edit",
+      "method": "PATCH",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/layers/{layerId}",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.layers.image",
+      "command": "reelbolt api call pictureDocuments.layers.image",
+      "summary": "PictureDocuments layers image",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/layers/{layerId}/image",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.layers.matte.delete",
+      "command": "reelbolt api call pictureDocuments.layers.matte.delete",
+      "summary": "PictureDocuments layers matte delete",
+      "method": "DELETE",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/layers/{layerId}/matte",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.layers.matte.set",
+      "command": "reelbolt api call pictureDocuments.layers.matte.set",
+      "summary": "PictureDocuments layers matte set",
+      "method": "PUT",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/layers/{layerId}/matte",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.list",
+      "command": "reelbolt api call pictureDocuments.list",
+      "summary": "PictureDocuments list",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.look",
+      "command": "reelbolt api call pictureDocuments.look",
+      "summary": "PictureDocuments look",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/look",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.operations.quote",
+      "command": "reelbolt api call pictureDocuments.operations.quote",
+      "summary": "PictureDocuments operations quote",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/operations/quote",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.operations.run",
+      "command": "reelbolt api call pictureDocuments.operations.run",
+      "summary": "PictureDocuments operations run",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/operations",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.ops.apply",
+      "command": "reelbolt api call pictureDocuments.ops.apply",
+      "summary": "PictureDocuments ops apply",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/ops",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.subjects.cutOut",
+      "command": "reelbolt api call pictureDocuments.subjects.cutOut",
+      "summary": "PictureDocuments subjects cutOut",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/subjects",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.subjects.quote",
+      "command": "reelbolt api call pictureDocuments.subjects.quote",
+      "summary": "PictureDocuments subjects quote",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/subjects/quote",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pictureDocuments.tools",
+      "command": "reelbolt api call pictureDocuments.tools",
+      "summary": "PictureDocuments tools",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/picture-documents/{documentId}/tools",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "project-folders.create",
+      "command": "reelbolt api call project-folders.create",
+      "summary": "Project folders create",
+      "method": "POST",
+      "path": "/api/public/v1/project-folders",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "project-folders.list",
+      "command": "reelbolt api call project-folders.list",
+      "summary": "Project folders list",
+      "method": "GET",
+      "path": "/api/public/v1/project-folders",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "project-tags.create",
+      "command": "reelbolt api call project-tags.create",
+      "summary": "Project tags create",
+      "method": "POST",
+      "path": "/api/public/v1/project-tags",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "project-tags.list",
+      "command": "reelbolt api call project-tags.list",
+      "summary": "Project tags list",
+      "method": "GET",
+      "path": "/api/public/v1/project-tags",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.avatars.createObject",
+      "command": "reelbolt api call projects.avatars.createObject",
+      "summary": "Projects avatars createObject",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/avatars/objects",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.avatars.extractObject",
+      "command": "reelbolt api call projects.avatars.extractObject",
+      "summary": "Projects avatars extractObject",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/avatars/extract-object",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.avatars.extractObject.estimate",
+      "command": "reelbolt api call projects.avatars.extractObject.estimate",
+      "summary": "Projects avatars extractObject estimate",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/avatars/extract-object/estimate",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.avatars.import",
+      "command": "reelbolt api call projects.avatars.import",
+      "summary": "Projects avatars import",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/avatars/import",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.avatars.list",
+      "command": "reelbolt api call projects.avatars.list",
+      "summary": "Projects avatars list",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/avatars",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.avatars.variants.create",
+      "command": "reelbolt api call projects.avatars.variants.create",
+      "summary": "Projects avatars variants create",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/avatars/{avatarId}/variants",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.avatars.variants.estimate",
+      "command": "reelbolt api call projects.avatars.variants.estimate",
+      "summary": "Projects avatars variants estimate",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/avatars/{avatarId}/variants/estimate",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.changes.get",
+      "command": "reelbolt api call projects.changes.get",
+      "summary": "Projects changes get",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/versions/{fromVersion}/changes",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.create",
+      "command": "reelbolt api call projects.create",
+      "summary": "Projects create",
+      "method": "POST",
+      "path": "/api/public/v1/projects",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.delete",
+      "command": "reelbolt api call projects.delete",
+      "summary": "Projects delete",
+      "method": "DELETE",
+      "path": "/api/public/v1/projects/{projectId}",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.designSystem.changes.decide",
+      "command": "reelbolt api call projects.designSystem.changes.decide",
+      "summary": "Projects designSystem changes decide",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/design-system/changes/{changeId}/decision",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.designSystem.changes.list",
+      "command": "reelbolt api call projects.designSystem.changes.list",
+      "summary": "Projects designSystem changes list",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/design-system/changes",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.designSystem.get",
+      "command": "reelbolt api call projects.designSystem.get",
+      "summary": "Projects designSystem get",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/design-system",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.designSystem.save",
+      "command": "reelbolt api call projects.designSystem.save",
+      "summary": "Projects designSystem save",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/design-system/drafts",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.get",
+      "command": "reelbolt api call projects.get",
+      "summary": "Projects get",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.list",
+      "command": "reelbolt api call projects.list",
+      "summary": "Projects list",
+      "method": "GET",
+      "path": "/api/public/v1/projects",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.marketplaceCopies.create",
+      "command": "reelbolt api call projects.marketplaceCopies.create",
+      "summary": "Projects marketplaceCopies create",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/marketplace-copies",
+      "scopes": [
+        "workflows.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.media.cleanup",
+      "command": "reelbolt api call projects.media.cleanup",
+      "summary": "Projects media cleanup",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/media/{mediaRef}/audio-cleanup",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.media.cleanup.estimate",
+      "command": "reelbolt api call projects.media.cleanup.estimate",
+      "summary": "Projects media cleanup estimate",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/media/{mediaRef}/audio-cleanup/estimate",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.media.enhance",
+      "command": "reelbolt api call projects.media.enhance",
+      "summary": "Projects media enhance",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/media/{mediaRef}/video-enhance",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.media.enhance.estimate",
+      "command": "reelbolt api call projects.media.enhance.estimate",
+      "summary": "Projects media enhance estimate",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/media/{mediaRef}/video-enhance/estimate",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.organization.set",
+      "command": "reelbolt api call projects.organization.set",
+      "summary": "Projects organization set",
+      "method": "PUT",
+      "path": "/api/public/v1/projects/{projectId}/organization",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.postText.estimate",
+      "command": "reelbolt api call projects.postText.estimate",
+      "summary": "Projects postText estimate",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/post-text/estimate",
+      "scopes": [
+        "runs.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.postText.write",
+      "command": "reelbolt api call projects.postText.write",
+      "summary": "Projects postText write",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/post-text",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.readiness",
+      "command": "reelbolt api call projects.readiness",
+      "summary": "Projects readiness",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/readiness",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.subjectClips.create",
+      "command": "reelbolt api call projects.subjectClips.create",
+      "summary": "Projects subjectClips create",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/subject-clips",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.subjectClips.estimate",
+      "command": "reelbolt api call projects.subjectClips.estimate",
+      "summary": "Projects subjectClips estimate",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/subject-clips/estimate",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.subjectClips.get",
+      "command": "reelbolt api call projects.subjectClips.get",
+      "summary": "Projects subjectClips get",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/subject-clips/{executionId}",
+      "scopes": [
+        "runs.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.update",
+      "command": "reelbolt api call projects.update",
+      "summary": "Projects update",
+      "method": "PATCH",
+      "path": "/api/public/v1/projects/{projectId}",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.versions.create",
+      "command": "reelbolt api call projects.versions.create",
+      "summary": "Projects versions create",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/versions",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.versions.list",
+      "command": "reelbolt api call projects.versions.list",
+      "summary": "Projects versions list",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/versions",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.versions.restore",
+      "command": "reelbolt api call projects.versions.restore",
+      "summary": "Projects versions restore",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/versions/{versionNumber}/restore",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.voices.addLibrary",
+      "command": "reelbolt api call projects.voices.addLibrary",
+      "summary": "Projects voices addLibrary",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/voices",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "projects.voices.list",
+      "command": "reelbolt api call projects.voices.list",
+      "summary": "Projects voices list",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/voices",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "pronunciations.replace",
+      "command": "reelbolt api call pronunciations.replace",
+      "summary": "Pronunciations replace",
+      "method": "PUT",
+      "path": "/api/public/v1/projects/{projectId}/pronunciations/{term}",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "run-requests.cancel",
+      "command": "reelbolt api call run-requests.cancel",
+      "summary": "Run requests cancel",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/run-requests/{requestId}/cancel",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "run-requests.get",
+      "command": "reelbolt api call run-requests.get",
+      "summary": "Run requests get",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/run-requests/{requestId}",
+      "scopes": [
+        "runs.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "run-requests.list",
+      "command": "reelbolt api call run-requests.list",
+      "summary": "Run requests list",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/run-requests",
+      "scopes": [
+        "runs.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "runs.changeOptions",
+      "command": "reelbolt api call runs.changeOptions",
+      "summary": "Runs changeOptions",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/runs/{runId}/change-capabilities",
+      "scopes": [
+        "runs.read"
+      ],
+      "docs": "/docs/api/runs"
+    },
+    {
+      "name": "runs.changeRequests.create",
+      "command": "reelbolt api call runs.changeRequests.create",
+      "summary": "Runs changeRequests create",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/runs/{runId}/change-requests",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": "/docs/api/runs"
+    },
+    {
+      "name": "runs.changeRequests.estimate",
+      "command": "reelbolt api call runs.changeRequests.estimate",
+      "summary": "Runs changeRequests estimate",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/runs/{runId}/change-requests/estimate",
+      "scopes": [
+        "runs.read"
+      ],
+      "docs": "/docs/api/runs"
+    },
+    {
+      "name": "runs.changeRequests.list",
+      "command": "reelbolt api call runs.changeRequests.list",
+      "summary": "Runs changeRequests list",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/runs/{runId}/change-requests",
+      "scopes": [
+        "runs.read"
+      ],
+      "docs": "/docs/api/runs"
+    },
+    {
+      "name": "runs.estimate",
+      "command": "reelbolt api call runs.estimate",
+      "summary": "Runs estimate",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/workflows/{workflowId}/estimate",
+      "scopes": [
+        "runs.read"
+      ],
+      "docs": "/docs/api/runs"
+    },
+    {
+      "name": "runs.get",
+      "command": "reelbolt api call runs.get",
+      "summary": "Runs get",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/runs/{runId}",
+      "scopes": [
+        "runs.read"
+      ],
+      "docs": "/docs/api/runs"
+    },
+    {
+      "name": "runs.list",
+      "command": "reelbolt api call runs.list",
+      "summary": "Runs list",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/runs",
+      "scopes": [
+        "runs.read"
+      ],
+      "docs": "/docs/api/runs"
+    },
+    {
+      "name": "runs.outputs",
+      "command": "reelbolt api call runs.outputs",
+      "summary": "Runs outputs",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/runs/{runId}/outputs",
+      "scopes": [
+        "outputs.read"
+      ],
+      "docs": "/docs/api/runs"
+    },
+    {
+      "name": "runs.resume",
+      "command": "reelbolt api call runs.resume",
+      "summary": "Runs resume",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/runs/{runId}/resume",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": "/docs/api/runs"
+    },
+    {
+      "name": "runs.retry",
+      "command": "reelbolt api call runs.retry",
+      "summary": "Runs retry",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/runs/{runId}/retry",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": "/docs/api/runs"
+    },
+    {
+      "name": "runs.revisions.create",
+      "command": "reelbolt api call runs.revisions.create",
+      "summary": "Runs revisions create",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/runs/{runId}/revisions",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": "/docs/api/runs"
+    },
+    {
+      "name": "runs.revisions.estimate",
+      "command": "reelbolt api call runs.revisions.estimate",
+      "summary": "Runs revisions estimate",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/runs/{runId}/revisions/estimate",
+      "scopes": [
+        "runs.read"
+      ],
+      "docs": "/docs/api/runs"
+    },
+    {
+      "name": "runs.revisions.list",
+      "command": "reelbolt api call runs.revisions.list",
+      "summary": "Runs revisions list",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/runs/{runId}/revisions",
+      "scopes": [
+        "runs.read"
+      ],
+      "docs": "/docs/api/runs"
+    },
+    {
+      "name": "runs.start",
+      "command": "reelbolt api call runs.start",
+      "summary": "Runs start",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/workflows/{workflowId}/runs",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": "/docs/api/runs"
+    },
+    {
+      "name": "runs.stop",
+      "command": "reelbolt api call runs.stop",
+      "summary": "Runs stop",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/runs/{runId}/stop",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": "/docs/api/runs"
+    },
+    {
+      "name": "socialAccounts.list",
+      "command": "reelbolt api call socialAccounts.list",
+      "summary": "SocialAccounts list",
+      "method": "GET",
+      "path": "/api/public/v1/social-accounts",
+      "scopes": [
+        "social.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "socialPosts.list",
+      "command": "reelbolt api call socialPosts.list",
+      "summary": "SocialPosts list",
+      "method": "GET",
+      "path": "/api/public/v1/social-posts",
+      "scopes": [
+        "social.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "socialPosts.performance",
+      "command": "reelbolt api call socialPosts.performance",
+      "summary": "SocialPosts performance",
+      "method": "GET",
+      "path": "/api/public/v1/social-posts/performance",
+      "scopes": [
+        "social.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "sound-effects.create",
+      "command": "reelbolt api call sound-effects.create",
+      "summary": "Sound effects create",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/sound-effects",
+      "scopes": [
+        "files.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "sound-effects.list",
+      "command": "reelbolt api call sound-effects.list",
+      "summary": "Sound effects list",
+      "method": "GET",
+      "path": "/api/public/v1/sound-effects",
+      "scopes": [
+        "files.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "steps.catalog",
+      "command": "reelbolt api call steps.catalog",
+      "summary": "Steps catalog",
+      "method": "GET",
+      "path": "/api/public/v1/step-catalog",
+      "scopes": [
+        "workflows.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "steps.schemas",
+      "command": "reelbolt api call steps.schemas",
+      "summary": "Steps schemas",
+      "method": "GET",
+      "path": "/api/public/v1/step-schemas",
+      "scopes": [
+        "workflows.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "styles.list",
+      "command": "reelbolt api call styles.list",
+      "summary": "Styles list",
+      "method": "GET",
+      "path": "/api/public/v1/styles",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "styles.save",
+      "command": "reelbolt api call styles.save",
+      "summary": "Styles save",
+      "method": "POST",
+      "path": "/api/public/v1/styles",
+      "scopes": [
+        "projects.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "templates.get",
+      "command": "reelbolt api call templates.get",
+      "summary": "Templates get",
+      "method": "GET",
+      "path": "/api/public/v1/templates/{templateKey}",
+      "scopes": [
+        "workflows.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "templates.list",
+      "command": "reelbolt api call templates.list",
+      "summary": "Templates list",
+      "method": "GET",
+      "path": "/api/public/v1/templates",
+      "scopes": [
+        "workflows.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "timelines.changes.apply",
+      "command": "reelbolt api call timelines.changes.apply",
+      "summary": "Timelines changes apply",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/timelines/{timelineId}/changes/apply",
+      "scopes": [
+        "timelines.write"
+      ],
+      "docs": "/docs/api/timelines"
+    },
+    {
+      "name": "timelines.changes.list",
+      "command": "reelbolt api call timelines.changes.list",
+      "summary": "Timelines changes list",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/timelines/{timelineId}/changes",
+      "scopes": [
+        "timelines.read"
+      ],
+      "docs": "/docs/api/timelines"
+    },
+    {
+      "name": "timelines.changes.reject",
+      "command": "reelbolt api call timelines.changes.reject",
+      "summary": "Timelines changes reject",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/timelines/{timelineId}/changes/reject",
+      "scopes": [
+        "timelines.write"
+      ],
+      "docs": "/docs/api/timelines"
+    },
+    {
+      "name": "timelines.check",
+      "command": "reelbolt api call timelines.check",
+      "summary": "Timelines check",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/timelines/{timelineId}/check",
+      "scopes": [
+        "timelines.read"
+      ],
+      "docs": "/docs/api/timelines"
+    },
+    {
+      "name": "timelines.create",
+      "command": "reelbolt api call timelines.create",
+      "summary": "Timelines create",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/timelines",
+      "scopes": [
+        "timelines.write"
+      ],
+      "docs": "/docs/api/timelines"
+    },
+    {
+      "name": "timelines.createFromRun",
+      "command": "reelbolt api call timelines.createFromRun",
+      "summary": "Timelines createFromRun",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/timelines/from-run",
+      "scopes": [
+        "timelines.write"
+      ],
+      "docs": "/docs/api/timelines"
+    },
+    {
+      "name": "timelines.follow",
+      "command": "reelbolt api call timelines.follow",
+      "summary": "Timelines follow",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/timelines/{timelineId}/follow",
+      "scopes": [
+        "timelines.write"
+      ],
+      "docs": "/docs/api/timelines"
+    },
+    {
+      "name": "timelines.get",
+      "command": "reelbolt api call timelines.get",
+      "summary": "Timelines get",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/timelines/{timelineId}",
+      "scopes": [
+        "timelines.read"
+      ],
+      "docs": "/docs/api/timelines"
+    },
+    {
+      "name": "timelines.items.get",
+      "command": "reelbolt api call timelines.items.get",
+      "summary": "Timelines items get",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/timelines/{timelineId}/items/{itemId}",
+      "scopes": [
+        "timelines.read"
+      ],
+      "docs": "/docs/api/timelines"
+    },
+    {
+      "name": "timelines.objectEffects.create",
+      "command": "reelbolt api call timelines.objectEffects.create",
+      "summary": "Timelines objectEffects create",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/timelines/{timelineId}/object-effects",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": "/docs/api/timelines"
+    },
+    {
+      "name": "timelines.objectEffects.estimate",
+      "command": "reelbolt api call timelines.objectEffects.estimate",
+      "summary": "Timelines objectEffects estimate",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/timelines/{timelineId}/object-effects/estimate",
+      "scopes": [
+        "runs.execute"
+      ],
+      "docs": "/docs/api/timelines"
+    },
+    {
+      "name": "timelines.ops.apply",
+      "command": "reelbolt api call timelines.ops.apply",
+      "summary": "Timelines ops apply",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/timelines/{timelineId}/ops",
+      "scopes": [
+        "timelines.write"
+      ],
+      "docs": "/docs/api/timelines"
+    },
+    {
+      "name": "timelines.pins.create",
+      "command": "reelbolt api call timelines.pins.create",
+      "summary": "Timelines pins create",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/timelines/{timelineId}/pins",
+      "scopes": [
+        "timelines.write"
+      ],
+      "docs": "/docs/api/timelines"
+    },
+    {
+      "name": "timelines.proposals.create",
+      "command": "reelbolt api call timelines.proposals.create",
+      "summary": "Timelines proposals create",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/timelines/{timelineId}/proposals",
+      "scopes": [
+        "timelines.write"
+      ],
+      "docs": "/docs/api/timelines"
+    },
+    {
+      "name": "timelines.regionEffects.create",
+      "command": "reelbolt api call timelines.regionEffects.create",
+      "summary": "Timelines regionEffects create",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/timelines/{timelineId}/region-effects",
+      "scopes": [
+        "timelines.write"
+      ],
+      "docs": "/docs/api/timelines"
+    },
+    {
+      "name": "timelines.render",
+      "command": "reelbolt api call timelines.render",
+      "summary": "Timelines render",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/timelines/{timelineId}/render",
+      "scopes": [
+        "timelines.write"
+      ],
+      "docs": "/docs/api/timelines"
+    },
+    {
+      "name": "timelines.renders.get",
+      "command": "reelbolt api call timelines.renders.get",
+      "summary": "Timelines renders get",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/timelines/{timelineId}/renders/{executionId}",
+      "scopes": [
+        "timelines.read"
+      ],
+      "docs": "/docs/api/timelines"
+    },
+    {
+      "name": "timelines.renders.outputLink.create",
+      "command": "reelbolt api call timelines.renders.outputLink.create",
+      "summary": "Timelines renders outputLink create",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/timelines/{timelineId}/renders/{executionId}/output/link",
+      "scopes": [
+        "timelines.read"
+      ],
+      "docs": "/docs/api/timelines"
+    },
+    {
+      "name": "timelines.silenceTrim.create",
+      "command": "reelbolt api call timelines.silenceTrim.create",
+      "summary": "Timelines silenceTrim create",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/timelines/{timelineId}/silence-trim",
+      "scopes": [
+        "timelines.write"
+      ],
+      "docs": "/docs/api/timelines"
+    },
+    {
+      "name": "timelines.update",
+      "command": "reelbolt api call timelines.update",
+      "summary": "Timelines update",
+      "method": "PATCH",
+      "path": "/api/public/v1/projects/{projectId}/timelines/{timelineId}",
+      "scopes": [
+        "timelines.write"
+      ],
+      "docs": "/docs/api/timelines"
+    },
+    {
+      "name": "usage.get",
+      "command": "reelbolt api call usage.get",
+      "summary": "Usage get",
+      "method": "GET",
+      "path": "/api/public/v1/usage",
+      "scopes": [
+        "usage.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "voices.library.search",
+      "command": "reelbolt api call voices.library.search",
+      "summary": "Voices library search",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/voices/library",
+      "scopes": [
+        "projects.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "webhooks.create",
+      "command": "reelbolt api call webhooks.create",
+      "summary": "Webhooks create",
+      "method": "POST",
+      "path": "/api/public/v1/webhooks",
+      "scopes": [
+        "webhooks.manage"
+      ],
+      "docs": "/docs/api/webhooks"
+    },
+    {
+      "name": "webhooks.delete",
+      "command": "reelbolt api call webhooks.delete",
+      "summary": "Webhooks delete",
+      "method": "DELETE",
+      "path": "/api/public/v1/webhooks/{id}",
+      "scopes": [
+        "webhooks.manage"
+      ],
+      "docs": "/docs/api/webhooks"
+    },
+    {
+      "name": "webhooks.deliveries",
+      "command": "reelbolt api call webhooks.deliveries",
+      "summary": "Webhooks deliveries",
+      "method": "GET",
+      "path": "/api/public/v1/webhooks/{id}/deliveries",
+      "scopes": [
+        "webhooks.manage"
+      ],
+      "docs": "/docs/api/webhooks"
+    },
+    {
+      "name": "webhooks.deliveries.redeliver",
+      "command": "reelbolt api call webhooks.deliveries.redeliver",
+      "summary": "Webhooks deliveries redeliver",
+      "method": "POST",
+      "path": "/api/public/v1/webhooks/{id}/deliveries/{deliveryId}/redeliver",
+      "scopes": [
+        "webhooks.manage"
+      ],
+      "docs": "/docs/api/webhooks"
+    },
+    {
+      "name": "webhooks.get",
+      "command": "reelbolt api call webhooks.get",
+      "summary": "Webhooks get",
+      "method": "GET",
+      "path": "/api/public/v1/webhooks/{id}",
+      "scopes": [
+        "webhooks.manage"
+      ],
+      "docs": "/docs/api/webhooks"
+    },
+    {
+      "name": "webhooks.list",
+      "command": "reelbolt api call webhooks.list",
+      "summary": "Webhooks list",
+      "method": "GET",
+      "path": "/api/public/v1/webhooks",
+      "scopes": [
+        "webhooks.manage"
+      ],
+      "docs": "/docs/api/webhooks"
+    },
+    {
+      "name": "webhooks.rotate-secret",
+      "command": "reelbolt api call webhooks.rotate-secret",
+      "summary": "Webhooks rotate secret",
+      "method": "POST",
+      "path": "/api/public/v1/webhooks/{id}/rotate-secret",
+      "scopes": [
+        "webhooks.manage"
+      ],
+      "docs": "/docs/api/webhooks"
+    },
+    {
+      "name": "webhooks.test",
+      "command": "reelbolt api call webhooks.test",
+      "summary": "Webhooks test",
+      "method": "POST",
+      "path": "/api/public/v1/webhooks/{id}/test",
+      "scopes": [
+        "webhooks.manage"
+      ],
+      "docs": "/docs/api/webhooks"
+    },
+    {
+      "name": "webhooks.update",
+      "command": "reelbolt api call webhooks.update",
+      "summary": "Webhooks update",
+      "method": "PATCH",
+      "path": "/api/public/v1/webhooks/{id}",
+      "scopes": [
+        "webhooks.manage"
+      ],
+      "docs": "/docs/api/webhooks"
+    },
+    {
+      "name": "workflows.clone",
+      "command": "reelbolt api call workflows.clone",
+      "summary": "Workflows clone",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/workflows/{workflowId}/clone",
+      "scopes": [
+        "workflows.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "workflows.create",
+      "command": "reelbolt api call workflows.create",
+      "summary": "Workflows create",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/workflows",
+      "scopes": [
+        "workflows.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "workflows.delete",
+      "command": "reelbolt api call workflows.delete",
+      "summary": "Workflows delete",
+      "method": "DELETE",
+      "path": "/api/public/v1/projects/{projectId}/workflows/{workflowId}",
+      "scopes": [
+        "workflows.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "workflows.get",
+      "command": "reelbolt api call workflows.get",
+      "summary": "Workflows get",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/workflows/{workflowId}",
+      "scopes": [
+        "workflows.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "workflows.list",
+      "command": "reelbolt api call workflows.list",
+      "summary": "Workflows list",
+      "method": "GET",
+      "path": "/api/public/v1/projects/{projectId}/workflows",
+      "scopes": [
+        "workflows.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "workflows.steps.mediaOverlay.set",
+      "command": "reelbolt api call workflows.steps.mediaOverlay.set",
+      "summary": "Workflows steps mediaOverlay set",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/workflows/{workflowId}/steps/{stepOrder}/media-overlays",
+      "scopes": [
+        "workflows.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "workflows.update",
+      "command": "reelbolt api call workflows.update",
+      "summary": "Workflows update",
+      "method": "PATCH",
+      "path": "/api/public/v1/projects/{projectId}/workflows/{workflowId}",
+      "scopes": [
+        "workflows.write"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "workflows.validate",
+      "command": "reelbolt api call workflows.validate",
+      "summary": "Workflows validate",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/workflows/{workflowId}/validate",
+      "scopes": [
+        "workflows.read"
+      ],
+      "docs": ""
+    },
+    {
+      "name": "workflows.validate-draft",
+      "command": "reelbolt api call workflows.validate-draft",
+      "summary": "Workflows validate draft",
+      "method": "POST",
+      "path": "/api/public/v1/projects/{projectId}/workflows/validate",
+      "scopes": [
+        "workflows.read"
+      ],
+      "docs": ""
+    }
+  ],
+  "pages": [
+    {
+      "title": "Run an app",
+      "summary": "Find an app in a project, read what it asks for, upload a clip, estimate the cost, start a run with your inputs, wait for the result and do…",
+      "url": "/docs/api/apps"
+    },
+    {
+      "title": "Ten common tasks",
+      "summary": "Create a project, upload a file, start a run, poll it, fetch the output, open it as a timeline, apply edits, render, list runs and read usa…",
+      "url": "/docs/api/common-tasks"
+    },
+    {
+      "title": "Errors",
+      "summary": "The API error format, the request id header, and a table of error codes with what each means and what to do.",
+      "url": "/docs/api/errors"
+    },
+    {
+      "title": "The ReelBolt API",
+      "summary": "What the ReelBolt public API is for, its base URL, which plans include it, and a curl quick start that creates a key, starts a run from a t…",
+      "url": "/docs/api/"
+    },
+    {
+      "title": "API keys",
+      "summary": "Creating an API key, what its scopes allow, restricting it to projects, setting an expiry, the warning mails and badges, and revoking it.",
+      "url": "/docs/api/keys"
+    },
+    {
+      "title": "Limits and credits",
+      "summary": "How API runs use credits, the per-key daily, weekly and monthly caps, the 402 answer, the rate limits and their headers, the 429 answer, an…",
+      "url": "/docs/api/limits-and-credits"
+    },
+    {
+      "title": "Pictures, styles and the design system",
+      "summary": "Picture documents, styles and the design system through the public API, with the scopes and permissions each needs.",
+      "url": "/docs/api/pictures-and-design"
+    },
+    {
+      "title": "API reference",
+      "summary": "Where to find the machine-readable OpenAPI description of the ReelBolt API.",
+      "url": "/docs/api/reference"
+    },
+    {
+      "title": "Runs",
+      "summary": "The run lifecycle in the API - estimate, start, status, stop, resume and retry - the hourly run limit, queued starts, outputs, and short-li…",
+      "url": "/docs/api/runs"
+    },
+    {
+      "title": "Edit timelines",
+      "summary": "Create an edit timeline, read and change it, render it, and fetch the finished film with your API key.",
+      "url": "/docs/api/timelines"
+    },
+    {
+      "title": "Versions, community recipes and social",
+      "summary": "Save and compare project versions, restore single items, search and copy community recipes, and read your connected social accounts and pos…",
+      "url": "/docs/api/versions-recipes-social"
+    },
+    {
+      "title": "Webhooks",
+      "summary": "Receiving run events from ReelBolt - the Standard Webhooks format, headers, signature verification in Node and Python, events, payload, ret…",
+      "url": "/docs/api/webhooks"
+    }
+  ]
+}

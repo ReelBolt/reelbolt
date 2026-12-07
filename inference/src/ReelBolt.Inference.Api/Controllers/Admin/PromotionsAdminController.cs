@@ -23,11 +23,12 @@ public class PromotionsAdminController(
     InferenceApiDbContext db,
     ICurrentUser currentUser,
     IOptions<BillingOptions> options,
-    IPromotionService promotions) : ControllerBase
+    IPromotionService promotions,
+    IOptions<OpenBetaOptions>? openBeta = null) : ControllerBase
 {
     private const int MaxRedemptionRows = 500;
 
-    private bool Disabled => !options.Value.Enabled;
+    private bool Disabled => !options.Value.Enabled || openBeta?.Value.Enabled == true;
 
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken ct)

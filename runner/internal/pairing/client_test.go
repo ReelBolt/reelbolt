@@ -1,9 +1,11 @@
 package pairing
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -358,5 +360,26 @@ func TestStartNeedsANameAndAKey(t *testing.T) {
 	c.DeviceName = ""
 	if _, err := c.Start(context.Background(), Request{PublicKey: testPub(t)}); err == nil {
 		t.Fatal("Start accepted a missing device name")
+	}
+}
+
+func TestStartSendsTheMLDSAPublicKeyOnlyWhenGiven(t *testing.T) {
+	api := &fakeAPI{}
+	srv := httptest.NewServer(api.handler())
+	defer srv.Close()
+
+	c, _ := newClient(t, srv.URL)
+	pq := bytes.Repeat([]byte{7}, 1952)
+	if _, err := c.Start(context.Background(), Request{PublicKey: testPub(t), PublicKeyMLDSA: pq}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if _, err := c.Start(context.Background(), Request{PublicKey: testPub(t)}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if got := api.started[0]["publicKeyMlDsa"]; got != base64.StdEncoding.EncodeToString(pq) {
+		t.Errorf("publicKeyMlDsa = %q", got)
+	}
+	if _, ok := api.started[1]["publicKeyMlDsa"]; ok {
+		t.Error("publicKeyMlDsa sent without a key")
 	}
 }

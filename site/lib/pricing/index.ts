@@ -6,7 +6,7 @@
 import raw from './plans.catalog.json';
 import { normalizePlan } from './offers';
 
-export type PlanKind = 'trial' | 'subscription' | 'perSeat' | 'contact';
+export type PlanKind = 'trial' | 'subscription' | 'perSeat' | 'contact' | 'free';
 export type PlanCta = 'signup' | 'contact';
 
 export interface PlanLimits {
@@ -81,7 +81,7 @@ export interface PlanCatalog {
   topUp?: TopUp;
 }
 
-const KINDS: readonly string[] = ['trial', 'subscription', 'perSeat', 'contact'];
+const KINDS: readonly string[] = ['trial', 'subscription', 'perSeat', 'contact', 'free'];
 const CTAS: readonly string[] = ['signup', 'contact'];
 
 function fail(path: string, why: string): never {
@@ -131,6 +131,8 @@ export function assertCatalog(input: unknown): asserts input is PlanCatalog {
     if (p.featured !== undefined) bool(p.featured, `${at}.featured`);
     if (kind === 'subscription' || kind === 'perSeat') {
       num(p.priceMonthly, `${at}.priceMonthly`, 0.01);
+    } else if (kind === 'free') {
+      if (p.priceMonthly !== undefined && p.priceMonthly !== 0) fail(`${at}.priceMonthly`, 'a "free" plan has no price');
     } else if (p.priceMonthly !== undefined) {
       fail(`${at}.priceMonthly`, `not allowed on a "${kind}" plan`);
     }
@@ -185,7 +187,7 @@ const catalog: PlanCatalog = raw;
 
 export const currency = catalog.currency;
 export const taxNote = catalog.taxNote;
-export const plans: readonly Plan[] = catalog.plans.map(normalizePlan);
+export const plans: readonly Plan[] = catalog.plans.filter((p) => p.kind !== 'free').map(normalizePlan);
 export const topUp: TopUp | undefined = catalog.topUp;
 
 /** Plans with a monthly price (subscription and per-seat). */

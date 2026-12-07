@@ -228,6 +228,16 @@ public interface IInferenceProviderResolver
         => Task.FromResult<ResolvedContentModerationProvider?>(null);
 
     /// <summary>
+    /// Resolves the decision provider a guardrail or input screener uses. Screeners are safety paths: they keep a
+    /// platform view when the organization is blocked from platform providers, and only ever return a verdict, never
+    /// text a customer can read, so they are no free general-purpose model. Other organizations resolve as
+    /// <see cref="ResolveDecisionAsync"/> with no explicit id.
+    /// <para>Default implementation answers like <see cref="ResolveDecisionAsync"/>.</para>
+    /// </summary>
+    Task<ResolvedDecisionProvider?> ResolveSafetyDecisionAsync(CancellationToken ct)
+        => ResolveDecisionAsync(null, ct);
+
+    /// <summary>
     /// Resolves the transcription provider the SAFETY check of a file's speech uses: the platform's own default
     /// transcription row, never an organization's, for the same reason as <see cref="ResolveContentModerationAsync"/>.
     /// Run-step transcription keeps <see cref="ResolveTranscriptionAsync"/>. Null when the platform has none.
@@ -348,4 +358,12 @@ public interface IInferenceProviderResolver
     /// default (a test double, a self-hosted deployment) is false: nothing is filtered.
     /// </summary>
     bool UnpricedModelsFailClosed => false;
+
+    /// <summary>
+    /// True when the organization in scope can only use providers it added itself
+    /// (<c>Providers:PlatformServesCustomers=false</c> and the organization is not allowlisted). A caller that today
+    /// degrades quietly when nothing resolves refuses with a named <see cref="NoProviderException"/> code instead.
+    /// The default (a test double, a self-hosted deployment) is false.
+    /// </summary>
+    bool RequiresOwnProviders => false;
 }

@@ -60,6 +60,10 @@ public sealed class UploadTranscriptDecision(
     public const string UnpricedReason =
         "We couldn't price this file's transcript, so it was not started. You were not charged.";
 
+    /// <summary>The visible refusal when the organization has no transcription provider of its own and the platform does not serve customers.</summary>
+    public static readonly string NoTranscriptionProviderReason =
+        $"{NoProviderException.MessageFor(InferenceProviderCapability.Transcription)} You were not charged.";
+
     /// <summary>The visible refusal when the deferred follow-up never learned the file's length.</summary>
     public const string NotMeasuredReason =
         "We couldn't measure this file's length, so its transcript was not started. You were not charged.";
@@ -262,7 +266,11 @@ public sealed class UploadTranscriptDecision(
         }
 
         if (price is null)
-            return await RefuseAsync(file, organizationId, mediaRef, userId, UnpricedReason, fence, now, ct);
+        {
+            bool noProvider = providers is { RequiresOwnProviders: true } && await providers.ResolveTranscriptionAsync(null, ct) is null;
+            return await RefuseAsync(
+                file, organizationId, mediaRef, userId, noProvider ? NoTranscriptionProviderReason : UnpricedReason, fence, now, ct);
+        }
 
         if (price.RequiredMillis > 0 && price.BalanceMillis < price.RequiredMillis)
             return await RefuseAsync(file, organizationId, mediaRef, userId, UnaffordableReason, fence, now, ct);

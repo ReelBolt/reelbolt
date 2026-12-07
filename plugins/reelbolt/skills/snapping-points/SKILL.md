@@ -1,4 +1,5 @@
 ---
+name: snapping-points
 description: Attach titles, sounds, looks, moves and notes to points in the footage so a re-cut carries them - read the analysis and the anchor catalogue (words, silences, shots, events, beats, gaps), attach by anchor id, and handle an anchor that a re-cut moved or cut away. Use when asked to place something on a word, a beat, a cut, a silence or a shot, or to keep an item on a moment after the cut changes.
 ---
 
@@ -8,7 +9,7 @@ An **anchor** is a point in the footage an item can attach to: a spoken word, a 
 detected event, a beat, a downbeat or a quiet gap. Attach an item to an anchor and a later re-cut
 carries it; attach it to a bare time and it stays where it was.
 
-Tools are named `mcp__plugin_reelbolt_reelbolt__<ToolName>`.
+Your client shows each tool name with its own prefix; this skill uses the bare `<ToolName>`.
 
 ## Read the points
 

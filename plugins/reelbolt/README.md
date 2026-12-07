@@ -29,11 +29,36 @@ The address is always the one you sign in to, with `/mcp` on the end.
 
 There is no build step, no API key and no signing key.
 
+## Use ReelBolt in other MCP clients
+
+ReelBolt is not tied to Claude Code. The same tools and skills work in any client that speaks MCP.
+[`clients/README.md`](./clients/README.md) has the matrix, and each client has its own page under
+`clients/<client>/README.md` with the exact settings, where the guidance and skills go, and what was
+not confirmed. Every page says what its files were checked against: the structure was checked
+against each client's published documentation, and none of it was run in the real client.
+
+This repository carries the three portable standards, generated from one source:
+
+- **Agent Skills**: the `skills/` folders, each with a `SKILL.md`.
+- **AGENTS.md**: the client-neutral guidance plus a skill index, at the root of this repository.
+- **Agent Plugins 1.0**: a root `plugin.json` and `mcp.json`.
+
+| You use | How you get ReelBolt |
+|---|---|
+| Claude Code, Codex, Cursor, VS Code with Copilot, Google Antigravity, Gemini CLI | Install the plugin (or extension) from this repository; see the client's page |
+| Windsurf (Devin Desktop), Zed, Cline, Continue, opencode, Amp, goose, Kiro, GitHub Copilot CLI | Add a few lines of config; see the client's page |
+| Claude Desktop | Add a custom connector in the app |
+
+The files the portable clients read (`AGENTS.md`, `plugin.json`, `mcp.json`, `mcp_config.json`,
+`gemini-extension.json`, `.antigravity-plugin/`, `.agents/plugins/` and `clients/`) are generated; do
+not edit them. They carry ReelBolt Cloud's address, `https://reelbolt.ai/mcp`: to self-host, change
+that one line in the file your client reads.
+
 ## Install
 
 ```bash
 # 1. Add this repository as a plugin marketplace.
-claude plugin marketplace add ReelBolt/reelbolt-claude-plugin
+claude plugin marketplace add ReelBolt/reelbolt-agent-plugin
 
 # 2. Install the plugin. `reelbolt@reelbolt` is <plugin>@<marketplace>.
 claude plugin install reelbolt@reelbolt
@@ -277,7 +302,9 @@ any deployment reachable across a network: the sign-in credential is sent to thi
 `http://` would carry it in the clear.
 
 This plugin registers the remote HTTPS endpoint only. Running the MCP bridge as a local stdio
-process is a separate setup that ships with the ReelBolt server, not with this plugin.
+process is a separate setup that ships with the ReelBolt server, not with this plugin; the
+settings for each client are in `clients/<client>/README.md`, under "Stdio (self-hosted ReelBolt
+only)".
 
 ## Run watcher
 
@@ -317,8 +344,10 @@ To check or revoke it, run `reelbolt-watch.mjs status` or `reelbolt-watch.mjs lo
 - **Nothing installed on your machine can mint a ReelBolt credential.** A browser sign-in is the
   only way one is created, and it is issued by your deployment. The run watcher's sign-in is
   read-only for run status.
-- **There is no fallback for `server_url`.** The plugin never guesses an address, so an unset
-  option is a visible failure rather than a silent misdirection.
+- **In Claude Code there is no fallback for `server_url`.** The plugin never guesses an address, so
+  an unset option is a visible failure rather than a silent misdirection. The portable manifests
+  for other clients are different: they carry ReelBolt Cloud's address, and you edit that one line
+  to self-host.
 - **Never give this plugin, or a server you run for it, a platform signing key.** It never asks for
   one, and a signing key is the secret that mints tokens for every account.
 - Read-only inspection and anything that writes are separate flows. A write tool such as
@@ -357,7 +386,8 @@ To check or revoke it, run `reelbolt-watch.mjs status` or `reelbolt-watch.mjs lo
 
 This repository is the **published mirror** of ReelBolt's Claude Code plugin. The authoritative copy
 lives in ReelBolt's source repository at `plugins/reelbolt/`; changes are made there and published
-here. See [`PUBLISHING.md`](./PUBLISHING.md). Please do not send changes to this repository
+here. See [`PUBLISHING.md`](./PUBLISHING.md). The mirror repository is still named for Claude;
+renaming it is a separate step that has not been done. Please do not send changes to this repository
 directly — open an issue instead.
 
 ## License

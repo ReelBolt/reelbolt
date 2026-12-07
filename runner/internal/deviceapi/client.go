@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ReelBolt/reelbolt/runner/internal/identity"
 )
 
 // Client calls the device routes as one device.
@@ -36,6 +39,35 @@ type Client struct {
 // New builds a client for one device.
 func New(baseURL, deviceID string, key ed25519.PrivateKey) *Client {
 	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), Signer: Signer{DeviceID: deviceID, Key: key}}
+}
+
+// ErrMLDSAKeyUnreadable means a stored ML-DSA device key exists but cannot be read.
+var ErrMLDSAKeyUnreadable = errors.New("deviceapi: the stored ML-DSA device key could not be read")
+
+// KeyStore is the device key store a client signs with.
+type KeyStore interface {
+	Load(deviceID string) (ed25519.PrivateKey, error)
+	LoadMLDSA(deviceID string) (*mldsa.PrivateKey, error)
+}
+
+// NewFromStore builds a client for one device from its stored keys. It is the
+// only constructor the app and the CLI use, so a device with an ML-DSA key
+// always signs with it. A device paired before ML-DSA keys existed has none and
+// signs with Ed25519 alone; any other failure to read the key is an error.
+func NewFromStore(baseURL, deviceID string, keys KeyStore) (*Client, error) {
+	key, err := keys.Load(deviceID)
+	if err != nil {
+		return nil, err
+	}
+	c := New(baseURL, deviceID, key)
+	pq, err := keys.LoadMLDSA(deviceID)
+	switch {
+	case err == nil:
+		c.Signer.MLDSAKey = pq
+	case !errors.Is(err, identity.ErrNoKey):
+		return nil, fmt.Errorf("%w: %w", ErrMLDSAKeyUnreadable, err)
+	}
+	return c, nil
 }
 
 func (c *Client) api() *http.Client {

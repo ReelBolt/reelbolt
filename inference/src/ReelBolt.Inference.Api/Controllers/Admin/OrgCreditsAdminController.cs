@@ -23,11 +23,12 @@ public class OrgCreditsAdminController(
     InferenceApiDbContext db,
     ICurrentUser currentUser,
     IOptions<BillingOptions> options,
-    IPromotionService promotions) : ControllerBase
+    IPromotionService promotions,
+    IOptions<OpenBetaOptions>? openBeta = null) : ControllerBase
 {
     private const int MaxOrgs = 50;
 
-    private bool Disabled => !options.Value.Enabled;
+    private bool Disabled => !options.Value.Enabled || openBeta?.Value.Enabled == true;
 
     /// <summary>Organizations whose name or owner email contains <paramref name="search"/> (case-insensitive), at most 50.</summary>
     [HttpGet("orgs")]

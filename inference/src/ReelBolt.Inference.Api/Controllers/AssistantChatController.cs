@@ -848,7 +848,10 @@ public class AssistantChatController : ControllerBase
             string reference = HttpContext.TraceIdentifier;
             HttpContext.RequestServices.GetService<ILogger<AssistantChatController>>()
                 ?.LogError(ex, "Assistant turn failed for thread {ThreadId} (ref {Reference})", thread.Id, reference);
-            await TryWriteErrorAsync($"Something went wrong while answering. Please try again in a moment. (ref {reference})");
+            NoProviderException? noProvider = FindNoProvider(ex);
+            await TryWriteErrorAsync(noProvider is not null
+                ? $"{noProvider.Message} You were not charged."
+                : $"Something went wrong while answering. Please try again in a moment. (ref {reference})");
 
             // A turn that already DID something, or that nobody was watching, still leaves its record; one that
             // failed in front of a connected client with nothing done keeps its plain error and a retry.
@@ -872,6 +875,16 @@ public class AssistantChatController : ControllerBase
             // logged.
             await turnCharge.SettleAsync(UsageScope.Current);
         }
+    }
+
+    private static NoProviderException? FindNoProvider(Exception ex)
+    {
+        for (Exception? current = ex; current is not null; current = current.InnerException)
+        {
+            if (current is NoProviderException refusal) return refusal;
+        }
+
+        return null;
     }
 
     /// <summary>

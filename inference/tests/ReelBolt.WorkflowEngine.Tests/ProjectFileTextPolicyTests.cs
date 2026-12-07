@@ -317,7 +317,7 @@ public class ProjectFileTextDriftGuardTests
         method.Should().NotBeNull("AssistantFileTools.TryPrepareWrite must exist as a private static method");
 
         object?[] args =
-            [null, name, mime, Convert.ToBase64String(Encoding.UTF8.GetBytes("x")), null, null];
+            [null, name, mime, Convert.ToBase64String(Encoding.UTF8.GetBytes("x")), null, null, null];
         return (bool)method!.Invoke(null, args)!;
     }
 }

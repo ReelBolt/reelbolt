@@ -15,6 +15,7 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import { BottomSheet, type SheetDetent } from './BottomSheet';
+import { closePhoneSheet, openPhoneSheet, useOpenPhoneSheet } from './phone-sheet-store';
 import { MoreSheetBody, NudgeSheetBody, TrimSheetBody } from './ActionSheets';
 import { ClipSheetBody, type ClipSheetSection } from './ClipSheet';
 import { onClipSheetRequest } from './clip-sheet-bus';
@@ -23,6 +24,8 @@ import classes from './phone.module.css';
 import { useT } from '@/i18n';
 
 type BarSheet = 'trim' | 'nudge' | 'clip' | 'more';
+
+const BAR_PREFIX = 'bar:';
 
 
 const DETENT: Record<BarSheet, SheetDetent> = { trim: 'half', nudge: 'half', clip: 'half', more: 'half' };
@@ -76,27 +79,31 @@ export interface PhoneActionBarProps {
 export function PhoneActionBar({ actions, onAddMedia }: PhoneActionBarProps) {
   const t = useT('editor.phone.phoneActionBar');
   const a = actions;
-  const [sheet, setSheet] = useState<BarSheet | null>(null);
+  const openSheetId = useOpenPhoneSheet();
+  const sheet: BarSheet | null = openSheetId !== null && openSheetId.startsWith(BAR_PREFIX) ? (openSheetId.slice(BAR_PREFIX.length) as BarSheet) : null;
   const [detent, setDetent] = useState<SheetDetent>('half');
   const count = a.selection.length;
 
   const [focus, setFocus] = useState<ClipSheetSection | undefined>(undefined);
   const open = useCallback((next: BarSheet) => {
     setDetent(DETENT[next]);
-    setSheet(next);
+    openPhoneSheet(`${BAR_PREFIX}${next}`);
   }, []);
   const openClip = useCallback((section: ClipSheetSection) => {
     setFocus(section);
     setDetent(section === 'picture' ? 'half' : 'full');
-    setSheet('clip');
+    openPhoneSheet(`${BAR_PREFIX}clip`);
   }, []);
   // The strip's Clip chip asks for the same sheet.
   useEffect(() => onClipSheetRequest(openClip), [openClip]);
-  const close = useCallback(() => setSheet(null), []);
+  const close = useCallback(() => closePhoneSheet(sheet ? `${BAR_PREFIX}${sheet}` : undefined), [sheet]);
 
   // A sheet about a clip closes itself when the selection it was about goes away.
   const needsClip = sheet === 'trim' || sheet === 'clip';
   const active: BarSheet | null = sheet === null ? null : count === 0 ? null : needsClip && a.clip === null ? null : sheet;
+  useEffect(() => {
+    if (sheet !== null && active === null) closePhoneSheet(`${BAR_PREFIX}${sheet}`);
+  }, [sheet, active]);
 
   let buttons: React.ReactNode;
   if (a.selectMode) {

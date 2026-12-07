@@ -33,6 +33,8 @@ type RunnerDevice struct {
 	PublicKey *string `gorm:"column:public_key"`
 	// PublicKeyFingerprint is the hex SHA-256 of the key, unique across the table.
 	PublicKeyFingerprint *string `gorm:"column:public_key_fingerprint"`
+	// PublicKeyMLDSA is the optional base64 ML-DSA-65 public key registered at pairing.
+	PublicKeyMLDSA *string `gorm:"column:public_key_ml_dsa"`
 
 	// CapabilitiesJSON is what the runner last advertised in hello (jsonb).
 	CapabilitiesJSON *string `gorm:"column:capabilities_json"`
@@ -64,8 +66,9 @@ type RunnerPairingRequest struct {
 	DeviceCodeHash string    `gorm:"column:device_code_hash"`
 	UserCode       string    `gorm:"column:user_code"`
 
-	PublicKey            string `gorm:"column:public_key"`
-	PublicKeyFingerprint string `gorm:"column:public_key_fingerprint"`
+	PublicKey            string  `gorm:"column:public_key"`
+	PublicKeyFingerprint string  `gorm:"column:public_key_fingerprint"`
+	PublicKeyMLDSA       *string `gorm:"column:public_key_ml_dsa"`
 
 	Name          string  `gorm:"column:name"`
 	Os            *string `gorm:"column:os"`

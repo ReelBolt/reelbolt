@@ -21,77 +21,77 @@
   },
   {
     "name": "@remotion/captions",
-    "version": "4.0.545",
+    "version": "4.0.547",
     "purpose": "Caption data types and helpers"
   },
   {
     "name": "@remotion/cli",
-    "version": "4.0.545",
+    "version": "4.0.547",
     "purpose": "CLI: compositions, render, bundle"
   },
   {
     "name": "@remotion/fonts",
-    "version": "4.0.545",
+    "version": "4.0.547",
     "purpose": "Load local font files (no network)"
   },
   {
     "name": "@remotion/gif",
-    "version": "4.0.545",
+    "version": "4.0.547",
     "purpose": "GIF playback"
   },
   {
     "name": "@remotion/layout-utils",
-    "version": "4.0.545",
+    "version": "4.0.547",
     "purpose": "Text measurement and fit"
   },
   {
     "name": "@remotion/lottie",
-    "version": "4.0.545",
+    "version": "4.0.547",
     "purpose": "Lottie animation playback"
   },
   {
     "name": "@remotion/media-utils",
-    "version": "4.0.545",
+    "version": "4.0.547",
     "purpose": "Audio/video metadata and waveform helpers"
   },
   {
     "name": "@remotion/motion-blur",
-    "version": "4.0.545",
+    "version": "4.0.547",
     "purpose": "Trail and camera motion blur"
   },
   {
     "name": "@remotion/noise",
-    "version": "4.0.545",
+    "version": "4.0.547",
     "purpose": "Perlin-style noise"
   },
   {
     "name": "@remotion/paths",
-    "version": "4.0.545",
+    "version": "4.0.547",
     "purpose": "SVG path utilities"
   },
   {
     "name": "@remotion/renderer",
-    "version": "4.0.545",
+    "version": "4.0.547",
     "purpose": "Server-side rendering"
   },
   {
     "name": "@remotion/shapes",
-    "version": "4.0.545",
+    "version": "4.0.547",
     "purpose": "SVG shape generators"
   },
   {
     "name": "@remotion/three",
-    "version": "4.0.545",
+    "version": "4.0.547",
     "purpose": "Remotion integration for three.js"
   },
   {
     "name": "@remotion/transitions",
-    "version": "4.0.545",
+    "version": "4.0.547",
     "purpose": "Scene transitions"
   },
   {
     "name": "@remotion/zod-types",
-    "version": "4.0.545",
+    "version": "4.0.547",
     "purpose": "Zod types for composition props"
   },
   {
@@ -116,7 +116,7 @@
   },
   {
     "name": "lucide-react",
-    "version": "1.78.0",
+    "version": "1.84.0",
     "purpose": "Icon set"
   },
   {
@@ -131,7 +131,7 @@
   },
   {
     "name": "remotion",
-    "version": "4.0.545",
+    "version": "4.0.547",
     "purpose": "Core framework"
   },
   {

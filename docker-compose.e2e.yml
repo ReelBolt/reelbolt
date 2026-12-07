@@ -48,6 +48,7 @@ services:
       network: ${E2E_BUILD_NETWORK:-default}
     environment:
       Billing__Enabled: "true"
+      OpenBeta__Enabled: "false"
       # The mock, inside the compose network. Without this override the provider calls
       # sandbox-api.paddle.com.
       Billing__Paddle__BaseUrl: http://paddle-mock:8080

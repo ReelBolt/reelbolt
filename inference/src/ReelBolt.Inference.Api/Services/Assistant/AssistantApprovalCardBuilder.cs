@@ -252,7 +252,14 @@ public sealed partial class AssistantApprovalCardBuilder
             "ApplyStopExecution" => await StopExecutionAsync(info, args, context, ct),
             "ApplySaveStyle" => await SaveStyleAsync(info, args, context, ct),
             "ApplyAddTextLayer" or "ApplyEditPictureLayers" or "ApplyDeletePictureLayers"
-                or "ApplyChangePictureCanvas" or "ApplyRunPictureTool" or "ApplyDesignGraphic"
+                or "ApplyChangePictureCanvas" or "ApplyRunPictureTool" or "ApplyDesignGraphic" or "ApplyPictureOps"
+                or "ApplyDuplicatePictureDocument"
+                or "ApplyDeletePictureDocument"
+                or "ApplyAddPictureLayerFromFile"
+                or "ApplyCutOutPictureSubject"
+                or "ApplySetPictureLayerMatte"
+                or "ApplyRemovePictureLayerMatte"
+                or "ApplyExportPicture"
                 => await PictureAsync(tool, info, args, context, proposal, ct),
             "ApplyCreateInferenceProvider" => await ProviderCreateAsync(info, args, ct),
             "ApplyUpdateInferenceProvider" => await ProviderUpdateAsync(info, args, ct),
@@ -3144,6 +3151,7 @@ public sealed partial class AssistantApprovalCardBuilder
                 ? $"Add the text {Quote(Short(text, 60))} to the picture"
                 : info.FallbackTitle,
             "ApplyDeletePictureLayers" => "Delete layers from the picture",
+            "ApplyPictureOps" => "Apply a batch of edits to the picture",
             "ApplyRunPictureTool" => ToolArgs.GetString(args, "tool") is { Length: > 0 } picTool
                 ? $"Run the AI picture tool {Quote(Humanize(picTool))}"
                 : info.FallbackTitle,
@@ -3201,11 +3209,50 @@ public sealed partial class AssistantApprovalCardBuilder
             }
         }
 
+        if (tool == "ApplyPictureOps")
+        {
+            (IReadOnlyList<AssistantActionChange> stepLines, bool deletes, string? opsProblem) = PictureOpsLines(args);
+            if (opsProblem is not null)
+                return ApprovalVerdict.Unreachable(opsProblem);
+            subjectLines = stepLines;
+            if (deletes)
+                risk = AssistantActionRisk.Destructive;
+        }
+
         return ApprovalVerdict.Ask(new ApprovalCard(
             info.Kind, risk, title, Summary: summary, Changes: subjectLines is { Count: > 0 } ? subjectLines : null,
             ProjectName: project?.Name, Cost: cost,
             ProjectId: project?.Id ?? context.ProjectId, DocumentId: documentId,
             CostCredits: costCredits, CostUnestimated: unestimated, AllowsMediaEgress: picturesForThisCall));
+    }
+
+    /// <summary>One line per step of a picture batch, by layer name; a batch that deletes a layer is destructive.</summary>
+    private static (IReadOnlyList<AssistantActionChange> Lines, bool Deletes, string? Problem) PictureOpsLines(AIFunctionArguments args)
+    {
+        args.TryGetValue("ops", out object? raw);
+        PictureOpsParse parsed = PictureOpsInput.Parse(raw);
+        if (parsed.Ops is not { } steps)
+            return ([], false, parsed.Error);
+
+        const int MaxLines = 25;
+        List<AssistantActionChange> lines = [];
+        foreach (PictureOp step in steps.Take(MaxLines))
+        {
+            string layer = step.Layer is { } name ? Quote(Short(name, 60)) : string.Empty;
+            lines.Add(step.Op switch
+            {
+                "deleteLayer" => new(AssistantChangeKind.Remove, $"Delete {layer}"),
+                "addText" => new(AssistantChangeKind.Add, $"Add the text layer {layer}"),
+                "editLayer" => new(AssistantChangeKind.Change, $"Change {layer}"),
+                "reorder" => new(AssistantChangeKind.Change, $"Restack {layer}"),
+                "setCanvas" => new(AssistantChangeKind.Change, "Change the canvas"),
+                _ => new(AssistantChangeKind.Info, "Unrecognised step")
+            });
+        }
+
+        if (steps.Count > MaxLines)
+            lines.Add(new(AssistantChangeKind.Info, $"...and {steps.Count - MaxLines} more steps."));
+        return (lines, steps.Any(s => s.Op == "deleteLayer"), null);
     }
 
     /// <summary>

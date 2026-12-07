@@ -477,6 +477,12 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Generated API reference is current
+        run: |
+          npm run api:reference
+          git add --intent-to-add ../docs/user-guide/api/reference
+          git diff --exit-code -- ../docs/user-guide/api/reference
+
       - name: Build
         # Builds every locale in docs-site/locales.json: English at /docs/, Italian at /docs/it/.
         # The postbuild guards check each one.
@@ -577,6 +583,7 @@ jobs:
             build_args: |
               NEXT_PUBLIC_SITE_URL=https://reelbolt.ai
               NEXT_PUBLIC_GA_MEASUREMENT_ID=${{ vars.NEXT_PUBLIC_GA_MEASUREMENT_ID }}
+              NEXT_PUBLIC_OPEN_BETA=${{ vars.NEXT_PUBLIC_OPEN_BETA }}
           - name: mcp
             context: ./mcp
             file: ./mcp/Dockerfile
@@ -880,6 +887,14 @@ jobs:
           bash infra/scripts/tests/image-release-matrix.test.sh
           bash infra/scripts/tests/release-compose.test.sh
 
+      - name: Inter-box link, SSH key exchange and release-gate self-tests
+        # Private-operations tests: the public tree does not ship these files (or the deploy scripts they test), so each is skipped there.
+        run: |
+          for t in interbox-wireguard interbox-cutover sshd-kex release-interbox-hook release-ssh-gate; do
+            f="infra/scripts/tests/$t.test.sh"
+            if [ -f "$f" ]; then bash "$f"; else echo "skip $t: not shipped in this tree"; fi
+          done
+
       - name: Backup alert self-test
         # Private-operations test: the public tree does not ship the file, so the step is skipped there.
         if: hashFiles('infra/scripts/tests/backup-alert.test.sh') != ''
@@ -961,6 +976,16 @@ jobs:
         uses: ludeeus/action-shellcheck@00cae500b08a931fb5698e11e79bfbd38e612a38 # 2.0.0
         with:
           severity: warning
+
+      - name: Post-quantum probe self-test
+        # Private-operations test: the public tree ships neither the probe nor its test, so the step is skipped there.
+        if: hashFiles('infra/scripts/tests/pq-probe.test.sh') != ''
+        run: bash infra/scripts/tests/pq-probe.test.sh
+
+      - name: nginx TLS group guard and tls_group log field (static)
+        run: |
+          sh nginx/tests/pq-kex.sh --static-only
+          sh nginx/tests/log-redaction.sh
 
       - name: nginx forwarded headers and subscribe rate-limit zones (static)
         # Needs only sh/awk/grep: every location that sets proxy_set_header forwards the client
@@ -1066,6 +1091,9 @@ jobs:
       - name: Language choice at / (live)
         run: sh nginx/tests/i18n-home.sh
 
+      - name: Shipped image and template negotiate X25519MLKEM768 (live)
+        run: sh nginx/tests/pq-kex.sh
+
       - name: Security headers per path, with and without FORCE_HTTPS (live)
         run: sh nginx/tests/security-headers.sh
 
@@ -1107,7 +1135,7 @@ jobs:
         # The harness builds the gateway/worker/scaler in the Go image and runs
         # a throwaway Postgres; it uses only local images and pulls nothing.
         run: |
-          docker pull golang:1.26-alpine
+          docker pull golang:1.27-alpine
           docker pull postgres:17-alpine
 
       - name: Build the sandbox-runtime image

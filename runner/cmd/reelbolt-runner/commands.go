@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -222,6 +223,11 @@ func cmdPair(args []string) error {
 		return fmt.Errorf("generate a device key: %w", err)
 	}
 
+	pq, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		return fmt.Errorf("generate an ML-DSA device key: %w", err)
+	}
+
 	base := o.api
 	if base == "" {
 		base = defaultAPIBase
@@ -239,7 +245,7 @@ func cmdPair(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 
-	_, res, err := client.Pair(ctx, pairing.Request{PublicKey: pub})
+	_, res, err := client.Pair(ctx, pairing.Request{PublicKey: pub, PublicKeyMLDSA: pq.PublicKey().Bytes()})
 	switch {
 	case errors.Is(err, pairing.ErrAccessDenied):
 		return errors.New("the request was denied in the dashboard")
@@ -261,7 +267,11 @@ func cmdPair(args []string) error {
 	if err := config.CheckGateway(gatewayURL, e.cfg.DevGateways); err != nil {
 		return fmt.Errorf("the pairing response named a gateway this runner will not dial: %w", err)
 	}
+	if err := e.keys.SaveMLDSA(res.DeviceID, pq); err != nil {
+		return fmt.Errorf("store the ML-DSA device key: %w", err)
+	}
 	if err := e.keys.Save(res.DeviceID, priv); err != nil {
+		_ = e.keys.Delete(res.DeviceID)
 		return fmt.Errorf("store the device key: %w", err)
 	}
 	e.cfg.DeviceID = res.DeviceID
@@ -679,19 +689,14 @@ const forgetUnpairTimeout = 10 * time.Second
 // already was; an older server's 404, a missing API origin or a network
 // failure mean nothing is known to have changed.
 func forgetDevice(e *env) bool {
-	origin, err := apiOrigin(e.cfg)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "note: cannot ask ReelBolt to remove this device: %v\n", err)
-		return false
-	}
-	key, err := deviceKey(e)
+	client, err := deviceClient(e)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "note: cannot ask ReelBolt to remove this device: %v\n", err)
 		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), forgetUnpairTimeout)
 	defer cancel()
-	err = deviceapi.New(origin, e.cfg.DeviceID, key).ForgetMe(ctx)
+	err = client.ForgetMe(ctx)
 	switch {
 	case err == nil, errors.Is(err, deviceapi.ErrNotConnected):
 		return true

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import type { Plan, PlanCatalog } from './index.ts';
+import type { Plan, PlanCatalog, RawPlan } from './index.ts';
 import {
   aggregateOfferNode,
   annualMonthlyEquivalent,
@@ -42,6 +42,8 @@ import {
 const catalog = JSON.parse(
   readFileSync(new URL('./plans.catalog.json', import.meta.url), 'utf8'),
 ) as PlanCatalog;
+
+catalog.plans = catalog.plans.filter((plan) => plan.kind !== 'free');
 
 const { currency } = catalog;
 const plans = catalog.plans.map(normalizePlan);
@@ -420,4 +422,13 @@ test('the per-month equivalent and months free come from the two catalog prices'
   assert.equal(annualMonthsFree(pro), 2);
   assert.equal(annualMonthlyEquivalent(plan('enterprise')), undefined);
   assert.equal(annualMonthsFree(plan('trial')), undefined);
+});
+
+test('a non-purchasable free plan in the raw catalog never becomes an offer', () => {
+  const open = JSON.parse(readFileSync(new URL('./plans.catalog.json', import.meta.url), 'utf8')).plans.find(
+    (candidate: RawPlan) => candidate.kind === 'free',
+  ) as RawPlan;
+  assert.equal(open.id, 'open-beta');
+  assert.equal(pricedPlanOffer(normalizePlan(open), currency, SITE), undefined);
+  assert.equal(annualPlanOffer(normalizePlan(open), currency, SITE), undefined);
 });

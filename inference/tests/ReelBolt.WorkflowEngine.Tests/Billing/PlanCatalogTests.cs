@@ -39,7 +39,7 @@ public sealed class PlanCatalogTests : IDisposable
     [Fact]
     public void ShippedCatalog_HasTheFiveDocumentedPlans_WithMillicreditAllowances()
     {
-        var plans = PlanCatalogSeeder.Load(ShippedCatalog());
+        var plans = PlanCatalogSeeder.Load(ShippedCatalog()).Where(p => p.Kind != PlanKind.Free).ToList();
         plans.Select(p => p.Key).Should().Equal("trial", "creator", "pro", "team", "enterprise");
 
         plans.Single(p => p.Key == "trial").OneTimeCreditsMillis.Should().Be(100_000);
@@ -55,7 +55,7 @@ public sealed class PlanCatalogTests : IDisposable
     [Fact]
     public void PlanEntitlements_MapOntoOrganizationEntitlementSet()
     {
-        var plans = PlanCatalogSeeder.Load(ShippedCatalog()).ToDictionary(p => p.Key);
+        var plans = PlanCatalogSeeder.Load(ShippedCatalog()).Where(p => p.Kind != PlanKind.Free).ToDictionary(p => p.Key);
 
         OrganizationEntitlementSet trial = PlanEntitlements.ToSet(plans["trial"]);
         trial.Tier.Should().Be("trial");
@@ -74,7 +74,7 @@ public sealed class PlanCatalogTests : IDisposable
     public void AudioGeneration_IsItsOwnEntitlement_OffOnTrial_OnForEveryPaidPlan_WithNoDailyCap()
     {
         // Product decision 6: separate from video generation; Creator has audio although it has no video generation.
-        var plans = PlanCatalogSeeder.Load(ShippedCatalog()).ToDictionary(p => p.Key);
+        var plans = PlanCatalogSeeder.Load(ShippedCatalog()).Where(p => p.Kind != PlanKind.Free).ToDictionary(p => p.Key);
         plans.Keys.Select(k => (k, PlanEntitlements.ToSet(plans[k]).AudioGenAllowed)).Should().Equal(
             ("trial", false), ("creator", true), ("pro", true), ("team", true), ("enterprise", true));
         plans.Values.Should().OnlyContain(p => !p.EntitlementsJson.Contains("audioGenerationDaily"), "audio has no daily cap");
@@ -92,7 +92,7 @@ public sealed class PlanCatalogTests : IDisposable
     [Fact]
     public void SocialPublishing_IsOffOnTrial_OnFromCreatorUp_AndIsNotAStepTypeGate()
     {
-        var plans = PlanCatalogSeeder.Load(ShippedCatalog()).ToDictionary(p => p.Key);
+        var plans = PlanCatalogSeeder.Load(ShippedCatalog()).Where(p => p.Kind != PlanKind.Free).ToDictionary(p => p.Key);
         plans.Keys.Select(k => (k, PlanEntitlements.ToSet(plans[k]).SocialPublishingAllowed)).Should().Equal(
             ("trial", false), ("creator", true), ("pro", true), ("team", true), ("enterprise", true));
 
@@ -107,7 +107,7 @@ public sealed class PlanCatalogTests : IDisposable
     public void AudioCleanup_IsItsOwnEntitlement_OffOnTrial_OnForEveryPaidPlan_AndOnlyTheHostedTargetsAskForIt()
     {
         // the AI targets are off on Trial; the free local targets never consult the flag.
-        var plans = PlanCatalogSeeder.Load(ShippedCatalog()).ToDictionary(p => p.Key);
+        var plans = PlanCatalogSeeder.Load(ShippedCatalog()).Where(p => p.Kind != PlanKind.Free).ToDictionary(p => p.Key);
         plans.Keys.Select(k => (k, PlanEntitlements.ToSet(plans[k]).AudioCleanupAllowed)).Should().Equal(
             ("trial", false), ("creator", true), ("pro", true), ("team", true), ("enterprise", true));
 
@@ -130,7 +130,7 @@ public sealed class PlanCatalogTests : IDisposable
     public void VideoEnhance_IsItsOwnEntitlement_OffOnTrial_OnForEveryPaidPlan_AndOnlyTheHostedOperationsAskForIt()
     {
         // The AI operations are off on Trial; the free local operations never consult the flag.
-        var plans = PlanCatalogSeeder.Load(ShippedCatalog()).ToDictionary(p => p.Key);
+        var plans = PlanCatalogSeeder.Load(ShippedCatalog()).Where(p => p.Kind != PlanKind.Free).ToDictionary(p => p.Key);
         plans.Keys.Select(k => (k, PlanEntitlements.ToSet(plans[k]).VideoEnhanceAllowed)).Should().Equal(
             ("trial", false), ("creator", true), ("pro", true), ("team", true), ("enterprise", true));
 
@@ -162,7 +162,7 @@ public sealed class PlanCatalogTests : IDisposable
     [Fact]
     public void PlanEntitlements_CarryTheAssistantAllowance_EnterpriseUnlimitedOnlyExplicitly()
     {
-        var plans = PlanCatalogSeeder.Load(ShippedCatalog()).ToDictionary(p => p.Key);
+        var plans = PlanCatalogSeeder.Load(ShippedCatalog()).Where(p => p.Kind != PlanKind.Free).ToDictionary(p => p.Key);
 
         (int?, int?, bool) Allowance(string key)
         {
@@ -193,6 +193,7 @@ public sealed class PlanCatalogTests : IDisposable
             ["pro"] = "300 assistant credits a month",
             ["team"] = "100 assistant credits per seat a month",
             ["enterprise"] = "Unlimited assistant use",
+            ["open-beta"] = "Unlimited assistant use",
         };
         foreach (JsonElement plan in doc.RootElement.GetProperty("plans").EnumerateArray())
         {
@@ -262,7 +263,7 @@ public sealed class PlanCatalogTests : IDisposable
         DateTime stamp;
         await using (InferenceApiDbContext db = NewDb())
         {
-            db.Plans.Count().Should().Be(5);
+            db.Plans.Count().Should().Be(6);
             Plan pro = db.Plans.Single(p => p.Key == "pro");
             proId = pro.Id;
             pro.ProviderPriceIdsJson = """{"paddle":{"monthly":"pri_123"}}""";
@@ -278,7 +279,7 @@ public sealed class PlanCatalogTests : IDisposable
 
         await using (InferenceApiDbContext db = NewDb())
         {
-            db.Plans.Count().Should().Be(5);
+            db.Plans.Count().Should().Be(6);
             Plan pro = db.Plans.Single(p => p.Key == "pro");
             pro.Id.Should().Be(proId);
             pro.UpdatedAt.Should().Be(stamp);
@@ -300,7 +301,32 @@ public sealed class PlanCatalogTests : IDisposable
             pro.MonthlyCreditsMillis.Should().Be(4_000_000);
             pro.ProviderPriceIdsJson.Should().Contain("pri_123");
             db.Plans.Single(p => p.Key == "enterprise").IsActive.Should().BeFalse();
-            db.Plans.Count(p => p.IsActive).Should().Be(4);
+            db.Plans.Count(p => p.IsActive).Should().Be(5);
         }
+    }
+
+    [Fact]
+    public void OpenBetaPlan_IsAFreeNonPurchasableRowWithTheDocumentedSet()
+    {
+        Plan plan = PlanCatalogSeeder.Load(ShippedCatalog()).Single(p => p.Key == OpenBetaOptions.PlanKey);
+
+        (plan.Kind, plan.PriceMonthlyUsd, plan.MonthlyCreditsMillis, plan.TopUpAllowed).Should().Be((PlanKind.Free, 0m, 0L, false));
+        OrganizationEntitlementSet set = PlanEntitlements.ToSet(plan);
+        set.Tier.Should().Be("open-beta");
+        (set.ByoAllowed, set.Watermark, set.MaxOutputHeight, set.MaxConcurrentExecutions, set.StorageGb, set.RetentionDays, set.RunnerAllowed)
+            .Should().Be((true, false, 1080, 2, 10, 30, true));
+        (set.RoomsAllowed, set.VideoGenAllowed, set.SegmentationAllowed, set.AudioGenAllowed, set.ApiAccess, set.AudioCleanupAllowed,
+                set.VideoEnhanceAllowed, set.AvatarsAllowed, set.AvatarObjectsAllowed, set.SocialPublishingAllowed)
+            .Should().Be((true, true, true, true, true, true, true, true, true, true));
+    }
+
+    [Fact]
+    public void OpenBetaPlan_IsNeverSoldAndNeverGrantedByAdmins()
+    {
+        Plan plan = PlanCatalogSeeder.Load(ShippedCatalog()).Single(p => p.Key == OpenBetaOptions.PlanKey);
+        plan.Kind.Should().NotBe(PlanKind.Subscription).And.NotBe(PlanKind.PerSeat);
+
+        PlanUnlocks.OptionsFrom(PlanCatalogSeeder.Load(ShippedCatalog()).ToList())
+            .Select(o => o.Key).Should().NotContain(OpenBetaOptions.PlanKey);
     }
 }

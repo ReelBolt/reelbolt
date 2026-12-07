@@ -150,3 +150,35 @@ test('R12.3 ambiguous names offer a picker and relinking stores the clip', async
     }, { message: 'the chosen file is stored at the marker and the Offline marker is gone', timeout: 30_000 }).toBe(JSON.stringify({ file: chosen, offline: 0 }));
   });
 });
+
+test('R12.3 a file chosen in the dialog is imported even when the list finishes loading while the dialog is open', async ({ page, api }) => {
+  runOn('desktop');
+  test.setTimeout(120_000);
+  await withTempProject(api, 'handoff-slow-list', async (project) => {
+    let firstListSeen = false;
+    let listLoaded!: () => void;
+    const loaded = new Promise<void>((resolve) => {
+      listLoaded = resolve;
+    });
+    await page.route(
+      (url) => url.pathname === `/api/v1/projects/${project.id}/edit-timelines` && url.search === '',
+      async (route) => {
+        if (route.request().method() !== 'GET' || firstListSeen) return route.continue();
+        firstListSeen = true;
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        await route.continue();
+        listLoaded();
+      },
+    );
+    const file = test.info().outputPath('slow-list.otio');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(ghostOtio('slow-list', 'no-such-file-anywhere.mp4')));
+    await page.goto(`/app/editor?project=${project.id}`);
+    await expect(page.getByTestId('timeline-import').first()).toBeVisible({ timeout: 30_000 });
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('timeline-import').first().click()]);
+    await loaded;
+    await expect(page.getByTestId('timelines-empty')).toBeVisible();
+    await chooser.setFiles(file);
+    await expect(page).toHaveURL(new RegExp(`/app/editor/${project.id}/timeline/[0-9a-f-]{36}`), { timeout: 30_000 });
+  });
+});

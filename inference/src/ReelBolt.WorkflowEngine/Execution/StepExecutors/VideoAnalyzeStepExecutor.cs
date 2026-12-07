@@ -1560,6 +1560,13 @@ public class VideoAnalyzeStepExecutor : IStepExecutor
 
                         if (provider is null)
                         {
+                            if (_providerResolver.RequiresOwnProviders)
+                            {
+                                return Failure(context, sw, "NO_TRANSCRIPTION_PROVIDER",
+                                    SourceScoped(sources, sourceIndex,
+                                        NoProviderException.MessageFor(InferenceProviderCapability.Transcription)));
+                            }
+
                             if (config.Transcription == VideoTranscriptionMode.Required)
                             {
                                 return Failure(context, sw, "TRANSCRIPTION_UNAVAILABLE",
@@ -1685,6 +1692,10 @@ public class VideoAnalyzeStepExecutor : IStepExecutor
 
                     if (visionProvider is null)
                     {
+                        if (_providerResolver.RequiresOwnProviders)
+                            return Failure(context, sw, "NO_VISION_PROVIDER",
+                                NoProviderException.MessageFor(InferenceProviderCapability.Vision));
+
                         if (config.Vision == VideoVisionMode.Required)
                             return Failure(context, sw, "VISION_UNAVAILABLE",
                                 "Vision is Required but no vision-capable inference provider is configured.");

@@ -2662,6 +2662,10 @@ to top, UI overrides applied), `sourceFrameFor` maps a program frame through `so
 and `activeAudioAt` yields the gain per audio layer with mute/solo resolved. Every number the
 compositor draws comes from these functions, so the unit tests pin the mapping without a browser.
 
+Sampled aggregate performance telemetry for the preview (one summary per session, no per-frame data): see [`editor.perf_summary`](product-events.md#editor-performance-summaries).
+
+Where a frame's time goes, what occlusion culling bought and how to measure it: [`design/preview-performance.md`](design/preview-performance.md).
+
 Three session kinds, chosen at open time by `createPreviewSession`:
 
 - **live** — `mediabunny` demuxes the proxy and WebCodecs decodes it (one `DecodeLane` per
@@ -3556,7 +3560,7 @@ in `apply.test.ts` stops compiling the moment a member is added without a proper
 | `addTrack` | `index`, `track` | Inserts a whole track — fresh id, items under the per-track invariants with fresh ids. | `removeTrack` |
 | `removeTrack` | `trackId` | Removes a track and everything on it (one undo step). | `addTrack` at the old index |
 | `moveTrack` | `trackId`, `toIndex` | Reorders compositing; refuses a no-op. | `moveTrack` back |
-| `setTrackProperty` | `trackId`, `key`, `value` | One allowlisted field (`name`, `color`, `height`, `locked`, `enabled`, `mute`, `solo`, `busId`). `locked` is the **one** key a locked track accepts, or a lock could never be undone. `undefined` removes an optional key. | same op, old value |
+| `setTrackProperty` | `trackId`, `key`, `value` | One allowlisted field (`name`, `color`, `height`, `locked`, `enabled`, `mute`, `solo`, `busId`). A locked track accepts `locked` (so a lock can be undone) and `enabled` (so a hidden track can be shown again); every other key is refused. `undefined` removes an optional key. | same op, old value |
 | `setTimelineSettings` | `patch` | Validated patch of width/height/rate/sampleRate/pixelAspect/aspectPolicy/startTimecodeFrames. | same op, old values of exactly the patched keys |
 | `setInOut` | `inOut` | A range, an explicit `null`, or `undefined` to remove the key. | same op, previous shape |
 

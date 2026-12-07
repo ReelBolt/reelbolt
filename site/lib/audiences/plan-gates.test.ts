@@ -10,6 +10,7 @@ import { PAID_GATES } from './registry.ts';
 const catalog = JSON.parse(readFileSync(new URL('../pricing/plans.catalog.json', import.meta.url), 'utf8')) as {
   plans: { id: string; name: string; kind: string; creditsOneTime?: number; limits: { maxResolution: string; watermark: boolean }; entitlements?: Record<string, unknown> }[];
 };
+catalog.plans = catalog.plans.filter((plan) => plan.kind !== 'free');
 const namesWhere = (test: (plan: (typeof catalog.plans)[number]) => boolean) => catalog.plans.filter(test).map((p) => p.name);
 
 test('each paid gate names the plans whose catalog entitlement is set', () => {

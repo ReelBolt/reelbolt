@@ -46,8 +46,8 @@ export function sourceReadiness(status: ProxyStatus, progress: PreparationProgre
   if (progress?.stage === 'Failed') return { state: 'failed', reason: PREPARE_FAILED_REASON };
   if (status.state === 'unavailable') return { state: 'offline', reason: OFFLINE_REASON };
   if (progress && IN_FLIGHT.has(progress.stage)) return { state: 'preparing', percent: progress.percent };
-  // 'Done' with the proxy not looked up yet, or the lookup itself still pending.
-  if (status.state === 'pending' || progress?.stage === 'Done') return { state: 'preparing', percent: progress?.stage === 'Done' ? 100 : null };
+  if (progress?.stage === 'Done' || progress?.stage === 'Skipped') return { state: 'ready', original: status.state === 'original' };
+  if (status.state === 'pending') return { state: 'preparing', percent: null };
   return { state: 'ready', original: true };
 }
 
@@ -62,7 +62,8 @@ export class ReadinessStore {
     if (!event.mediaRef) return;
     const previous = this.progress.get(event.mediaRef);
     if (previous && previous.stage === event.stage && previous.percent === event.percentComplete) return;
-    this.progress.set(event.mediaRef, { stage: event.stage, percent: event.percentComplete });
+    if (event.stage === 'Done' || event.stage === 'Skipped') this.progress.delete(event.mediaRef);
+    else this.progress.set(event.mediaRef, { stage: event.stage, percent: event.percentComplete });
     // A fresh run for the source clears an older request failure.
     if (IN_FLIGHT.has(event.stage)) this.errors.delete(event.mediaRef);
     this.bump();
@@ -143,6 +144,70 @@ export function pictureSourceRefs(doc: EditTimeline): string[] {
     }
   }
   return [...refs];
+}
+
+/** The sources of the picture clips on screen at `frame` that `lighterCopyFor` says play from an original while a lighter copy is still to come, each once. */
+export function lighterCopyRefsAt(doc: EditTimeline, frame: number, lighterCopyFor: (clip: MediaClip) => boolean): string[] {
+  const refs = new Set<string>();
+  for (const track of doc.tracks) {
+    if (track.kind !== 'video') continue;
+    for (const item of track.items) {
+      if (item.type !== 'mediaClip' || item.recordIn > frame || item.recordOut <= frame || !lighterCopyFor(item)) continue;
+      const ref = mediaRefOf(item.assetRef);
+      if (ref) refs.add(ref);
+    }
+  }
+  return [...refs];
+}
+
+/** The sources a timeline's picture clips read that `lighterCopyFor` says have no lighter copy yet (the ones to ask the pipeline for), each once. */
+export function sourcesWantingLighterCopy(doc: EditTimeline, lighterCopyFor: (clip: MediaClip) => boolean): string[] {
+  const refs = new Set<string>();
+  for (const track of doc.tracks) {
+    if (track.kind !== 'video') continue;
+    for (const item of track.items) {
+      if (item.type !== 'mediaClip' || !lighterCopyFor(item)) continue;
+      const ref = mediaRefOf(item.assetRef);
+      if (ref) refs.add(ref);
+    }
+  }
+  return [...refs];
+}
+
+export const LIGHTER_COPY_REQUEST_TIMEOUT_MS = 15000;
+export const LIGHTER_COPY_MAX_PER_PASS = 8;
+
+function withTimeout(work: Promise<unknown>, ms: number): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+/**
+ * Asks the pipeline for the lighter copy of every source the timeline reads from an original, once per source for as
+ * long as `asked` lives (a session). A failed request is not shown as a failed preview: the original keeps playing.
+ */
+export async function requestLighterCopies(asked: Set<string>, doc: EditTimeline, lighterCopyFor: (clip: MediaClip) => boolean, deps: PrepareDeps): Promise<void> {
+  const refs = sourcesWantingLighterCopy(doc, lighterCopyFor).filter((ref) => !asked.has(ref)).slice(0, LIGHTER_COPY_MAX_PER_PASS);
+  if (refs.length === 0) return;
+  for (const ref of refs) asked.add(ref);
+  for (const ref of refs) {
+    try {
+      await withTimeout(deps.request(ref), LIGHTER_COPY_REQUEST_TIMEOUT_MS);
+    } catch {
+    }
+  }
+  deps.refresh(refs);
 }
 
 export interface SourceReadinessRow {
@@ -256,4 +321,9 @@ export function viewerReason(
   if (text === PREPARING_PREVIEW) return { kind: 'preparing', text, percent: null, retryRef: null };
   // A status the lookup itself reported (e.g. no readable original) or "no picture at this point".
   return { kind: 'info', text, percent: null, retryRef: null };
+}
+
+/** Whether a source shows the original only because no lighter copy exists yet; an alpha original is deliberate and never counts. */
+export function wantsLighterCopy(ref: string | null, alphaOriginal: boolean, state: ProxyStatus['state']): boolean {
+  return !!ref && !alphaOriginal && state === 'original';
 }

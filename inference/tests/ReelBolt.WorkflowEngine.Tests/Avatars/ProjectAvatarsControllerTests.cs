@@ -288,7 +288,8 @@ public class ProjectAvatarsControllerTests
             ["creator"] = false,
             ["pro"] = true,
             ["team"] = true,
-            ["enterprise"] = true
+            ["enterprise"] = true,
+            ["open-beta"] = true
         });
         PlanGate.CheckAvatars(new OrganizationEntitlementSet { AvatarsAllowed = false })!.StatusCode.Should().Be(402);
         new OrganizationEntitlementSet().AvatarsAllowed.Should().BeTrue("an omitted key means allowed, like every entitlement");

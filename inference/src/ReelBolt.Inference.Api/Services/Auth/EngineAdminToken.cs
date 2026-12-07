@@ -94,7 +94,7 @@ public sealed class EngineCallCredential(
 
         ClaimsPrincipal user = context.User;
         if (user.Identity?.IsAuthenticated != true
-            || McpScopeGuard.IsApiKey(user)
+            || McpScopeGuard.IsPublicApiCredential(user)
             || EngineTokenAuthentication.IsEnginePrincipal(context)
             || EngineTokenAuthentication.CarriesEngineActor(user))
             return null;

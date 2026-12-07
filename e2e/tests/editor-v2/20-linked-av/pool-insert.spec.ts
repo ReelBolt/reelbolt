@@ -3,15 +3,23 @@ import { test, expect, type EditorPage, type Seed } from '../../../fixtures/edit
 /** R08.1 (T-009): a pool insert makes a linked companion on "Camera audio"; a source without sound gets none; the sound is audible in the preview. */
 
 const INSTRUMENT = `(() => {
-  const log = (window.__e2eAudio = { started: [] });
+  window.__RB_TEST_HOOKS__ = true;
+  const log = (window.__e2eAudio = { started: [], contexts: [] });
   const AC = window.AudioContext;
   if (AC) window.AudioContext = class extends AC {
-    constructor(...a) { super(...a); const make = this.createBufferSource.bind(this);
+    constructor(...a) { super(...a); log.contexts.push(this); const make = this.createBufferSource.bind(this);
       this.createBufferSource = () => { const n = make(); const s = n.start.bind(n); n.start = (...x) => { log.started.push(n.buffer ? n.buffer.duration : -1); return s(...x); }; return n; }; }
   };
   const play = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function (...a) { if (!this.muted && this.volume > 0) log.started.push(this.duration); return play.apply(this, a); };
 })();`;
+const audioReport = (ed: EditorPage) =>
+  ed.page.evaluate(() => {
+    const log = (window as unknown as { __e2eAudio: { started: number[]; contexts: AudioContext[] } }).__e2eAudio;
+    return { started: log.started.slice(), contexts: log.contexts.map((c) => `${c.state}@${c.currentTime.toFixed(2)}s`) };
+  });
+const decodePaths = (ed: EditorPage) =>
+  ed.page.evaluate(() => (window as unknown as { __rbAudioGraph?: { decodePaths(): { workerSpans: number; pageSpans: number; fullFiles: string[] } } }).__rbAudioGraph?.decodePaths() ?? null);
 const started = (ed: EditorPage) => ed.page.evaluate(() => (window as unknown as { __e2eAudio: { started: number[] } }).__e2eAudio.started.slice());
 
 async function waitProbe(seed: Seed, file: string): Promise<void> {
@@ -55,7 +63,13 @@ test('R08.1 inserting footage with sound gives a video clip and a companion with
   await ed.seek(a.recordIn + 15);
   await ed.tap(ed.testId('transport-play'));
   try {
-    await expect.poll(async () => (await started(ed)).some((d) => Math.abs(d - 12) < 0.5), { message: 'the companion sound starts (a 12 s source)', timeout: 10_000 }).toBe(true);
+    await expect.poll(async () => (await started(ed)).some((d) => d > 0), { message: 'the companion sound starts (a source with a length: the preview decodes only the stretch a clip uses, so its length is not the file\'s)', timeout: 10_000 })
+      .toBe(true)
+      .catch(async (error: Error) => { throw new Error(`${error.message}\naudio at the failure: ${JSON.stringify(await audioReport(ed))}`); });
+    const paths = await decodePaths(ed);
+    expect(paths, 'the audio graph publishes how it decoded').not.toBeNull();
+    expect(paths!.workerSpans, `the stretch the clip uses was decoded by the span worker: ${JSON.stringify(paths)}`).toBeGreaterThan(0);
+    expect(paths!.fullFiles, 'the whole file was not fetched and decoded instead').toEqual([]);
   } finally {
     await ed.tap(ed.testId('transport-play'));
   }

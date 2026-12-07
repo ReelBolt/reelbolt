@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using ReelBolt.Inference.Api.Data;
+using ReelBolt.Inference.Api.Services.Assistant;
 using ReelBolt.Inference.Api.Services.Auth;
 using ReelBolt.Inference.Api.Services.Billing;
 using ReelBolt.Inference.Api.Services.Workflows;
@@ -128,7 +129,8 @@ public static class AssistantToolProviderFactory
             null,
             services.GetService<ReelBolt.Inference.Api.Services.Billing.INonWorkflowChargeService>(),
             services.GetService<ReelBolt.Inference.Api.Services.Billing.IWorkflowCostEstimator>(),
-            services.GetService<ReelBolt.Shared.Tenancy.IOrganizationEntitlements>());
+            services.GetService<ReelBolt.Shared.Tenancy.IOrganizationEntitlements>(),
+            payloadFiles: services.GetService<IPayloadFileReader>());
 
     }
 }

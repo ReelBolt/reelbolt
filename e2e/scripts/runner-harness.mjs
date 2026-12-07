@@ -54,7 +54,7 @@
  *   SANDBOX_IMAGE                 the runtime image a job's container runs in
  *                                (default reelbolt-sandbox-runtime:local)
  *   GO_IMAGE                      the Go build image
- *                                (default golang:1.26-alpine)
+ *                                (default golang:1.27-alpine)
  *   PG_IMAGE                      the throwaway Postgres image
  *                                (default postgres:17-alpine)
  *   GO_MODCACHE                   the named volume the Go build reuses
@@ -90,7 +90,7 @@ const QUIET = args.includes('--quiet');
 const REPO_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const SANDBOX = join(REPO_ROOT, 'sandbox');
 const SCHEMA_SQL = join(SANDBOX, 'scripts', 'runner-smoke-schema.sql');
-const GO_IMAGE = process.env.GO_IMAGE || 'golang:1.26-alpine';
+const GO_IMAGE = process.env.GO_IMAGE || 'golang:1.27-alpine';
 const PG_IMAGE = process.env.PG_IMAGE || 'postgres:17-alpine';
 const RUNTIME_IMAGE = process.env.SANDBOX_IMAGE || 'reelbolt-sandbox-runtime:local';
 const RUNTIME_DIGEST = process.env.RUNTIME_IMAGE_DIGEST || '';

@@ -46,6 +46,10 @@ type OrgStore interface {
 	// DeleteOrg soft-deletes the organization (sets deleted_at). Membership
 	// lookups join on deleted_at IS NULL, so access ends immediately.
 	DeleteOrg(ctx context.Context, orgID uuid.UUID) error
+	// HasActivePartnership reports whether an active (not archived)
+	// affiliate_partners row references the organization. A database without
+	// that table has no partners.
+	HasActivePartnership(ctx context.Context, orgID uuid.UUID) (bool, error)
 
 	ListMembers(ctx context.Context, orgID uuid.UUID) ([]OrgMember, error)
 	// GetMemberRole returns ("", false, nil) when userID is not a member.
@@ -156,9 +160,44 @@ func (GormOrgStore) DeleteOrg(ctx context.Context, orgID uuid.UUID) error {
 	// purged. Hard-deleting them from this soft delete cascaded through projects.owner_id
 	// into fk_workflow_executions_projects_project_id (RESTRICT), so any key-created project
 	// with a run made the whole delete answer 500, and API-created projects vanished.
-	return database.DB.WithContext(ctx).Model(&models.Organization{}).
-		Where("id = ? AND deleted_at IS NULL", orgID).
-		Updates(map[string]any{"deleted_at": now, "updated_at": now}).Error
+	return database.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.Organization{}).
+			Where("id = ? AND deleted_at IS NULL", orgID).
+			Updates(map[string]any{"deleted_at": now, "updated_at": now}).Error; err != nil {
+			return err
+		}
+		return unlinkArchivedPartner(tx, orgID)
+	})
+}
+
+func unlinkArchivedPartner(tx *gorm.DB, orgID uuid.UUID) error {
+	err := tx.Transaction(func(sp *gorm.DB) error {
+		return sp.Exec("UPDATE affiliate_partners SET organization_id = NULL WHERE organization_id = ? AND archived_at IS NOT NULL", orgID).Error
+	})
+	if errorsIsMissingTable(err) {
+		return nil
+	}
+	return err
+}
+
+func (GormOrgStore) HasActivePartnership(ctx context.Context, orgID uuid.UUID) (bool, error) {
+	var hit []int
+	err := database.DB.WithContext(ctx).
+		Raw("SELECT 1 FROM affiliate_partners WHERE organization_id = ? AND archived_at IS NULL LIMIT 1", orgID).
+		Scan(&hit).Error
+	return ActivePartnershipFromLookup(hit, err)
+}
+
+// ActivePartnershipFromLookup maps the rows and error of the active-partnership
+// query to the answer; an undefined affiliate_partners table means no partner.
+func ActivePartnershipFromLookup(rows []int, err error) (bool, error) {
+	if err != nil {
+		if errorsIsMissingTable(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return len(rows) > 0, nil
 }
 
 func (GormOrgStore) ListMembers(ctx context.Context, orgID uuid.UUID) ([]OrgMember, error) {

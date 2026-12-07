@@ -160,6 +160,12 @@ export interface MediaProbe {
   colorRange?: string | null;
   pixFmt?: string | null;
   bitDepth?: number | null;
+  /**
+   * ffprobe's `tags.alpha_mode` for the video stream (C# `MediaProbeResponse.AlphaModeTag`): the only
+   * place a VP9/WebM alpha side stream shows up. Its visible plane still reads `yuv420p`, so
+   * {@link import('./alpha').hasAlpha} must read this tag too. Absent/null when the probe has none.
+   */
+  alphaModeTag?: string | null;
   /** Maker/model tags (sanitised, max 64 chars); absent/null when the file carries none. */
   make?: string | null;
   model?: string | null;
