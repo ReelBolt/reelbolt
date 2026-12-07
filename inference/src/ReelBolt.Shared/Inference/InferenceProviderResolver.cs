@@ -27,6 +27,8 @@ public sealed class InferenceProviderResolver : IInferenceProviderResolver
     private readonly ILogger<InferenceProviderResolver> _logger;
     private readonly TimeSpan _cacheTtl;
     private readonly IInferenceTenantAccessor? _tenantAccessor;
+    private readonly bool _platformServesCustomers;
+    private readonly IReadOnlySet<Guid> _platformOrgAllowlist;
 
     // One snapshot per organization (Guid.Empty = the platform-only view: no tenant scope, or a
     // platform scope). Each holds the platform rows plus that organization's own rows, so an
@@ -53,7 +55,29 @@ public sealed class InferenceProviderResolver : IInferenceProviderResolver
 
         int cacheSeconds = configuration.GetValue("Inference:ProviderCacheSeconds", 60);
         _cacheTtl = TimeSpan.FromSeconds(Math.Max(1, cacheSeconds));
+
+        _platformServesCustomers = configuration.GetValue("Providers:PlatformServesCustomers", true);
+        _platformOrgAllowlist = ParseAllowlist(configuration["Providers:PlatformOrgAllowlist"]);
     }
+
+    private static HashSet<Guid> ParseAllowlist(string? raw) =>
+        (raw ?? string.Empty)
+            .Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(token => Guid.TryParse(token, out Guid id) ? id : Guid.Empty)
+            .Where(id => id != Guid.Empty)
+            .ToHashSet();
+
+    private bool IsBlockedFromPlatformProviders(Guid? organizationId) =>
+        !_platformServesCustomers
+        && organizationId is Guid org
+        && org != Guid.Empty
+        && !_platformOrgAllowlist.Contains(org);
+
+    /// <inheritdoc />
+    public bool RequiresOwnProviders => CurrentOrganizationIsBlockedFromPlatformProviders;
+
+    private bool CurrentOrganizationIsBlockedFromPlatformProviders =>
+        IsBlockedFromPlatformProviders(_tenantAccessor?.OrganizationId);
 
     public async Task<ResolvedInferenceProvider> ResolveAsync(AgentType agentType, Guid? agentDefinitionId, CancellationToken ct)
     {
@@ -116,6 +140,11 @@ public sealed class InferenceProviderResolver : IInferenceProviderResolver
             // the config fallback is platform-paid too and has no price row, so it is not a way out.
             ThrowIfUnpriced(snapshot, InferenceProviderCapability.Chat,
                 UnpricedOverride(snapshot, agentType, agentDefinitionId));
+        }
+
+        if (provider is null && CurrentOrganizationIsBlockedFromPlatformProviders)
+        {
+            throw new NoProviderException(InferenceProviderCapability.Chat);
         }
 
         return provider != null ? ResolveFromProvider(provider) : ResolveConfigFallback();
@@ -286,6 +315,14 @@ public sealed class InferenceProviderResolver : IInferenceProviderResolver
         if (provider is null) ThrowIfUnpriced(snapshot, InferenceProviderCapability.Decision, explicitProviderId);
 
         return provider != null ? ResolveDecisionFromProvider(provider) : null;
+    }
+
+    public async Task<ResolvedDecisionProvider?> ResolveSafetyDecisionAsync(CancellationToken ct)
+    {
+        Snapshot snapshot = await GetSnapshotAsync(ct, platformView: true);
+        ModelCapabilityView? provider = snapshot.DefaultDecisionProvider;
+        if (provider is null) ThrowIfUnpriced(snapshot, InferenceProviderCapability.Decision, null);
+        return provider is null ? null : ResolveDecisionFromProvider(provider);
     }
 
     public async Task<ResolvedVideoGenerationProvider?> ResolveVideoGenerationAsync(Guid? explicitProviderId, CancellationToken ct)
@@ -459,7 +496,7 @@ public sealed class InferenceProviderResolver : IInferenceProviderResolver
     public async Task<ResolvedContentModerationProvider?> ResolveContentModerationAsync(
         Guid? explicitProviderId, CancellationToken ct)
     {
-        Snapshot snapshot = await GetSnapshotAsync(ct);
+        Snapshot snapshot = await GetSnapshotAsync(ct, platformView: true);
 
         // The explicit id resolves only inside this organization's snapshot (platform rows plus its
         // own) and only when it carries THIS capability: a Chat/Vision row id written straight into
@@ -480,7 +517,7 @@ public sealed class InferenceProviderResolver : IInferenceProviderResolver
     /// </summary>
     public async Task<ResolvedTranscriptionProvider?> ResolvePlatformTranscriptionAsync(CancellationToken ct)
     {
-        Snapshot snapshot = await GetSnapshotAsync(ct);
+        Snapshot snapshot = await GetSnapshotAsync(ct, platformView: true);
         ModelCapabilityView? defaultRow = PlatformRow(snapshot, InferenceProviderCapability.Transcription, null);
         ModelCapabilityView? provider = UsableTranscription(defaultRow);
         if (provider is null && defaultRow is not null)
@@ -589,6 +626,11 @@ public sealed class InferenceProviderResolver : IInferenceProviderResolver
             return new ResolvedEmbeddingProvider(
                 shape.ProviderId, shape.Name, shape.Kind, shape.Endpoint, shape.ModelName, shape.ApiKey, shape.TimeoutSeconds,
                 shape.OrganizationId, shape.IsPlatformManaged, shape.AccountId, shape.ModelId);
+        }
+
+        if (CurrentOrganizationIsBlockedFromPlatformProviders)
+        {
+            return null;
         }
 
         // Legacy fallback: embeddings used to be wired to AzureOpenAI:* config directly.
@@ -1095,9 +1137,12 @@ public sealed class InferenceProviderResolver : IInferenceProviderResolver
     /// <inheritdoc />
     public bool UnpricedModelsFailClosed => BillingEnabled;
 
-    private async Task<Snapshot> GetSnapshotAsync(CancellationToken ct)
+    private async Task<Snapshot> GetSnapshotAsync(CancellationToken ct, bool platformView = false)
     {
-        Guid key = _tenantAccessor?.OrganizationId ?? Guid.Empty;
+        Guid? tenantOrganizationId = _tenantAccessor?.OrganizationId;
+        Guid key = platformView && IsBlockedFromPlatformProviders(tenantOrganizationId)
+            ? Guid.Empty
+            : tenantOrganizationId ?? Guid.Empty;
 
         if (_snapshots.TryGetValue(key, out Snapshot? current) && DateTime.UtcNow - current.LoadedAt < _cacheTtl)
         {
@@ -1131,6 +1176,11 @@ public sealed class InferenceProviderResolver : IInferenceProviderResolver
                 // Plan without BYO (Trial, or after a downgrade): the organization's own rows stay
                 // in the database but are invisible, so it resolves to platform providers.
                 visible = visible.Where(p => p.OrganizationId is null);
+            }
+
+            if (IsBlockedFromPlatformProviders(organizationId))
+            {
+                visible = visible.Where(p => p.OrganizationId is not null);
             }
 
             List<ModelCapabilityView> all = visible.ToList();

@@ -1,4 +1,5 @@
 ---
+name: music-and-sound
 description: Put music and sound effects on a ReelBolt video over MCP - the free sound library, placing a sound on a moment, generating or swapping music with a workflow, cleaning up audio, and the ducking and beat facts. Use when asked for background music, a sound effect, a better mix, or to remove noise or hum.
 ---
 
@@ -7,7 +8,7 @@ description: Put music and sound effects on a ReelBolt video over MCP - the free
 Two paths: **place a sound on a moment of the timeline** (a staged change, free) or **run a
 workflow** that plans music and effects and renders the film (paid where it uses AI).
 
-Tools are named `mcp__plugin_reelbolt_reelbolt__<ToolName>`.
+Your client shows each tool name with its own prefix; this skill uses the bare `<ToolName>`.
 
 ## The free sound library
 

@@ -15,6 +15,7 @@ using ReelBolt.Inference.Api.Services.Media;
 using ReelBolt.Shared.Auth;
 using ReelBolt.Shared.Tenancy;
 using ReelBolt.WorkflowEngine.Tests.EditTimelines;
+using ReelBolt.Shared.Data.Models;
 using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests.Agents;
@@ -40,6 +41,8 @@ public class AssistantVideoEnhanceToolsTests
 
     private sealed class Rig : IDisposable
     {
+        public ExecutionInitiator Initiator { get; set; } = ExecutionInitiator.Assistant;
+
         public ServerEditFixture F { get; private set; } = null!;
         public IConfirmationTokenService Tokens { get; } = ConfirmationTokenService.CreateEphemeral();
         public Mock<IVideoEnhanceService> Service { get; } = new();
@@ -80,7 +83,7 @@ public class AssistantVideoEnhanceToolsTests
 
         public async Task<JsonElement> CallAsync(string tool, Dictionary<string, object?> args, Guid? user = null)
         {
-            AIFunction fn = Tools(user).GetTools(new AssistantToolContext(user ?? F.OwnerId, F.ProjectId)).Single(t => t.Name == tool);
+            AIFunction fn = Tools(user).GetTools(new AssistantToolContext(user ?? F.OwnerId, F.ProjectId, Initiator: Initiator)).Single(t => t.Name == tool);
             object? raw = await fn.InvokeAsync(new AIFunctionArguments(args));
             string text = raw is JsonElement { ValueKind: JsonValueKind.String } s ? s.GetString()! : raw is JsonElement e ? e.GetRawText() : raw!.ToString()!;
             return JsonDocument.Parse(text).RootElement.Clone();
@@ -139,6 +142,23 @@ public class AssistantVideoEnhanceToolsTests
         Dictionary<string, object?> otherOp = r.Args(op: "Denoise");
         otherOp["confirmationToken"] = token;
         (await r.CallAsync("ApplyEnhanceVideo", otherOp)).TryGetProperty("error", out _).Should().BeTrue();
+        r.Requests.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Through_an_api_key_hosted_without_recorded_consent_is_refused_by_name_and_writes_nothing()
+    {
+        using Rig r = await Rig.CreateAsync();
+        r.Initiator = ExecutionInitiator.Api;
+        r.Estimate = Rig.HostedEstimate() with { UnavailableCode = VideoEnhanceService.ConsentRequiredCode, UnavailableReason = "consent", Consented = false };
+
+        JsonElement p = await r.CallAsync("ProposeEnhanceVideo", r.Args(engine: "Hosted"));
+        p.GetProperty("code").GetString().Should().Be("NEEDS_CUSTOMER_OK");
+        p.TryGetProperty("confirmationToken", out _).Should().BeFalse();
+
+        Dictionary<string, object?> args = r.Args(engine: "Hosted");
+        args["confirmationToken"] = "x";
+        (await r.CallAsync("ApplyEnhanceVideo", args)).GetProperty("code").GetString().Should().Be("NEEDS_CUSTOMER_OK");
         r.Requests.Should().Be(0);
     }
 

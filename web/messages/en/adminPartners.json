@@ -1,0 +1,143 @@
+{
+  "pageTitle": "Partners",
+  "nav": "Partners",
+  "breadcrumbAdmin": "Admin",
+  "intro": "Affiliates and resellers earn a commission on the payments of the people who sign up through their links. Payouts are made outside the product and recorded here.",
+  "newPartner": "New partner",
+  "loading": "Loading",
+  "loadError": "Could not load the partners",
+  "workspaceRemoved": "Workspace removed",
+  "cancel": "Cancel",
+  "adminOnly": {
+    "title": "Platform administrators only",
+    "body": "Partners are managed by platform administrators. The API answers 403 for anyone else."
+  },
+  "empty": {
+    "title": "No partners yet",
+    "body": "Create a partner from a Team workspace to start tracking referrals."
+  },
+  "table": {
+    "name": "Partner",
+    "organization": "Workspace",
+    "kind": "Kind",
+    "commission": "Commission",
+    "links": "Links",
+    "customers": "Customers",
+    "owed": "Owed now"
+  },
+  "kind": {
+    "affiliate": "Affiliate",
+    "reseller": "Reseller"
+  },
+  "status": {
+    "archived": "Archived"
+  },
+  "new": {
+    "title": "New partner",
+    "organization": "Partner workspace",
+    "organizationHint": "Search a Team workspace by name or slug",
+    "organizationNone": "No Team workspace found",
+    "kind": "Kind",
+    "displayName": "Display name",
+    "submit": "Create partner"
+  },
+  "detail": {
+    "pageTitle": "Partner",
+    "loadError": "Could not load this partner",
+    "organization": "Workspace: {name}",
+    "workspaceRemoved": "Workspace removed",
+    "archive": "Archive partner",
+    "unarchive": "Restore partner",
+    "archivedNote": "This partner is archived: no new links, attribution or commission. History stays."
+  },
+  "terms": {
+    "heading": "Terms",
+    "add": "Add terms",
+    "addHint": "New terms apply from the chosen date, today or later. Earlier terms are never changed.",
+    "submit": "Add terms",
+    "effectiveFrom": "Effective from",
+    "commission": "Commission (%)",
+    "monthsPerPeriod": "Period length",
+    "anchorDay": "Period starts on day (1-28)",
+    "payoutDelay": "Payout delay (days)",
+    "attributionWindow": "Attribution window (days)",
+    "earnMode": "Earns on",
+    "earnModes": {
+      "first_payment": "First payment only",
+      "recurring": "Every payment"
+    },
+    "recurringMonths": "Months of earning",
+    "recurringHint": "Leave empty for the customer's whole lifetime",
+    "lifetime": "lifetime",
+    "months": "{count, plural, one {# month} other {# months}}",
+    "days": "{count, plural, one {# day} other {# days}}",
+    "invalid": "Check this value"
+  },
+  "links": {
+    "heading": "Links",
+    "placement": "Placement",
+    "destination": "Destination path",
+    "code": "Code",
+    "codeHint": "Optional; letters, digits and dashes",
+    "create": "Create link",
+    "empty": "No links yet",
+    "clicks": "Clicks",
+    "signups": "Signups",
+    "paying": "Paying customers",
+    "archive": "Archive",
+    "unarchive": "Restore"
+  },
+  "periods": {
+    "heading": "Periods and payouts",
+    "loadError": "Could not load the periods",
+    "empty": "No periods yet",
+    "range": "{start} to {end}",
+    "due": "Due {date}",
+    "noTotals": "Nothing earned",
+    "paidLine": "Paid {date}, reference {reference}:",
+    "showEntries": "Show entries",
+    "hideEntries": "Hide entries",
+    "recordPayout": "Record payout",
+    "state": {
+      "open": "Open",
+      "closed": "Ready to pay",
+      "paid": "Paid"
+    }
+  },
+  "entries": {
+    "loadError": "Could not load the entries",
+    "empty": "No entries in this period",
+    "customer": "Customer",
+    "kind": "Type",
+    "date": "Date",
+    "base": "Net amount",
+    "rate": "Rate",
+    "amount": "Commission",
+    "held": "On hold",
+    "kinds": {
+      "commission": "Commission",
+      "clawback": "Clawback"
+    },
+    "netAmount": "Net amount in {currency}",
+    "resolve": "Resolve",
+    "resolveError": "Enter a valid amount",
+    "previous": "Previous",
+    "next": "Next"
+  },
+  "payout": {
+    "currency": "Currency",
+    "amount": "Amount",
+    "reference": "Bank or invoice reference",
+    "paidAt": "Paid on",
+    "submit": "Record payout",
+    "error": "The payout could not be recorded. Check the values."
+  },
+  "errors": {
+    "invalid": "Check the highlighted values",
+    "generic": "Something went wrong. Try again.",
+    "PARTNER_ORG_KIND": "Only a Team workspace can be a partner",
+    "ALREADY_PARTNER": "This workspace is already a partner",
+    "TERMS_DATE_TAKEN": "Terms already start on that date",
+    "link_code_taken": "That code is already taken"
+  }
+}

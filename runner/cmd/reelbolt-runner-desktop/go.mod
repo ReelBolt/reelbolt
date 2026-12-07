@@ -1,6 +1,6 @@
 module github.com/ReelBolt/reelbolt/runner/cmd/reelbolt-runner-desktop
 
-go 1.26.0
+go 1.27.0
 
 // This module exists ONLY to hold the Wails v3 dependency. Wails is a cgo
 // build (gtk4 + webkitgtk-6.0 on Linux, MinGW on Windows), and a Go module's

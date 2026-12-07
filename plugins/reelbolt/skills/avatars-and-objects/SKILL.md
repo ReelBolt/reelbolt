@@ -1,4 +1,5 @@
 ---
+name: avatars-and-objects
 description: Make and use avatars and object avatars in ReelBolt over MCP - what an agent may create (objects, never a person), the object statement, importing from the library, making a clip with avatars, and the consent rules. Use when asked for an avatar, a talking clip, a product or vehicle avatar, or a clip with a person or object in a scene.
 ---
 
@@ -8,7 +9,7 @@ An **avatar** is a consented likeness of a person or an **object** (a product, a
 building). Over MCP an agent may work with both kinds, but **may create only objects**. A person's
 avatar is made, attested and revoked by the person in the app.
 
-Tools are named `mcp__plugin_reelbolt_reelbolt__<ToolName>`.
+Your client shows each tool name with its own prefix; this skill uses the bare `<ToolName>`.
 
 ## Read first
 

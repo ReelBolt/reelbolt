@@ -17,7 +17,7 @@ interface CatalogPlan {
   entitlements?: Record<string, unknown>;
 }
 
-const PLANS = (catalog as { plans: CatalogPlan[] }).plans;
+const PLANS = (catalog as { plans: CatalogPlan[] }).plans.filter((plan) => plan.kind !== 'free');
 
 const flag = (key: string) => (plan: CatalogPlan) => plan.entitlements?.[key] === true;
 

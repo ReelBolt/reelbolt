@@ -5,6 +5,7 @@ const (
 	AlertBackupFailed       = "backup_failed"
 	AlertBackupMissing      = "backup_missing"
 	AlertBackupUnverifiable = "backup_unverifiable"
+	AlertPQProbeFailed      = "pq_probe_failed"
 )
 
 const alertMaxAgeHours = 100000
@@ -22,7 +23,7 @@ type OperatorAlert struct {
 // ValidAlertKind reports whether kind is one of the closed set of alert kinds.
 func ValidAlertKind(kind string) bool {
 	switch kind {
-	case AlertBackupFailed, AlertBackupMissing, AlertBackupUnverifiable:
+	case AlertBackupFailed, AlertBackupMissing, AlertBackupUnverifiable, AlertPQProbeFailed:
 		return true
 	}
 	return false

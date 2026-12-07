@@ -101,6 +101,28 @@ public class AssistantStepEgressGrantTests
     }
 
     [Fact]
+    public async Task Through_an_api_key_the_flip_is_refused_with_the_same_message_as_over_mcp()
+    {
+        var (connection, db) = WorkflowAssistantControllerTests.CreateSqliteContext();
+        using (connection)
+        using (db)
+        {
+            var (owner, project, agent, workflow) = await SeedAsync(db);
+            db.ApplicationUsers.Add(new ApplicationUser { Id = owner, Email = "o@example.com", McpMediaEgressEnabled = true });
+            await db.SaveChangesAsync();
+            AssistantToolProvider provider = AssistantToolTestFactory.CreateProvider(db, new FakeCurrentUser(owner));
+            (string, object?)[] args = [("workflowId", workflow.Id), ("name", "Blur the plate"), ("steps", Proposed(agent.Id, OnConfig))];
+
+            string viaApi = await InvokeAsync(provider.GetTools(new AssistantToolContext(owner, project.Id, Initiator: ExecutionInitiator.Api, ChatApproved: true)), "ProposeWorkflow", args);
+            string viaMcp = await InvokeAsync(provider.GetTools(new AssistantToolContext(owner, project.Id, Initiator: ExecutionInitiator.Mcp, ChatApproved: true)), "ProposeWorkflow", args);
+
+            Refused(viaApi).Should().BeTrue(viaApi);
+            viaApi.Should().Be(viaMcp).And.NotContain("confirmationToken");
+            (await StoredOnAsync(db, workflow.Id)).Should().BeFalse();
+        }
+    }
+
+    [Fact]
     public async Task With_the_chat_card_approved_the_flip_is_kept_listed_and_applied_but_a_token_alone_never_grants()
     {
         var (connection, db) = WorkflowAssistantControllerTests.CreateSqliteContext();

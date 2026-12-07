@@ -31,10 +31,14 @@ import {
   IconLink,
   IconSend,
   IconBooks,
+  IconUsersGroup,
+  IconHeartHandshake,
 } from '@tabler/icons-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/lib/hooks/use-auth';
+import { canOpenPartnerWorkspace } from '@/lib/affiliates/partner-roles';
+import { usePartnerOverview } from '@/lib/hooks/use-partner-workspace';
 import { useAvatarLibraryAvailable } from '@/lib/hooks/use-avatar-library';
 import classes from './chrome.module.css';
 import { useT, msg, type Msg } from '@/i18n';
@@ -128,6 +132,9 @@ const orgLinks: NavItem[] = [
   { label: msg('shell.nav.apiKeys'), href: '/org/api-keys', icon: IconKey },
 ];
 
+const PARTNERS_HREF = '/admin/partners';
+const PARTNER_WORKSPACE_ITEM: NavItem = { label: msg('shell.nav.partner'), href: '/partner', icon: IconHeartHandshake };
+
 // Platform group (A15-UI: renamed from "Admin"): platform-wide administration, shown only
 // to platform admins.
 const platformLinks: NavItem[] = [
@@ -139,6 +146,7 @@ const platformLinks: NavItem[] = [
   { label: 'Campaigns', href: '/admin/campaigns', icon: IconMail },
   // Tracked links and their funnel (docs/design/new-user-funnel.md); the label is in the adminLinks catalogue.
   { label: msg('adminLinks.nav'), href: '/admin/links', icon: IconLink },
+  { label: msg('adminPartners.nav'), href: '/admin/partners', icon: IconUsersGroup },
   { label: 'Content safety', href: '/admin/csam', icon: IconShieldLock },
   { label: 'Calibration', href: '/admin/calibration', icon: IconAdjustments },
   { label: 'Content moderation', href: '/admin/moderation', icon: IconShieldCheck },
@@ -259,14 +267,19 @@ export function NavLinks({
   onClick,
   videoEditorEnabled = true,
   publicApiEnabled = false,
+  affiliatesEnabled = false,
 }: {
   onClick?: () => void;
   videoEditorEnabled?: boolean;
   publicApiEnabled?: boolean;
+  affiliatesEnabled?: boolean;
 }) {
   const pathname = usePathname();
   const t = useT();
-  const { isPlatformAdmin, isOrgAdmin } = useAuth();
+  const { user, isPlatformAdmin, isOrgAdmin } = useAuth();
+  const partnerRoleAllowed = canOpenPartnerWorkspace(user?.orgRole);
+  const { data: partnerOverview } = usePartnerOverview(affiliatesEnabled && partnerRoleAllowed);
+  const showPartner = affiliatesEnabled && partnerRoleAllowed && partnerOverview !== undefined;
   const avatarLibrary = useAvatarLibraryAvailable();
   const sectionIdPrefix = useId();
   const text = (label: string | Msg) => (typeof label === 'string' ? label : t.msg(label));
@@ -279,7 +292,10 @@ export function NavLinks({
     }, {
       id: 'settings',
       label: msg('shell.nav.sectionSettings'),
-      items: avatarLibrary ? settingsLinks : settingsLinks.filter((link) => link.href !== AVATAR_LIBRARY_HREF),
+      items: [
+        ...(avatarLibrary ? settingsLinks : settingsLinks.filter((link) => link.href !== AVATAR_LIBRARY_HREF)),
+        ...(showPartner ? [PARTNER_WORKSPACE_ITEM] : []),
+      ],
     }];
     if (isOrgAdmin) {
       list.push({
@@ -288,9 +304,9 @@ export function NavLinks({
         items: publicApiEnabled ? orgLinks : orgLinks.filter((link) => link.href !== '/org/api-keys'),
       });
     }
-    if (isPlatformAdmin) list.push({ id: 'platform', label: 'Platform', items: platformLinks });
+    if (isPlatformAdmin) list.push({ id: 'platform', label: 'Platform', items: affiliatesEnabled ? platformLinks : platformLinks.filter((link) => link.href !== PARTNERS_HREF) });
     return list;
-  }, [isOrgAdmin, isPlatformAdmin, publicApiEnabled, avatarLibrary]);
+  }, [isOrgAdmin, isPlatformAdmin, publicApiEnabled, affiliatesEnabled, avatarLibrary, showPartner]);
 
   /**
    * Only EXPLICIT choices are stored; an absent key means "no opinion", which sectionOpen resolves

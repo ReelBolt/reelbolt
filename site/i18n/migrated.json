@@ -20,6 +20,7 @@
   "components/pages/HomePage.tsx",
   "components/pages/PricingPage.tsx",
   "components/pages/RunnerPage.tsx",
+  "components/pages/DownloadPage.tsx",
   "components/home/Hero.tsx",
   "components/home/HeroGridParallax.tsx",
   "components/home/LaunchFilm.tsx",

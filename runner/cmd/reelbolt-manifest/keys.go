@@ -37,6 +37,7 @@ const (
 	mainFontsetVar = "main.FontsetVersion"
 	currentVar     = "github.com/ReelBolt/reelbolt/runner/internal/update.ReleaseKeyCurrentHex"
 	nextVar        = "github.com/ReelBolt/reelbolt/runner/internal/update.ReleaseKeyNextHex"
+	mldsaVar       = "github.com/ReelBolt/reelbolt/runner/internal/update.ReleaseMLDSAKeyHex"
 	// telemetryVar is the crash collector's address (runner/internal/telemetry).
 	telemetryVar = "github.com/ReelBolt/reelbolt/runner/internal/telemetry.CollectorEndpoint"
 )
@@ -57,6 +58,7 @@ var stampedSymbols = []struct{ file, name string }{
 	{"../reelbolt-runner-desktop/main.go", "FontsetVersion"},
 	{"../../internal/update/pubkeys.go", "ReleaseKeyCurrentHex"},
 	{"../../internal/update/pubkeys.go", "ReleaseKeyNextHex"},
+	{"../../internal/update/mldsa.go", "ReleaseMLDSAKeyHex"},
 	{"../../internal/telemetry/endpoint.go", "CollectorEndpoint"},
 }
 
@@ -152,6 +154,7 @@ func cmdLdflags(args []string, stdout io.Writer) error {
 		fontset      string
 		current      string
 		next         string
+		mldsaKey     string
 		release      bool
 		noReleaseKey bool
 		telemetryURL string
@@ -164,6 +167,7 @@ func cmdLdflags(args []string, stdout io.Writer) error {
 	fs.StringVar(&fontset, "fontset", "", "the bundled font set's tag, if this release changes it")
 	fs.StringVar(&current, "current-key", "", "the release public key this build trusts, as <id>:<hex> (required)")
 	fs.StringVar(&next, "next-key", "", "the public key the next release will be signed with, as <id>:<hex>")
+	fs.StringVar(&mldsaKey, "mldsa-key", "", "the ML-DSA-65 release public key this build also verifies, as <id>:<hex>; optional")
 	fs.BoolVar(&release, "release", false, "also emit tags=release, which compiles out the development trust escape hatch")
 	fs.BoolVar(&noReleaseKey, "no-release-key", false, "stamp no trust root at all, for a LOCAL dry run: the build this produces refuses every update, and no release may be published from it")
 	fs.StringVar(&telemetryURL, "telemetry-endpoint", defaultTelemetryStamp(),
@@ -198,6 +202,12 @@ func cmdLdflags(args []string, stdout io.Writer) error {
 		}
 	}
 
+	if strings.TrimSpace(mldsaKey) != "" {
+		if _, err := update.ParsePQPublicKey(mldsaKey); err != nil {
+			return fmt.Errorf("-mldsa-key: %w", err)
+		}
+	}
+
 	stampTelemetry, err := checkTelemetryStamp(telemetryURL)
 	if err != nil {
 		return err
@@ -212,6 +222,9 @@ func cmdLdflags(args []string, stdout io.Writer) error {
 		if strings.TrimSpace(next) != "" {
 			parts = append(parts, "-X", nextVar+"="+next)
 		}
+	}
+	if strings.TrimSpace(mldsaKey) != "" && !noReleaseKey {
+		parts = append(parts, "-X", mldsaVar+"="+mldsaKey)
 	}
 	if stampTelemetry != "" {
 		parts = append(parts, "-X", telemetryVar+"="+stampTelemetry)

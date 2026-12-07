@@ -1455,7 +1455,8 @@ internal static class AssistantToolTestFactory
         bool avatarsEnabled = false,
         ReelBolt.Inference.Api.Services.History.IProjectHistoryEraser? historyEraser = null,
         ReelBolt.Inference.Api.Services.Billing.INonWorkflowChargeService? charges = null,
-        ReelBolt.Shared.Tenancy.IOrganizationEntitlements? entitlements = null)
+        ReelBolt.Shared.Tenancy.IOrganizationEntitlements? entitlements = null,
+        IPayloadFileReader? payloadFiles = null)
     {
         IConfirmationTokenService tokens = confirmationTokens ?? ConfirmationTokenService.CreateEphemeral();
         var readiness = new ReelBolt.Inference.Api.Services.Workflows.ProjectReadinessFacts(db);
@@ -1518,7 +1519,8 @@ internal static class AssistantToolTestFactory
             socialTools: SocialTools(db, currentUser, tokens),
             costEstimator: costEstimator,
             charges: charges,
-            entitlements: entitlements);
+            entitlements: entitlements,
+            payloadFiles: payloadFiles);
     }
 
     /// <summary>The social publishing tools over stand-in services (the surface tests only count, classify and describe them).</summary>
@@ -1632,7 +1634,8 @@ internal static class AssistantToolTestFactory
         ReelBolt.Shared.Inference.IChatClientFactory? chatClients = null,
         ReelBolt.Inference.Api.Services.Avatars.IProjectSubjectReader? subjectReader = null,
         ReelBolt.Inference.Api.Services.Avatars.AvatarOptions? avatarOptions = null,
-        ReelBolt.Inference.Api.Services.Avatars.IMediaEgressCallPermission? mediaEgress = null)
+        ReelBolt.Inference.Api.Services.Avatars.IMediaEgressCallPermission? mediaEgress = null,
+        ReelBolt.Inference.Api.Services.Moderation.PublishModeration? publishModeration = null)
     {
         IFileStorageService storage = fileStorage ?? new FakeFileStorage();
         ReelBolt.Inference.Api.Services.Auth.IProjectAccessService access = TestTenancy.Access(db, currentUser);
@@ -1651,7 +1654,8 @@ internal static class AssistantToolTestFactory
             graphics, providers, storage, prices, costEstimator, chatClients,
             subjectReader: subjectReader,
             avatarOptions: avatarOptions is null ? null : Microsoft.Extensions.Options.Options.Create(avatarOptions),
-            mediaEgress: mediaEgress);
+            mediaEgress: mediaEgress,
+            publishModeration: publishModeration);
     }
 
     /// <summary>

@@ -31,6 +31,7 @@ public class InferenceProvidersController : ControllerBase
 {
     private static readonly ProviderScope Platform = ProviderScope.Platform;
 
+    private readonly IInferenceProviderResolver? _providerResolver;
     private readonly InferenceApiDbContext _db;
     private readonly ICurrentUser _currentUser;
     private readonly InferenceProviderAdminService _service;
@@ -52,6 +53,7 @@ public class InferenceProvidersController : ControllerBase
         IModelPriceService? prices = null)
     {
         _db = db;
+        _providerResolver = providerResolver;
         _currentUser = currentUser;
         InferenceProviderTester tester = new(
             db, secretProtector, chatClientFactory, transcriptionClientFactory, embeddingClientFactory ?? new EmbeddingClientFactory(),
@@ -134,6 +136,8 @@ public class InferenceProvidersController : ControllerBase
             .Where(c => c.IsEnabled && c.Model.IsEnabled && c.Model.Provider.IsEnabled && c.Capability == parsed)
             .Select(ModelCapabilityView.Projection)
             .ToListAsync(ct);
+        if (_providerResolver is { RequiresOwnProviders: true })
+            enabled = [.. enabled.Where(p => p.OrganizationId is not null)];
 
         ProviderSelection selection = parsed == InferenceProviderCapability.SpeechSynthesis
             ? ProviderHealthSelector.Select(enabled, parsed, explicitProviderId: null)

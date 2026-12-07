@@ -741,6 +741,43 @@ public class ProjectFileContentIndexingTests
         h.Reload(file.Id).IndexingStatus.Should().Be(FileIndexingStatus.NotIndexed);
     }
 
+    [Fact]
+    public async Task A_blocked_org_image_is_marked_not_indexed_with_NO_VISION_PROVIDER_and_the_reason_survives_a_reindex()
+    {
+        var h = new Harness();
+        h.Resolver.SetupGet(r => r.RequiresOwnProviders).Returns(true);
+        h.WithoutVision();
+        ProjectFile file = h.AddFile("logo.png", "image/png", PngBytes);
+
+        await h.SummarizeAsync(file);
+
+        ProjectFile afterSummary = h.Reload(file.Id);
+        afterSummary.IndexingStatus.Should().Be(FileIndexingStatus.NotIndexed);
+        afterSummary.IndexingError.Should().Be("NO_VISION_PROVIDER");
+        h.Vision.Calls.Should().Be(0);
+
+        await h.IndexAsync(file);
+
+        ProjectFile afterReindex = h.Reload(file.Id);
+        afterReindex.IndexingStatus.Should().Be(FileIndexingStatus.NotIndexed);
+        afterReindex.IndexingError.Should().Be("NO_VISION_PROVIDER");
+        h.Embeddings.Inputs.Should().BeEmpty();
+        h.VerifyUpserted(Times.Never());
+    }
+
+    [Fact]
+    public async Task An_open_org_image_without_a_vision_provider_carries_no_NO_VISION_PROVIDER_reason()
+    {
+        var h = new Harness();
+        h.Resolver.SetupGet(r => r.RequiresOwnProviders).Returns(false);
+        h.WithoutVision();
+        ProjectFile file = h.AddFile("logo.png", "image/png", PngBytes);
+
+        await h.SummarizeAsync(file);
+
+        h.Reload(file.Id).IndexingError.Should().NotBe("NO_VISION_PROVIDER");
+    }
+
     [Theory]
     [InlineData("clip.mp4", "video/mp4")]
     [InlineData("blob.bin", "application/octet-stream")]

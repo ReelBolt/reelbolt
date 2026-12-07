@@ -735,7 +735,10 @@ public static class WorkflowEngineServiceCollectionExtensions
         // retries all failed, a successful run, a crash). Runs on every replica; the ledger keys make it
         // exactly-once. Billing:SettleSweep:*, validated at startup; a no-op while Billing:Enabled=false.
         services.AddSettleSweepOptions(configuration);
-        services.AddHostedService<UnsettledHoldSweeper>();
+        if (!ReelBolt.Shared.Billing.OpenBetaOptions.IsEnabled(configuration))
+        {
+            services.AddHostedService<UnsettledHoldSweeper>();
+        }
 
         // --- MassTransit / RabbitMQ ---
         int maxConcurrency = configuration.GetValue("WorkflowEngine:MaxConcurrency", 4);

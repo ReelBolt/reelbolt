@@ -1,3 +1,4 @@
+using ReelBolt.Inference.Api.Services.OAuth;
 using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
@@ -94,6 +95,36 @@ public sealed class ApiRunQueueDispatcher(
         return started;
     }
 
+    private bool? _legacyTablePresent;
+
+    /// <summary>
+    /// The release before this one queued into <c>api_run_requests</c>; this one reads <c>api_run_requests_v2</c>.
+    /// A queued row of the old table is adopted by one conditional UPDATE (queued to adopted), so exactly one dispatcher
+    /// of either release ever owns it: an old dispatcher that already moved it to starting leaves nothing to adopt.
+    /// Removed together with the old table by the later contract migration.
+    /// </summary>
+    private async Task AdoptLegacyRowsAsync(InferenceApiDbContext db, DateTime now, CancellationToken ct)
+    {
+        _legacyTablePresent ??= await db.Database
+            .SqlQuery<bool>($"SELECT to_regclass('public.api_run_requests') IS NOT NULL AS \"Value\"")
+            .SingleAsync(ct);
+        if (_legacyTablePresent != true) return;
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            WITH adopted AS (
+                UPDATE api_run_requests SET status = 'adopted', updated_at = {now}
+                WHERE status = 'queued'
+                RETURNING id, api_key_id, organization_id, project_id, workflow_id, request_json, not_before,
+                          estimated_start_at, created_at)
+            INSERT INTO api_run_requests_v2
+                (id, api_key_id, organization_id, project_id, workflow_id, request_json, status, not_before,
+                 estimated_start_at, created_at, updated_at)
+            SELECT id, api_key_id, organization_id, project_id, workflow_id, request_json, 'queued', not_before,
+                   estimated_start_at, created_at, {now}
+            FROM adopted
+            ON CONFLICT (id) DO NOTHING
+            """, ct);
+    }
+
     /// <summary>Claims due rows: the oldest of each key, none while an older request of that key is still waiting or in flight.</summary>
     private async Task<List<(Guid Id, DateTime Token)>> ClaimAsync(InferenceApiDbContext db, CancellationToken ct)
     {
@@ -102,12 +133,14 @@ public sealed class ApiRunQueueDispatcher(
 
         if (db.Database.IsNpgsql())
         {
+            await AdoptLegacyRowsAsync(db, now, ct);
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             List<ApiRunRequest> locked = await db.ApiRunRequests.FromSqlInterpolated($"""
-                SELECT * FROM api_run_requests r
+                SELECT * FROM api_run_requests_v2 r
                 WHERE r.status = 'queued' AND r.not_before <= {now}
-                  AND NOT EXISTS (SELECT 1 FROM api_run_requests o
-                                  WHERE o.api_key_id = r.api_key_id AND o.id <> r.id
+                  AND NOT EXISTS (SELECT 1 FROM api_run_requests_v2 o
+                                  WHERE o.api_key_id IS NOT DISTINCT FROM r.api_key_id
+                                    AND o.oauth_family_id IS NOT DISTINCT FROM r.oauth_family_id AND o.id <> r.id
                                     AND o.status IN ('queued', 'starting') AND o.created_at < r.created_at)
                 ORDER BY r.created_at
                 LIMIT {batch}
@@ -125,7 +158,8 @@ public sealed class ApiRunQueueDispatcher(
             .ToListAsync(ct);
         List<ApiRunRequest> due = waiting
             .Where(r => r.Status == ApiRunRequest.Queued && r.NotBefore <= now
-                && !waiting.Any(o => o.ApiKeyId == r.ApiKeyId && o.Id != r.Id && o.CreatedAt < r.CreatedAt))
+                && !waiting.Any(o => o.ApiKeyId == r.ApiKeyId && o.OAuthFamilyId == r.OAuthFamilyId
+                    && o.Id != r.Id && o.CreatedAt < r.CreatedAt))
             .OrderBy(r => r.CreatedAt)
             .Take(batch)
             .ToList();
@@ -221,9 +255,13 @@ public sealed class ApiRunQueueDispatcher(
     internal async Task<bool> ProcessAsync(Guid requestId, DateTime fencingToken, CancellationToken ct)
     {
         ApiRunRequest request;
-        ApiKey? key;
-        (Guid UserId, string Email, bool EmailVerified)? serviceUser = null;
+        ApiKey? key = null;
+        PublicOAuthToken? oauthToken = null;
+        string? oauthGrantFailure = null;
+        (Guid UserId, string Email, bool EmailVerified, bool IsAdmin, OrganizationRole Role)? actor = null;
         bool membershipOk = false;
+        Guid organizationId;
+        string[] grantedScopes = [];
         using (IServiceScope lookup = scopes.CreateScope())
         {
             using IDisposable system = lookup.ServiceProvider.GetRequiredService<ITenantContext>().BeginSystemScope();
@@ -232,23 +270,66 @@ public sealed class ApiRunQueueDispatcher(
             // S-M2: the fencing token. A row another dispatcher claimed (or reconciled) since our claim is not ours.
             if (request.Status != ApiRunRequest.Starting || request.StartingAt != fencingToken)
                 return false;
-            key = await db.ApiKeys.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(k => k.Id == request.ApiKeyId, ct);
-            if (key is not null)
+
+            if (request.ApiKeyId is Guid keyId)
             {
-                MembershipValidator.Membership membership = await lookup.ServiceProvider.GetRequiredService<MembershipValidator>()
-                    .LookupAsync(db, key.ServiceUserId, key.OrganizationId, ct);
-                var user = await db.ApplicationUsers.AsNoTracking()
-                    .Where(u => u.Id == key.ServiceUserId)
-                    .Select(u => new { u.Email, u.EmailVerifiedAt, u.IsServiceAccount })
-                    .FirstOrDefaultAsync(ct);
-                // M7/M8: a soft-deleted org (deleted_at set by the Go API) must stop its keys at the next
-                // start, before AccountPurgeService removes the workspace and its service accounts.
-                bool organizationActive = await db.Organizations.AsNoTracking()
-                    .AnyAsync(o => o.Id == key.OrganizationId && o.DeletedAt == null, ct);
-                membershipOk = organizationActive && user is { IsServiceAccount: true }
-                    && membership.UserExists && membership.Role is OrganizationRole.Member;
-                if (user is not null) serviceUser = (key.ServiceUserId, user.Email, user.EmailVerifiedAt is not null);
+                key = await db.ApiKeys.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(k => k.Id == keyId, ct);
+                if (key is not null)
+                {
+                    MembershipValidator.Membership membership = await lookup.ServiceProvider.GetRequiredService<MembershipValidator>()
+                        .LookupAsync(db, key.ServiceUserId, key.OrganizationId, ct);
+                    var user = await db.ApplicationUsers.AsNoTracking()
+                        .Where(u => u.Id == key.ServiceUserId)
+                        .Select(u => new { u.Email, u.EmailVerifiedAt, u.IsServiceAccount })
+                        .FirstOrDefaultAsync(ct);
+                    // M7/M8: a soft-deleted org (deleted_at set by the Go API) must stop its keys at the next
+                    // start, before AccountPurgeService removes the workspace and its service accounts.
+                    bool organizationActive = await db.Organizations.AsNoTracking()
+                        .AnyAsync(o => o.Id == key.OrganizationId && o.DeletedAt == null, ct);
+                    membershipOk = organizationActive && user is { IsServiceAccount: true }
+                        && membership.UserExists && membership.Role is OrganizationRole.Member;
+                    if (user is not null)
+                        actor = (key.ServiceUserId, user.Email, user.EmailVerifiedAt is not null, false, OrganizationRole.Member);
+                    grantedScopes = key.Scopes;
+                }
             }
+            else if (request.OAuthFamilyId is Guid familyId)
+            {
+                oauthToken = await db.PublicOAuthTokens.AsNoTracking()
+                    .Where(t => t.FamilyId == familyId && t.Kind == "access")
+                    .OrderByDescending(t => t.CreatedAt)
+                    .FirstOrDefaultAsync(ct);
+                if (oauthToken is not null)
+                {
+                    OrganizationRole? role = await db.OrganizationMemberships.AsNoTracking()
+                        .Where(m => m.UserId == oauthToken.UserId && m.OrganizationId == oauthToken.OrganizationId)
+                        .Select(m => (OrganizationRole?)m.Role)
+                        .FirstOrDefaultAsync(ct);
+                    var user = await db.ApplicationUsers.AsNoTracking()
+                        .Where(u => u.Id == oauthToken.UserId)
+                        .Select(u => new { u.Email, u.EmailVerifiedAt, u.IsServiceAccount, u.TokensInvalidatedAt })
+                        .FirstOrDefaultAsync(ct);
+                    bool organizationActive = await db.Organizations.AsNoTracking()
+                        .AnyAsync(o => o.Id == oauthToken.OrganizationId && o.DeletedAt == null, ct);
+                    membershipOk = organizationActive && user is { IsServiceAccount: false } && role is not null;
+                    var family = await db.PublicOAuthTokens.AsNoTracking()
+                        .Where(t => t.FamilyId == oauthToken.FamilyId)
+                        .Select(t => new { t.Kind, t.RevokedAt, t.ExpiresAt })
+                        .ToListAsync(ct);
+                    DateTime checkedAt = _time.GetUtcNow().UtcDateTime;
+                    oauthGrantFailure = family.Any(t => t.RevokedAt is not null)
+                        || PublicOAuthService.IsIssuedBeforeInvalidation(oauthToken.CreatedAt, user?.TokensInvalidatedAt)
+                        ? ApiKeyAuthentication.OAuthRevoked
+                        : !family.Any(t => t.Kind == "refresh" && t.ExpiresAt > checkedAt)
+                            ? ApiKeyAuthentication.OAuthExpired
+                            : null;
+                    if (user is not null && role is { } granted)
+                        actor = (oauthToken.UserId, user.Email, user.EmailVerifiedAt is not null, false, granted);
+                    grantedScopes = oauthToken.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                }
+            }
+
+            organizationId = key?.OrganizationId ?? oauthToken?.OrganizationId ?? request.OrganizationId;
         }
 
         DateTime now = _time.GetUtcNow().UtcDateTime;
@@ -259,13 +340,19 @@ public sealed class ApiRunQueueDispatcher(
 
         // Q-5: the same codes and words the synchronous path's authentication gives, so a refusal at start time
         // says exactly what a request with the same key would have said.
-        string? keyFailure = key is null
-            ? ApiKeyAuthentication.Inactive
-            : key.RevokedAt is not null
-                ? ApiKeyAuthentication.Revoked
-                : key.ExpiresAt is { } expires && expires <= now
-                    ? ApiKeyAuthentication.Expired
-                    : !membershipOk || serviceUser is null ? ApiKeyAuthentication.Inactive : null;
+        string? keyFailure = request.OAuthFamilyId is not null
+            ? oauthToken is null
+                ? ApiKeyAuthentication.OAuthInactive
+                : oauthGrantFailure is not null
+                    ? oauthGrantFailure
+                    : !membershipOk || actor is null ? ApiKeyAuthentication.OAuthInactive : null
+            : key is null
+                ? ApiKeyAuthentication.Inactive
+                : key.RevokedAt is not null
+                    ? ApiKeyAuthentication.Revoked
+                    : key.ExpiresAt is { } expires && expires <= now
+                        ? ApiKeyAuthentication.Expired
+                        : !membershipOk || actor is null ? ApiKeyAuthentication.Inactive : null;
         if (keyFailure is not null)
             return await RefuseAsync(request, keyFailure, ApiKeyAuthentication.MessageFor(keyFailure), ct);
 
@@ -275,24 +362,29 @@ public sealed class ApiRunQueueDispatcher(
         // L21: a queued run of a read-only plan (no API access) is refused at start, with the
         // synchronous path's own code (PublicApiGuardFilter does the same check per request).
         if (sp.GetService<ReelBolt.Shared.Tenancy.IOrganizationEntitlements>() is { } entitlements
-            && ReelBolt.Shared.Billing.PlanGate.CheckApiWrite(await entitlements.GetAsync(key!.OrganizationId, ct)) is { } planRefusal)
+            && ReelBolt.Shared.Billing.PlanGate.CheckApiWrite(await entitlements.GetAsync(organizationId, ct)) is { } planRefusal)
             return await RefuseAsync(request, planRefusal.Code, planRefusal.Message, ct, sp);
 
-        ClaimsPrincipal principal = new(new ClaimsIdentity(
+        (Guid UserId, string Email, bool EmailVerified, bool IsAdmin, OrganizationRole Role) who = actor!.Value;
+        List<Claim> claims =
         [
-            new Claim("sub", key!.ServiceUserId.ToString()),
-            new Claim("email", serviceUser!.Value.Email),
-            new Claim(AuthClaims.Organization, key.OrganizationId.ToString()),
-            new Claim(AuthClaims.OrgRole, OrganizationRole.Member.ToString()),
-            new Claim(AuthClaims.EmailVerified, serviceUser.Value.EmailVerified ? "true" : "false"),
+            new Claim("sub", who.UserId.ToString()),
+            new Claim("email", who.Email),
+            new Claim(AuthClaims.Organization, organizationId.ToString()),
+            new Claim(AuthClaims.OrgRole, who.Role.ToString()),
+            new Claim(AuthClaims.EmailVerified, who.EmailVerified ? "true" : "false"),
             new Claim(AuthClaims.PlatformAdmin, "false"),
             new Claim(AuthClaims.IsAdminAlias, "false"),
-            new Claim(AuthClaims.Scope, string.Join(' ', key.Scopes)),
-            new Claim(AuthClaims.ApiKeyId, key.Id.ToString())
-        ], ApiKeyAuthentication.Scheme));
+            new Claim(AuthClaims.Scope, string.Join(' ', grantedScopes))
+        ];
+        if (key is not null) claims.Add(new Claim(AuthClaims.ApiKeyId, key.Id.ToString()));
+        if (oauthToken is not null) claims.Add(new Claim(AuthClaims.OAuthTokenId, oauthToken.Id.ToString()));
+        if (oauthToken is not null) claims.Add(new Claim(AuthClaims.OAuthFamilyId, oauthToken.FamilyId.ToString()));
+        ClaimsPrincipal principal = new(new ClaimsIdentity(claims, ApiKeyAuthentication.Scheme));
         DefaultHttpContext http = new() { User = principal, RequestServices = sp, RequestAborted = ct };
-        http.Items[HttpApiKeyContext.ItemKey] = new ApiKeyRequestInfo(
-            key.Id, key.OrganizationId, key.ProjectIds?.ToArray(), key.Scopes.ToArray());
+        http.Items[HttpApiKeyContext.ItemKey] = oauthToken is not null
+            ? new ApiKeyRequestInfo(null, organizationId, null, grantedScopes) { IsOAuth = true, OAuthTokenId = oauthToken.Id, OAuthFamilyId = oauthToken.FamilyId }
+            : new ApiKeyRequestInfo(key!.Id, organizationId, key.ProjectIds?.ToArray(), grantedScopes);
         sp.GetRequiredService<IHttpContextAccessor>().HttpContext = http;
 
         PublicStartRunRequest? body = JsonSerializer.Deserialize<PublicStartRunRequest>(request.RequestJson, PublicApiEnvelope.Json);
@@ -303,7 +395,7 @@ public sealed class ApiRunQueueDispatcher(
         // the fencing token; 0 rows affected means another dispatcher owns it, so this one does nothing.
         bool claimWon = false;
         RunStartOutcome outcome = await start.StartAsync(
-            request.ProjectId, request.WorkflowId, body, key.Id, ApiRunRequest.CorrelationFor(request.Id),
+            request.ProjectId, request.WorkflowId, body, key?.Id, ApiRunRequest.CorrelationFor(request.Id),
             async (executionId, token) =>
             {
                 int updated;
@@ -332,7 +424,7 @@ public sealed class ApiRunQueueDispatcher(
                 }
 
                 claimWon = updated > 0;
-            }, CancellationToken.None);
+            }, CancellationToken.None, oauthToken?.FamilyId, grantedScopes);
 
         if (outcome.Started is { } startedRun)
         {

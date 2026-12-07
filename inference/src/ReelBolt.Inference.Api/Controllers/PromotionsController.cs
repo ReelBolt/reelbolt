@@ -22,9 +22,10 @@ public class PromotionsController(
     ICurrentUser currentUser,
     IOptions<BillingOptions> options,
     IPromotionService promotions,
-    IPromotionPlanPriceService planPrices) : ControllerBase
+    IPromotionPlanPriceService planPrices,
+    IOptions<OpenBetaOptions>? openBeta = null) : ControllerBase
 {
-    private bool Disabled => !options.Value.Enabled;
+    private bool Disabled => !options.Value.Enabled || openBeta?.Value.Enabled == true;
 
     /// <summary>Redeems a CreditCode for the active organization. Owner or Billing role.</summary>
     [HttpPost("redeem")]

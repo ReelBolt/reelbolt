@@ -6,7 +6,8 @@ public enum PlanKind
     Trial,
     Subscription,
     PerSeat,
-    Contact
+    Contact,
+    Free
 }
 
 /// <summary>

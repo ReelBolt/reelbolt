@@ -310,6 +310,86 @@ public partial class VideoAnalyzeStepExecutorTests
         doc.RootElement.GetProperty("error").GetProperty("code").GetString().Should().Be("TRANSCRIPTION_UNAVAILABLE");
     }
 
+    [Theory]
+    [InlineData(VideoTranscriptionMode.Optional, true, "NO_TRANSCRIPTION_PROVIDER")]
+    [InlineData(VideoTranscriptionMode.Required, true, "NO_TRANSCRIPTION_PROVIDER")]
+    [InlineData(VideoTranscriptionMode.Optional, false, null)]
+    [InlineData(VideoTranscriptionMode.Required, false, "TRANSCRIPTION_UNAVAILABLE")]
+    public async Task A_blocked_org_is_refused_for_transcription_by_name_and_an_open_org_behaves_as_before(
+        VideoTranscriptionMode mode, bool requiresOwnProviders, string? expectedCode)
+    {
+        StepExecutionContext context = CreateContext(
+            out Mock<IProjectFileWorkspace> workspace,
+            out Mock<IMediaProbe> probe,
+            out Mock<ISilenceDetector> silence,
+            out Mock<IShotDetector> shotDetector,
+            out Mock<ITranscriptionClientFactory> transcriptionFactory,
+            out Mock<IInferenceProviderResolver> providerResolver,
+            configOverride: cfg => cfg with { Transcription = mode, DetectSilence = false, DetectShots = false });
+
+        SetupBasicProbeAndDetectors(probe, silence, shotDetector);
+        providerResolver.SetupGet(r => r.RequiresOwnProviders).Returns(requiresOwnProviders);
+        providerResolver
+            .Setup(r => r.ResolveTranscriptionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ResolvedTranscriptionProvider?)null);
+
+        StepExecutionResult result = await CreateExecutor(workspace, probe, silence, shotDetector, transcriptionFactory, providerResolver)
+            .ExecuteAsync(context);
+
+        if (expectedCode is null)
+        {
+            result.Status.Should().Be(StepStatus.Completed);
+            return;
+        }
+
+        result.Status.Should().Be(StepStatus.Failed);
+        using JsonDocument doc = JsonDocument.Parse(result.Output);
+        doc.RootElement.GetProperty("error").GetProperty("code").GetString().Should().Be(expectedCode);
+    }
+
+    [Theory]
+    [InlineData(VideoVisionMode.Optional, true, "NO_VISION_PROVIDER")]
+    [InlineData(VideoVisionMode.Required, true, "NO_VISION_PROVIDER")]
+    [InlineData(VideoVisionMode.Optional, false, null)]
+    [InlineData(VideoVisionMode.Required, false, "VISION_UNAVAILABLE")]
+    public async Task A_blocked_org_is_refused_for_vision_by_name_and_an_open_org_behaves_as_before(
+        VideoVisionMode mode, bool requiresOwnProviders, string? expectedCode)
+    {
+        StepExecutionContext context = CreateContext(
+            out Mock<IProjectFileWorkspace> workspace,
+            out Mock<IMediaProbe> probe,
+            out Mock<ISilenceDetector> silence,
+            out Mock<IShotDetector> shotDetector,
+            out Mock<ITranscriptionClientFactory> transcriptionFactory,
+            out Mock<IInferenceProviderResolver> providerResolver,
+            configOverride: cfg => cfg with
+            {
+                Vision = mode,
+                DetectSilence = false,
+                DetectShots = false,
+                Transcription = VideoTranscriptionMode.Off
+            });
+
+        SetupBasicProbeAndDetectors(probe, silence, shotDetector);
+        providerResolver.SetupGet(r => r.RequiresOwnProviders).Returns(requiresOwnProviders);
+        providerResolver
+            .Setup(r => r.ResolveVisionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ResolvedInferenceProvider?)null);
+
+        StepExecutionResult result = await CreateExecutor(workspace, probe, silence, shotDetector, transcriptionFactory, providerResolver)
+            .ExecuteAsync(context);
+
+        if (expectedCode is null)
+        {
+            result.Status.Should().Be(StepStatus.Completed);
+            return;
+        }
+
+        result.Status.Should().Be(StepStatus.Failed);
+        using JsonDocument doc = JsonDocument.Parse(result.Output);
+        doc.RootElement.GetProperty("error").GetProperty("code").GetString().Should().Be(expectedCode);
+    }
+
     [Fact]
     public async Task Required_transcription_with_no_audio_stream_degrades_to_empty_transcript_instead_of_failing()
     {

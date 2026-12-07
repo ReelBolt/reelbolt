@@ -1,0 +1,14 @@
+PackageIdentifier: ReelBolt.reelbolt
+PackageVersion: {{VERSION}}
+InstallerType: zip
+UpgradeBehavior: install
+Installers:
+  - Architecture: x64
+    InstallerUrl: {{URL}}
+    InstallerSha256: {{SHA256}}
+    NestedInstallerType: portable
+    NestedInstallerFiles:
+      - RelativeFilePath: reelbolt.exe
+        PortableCommandAlias: reelbolt
+ManifestType: installer
+ManifestVersion: 1.12.0

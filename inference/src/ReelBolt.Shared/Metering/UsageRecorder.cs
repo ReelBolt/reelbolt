@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using ReelBolt.Shared.Billing;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Observability;
 using ReelBolt.Shared.Tenancy;
@@ -31,6 +32,7 @@ public sealed class UsageRecorder : IUsageRecorder, IHostedService
     private readonly ILogger<UsageRecorder> _logger;
     private readonly UsageRecorderOptions _options;
     private readonly bool _failOnUnattributed;
+    private readonly bool _estimateCost;
     private readonly Channel<UsageEvent> _channel = Channel.CreateUnbounded<UsageEvent>(
         new UnboundedChannelOptions { SingleReader = true });
     private Task? _worker;
@@ -40,13 +42,15 @@ public sealed class UsageRecorder : IUsageRecorder, IHostedService
         IUsageEventSink sink,
         ILogger<UsageRecorder> logger,
         UsageRecorderOptions? options = null,
-        IOptions<MeteringOptions>? metering = null)
+        IOptions<MeteringOptions>? metering = null,
+        IOptions<OpenBetaOptions>? openBeta = null)
     {
         _prices = prices;
         _sink = sink;
         _logger = logger;
         _options = options ?? new UsageRecorderOptions();
         _failOnUnattributed = metering?.Value.FailOnUnattributed ?? false;
+        _estimateCost = openBeta?.Value.Enabled == true;
     }
 
     public async ValueTask<long> RecordAsync(UsageRecordRequest request, CancellationToken ct = default)
@@ -82,6 +86,7 @@ public sealed class UsageRecorder : IUsageRecorder, IHostedService
             row.CreditsMillis = quote.CreditsMillis;
             row.CostUsd = quote.CostUsd;
             row.PriceId = quote.PriceId;
+            if (_estimateCost) row.EstimatedCostUsd = await EstimateCostAsync(request, row, quote, ct);
 
             // A prompt-length tier the lookup chose is recorded as the event's variant, so the row says what it billed at.
             if (row.Variant is null && ModelPriceService.TryParsePromptTier(quote.Variant, out _))
@@ -134,6 +139,40 @@ public sealed class UsageRecorder : IUsageRecorder, IHostedService
             new KeyValuePair<string, object?>("capability",
                 (request.Capability ?? ProviderCapabilityUsage.DefaultCapabilityFor(request.Kind)).ToString()));
         scope?.MarkUnpriced();
+    }
+
+    private async ValueTask<decimal?> EstimateCostAsync(UsageRecordRequest request, UsageEvent row, PriceQuote quote, CancellationToken ct)
+    {
+        if (request.BillingMode == UsageBillingMode.Runner) return null;
+        if (request.QuotedCostUsd is null && request.BillingMode == UsageBillingMode.Platform) return quote.CostUsd;
+        if (request.BillingMode != UsageBillingMode.Platform && request.QuotedCostUsd is { } quotedUsd) return quotedUsd;
+
+        try
+        {
+            PriceQuote listPrice = await _prices.PriceAsync(new PriceRequest(
+                request.ProviderId,
+                request.AccountId,
+                request.ProviderKind,
+                request.Capability ?? ProviderCapabilityUsage.DefaultCapabilityFor(request.Kind),
+                request.ModelName,
+                request.Kind,
+                row.Variant,
+                UsageBillingMode.Platform,
+                request.Quantity,
+                row.OccurredAt,
+                request.PromptTokens), ct);
+            return listPrice.CostUsd;
+        }
+        catch (UnpricedUsageException)
+        {
+            return null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Estimating {Kind} for {ProviderKind}/{Model} failed; no estimate recorded",
+                request.Kind, request.ProviderKind, request.ModelName.ForLog());
+            return null;
+        }
     }
 
     private UsageEvent BuildRow(UsageRecordRequest request, UsageScopeState? scope)

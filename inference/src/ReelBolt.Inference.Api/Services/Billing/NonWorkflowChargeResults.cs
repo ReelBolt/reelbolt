@@ -6,6 +6,11 @@ namespace ReelBolt.Inference.Api.Services.Billing;
 /// <summary>The HTTP answers and plain-words texts of a refused non-workflow charge.</summary>
 public static class NonWorkflowChargeResults
 {
+    /// <summary>Whether a call that metered platform usage still has to be charged after the fact: no hold, or a hold that reserved nothing while billing and the open beta are not what passed it through.</summary>
+    public static bool ReservedNothing(ChargeHold? hold) =>
+        hold is null
+        || hold.ReservationId is null && hold.Code is not (NonWorkflowChargeCodes.BillingDisabled or NonWorkflowChargeCodes.OpenBeta);
+
     /// <summary>The one sentence that tells a customer where to add credits; held with the other purchase sentences.</summary>
     public const string PurchaseSentence = ReelBolt.Shared.Billing.PurchaseWording.AddCreditsOnBillingPage;
 

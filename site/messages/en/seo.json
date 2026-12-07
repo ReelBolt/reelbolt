@@ -61,6 +61,11 @@
       "descriptionAvailable": "Download the ReelBolt runner to render on a computer you own. Rendering on your own computer uses no credits.",
       "descriptionSoon": "The ReelBolt runner, which renders on a computer you own, is still being built. There is nothing to download yet."
     },
+    "download": {
+      "title": "Download the command line and the desktop runner",
+      "descriptionAvailable": "Download the ReelBolt command line and the desktop runner from the public releases, for Windows and Linux. The command line also comes for macOS.",
+      "descriptionSoon": "The ReelBolt command line and desktop runner will be downloadable here. Nothing is published yet."
+    },
     "features": {
       "title": "Features: editing, graphics, voice and b-roll",
       "description": "Auto editing, a timeline and picture editor, designed graphics, brand kit, narration and dubs, generated b-roll, editing rooms, Claude Code and file sync."

@@ -11,11 +11,12 @@ import (
 // approval screen shows them to the user who is deciding whether to trust the
 // machine, and os/arch are checked against the supported runner targets (D26).
 type PairStartRequest struct {
-	PublicKey string `json:"publicKey"`
-	Name      string `json:"name"`
-	Os        string `json:"os"`
-	Arch      string `json:"arch"`
-	Version   string `json:"version"`
+	PublicKey      string `json:"publicKey"`
+	PublicKeyMLDSA string `json:"publicKeyMlDsa,omitempty"`
+	Name           string `json:"name"`
+	Os             string `json:"os"`
+	Arch           string `json:"arch"`
+	Version        string `json:"version"`
 }
 
 // PairStartResponse is the RFC 8628 device authorization response. deviceCode is

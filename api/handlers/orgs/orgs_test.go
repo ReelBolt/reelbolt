@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +19,7 @@ import (
 	"github.com/ReelBolt/reelbolt/services"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // ---- fakes ----
@@ -35,7 +38,10 @@ type fakeStore struct {
 	evicted [][2]uuid.UUID
 	now     time.Time
 	// sendErr, when set, is what SendTemplate fails with.
-	sendErr error
+	sendErr          error
+	partners         map[uuid.UUID]bool
+	partnerErr       error
+	archivedPartners map[uuid.UUID]bool
 }
 
 func newFake() *fakeStore {
@@ -96,6 +102,13 @@ func (f *fakeStore) UpdateOrgName(_ context.Context, id uuid.UUID, name string) 
 func (f *fakeStore) UpdateOrgComputePreference(_ context.Context, id uuid.UUID, preference string) error {
 	f.orgs[id].ComputePreference = preference
 	return nil
+}
+func (f *fakeStore) HasActivePartnership(_ context.Context, id uuid.UUID) (bool, error) {
+	var rows []int
+	if f.partners[id] && !f.archivedPartners[id] {
+		rows = []int{1}
+	}
+	return services.ActivePartnershipFromLookup(rows, f.partnerErr)
 }
 func (f *fakeStore) DeleteOrg(_ context.Context, id uuid.UUID) error {
 	n := f.now
@@ -450,6 +463,46 @@ func TestDeleteOrgByOwnerEvictsAllMembers(t *testing.T) {
 		t.Fatalf("evicted %d memberships, want 4", len(tm.f.evicted))
 	}
 	want(t, tm.f.do(tm.owner, "GET", tm.p(""), ""), 404)
+}
+
+func TestDeleteOrgPartnerGuard(t *testing.T) {
+	cases := []struct {
+		name       string
+		partner    bool
+		partnerErr error
+		archived   bool
+		asMember   bool
+		status     int
+		deleted    bool
+		code       string
+	}{
+		{name: "partner workspace", partner: true, status: 409, code: "PARTNER_WORKSPACE_CANNOT_BE_DELETED"},
+		{name: "not a partner", status: 204, deleted: true},
+		{name: "archived partner proceeds", partner: true, archived: true, status: 204, deleted: true},
+		{name: "undefined_table error behaves as not a partner", partnerErr: fmt.Errorf("query: %w", &pgconn.PgError{Code: "42P01", Message: "relation affiliate_partners does not exist"}), status: 204, deleted: true},
+		{name: "partner lookup failure", partnerErr: errors.New("db down"), status: 500},
+		{name: "role check precedes partner check", partner: true, asMember: true, status: 403},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			tm := newTeam()
+			tm.f.partners = map[uuid.UUID]bool{tm.org: c.partner}
+			tm.f.partnerErr = c.partnerErr
+			tm.f.archivedPartners = map[uuid.UUID]bool{tm.org: c.archived}
+			caller := tm.owner
+			if c.asMember {
+				caller = tm.member
+			}
+			rec := tm.f.do(caller, "DELETE", tm.p(""), "")
+			want(t, rec, c.status)
+			if c.code != "" && !strings.Contains(rec.Body.String(), c.code) {
+				t.Fatalf("body %s lacks code %s", rec.Body.String(), c.code)
+			}
+			if got := tm.f.orgs[tm.org].DeletedAt != nil; got != c.deleted {
+				t.Fatalf("deleted = %v, want %v", got, c.deleted)
+			}
+		})
+	}
 }
 
 func TestPersonalOrgRules(t *testing.T) {

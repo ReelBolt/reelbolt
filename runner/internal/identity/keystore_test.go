@@ -198,8 +198,8 @@ func TestDeleteRemovesBothCopies(t *testing.T) {
 	if _, err := s.Load("device-1"); !errors.Is(err, ErrNoKey) {
 		t.Fatalf("Load after Delete = %v, want ErrNoKey", err)
 	}
-	if len(ring.deletes) != 1 {
-		t.Errorf("keyring delete calls = %d, want 1", len(ring.deletes))
+	if len(ring.deletes) != 2 {
+		t.Errorf("keyring delete calls = %d, want 2 (Ed25519 and ML-DSA entries)", len(ring.deletes))
 	}
 }
 

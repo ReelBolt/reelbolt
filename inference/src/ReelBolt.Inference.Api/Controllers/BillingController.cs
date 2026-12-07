@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -67,7 +68,14 @@ public sealed record BillingUsageResponse(
     string GroupBy,
     UsageTotalsDto Totals,
     IReadOnlyList<UsageModeDto> ByBillingMode,
-    IReadOnlyList<UsageGroupDto> Groups);
+    IReadOnlyList<UsageGroupDto> Groups,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Mode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? Charged = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OpenBetaEstimate? Estimated = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<OpenBetaEstimateGroup>? ByProvider = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<OpenBetaEstimateGroup>? ByFeature = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<OpenBetaEstimateGroup>? ByDay = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OpenBetaUnpriced? Unpriced = null);
 
 /// <summary>
 /// Billing for the caller's active organization: summary, hosted checkout, customer portal, seat
@@ -97,13 +105,18 @@ public class BillingController(
     IBillingReconciler? reconciler = null,
     IOptions<BillingProviderOptions>? providerSelection = null,
     ReelBolt.Inference.Api.Services.Telemetry.IProductEventEmitter? productEvents = null,
-    CheckoutConfirmLimiter? confirmLimiter = null) : ControllerBase
+    CheckoutConfirmLimiter? confirmLimiter = null,
+    IOptions<OpenBetaOptions>? openBeta = null) : ControllerBase
 {
     private readonly IReadOnlyList<IBillingProvider> _providers = providers.ToList();
     private readonly ICreditAccountProvisioner? _trialCredits = trialCredits;
     private readonly IBillingChangeLock _changeLock = changeLock ?? InProcessBillingChangeLock.Shared;
 
-    private bool Disabled => !options.Value.Enabled;
+    private bool OpenBeta => openBeta?.Value.Enabled == true;
+
+    private bool Disabled => !options.Value.Enabled || OpenBeta;
+
+    private bool ReadsUnavailable => Disabled && !OpenBeta;
 
     private DateTime UtcNow => (time ?? TimeProvider.System).GetUtcNow().UtcDateTime;
 
@@ -131,7 +144,8 @@ public class BillingController(
     [Authorize]
     public async Task<IActionResult> Summary(CancellationToken ct)
     {
-        if (Disabled || currentUser.OrganizationId is not { } orgId || currentUser.OrgRole is null) return NotFound();
+        if (ReadsUnavailable || currentUser.OrganizationId is not { } orgId || currentUser.OrgRole is null) return NotFound();
+        if (OpenBeta) return await OpenBetaSummaryAsync(orgId, ct);
 
         // C6: the dashboard's billing page is the first thing a verified Personal-Owner sees that reads
         // a balance, so the one-time trial grant must already have landed by the time this answers.
@@ -1582,7 +1596,7 @@ public class BillingController(
         [FromQuery] Guid? executionId = null,
         CancellationToken ct = default)
     {
-        if (Disabled || currentUser.OrganizationId is not { } orgId || currentUser.OrgRole is null) return NotFound();
+        if (ReadsUnavailable || currentUser.OrganizationId is not { } orgId || currentUser.OrgRole is null) return NotFound();
 
         string axis = (groupBy ?? "day").Trim().ToLowerInvariant();
         if (!UsageGroupByAxes.Contains(axis))
@@ -1619,7 +1633,7 @@ public class BillingController(
             .Select(g => new UsageGroupDto(
                 g.Key,
                 Label(axis, g.Key, projectLabels),
-                Credits(g.Sum(r => r.CreditsMillis)),
+                Charged(g.Sum(r => r.CreditsMillis)),
                 g.Sum(r => r.Events),
                 showCost ? Usd(g.Sum(r => r.CostUsd)) : null,
                 g.GroupBy(r => r.Kind)
@@ -1638,17 +1652,25 @@ public class BillingController(
             .GroupBy(r => r.BillingMode)
             .Select(g => new UsageModeDto(
                 g.Key.ToString(),
-                Credits(g.Sum(r => r.CreditsMillis)),
+                Charged(g.Sum(r => r.CreditsMillis)),
                 g.Sum(r => r.Events),
                 showCost ? Usd(g.Sum(r => r.CostUsd)) : null))
             .OrderByDescending(m => m.Credits)
             .ToList();
 
+        OpenBetaMeterReading? meter = OpenBeta ? await OpenBetaMeter.ReadAsync(scoped, ct) : null;
         return Ok(new BillingUsageResponse(
             start, end, axis,
-            new UsageTotalsDto(Credits(rows.Sum(r => r.CreditsMillis)), rows.Sum(r => r.Events), showCost ? Usd(rows.Sum(r => r.CostUsd)) : null),
+            new UsageTotalsDto(Charged(rows.Sum(r => r.CreditsMillis)), rows.Sum(r => r.Events), showCost ? Usd(rows.Sum(r => r.CostUsd)) : null),
             byMode,
-            groups));
+            groups,
+            OpenBeta ? OpenBetaMode : null,
+            meter is null ? null : 0.0,
+            meter?.Estimated,
+            meter?.ByProvider,
+            meter?.ByFeature,
+            meter?.ByDay,
+            meter?.Unpriced));
     }
 
     /// <summary>One aggregated ledger cell: the group axis value plus the kind/mode it splits on.</summary>
@@ -1755,6 +1777,81 @@ public class BillingController(
         };
 
     private static double Credits(long creditsMillis) => creditsMillis / 1000.0;
+
+    private const string OpenBetaMode = "openBeta";
+
+    private double Charged(long creditsMillis) => OpenBeta ? 0 : Credits(creditsMillis);
+
+    /// <summary>
+    /// The summary while the free open beta runs: the same shape the dashboard already reads, with no provider,
+    /// no purchasable plans and nothing charged. <c>mode</c> tells the client which copy to show.
+    /// </summary>
+    private async Task<IActionResult> OpenBetaSummaryAsync(Guid orgId, CancellationToken ct)
+    {
+        Plan? plan = await db.Plans.AsNoTracking().FirstOrDefaultAsync(p => p.Key == OpenBetaOptions.PlanKey && p.IsActive, ct);
+        CreditLedgerResult balance = await new CreditLedger(db).GetBalanceAsync(orgId, ct);
+        StorageUsage? storage = storageUsage is null ? null : await storageUsage.GetUsageAsync(orgId, ct);
+        AssistantAllowance? allowance = assistantAllowance is null ? null : await assistantAllowance.GetAsync(orgId, ct);
+        OrganizationEntitlementSet? granted = entitlements is null ? null : await entitlements.GetAsync(orgId, ct);
+        DateTime meterEnd = UtcNow;
+        OpenBetaMeterReading meter = await OpenBetaMeter.ReadAsync(
+            db.UsageEvents.AsNoTracking().Where(e => e.OrganizationId == orgId && e.OccurredAt >= meterEnd.AddDays(-UsageDefaultWindowDays) && e.OccurredAt < meterEnd), ct);
+
+        return Ok(new
+        {
+            mode = OpenBetaMode,
+            charged = 0.0,
+            estimated = meter.Estimated,
+            byProvider = meter.ByProvider,
+            byFeature = meter.ByFeature,
+            byDay = meter.ByDay,
+            unpriced = meter.Unpriced,
+            paddle = (object?)null,
+            billingProvider = (string?)null,
+            billingProviderDisplayName = (string?)null,
+            canManageBilling = false,
+            subscription = plan is null ? null : new
+            {
+                planKey = plan.Key,
+                planName = plan.Name,
+                status = SubscriptionStatus.Active.ToString(),
+                seats = 1,
+                interval = SubscriptionInterval.ToWire(SubscriptionInterval.Of(null, null)),
+                periodStart = (DateTime?)null,
+                periodEnd = (DateTime?)null,
+                creditsRenewAt = (DateTime?)null,
+                cancelAtPeriodEnd = false,
+                cancelEffectiveAt = (DateTime?)null,
+                scheduledChange = (object?)null,
+                hasBillingCustomer = false,
+                promoDiscount = (object?)null
+            },
+            credits = new
+            {
+                balance = balance.BalanceMillis / 1000.0,
+                reserved = balance.ReservedMillis / 1000.0,
+                available = balance.AvailableMillis / 1000.0,
+                grants = Array.Empty<object>()
+            },
+            firstVideoGrant = (object?)null,
+            firstVideoGrantStatus = "none",
+            storage = storage is null ? null : new { usedBytes = storage.UsedBytes, limitBytes = storage.LimitBytes },
+            assistantAllowance = allowance is null ? null : new
+            {
+                includedCredits = allowance.IncludedMillis is { } included ? Credits(included) : (double?)null,
+                usedCredits = Credits(allowance.UsedMillis),
+                periodStart = allowance.PeriodStart,
+                periodEnd = allowance.PeriodEnd
+            },
+            entitlements = granted is null ? null : new
+            {
+                maxOutputHeight = granted.MaxOutputHeight == OrganizationEntitlementSet.UnlimitedInt ? (int?)null : granted.MaxOutputHeight,
+                unlocks = PlanUnlocks.UnlocksFor(granted)
+            },
+            topUp = new { available = false, packs = Array.Empty<object>() },
+            plans = Array.Empty<object>()
+        });
+    }
 
     private static double Usd(decimal costUsd) => (double)decimal.Round(costUsd, 6, MidpointRounding.AwayFromZero);
 

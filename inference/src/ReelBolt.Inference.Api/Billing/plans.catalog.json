@@ -233,6 +233,51 @@
         "runnerAllowed": true,
         "assistantUnlimited": true
       }
+    },
+    {
+      "id": "open-beta",
+      "name": "Free open beta",
+      "kind": "free",
+      "priceMonthly": 0,
+      "includedCredits": 0,
+      "highlights": [
+        "Free during the open beta",
+        "Bring your own AI provider keys",
+        "1080p exports without a watermark",
+        "10 GB of storage",
+        "Unlimited assistant use"
+      ],
+      "limits": {
+        "maxResolution": "1080p",
+        "watermark": false,
+        "byoProviders": true,
+        "rooms": true,
+        "videoGeneration": true,
+        "priority": "standard"
+      },
+      "cta": "signup",
+      "topUpAllowed": false,
+      "entitlements": {
+        "byoAllowed": true,
+        "maxConcurrentExecutions": 2,
+        "maxOutputHeight": 1080,
+        "watermark": false,
+        "roomsAllowed": true,
+        "videoGenAllowed": true,
+        "segmentationAllowed": true,
+        "audioGenAllowed": true,
+        "apiAccess": true,
+        "audioCleanupAllowed": true,
+        "videoEnhanceAllowed": true,
+        "avatarsAllowed": true,
+        "avatarObjectsAllowed": true,
+        "socialPublishingAllowed": true,
+        "priority": 0,
+        "storageGb": 10,
+        "retentionDays": 30,
+        "assistantUnlimited": true,
+        "runnerAllowed": true
+      }
     }
   ],
   "topUp": {

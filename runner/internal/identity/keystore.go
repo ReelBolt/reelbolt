@@ -16,6 +16,7 @@ package identity
 
 import (
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -32,6 +33,10 @@ var ErrNoKey = errors.New("identity: no device key stored")
 
 // KeyFileName is the fallback file, created 0600 beside runner.json.
 const KeyFileName = "device.key"
+
+const MLDSAKeyFileName = "device.mldsa.key"
+
+const mldsaRingSuffix = "/mldsa"
 
 // ServiceName is the keyring service every entry is filed under.
 const ServiceName = "reelbolt-runner"
@@ -150,6 +155,59 @@ func (s *Store) Load(deviceID string) (ed25519.PrivateKey, error) {
 	return decodeKey(secret)
 }
 
+func (s *Store) MLDSAKeyPath() string { return filepath.Join(s.dir, MLDSAKeyFileName) }
+
+// SaveMLDSA stores the device's ML-DSA-65 key (its 32-byte seed) beside the
+// Ed25519 key, in the same keyring or, failing that, a 0600 file.
+func (s *Store) SaveMLDSA(deviceID string, key *mldsa.PrivateKey) error {
+	if deviceID == "" || key == nil {
+		return errors.New("identity: an ML-DSA key needs a device id and a key")
+	}
+	secret := base64.StdEncoding.EncodeToString(key.Bytes())
+	if !s.fallbackActive() {
+		if err := s.ring.Set(ServiceName, deviceID+mldsaRingSuffix, secret); err == nil {
+			return s.removeFileAt(s.MLDSAKeyPath())
+		} else {
+			s.warnFallback(err)
+		}
+	}
+	return s.writeFileAt(s.MLDSAKeyPath(), deviceID, secret)
+}
+
+// LoadMLDSA returns the device's ML-DSA key, or ErrNoKey for a device paired
+// before ML-DSA keys existed. Such a device stays Ed25519-only until re-paired.
+func (s *Store) LoadMLDSA(deviceID string) (*mldsa.PrivateKey, error) {
+	if deviceID == "" {
+		return nil, errors.New("identity: a device key needs a device id")
+	}
+	var secret string
+	found := false
+	if !s.fallbackActive() {
+		got, err := s.ring.Get(ServiceName, deviceID+mldsaRingSuffix)
+		if err == nil {
+			secret, found = got, true
+		} else if !errors.Is(err, keyring.ErrNotFound) {
+			s.warnFallback(err)
+		}
+	}
+	if !found {
+		got, err := s.readFileAt(s.MLDSAKeyPath(), deviceID)
+		if err != nil {
+			return nil, err
+		}
+		secret = got
+	}
+	seed, err := base64.StdEncoding.DecodeString(secret)
+	if err != nil {
+		return nil, fmt.Errorf("identity: stored ML-DSA key is not base64: %w", err)
+	}
+	key, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), seed)
+	if err != nil {
+		return nil, fmt.Errorf("identity: stored ML-DSA key: %w", err)
+	}
+	return key, nil
+}
+
 // Delete removes the device key from both stores. A missing key is not an error:
 // unpairing twice is not a failure.
 func (s *Store) Delete(deviceID string) error {
@@ -157,6 +215,12 @@ func (s *Store) Delete(deviceID string) error {
 		return nil
 	}
 	var firstErr error
+	if err := s.ring.Delete(ServiceName, deviceID+mldsaRingSuffix); err != nil && !errors.Is(err, keyring.ErrNotFound) && !s.fallbackActive() {
+		firstErr = err
+	}
+	if err := s.removeFileAt(s.MLDSAKeyPath()); err != nil && firstErr == nil {
+		firstErr = err
+	}
 	if err := s.ring.Delete(ServiceName, deviceID); err != nil && !errors.Is(err, keyring.ErrNotFound) {
 		// A keyring that never worked will also refuse a delete; that is not
 		// worth reporting when the file is the only real store.
@@ -195,6 +259,10 @@ type fileContents struct {
 }
 
 func (s *Store) writeFile(deviceID, secret string) error {
+	return s.writeFileAt(s.KeyPath(), deviceID, secret)
+}
+
+func (s *Store) writeFileAt(path, deviceID, secret string) error {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return fmt.Errorf("identity: create %s: %w", s.dir, err)
 	}
@@ -202,7 +270,6 @@ func (s *Store) writeFile(deviceID, secret string) error {
 	if err != nil {
 		return fmt.Errorf("identity: marshal key file: %w", err)
 	}
-	path := s.KeyPath()
 	tmp, err := os.CreateTemp(s.dir, KeyFileName+".tmp*")
 	if err != nil {
 		return fmt.Errorf("identity: temporary key file: %w", err)
@@ -227,38 +294,44 @@ func (s *Store) writeFile(deviceID, secret string) error {
 }
 
 func (s *Store) readFile(deviceID string) (string, error) {
-	raw, err := os.ReadFile(s.KeyPath())
+	return s.readFileAt(s.KeyPath(), deviceID)
+}
+
+func (s *Store) readFileAt(path, deviceID string) (string, error) {
+	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", ErrNoKey
 	}
 	if err != nil {
-		return "", fmt.Errorf("identity: read %s: %w", s.KeyPath(), err)
+		return "", fmt.Errorf("identity: read %s: %w", path, err)
 	}
 	// Tighten a file somebody loosened; a group-readable device key is a
 	// finding, and refusing to load it would strand the user instead.
-	if info, statErr := os.Stat(s.KeyPath()); statErr == nil && info.Mode().Perm()&0o077 != 0 {
+	if info, statErr := os.Stat(path); statErr == nil && info.Mode().Perm()&0o077 != 0 {
 		if s.log != nil {
 			s.log.Printf("warning: %s is readable by other users (mode %o); tightening to 0600",
-				s.KeyPath(), info.Mode().Perm())
+				path, info.Mode().Perm())
 		}
-		_ = os.Chmod(s.KeyPath(), 0o600)
+		_ = os.Chmod(path, 0o600)
 	}
 	var fc fileContents
 	if err := json.Unmarshal(raw, &fc); err != nil {
-		return "", fmt.Errorf("identity: parse %s: %w", s.KeyPath(), err)
+		return "", fmt.Errorf("identity: parse %s: %w", path, err)
 	}
 	if fc.DeviceID != deviceID {
-		return "", fmt.Errorf("identity: %s holds the key of a different device", s.KeyPath())
+		return "", fmt.Errorf("identity: %s holds the key of a different device", path)
 	}
 	return fc.PrivateKey, nil
 }
 
-func (s *Store) removeFile() error {
-	err := os.Remove(s.KeyPath())
+func (s *Store) removeFile() error { return s.removeFileAt(s.KeyPath()) }
+
+func (s *Store) removeFileAt(path string) error {
+	err := os.Remove(path)
 	if err == nil || errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	return fmt.Errorf("identity: remove %s: %w", s.KeyPath(), err)
+	return fmt.Errorf("identity: remove %s: %w", path, err)
 }
 
 // encodeKey stores the 32-byte seed, not the 64-byte expanded key: the seed is

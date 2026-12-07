@@ -123,6 +123,21 @@ public sealed partial class AvatarBuildProcessor
 
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
 
+    /// <summary>Ends a job that has no organization as failed (no run, no charge: its hold is released).</summary>
+    public async Task FailWithoutOrganizationAsync(Guid jobId)
+    {
+        AvatarBuildJob? job = await _db.AvatarBuildJobs.FirstOrDefaultAsync(j => j.Id == jobId, CancellationToken.None);
+        if (job is null) return;
+        AvatarBuildParams p = AvatarBuildParams.Read(job.ParamsJson);
+        if (AvatarBuildStates.IsTerminal(job.State))
+        {
+            await CloseEndedJobAsync(job, p);
+            return;
+        }
+
+        await FailAsync(job, p, AvatarBuildCodes.OrganizationMissing, AvatarBuildCodes.OrganizationMissingMessage, keepCharge: false);
+    }
+
     /// <summary>
     /// Takes the job when it is due and runs its stages until it ends or has to wait. Returns quietly when another
     /// worker holds it, when it is not due yet, or when it does not exist. Never throws except on cancellation.

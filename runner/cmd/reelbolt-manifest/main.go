@@ -48,6 +48,9 @@ const usage = "reelbolt-manifest - build, sign and verify the runner's update ma
 	"\n" +
 	"Usage:\n" +
 	"  reelbolt-manifest gen-key  [flags]   create an Ed25519 release keypair (WP E10a)\n" +
+	"  reelbolt-manifest gen-mldsa-key [flags]  create the ML-DSA-65 release keypair\n" +
+	"  reelbolt-manifest sign-mldsa    [flags]  write the detached manifest.json.mldsa.sig\n" +
+	"  reelbolt-manifest verify-mldsa  [flags]  verify manifest.json.mldsa.sig against an ML-DSA public key\n" +
 	"  reelbolt-manifest ldflags  [flags]   print the -ldflags that stamp a release build\n" +
 	"  reelbolt-manifest assemble [flags]   hash the built artifacts and write manifest.json\n" +
 	"  reelbolt-manifest sign     [flags]   write the detached manifest.json.sig\n" +
@@ -75,6 +78,12 @@ func run(args []string, stdout, stderr io.Writer) error {
 	switch cmd {
 	case "gen-key":
 		return cmdGenKey(rest, stdout)
+	case "gen-mldsa-key":
+		return cmdGenMLDSAKey(rest, stdout)
+	case "verify-mldsa":
+		return cmdVerifyMLDSA(rest, stdout)
+	case "sign-mldsa":
+		return cmdSignMLDSA(rest, stdout)
 	case "ldflags":
 		return cmdLdflags(rest, stdout)
 	case "assemble":

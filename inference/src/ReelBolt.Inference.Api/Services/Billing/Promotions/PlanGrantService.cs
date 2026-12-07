@@ -54,7 +54,7 @@ public sealed class PlanGrantService(
     /// <inheritdoc />
     public async Task<IReadOnlyList<Plan>> ListGrantablePlansAsync(CancellationToken ct)
         => await db.Plans.AsNoTracking()
-            .Where(p => p.IsActive && p.Kind != PlanKind.Trial)
+            .Where(p => p.IsActive && p.Kind != PlanKind.Trial && p.Kind != PlanKind.Free)
             .OrderBy(p => p.SortOrder).ThenBy(p => p.Name)
             .ToListAsync(ct);
 
@@ -86,7 +86,7 @@ public sealed class PlanGrantService(
         Plan? plan = planKey.Length == 0
             ? null
             : await db.Plans.AsNoTracking().FirstOrDefaultAsync(p => p.Key == planKey, ct);
-        if (plan is null || !plan.IsActive || plan.Kind == PlanKind.Trial)
+        if (plan is null || !plan.IsActive || plan.Kind is PlanKind.Trial or PlanKind.Free)
         {
             errors.Add("planKey must name an active plan other than the trial plan.");
         }

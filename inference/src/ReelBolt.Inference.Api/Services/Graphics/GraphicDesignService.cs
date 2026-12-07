@@ -170,7 +170,7 @@ public sealed class GraphicDesignService : IGraphicDesignService
             jobs,
             estimate,
             available,
-            available ? null : seeded ? NoChatProviderMessage : "Designing graphics is not available on this installation yet.",
+            available ? null : seeded ? ChatRefusalMessage : "Designing graphics is not available on this installation yet.",
             available ? null : seeded ? "NO_PROVIDER" : "DISABLED");
     }
 
@@ -304,7 +304,7 @@ public sealed class GraphicDesignService : IGraphicDesignService
         }
 
         if (!await ChatProviderReadyAsync(ct))
-            return GraphicDesignRequestResult.Refuse(503, AgentUnavailableCode, NoChatProviderMessage);
+            return GraphicDesignRequestResult.Refuse(503, AgentUnavailableCode, ChatRefusalMessage);
 
         WorkflowDefinition? workflow = await EnsureSystemWorkflowAsync(project.Id, ct);
         if (workflow is null)
@@ -609,6 +609,12 @@ public sealed class GraphicDesignService : IGraphicDesignService
     public const string NoChatProviderMessage =
         "Designing a graphic needs a chat AI provider, and this workspace has none set up yet. Ask an administrator to add one under AI providers.";
 
+    /// <summary>The refusal when the organization must bring its own chat provider.</summary>
+    public const string NoOwnChatProviderMessage =
+        "Designing a graphic needs a chat AI provider, and this workspace has none set up yet. Add your own key under AI providers.";
+
+    private string ChatRefusalMessage => _providers is { RequiresOwnProviders: true } ? NoOwnChatProviderMessage : NoChatProviderMessage;
+
     /// <summary>
     /// Whether the designer agent has a chat model to run on: a configured provider (the org's choice or the default
     /// Chat capability) or the legacy endpoint-and-key settings. Unknown (no resolver wired, or the lookup failed) reads
@@ -626,6 +632,10 @@ public sealed class GraphicDesignService : IGraphicDesignService
         catch (OperationCanceledException)
         {
             throw;
+        }
+        catch (NoProviderException)
+        {
+            return false;
         }
         catch (Exception ex)
         {

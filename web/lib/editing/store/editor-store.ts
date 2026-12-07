@@ -632,8 +632,7 @@ export function tracksNamedBy(doc: EditTimeline, op: EditOp): string[] {
       ids.add(op.trackId);
       break;
     case 'setTrackProperty':
-      // Unlocking a UI-locked track is exactly what the lock toggle does; every other key respects it.
-      if (op.key !== 'locked') ids.add(op.trackId);
+      if (op.key !== 'locked' && op.key !== 'enabled') ids.add(op.trackId);
       break;
     case 'retime':
       byItem(op.itemId);

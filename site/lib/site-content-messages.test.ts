@@ -22,7 +22,7 @@ function flatten(node: unknown, prefix = ''): Record<string, string> {
 }
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)[,}]|<(\w+)>/g)].map((m) => m[1] ?? m[2]).sort();
 
-const NAMESPACES = ['home', 'pricing', 'plans', 'about', 'contact', 'runner', 'features', 'faq', 'blog', 'audiences', 'proof', 'openSource'];
+const NAMESPACES = ['home', 'pricing', 'plans', 'about', 'contact', 'runner', 'download', 'features', 'faq', 'blog', 'audiences', 'proof', 'openSource'];
 
 for (const ns of NAMESPACES) {
   test(`${ns}: Italian mirrors English keys and placeholders`, () => {
@@ -61,7 +61,7 @@ test('plans: every highlight has a catalogue entry, and Italian keeps the same d
   const en = read('en', 'plans').highlights;
   const it = read('it', 'plans').highlights;
   const digits = (s: string) => (s.match(/\d[\d.,]*/g) ?? []).map((d) => d.replace(/[.,]/g, ''));
-  for (const plan of catalog.plans) {
+  for (const plan of catalog.plans.filter((p) => p.kind !== 'free')) {
     plan.highlights.forEach((h: string, i: number) => {
       assert.equal(en[plan.id][i], h);
       assert.deepEqual(digits(it[plan.id][i]), digits(h), `${plan.id}.${i}`);

@@ -54,11 +54,11 @@ public class AssistantToolDescriptionTests
         Guid userId = Guid.NewGuid();
         AssistantToolProvider provider = AssistantToolTestFactory.CreateProvider(db, new FakeCurrentUser(userId));
 
-        // A thread id registers the chat-only WatchExecution tool, so this is the 153-tool surface.
+        // A thread id registers the chat-only WatchExecution tool, so this is the 156-tool surface.
         IReadOnlyList<AIFunction> tools = provider.GetTools(
             new AssistantToolContext(userId, ProjectId: Guid.NewGuid(), ThreadId: Guid.NewGuid()));
 
-        tools.Should().HaveCount(153, "the chat surface includes the chat-only WatchExecution tool");
+        tools.Should().HaveCount(173, "the chat surface includes the chat-only WatchExecution tool");
 
         var violations = new List<string>();
         foreach (AIFunction tool in tools)

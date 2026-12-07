@@ -323,7 +323,7 @@ pool (F12). Nothing in this tree can produce those; none of them is faked here.
 ```sh
 # The default suite needs no container runtime and no container.
 docker run --rm -v "$PWD:/src" -v reelforge-go-modcache:/go/pkg/mod \
-  -w /src/runner -e GOPROXY=off golang:1.26-alpine \
+  -w /src/runner -e GOPROXY=off golang:1.27-alpine \
   sh -c 'apk add --no-cache build-base; gofmt -l .; go vet ./...; go test ./... -race -timeout=15m'
 ```
 

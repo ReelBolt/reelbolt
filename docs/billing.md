@@ -52,6 +52,16 @@ Inference API refuses to start otherwise):
 | `Billing:Reconcile:CheckoutRecheckMinutes` | `30` | How often an unconfirmed checkout is re-read from Paddle. |
 | `Billing:Reconcile:CheckoutWatchHours` | `48` | How long a started plan checkout is watched for its `subscription.created`. |
 
+## Open beta mode
+
+`OPEN_BETA_ENABLED=true` (config `OpenBeta:Enabled`, read by the Inference API and the workflow engine) runs ReelBolt as a free open beta. The default is `false` and changes nothing. The runbook is `docs/open-beta.md`; this section is what the billing code does.
+
+- **Never with billing on.** `OpenBeta:Enabled` together with `Billing:Enabled=true` is refused at startup with a message naming both settings. The supported combination is open beta on, `BILLING_ENABLED=false`; it needs no Paddle or Stripe configuration and does not trip any billing-on startup requirement.
+- **One free plan for every organization.** `PlanBackedOrganizationEntitlements` returns the `open-beta` plan of `plans.catalog.json` for every organization and ignores subscriptions, plan grants and the trial. The row has kind `free`, price 0, and is never purchasable, grantable or shown in the site pricing grid. Its numbers live in the catalog (all features, bring your own keys, no watermark, 1080p, 2 concurrent runs, 10 GB, 30 days retention). While the flag is off the row exists but nothing reads it.
+- **Payments are dormant.** Checkout, checkout preview and confirm, portal, seats, `subscription/*`, the provider webhooks, the promotions routes and the admin promotions, plan-grants and credit-grants routes answer a bare 404. The reconcile sweep, the annual credit grant sweep and the promotion checkout sweep are not registered, and the engine does not register the unsettled-hold sweep. The trial grant and the first-video grant do nothing.
+- **Metering stays on.** `GET /api/v1/billing/summary` and `GET /api/v1/billing/usage` keep answering and carry `mode: "openBeta"`; the summary reports `charged: 0`, no provider, no plans for sale and no top-up, and the usage totals report 0 credits charged while the events are still recorded in `usage_events`.
+- **Gates pass through.** The credit gate, the non-workflow charge service and the assistant allowance allow every call with the reason `OPEN_BETA` and never reserve or charge credits.
+
 ## The provider boundary
 
 Everything provider specific sits behind `IBillingProvider`

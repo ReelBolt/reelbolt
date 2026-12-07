@@ -21,6 +21,7 @@
 #   ROLLOUT                     0-100
 #   DOWNLOAD_BASE               public root, e.g. https://downloads.reelbolt.ai/runner
 #   RUNNER_RELEASE_PUBLIC_KEY_CURRENT   <id>:<hex>
+#   RUNNER_RELEASE_PUBLIC_KEY_MLDSA, RUNNER_MANIFEST_MLDSA_SIGNING_KEY   both or neither (optional)
 #   RUNNER_MANIFEST_SIGNING_KEY         the Ed25519 private key (read by the manifest
 #                                       tool from the environment, never from argv)
 #   R2_BUCKET, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
@@ -224,6 +225,23 @@ fi
 # arguments are visible to every other process on the machine.
 "$manifest" sign -manifest "$work/manifest.json" -key-env RUNNER_MANIFEST_SIGNING_KEY -expect-public "$current_key"
 
+mldsa_public=${RUNNER_RELEASE_PUBLIC_KEY_MLDSA:-}
+mldsa_secret=${RUNNER_MANIFEST_MLDSA_SIGNING_KEY:-}
+if [ -n "$mldsa_public" ] && [ -z "$mldsa_secret" ]; then
+	echo "::error::MLDSA_SIGNING_KEY_MISSING: RUNNER_RELEASE_PUBLIC_KEY_MLDSA is set but RUNNER_MANIFEST_MLDSA_SIGNING_KEY is not; refusing to publish an Ed25519-only manifest to builds that carry the ML-DSA key"
+	exit 1
+fi
+if [ -n "$mldsa_secret" ] && [ -z "$mldsa_public" ]; then
+	echo "::error::MLDSA_PUBLIC_KEY_MISSING: RUNNER_MANIFEST_MLDSA_SIGNING_KEY is set but RUNNER_RELEASE_PUBLIC_KEY_MLDSA is not, so the signature cannot be verified before upload"
+	exit 1
+fi
+if [ -n "$mldsa_secret" ]; then
+	"$manifest" sign-mldsa -manifest "$work/manifest.json" -key-env RUNNER_MANIFEST_MLDSA_SIGNING_KEY
+	"$manifest" verify-mldsa -manifest "$work/manifest.json" -public-key "$mldsa_public"
+else
+	echo "::notice::no ML-DSA keys are configured; publishing an Ed25519-only manifest"
+fi
+
 "$manifest" verify -manifest "$work/manifest.json" -public-key "$current_key" \
 	-expect-version "$VERSION" -expect-channel "$CHANNEL"
 
@@ -343,6 +361,12 @@ if [ "$promote" != true ]; then
 fi
 
 # The signed manifest and its signature: the exact bytes that were signed.
+if [ -f "$work/manifest.json.mldsa.sig" ]; then
+	# shellcheck disable=SC2086
+	put "$work/manifest.json.mldsa.sig" "runner/$CHANNEL/manifest.json.mldsa.sig" $nocache
+elif exists "runner/$CHANNEL/manifest.json.mldsa.sig"; then
+	s3 s3 rm --no-progress --endpoint-url "$endpoint" "s3://$R2_BUCKET/runner/$CHANNEL/manifest.json.mldsa.sig"
+fi
 for f in manifest.json manifest.json.sig; do
 	# shellcheck disable=SC2086
 	put "$work/$f" "runner/$CHANNEL/$f" $nocache

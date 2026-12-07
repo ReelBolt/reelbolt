@@ -92,7 +92,8 @@ public sealed class EfPlanSource<TContext>(IServiceScopeFactory scopes, TimeProv
 /// Results are cached per org for <see cref="BillingOptions.EntitlementCacheSeconds"/>.
 /// </summary>
 public sealed class PlanBackedOrganizationEntitlements(
-    IPlanSource plans, IOptions<BillingOptions> options, TenancyOptions tenancy, TimeProvider? clock = null)
+    IPlanSource plans, IOptions<BillingOptions> options, TenancyOptions tenancy, TimeProvider? clock = null,
+    IOptions<OpenBetaOptions>? openBeta = null)
     : IOrganizationEntitlements, IEntitlementCache
 {
     private readonly ConcurrentDictionary<Guid, (OrganizationEntitlementSet Set, DateTimeOffset Expires)> _cache = new();
@@ -102,17 +103,23 @@ public sealed class PlanBackedOrganizationEntitlements(
     public async ValueTask<OrganizationEntitlementSet> GetAsync(Guid organizationId, CancellationToken cancellationToken = default)
     {
         BillingOptions opts = options.Value;
-        if (!opts.Enabled) return OrganizationEntitlementSet.Unlimited;
+        bool openBetaOn = openBeta?.Value.Enabled == true;
+        if (!openBetaOn && !opts.Enabled) return OrganizationEntitlementSet.Unlimited;
 
         DateTimeOffset now = _clock.GetUtcNow();
         if (opts.EntitlementCacheSeconds > 0 && _cache.TryGetValue(organizationId, out var hit) && hit.Expires > now)
             return hit.Set;
 
-        Plan? plan = await plans.GetSubscribedPlanAsync(organizationId, cancellationToken).ConfigureAwait(false)
-                     ?? await plans.GetPlanByKeyAsync(opts.TrialPlanKey, cancellationToken).ConfigureAwait(false);
+        string fallbackTier = openBetaOn ? OpenBetaOptions.PlanKey : opts.TrialPlanKey;
+        Plan? plan = openBetaOn
+            ? await plans.GetPlanByKeyAsync(OpenBetaOptions.PlanKey, cancellationToken).ConfigureAwait(false)
+            : await plans.GetSubscribedPlanAsync(organizationId, cancellationToken).ConfigureAwait(false)
+              ?? await plans.GetPlanByKeyAsync(opts.TrialPlanKey, cancellationToken).ConfigureAwait(false);
+        if (plan is null && openBetaOn) throw new InvalidOperationException(OpenBetaOptions.MissingPlanMessage);
         OrganizationEntitlementSet set = plan is null
-            ? tenancy.DefaultEntitlements with { Tier = opts.TrialPlanKey }
+            ? tenancy.DefaultEntitlements with { Tier = fallbackTier }
             : PlanEntitlements.ToSet(plan);
+        if (openBetaOn) set = set with { ByoAllowed = true };
         // The catalogue travels with the set (and its cache) so a refusal can name the plan that unlocks its feature.
         // Best effort and display only: an unreadable catalogue never changes what the plan allows.
         try
@@ -148,6 +155,8 @@ public static class PlanEntitlementsServiceCollectionExtensions
         where TContext : DbContext
     {
         services.Configure<BillingOptions>(configuration.GetSection(BillingOptions.SectionName));
+        services.AddOptions<OpenBetaOptions>().Bind(configuration.GetSection(OpenBetaOptions.SectionName)).ValidateOnStart();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<OpenBetaOptions>, OpenBetaOptionsValidator>());
         services.TryAddSingleton<IPlanSource, EfPlanSource<TContext>>();
         services.AddSingleton<PlanBackedOrganizationEntitlements>();
         services.Replace(ServiceDescriptor.Singleton<IOrganizationEntitlements>(sp => sp.GetRequiredService<PlanBackedOrganizationEntitlements>()));

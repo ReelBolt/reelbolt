@@ -62,8 +62,12 @@ public sealed class PublicApiGuardFilter(
             return;
         }
 
-        string? keyClaim = http.User.FindFirst(AuthClaims.ApiKeyId)?.Value;
-        if (http.User.Identity?.IsAuthenticated != true || !Guid.TryParse(keyClaim, out Guid apiKeyId))
+        Guid? credentialId = Guid.TryParse(http.User.FindFirst(AuthClaims.ApiKeyId)?.Value, out Guid keyId)
+            ? keyId
+            : Guid.TryParse(http.User.FindFirst(AuthClaims.OAuthTokenId)?.Value, out Guid oauthTokenId)
+                ? oauthTokenId
+                : null;
+        if (http.User.Identity?.IsAuthenticated != true || credentialId is not Guid apiKeyId)
         {
             await PublicApiEnvelope.WriteAsync(http, StatusCodes.Status401Unauthorized,
                 PublicApiErrorCodes.ApiKeyRequired, PublicApiErrorCodes.ApiKeyRequiredMessage);
@@ -84,8 +88,9 @@ public sealed class PublicApiGuardFilter(
         PublicApiScopeResult scope = PublicApiScopeCheck.Evaluate(http.User, context.ActionDescriptor.EndpointMetadata,
             (context.ActionDescriptor as Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor)?.MethodInfo);
 
+        Guid limiterKey = Guid.TryParse(http.User.FindFirst(AuthClaims.OAuthFamilyId)?.Value, out Guid familyId) ? familyId : apiKeyId;
         bool isWrite = http.Request.Method is "POST" or "PUT" or "PATCH" or "DELETE";
-        ApiKeyRateLimitDecision decision = await rateLimiter.CheckAsync(apiKeyId, isWrite, _time.GetUtcNow(), http.RequestAborted);
+        ApiKeyRateLimitDecision decision = await rateLimiter.CheckAsync(limiterKey, isWrite, _time.GetUtcNow(), http.RequestAborted);
         http.Response.Headers["RateLimit-Limit"] = decision.RequestsLimit.ToString(CultureInfo.InvariantCulture);
         http.Response.Headers["RateLimit-Remaining"] = decision.Remaining.ToString(CultureInfo.InvariantCulture);
         http.Response.Headers["RateLimit-Reset"] = decision.ResetSeconds.ToString(CultureInfo.InvariantCulture);

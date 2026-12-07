@@ -578,6 +578,21 @@ public class EditTimelineSeederTests
     }
 
     [Fact]
+    public void A_seeded_picture_with_sound_is_linked_to_its_companion_and_muted()
+    {
+        var fixture = new Fixture();
+
+        EditTimeline timeline = EditTimelineSeeder.Seed(
+            fixture.Manifest(), Guid.NewGuid(), fixture.Resolve, sourceHasAudio: key => key == "sources/a.mp4");
+
+        MediaClip video = Track(timeline, "V1").Items.OfType<MediaClip>().First();
+        MediaClip audio = Track(timeline, "A1").Items.OfType<MediaClip>().Single();
+        video.Audio.Should().Be("muted");
+        video.LinkId.Should().NotBeNullOrEmpty();
+        audio.LinkId.Should().Be(video.LinkId);
+    }
+
+    [Fact]
     public void Every_cut_with_sound_gets_a_companion_and_the_audio_track_carries_no_transition()
     {
         var fixture = new Fixture();

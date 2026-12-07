@@ -4,6 +4,7 @@ using ReelBolt.Shared;
 using ReelBolt.Shared.Acquisition;
 using ReelBolt.Shared.Data;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Data.Models.Affiliates;
 using ReelBolt.Shared.Data.Models.Billing;
 using ReelBolt.Shared.Data.Models.Marketing;
 using ReelBolt.Shared.History;
@@ -119,6 +120,9 @@ public class InferenceApiDbContext : DbContext
     public DbSet<ApiKeySpend> ApiKeySpends => Set<ApiKeySpend>();
     public DbSet<ApiKeyAuditEvent> ApiKeyAuditEvents => Set<ApiKeyAuditEvent>();
     public DbSet<ApiKeyRateCounter> ApiKeyRateCounters => Set<ApiKeyRateCounter>();
+    public DbSet<PublicOAuthAuthorizationCode> PublicOAuthAuthorizationCodes => Set<PublicOAuthAuthorizationCode>();
+    public DbSet<PublicOAuthDeviceCode> PublicOAuthDeviceCodes => Set<PublicOAuthDeviceCode>();
+    public DbSet<PublicOAuthToken> PublicOAuthTokens => Set<PublicOAuthToken>();
     public DbSet<ApiIdempotencyRecord> ApiIdempotencyRecords => Set<ApiIdempotencyRecord>();
     public DbSet<ApiRunRequest> ApiRunRequests => Set<ApiRunRequest>();
     public DbSet<WebhookEndpoint> WebhookEndpoints => Set<WebhookEndpoint>();
@@ -225,6 +229,12 @@ public class InferenceApiDbContext : DbContext
     /// <summary>Tracked links (<c>/l/{code}</c>) and their daily click counters (docs/design/new-user-funnel.md).</summary>
     public DbSet<MarketingLink> MarketingLinks => Set<MarketingLink>();
     public DbSet<MarketingLinkDailyStat> MarketingLinkDailyStats => Set<MarketingLinkDailyStat>();
+    public DbSet<AffiliatePartner> AffiliatePartners => Set<AffiliatePartner>();
+    public DbSet<AffiliatePartnerTerms> AffiliatePartnerTerms => Set<AffiliatePartnerTerms>();
+    public DbSet<AffiliateArchivePeriod> AffiliateArchivePeriods => Set<AffiliateArchivePeriod>();
+    public DbSet<AffiliateReferral> AffiliateReferrals => Set<AffiliateReferral>();
+    public DbSet<AffiliateCommissionEntry> AffiliateCommissionEntries => Set<AffiliateCommissionEntry>();
+    public DbSet<AffiliatePayout> AffiliatePayouts => Set<AffiliatePayout>();
     public DbSet<MailRateCounter> MailRateCounters => Set<MailRateCounter>();
     public DbSet<Services.FirstRunReminder.FirstRunReminderRecord> FirstRunReminders => Set<Services.FirstRunReminder.FirstRunReminderRecord>();
     // alpha-launch T-018: the durable funnel claim marker (one row per person per event).
@@ -375,6 +385,7 @@ public class InferenceApiDbContext : DbContext
             entity.Property(e => e.Event).HasMaxLength(64);
             entity.Property(e => e.Source).HasMaxLength(16);
             entity.Property(e => e.Detail).HasMaxLength(64);
+            entity.Property(e => e.Metrics).HasColumnType("jsonb");
             entity.HasIndex(e => new { e.UserId, e.OccurredAt })
                 .HasDatabaseName("ix_product_events_user_id_occurred_at");
             entity.HasIndex(e => new { e.Event, e.OccurredAt })
@@ -599,6 +610,7 @@ public class InferenceApiDbContext : DbContext
             entity.Property(e => e.Kind).HasConversion<string>().HasMaxLength(50);
             entity.Property(e => e.CapabilitiesJson).HasColumnType("jsonb");
             entity.Property(e => e.PublicKeyFingerprint).HasMaxLength(128);
+            entity.Property(e => e.PublicKeyMlDsa).HasMaxLength(2800);
             // A key can pair only once; nullable (pool workers have none) and NULLs are distinct.
             entity.HasIndex(e => e.PublicKeyFingerprint).IsUnique();
             entity.HasIndex(e => e.OrganizationId);
@@ -624,6 +636,7 @@ public class InferenceApiDbContext : DbContext
             entity.HasIndex(e => e.DeviceCodeHash).IsUnique();
             entity.Property(e => e.UserCode).HasMaxLength(16);
             entity.Property(e => e.PublicKey).HasMaxLength(200);
+            entity.Property(e => e.PublicKeyMlDsa).HasMaxLength(2800);
             entity.Property(e => e.PublicKeyFingerprint).HasMaxLength(128);
             entity.Property(e => e.Name).HasMaxLength(200);
             entity.Property(e => e.Os).HasMaxLength(50);
@@ -657,6 +670,7 @@ public class InferenceApiDbContext : DbContext
             entity.Property(e => e.IdempotencyKey).HasMaxLength(200);
             entity.Property(e => e.Quantity).HasPrecision(28, 6);
             entity.Property(e => e.CostUsd).HasPrecision(18, 8);
+            entity.Property(e => e.EstimatedCostUsd).HasPrecision(18, 8);
             entity.Property(e => e.Variant).HasMaxLength(64);
             entity.HasIndex(e => e.IdempotencyKey).IsUnique();
             entity.HasIndex(e => new { e.OrganizationId, e.OccurredAt });
@@ -1095,7 +1109,16 @@ public class InferenceApiDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(e => e.CreatedByUserId)
                 .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<AffiliatePartner>()
+                .WithMany()
+                .HasForeignKey(e => e.AffiliatePartnerId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(e => e.AffiliatePartnerId)
+                .HasDatabaseName("ix_marketing_links_affiliate_partner_id")
+                .HasFilter("affiliate_partner_id IS NOT NULL");
         });
+
+        ConfigureAffiliates(modelBuilder);
 
         // One counter row per link and UTC day. No visitor, IP address or user agent: the redirect's upsert
         // (INSERT ... ON CONFLICT (link_id, day) DO UPDATE) adds one and stores nothing else.
@@ -1839,10 +1862,60 @@ public class InferenceApiDbContext : DbContext
             entity.HasIndex(e => e.CreatedAt);
         });
 
+        modelBuilder.Entity<PublicOAuthAuthorizationCode>(entity =>
+        {
+            entity.ToTable("public_oauth_authorization_codes");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.ClientId).HasMaxLength(100).IsRequired();
+            entity.Property(e => e.CodeHash).HasMaxLength(64);
+            entity.HasIndex(e => e.CodeHash).IsUnique();
+            entity.Property(e => e.RedirectUri).HasMaxLength(1000).IsRequired();
+            entity.Property(e => e.CodeChallenge).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.Scope).HasMaxLength(1000).IsRequired();
+            entity.Property(e => e.State).HasMaxLength(500).IsRequired();
+            entity.Property(e => e.ConsumedAt).IsConcurrencyToken();
+            entity.HasIndex(e => e.ExpiresAt);
+        });
+
+        modelBuilder.Entity<PublicOAuthDeviceCode>(entity =>
+        {
+            entity.ToTable("public_oauth_device_codes");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.DeviceCodeHash).HasMaxLength(64).IsRequired();
+            entity.HasIndex(e => e.DeviceCodeHash).IsUnique();
+            entity.Property(e => e.UserCodeHash).HasMaxLength(64).IsRequired();
+            entity.HasIndex(e => e.UserCodeHash);
+            entity.Property(e => e.ClientId).HasMaxLength(100).IsRequired();
+            entity.Property(e => e.Scope).HasMaxLength(1000).IsRequired();
+            entity.Property(e => e.Status).HasMaxLength(16).IsRequired();
+            entity.Property(e => e.ConsumedAt).IsConcurrencyToken();
+            entity.HasIndex(e => e.ExpiresAt);
+        });
+
+        modelBuilder.Entity<PublicOAuthToken>(entity =>
+        {
+            entity.ToTable("public_oauth_tokens");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.TokenHash).HasMaxLength(64).IsRequired();
+            entity.HasIndex(e => e.TokenHash).IsUnique();
+            entity.Property(e => e.Kind).HasMaxLength(16).IsRequired();
+            entity.Property(e => e.ClientId).HasMaxLength(100).IsRequired();
+            entity.Property(e => e.Scope).HasMaxLength(1000).IsRequired();
+            entity.Property(e => e.ConsumedAt).IsConcurrencyToken();
+            entity.HasIndex(e => e.FamilyId);
+            entity.HasIndex(e => e.ExpiresAt);
+        });
+
         // Queued public-API run starts (public-api T-007): reached only through the key, so no tenant filter.
         modelBuilder.Entity<ApiRunRequest>(entity =>
         {
-            entity.ToTable("api_run_requests");
+            entity.ToTable("api_run_requests_v2",
+                table => table.HasCheckConstraint(
+                    "ck_api_run_requests_v2_credential",
+                    "(api_key_id IS NULL) <> (oauth_family_id IS NULL)"));
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).ValueGeneratedNever();
             entity.Property(e => e.Status).HasMaxLength(16).IsRequired();
@@ -3655,6 +3728,181 @@ public class InferenceApiDbContext : DbContext
             entity.Property(e => e.ProbabilitiesJson).HasColumnType("jsonb");
             entity.Property(e => e.DownstreamOutcomeJson).HasColumnType("jsonb");
             entity.ToTable("decision_observations", t => t.ExcludeFromMigrations());
+        });
+    }
+
+    private static void ConfigureAffiliates(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<AffiliatePartner>(entity =>
+        {
+            entity.ToTable("affiliate_partners", t =>
+            {
+                t.HasCheckConstraint(
+                    "ck_affiliate_partners_kind",
+                    $"kind IN ({AffiliateVocabulary.SqlInList(AffiliateVocabulary.PartnerKinds)})");
+                t.HasCheckConstraint(
+                    "ck_affiliate_partners_display_name",
+                    "length(display_name) BETWEEN 1 AND 80");
+            });
+            entity.HasKey(e => e.Id).HasName("pk_affiliate_partners");
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.Kind).HasMaxLength(16);
+            entity.Property(e => e.DisplayName).HasMaxLength(80);
+            entity.HasIndex(e => e.OrganizationId).IsUnique().HasDatabaseName("ux_affiliate_partners_organization_id");
+            entity.HasOne<Organization>()
+                .WithMany()
+                .HasForeignKey(e => e.OrganizationId)
+                .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(e => e.CreatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<AffiliatePartnerTerms>(entity =>
+        {
+            entity.ToTable("affiliate_partner_terms", t =>
+            {
+                t.HasCheckConstraint("ck_affiliate_partner_terms_bps", "commission_bps BETWEEN 0 AND 10000");
+                t.HasCheckConstraint(
+                    "ck_affiliate_partner_terms_months_per_period",
+                    $"months_per_period IN ({string.Join(", ", AffiliateVocabulary.MonthsPerPeriodValues)})");
+                t.HasCheckConstraint("ck_affiliate_partner_terms_payout_delay", "payout_delay_days BETWEEN 0 AND 90");
+                t.HasCheckConstraint(
+                    "ck_affiliate_partner_terms_earn_mode",
+                    $"earn_mode IN ({AffiliateVocabulary.SqlInList(AffiliateVocabulary.EarnModes)})");
+                t.HasCheckConstraint(
+                    "ck_affiliate_partner_terms_recurring_months",
+                    "(earn_mode = 'first_payment' AND recurring_months IS NULL) OR "
+                    + "(earn_mode = 'recurring' AND (recurring_months IS NULL OR recurring_months BETWEEN 1 AND 120))");
+                t.HasCheckConstraint(
+                    "ck_affiliate_partner_terms_attribution_window",
+                    "attribution_window_days BETWEEN 1 AND 90");
+            });
+            entity.HasKey(e => e.Id).HasName("pk_affiliate_partner_terms");
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.EarnMode).HasMaxLength(16);
+            entity.HasIndex(e => new { e.PartnerId, e.EffectiveFrom })
+                .IsUnique()
+                .HasDatabaseName("ux_affiliate_partner_terms_partner_effective_from");
+            entity.HasOne<AffiliatePartner>()
+                .WithMany()
+                .HasForeignKey(e => e.PartnerId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(e => e.CreatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<AffiliateReferral>(entity =>
+        {
+            entity.ToTable("affiliate_referrals", t =>
+                t.HasCheckConstraint("ck_affiliate_referrals_ordinal", "ordinal >= 1"));
+            entity.HasKey(e => e.Id).HasName("pk_affiliate_referrals");
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.HasIndex(e => e.UserId).IsUnique().HasDatabaseName("ux_affiliate_referrals_user_id");
+            entity.HasIndex(e => new { e.PartnerId, e.Ordinal })
+                .IsUnique()
+                .HasDatabaseName("ux_affiliate_referrals_partner_ordinal");
+            entity.HasIndex(e => e.LinkId).HasDatabaseName("ix_affiliate_referrals_link_id");
+            entity.HasOne<AffiliatePartner>()
+                .WithMany()
+                .HasForeignKey(e => e.PartnerId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<MarketingLink>()
+                .WithMany()
+                .HasForeignKey(e => e.LinkId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(e => e.UserId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<AffiliateCommissionEntry>(entity =>
+        {
+            entity.ToTable("affiliate_commission_entries", t =>
+            {
+                t.HasCheckConstraint(
+                    "ck_affiliate_commission_entries_kind",
+                    $"kind IN ({AffiliateVocabulary.SqlInList(AffiliateVocabulary.EntryKinds)})");
+                t.HasCheckConstraint(
+                    "ck_affiliate_commission_entries_state",
+                    $"state IN ({AffiliateVocabulary.SqlInList(AffiliateVocabulary.EntryStates)})");
+                t.HasCheckConstraint(
+                    "ck_affiliate_commission_entries_source_kind",
+                    $"source_kind IN ({AffiliateVocabulary.SqlInList(AffiliateVocabulary.SourceKinds)})");
+                t.HasCheckConstraint(
+                    "ck_affiliate_commission_entries_hold_reason",
+                    "(state = 'held') = (hold_reason IS NOT NULL)");
+            });
+            entity.HasKey(e => e.Id).HasName("pk_affiliate_commission_entries");
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.Kind).HasMaxLength(16);
+            entity.Property(e => e.State).HasMaxLength(16);
+            entity.Property(e => e.HoldReason).HasMaxLength(32);
+            entity.Property(e => e.Provider).HasMaxLength(32);
+            entity.Property(e => e.SourceKind).HasMaxLength(16);
+            entity.Property(e => e.SourceRef).HasMaxLength(200);
+            entity.Property(e => e.PaymentProviderTransactionId).HasMaxLength(200);
+            entity.Property(e => e.CurrencyCode).HasMaxLength(3).IsFixedLength();
+            entity.HasIndex(e => new { e.SourceKind, e.Provider, e.SourceRef })
+                .IsUnique()
+                .HasDatabaseName("ux_affiliate_commission_entries_source");
+            entity.HasIndex(e => new { e.PartnerId, e.CurrencyCode, e.CountedAt })
+                .HasDatabaseName("ix_affiliate_commission_entries_partner_currency_counted");
+            entity.HasIndex(e => new { e.Provider, e.PaymentProviderTransactionId })
+                .HasDatabaseName("ix_affiliate_commission_entries_payment");
+            entity.HasIndex(e => e.ReferralId).HasDatabaseName("ix_affiliate_commission_entries_referral_id");
+            entity.HasOne<AffiliatePartner>()
+                .WithMany()
+                .HasForeignKey(e => e.PartnerId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<AffiliateReferral>()
+                .WithMany()
+                .HasForeignKey(e => e.ReferralId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AffiliateArchivePeriod>(entity =>
+        {
+            entity.ToTable("affiliate_partner_archive_periods", t =>
+            {
+                t.HasCheckConstraint("ck_affiliate_archive_periods_order", "ended_at IS NULL OR ended_at >= started_at");
+            });
+            entity.HasKey(e => e.Id).HasName("pk_affiliate_partner_archive_periods");
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.HasIndex(e => new { e.PartnerId, e.LinkId }).HasDatabaseName("ix_affiliate_archive_periods_partner_link");
+            entity.HasOne<AffiliatePartner>()
+                .WithMany()
+                .HasForeignKey(e => e.PartnerId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AffiliatePayout>(entity =>
+        {
+            entity.ToTable("affiliate_payouts", t =>
+            {
+                t.HasCheckConstraint("ck_affiliate_payouts_amount", "amount_minor >= 0");
+                t.HasCheckConstraint("ck_affiliate_payouts_period", "period_end > period_start");
+                t.HasCheckConstraint("ck_affiliate_payouts_reference", "length(reference) BETWEEN 1 AND 200");
+            });
+            entity.HasKey(e => e.Id).HasName("pk_affiliate_payouts");
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.CurrencyCode).HasMaxLength(3).IsFixedLength();
+            entity.Property(e => e.Reference).HasMaxLength(200);
+            entity.HasIndex(e => new { e.PartnerId, e.PeriodStart, e.CurrencyCode })
+                .IsUnique()
+                .HasDatabaseName("ux_affiliate_payouts_partner_period_currency");
+            entity.HasOne<AffiliatePartner>()
+                .WithMany()
+                .HasForeignKey(e => e.PartnerId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(e => e.RecordedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
     }
 }

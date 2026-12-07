@@ -58,7 +58,7 @@ public sealed class GuardrailScreenerTests
     /// </summary>
     private void StubAnswer(string questionName, double? pYes)
     {
-        _resolver.Setup(r => r.ResolveDecisionAsync(It.Is<Guid?>(id => !id.HasValue), It.IsAny<CancellationToken>()))
+        _resolver.Setup(r => r.ResolveSafetyDecisionAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(Provider());
 
         var client = new Mock<IDecisionClient>();
@@ -87,7 +87,7 @@ public sealed class GuardrailScreenerTests
 
     private void StubProviderWithClient(IDecisionClient client)
     {
-        _resolver.Setup(r => r.ResolveDecisionAsync(It.Is<Guid?>(id => !id.HasValue), It.IsAny<CancellationToken>()))
+        _resolver.Setup(r => r.ResolveSafetyDecisionAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(Provider());
         _factory.Setup(f => f.Get(It.IsAny<ResolvedDecisionProvider>())).Returns(client);
     }
@@ -104,7 +104,7 @@ public sealed class GuardrailScreenerTests
     [Fact]
     public async Task ScreenToolCallAsync_with_no_decision_provider_allows_as_not_screened()
     {
-        _resolver.Setup(r => r.ResolveDecisionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+        _resolver.Setup(r => r.ResolveSafetyDecisionAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync((ResolvedDecisionProvider?)null);
 
         GuardrailVerdict verdict = await CreateSut(new GuardrailConfig { ToolScreening = GuardrailMode.On })
@@ -114,7 +114,7 @@ public sealed class GuardrailScreenerTests
         verdict.Kind.Should().Be(GuardrailKind.None);
         verdict.Reason.Should().BeNull();
         _resolver.Verify(
-            r => r.ResolveDecisionAsync(It.Is<Guid?>(id => !id.HasValue), It.IsAny<CancellationToken>()),
+            r => r.ResolveSafetyDecisionAsync(It.IsAny<CancellationToken>()),
             Times.Once);
         _logger.Entries.Should().BeEmpty("no provider configured is the normal path, not an error");
     }
@@ -122,7 +122,7 @@ public sealed class GuardrailScreenerTests
     [Fact]
     public async Task ScreenSpanAsync_with_no_decision_provider_allows_as_not_screened()
     {
-        _resolver.Setup(r => r.ResolveDecisionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+        _resolver.Setup(r => r.ResolveSafetyDecisionAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync((ResolvedDecisionProvider?)null);
 
         GuardrailVerdict verdict = await CreateSut()
@@ -150,7 +150,7 @@ public sealed class GuardrailScreenerTests
         verdict.Reason.Should().Contain("no-etc");
 
         _resolver.Verify(
-            r => r.ResolveDecisionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
+            r => r.ResolveSafetyDecisionAsync(It.IsAny<CancellationToken>()),
             Times.Never,
             "a hard rule is deterministic — it must not depend on a decision provider being reachable");
         _factory.Verify(f => f.Get(It.IsAny<ResolvedDecisionProvider>()), Times.Never);
@@ -174,7 +174,7 @@ public sealed class GuardrailScreenerTests
         verdict.Allowed.Should().BeFalse();
         verdict.Kind.Should().Be(GuardrailKind.HardRule);
         _resolver.Verify(
-            r => r.ResolveDecisionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
+            r => r.ResolveSafetyDecisionAsync(It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -203,7 +203,7 @@ public sealed class GuardrailScreenerTests
     [Fact]
     public async Task ScreenToolCallAsync_when_the_resolver_throws_allows_and_warns()
     {
-        _resolver.Setup(r => r.ResolveDecisionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+        _resolver.Setup(r => r.ResolveSafetyDecisionAsync(It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("provider store unavailable"));
 
         GuardrailVerdict verdict = await CreateSut(new GuardrailConfig { ToolScreening = GuardrailMode.On })
@@ -217,7 +217,7 @@ public sealed class GuardrailScreenerTests
     [Fact]
     public async Task ScreenToolCallAsync_when_the_factory_throws_allows_and_warns()
     {
-        _resolver.Setup(r => r.ResolveDecisionAsync(It.Is<Guid?>(id => !id.HasValue), It.IsAny<CancellationToken>()))
+        _resolver.Setup(r => r.ResolveSafetyDecisionAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(Provider());
         _factory.Setup(f => f.Get(It.IsAny<ResolvedDecisionProvider>()))
             .Throws(new NotSupportedException("kind cannot serve Decision"));
@@ -232,7 +232,7 @@ public sealed class GuardrailScreenerTests
     [Fact]
     public async Task ScreenToolCallAsync_when_the_answer_is_absent_allows_and_warns()
     {
-        _resolver.Setup(r => r.ResolveDecisionAsync(It.Is<Guid?>(id => !id.HasValue), It.IsAny<CancellationToken>()))
+        _resolver.Setup(r => r.ResolveSafetyDecisionAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(Provider());
 
         var client = new Mock<IDecisionClient>();
@@ -321,7 +321,7 @@ public sealed class GuardrailScreenerTests
 
         verdict.Should().Be(GuardrailVerdict.Allow);
         _resolver.Verify(
-            r => r.ResolveDecisionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
+            r => r.ResolveSafetyDecisionAsync(It.IsAny<CancellationToken>()),
             Times.Never);
         _factory.Verify(f => f.Get(It.IsAny<ResolvedDecisionProvider>()), Times.Never);
     }

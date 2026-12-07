@@ -2,6 +2,8 @@ import type { MediaClip, EditTimeline } from '@/lib/editing/types';
 import { inputProfilesIn, inputStageOf, mediaRefOf, ProxyUrlResolver, stabilizedSourcesIn, type ProxyResolverDeps } from '@/lib/editing/preview';
 import { derivativeContentUrl, fetchMediaDerivatives, originalContentUrl, requestConvertedProxy, requestMediaDerivatives } from '@/lib/editing/api/media';
 import type { HdrKindLookup } from '@/lib/editing/media/hdr';
+import { hasAlpha, isAlphaDecodable } from '@/lib/editing/media/alpha';
+import type { MediaProbe } from '@/lib/editing/media/types';
 
 /** The proxy resolver of one project, with the converted-proxy request connected (once per source and profile per session). */
 export function createWorkspaceProxyResolver(projectId: string): ProxyUrlResolver {
@@ -30,15 +32,26 @@ export interface WorkspaceSessionHooks {
   inputStageFor: (clip: MediaClip) => { profile: string; baked: boolean } | null;
 }
 
+/** The media probe of a clip's source, when the workspace knows it. */
+export type ProbeLookup = (clip: MediaClip) => MediaProbe | null;
+
 /** The two clip-level hooks the live session needs for the input stage, built from the resolver and the HDR lookup. */
-export function buildSessionHooks(resolver: ProxyUrlResolver, hdrKindFor: HdrKindLookup): WorkspaceSessionHooks {
+export function buildSessionHooks(resolver: ProxyUrlResolver, hdrKindFor: HdrKindLookup, probeFor: ProbeLookup = () => null): WorkspaceSessionHooks {
+  const playsAlphaOriginal = (clip: MediaClip): boolean => {
+    const probe = probeFor(clip);
+    return !!probe && hasAlpha(probe.pixFmt, probe.alphaModeTag) && isAlphaDecodable(probe.videoCodec);
+  };
+  const sourceUrl = (clip: MediaClip): string | null => {
+    const ref = mediaRefOf(clip.assetRef);
+    if (playsAlphaOriginal(clip)) return resolver.originalUrlFor(ref) ?? resolver.urlFor(ref, clip.inputProfile);
+    return resolver.urlFor(ref, clip.inputProfile);
+  };
   return {
-    proxyUrlFor: (clip) => resolver.urlFor(mediaRefOf(clip.assetRef), clip.inputProfile),
-    pictureUrlFor: (clip) => stabilizedPictureUrl(resolver, clip) ?? resolver.urlFor(mediaRefOf(clip.assetRef), clip.inputProfile),
+    proxyUrlFor: sourceUrl,
+    pictureUrlFor: (clip) => (playsAlphaOriginal(clip) ? sourceUrl(clip) : stabilizedPictureUrl(resolver, clip) ?? sourceUrl(clip)),
     inputStageFor: (clip) => {
       const stage = inputStageOf(clip, resolver, Boolean(hdrKindFor(clip)));
-      // The stabilised proxy is cut from the source: it carries no camera conversion.
-      return stage && stabilizedPictureUrl(resolver, clip) ? { ...stage, baked: false } : stage;
+      return stage && (playsAlphaOriginal(clip) || stabilizedPictureUrl(resolver, clip)) ? { ...stage, baked: false } : stage;
     },
   };
 }

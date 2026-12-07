@@ -478,6 +478,7 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
       probe,
       instructions: guidance.instructions,
       prompts: guidance.prompts,
+      localFileAccess: false,
       // Every API call of a listing session (catalog, tool calls, run subscriptions) carries
       // the listing header; plain /mcp passes the client through untouched.
       apiClient: listing ? listingClient(listing) : apiClient,

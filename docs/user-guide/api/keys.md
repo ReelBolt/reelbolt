@@ -35,17 +35,19 @@ A key can do only what its scopes allow. Give a script the smallest set it needs
 
 | Scope | What it allows |
 |---|---|
-| `projects.read` | List and read projects |
-| `projects.write` | Create projects (not for a key restricted to projects) |
-| `files.read` | List files and get a file download link |
-| `files.write` | Upload, import and delete files |
-| `workflows.read` | List templates, list and read workflows |
-| `workflows.write` | Create a workflow from a template, delete a workflow |
+| `projects.read` | List and read projects, and read a project's readiness |
+| `projects.write` | Create, update and delete projects, and save pronunciation glossary entries (not project creation for a key restricted to projects) |
+| `files.read` | List files, get a file download link, read text content, lines and an outline, and search the sound-effects library |
+| `files.write` | Upload, import, write and delete files, and add a library sound to a project |
+| `workflows.read` | List templates, read a template, list and read workflows, read agents and the step catalogue, and validate a workflow |
+| `workflows.write` | Create a workflow from a template, patch or clone one, delete a workflow |
 | `runs.read` | Estimate a run, list and read runs and run requests |
 | `runs.execute` | Start, stop, resume and retry runs, cancel a queued start |
 | `outputs.read` | List a run's outputs and create output links |
 | `timelines.read` | Read an edit timeline, poll its renders and get a render's output link |
 | `timelines.write` | Create, edit and render edit timelines |
+| `usage.read` | Read the workspace's credit balance and assistant allowance |
+| `social.read` | Read connected social accounts, the post queue and post performance |
 | `webhooks.manage` | Create, read, test and delete webhooks, rotate a secret |
 | `media.egress` | Lets a run this key starts allow sending your media to AI services (`inputs.allowMediaEgress`). Off unless you tick it; no endpoint needs it |
 
@@ -87,3 +89,18 @@ Because the key is its own member, it keeps working when the person who created 
 Choose **Revoke** on the key. It stops working immediately. A run already in progress finishes its current
 work, but the key cannot reserve credits for its next step. Revoked keys stay in the list so the history
 keeps the key name.
+
+## Signing in from a command line tool
+
+A command line tool can sign in as you instead of using a key. It opens your browser, you approve the
+scopes it asks for, and it receives a short-lived access token and a refresh token. Access tokens carry
+the same scopes and workspace limits as a key, never platform-administrator rights, and every refresh
+replaces the refresh token. Signing out revokes both. Changing your password or signing out everywhere also ends every command line sign-in. Managing webhooks from a command line tool needs the Owner or Admin role, like the dashboard.
+
+Where a tool keeps those tokens matters, because anyone who can read them can act as you:
+
+- Store them in the operating system keyring (Keychain on macOS, Credential Manager on Windows, Secret
+  Service on Linux).
+- When no keyring is available, store them in a file that only you can read and write (permissions
+  `0600`, in a directory only you can open), and never in a shared folder, a repository or a log.
+- Never print a token, pass it on a command line or put it in an environment file you commit.

@@ -1,8 +1,12 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using ReelBolt.Inference.Api.Agents.Tools;
+using ReelBolt.Inference.Api.Controllers.Dto;
 using ReelBolt.Inference.Api.Controllers.PublicApi.Dto;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.Auth;
+using ReelBolt.Inference.Api.Services.Billing;
 using ReelBolt.Inference.Api.Services.Telemetry;
 using ReelBolt.Inference.Api.Services.PublicApi;
 using ReelBolt.Inference.Api.Services.Workflows;
@@ -29,19 +33,34 @@ public sealed class PublicWorkflowsController : PublicResourceControllerBase
     private readonly IProjectAccessService _projectAccess;
     private readonly WorkflowTemplateProvisioningService _templates;
     private readonly IProductEventEmitter? _productEvents;
+    private readonly AssistantWorkflowPatchTools? _patchTools;
+    private readonly IWorkflowEditDiffService? _diffService;
+    private readonly IPlanGateService? _planGate;
+    private readonly StepProviderOwnershipValidator? _providerOwnership;
+    private readonly IWorkflowValidationService? _validation;
 
     public PublicWorkflowsController(
         InferenceApiDbContext db, ICurrentUser currentUser, IProjectAccessService projectAccess,
-        WorkflowTemplateProvisioningService templates, IProductEventEmitter? productEvents = null)
+        WorkflowTemplateProvisioningService templates, IProductEventEmitter? productEvents = null,
+        AssistantWorkflowPatchTools? patchTools = null, IWorkflowEditDiffService? diffService = null,
+        IPlanGateService? planGate = null, StepProviderOwnershipValidator? providerOwnership = null,
+        IWorkflowValidationService? validation = null)
     {
         _db = db;
         _currentUser = currentUser;
         _projectAccess = projectAccess;
         _templates = templates;
         _productEvents = productEvents;
+        _patchTools = patchTools;
+        _diffService = diffService;
+        _planGate = planGate;
+        _providerOwnership = providerOwnership;
+        _validation = validation;
     }
 
     [RequireScope(ApiScopes.WorkflowsRead)]
+    [PublicOperationId("workflows.list")]
+    [PublicApiExample(200, """{"data":[{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","name":"Example","description":"Example text","templateKey":"example","steps":[{"order":1,"type":"example","name":"Example"}],"appInputs":[{"kind":"example","field":"example","role":"example","label":"example","min":1.5,"max":1.5,"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","type":"example","required":true,"options":[],"unit":"example","default":{},"help":"example","example":"example","maxLength":1,"step":1.5}],"costClass":"example","createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:00:00Z","inputSchema":{}}],"nextCursor":"eyJ2IjoxfQ"}""")]
     [HttpGet]
     [ProducesResponseType(typeof(PublicApiPage<PublicWorkflowView>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -72,6 +91,8 @@ public sealed class PublicWorkflowsController : PublicResourceControllerBase
     }
 
     [RequireScope(ApiScopes.WorkflowsRead)]
+    [PublicOperationId("workflows.get")]
+    [PublicApiExample(200, """{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","name":"Example","description":"Example text","templateKey":"example","steps":[{"order":1,"type":"example","name":"Example"}],"appInputs":[{"kind":"example","field":"example","role":"example","label":"example","min":1.5,"max":1.5,"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","type":"example","required":true,"options":[{"value":{},"label":"example"}],"unit":"example","default":{},"help":"example","example":"example","maxLength":1,"step":1.5}],"costClass":"example","createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:00:00Z","inputSchema":{}}""")]
     [HttpGet("{workflowId:guid}")]
     [ProducesResponseType(typeof(PublicWorkflowView), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -88,6 +109,8 @@ public sealed class PublicWorkflowsController : PublicResourceControllerBase
 
     [RequireScope(ApiScopes.WorkflowsWrite)]
     [Idempotent]
+    [PublicOperationId("workflows.create")]
+    [PublicApiExample(201, """{"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","name":"Example","description":"Example text","templateKey":"example","steps":[{"order":1,"type":"example","name":"Example"}],"appInputs":[{"kind":"example","field":"example","role":"example","label":"example","min":1.5,"max":1.5,"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","type":"example","required":true,"options":[{"value":{},"label":"example"}],"unit":"example","default":{},"help":"example","example":"example","maxLength":1,"step":1.5}],"costClass":"example","createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:00:00Z","inputSchema":{}}""", Request = """{"templateKey":"example","name":"Example"}""")]
     [HttpPost]
     [ProducesResponseType(typeof(PublicWorkflowView), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -135,8 +158,9 @@ public sealed class PublicWorkflowsController : PublicResourceControllerBase
     }
 
     [RequireScope(ApiScopes.WorkflowsWrite)]
+    [PublicOperationId("workflows.delete")]
     [HttpDelete("{workflowId:guid}")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -153,6 +177,142 @@ public sealed class PublicWorkflowsController : PublicResourceControllerBase
         if (!await new WorkflowStepReplacer(_db).DeleteAsync(workflow, ct))
             return PublicRefusal(Conflict(new { code = WorkflowStepReplacer.RunActiveCode, message = WorkflowStepReplacer.RunActiveMessage }));
         return NoContent();
+    }
+
+    [RequireScope(ApiScopes.WorkflowsWrite)]
+    [PublicOperationId("workflows.patch")]
+    [PublicApiExample(200, """{"workflowId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","workflowName":"example","projectId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","projectName":"example","stepCount":1,"changedSteps":1}""", Request = """{"operations":[{"op":"example","stepOrder":1,"patch":{},"label":"example","field":"example","value":{},"input":{},"id":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","inputId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","mode":"example","template":"example","title":"Example","tagline":"example","order":["example"],"requestTemplate":"example"}]}""")]
+    [HttpPatch("{workflowId:guid}")]
+    [ProducesResponseType(typeof(PublicWorkflowPatchResultView), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult> Patch(Guid projectId, Guid workflowId, [FromBody] PublicPatchWorkflowRequest? request, CancellationToken ct)
+    {
+        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.Edit, ct);
+        if (access.Failure is { } denied) return PublicRefusal(denied);
+        if (_patchTools is null)
+            return PublicError(StatusCodes.Status501NotImplemented, "WORKFLOW_EDITING_DISABLED", "Workflow editing is not available in this deployment.");
+
+        var context = new AssistantToolContext(
+            _currentUser.UserId, projectId, workflowId, Initiator: ExecutionInitiator.Api);
+        AssistantWorkflowPatchTools.WorkflowWriteResult result = await _patchTools.PatchAsync(
+            context, workflowId, request?.Operations ?? [], ct);
+        return WorkflowWrite(result);
+    }
+
+    [RequireScope(ApiScopes.WorkflowsWrite)]
+    [PublicOperationId("workflows.clone")]
+    [PublicApiExample(201, """{"workflowId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","workflowName":"example","projectId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","projectName":"example","stepCount":1,"clonedFromWorkflowId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","footageSharingPermissionTurnedOff":true}""", Request = """{"name":"Example","targetProjectId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23"}""")]
+    [HttpPost("{workflowId:guid}/clone")]
+    [ProducesResponseType(typeof(PublicWorkflowCloneResultView), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult> Clone(Guid projectId, Guid workflowId, [FromBody] PublicCloneWorkflowRequest? request, CancellationToken ct)
+    {
+        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.View, ct);
+        if (access.Failure is { } denied) return PublicRefusal(denied);
+        if (_patchTools is null)
+            return PublicError(StatusCodes.Status501NotImplemented, "WORKFLOW_EDITING_DISABLED", "Workflow editing is not available in this deployment.");
+
+        var context = new AssistantToolContext(
+            _currentUser.UserId, projectId, workflowId, Initiator: ExecutionInitiator.Api);
+        AssistantWorkflowPatchTools.WorkflowWriteResult result = await _patchTools.CloneAsync(
+            context, workflowId, request?.Name, request?.TargetProjectId, ct);
+        if (!result.Ok) return WorkflowWrite(result);
+        return StatusCode(StatusCodes.Status201Created, result.Result);
+    }
+
+    [RequireScope(ApiScopes.WorkflowsRead)]
+    [PublicOperationId("workflows.validateStored")]
+    [PublicApiExample(200, """{"valid":true,"errors":["example"]}""", Request = """{"steps":[{"agentDefinitionId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","stepOrder":1,"edgeConditionJson":"example","label":"example","stepType":"example","conditionExpression":"example","loopSourceExpression":"example","loopTargetStepOrder":1,"maxIterations":1,"minScore":1,"inputMappingJson":"example","agentInputContextMode":"example","selectedPriorStepOrdersJson":"example","trueBranchStepOrder":"example","falseBranchStepOrder":"example","parallelAgentIdsJson":"example","extractConfigJson":"example","videoAnalyzeConfigJson":"example","videoCompileConfigJson":"example","editRoomConfigJson":"example","graphicsRoomConfigJson":"example","colorGradeRoomConfigJson":"example","conditionalConfigJson":"example","reviewLoopConfigJson":"example","cacheMode":"example","videoGenerateConfigJson":"example","voiceoverConfigJson":"example","thumbnailGenerateConfigJson":"example","dailiesRoomConfigJson":"example","timelineRenderConfigJson":"example","designSystemConfigJson":"example","continueCompositionJson":"example","registerOutputAsProjectFile":true,"extractFrameConfigJson":"example","audioGenerateConfigJson":"example","pinInsertConfigJson":"example","audioCleanupConfigJson":"example","videoEnhanceConfigJson":"example","imageGenerateConfigJson":"example","teamConfigJson":"example"}]}""")]
+    [HttpPost("{workflowId:guid}/validate")]
+    [ProducesResponseType(typeof(PublicWorkflowValidationView), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult> Validate(Guid projectId, Guid workflowId, [FromBody] PublicValidateWorkflowRequest? request, CancellationToken ct)
+    {
+        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.View, ct);
+        if (access.Failure is { } denied) return PublicRefusal(denied);
+        if (_diffService is null)
+            return PublicError(StatusCodes.Status501NotImplemented, "WORKFLOW_VALIDATION_DISABLED", "Workflow validation is not available in this deployment.");
+
+        Project project = access.Project!;
+        WorkflowDefinition? workflow = await LoadStandardAsync(projectId, workflowId, ct);
+        if (workflow is null) return NotFoundError("The workflow was not found.");
+
+        if (request?.Steps is { Count: > MaxValidatedSteps })
+            return TooManySteps();
+
+        IReadOnlyList<CreateWorkflowStepRequest> steps = request?.Steps is { Count: > 0 }
+            ? request.Steps
+            : [.. workflow.Steps.OrderBy(s => s.StepOrder).Select(AssistantStepShapes.FromStep)];
+
+        WorkflowValidationResult result = _diffService.ValidateProposedSteps(project.Id, steps);
+        List<string> errors = [.. result.Errors];
+        if (_providerOwnership is not null)
+            errors.AddRange(await _providerOwnership.ValidateAsync(project.OrganizationId, project.Id, steps, ct));
+        if (_planGate is not null && await _planGate.CheckStepsAsync(project.OrganizationId, steps, ct) is { } refused)
+            errors.Add(refused.ToString());
+
+        return Ok(new PublicWorkflowValidationView(result.Valid && errors.Count == result.Errors.Count, errors));
+    }
+
+    [RequireScope(ApiScopes.WorkflowsRead)]
+    [PublicOperationId("workflows.validate")]
+    [PublicApiExample(200, """{"valid":true,"errors":["example"],"findings":[{"ruleId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","severity":"example","stepOrder":1,"message":"Example text","messageKey":"Example text","args":{"key":"example"},"fix":{"kind":"example","label":"example","labelId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","args":{"key":"example"},"patchId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23"}}],"needsBeforeRunning":[{"ruleId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","severity":"example","stepOrder":1,"message":"Example text","messageKey":"Example text","args":{"key":"example"},"fix":{"kind":"example","label":"example","labelId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","args":{"key":"example"},"patchId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23"}}]}""", Request = """{"steps":[{"agentDefinitionId":"3f2b8c1e-5d4a-4b7e-9a10-2c6d8e0f1a23","stepOrder":1,"edgeConditionJson":"example","label":"example","stepType":"example","conditionExpression":"example","loopSourceExpression":"example","loopTargetStepOrder":1,"maxIterations":1,"minScore":1,"inputMappingJson":"example","agentInputContextMode":"example","selectedPriorStepOrdersJson":"example","trueBranchStepOrder":"example","falseBranchStepOrder":"example","parallelAgentIdsJson":"example","extractConfigJson":"example","videoAnalyzeConfigJson":"example","videoCompileConfigJson":"example","editRoomConfigJson":"example","graphicsRoomConfigJson":"example","colorGradeRoomConfigJson":"example","conditionalConfigJson":"example","reviewLoopConfigJson":"example","cacheMode":"example","videoGenerateConfigJson":"example","voiceoverConfigJson":"example","thumbnailGenerateConfigJson":"example","dailiesRoomConfigJson":"example","timelineRenderConfigJson":"example","designSystemConfigJson":"example","continueCompositionJson":"example","registerOutputAsProjectFile":true,"extractFrameConfigJson":"example","audioGenerateConfigJson":"example","pinInsertConfigJson":"example","audioCleanupConfigJson":"example","videoEnhanceConfigJson":"example","imageGenerateConfigJson":"example","teamConfigJson":"example"}],"brief":{},"appManifest":{}}""")]
+    [HttpPost("validate")]
+    [ProducesResponseType(typeof(WorkflowValidationReport), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult> ValidateDraft(Guid projectId, [FromBody] PublicValidateWorkflowDraftRequest? request, CancellationToken ct)
+    {
+        ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.View, ct);
+        if (access.Failure is { } denied) return PublicRefusal(denied);
+        if (_validation is null)
+            return PublicError(StatusCodes.Status501NotImplemented, "WORKFLOW_VALIDATION_DISABLED", "Workflow validation is not available in this deployment.");
+        if (request?.Steps is not { Count: > 0 })
+            return InvalidRequest("steps is required.");
+        if (request.Steps.Count > MaxValidatedSteps)
+            return TooManySteps();
+
+        WorkflowValidationCall call = await _validation.ValidateAsync(
+            access.Project!, request.Steps, request.Brief, request.AppManifest, ct);
+        if (!call.Ok) return InvalidRequest(call.Error ?? "The draft could not be validated.");
+        return Ok(call.Report);
+    }
+
+    public const int MaxValidatedSteps = 200;
+
+    private ObjectResult TooManySteps() =>
+        PublicError(StatusCodes.Status400BadRequest, "too_many_steps", $"A validation request carries at most {MaxValidatedSteps} steps.");
+
+    private ActionResult WorkflowWrite(AssistantWorkflowPatchTools.WorkflowWriteResult result)
+    {
+        if (result.Ok) return Ok(result.Result);
+
+        string message = "The workflow change was refused.";
+        JsonElement? errors = null;
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(result.ErrorJson ?? "{}");
+            if (doc.RootElement.TryGetProperty("error", out JsonElement error) && error.ValueKind == JsonValueKind.String)
+                message = error.GetString() ?? message;
+            if (doc.RootElement.TryGetProperty("errors", out JsonElement list))
+                errors = JsonDocument.Parse(PublicWording.Neutral(list.GetRawText())).RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+        }
+
+        message = PublicWording.Neutral(message);
+        if (message.Contains("not found", StringComparison.OrdinalIgnoreCase))
+            return NotFoundError(message);
+        object? extras = errors is { } e ? new { errors = e } : null;
+        return PublicError(StatusCodes.Status400BadRequest, "workflow_refused", message, extras);
     }
 
     private Task<WorkflowDefinition?> LoadStandardAsync(Guid projectId, Guid workflowId, CancellationToken ct) =>

@@ -1,4 +1,5 @@
 ---
+name: what-it-costs
 description: What a ReelBolt call costs over MCP - which tools are free, which spend credits, how to price a run before it starts, what a hold is, what is refunded, and the per-call and per-hour limits. Use before any paid call, when quoting a price, or when a call is refused for credits.
 ---
 
@@ -30,7 +31,8 @@ billing is off it answers `{billingEnabled: false}` and nothing below spends any
 - Object avatars: `CreateObjectAvatar`, `ImportLibraryAvatar`; `CreateAvatarVariant` when you give
   it files.
 - Picture layer edits: `AddTextLayer`, `EditPictureLayers`, `DeletePictureLayers`,
-  `ChangePictureCanvas`.
+  `ChangePictureCanvas`, `ApplyPictureOps`, `AddPictureLayerFromFile`, `SetPictureLayerMatte`,
+  `RemovePictureLayerMatte`, `DuplicatePictureDocument`, `DeletePictureDocument`, `ExportPicture`.
 - `SaveDesignSystem` (a draft), `DecideDesignChange` `reject`; saving a project version.
 - `EstimateWorkflowRun` (it only quotes).
 
@@ -43,8 +45,8 @@ Two paid actions can be priced **before** they spend over MCP:
   runs nothing; the call with that token runs it. It needs the user's "allow paid tools" setting;
   when that is off it answers `PAID_TOOLS_OFF`.
 
-Everything else that spends is **one MCP call**. The Propose/Apply pair is collapsed and only the
-Apply result comes back, so the proposal's estimate is not returned: **you cannot know the exact
+Everything else that spends is **one MCP call**. The Propose/Apply pair is collapsed into one call and only the
+result comes back, so the proposal's estimate is not returned: **you cannot know the exact
 price before the call over MCP.** Tell the user it will spend, and that the app or editor shows the
 same estimate before that action runs there. Do not claim a figure you were not given.
 
@@ -52,6 +54,7 @@ same estimate before that action runs there. Do not claim a figure you were not 
 |---|---|---|
 | `ExecuteWorkflow` | the run's paid steps | `EstimateWorkflowRun`'s range |
 | `AskSpecialist` | one colour, sound or titles turn | call without `quote` |
+| `CutOutPictureSubject` | one cut-out run | no pre-price over MCP; say it will spend |
 | `RunPictureTool` | one AI picture operation | `ListPictureTools` gives a rough per-run price |
 | `DesignGraphic` | one designed still | `ListPictureTools` gives a rough per-run price |
 | `GenerateSubjectClip` | every take | no pre-price; the answer reports `credits` after it starts |
@@ -98,9 +101,15 @@ back.
 
 ## Limits
 
-- **Run rate:** per person and project, per rolling hour: 10 runs that can use credits, 60 free
-  runs. Starting a run in the dashboard is not counted. A refusal says how many you used and how
-  long to wait.
+- **Run rate:** per person and project, per rolling hour: **10 runs that can use credits** (anything
+  that uses AI models or paid services, and every change to a finished video) and **60 free runs**
+  (only fixed editing steps; free runs never use up the 10). Starting a run with **Run** in the
+  dashboard is not counted. A refusal says how many you used, the limit and how long to wait.
+- **Media sent to AI services:** needs the account switch `mcp_media_egress_enabled`, or a recorded
+  project consent. `allowMediaEgress` on a call is the per-call permission and counts only while
+  that switch is on. Admin tools are listed only while `mcp_admin_tools_enabled` is on.
+- **Payload files:** `payloadFileId` costs nothing in credits; the upload counts against storage
+  quota. See `big-payloads`.
 - **Per-call model ceiling:** one assistant turn or one MCP call is cut at a deployment ceiling,
   typically 100 credits of model usage. That is not the cost of a run. Hit it, and the call ends;
   split the work.

@@ -341,6 +341,26 @@ public sealed class OrgAgentModelsControllerTests
         row.Source.Should().Be("default");
     }
 
+    [Fact]
+    public async Task A_blocked_org_with_no_chat_key_gets_200_with_no_platform_model_named()
+    {
+        ModelCapabilityView platform = AddModel("Platform default");
+        AddAgent(AgentType.AuthorAgent, platform.Id);
+        _resolver.SetupGet(r => r.RequiresOwnProviders).Returns(true);
+        _resolver.Setup(r => r.ResolveAsync(It.IsAny<AgentType>(), null, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NoProviderException(InferenceProviderCapability.Chat));
+
+        ActionResult<List<OrgAgentModelResponse>> result = await Controller().List(CancellationToken.None);
+
+        List<OrgAgentModelResponse> rows = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeAssignableTo<List<OrgAgentModelResponse>>().Subject;
+        OrgAgentModelResponse row = rows.Single();
+        row.RecommendedModelId.Should().BeNull();
+        row.EffectiveModelId.Should().BeNull();
+        row.ChoiceModelId.Should().BeNull();
+        row.Source.Should().Be("default");
+    }
+
     private static string AgentRecommendationSeedWhy(AgentType type) =>
         ReelBolt.Inference.Api.Billing.AgentRecommendationSeed.LoadDefault().For(type)!.Why;
 }

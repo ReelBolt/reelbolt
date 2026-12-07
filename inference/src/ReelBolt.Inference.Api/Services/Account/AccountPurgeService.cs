@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using ReelBolt.Inference.Api.Controllers;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Data.Marketplace;
+using ReelBolt.Inference.Api.Services.Affiliates;
 using ReelBolt.Inference.Api.Services.Marketing;
 using ReelBolt.Inference.Api.Services.Marketplace;
 using ReelBolt.Inference.Api.Services.Tenancy;
@@ -266,6 +267,12 @@ public sealed class AccountPurgeService : BackgroundService
                 .CountAsync(m => m.OrganizationId == org.Id && !m.User.IsServiceAccount, ct) <= 1;
             if (org.Kind == OrganizationKind.Personal || soleMember)
                 purgeOrgs.Add(org);
+        }
+
+        foreach (Organization org in purgeOrgs)
+        {
+            if (await AffiliatePartnerRetirement.HasActivePartnershipAsync(db, org.Id, ct))
+                return new AccountPurgeUserResult(userId, false, 0, 0, 0, 0, 0, [AffiliatePartnerRetirement.ActivePartnershipCode]);
         }
 
         Guid[] purgeOrgIds = purgeOrgs.Select(o => o.Id).ToArray();
@@ -831,6 +838,7 @@ public sealed class AccountPurgeService : BackgroundService
         Guid[] purgeOrgIds = purgeOrgs.Select(o => o.Id).ToArray();
         List<Organization> trackedOrgs = await db.Organizations
             .Where(o => purgeOrgIds.Contains(o.Id)).ToListAsync(ct);
+        await AffiliatePartnerRetirement.DetachOrganizationsAsync(db, purgeOrgIds, ct);
         foreach (Organization org in trackedOrgs)
         {
             org.DeletedAt = nowUtc;

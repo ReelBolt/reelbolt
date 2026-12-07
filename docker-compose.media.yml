@@ -67,6 +67,9 @@ services:
       Compute__Mode: ${COMPUTE_MODE:-Local}
       RUNNER_INTERNAL_TOKEN: ${RUNNER_INTERNAL_TOKEN:-}
       Billing__Enabled: ${BILLING_ENABLED:-false}
+      OpenBeta__Enabled: ${OPEN_BETA_ENABLED:-false}
+      Providers__PlatformServesCustomers: ${PLATFORM_PROVIDERS_FOR_CUSTOMERS:-true}
+      Providers__PlatformOrgAllowlist: ${PLATFORM_PROVIDER_ORG_ALLOWLIST:-}
       # ── Observability (blank endpoint = nothing exported).
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
@@ -145,7 +148,7 @@ services:
   # (the waker itself is started on the control host with the same profile name).
   pool-edge:
     profiles: ["poolwaker"]
-    image: nginx:1.31.9-alpine@sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7
+    image: nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -157,7 +160,7 @@ services:
       - /var/cache/nginx
       - /var/run
     ports:
-      - "${ENGINE_PRIVATE_IP:?set ENGINE_PRIVATE_IP in .env}:${POOL_EDGE_PORT:-8091}:8080"
+      - "${POOL_EDGE_BIND_IP:-${ENGINE_PRIVATE_IP:?set ENGINE_PRIVATE_IP in .env}}:${POOL_EDGE_PORT:-8091}:8080"
     volumes:
       - ./infra/compose/pool-edge:/etc/nginx/conf.d:ro
     healthcheck:

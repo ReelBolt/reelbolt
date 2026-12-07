@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using ReelBolt.Inference.Api.Controllers.Dto;
 using ReelBolt.Inference.Api.Services.Editing;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.WorkflowEngine.Services.Video;
@@ -38,5 +39,24 @@ public class StoredProbeColorFactsTests
         resp.CameraProfileHint!.Profile.Should().Be("appleLog");
         resp.CameraProfileHint.Confidence.Should().Be("high");
         resp.CameraProfileHint.Reason.Should().Be("apple_make_model_bt2020_prores");
+    }
+
+    [Fact]
+    public void A_webm_alpha_mode_tag_round_trips_into_the_response_and_reads_as_alpha()
+    {
+        MediaProbeResult src = new(2, 30, 1, 640, 360, "vp9", null, null, "yuv420p", "1", "matroska,webm");
+        string json = MediaDerivativeDispatcher.ToStoredProbeJson(src);
+        json.Should().Contain("\"alphaModeTag\":\"1\"");
+
+        MediaSourceProbe back = MediaSourceProbe.TryParse(json)!;
+        back.AlphaModeTag.Should().Be("1");
+
+        var resp = StoredMediaProbes.ToResponse(back);
+        resp.AlphaModeTag.Should().Be("1");
+        resp.PixFmt.Should().Be("yuv420p");
+        MediaAlpha.HasAlpha(resp.PixFmt, resp.AlphaModeTag).Should().BeTrue();
+        MediaAlpha.HasAlpha("yuv420p", null).Should().BeFalse();
+        MediaAlpha.HasAlpha("yuva420p", null).Should().BeTrue();
+        MediaAlpha.HasAlpha("rgba", null).Should().BeTrue();
     }
 }

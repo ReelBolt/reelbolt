@@ -119,7 +119,10 @@ public sealed partial class McpTimelineToolFactory
             }.ToJsonString();
         }
 
-        EditTimeline next = await TimelineAnchorAttachment.ReconcileAsync(db, projectId, batch.Document!, ct);
+        TimelineAudioCompanion.Result companions = await TimelineAnchorAttachment.ReconcileWithAudioAsync(
+            db, projectId, batch.Document!, TimelineAudioCompanion.PlacedClipIds(ops), TimelineEditOrigin.Agent, ct);
+        EditTimeline next = companions.Document;
+        ops.AddRange(companions.Ops);
         if (Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(next, EditTimelineJson.Options)) > EditTimelinesController.MaxDocumentBytes)
             return OpsTooLarge("DOCUMENT_TOO_LARGE", $"the document this batch produces exceeds the {EditTimelinesController.MaxDocumentBytes}-byte limit", "maxDocumentBytes", EditTimelinesController.MaxDocumentBytes);
 
@@ -183,7 +186,7 @@ public sealed partial class McpTimelineToolFactory
             WriteTimes(open?.OutcomeJson).Where(t => t > now.AddMinutes(-5)).Append(now).ToList(), StagedJson);
         outcome[RevisionKey] = StagedActionsOf(open?.OutcomeJson).Count + StagedOpsCount(stagedOps);
         outcome["summary"] = $"{groups.Count} change(s) to review.";
-        outcome[UndoKey] = new JsonArray([.. batch.UndoProgram.Select(step => (JsonNode)step.DeepClone())]);
+        outcome[UndoKey] = new JsonArray([.. companions.UndoProgram.Concat(batch.UndoProgram).Select(step => (JsonNode)step.DeepClone())]);
         string outcomeJson = outcome.ToJsonString();
         if (Encoding.UTF8.GetByteCount(outcomeJson) > EditTimelinesController.MaxRequestBodyBytes)
             return OpsTooLarge("CHANGE_SET_TOO_LARGE", $"the staged change set would exceed the {EditTimelinesController.MaxRequestBodyBytes}-byte limit", "maxRequestBodyBytes", EditTimelinesController.MaxRequestBodyBytes);

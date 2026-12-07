@@ -187,7 +187,7 @@ public class DerushPrePassContractTests
         RunResult noProvider = await armed.RunAsync();
 
         armed.Resolver.Verify(
-            r => r.ResolveDecisionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
+            r => r.ResolveSafetyDecisionAsync(It.IsAny<CancellationToken>()),
             Times.Once,
             "screening was on and there were transcript spans to screen, so the provider was resolved once");
 
@@ -658,13 +658,13 @@ public class DerushPrePassContractTests
         {
             var resolver = new Mock<IInferenceProviderResolver>();
 
-            resolver
-                .Setup(r => r.ResolveDecisionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(decision.ProviderConfigured
-                    ? new ResolvedDecisionProvider(
-                        ProviderId: Guid.NewGuid(), Name: "stub-decision", Kind: InferenceProviderKind.OpenAICompatible,
-                        Endpoint: "http://localhost:9999", ModelName: "stub", ApiKey: "", TimeoutSeconds: 30)
-                    : null);
+            ResolvedDecisionProvider? stubDecision = decision.ProviderConfigured
+                ? new ResolvedDecisionProvider(
+                    ProviderId: Guid.NewGuid(), Name: "stub-decision", Kind: InferenceProviderKind.OpenAICompatible,
+                    Endpoint: "http://localhost:9999", ModelName: "stub", ApiKey: "", TimeoutSeconds: 30)
+                : null;
+            resolver.Setup(r => r.ResolveDecisionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(stubDecision);
+            resolver.Setup(r => r.ResolveSafetyDecisionAsync(It.IsAny<CancellationToken>())).ReturnsAsync(stubDecision);
 
             VideoAnalyzeStepConfig config = BuildConfig(shape, derushMode, screenSpans, budget);
 

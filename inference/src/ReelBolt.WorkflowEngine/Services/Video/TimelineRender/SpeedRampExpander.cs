@@ -171,7 +171,7 @@ public static class SpeedRampExpander
         new(c.Id, c.Name, c.RecordIn, c.RecordOut, c.AssetRef, c.SourceIn, c.PlaybackRate, c.Enabled, c.Provenance,
             c.GainDb, c.Transform, c.Crop, c.Reverse, c.Hold, c.FadeInFrames, c.FadeOutFrames,
             c.Grade, c.Mask, c.Keyer, c.Effects, c.Stabilize, c.Reframe, c.RetimeQuality, c.CornerPin, c.ChannelMap, c.LinkId,
-            regionEffects, c.InputProfile, c.SourceRotation, c.BlendMode, c.SpeedRamp, c.Border, c.Purpose, c.Overlay, FadeOutSec: c.FadeOutSec, Whips: c.Whips)
+            regionEffects, c.InputProfile, c.SourceRotation, c.BlendMode, c.SpeedRamp, c.Border, c.Purpose, c.Overlay, FadeOutSec: c.FadeOutSec, Whips: c.Whips, Audio: c.Audio)
         { Intent = c.Intent, ReframeZoompan = c.ReframeZoompan };
 
     private static IReadOnlyList<ClipWhip>? PieceWhips(MediaClip c, long recordIn, long recordOut)
@@ -186,7 +186,7 @@ public static class SpeedRampExpander
             c.GainDb, c.Transform, c.Crop, c.Reverse, c.Hold, fadeIn, fadeOut,
             c.Grade, c.Mask, c.Keyer, c.Effects, c.Stabilize, c.Reframe, c.RetimeQuality, c.CornerPin, c.ChannelMap, c.LinkId,
             c.RegionEffects, c.InputProfile, c.SourceRotation, c.BlendMode, null, c.Border, c.Purpose, c.Overlay, FadeOutSec: c.FadeOutSec,
-            Whips: PieceWhips(c, recordIn, recordOut))
+            Whips: PieceWhips(c, recordIn, recordOut), Audio: c.Audio)
         { Intent = c.Intent, ReframeZoompan = SliceReframe(c.ReframeZoompan, c.SourceIn, sourceIn, (recordOut - recordIn) * rate, fps) };
 
     private static ReframeZoompanTrack? SliceReframe(ReframeZoompanTrack? track, long clipSourceIn, long sourceIn, double sourceFrames, double fps)

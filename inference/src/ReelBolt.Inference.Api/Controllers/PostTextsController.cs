@@ -242,8 +242,7 @@ public class PostTextsController : ControllerBase
                     // A failed answer is charged for what it consumed; only a call that metered nothing is released.
                     if (result.Failed && meteredMillis <= 0 && !unpricedUsage) meteredMillis = null;
 
-                    bool reservedNothing = hold is null
-                                           || hold.ReservationId is null && hold.Code != NonWorkflowChargeCodes.BillingDisabled;
+                    bool reservedNothing = NonWorkflowChargeResults.ReservedNothing(hold);
                     if (reservedNothing && (meteredMillis > 0 || unpricedUsage)) unheldMillis = meteredMillis;
                 }
             }
@@ -272,7 +271,9 @@ public class PostTextsController : ControllerBase
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new
             {
                 code = "no_chat_provider",
-                message = "No chat provider is configured for writing post text. Add one under Admin → Inference providers."
+                message = _providers is { RequiresOwnProviders: true }
+                    ? "No chat provider is set up for writing post text. Add your own key under AI providers."
+                    : "No chat provider is configured for writing post text. Add one under Admin → Inference providers."
             });
         }
 

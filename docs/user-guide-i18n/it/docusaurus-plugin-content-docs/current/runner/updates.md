@@ -1,39 +1,33 @@
 ---
 title: Aggiornamenti
 sidebar_position: 5
-description: Come si aggiorna da solo il ReelBolt Runner, i canali `stable` e `beta`, e cosa succede quando un aggiornamento fallisce.
-i18n_source_sha: a8519253fd89cca55cc3ba3d71e7e878c7252e68
+description: Come aggiornare il ReelBolt Runner. Le build attuali non si aggiornano da sole; scarichi e installi la nuova versione.
+i18n_source_sha: 37d09760bface1ae689aee1f59a279a72e84b7f2
 ---
 
 # Aggiornamenti {#updates}
 
-Il Runner cerca una nuova versione ogni poche ore (ogni sei di default) e la installa da solo. Non interrompe mai un job: se un video è in elaborazione, l'aggiornamento aspetta.
+Le build attuali del Runner **non si aggiornano ancora da sole**. Per avere una versione più recente, scaricala e installala sopra la vecchia. Dopo un aggiornamento il Runner non va collegato di nuovo.
 
-## Canali {#channels}
+## Aggiornare su Windows {#update-on-windows}
 
-- **`stable`** è il canale predefinito e quello che quasi tutti dovrebbero usare.
-- **`beta`** riceve le nuove versioni prima e può avere qualche spigolo in più.
+1. Chiudi il Runner.
+2. Scarica il nuovo file per Windows da [reelbolt.ai/download](https://reelbolt.ai/download) o dalle [release su GitHub](https://github.com/ReelBolt/reelbolt/releases) (tag `runner-vX.Y.Z`) e [controlla il suo checksum](verify-download.md).
+3. Installalo. Se Windows rifiuta di installare sopra la vecchia versione, disinstalla prima quella vecchia (vedi [Disinstallare](uninstall.md)).
 
-Controlla il tuo canale e cerca gli aggiornamenti a mano:
+## Aggiornare su Linux {#update-on-linux}
 
-```sh
-reelbolt-runner update --check
-```
+- **.deb:** scarica il nuovo pacchetto ed esegui di nuovo `sudo apt install ./reelbolt-runner_<version>_amd64.deb`.
+- **tar.gz:** scarica il nuovo archivio ed estraillo sopra la vecchia cartella o in una nuova.
 
-L'impostazione degli aggiornamenti si trova nel file delle impostazioni del Runner, `runner.json`, nella tua cartella di configurazione utente (`%AppData%\ReelBolt` su Windows, `~/.config/ReelBolt` su Linux). Ha un valore `updateChannel` (`stable` o `beta`) e un valore `autoUpdate` che puoi impostare a `false` per disattivare il controllo automatico.
-
-## Cosa viene controllato {#what-is-checked}
-
-Prima di installare qualsiasi cosa, il Runner verifica che l'aggiornamento sia stato firmato da ReelBolt e che il file scaricato sia esattamente quello che è stato firmato. Su Windows controlla anche la firma digitale del file. Un file che non supera un controllo viene scartato.
-
-## Se un aggiornamento fallisce {#if-an-update-fails}
-
-Il Runner continua a funzionare con la versione che hai. Un errore (nessuna connessione, firma non valida, download non completato) viene registrato nel log e ritentato più tardi. Nulla viene installato a metà.
-
-Se il Runner ha sostituito il proprio file (l'AppImage e l'archivio tar.gz su Linux), conserva la versione precedente accanto a quella nuova. Per tornare a quella:
+## Controlla la tua versione {#check-your-version}
 
 ```sh
-reelbolt-runner update --rollback
+reelbolt-runner version
 ```
 
-L'installer di Windows e il pacchetto `.deb` non conservano una copia precedente, quindi `--rollback` segnala che non c'è nulla da ripristinare. Per tornare indietro, disinstalla e installa l'installer più vecchio da [reelbolt.ai/runner](https://reelbolt.ai/runner) (Windows rifiuta di installare una versione più vecchia sopra una più nuova, quindi disinstalla prima). I pacchetti installati con `apt` non vengono sostituiti dal Runner; vedi [Installare su Linux](install-linux.md).
+Mostra la versione che stai usando. Queste build non cercano aggiornamenti, quindi confrontala con la versione più recente nella pagina delle release.
+
+## Tornare a una versione precedente {#go-back-to-an-older-version}
+
+Installa il file più vecchio nello stesso modo. Windows rifiuta di installare una versione più vecchia sopra una più recente, quindi disinstalla prima.

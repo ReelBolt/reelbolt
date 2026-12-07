@@ -1,12 +1,12 @@
-ReelBolt alert: {{with .Alert}}{{if eq .Kind "backup_failed"}}the nightly database backup failed{{else if eq .Kind "backup_missing"}}the nightly database backup is missing{{else}}the nightly database backup could not be checked{{end}}{{end}}
+ReelBolt alert: {{with .Alert}}{{if eq .Kind "backup_failed"}}the nightly database backup failed{{else if eq .Kind "backup_missing"}}the nightly database backup is missing{{else if eq .Kind "pq_probe_failed"}}the post-quantum transport probe failed{{else}}the nightly database backup could not be checked{{end}}{{end}}
 {{with .Alert}}
-What happened: {{if eq .Kind "backup_failed"}}the last nightly backup run failed.{{else if eq .Kind "backup_missing"}}no recent backup was found where one was expected.{{else}}the backup check could not verify the backup state.{{end}}
+What happened: {{if eq .Kind "backup_failed"}}the last nightly backup run failed.{{else if eq .Kind "backup_missing"}}no recent backup was found where one was expected.{{else if eq .Kind "pq_probe_failed"}}the post-quantum transport probe failed on this box.{{else}}the backup check could not verify the backup state.{{end}}
 Observed at: {{.ObservedAt}}
 Host: {{.Host}}
-Last backup: {{if .LastBackup}}{{.LastBackup}}{{else}}none found{{end}}
+{{if ne .Kind "pq_probe_failed"}}Last backup: {{if .LastBackup}}{{.LastBackup}}{{else}}none found{{end}}
 Age: {{if lt .AgeHours 0}}unknown{{else}}{{.AgeHours}} hour(s){{end}}
-Detail: {{.Detail}}
+{{end}}Detail: {{.Detail}}
 
-What to do: see docs/postgres-backups.md, section "Missed-run alert".
+What to do: {{if eq .Kind "pq_probe_failed"}}see journalctl -u reelbolt-pq-probe.service on the host for the reason code.{{else}}see docs/postgres-backups.md, section "Missed-run alert".{{end}}
 {{end}}
 -- {{.FooterNote}}

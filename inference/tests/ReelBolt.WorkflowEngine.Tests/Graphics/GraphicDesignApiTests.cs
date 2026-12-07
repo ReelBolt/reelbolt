@@ -153,6 +153,27 @@ public class GraphicDesignApiTests
         (await f.Db.WorkflowExecutions.CountAsync()).Should().Be(0);
     }
 
+    [Fact]
+    public async Task A_blocked_org_with_no_chat_key_is_told_up_front_and_a_request_is_refused_before_anything_is_queued()
+    {
+        Mock<IInferenceProviderResolver> resolver = new();
+        resolver.SetupGet(r => r.RequiresOwnProviders).Returns(true);
+        resolver.Setup(r => r.ResolveAsync(AgentType.GraphicDesigner, It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NoProviderException(InferenceProviderCapability.Chat));
+        using Fixture f = new(providers: resolver.Object);
+
+        ImageGraphicsResponse? list = await f.Service.ListAsync(f.Project, f.Document.Id, f.Project.OrganizationId, CancellationToken.None);
+        list!.Available.Should().BeFalse();
+        list.UnavailableReason.Should().Be(GraphicDesignService.NoOwnChatProviderMessage);
+        list.UnavailableCode.Should().Be("NO_PROVIDER");
+
+        GraphicDesignRequestResult result = await f.Request(new CreateImageGraphicRequest("A red SALE badge"));
+        result.StatusCode.Should().Be(503);
+        result.Message.Should().Be(GraphicDesignService.NoOwnChatProviderMessage);
+        (await f.Db.EditImageGraphicRequests.CountAsync()).Should().Be(0);
+        (await f.Db.WorkflowExecutions.CountAsync()).Should().Be(0);
+    }
+
     [Theory]
     [InlineData(true, "", "")]
     [InlineData(false, "https://example.test", "key")]

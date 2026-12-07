@@ -44,6 +44,7 @@ public sealed class CreditGate : ICreditGate
     private readonly IOrganizationEntitlements? _entitlements;
     private readonly TimeProvider _time;
     private readonly ILogger<CreditGate> _logger;
+    private readonly bool _openBeta;
 
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _orgLocks;
 
@@ -52,8 +53,9 @@ public sealed class CreditGate : ICreditGate
         IOptions<CreditGateOptions> options,
         ILogger<CreditGate> logger,
         IOrganizationEntitlements? entitlements = null,
-        TimeProvider? time = null)
-        : this(factory, options, logger, OrgLocks, entitlements, time)
+        TimeProvider? time = null,
+        IOptions<OpenBetaOptions>? openBeta = null)
+        : this(factory, options, logger, OrgLocks, entitlements, time, openBeta)
     {
     }
 
@@ -69,8 +71,10 @@ public sealed class CreditGate : ICreditGate
         ILogger<CreditGate> logger,
         ConcurrentDictionary<Guid, SemaphoreSlim> orgLocks,
         IOrganizationEntitlements? entitlements = null,
-        TimeProvider? time = null)
+        TimeProvider? time = null,
+        IOptions<OpenBetaOptions>? openBeta = null)
     {
+        _openBeta = openBeta?.Value.Enabled == true;
         _factory = factory;
         _options = options.Value;
         _logger = logger;
@@ -86,6 +90,11 @@ public sealed class CreditGate : ICreditGate
         CreditEntitlement requires = CreditEntitlement.None, int attempt = 0, CancellationToken ct = default,
         long? overdraftBasisMillis = null, Guid? apiKeyId = null)
     {
+        if (_openBeta)
+        {
+            return new CreditReservation(CreditReserveOutcome.Allowed, null, OpenBetaOptions.PassThroughReason);
+        }
+
         if (!_options.Enabled)
         {
             return new CreditReservation(CreditReserveOutcome.Allowed, null, "BILLING_DISABLED");

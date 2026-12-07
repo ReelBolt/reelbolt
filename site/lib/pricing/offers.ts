@@ -94,6 +94,7 @@ const AVAILABILITY_IN_STOCK = 'https://schema.org/InStock';
  * "Contact us" only).
  */
 export function pricedPlanOffer(plan: Plan, currency: string, siteUrl: string): OfferNode | undefined {
+  if (plan.kind === 'free') return undefined;
   const price = plan.kind === 'trial' ? 0 : plan.priceMonthly;
   if (price === undefined) return undefined;
 

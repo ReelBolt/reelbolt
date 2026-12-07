@@ -91,6 +91,13 @@ public sealed class AvatarVariantPictures
 
         if (provider is null || provider.Kind != InferenceProviderKind.FalAi)
         {
+            if (_providers.RequiresOwnProviders)
+            {
+                return (null, AvatarRefusal.Conflict(
+                    NoProviderException.CodeFor(InferenceProviderCapability.ImageEdit),
+                    NoProviderException.MessageFor(InferenceProviderCapability.ImageEdit)));
+            }
+
             return (null, AvatarRefusal.Conflict(AvatarBuildCodes.VariantProviderMissing,
                 "Making a variant needs a fal.ai picture-edit model set up as the default for picture edits, and there is none. Ask an administrator to add one."));
         }

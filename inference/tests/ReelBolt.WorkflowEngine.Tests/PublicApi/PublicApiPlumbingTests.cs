@@ -153,6 +153,65 @@ public class PublicApiPlumbingTests
         return new StreamReader(http.Response.Body).ReadToEnd();
     }
 
+    private sealed class KeyedStore : IApiKeyRateCounterStore
+    {
+        private readonly System.Collections.Generic.Dictionary<Guid, (int Total, int Writes)> _counts = [];
+
+        public Task<(int Total, int Writes)> IncrementAsync(Guid apiKeyId, DateTime windowStart, bool isWrite, CancellationToken ct)
+        {
+            _counts.TryGetValue(apiKeyId, out (int Total, int Writes) current);
+            (int total, int writes) = current;
+            _counts[apiKeyId] = (total + 1, writes + (isWrite ? 1 : 0));
+            return Task.FromResult(_counts[apiKeyId]);
+        }
+
+        public Task<int> DeleteOlderThanAsync(DateTime windowStart, CancellationToken ct) => Task.FromResult(0);
+    }
+
+    private static ResourceExecutingContext CtxFor(params Claim[] claims)
+    {
+        DefaultHttpContext http = new();
+        http.Request.Method = "GET";
+        http.Response.Body = new MemoryStream();
+        http.User = new ClaimsPrincipal(new ClaimsIdentity([.. claims, new Claim(AuthClaims.Scope, "runs.read")], "ApiKey"));
+        return new ResourceExecutingContext(
+            new ActionContext(http, new RouteData(), new ActionDescriptor { EndpointMetadata = [new AnyApiKeyScopeAttribute()] }), [], []);
+    }
+
+    private static async Task<int> StatusAsync(PublicApiGuardFilter filter, params Claim[] claims)
+    {
+        ResourceExecutingContext ctx = CtxFor(claims);
+        await Run(filter, ctx);
+        return ctx.HttpContext.Response.StatusCode;
+    }
+
+    [Fact]
+    public async Task A_refreshed_oauth_token_shares_the_rate_limit_bucket_of_its_family()
+    {
+        (PublicApiGuardFilter filter, _) = NewGuard(true, new KeyedStore(), rpm: 3);
+        Guid family = Guid.NewGuid();
+        Claim Token() => new(AuthClaims.OAuthTokenId, Guid.NewGuid().ToString());
+        Claim Family(Guid id) => new(AuthClaims.OAuthFamilyId, id.ToString());
+
+        for (int i = 0; i < 3; i++) (await StatusAsync(filter, Token(), Family(family))).Should().Be(200);
+
+        (await StatusAsync(filter, Token(), Family(family))).Should().Be(429, "a new access token of the same grant is the same bucket");
+        (await StatusAsync(filter, Token(), Family(Guid.NewGuid()))).Should().Be(200, "another grant has its own bucket");
+    }
+
+    [Fact]
+    public async Task An_api_key_keeps_its_own_rate_limit_bucket_by_key_id()
+    {
+        (PublicApiGuardFilter filter, _) = NewGuard(true, new KeyedStore(), rpm: 3);
+        Guid key = Guid.NewGuid();
+        Claim Key(Guid id) => new(AuthClaims.ApiKeyId, id.ToString());
+
+        for (int i = 0; i < 3; i++) (await StatusAsync(filter, Key(key))).Should().Be(200);
+
+        (await StatusAsync(filter, Key(key))).Should().Be(429);
+        (await StatusAsync(filter, Key(Guid.NewGuid()))).Should().Be(200);
+    }
+
     [Fact]
     public async Task Guard_flag_off_is_an_empty_404()
     {
@@ -373,6 +432,13 @@ public class PublicApiPlumbingTests
         operations.Should().NotBeEmpty();
         foreach ((string path, string method, JsonNode op) in operations)
         {
+            if (path.Contains("/oauth/", StringComparison.OrdinalIgnoreCase))
+            {
+                (op["security"] as JsonArray).Should().BeNullOrEmpty($"{method} {path} is anonymous");
+                op["responses"]!.AsObject().Count.Should().BeGreaterThanOrEqualTo(1, $"{method} {path} documents its answers");
+                continue;
+            }
+
             JsonArray? security = op["security"] as JsonArray;
             security.Should().NotBeNull($"{method} {path} carries a security requirement");
             security!.Single()!.AsObject().ContainsKey("ApiKey").Should().BeTrue($"{method} {path} requires the ApiKey bearer scheme");
@@ -382,6 +448,61 @@ public class PublicApiPlumbingTests
         string[] start = doc["paths"]!["/api/public/v1/projects/{projectId}/workflows/{workflowId}/runs"]!["post"]!["responses"]!
             .AsObject().Select(r => r.Key).ToArray();
         start.Should().Contain(["201", "202", "402"]);
+    }
+
+    private static readonly System.Collections.Generic.Dictionary<string, string[]> OAuthStatuses = new()
+    {
+        ["post /api/public/v1/oauth/device/code"] = ["200", "400", "401", "429"],
+        ["post /api/public/v1/oauth/token"] = ["200", "400", "401", "429"],
+        ["post /api/public/v1/oauth/revoke"] = ["200"]
+    };
+
+    private static readonly string[] BrowserOnlyOAuthPaths =
+    [
+        "/api/public/v1/oauth/authorize",
+        "/api/public/v1/oauth/authorize/consent",
+        "/api/public/v1/oauth/device"
+    ];
+
+    [Fact]
+    public async Task OpenApi_leaves_the_browser_only_oauth_pages_out()
+    {
+        JsonNode doc = JsonNode.Parse(await RenderDocAsync())!;
+        doc["paths"]!.AsObject().Select(p => p.Key).Should().NotContain(BrowserOnlyOAuthPaths);
+    }
+
+    [Fact]
+    public async Task OpenApi_describes_every_oauth_operation_completely()
+    {
+        JsonNode doc = JsonNode.Parse(await RenderDocAsync())!;
+        var oauthOperations = doc["paths"]!.AsObject()
+            .Where(path => path.Key.Contains("/oauth/", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(path => path.Value!.AsObject().Select(op => (Path: path.Key, Method: op.Key, Op: op.Value!)))
+            .ToList();
+        oauthOperations.Select(o => $"{o.Method} {o.Path}").Should().BeEquivalentTo(OAuthStatuses.Keys);
+        foreach ((string path, string method, JsonNode op) in oauthOperations)
+        {
+            string name = $"{method} {path}";
+            op["responses"]!.AsObject().Select(r => r.Key).Should().BeEquivalentTo(OAuthStatuses[name], name);
+            if (op["requestBody"] is JsonNode body)
+            {
+                string[] types = body["content"]!.AsObject().Select(c => c.Key).ToArray();
+                types.Should().Equal(["application/x-www-form-urlencoded"], name);
+                body["content"]!["application/x-www-form-urlencoded"]!["example"].Should().NotBeNull($"{name} has a request example");
+            }
+
+            foreach ((string status, JsonNode? response) in op["responses"]!.AsObject())
+            {
+                if (response!["content"]?["application/json"] is not JsonNode json) continue;
+                json["schema"]!["$ref"].Should().NotBeNull($"{name} {status} declares a typed schema, not a bare object");
+                json["example"].Should().NotBeNull($"{name} {status} has an example");
+            }
+        }
+
+        doc["paths"]!["/api/public/v1/oauth/revoke"]!["post"]!["requestBody"]!["content"]!["application/x-www-form-urlencoded"]!["example"]!["token"]
+            .Should().NotBeNull("revoke has a request example");
+        doc["paths"]!["/api/public/v1/oauth/token"]!["post"]!["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]!
+            .GetValue<string>().Should().EndWith("PublicOAuthTokenBody");
     }
 
     [Fact]

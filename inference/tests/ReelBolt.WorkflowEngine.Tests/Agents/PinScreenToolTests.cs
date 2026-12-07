@@ -41,7 +41,7 @@ public sealed class PinScreenToolTests
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
     private const int Fps = 30, W = 320, H = 180;
 
-    private sealed class FakeAccess(Guid project) : IProjectAccessService
+    internal sealed class FakeAccess(Guid project) : IProjectAccessService
     {
         public Task<ProjectAccessResult> GetAsync(Guid projectId, ProjectPermission permission, CancellationToken ct) =>
             Task.FromResult(projectId == project
@@ -53,11 +53,11 @@ public sealed class PinScreenToolTests
         public ProjectAccessOutcome AuthorizeOrganization(ProjectPermission permission) => ProjectAccessOutcome.Found;
     }
 
-    private static InferenceApiDbContext Db() =>
+    internal static InferenceApiDbContext Db() =>
         new(new DbContextOptionsBuilder<InferenceApiDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString())
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
 
-    private sealed record Fixture(Guid Project, Guid VideoFile, Guid ContentFile, Guid ClipId, Guid TimelineId, VideoAnalysisArtifact Artifact);
+    internal sealed record Fixture(Guid Project, Guid VideoFile, Guid ContentFile, Guid ClipId, Guid TimelineId, VideoAnalysisArtifact Artifact);
 
     private static string ArtifactKey(Guid project) => $"projects/{project}/agentFiles/video-analysis/analysis.json";
 
@@ -86,7 +86,7 @@ public sealed class PinScreenToolTests
             OfferedInsertRegionIds: foreignRegion ? ["r0", "r1"] : ["r0"]);
     }
 
-    private static async Task<Fixture> SeedAsync(
+    internal static async Task<Fixture> SeedAsync(
         InferenceApiDbContext db, Guid project, bool analyse = true, bool reverse = false, bool hold = false, long sourceIn = 0,
         bool foreignRegion = false)
     {
@@ -175,7 +175,7 @@ public sealed class PinScreenToolTests
         return new Fixture(project, videoFile, contentFile, clipId, timelineId, artifact);
     }
 
-    private static Mock<IFileStorageService> ArtifactStorage(Fixture fixture)
+    internal static Mock<IFileStorageService> ArtifactStorage(Fixture fixture)
     {
         string json = JsonSerializer.Serialize(fixture.Artifact, Web);
         Mock<IFileStorageService> storage = new();
@@ -184,7 +184,7 @@ public sealed class PinScreenToolTests
         return storage;
     }
 
-    private static McpTimelineToolFactory Factory(InferenceApiDbContext db, Fixture fixture, IFileStorageService storage) =>
+    internal static McpTimelineToolFactory Factory(InferenceApiDbContext db, Fixture fixture, IFileStorageService storage) =>
         new(db, new FakeAccess(fixture.Project), new McpTimelineSessions(), NullLogger<McpTimelineToolFactory>.Instance, storage);
 
     private static async Task<JsonObject> CallAsync(McpTimelineToolFactory factory, Guid user, Guid project, string tool, Dictionary<string, object?> args)

@@ -106,6 +106,26 @@ A non-release build additionally trusts a key named by
 can be developed and tested before a real key exists. A `-tags release` build
 compiles that escape hatch out (`trust_release.go`).
 
+## ML-DSA-65 dual signature
+
+A release may also publish `manifest.json.mldsa.sig`, a detached ML-DSA-65 (FIPS 204, security
+category 3) signature over the same domain-separated bytes the Ed25519 signature covers, with the FIPS
+context `reelbolt-runner-manifest-v1`. The file is `ml-dsa-65:<base64>`; the prefix is the algorithm
+identifier, and any other identifier is refused with `ErrPQAlgorithm`. The manifest JSON is unchanged,
+so an Ed25519-only client verifies a dual-signed release exactly as before.
+
+Policy, in `VerifyManifestDual`: the Ed25519 signature always has to verify. If the build carries an
+ML-DSA public key (`update.ReleaseMLDSAKeyHex`) and the release publishes the file, it must verify too,
+else `ErrPQSignature`; a failed ML-DSA signature is never skipped. If the file is absent the manifest is
+accepted unless the build requires it (`update.ReleaseRequireMLDSA=true`, `ErrPQSignatureMissing`).
+A build with no ML-DSA key does not fetch the file.
+
+Tooling: `reelbolt-manifest gen-mldsa-key -out <file>` writes the 32-byte seed (mode 0600, never
+printed) and prints the public stamp; `reelbolt-manifest sign-mldsa -manifest manifest.json -key-env
+RUNNER_MANIFEST_MLDSA_SIGNING_KEY` writes the signature file. Keep the seed in the `release` environment
+secret store; no private key is committed. Flip the require flag only after one release has shipped the
+public key to the fleet.
+
 ## The order of verification
 
 A runner refuses at the first step that fails, and never falls back to a later
@@ -210,3 +230,44 @@ that a manifest produced by CI verifies against the public key compiled into a
 shipped build; that the published artifacts are the ones CI built; that
 Authenticode verification passes on a signed Windows binary on Windows; and that
 an MSI installs through `msiexec`.
+
+## Device ML-DSA keys and already-paired devices
+
+Pairing generates an ML-DSA-65 key beside the Ed25519 key, sends its public half as `publicKeyMlDsa`,
+and stores the seed through the same keyring-then-0600-file store (`device.mldsa.key`). A device paired
+before this change has no ML-DSA key server-side and stays Ed25519-only until it is paired again; there
+is deliberately no key-upgrade endpoint. CI stamps `ReleaseMLDSAKeyHex` from the variable
+`RUNNER_RELEASE_PUBLIC_KEY_MLDSA` and signs with the secret `RUNNER_MANIFEST_MLDSA_SIGNING_KEY` only when
+set; `ReleaseRequireMLDSA` is never set by CI.
+
+## Turning on `ReleaseRequireMLDSA`
+
+CI never sets it. Once at least three consecutive stable releases have shipped with `ReleaseMLDSAKeyHex`
+stamped and a verifying `manifest.json.mldsa.sig` (checked by `publish.sh` before upload), schedule a
+dated change: record the date and the release number in the release notes, then stamp
+`-X ...update.ReleaseRequireMLDSA=true` in the first release after the fleet has had that many updates.
+Until then an Ed25519-only manifest is still accepted, so a missing signature is not an attack signal.
+`publish.sh` refuses to publish when the public key variable is set without the signing secret.
+
+## Turning on `ReleaseRequireMLDSA`
+
+CI never sets it. Once at least three consecutive stable releases have shipped with `ReleaseMLDSAKeyHex`
+stamped and a verifying `manifest.json.mldsa.sig` (checked by `publish.sh` before upload), schedule a
+dated change: record the date and the release number in the release notes, then stamp
+`-X ...update.ReleaseRequireMLDSA=true` in the first release after the fleet has had that many updates.
+Until then an Ed25519-only manifest is still accepted, so a missing signature is not an attack signal.
+`publish.sh` refuses to publish when the public key variable is set without the signing secret.
+
+## Known limits of the ML-DSA rollout
+
+- **One compiled-in ML-DSA key.** `ReleaseMLDSAKeyHex` has no "next" slot, unlike the Ed25519 pair. To
+  rotate, first ship a release that carries the new public key, signed with the OLD ML-DSA key; only
+  after that release has reached the fleet may signing switch to the new key. A runner still on the old
+  key rejects anything signed with the new one, and the manifest format carries one signature only.
+  A next-key slot should be added before the first rotation.
+- **Runner token minting stays Ed25519.** `POST /api/v1/runners/token` in `api/handlers/runners` verifies
+  only the Ed25519 signature; the api module is on Go 1.26 and has no `crypto/mldsa`. Named residual:
+  moving the api module to Go 1.27 lets that route also require the ML-DSA signature.
+- **Publish ordering.** `publish.sh` uploads `manifest.json.mldsa.sig` before `manifest.json`; a runner
+  that fetches between the two sees a signature that does not match yet and refuses that check, then
+  succeeds on its next poll.

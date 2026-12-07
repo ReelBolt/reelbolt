@@ -11,6 +11,7 @@ import { videoEditorEnabled } from '@/lib/editor/config';
 import { workflowAppsEnabled } from '@/lib/workflow-apps/config';
 import { welcomeFlowEnabled } from '@/lib/onboarding/config';
 import { publicApiEnabled } from '@/lib/public-api/config';
+import { affiliatesEnabled } from '@/lib/affiliates/config';
 
 /**
  * The runtime video-editor flag is read here, once, on the server, and handed to the shell. The
@@ -42,6 +43,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               videoEditorEnabled={videoEditorEnabled()}
               workflowAppsEnabled={workflowAppsEnabled()}
               publicApiEnabled={publicApiEnabled()}
+              affiliatesEnabled={affiliatesEnabled()}
               welcomeFlowEnabled={welcomeFlowEnabled()}
               turnstileSiteKey={authPageConfig().turnstileSiteKey}
             >{children}</AppShell>

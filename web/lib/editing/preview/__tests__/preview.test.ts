@@ -27,6 +27,33 @@ const flags = (track: { locked: boolean; enabled: boolean; mute: boolean; solo: 
   solo: track.solo,
 });
 
+describe('T-050 preview audio mute', () => {
+  it('a muted clip on an audio track is silent', () => {
+    const muted = doc([track(TRACKS.a1, 'audio', [media('m1', 0, 60, 0, { audio: 'muted' })])]);
+    expect(activeAudioAt(muted, 30, flags)).toEqual([]);
+  });
+
+  it('a mixed clip on an audio track plays its own gain', () => {
+    const mixed = doc([track(TRACKS.a1, 'audio', [media('m1', 0, 60, 0, { audio: 'mix' })])]);
+    expect(activeAudioAt(mixed, 30, flags).map((a) => a.clip.id)).toEqual(['m1']);
+  });
+
+  it('a linked companion contributes only its own audio, through its track gain', () => {
+    const linked = doc([
+      track(TRACKS.v1, 'video', [media('v1', 0, 60, 0, { audio: 'muted', linkId: 'link-1' })]),
+      track(TRACKS.a1, 'audio', [media('a1', 0, 60, 0, { linkId: 'link-1' })], { gainDb: { value: -6 } }),
+    ]);
+    const found = activeAudioAt(linked, 30, flags);
+    expect(found.map((a) => a.clip.id)).toEqual(['a1']);
+    expect(found[0]!.gain).toBeCloseTo(dbToGain(-6), 6);
+  });
+
+  it('a video-track clip contributes no own audio even when it is not muted', () => {
+    const videoOnly = doc([track(TRACKS.v1, 'video', [media('v1', 0, 60, 0)])]);
+    expect(activeAudioAt(videoOnly, 30, flags)).toEqual([]);
+  });
+});
+
 describe('scheduler', () => {
   it('returns the active video layers back-to-front and honours track enable', () => {
     const at45 = activeLayersAt(d, 45, flags);

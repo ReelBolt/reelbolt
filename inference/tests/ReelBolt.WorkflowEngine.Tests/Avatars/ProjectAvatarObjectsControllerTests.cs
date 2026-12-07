@@ -620,7 +620,8 @@ public class ProjectAvatarObjectsControllerTests
             ["creator"] = true,
             ["pro"] = true,
             ["team"] = true,
-            ["enterprise"] = true
+            ["enterprise"] = true,
+            ["open-beta"] = true
         });
         PlanGate.AvatarObjectsFeature.Should().Be("avatar_objects");
         PlanGateViolation refused = PlanGate.CheckAvatarObjects(new OrganizationEntitlementSet { AvatarObjectsAllowed = false, Tier = "trial" })!;

@@ -38,7 +38,7 @@ set -euo pipefail
 
 REPO_ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 SANDBOX="$REPO_ROOT/sandbox"
-GO_IMAGE=${REELBOLT_SMOKE_GO_IMAGE:-golang:1.26-alpine}
+GO_IMAGE=${REELBOLT_SMOKE_GO_IMAGE:-golang:1.27-alpine}
 GO_MODCACHE=${REELBOLT_SMOKE_GO_MODCACHE:-reelforge-go-modcache}
 PG_IMAGE=${REELBOLT_SMOKE_PG_IMAGE:-postgres:17-alpine}
 RUNTIME_IMAGE=${SANDBOX_IMAGE:-reelbolt-sandbox-runtime:local}

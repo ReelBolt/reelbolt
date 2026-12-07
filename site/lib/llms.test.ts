@@ -17,6 +17,7 @@ type RawCatalog = Omit<PlanCatalog, 'topUp'> & { topUp?: { expiresAfterMonths: n
 const catalog: RawCatalog = JSON.parse(
   readFileSync(new URL('./pricing/plans.catalog.json', import.meta.url), 'utf8'),
 );
+catalog.plans = catalog.plans.filter((plan) => plan.kind !== 'free');
 
 const ORIGIN = 'https://reelbolt.test';
 
@@ -173,6 +174,11 @@ test('llms-full.txt starts with the whole of llms.txt and then lists every post 
   for (const post of POSTS) {
     assert.ok(full.includes(`### ${post.title}\n\nURL: ${ORIGIN}/blog/${post.slug}\n\n${post.description}`), post.slug);
   }
+});
+
+test('the download page is listed only when something is published', () => {
+  assert.doesNotMatch(buildLlmsTxt(input({ downloadAvailable: false, downloadPath: '/download' })), /\[Download\]/);
+  assert.ok(buildLlmsTxt(input({ downloadAvailable: true, downloadPath: '/download' })).includes(`](${ORIGIN}/download)`));
 });
 
 test('the desktop runner is listed only when it is available', () => {

@@ -80,10 +80,12 @@ function Verify({ artifact }: { artifact: RunnerArtifact }) {
       : `sha256sum -- '${file}'`;
   return (
     <div className="mt-3 space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <code className="break-all font-mono text-xs text-ink">{`SHA-256 ${artifact.sha256}`}</code>
-        <CopyButton text={artifact.sha256} label={t('copySha', { label: artifact.label })} />
-      </div>
+      {artifact.sha256 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <code className="break-all font-mono text-xs text-ink">{`SHA-256 ${artifact.sha256}`}</code>
+          <CopyButton text={artifact.sha256} label={t('copySha', { label: artifact.label })} />
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <code className="break-all font-mono text-xs text-ink-muted">{cmd}</code>
         <CopyButton text={cmd} label={t('copyCmd', { label: artifact.label })} />
@@ -123,7 +125,10 @@ function RunnerDownloads() {
     return a ? [{ platform: p, platformName: t(`platform.${p}`), url: a.url, label: a.label }] : [];
   });
   const platforms = new Set(artifacts.map((a) => a.platform));
-  const sourceUrl = `https://downloads.reelbolt.ai/runner/source/${encodeURIComponent(runnerRelease.version)}/`;
+  const fromGithub = runnerRelease.source === 'github';
+  const sourceUrl = fromGithub
+    ? (runnerRelease.releaseUrl ?? 'https://github.com/ReelBolt/reelbolt/releases')
+    : `https://downloads.reelbolt.ai/runner/source/${encodeURIComponent(runnerRelease.version)}/`;
   const publisher = process.env.RUNNER_PUBLISHER_NAME?.trim();
   return (
     <Section>
@@ -150,10 +155,9 @@ function RunnerDownloads() {
           <Panel tone="paper-2" className="p-5">
             <h3 className="font-display text-base font-bold text-ink">{t('downloads.windowsTitle')}</h3>
             <p className="mt-2 text-sm text-ink-muted">
-              {publisher
-                ? t('downloads.signedBy', { publisher })
-                : ''}
-              {t('downloads.windows')}
+              {fromGithub
+                ? t('downloads.windowsUnsigned')
+                : `${publisher ? t('downloads.signedBy', { publisher }) : ''}${t('downloads.windows')}`}
             </p>
           </Panel>
         )}

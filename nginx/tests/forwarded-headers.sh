@@ -101,8 +101,8 @@ done
 # headers of its own would otherwise send it the upstream's name.
 hosts=$(awk '/^[ \t]*#/ { next } /^location[ \t]/ { name = $0 }
              /proxy_set_header[ \t]+Host[ \t]/ { print name }' "$DIR/locations.conf" | tr '\n' '|')
-want='location ~* ^/api/v1/marketing/subscribe(/|$) {|location ~* ^/api/v1/marketing/confirm(/|$) {|location ~* ^/api/v1/marketing/unsubscribe(/|$) {|location ~* ^/api/v1/telemetry/visit(/|$) {|'
-[ "$hosts" = "$want" ] || { echo "FAIL locations.conf: Host is set in [$hosts], expected only the three marketing locations and the visit beacon"; FAIL=1; }
+want='location ~* ^/api/v1/marketing/subscribe(/|$) {|location ~* ^/api/v1/marketing/confirm(/|$) {|location ~* ^/api/v1/marketing/unsubscribe(/|$) {|location ~* ^/api/public/v1/oauth/(token|device/code|revoke)/?$ {|location ~* ^/api/public/v1/oauth/ {|location ~* ^/api/v1/telemetry/visit(/|$) {|'
+[ "$hosts" = "$want" ] || { echo "FAIL locations.conf: Host is set in [$hosts], expected only the three marketing locations, the two OAuth locations and the visit beacon"; FAIL=1; }
 [ "$FAIL" -eq 0 ] && echo "ok   static: every location that sets proxy_set_header forwards the client address; Host set only where pinned"
 
 # Rate limits on the subscribe forward (F-1): a request carrying X-ReelBolt-Site-Token (the
@@ -179,7 +179,7 @@ PM='^/api/promotions(/|$)'
 LK='"^/(?:api/v1/)?l/(?<link_code>[a-z0-9][a-z0-9-]{1,39})/?$"'
 LKR='limit_req zone=link_redirect burst=40 nodelay;'
 LKL='limit_req zone=link_relay burst=400 nodelay;'
-want="/api/v1/auth/token $A|/api/v1/auth/signup $A|/api/v1/auth/forgot-password $A|/api/v1/auth/resend-verification $A|location ~ ^/api/v1/auth/email-change/(preview|confirm|cancel)\$ $A|$M/subscribe(/|\$) $A|$M/subscribe(/|\$) $S|$M/confirm(/|\$) $A|$M/unsubscribe(/|\$) $A|$M/webhooks/brevo(/|\$) $TL|$B $P|$B $S2|$O $OL|$R $RR|$R $RW|^/api/public/ limit_req zone=public_api burst=200 nodelay;|$MM $MMR|$ML $MLR|^/api/v1/telemetry/visit(/|\$) limit_req zone=telemetry_visit burst=20 nodelay;|^/api/v1/telemetry/csp-report/?\$ limit_req zone=csp_report burst=20 nodelay;|$T $TL|location ^~ /app/review/g/ $RR|$LK $LKR|$LK $LKL|$CT $F|$SU $F|$PM $PR|location /.well-known/oauth-protected-resource limit_req zone=mcp burst=200 nodelay;|/oauth/register $A|location /mcp limit_req zone=mcp burst=200 nodelay;|"
+want="/api/v1/auth/token $A|/api/v1/auth/signup $A|/api/v1/auth/forgot-password $A|/api/v1/auth/resend-verification $A|location ~ ^/api/v1/auth/email-change/(preview|confirm|cancel)\$ $A|$M/subscribe(/|\$) $A|$M/subscribe(/|\$) $S|$M/confirm(/|\$) $A|$M/unsubscribe(/|\$) $A|$M/webhooks/brevo(/|\$) $TL|$B $P|$B $S2|$O $OL|$R $RR|$R $RW|^/api/public/v1/oauth/(token|device/code|revoke)/?$ limit_req zone=public_oauth burst=10 nodelay;|^/api/public/v1/oauth/(token|device/code|revoke)/?$ limit_req zone=public_api burst=60 nodelay;|^/api/public/v1/oauth/ limit_req zone=public_api burst=60 nodelay;|^/api/public/v1/oauth/ limit_req zone=public_oauth burst=20 nodelay;|^/api/public/ limit_req zone=public_api burst=200 nodelay;|$MM $MMR|$ML $MLR|^/api/v1/telemetry/visit(/|\$) limit_req zone=telemetry_visit burst=20 nodelay;|^/api/v1/telemetry/csp-report/?\$ limit_req zone=csp_report burst=20 nodelay;|$T $TL|location ^~ /app/review/g/ $RR|$LK $LKR|$LK $LKL|$CT $F|$SU $F|$PM $PR|location /.well-known/oauth-protected-resource limit_req zone=mcp burst=200 nodelay;|/oauth/register $A|location /mcp limit_req zone=mcp burst=200 nodelay;|"
 [ "$zones" = "$want" ] || { echo "FAIL locations.conf: limit_req lines are [$zones], expected [$want]"; RL=1; }
 # S-05: the Inference API routes case-insensitively and tolerates a trailing slash, so the marketing
 # locations are case-insensitive regexes (the live half proves the variants share the limit). An
@@ -513,7 +513,7 @@ docker network create "$NET" >/dev/null
 # A few /api/v1/l/ paths answer as the Inference API's tracked-link endpoint would: one echoes what
 # it was sent, one redirects with a relative Location, two fail (502, 500), one is the "links switched
 # off" 404.
-docker run -d --name "$ECHO" --network "$NET" nginx:1.31.9-alpine sh -c '
+docker run -d --name "$ECHO" --network "$NET" nginx:1.31.10-alpine sh -c '
     printf "%s\n" "server { listen 8080; default_type text/plain; absolute_redirect off; client_max_body_size 0;" \
       "location = /api/v1/l/echo-uri { return 200 \"uri=\$request_uri cookie=\$http_cookie auth=\$http_authorization token=\$http_x_reelbolt_site_token\"; }" \
       "location = /api/v1/l/hn-launch { add_header Cache-Control no-store always; return 302 /for/software-teams?utm_content=hn-launch; }" \

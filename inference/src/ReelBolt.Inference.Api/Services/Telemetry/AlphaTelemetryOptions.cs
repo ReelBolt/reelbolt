@@ -53,6 +53,12 @@ public sealed class AlphaTelemetryOptions
     /// </summary>
     public int RetentionMonths { get; set; } = 12;
 
+    /// <summary>
+    /// The most <c>editor.perf_summary</c> rows one caller may append in a UTC day. A summary over the
+    /// cap is dropped silently (the ingest still answers 204) so a client never retries it.
+    /// </summary>
+    public int EditorPerfMaxPerUserPerDay { get; set; } = 200;
+
     /// <summary>Hostnames that are the site itself; a referrer on one of them is dropped as a self-referral.</summary>
     public string[] OwnHosts { get; set; } = ["reelbolt.ai"];
 }

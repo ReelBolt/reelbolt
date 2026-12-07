@@ -11,8 +11,9 @@ namespace ReelBolt.Inference.Api.Services.Avatars.Builds;
 /// Runs the avatar builds offered on <see cref="AvatarBuildQueue"/>, <see cref="AvatarBuildOptions.Concurrency"/> at a
 /// time (docs/design/avatar-objects.md "Avatar variants": "one background worker").
 /// <para>
-/// Each job runs in its own DI scope (its own DbContext) under an explicit system tenant scope: a job belongs to
-/// whichever project asked, not to a request. It is cancelled only by the host's stopping token, never by the token of
+/// Each job runs in its own DI scope (its own DbContext) in the organization scope of the job's project (a job whose
+/// organization reads as empty is failed with <see cref="AvatarBuildCodes.OrganizationMissing"/> and never run): a job belongs to whichever project asked, not to a request, and
+/// provider resolution must see only what that organization may use. It is cancelled only by the host's stopping token, never by the token of
 /// the request that queued it, so a job outlives the 60 seconds nginx gives a request.
 /// </para>
 /// </summary>
@@ -51,13 +52,30 @@ public sealed class AvatarBuildWorker : BackgroundService
         }
     }
 
+    private static async Task<Guid?> ReadOrganizationAsync(IServiceProvider services, ITenantContext? tenant, Guid jobId, CancellationToken ct)
+    {
+        using IDisposable systemScope = tenant.System();
+        InferenceApiDbContext db = services.GetRequiredService<InferenceApiDbContext>();
+        Guid organizationId = await db.AvatarBuildJobs.AsNoTracking().Where(j => j.Id == jobId).Select(j => j.OrganizationId).FirstOrDefaultAsync(ct);
+        return organizationId == Guid.Empty ? null : organizationId;
+    }
+
     /// <summary>Runs one offered job and always gives its queue entry back. Public so a test can drive the worker without the host.</summary>
     public async Task ProcessAsync(Guid jobId, CancellationToken stoppingToken)
     {
         try
         {
             using IServiceScope scope = _scopeFactory.CreateScope();
-            using IDisposable systemScope = scope.ServiceProvider.GetService<ITenantContext>().System();
+            ITenantContext? tenant = scope.ServiceProvider.GetService<ITenantContext>();
+            Guid? organizationId = await ReadOrganizationAsync(scope.ServiceProvider, tenant, jobId, stoppingToken);
+            if (organizationId is not { } org)
+            {
+                using IDisposable failScope = tenant.System();
+                await scope.ServiceProvider.GetRequiredService<AvatarBuildProcessor>().FailWithoutOrganizationAsync(jobId);
+                _logger.LogWarning("Avatar build {JobId} has no organization and was failed ({Code})", jobId, AvatarBuildCodes.OrganizationMissing);
+                return;
+            }
+            using IDisposable jobScope = tenant.Organization(org);
             AvatarBuildProcessor processor = scope.ServiceProvider.GetRequiredService<AvatarBuildProcessor>();
             await processor.RunAsync(jobId, stoppingToken);
         }

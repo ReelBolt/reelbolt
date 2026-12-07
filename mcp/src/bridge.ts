@@ -18,6 +18,9 @@
  * Everything else is forwarding: tool arguments pass through verbatim (no reshape,
  * no rename, no nesting), and the bearer token is forwarded verbatim (contract §9).
  */
+import { createHash } from "node:crypto";
+import { closeSync, constants, fstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
+import path from "node:path";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type {
@@ -89,6 +92,52 @@ export function injectContextWrapper(
 }
 
 /**
+ * The optional `payloadFile` property, injected only into tools whose inputSchema
+ * declares `payloadFileId`. stdio only; over HTTP the call is refused by name.
+ */
+export const PAYLOAD_FILE_PROPERTY: Record<string, unknown> = {
+  type: "string",
+  description:
+    "stdio only: a path to a JSON file whose members are this tool's arguments, written once " +
+    "instead of repeating the document in the call. It must stay inside REELBOLT_MCP_PAYLOAD_ROOT " +
+    "(default: the server's working directory). Over HTTP this is refused; use BeginUpload, upload " +
+    "the bytes, CompleteUpload, then pass payloadFileId.",
+};
+
+/** The tool-schema property names, or undefined when the schema does not describe any. */
+export function schemaPropertyNames(inputSchema: unknown): Set<string> | undefined {
+  if (inputSchema === null || typeof inputSchema !== "object" || Array.isArray(inputSchema)) {
+    return undefined;
+  }
+  const props = (inputSchema as Record<string, unknown>).properties;
+  if (props === null || typeof props !== "object" || Array.isArray(props)) {
+    return undefined;
+  }
+  return new Set(Object.keys(props as Record<string, unknown>));
+}
+
+/**
+ * Inject `payloadFile` into a tool's inputSchema only when the schema already
+ * declares `payloadFileId`. Returns the input unchanged otherwise. The property is
+ * never appended to `required`, and the input is never mutated.
+ */
+export function injectPayloadFile(inputSchema: unknown): Tool["inputSchema"] {
+  const props = schemaPropertyNames(inputSchema);
+  if (!props || !props.has("payloadFileId")) {
+    return inputSchema as Tool["inputSchema"];
+  }
+  const base = inputSchema as Record<string, unknown>;
+  return {
+    ...base,
+    type: "object",
+    properties: {
+      ...(base.properties as Record<string, unknown>),
+      payloadFile: PAYLOAD_FILE_PROPERTY,
+    },
+  } as unknown as Tool["inputSchema"];
+}
+
+/**
  * Strip the injected `context` wrapper out of the call arguments. Returns the
  * wrapper (if present) and the remaining arguments, which are forwarded verbatim.
  * The remaining arguments are a shallow copy so the original is never mutated.
@@ -102,6 +151,219 @@ export function splitContext(arguments_: Record<string, unknown>): {
     return { context: context as Record<string, unknown>, arguments: rest };
   }
   return { context: undefined, arguments: rest };
+}
+
+/** One refusal from the local payload reader; always returned as an MCP error result. */
+export interface PayloadRefusal {
+  error: string;
+  code: string;
+}
+
+/** A payload that was read and merged; `digest` describes the file, not its contents. */
+export interface PayloadDigest {
+  path: string;
+  bytes: number;
+  sha256: string;
+}
+
+export type PayloadResolution =
+  | { arguments: Record<string, unknown>; digest: PayloadDigest }
+  | { refusal: PayloadRefusal };
+
+export const MAX_PAYLOAD_BYTES = 1024 * 1024;
+
+const PAYLOAD_FORBIDDEN_KEYS = new Set(["payloadFile", "payloadFileId", "context", "confirmationToken"]);
+
+/** The root a stdio payload path is confined to: REELBOLT_MCP_PAYLOAD_ROOT (trimmed), else the cwd. */
+export function payloadRoot(): string {
+  const configured = process.env.REELBOLT_MCP_PAYLOAD_ROOT?.trim();
+  return configured ? path.resolve(configured) : process.cwd();
+}
+
+/**
+ * Read a stdio `payloadFile`, merge its top-level members into the call arguments,
+ * and return the resolved arguments plus a digest. Every failure is a `refusal`
+ * (payload codes), never a thrown protocol error.
+ */
+export function resolvePayloadFile(
+  payloadFile: string,
+  rest: Record<string, unknown>,
+  knownKeys: Set<string> | undefined
+): PayloadResolution {
+  const root = payloadRoot();
+  const realRoot = (() => {
+    try {
+      return realpathSync(root);
+    } catch {
+      return root;
+    }
+  })();
+  const candidate = path.resolve(root, payloadFile);
+  let real: string;
+  try {
+    real = realpathSync(candidate);
+  } catch {
+    return {
+      refusal: {
+        error: `payloadFile was not found under REELBOLT_MCP_PAYLOAD_ROOT (${root}).`,
+        code: "PAYLOAD_FILE_NOT_FOUND",
+      },
+    };
+  }
+  const relative = path.relative(realRoot, real);
+  if (relative.startsWith("..") || path.isAbsolute(relative)) {
+    return {
+      refusal: {
+        error: `payloadFile must stay inside REELBOLT_MCP_PAYLOAD_ROOT (${root}).`,
+        code: "PAYLOAD_PATH_OUTSIDE_ROOT",
+      },
+    };
+  }
+
+  let stats: ReturnType<typeof statSync>;
+  try {
+    stats = statSync(real);
+  } catch {
+    return {
+      refusal: { error: "payloadFile could not be read.", code: "PAYLOAD_FILE_NOT_FOUND" },
+    };
+  }
+  if (!stats.isFile()) {
+    return {
+      refusal: { error: "payloadFile must be a regular file.", code: "PAYLOAD_FILE_NOT_FOUND" },
+    };
+  }
+  if (stats.size > MAX_PAYLOAD_BYTES) {
+    return {
+      refusal: {
+        error: `payloadFile is ${stats.size} bytes; the maximum is ${MAX_PAYLOAD_BYTES}.`,
+        code: "PAYLOAD_FILE_TOO_LARGE",
+      },
+    };
+  }
+
+  let buffer: Buffer;
+  let fd: number | undefined;
+  try {
+    fd = openSync(real, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const opened = fstatSync(fd);
+    if (!opened.isFile()) {
+      return {
+        refusal: { error: "payloadFile must be a regular file.", code: "PAYLOAD_FILE_NOT_FOUND" },
+      };
+    }
+    if (opened.size > MAX_PAYLOAD_BYTES) {
+      return {
+        refusal: {
+          error: `payloadFile is ${opened.size} bytes; the maximum is ${MAX_PAYLOAD_BYTES}.`,
+          code: "PAYLOAD_FILE_TOO_LARGE",
+        },
+      };
+    }
+    const chunks: Buffer[] = [];
+    const chunk = Buffer.allocUnsafe(64 * 1024);
+    let total = 0;
+    while (total <= MAX_PAYLOAD_BYTES) {
+      const want = Math.min(chunk.length, MAX_PAYLOAD_BYTES + 1 - total);
+      const read = readSync(fd, chunk, 0, want, null);
+      if (read === 0) break;
+      chunks.push(Buffer.from(chunk.subarray(0, read)));
+      total += read;
+    }
+    buffer = Buffer.concat(chunks, total);
+  } catch {
+    return {
+      refusal: { error: "payloadFile could not be read.", code: "PAYLOAD_FILE_NOT_FOUND" },
+    };
+  } finally {
+    if (fd !== undefined) {
+      try {
+        closeSync(fd);
+      } catch {
+        void 0;
+      }
+    }
+  }
+  if (buffer.length > MAX_PAYLOAD_BYTES) {
+    return {
+      refusal: {
+        error: `payloadFile is larger than ${MAX_PAYLOAD_BYTES} bytes.`,
+        code: "PAYLOAD_FILE_TOO_LARGE",
+      },
+    };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(buffer.toString("utf8"));
+  } catch {
+    return {
+      refusal: { error: "payloadFile must contain valid JSON.", code: "PAYLOAD_FILE_INVALID_JSON" },
+    };
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return {
+      refusal: {
+        error: "payloadFile must contain a JSON object (not an array or a scalar).",
+        code: "PAYLOAD_FILE_INVALID_JSON",
+      },
+    };
+  }
+
+  const merged: Record<string, unknown> = { ...rest };
+  for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+    if (PAYLOAD_FORBIDDEN_KEYS.has(key)) {
+      return {
+        refusal: { error: `payloadFile may not supply \`${key}\`.`, code: "PAYLOAD_KEY_NOT_ALLOWED" },
+      };
+    }
+    if (Object.prototype.hasOwnProperty.call(merged, key)) {
+      return {
+        refusal: { error: `payloadFile key \`${key}\` conflicts with a tool argument.`, code: "PAYLOAD_KEY_CONFLICT" },
+      };
+    }
+    if (knownKeys && !knownKeys.has(key)) {
+      return {
+        refusal: {
+          error: `payloadFile key \`${key}\` is not an argument of this tool.`,
+          code: "PAYLOAD_KEY_NOT_ALLOWED",
+        },
+      };
+    }
+    merged[key] = value;
+  }
+
+  return {
+    arguments: merged,
+    digest: {
+      path: payloadFile,
+      bytes: buffer.length,
+      sha256: createHash("sha256").update(buffer).digest("hex"),
+    },
+  };
+}
+
+export function payloadRefusalResult(refusal: PayloadRefusal): CallToolResult {
+  return { content: [{ type: "text", text: JSON.stringify(refusal) }], isError: true };
+}
+
+export function payloadFileUnsupportedResult(): CallToolResult {
+  return {
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          error:
+            "payloadFile needs the stdio transport, where the server can read your files. " +
+            "This connector runs over HTTP and cannot. Upload the file and pass its id instead.",
+          code: "PAYLOAD_FILE_UNSUPPORTED_ON_HTTP",
+          use: ["BeginUpload", "CompleteUpload"],
+          argument: "payloadFileId",
+        }),
+      },
+    ],
+    isError: true,
+  };
 }
 
 /** Minimal structural shape of the per-request context the handlers need. */
@@ -183,6 +445,11 @@ export interface ProxyServerOptions {
   /** Test seam for the run-subscription bounds; defaults to the MCP_* environment. */
   subscriptionLimits?: SubscriptionLimits;
   subscriptionCounter?: SubscriptionCounter;
+  /**
+   * Whether this transport may read a local `payloadFile`. Fail closed: undefined
+   * (and false) mean no, so HTTP refuses by name. Only stdio passes true.
+   */
+  localFileAccess?: boolean;
   /** Filled by makeProxyServer: lets the HTTP transport ask whether the session has live subscriptions. */
   probe?: { hasLiveSubscriptions?: () => boolean };
 }
@@ -202,8 +469,23 @@ export function clientIdentity(info: { name?: unknown; title?: unknown } | undef
 }
 
 export function makeProxyServer(options: ProxyServerOptions): Server {
-  const serverInfo = options.serverInfo ?? { name: "reelbolt", version: "0.5.0" };
+  const serverInfo = options.serverInfo ?? { name: "reelbolt", version: "0.6.0" };
   const prompts = options.prompts ?? [];
+  const knownToolProperties = new Map<string, Set<string>>();
+
+  async function ensureToolProperties(token: string | undefined): Promise<void> {
+    if (knownToolProperties.size > 0) return;
+    try {
+      const catalog = await options.apiClient.catalog(token);
+      knownToolProperties.clear();
+      for (const tool of catalog.tools) {
+        const names = schemaPropertyNames(tool.inputSchema);
+        if (names) knownToolProperties.set(tool.name, names);
+      }
+    } catch {
+      void 0;
+    }
+  }
   const server = new Server(serverInfo, {
     capabilities: {
       tools: {},
@@ -246,20 +528,25 @@ export function makeProxyServer(options: ProxyServerOptions): Server {
     ) => {
       const token = options.getAuthToken(extra);
       const catalog = await options.apiClient.catalog(token);
+      knownToolProperties.clear();
       const result: ListToolsResult = {
-        tools: catalog.tools.map((tool) => ({
-          name: tool.name,
-          description: tool.description,
-          // Directory-facing metadata is forwarded verbatim: the C# catalog decides the
-          // title and every hint; this layer never invents, renames or infers one.
-          title: tool.title,
-          annotations: tool.annotations,
-          inputSchema: injectContextWrapper(tool.inputSchema),
-          // F10: the API decides which tools publish an output schema; forwarded verbatim, never invented here.
-          ...(tool.outputSchema && typeof tool.outputSchema === "object"
-            ? { outputSchema: tool.outputSchema }
-            : {}),
-        })) as Tool[],
+        tools: catalog.tools.map((tool) => {
+          const propertyNames = schemaPropertyNames(tool.inputSchema);
+          if (propertyNames) knownToolProperties.set(tool.name, propertyNames);
+          return {
+            name: tool.name,
+            description: tool.description,
+            // Directory-facing metadata is forwarded verbatim: the C# catalog decides the
+            // title and every hint; this layer never invents, renames or infers one.
+            title: tool.title,
+            annotations: tool.annotations,
+            inputSchema: injectPayloadFile(injectContextWrapper(tool.inputSchema)),
+            // F10: the API decides which tools publish an output schema; forwarded verbatim, never invented here.
+            ...(tool.outputSchema && typeof tool.outputSchema === "object"
+              ? { outputSchema: tool.outputSchema }
+              : {}),
+          };
+        }) as Tool[],
       };
       return result;
     }
@@ -274,21 +561,57 @@ export function makeProxyServer(options: ProxyServerOptions): Server {
       const token = options.getAuthToken(extra);
       const rawArgs = request.params.arguments ?? {};
       const { context, arguments: forwarded } = splitContext(rawArgs);
+      const { payloadFile, ...rest } = forwarded;
+      let forwardedArguments = rest;
+      let payload: PayloadDigest | undefined;
+      if (payloadFile !== undefined) {
+        if (options.localFileAccess !== true) {
+          return payloadFileUnsupportedResult();
+        }
+        if (typeof payloadFile !== "string") {
+          return payloadRefusalResult({
+            error: "payloadFile must be a string path.",
+            code: "PAYLOAD_FILE_NOT_FOUND",
+          });
+        }
+        await ensureToolProperties(token);
+        const resolution = resolvePayloadFile(
+          payloadFile,
+          rest,
+          knownToolProperties.get(request.params.name)
+        );
+        if ("refusal" in resolution) {
+          return payloadRefusalResult(resolution.refusal);
+        }
+        forwardedArguments = resolution.arguments;
+        payload = resolution.digest;
+      }
       const result = await options.apiClient.callTool(
         request.params.name,
-        forwarded,
+        forwardedArguments,
         context,
         token,
         undefined,
         clientIdentity(server.getClientVersion())
       );
       // The API returns the SDK content-block shape; map it to CallToolResult.
+      const content = withResourceLinks(
+        request.params.name,
+        toMcpContent(result.content as CallToolResult["content"]),
+        result.isError
+      );
+      const withDigest =
+        payload && !result.isError
+          ? [
+              ...content,
+              {
+                type: "text" as const,
+                text: `payload: ${payload.path} (${payload.bytes} bytes, sha256 ${payload.sha256})`,
+              },
+            ]
+          : content;
       return {
-        content: withResourceLinks(
-          request.params.name,
-          toMcpContent(result.content as CallToolResult["content"]),
-          result.isError
-        ),
+        content: withDigest,
         isError: result.isError,
         // F10: next to the unchanged text block, only when the API sent a valid object.
         ...(result.structuredContent && !result.isError ? { structuredContent: result.structuredContent } : {}),

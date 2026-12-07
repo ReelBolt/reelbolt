@@ -162,7 +162,7 @@ services:
       EngineJwt__SigningKey: ${ENGINE_JWT_SIGNING_KEY:?set ENGINE_JWT_SIGNING_KEY in .env (openssl rand -hex 32, same value as the media host, never the JWT_SIGNING_KEY value)}
       #    The engine's admin reads (/api/v1/workflow-engine/*) are proxied by this service, so it needs
       #    the engine's private address, the same one nginx uses for the health probe.
-      WorkflowEngine__BaseUrl: ${ENGINE_UPSTREAM:-http://10.0.0.3:8080}
+      WorkflowEngine__BaseUrl: ${ENGINE_UPSTREAM:-http://${ENGINE_PRIVATE_IP:-10.0.0.3}:8080}
       Compute__GatewayBaseUrl: https://${ENGINE_PRIVATE_IP:?set ENGINE_PRIVATE_IP in .env}:8443
       Compute__GatewayRequireTls: "true"
       Compute__GatewayCaFile: /run/gateway-tls/ca.pem
@@ -334,11 +334,11 @@ services:
   # ------------------------------------------------------------------------
   nginx:
     environment:
-      UPSTREAM_WORKFLOW_ENGINE: ${ENGINE_UPSTREAM:-http://10.0.0.3:8080}
+      UPSTREAM_WORKFLOW_ENGINE: ${ENGINE_UPSTREAM:-http://${ENGINE_PRIVATE_IP:-10.0.0.3}:8080}
       # The runner gateway on the media plane, published at /runner/* on this
       # host (nginx/runner-locations.conf.template). The media box publishes it on
       # its private address; set RUNNER_GATEWAY_UPSTREAM= (empty) to unpublish.
-      UPSTREAM_RUNNER_GATEWAY: ${RUNNER_GATEWAY_UPSTREAM-http://10.0.0.3:8090}
+      UPSTREAM_RUNNER_GATEWAY: ${RUNNER_GATEWAY_UPSTREAM-http://${ENGINE_PRIVATE_IP:-10.0.0.3}:8090}
       RUNNER_HOSTNAME: ${RUNNER_HOSTNAME:-}
       # Cloudflare Free caps request bodies at 100M; see docs/tls.md "Upload size".
       CLIENT_MAX_BODY_SIZE: ${CLIENT_MAX_BODY_SIZE:-100M}

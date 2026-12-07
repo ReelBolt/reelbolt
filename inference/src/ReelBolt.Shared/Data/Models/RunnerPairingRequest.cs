@@ -33,6 +33,9 @@ public class RunnerPairingRequest
     /// </summary>
     public string PublicKeyFingerprint { get; set; } = string.Empty;
 
+    /// <summary>Optional base64 ML-DSA-65 public key offered at pairing; copied to the device on approval.</summary>
+    public string? PublicKeyMlDsa { get; set; }
+
     /// <summary>User-supplied device name, shown on the approval screen.</summary>
     public string Name { get; set; } = string.Empty;
 

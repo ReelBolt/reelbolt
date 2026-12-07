@@ -5,6 +5,7 @@ using System.Text;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using Org.BouncyCastle.Crypto.Parameters;
+using Org.BouncyCastle.Crypto;
 using Org.BouncyCastle.Crypto.Signers;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Shared.Data.Models;
@@ -29,7 +30,10 @@ public enum DeviceAuthFailure
     UnknownDevice,
     DeviceNotUsable,
     BadSignature,
-    ReplayedNonce
+    ReplayedNonce,
+    BadSignatureAlgorithm,
+    MissingPostQuantumSignature,
+    BadPostQuantumSignature
 }
 
 public sealed record DeviceAuthResult(DeviceContext? Device, DeviceAuthFailure Failure)
@@ -49,6 +53,13 @@ public static class DeviceSignature
     public const string TimestampHeader = "X-ReelBolt-Timestamp";
     public const string NonceHeader = "X-ReelBolt-Nonce";
     public const string SignatureHeader = "X-ReelBolt-Signature";
+    public const string SignatureMlDsaHeader = "X-ReelBolt-Signature-MLDSA";
+    public const string SignatureAlgHeader = "X-ReelBolt-Signature-Alg";
+
+    public const string AlgMlDsa65 = "ml-dsa-65";
+    public const string MlDsaContext = "reelbolt-device-request-v1";
+    public const int MlDsa65PublicKeySize = 1952;
+    public const int MlDsa65SignatureSize = 3309;
 
     /// <summary>
     /// <c>reelbolt-device-request-v1|deviceId|timestamp|nonce|METHOD|pathAndQuery|sha256hex(body)</c>,
@@ -97,11 +108,51 @@ public static class DeviceSignature
         }
     }
 
+    /// <summary>
+    /// Verifies an ML-DSA-65 (FIPS 204) signature over the same signed string, with the FIPS context
+    /// <see cref="MlDsaContext"/>. <paramref name="publicKeyBase64"/> is standard base64 of the raw
+    /// 1952-byte key; the signature is base64url. Never throws.
+    /// </summary>
+    public static bool VerifyMlDsa(string? publicKeyBase64, string signedString, string? signatureBase64Url)
+    {
+        if (publicKeyBase64 is null || signatureBase64Url is null) return false;
+
+        byte[] key;
+        try
+        {
+            key = Convert.FromBase64String(publicKeyBase64);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+
+        byte[]? signature = DecodeBase64Url(signatureBase64Url, MaxMlDsaSignatureChars);
+        if (key.Length != MlDsa65PublicKeySize || signature is not { Length: MlDsa65SignatureSize }) return false;
+
+        try
+        {
+            MLDsaSigner verifier = new(MLDsaParameters.ml_dsa_65, false);
+            verifier.Init(false, new ParametersWithContext(
+                MLDsaPublicKeyParameters.FromEncoding(MLDsaParameters.ml_dsa_65, key),
+                Encoding.UTF8.GetBytes(MlDsaContext)));
+            byte[] message = Encoding.UTF8.GetBytes(signedString);
+            verifier.BlockUpdate(message, 0, message.Length);
+            return verifier.VerifySignature(signature);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or CryptoException)
+        {
+            return false;
+        }
+    }
+
+    private const int MaxMlDsaSignatureChars = 4600;
+
     /// <summary>Base64url (padding optional) to bytes; null when it is not valid base64url.</summary>
-    public static byte[]? DecodeBase64Url(string value)
+    public static byte[]? DecodeBase64Url(string value, int maxChars = 512)
     {
         string trimmed = value.TrimEnd('=');
-        if (trimmed.Length == 0 || trimmed.Length > 512) return null;
+        if (trimmed.Length == 0 || trimmed.Length > maxChars) return null;
         foreach (char c in trimmed)
         {
             if (!(char.IsAsciiLetterOrDigit(c) || c == '-' || c == '_')) return null;
@@ -199,6 +250,8 @@ public sealed class DeviceRequestAuthenticator
         string? timestamp = request.Headers[DeviceSignature.TimestampHeader];
         string? nonce = request.Headers[DeviceSignature.NonceHeader];
         string? signature = request.Headers[DeviceSignature.SignatureHeader];
+        string? signatureMlDsa = request.Headers[DeviceSignature.SignatureMlDsaHeader];
+        string? signatureAlg = request.Headers[DeviceSignature.SignatureAlgHeader];
 
         if (string.IsNullOrEmpty(deviceHeader) || string.IsNullOrEmpty(timestamp) ||
             string.IsNullOrEmpty(nonce) || string.IsNullOrEmpty(signature) ||
@@ -229,6 +282,24 @@ public sealed class DeviceRequestAuthenticator
 
         string signed = DeviceSignature.SignedString(deviceHeader, timestamp, nonce, request.Method, PathAndQuery(request), body);
         if (!DeviceSignature.Verify(device.PublicKey, signed, signature)) return Fail(DeviceAuthFailure.BadSignature);
+
+        if (!string.IsNullOrEmpty(signatureAlg) && signatureAlg != DeviceSignature.AlgMlDsa65)
+        {
+            return Fail(DeviceAuthFailure.BadSignatureAlgorithm);
+        }
+
+        if (!string.IsNullOrEmpty(device.PublicKeyMlDsa))
+        {
+            if (string.IsNullOrEmpty(signatureMlDsa) || signatureAlg != DeviceSignature.AlgMlDsa65)
+            {
+                return Fail(DeviceAuthFailure.MissingPostQuantumSignature);
+            }
+
+            if (!DeviceSignature.VerifyMlDsa(device.PublicKeyMlDsa, signed, signatureMlDsa))
+            {
+                return Fail(DeviceAuthFailure.BadPostQuantumSignature);
+            }
+        }
 
         // Recorded only after the signature verified, so an unauthenticated flood cannot fill the cache
         // or burn a legitimate device's nonces.

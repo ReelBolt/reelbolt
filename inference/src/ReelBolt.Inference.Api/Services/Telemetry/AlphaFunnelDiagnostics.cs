@@ -33,7 +33,7 @@ public static class AlphaFunnelDiagnostics
     public static readonly string[] ClientEventNames =
         [
             "alpha.first_project", "alpha.first_run", "alpha.first_export_initiated",
-            RunPageOpened, RunClicked, RunBlocked,
+            RunPageOpened, RunClicked, RunBlocked, ProductEventNames.EditorPerfSummary,
         ];
 
     /// <summary>The run page was opened (first-run help funnel). Carries no detail.</summary>

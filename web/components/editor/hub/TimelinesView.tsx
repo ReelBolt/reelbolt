@@ -10,7 +10,6 @@ import {
   Box,
   Button,
   Collapse,
-  FileButton,
   Group,
   Menu,
   Modal,
@@ -397,14 +396,13 @@ export function TimelinesView({ projectId }: TimelinesViewProps) {
     }
   };
 
+  const importInput = useRef<HTMLInputElement>(null);
+
+  /** One file input for every Import button: the list loading or emptying swaps the buttons, and a file chosen in a dialog opened from a button that went away would be lost. */
   const importButton = (variant: 'default' | 'subtle') => (
-    <FileButton onChange={(file) => void importOtio(file)} accept=".otio,application/json">
-      {(props) => (
-        <Button {...props} variant={variant} color={variant === 'subtle' ? 'gray' : undefined} size="sm" fz="xs" className={classes.touchTarget} leftSection={<IconFileImport size={16} stroke={1.6} />} disabled={busy} data-testid="timeline-import">
-          {tx('import')}
-        </Button>
-      )}
-    </FileButton>
+    <Button variant={variant} color={variant === 'subtle' ? 'gray' : undefined} size="sm" fz="xs" className={classes.touchTarget} leftSection={<IconFileImport size={16} stroke={1.6} />} disabled={busy} onClick={() => importInput.current?.click()} data-testid="timeline-import">
+      {tx('import')}
+    </Button>
   );
 
   const actions = (
@@ -421,6 +419,17 @@ export function TimelinesView({ projectId }: TimelinesViewProps) {
 
   return (
     <Stack gap="xl" className={classes.enter}>
+      <input
+        ref={importInput}
+        type="file"
+        accept=".otio,application/json"
+        hidden
+        onChange={(e) => {
+          const file = e.currentTarget.files?.[0] ?? null;
+          e.currentTarget.value = '';
+          void importOtio(file);
+        }}
+      />
       {error && (
         <Alert color="red" variant="light" icon={<IconAlertCircle size={16} />} withCloseButton onClose={() => setError(null)} data-testid="timelines-error">
           {error}

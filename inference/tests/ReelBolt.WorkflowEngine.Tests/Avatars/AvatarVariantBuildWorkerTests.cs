@@ -19,6 +19,7 @@ using ReelBolt.Inference.Api.Services.Uploads;
 using ReelBolt.Shared.Avatars;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Inference;
+using ReelBolt.Shared.Tenancy;
 using ReelBolt.WorkflowEngine.Data;
 using ReelBolt.WorkflowEngine.Services.Avatars;
 using ReelBolt.WorkflowEngine.Tests.Billing;
@@ -694,6 +695,88 @@ public class AvatarVariantBuildWorkerTests
 
         rig.Job(jobId).State.Should().Be("ready");
         rig.Queue.Holds(jobId).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task The_worker_runs_a_customer_build_in_the_projects_organization_scope_never_under_system_scope()
+    {
+        (Rig rig, _, _, Guid jobId) = await QueuedAsync(pictures: 1);
+        RecordingTenant tenant = new();
+        await using ServiceProvider host = new ServiceCollection()
+            .AddSingleton<ITenantContext>(tenant)
+            .AddScoped(_ => rig.H.NewDb())
+            .AddScoped(sp =>
+            {
+                tenant.AtProcessor.Add((tenant.OrganizationId, tenant.IsSystem));
+                return rig.Processor(sp.GetRequiredService<InferenceApiDbContext>());
+            })
+            .BuildServiceProvider();
+        var worker = new AvatarBuildWorker(rig.Queue, host.GetRequiredService<IServiceScopeFactory>(),
+            Microsoft.Extensions.Options.Options.Create(rig.BuildOptions), NullLogger<AvatarBuildWorker>.Instance);
+
+        await worker.ProcessAsync(jobId, CancellationToken.None);
+
+        tenant.AtProcessor.Should().ContainSingle().Which.Should().Be((rig.Job(jobId).OrganizationId, false));
+    }
+
+    [Fact]
+    public async Task The_worker_fails_a_job_with_an_empty_organization_closed_and_never_runs_it()
+    {
+        (Rig rig, _, _, Guid jobId) = await QueuedAsync(pictures: 1);
+        await using (InferenceApiDbContext db = rig.H.NewDb())
+        {
+            (await db.AvatarBuildJobs.SingleAsync(j => j.Id == jobId)).OrganizationId = Guid.Empty;
+            await db.SaveChangesAsync();
+        }
+        RecordingTenant tenant = new();
+        await using ServiceProvider host = new ServiceCollection()
+            .AddSingleton<ITenantContext>(tenant)
+            .AddScoped(_ => rig.H.NewDb())
+            .AddScoped(sp =>
+            {
+                tenant.AtProcessor.Add((tenant.OrganizationId, tenant.IsSystem));
+                return rig.Processor(sp.GetRequiredService<InferenceApiDbContext>());
+            })
+            .BuildServiceProvider();
+        var worker = new AvatarBuildWorker(rig.Queue, host.GetRequiredService<IServiceScopeFactory>(),
+            Microsoft.Extensions.Options.Options.Create(rig.BuildOptions), NullLogger<AvatarBuildWorker>.Instance);
+
+        await worker.ProcessAsync(jobId, CancellationToken.None);
+
+        AvatarBuildJob job = rig.Job(jobId);
+        (job.State, job.FailureCode).Should().Be(("failed", "AVATAR_BUILD_ORGANIZATION_MISSING"));
+        job.Message.Should().NotBeNullOrWhiteSpace();
+        AvatarBuildParams.Read(job.ParamsJson).HoldClosed.Should().BeTrue();
+        tenant.AtProcessor.Should().ContainSingle().Which.Should().Be(((Guid?)null, true));
+        rig.Images.Edits.Should().BeEmpty();
+        rig.Queue.Holds(jobId).Should().BeFalse();
+    }
+
+    private sealed class RecordingTenant : ITenantContext
+    {
+        private readonly AsyncLocal<(Guid? Org, bool System)> _current = new();
+
+        public List<(Guid? Org, bool System)> AtProcessor { get; } = [];
+
+        public Guid? OrganizationId => _current.Value.Org;
+
+        public bool IsSystem => _current.Value.System;
+
+        public IDisposable BeginSystemScope() => Push((null, true));
+
+        public IDisposable BeginOrganizationScope(Guid organizationId) => Push((organizationId, false));
+
+        private Restore Push((Guid? Org, bool System) next)
+        {
+            (Guid? Org, bool System) previous = _current.Value;
+            _current.Value = next;
+            return new Restore(_current, previous);
+        }
+
+        private sealed class Restore(AsyncLocal<(Guid? Org, bool System)> slot, (Guid? Org, bool System) previous) : IDisposable
+        {
+            public void Dispose() => slot.Value = previous;
+        }
     }
 
     [Fact]

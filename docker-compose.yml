@@ -77,6 +77,10 @@ services:
   rabbitmq:
     image: rabbitmq:3-management-alpine
     restart: unless-stopped
+    # RabbitMQ names its node, and so the directory holding users, permissions and queue definitions,
+    # after the container hostname. A recreated container with a random hostname starts empty. Pin it.
+    # An existing install sets RABBITMQ_HOSTNAME to the hostname it runs with today before it recreates the container.
+    hostname: ${RABBITMQ_HOSTNAME:-rabbitmq}
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env (see .env.example)}
@@ -432,6 +436,7 @@ services:
       Database__MaxPoolSize: ${INFERENCE_DB_MAX_POOL_SIZE:-16}
       # Public API (scoped API keys, /api/v1/org/api-keys). Off by default.
       PublicApi__Enabled: ${PUBLIC_API_ENABLED:-false}
+      PublicApi__TrustedProxies: ${PUBLIC_API_TRUSTED_PROXIES:-nginx}
       Database__ServerConnectionSampleSeconds: ${DB_CONNECTION_SAMPLE_SECONDS:-30}
       Jwt__Issuer: ${JWT_ISSUER:-reelbolt-api}
       Jwt__Audience: ${JWT_AUDIENCE:-reelbolt-inference}
@@ -513,6 +518,9 @@ services:
       # Billing (WP B9, docs/billing.md). Off by default: self-host has no billing and every
       # /api/v1/billing endpoint answers 404. Paddle values are SECRETS in the cloud (docs/secrets.md).
       Billing__Enabled: ${BILLING_ENABLED:-false}
+      OpenBeta__Enabled: ${OPEN_BETA_ENABLED:-false}
+      Providers__PlatformServesCustomers: ${PLATFORM_PROVIDERS_FOR_CUSTOMERS:-true}
+      Providers__PlatformOrgAllowlist: ${PLATFORM_PROVIDER_ORG_ALLOWLIST:-}
       # Recipe marketplace (docs/marketplace.md "Before switching it on"). Off by default: every marketplace
       # route answers a bare 404 and no worker acts. Inference API and engine MUST match: the API publishes the
       # preview request, the engine does the work and answers a failure while it is off.
@@ -663,6 +671,7 @@ services:
       # Links page reads it to say whether the account counts per link are complete. This service
       # records nothing because of it; the Go API is the one that acts on it.
       Attribution__UrlCaptureEnabled: ${ATTRIBUTION_URL_CAPTURE_ENABLED:-false}
+      Affiliates__Enabled: ${AFFILIATES_ENABLED:-false}
     volumes:
       - dpkeys:/keys
     depends_on:
@@ -801,6 +810,9 @@ services:
       # silently runs UNGATED - a cloud deployment would never reserve or settle a credit.
       # Off by default, exactly like the API, so self-host is unchanged.
       Billing__Enabled: ${BILLING_ENABLED:-false}
+      OpenBeta__Enabled: ${OPEN_BETA_ENABLED:-false}
+      Providers__PlatformServesCustomers: ${PLATFORM_PROVIDERS_FOR_CUSTOMERS:-true}
+      Providers__PlatformOrgAllowlist: ${PLATFORM_PROVIDER_ORG_ALLOWLIST:-}
       # Recipe marketplace (docs/marketplace.md "Before switching it on"). Off by default: every marketplace
       # route answers a bare 404 and no worker acts. Inference API and engine MUST match: the API publishes the
       # preview request, the engine does the work and answers a failure while it is off.
@@ -1150,6 +1162,7 @@ services:
         # "Start free" is the primary CTA only once self-serve signup is live; anything but
         # "true" keeps the coming-soon state. Build-time, because NEXT_PUBLIC_* is inlined.
         NEXT_PUBLIC_SIGNUP_ENABLED: ${NEXT_PUBLIC_SIGNUP_ENABLED:-false}
+        NEXT_PUBLIC_OPEN_BETA: ${NEXT_PUBLIC_OPEN_BETA:-false}
         # GA4 ID is inlined at build time: without this arg the production image has none.
         NEXT_PUBLIC_GA_MEASUREMENT_ID: ${NEXT_PUBLIC_GA_MEASUREMENT_ID:-}
         # Next build id and the feedback diagnostics' app version; empty = per-build timestamp.
@@ -1171,6 +1184,7 @@ services:
       NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://reelbolt.ai}
       # Read at runtime by the development target's `next dev`; the production image bakes it in.
       NEXT_PUBLIC_SIGNUP_ENABLED: ${NEXT_PUBLIC_SIGNUP_ENABLED:-false}
+      NEXT_PUBLIC_OPEN_BETA: ${NEXT_PUBLIC_OPEN_BETA:-false}
       NEXT_PUBLIC_GA_MEASUREMENT_ID: ${NEXT_PUBLIC_GA_MEASUREMENT_ID:-}
       # Dev server only: extra LAN hostnames/IPs allowed to load it (see .env.example).
       NEXT_DEV_ALLOWED_ORIGINS: ${NEXT_DEV_ALLOWED_ORIGINS:-}
@@ -1268,6 +1282,8 @@ services:
       # the API itself has SIGNUP_ENABLED, and the challenge is verified server-side against
       # TURNSTILE_SECRET. The site key is public by design; the secret is never passed here.
       - SIGNUP_ENABLED=${SIGNUP_ENABLED:-false}
+      - OPEN_BETA_ENABLED=${OPEN_BETA_ENABLED:-false}
+      - AFFILIATES_ENABLED=${AFFILIATES_ENABLED:-false}
       - TURNSTILE_SITE_KEY=${TURNSTILE_SITE_KEY:-}
       # Google/GitHub sign-in buttons (C10). The pages ask the Go API at GO_API_URL which providers
       # have credentials, so setting OAUTH_*_CLIENT_ID/_SECRET on go-api is all it takes. These two

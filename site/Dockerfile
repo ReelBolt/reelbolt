@@ -35,6 +35,8 @@ ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
 # site in its coming-soon state, which is the right default for a plain `docker build`.
 ARG NEXT_PUBLIC_SIGNUP_ENABLED
 ENV NEXT_PUBLIC_SIGNUP_ENABLED=$NEXT_PUBLIC_SIGNUP_ENABLED
+ARG NEXT_PUBLIC_OPEN_BETA
+ENV NEXT_PUBLIC_OPEN_BETA=$NEXT_PUBLIC_OPEN_BETA
 # GA4 measurement ID (public, not a secret). Inlined into the bundle at build time, so a production
 # image only has it if it is passed here; a runtime env var on the container is too late. Empty (the
 # default) means no Google tag is ever injected. With an ID the tag loads on every page under Google

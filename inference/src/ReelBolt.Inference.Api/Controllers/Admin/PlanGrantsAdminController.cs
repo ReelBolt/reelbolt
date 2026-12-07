@@ -25,9 +25,10 @@ public class PlanGrantsAdminController(
     ICurrentUser currentUser,
     IOptions<BillingOptions> options,
     IPlanGrantService grants,
-    TimeProvider? time = null) : ControllerBase
+    TimeProvider? time = null,
+    IOptions<OpenBetaOptions>? openBeta = null) : ControllerBase
 {
-    private bool Disabled => !options.Value.Enabled;
+    private bool Disabled => !options.Value.Enabled || openBeta?.Value.Enabled == true;
 
     private DateTime UtcNow => (time ?? TimeProvider.System).GetUtcNow().UtcDateTime;
 

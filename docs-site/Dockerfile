@@ -30,7 +30,7 @@ RUN NODE_OPTIONS=--max-old-space-size=3072 npm run build
 
 # Static files only — nginx serves them under /docs/, the same base path the root reverse proxy
 # forwards unchanged.
-FROM nginx:1.31.9-alpine AS production
+FROM nginx:1.31.10-alpine AS production
 COPY --from=legal /LICENSE /THIRD_PARTY_NOTICES.md /GPL-SOURCE-OFFER.md /licenses/
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /site/build /usr/share/nginx/html/docs

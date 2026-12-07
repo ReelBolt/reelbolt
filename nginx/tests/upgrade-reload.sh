@@ -43,7 +43,7 @@ trap cleanup EXIT INT TERM
 
 docker build -q --network host -t "$TAG" "$DIR" >/dev/null
 docker network create "$NET" >/dev/null
-docker run -d --name "$ECHO" --network "$NET" nginx:1.31.9-alpine sh -c '
+docker run -d --name "$ECHO" --network "$NET" nginx:1.31.10-alpine sh -c '
     printf "%s\n" "server { listen 8080; default_type text/plain; location / { return 200 ok; } }" > /etc/nginx/conf.d/default.conf
     exec nginx -g "daemon off;"' >/dev/null
 

@@ -522,6 +522,7 @@ public sealed partial class InferenceProviderAdminService
     {
         bool byo = entitlements is null || await entitlements.AllowsByoProvidersAsync(organizationId, ct);
         bool pricedOnly = UnpricedCapabilityGate.Applies(resolver);
+        bool platformOffered = resolver is not { RequiresOwnProviders: true };
         List<ModelCapabilityView> rows = await db.ModelCapabilities
             .IgnoreQueryFilters([InferenceApiDbContext.TenantFilterName])
             .AsNoTracking()
@@ -529,7 +530,7 @@ public sealed partial class InferenceProviderAdminService
                         && !c.Model.Provider.IsSystem
                         && c.Capability != InferenceProviderCapability.Compute
                         && (capability == null || c.Capability == capability)
-                        && (c.OrganizationId == null || (byo && c.OrganizationId == organizationId)))
+                        && ((platformOffered && c.OrganizationId == null) || (byo && c.OrganizationId == organizationId)))
             .Select(ModelCapabilityView.Projection)
             .ToListAsync(ct);
 

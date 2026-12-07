@@ -71,6 +71,7 @@ public sealed class NonWorkflowHoldOptions
 public static class NonWorkflowChargeCodes
 {
     public const string BillingDisabled = "BILLING_DISABLED";
+    public const string OpenBeta = OpenBetaOptions.PassThroughReason;
     public const string NoPlatformCost = "NO_PLATFORM_COST";
     public const string Resumed = "RESUMED";
     public const string InsufficientCredits = CreditLedgerErrors.InsufficientCredits;
@@ -337,6 +338,7 @@ public sealed class NonWorkflowChargeService : INonWorkflowChargeService
     private readonly IModelPriceService? _prices;
     private readonly TimeProvider _time;
     private readonly ILogger<NonWorkflowChargeService> _logger;
+    private readonly bool _openBeta;
 
     public NonWorkflowChargeService(
         IServiceScopeFactory scopes,
@@ -345,8 +347,10 @@ public sealed class NonWorkflowChargeService : INonWorkflowChargeService
         ILogger<NonWorkflowChargeService> logger,
         IModelPriceService? prices = null,
         TimeProvider? time = null,
-        IConfiguration? configuration = null)
+        IConfiguration? configuration = null,
+        IOptions<OpenBetaOptions>? openBeta = null)
     {
+        _openBeta = openBeta?.Value.Enabled == true;
         _scopes = scopes;
         _allowance = allowance;
         Options = options.Value;
@@ -357,6 +361,8 @@ public sealed class NonWorkflowChargeService : INonWorkflowChargeService
     }
 
     public NonWorkflowChargeOptions Options { get; }
+
+    private string DisabledCode => _openBeta ? NonWorkflowChargeCodes.OpenBeta : NonWorkflowChargeCodes.BillingDisabled;
 
     /// <summary>
     /// Fails fast when the turn wall clock (<c>Assistant:MaxTurnSeconds</c>) is more than half of
@@ -490,7 +496,7 @@ public sealed class NonWorkflowChargeService : INonWorkflowChargeService
     {
         if (!Options.Enabled)
         {
-            return new ChargeHold(true, null, 0, 0, NonWorkflowChargeCodes.BillingDisabled) { OrganizationId = organizationId, Source = source, RequestId = requestId };
+            return new ChargeHold(true, null, 0, 0, DisabledCode) { OrganizationId = organizationId, Source = source, RequestId = requestId };
         }
 
         if (estimateMillis <= 0)
@@ -837,7 +843,7 @@ public sealed class NonWorkflowChargeService : INonWorkflowChargeService
         long holdMillis = TurnHoldMillis;
         if (!Options.Enabled)
         {
-            return new TurnHold(true, null, 0, 0, NonWorkflowChargeCodes.BillingDisabled) { OrganizationId = organizationId, Source = source, RequestId = requestId };
+            return new TurnHold(true, null, 0, 0, DisabledCode) { OrganizationId = organizationId, Source = source, RequestId = requestId };
         }
 
         if (organizationId is not { } org)

@@ -154,9 +154,12 @@ public sealed class UploadAutoAnalysisTests
 
         public bool HasTranscriptionProvider { get; set; } = true;
 
+        public bool RequiresOwnProviders { get; set; }
+
         public IInferenceProviderResolver Providers()
         {
             Mock<IInferenceProviderResolver> providers = new();
+            providers.SetupGet(p => p.RequiresOwnProviders).Returns(RequiresOwnProviders);
             providers.Setup(p => p.ResolveTranscriptionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(HasTranscriptionProvider
                     ? new ResolvedTranscriptionProvider(
@@ -413,6 +416,28 @@ public sealed class UploadAutoAnalysisTests
             .ContainSingle(r => r.Kind == MediaAnalysisKinds.Transcript).Subject;
         refusal.State.Should().Be(MediaAnalysisStates.Failed);
         refusal.Reason.Should().Be(UploadTranscriptDecision.UnpricedReason);
+    }
+
+    [Fact]
+    public async Task A_blocked_org_with_no_own_transcription_provider_is_refused_by_name_and_nothing_is_held()
+    {
+        using Harness h = new();
+        h.HasTranscriptionProvider = false;
+        h.RequiresOwnProviders = true;
+        ProjectFile file = h.AddFile("video/mp4", withProbe: false);
+        DeferredUploadTranscriptService deferrals = h.Deferrals();
+        await h.Analysis().RunAsync(file, Guid.NewGuid(), CancellationToken.None);
+        h.AddProbe(file);
+
+        await deferrals.ProcessOnceAsync();
+
+        h.Charges.Holds.Should().BeEmpty();
+        h.Charges.Estimates.Should().BeEmpty();
+        MediaAnalysisRequest refusal = h.Db.MediaAnalysisRequests.Should()
+            .ContainSingle(r => r.Kind == MediaAnalysisKinds.Transcript).Subject;
+        refusal.State.Should().Be(MediaAnalysisStates.Failed);
+        refusal.Reason.Should().Be(UploadTranscriptDecision.NoTranscriptionProviderReason);
+        refusal.Reason.Should().Contain("NO_TRANSCRIPTION_PROVIDER");
     }
 
     [Fact]

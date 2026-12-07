@@ -41,7 +41,8 @@ public sealed class DeferredUploadTranscriptService(
         try
         {
             using IServiceScope scope = scopes.CreateScope();
-            using IDisposable system = scope.ServiceProvider.GetRequiredService<ITenantContext>().BeginSystemScope();
+            ITenantContext tenant = scope.ServiceProvider.GetRequiredService<ITenantContext>();
+            using IDisposable system = tenant.BeginSystemScope();
             InferenceApiDbContext db = scope.ServiceProvider.GetRequiredService<InferenceApiDbContext>();
             UploadTranscriptDecision decision = scope.ServiceProvider.GetRequiredService<UploadTranscriptDecision>();
 
@@ -68,6 +69,15 @@ public sealed class DeferredUploadTranscriptService(
                         .FirstOrDefaultAsync(r => r.Id == candidate.Id && r.State == MediaAnalysisStates.Claimed, ct);
                     if (claimed is null) continue;
 
+                    Guid? candidateOrganization = await db.Projects
+                        .IgnoreQueryFilters()
+                        .AsNoTracking()
+                        .Where(p => p.Id == claimed.ProjectId)
+                        .Select(p => (Guid?)p.OrganizationId)
+                        .FirstOrDefaultAsync(ct);
+                    using IDisposable organizationScope = candidateOrganization is { } owner && owner != Guid.Empty
+                        ? tenant.BeginOrganizationScope(owner)
+                        : tenant.BeginSystemScope();
                     UploadTranscriptOutcome outcome = await decision.ProcessClaimedAsync(claimed, Deadline, now, ct);
                     if (outcome != UploadTranscriptOutcome.Pending) settled++;
                 }

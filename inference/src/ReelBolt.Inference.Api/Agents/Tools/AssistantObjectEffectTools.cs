@@ -1,3 +1,4 @@
+using ReelBolt.Inference.Api.Services.PublicApi;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
@@ -432,6 +433,7 @@ public sealed class AssistantObjectEffectTools
         string? message = null;
         string? code = null;
         object? needs = null;
+        ToolRefusalStatus.Report(refusal.StatusCode);
         if (refusal.Body is not null)
         {
             JsonElement body = JsonSerializer.SerializeToElement(refusal.Body, Json);

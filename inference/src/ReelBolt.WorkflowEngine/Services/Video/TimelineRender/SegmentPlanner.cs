@@ -152,7 +152,8 @@ public static class SegmentPlanner
         Dictionary<string, MediaClip> linkedPicture = [];
         foreach (MediaClip picture in document.Tracks.Where(t => t.Kind == TrackKind.Video).SelectMany(t => t.Items).OfType<MediaClip>())
         {
-            if (picture.LinkId is { Length: > 0 } link && (picture.Overlay is not null || picture.Purpose is not null)) linkedPicture.TryAdd(link, picture);
+            if (picture.LinkId is { Length: > 0 } link && picture.Overlay is null && picture.Purpose is null) linkedPicture.TryAdd(link, picture);
+            if (picture.LinkId is { Length: > 0 } overlayLink && (picture.Overlay is not null || picture.Purpose is not null)) linkedPicture[overlayLink] = picture;
         }
 
         // P7: a clip's colour group grade rides on its layer (a clip is in at most one group).
@@ -373,7 +374,7 @@ public static class SegmentPlanner
         new(clip.Id, clip.Name, recordIn, recordOut, clip.AssetRef, sourceIn, clip.PlaybackRate, clip.Enabled, clip.Provenance,
             clip.GainDb, clip.Transform, clip.Crop, clip.Reverse, clip.Hold, clip.FadeInFrames, clip.FadeOutFrames,
             LinkId: clip.LinkId, SourceRotation: clip.SourceRotation, Purpose: clip.Purpose, Overlay: clip.Overlay, FadeOutSec: clip.FadeOutSec,
-            ReframeZoompan: clip.ReframeZoompan);
+            ReframeZoompan: clip.ReframeZoompan, Audio: clip.Audio);
 
     /// <summary>
     /// whether a clip's sound is dropped (picture-only cutaway or seam bridge, a muted overlay) and whether it is ducked, read from the
@@ -383,7 +384,7 @@ public static class SegmentPlanner
     {
         MediaClip source = clip.Overlay is not null || clip.Purpose is not null ? clip
             : clip.LinkId is { Length: > 0 } link && linkedPicture.TryGetValue(link, out MediaClip? picture) ? picture : clip;
-        bool silent = source.Purpose is "cutaway" or "seamBridge" || source.Overlay is { Audio: "mute" };
+        bool silent = clip.Audio is "muted" || source.Purpose is "cutaway" or "seamBridge" || source.Overlay is { Audio: "mute" };
         return (silent, !silent && source.Overlay is { Audio: "duck" });
     }
 

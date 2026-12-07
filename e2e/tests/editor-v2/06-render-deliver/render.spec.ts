@@ -197,6 +197,43 @@ test('P4-RENDER-15 a running render shows its progress and Stop cancels it', asy
   }
 });
 
+/** A render's progress stage is not lost when the page's event stream connects after the first progress event was published. */
+test('P4-RENDER-15 a stream that connects late still shows the running render stage', async ({ freshTimeline, openEditor, api, seed }) => {
+  runOn('desktop');
+  knownFailure('P4-RENDER-15');
+  test.setTimeout(300_000);
+  const id = await freshTimeline('seeded');
+  await api.putDocument(seed.projectId, id, (doc) => { for (const it of doc.tracks[0].items) it.fadeInFrames = rnd(1, 40); });
+  const ed = await openEditor(id);
+  await ed.workspace('deliver');
+  await ed.tap(ed.testId('render-preset'));
+  await ed.tap(ed.page.getByRole('option', { name: /^4K/ }));
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  await ed.page.route(/\/api\/v1\/workflows\/executions\/[^/]+\/events$/, async (route) => {
+    await released;
+    await route.continue();
+  });
+  const posts: string[] = [];
+  ed.page.on('response', async (res) => {
+    if (res.request().method() === 'POST' && /\/edit-timelines\/[^/]+\/render$/.test(new URL(res.url()).pathname)) posts.push(await res.text().catch(() => ''));
+  });
+  await ed.tap(ed.testId('render-start'));
+  await expect.poll(() => posts.length, { message: 'the render was requested' }).toBeGreaterThan(0);
+  const started = JSON.parse(posts[0]) as { executionId: string; workflowId: string };
+  try {
+    const row = ed.testId(`render-row-${started.executionId}`);
+    await expect(row.getByTestId('render-cancel'), 'the render is running').toBeVisible({ timeout: 60_000 });
+    await ed.page.waitForTimeout(4_000);
+    release();
+    await expect(row.getByTestId('render-progress-stage'), 'the stage shows although the stream connected after the first event').toBeVisible({ timeout: 3_000 });
+    await ed.tap(row.getByTestId('render-cancel'));
+  } finally {
+    release();
+    await api.request.post(`/api/v1/projects/${seed.projectId}/workflows/${started.workflowId}/executions/${started.executionId}/stop`, { failOnStatusCode: false });
+  }
+});
+
 /** P4-DELIVER-03: after a finished render of THIS revision the ruler shows the render-cache strip and the status bar counts it. */
 test('P4-DELIVER-03 a finished render of this revision shows the ruler render-cache strip', async ({ freshTimeline, openEditor, api, seed }) => {
   runOn('desktop');

@@ -390,6 +390,55 @@ public class AssistantChatControllerTests
     }
 
     [Fact]
+    public async Task ChatStream_NoChatProvider_ClosesTheStreamWithTheNamedRefusal_AndChargesNothing()
+    {
+        using InferenceApiDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        AssistantThread thread = AddThread(db, userId);
+
+        var refusingProvider = new Mock<IAgentChatClientProvider>();
+        refusingProvider
+            .Setup(p => p.GetAsync(It.IsAny<AgentType>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NoProviderException(InferenceProviderCapability.Chat));
+
+        (AssistantChatController controller, MemoryStream body) = CreateController(db, userId, refusingProvider.Object);
+
+        await controller.ChatStream(new AssistantChatRequest(thread.Id, "Hello"), CancellationToken.None);
+
+        List<string> dataLines = ParseDataLines(body);
+        Assert.Contains("[DONE]", dataLines);
+        string errorText = dataLines.Where(l => l != "[DONE]")
+            .Select(l => JsonSerializer.Deserialize<JsonElement>(l))
+            .Single(j => j.GetProperty("type").GetString() == "error")
+            .GetProperty("errorText").GetString()!;
+        Assert.Contains("NO_CHAT_PROVIDER", errorText);
+        Assert.Contains("Add your own key under AI providers.", errorText);
+        Assert.Contains("You were not charged.", errorText);
+        Assert.DoesNotContain("Something went wrong", errorText);
+    }
+
+    [Fact]
+    public async Task ChatStream_NoChatProvider_RecordsNoUsageEventAndLeavesNoAllowanceHold()
+    {
+        using InferenceApiDbContext db = CreateContext();
+        Guid userId = Guid.NewGuid();
+        AssistantThread thread = AddThread(db, userId);
+
+        var refusingProvider = new Mock<IAgentChatClientProvider>();
+        refusingProvider
+            .Setup(p => p.GetAsync(It.IsAny<AgentType>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NoProviderException(InferenceProviderCapability.Chat));
+
+        (AssistantChatController controller, _) = CreateController(db, userId, refusingProvider.Object);
+
+        await controller.ChatStream(new AssistantChatRequest(thread.Id, "Hello"), CancellationToken.None);
+
+        Assert.Empty(db.UsageEvents);
+        Assert.Empty(db.AssistantAllowanceHolds);
+        Assert.Empty(db.CreditLedgerEntries);
+    }
+
+    [Fact]
     public async Task ChatStream_EmitsProposeWorkflowDiffBetweenTextEndAndFinish()
     {
         using InferenceApiDbContext db = CreateContext();
