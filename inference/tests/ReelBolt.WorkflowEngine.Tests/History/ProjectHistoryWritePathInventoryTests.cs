@@ -19,7 +19,7 @@ namespace ReelBolt.WorkflowEngine.Tests.History;
 /// raw S3 dependency): ProjectFilesController (UpdateContent, Move, RenameFolder, Delete, DeleteFolder),
 /// DirectUploadService, UrlImportService, AssistantFileTools, LocalFolderSyncService, CloudSyncService,
 /// GitHubRepositoryPullService, DesignSystemsController. The engine never overwrites or deletes a live
-/// project file key (it writes new rows and keys; VideoCompileStepExecutor removes only output rows).
+/// project file key (it writes new rows and keys; RunTimelinePlanner removes only output rows).
 /// </para>
 /// </summary>
 public class ProjectHistoryWritePathInventoryTests

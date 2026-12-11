@@ -50,7 +50,7 @@ public class PlainSeedCensorGuardTests
                 AgentDefinitionId = Guid.NewGuid(),
                 StepOrder = order,
                 StepType = type,
-                VideoCompileConfigJson = compileJson,
+                PlanConfigJson = compileJson,
                 TimelineRenderConfigJson = renderJson
             };
             Db.WorkflowSteps.Add(step);

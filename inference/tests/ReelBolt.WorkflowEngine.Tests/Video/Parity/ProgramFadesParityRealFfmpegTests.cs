@@ -96,7 +96,7 @@ public class ProgramFadesParityRealFfmpegTests : IDisposable
         Track film = new(Guid.NewGuid(), TrackKind.Video, "V1", null, 64, false, true, false, false, null, [new MediaClip(Guid.NewGuid(), "film", 0, 90, asset)]);
         Track tone = new(Guid.NewGuid(), TrackKind.Audio, "A1", null, 48, false, true, false, false, null, [new MediaClip(Guid.NewGuid(), "film", 0, 90, asset)]);
         EditTimeline doc = new(Guid.NewGuid(), ProjectId, "doc", settings, [film, tone], []);
-        FfmpegVideoToolRunner runner = new(Options.Create(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }),
+        FfmpegVideoToolRunner runner = new(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 },
             NullLogger<FfmpegVideoToolRunner>.Instance);
         string scratch = Path.Combine(_work, "scratch-" + Guid.NewGuid().ToString("N"));
         string output = Path.Combine(_work, "out-" + Guid.NewGuid().ToString("N") + ".mp4");

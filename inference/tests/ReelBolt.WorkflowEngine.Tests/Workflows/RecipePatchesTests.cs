@@ -30,7 +30,7 @@ public class RecipePatchesTests
         IReadOnlyList<string> ids = RecipePatches.Normalize(patches, out _);
         RecipePatchOutcome outcome = RecipePatches.ApplyAll(steps, ids, Agents);
         outcome.Refusal.Should().BeNull();
-        return outcome.Steps!;
+        return RecipeRenders.Collapse(outcome.Steps!).Steps;
     }
 
     private static IReadOnlyList<CreateWorkflowStepRequest> Patch(string key, params string[] patches) =>
@@ -78,7 +78,7 @@ public class RecipePatchesTests
                 StepOrder = step.StepOrder > at ? step.StepOrder - 1 : step.StepOrder,
                 LoopTargetStepOrder = step.LoopTargetStepOrder is { } loop && loop > at ? loop - 1 : step.LoopTargetStepOrder,
                 VideoAnalyzeConfigJson = RemoveMember(step.VideoAnalyzeConfigJson, "emitOverlayOffers"),
-                VideoCompileConfigJson = ShiftMotionPlan(RemoveMember(step.VideoCompileConfigJson, "mediaOverlayPlan"), at),
+                PlanConfigJson = ShiftMotionPlan(RemoveMember(step.PlanConfigJson, "mediaOverlayPlan"), at),
             };
         }
 
@@ -119,13 +119,26 @@ public class RecipePatchesTests
         }
 
         actual.Should().NotBeNull(where);
-        JsonNode.DeepEquals(JsonNode.Parse(actual!), JsonNode.Parse(expected)).Should().BeTrue($"{where}: {actual} vs {expected}");
+        JsonNode.DeepEquals(WithoutPlanFlags(actual!), WithoutPlanFlags(expected)).Should().BeTrue($"{where}: {actual} vs {expected}");
+    }
+
+    private static JsonNode? WithoutPlanFlags(string json)
+    {
+        JsonNode? node = JsonNode.Parse(json);
+        if (node is JsonObject o)
+        {
+            o.Remove("shadowTimeline");
+            o.Remove("shadowOnly");
+        }
+
+        return node;
     }
 
     /// <summary>The patched steps equal the recipe's own steps: agent, type, wiring and every config (the compile step keeps its own label).</summary>
     private static void ShouldEqualRecipe(IReadOnlyList<CreateWorkflowStepRequest> patched, string recipeKey)
     {
-        List<CreateWorkflowStepRequest> recipe = Steps(recipeKey);
+        List<CreateWorkflowStepRequest> recipe = RecipeRenders.Collapse(Steps(recipeKey)).Steps;
+        patched = RecipeRenders.Collapse(patched).Steps;
         patched.Should().HaveCount(recipe.Count);
         for (int i = 0; i < recipe.Count; i++)
         {
@@ -138,10 +151,10 @@ public class RecipePatchesTests
             got.LoopTargetStepOrder.Should().Be(want.LoopTargetStepOrder, at);
             got.AgentInputContextMode.Should().Be(want.AgentInputContextMode, at);
             got.CacheMode.Should().Be(want.CacheMode, at);
-            if (want.StepType != nameof(StepType.VideoCompile))
+            if (want.StepType != nameof(StepType.ResolveRunTimeline))
                 got.Label.Should().Be(want.Label, at);
             Json(got.VideoAnalyzeConfigJson, want.VideoAnalyzeConfigJson, at + " analyze");
-            Json(got.VideoCompileConfigJson, want.VideoCompileConfigJson, at + " compile");
+            Json(got.PlanConfigJson, want.PlanConfigJson, at + " compile");
             Json(got.VoiceoverConfigJson, want.VoiceoverConfigJson, at + " voiceover");
             Json(got.EditRoomConfigJson, want.EditRoomConfigJson, at + " room");
             Json(got.ColorGradeRoomConfigJson, want.ColorGradeRoomConfigJson, at + " grade");
@@ -152,16 +165,16 @@ public class RecipePatchesTests
     public void No_recipe_with_any_patch_puts_a_review_before_the_voice_or_final_cut()
     {
         static bool IsEncodeOnceFinal(CreateWorkflowStepRequest s) =>
-            s.StepType == nameof(StepType.VideoCompile)
-            && s.VideoCompileConfigJson?.Contains("\"encodeStage\":\"Final\"", StringComparison.Ordinal) == true;
+            s.StepType == nameof(StepType.ResolveRunTimeline)
+            && s.PlanConfigJson?.Contains("\"encodeStage\":\"Final\"", StringComparison.Ordinal) == true;
 
-        string[] late = [nameof(StepType.Voiceover), nameof(StepType.VideoCompile), nameof(StepType.AudioGenerate)];
+        string[] late = [nameof(StepType.Voiceover), nameof(StepType.ResolveRunTimeline), nameof(StepType.AudioGenerate)];
         foreach (WorkflowTemplateDefinition template in WorkflowTemplateCatalog.BaseTemplates)
         {
             foreach (string[] patches in RecipePatches.Ids.Select(id => new[] { id }).Append([.. RecipePatches.Ids]))
             {
                 RecipePatchOutcome outcome = RecipePatches.ApplyAll(Steps(template.Key), RecipePatches.Normalize(patches, out _), Agents);
-                IReadOnlyList<CreateWorkflowStepRequest> result = outcome.Refusal is null ? outcome.Steps! : Steps(template.Key);
+                IReadOnlyList<CreateWorkflowStepRequest> result = RecipeRenders.Collapse(outcome.Refusal is null ? outcome.Steps! : Steps(template.Key)).Steps;
                 foreach (CreateWorkflowStepRequest review in result.Where(s => s.StepType == nameof(StepType.ReviewLoop)))
                 {
                     // An encode-once Final-stage compile is deliberately the one cut after the review (it encodes
@@ -226,8 +239,8 @@ public class RecipePatchesTests
         CreateWorkflowStepRequest analyze = steps.Single(s => s.StepType == nameof(StepType.VideoAnalyze));
         JsonNode.Parse(analyze.VideoAnalyzeConfigJson!)!["emitOverlayOffers"]!.GetValue<bool>().Should().BeTrue();
 
-        CreateWorkflowStepRequest compile = steps.Single(s => s.StepType == nameof(StepType.VideoCompile));
-        JsonNode config = JsonNode.Parse(compile.VideoCompileConfigJson!)!;
+        CreateWorkflowStepRequest compile = steps.Single(s => s.StepType == nameof(StepType.ResolveRunTimeline));
+        JsonNode config = JsonNode.Parse(compile.PlanConfigJson!)!;
         config["mediaOverlayPlan"]!["from"]!.GetValue<string>().Should().Be("Step");
         config["mediaOverlayPlan"]!["stepOrder"]!.GetValue<int>().Should().Be(planner.StepOrder);
         // The decision still reads the story editor (step 2), not the inserted planner.
@@ -245,7 +258,7 @@ public class RecipePatchesTests
     public void Patches_are_deterministic_and_input_order_does_not_matter()
     {
         string Shape(IReadOnlyList<CreateWorkflowStepRequest> steps) =>
-            string.Join("|", steps.Select(s => $"{s.StepOrder}:{s.StepType}:{s.Label}:{s.LoopTargetStepOrder}:{s.VideoCompileConfigJson}"));
+            string.Join("|", steps.Select(s => $"{s.StepOrder}:{s.StepType}:{s.Label}:{s.LoopTargetStepOrder}:{s.PlanConfigJson}"));
         Shape(Patch("video-derush-edit", "addMusic", "addGraphics", "addVoiceover"))
             .Should().Be(Shape(Patch("video-derush-edit", "addVoiceover", "addGraphics", "addMusic")));
     }
@@ -256,8 +269,8 @@ public class RecipePatchesTests
         IReadOnlyList<CreateWorkflowStepRequest> steps = Patch("video-derush-edit", "addVoiceover", "addMusic", "addGraphics");
 
         steps.Select(s => s.StepOrder).Should().Equal(Enumerable.Range(1, steps.Count));
-        CreateWorkflowStepRequest compile = steps.Single(s => s.StepType == nameof(StepType.VideoCompile));
-        JsonNode config = JsonNode.Parse(compile.VideoCompileConfigJson!)!;
+        CreateWorkflowStepRequest compile = steps.Single(s => s.StepType == nameof(StepType.ResolveRunTimeline));
+        JsonNode config = JsonNode.Parse(compile.PlanConfigJson!)!;
         int Order(string member) => config[member]!["stepOrder"]!.GetValue<int>();
         int OrderOf(string label) => steps.Single(s => s.Label == label).StepOrder;
 
@@ -314,8 +327,8 @@ public class RecipePatchesTests
         foreach (string patch in new[] { "addVoiceover", "addMusic", "addSfx", "addColorGrade", "addGraphics", "addMediaOverlay" })
         {
             List<CreateWorkflowStepRequest> steps = [.. WithoutOverlay("video-derush-edit")];
-            int compile = steps.FindIndex(s => s.StepType == nameof(StepType.VideoCompile));
-            steps[compile] = steps[compile] with { VideoCompileConfigJson = steps[compile].VideoCompileConfigJson!.Replace("\"version\":1,", "\"version\":1,\"mode\":\"StreamCopy\",") };
+            int compile = steps.FindIndex(s => ReelBolt.Shared.Workflows.RunTimeline.RenderPlanStep.Is(StepType.ResolveRunTimeline, s.PlanConfigJson));
+            steps[compile] = steps[compile] with { PlanConfigJson = steps[compile].PlanConfigJson!.Replace("\"version\":1,", "\"version\":1,\"mode\":\"StreamCopy\",") };
 
             RecipePatches.Apply(patch, steps, Agents).Refusal.Should().Contain("without re-encoding", patch);
         }

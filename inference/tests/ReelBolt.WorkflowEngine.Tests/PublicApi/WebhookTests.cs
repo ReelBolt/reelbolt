@@ -810,7 +810,7 @@ public sealed class WebhookTests
             StepId = Guid.NewGuid(),
             StepResultId = Guid.NewGuid(),
             StepOrder = 2,
-            StepType = "VideoCompile",
+            StepType = nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile),
             StepStatus = "Completed"
         };
 

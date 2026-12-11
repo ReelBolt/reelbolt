@@ -25,6 +25,8 @@ EXPOSE 8080
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
+COPY ["global.json", "nuget.config", "./"]
+COPY ["src/ReelBolt.Engine.Core/ReelBolt.Engine.Core.csproj", "src/ReelBolt.Engine.Core/"]
 COPY ["src/ReelBolt.Shared/ReelBolt.Shared.csproj", "src/ReelBolt.Shared/"]
 COPY ["src/ReelBolt.ImportWorker/ReelBolt.ImportWorker.csproj", "src/ReelBolt.ImportWorker/"]
 RUN dotnet restore "src/ReelBolt.ImportWorker/ReelBolt.ImportWorker.csproj"

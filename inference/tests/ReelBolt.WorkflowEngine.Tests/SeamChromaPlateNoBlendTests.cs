@@ -8,7 +8,7 @@ using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
-using ResolvedSpan = VideoCompileStepExecutor.ResolvedSpan;
+using ResolvedSpan = ResolvedSpan;
 
 /// <summary>
 /// Regression test: found live in the finished alpha launch film, at the cut from the portal
@@ -31,7 +31,7 @@ using ResolvedSpan = VideoCompileStepExecutor.ResolvedSpan;
 /// </summary>
 public class SeamChromaPlateNoBlendTests
 {
-    private static VideoCompileStepConfig Config(VideoTransitionPolicy policy = VideoTransitionPolicy.Auto) => new(
+    private static RunTimelineStepConfig Config(VideoTransitionPolicy policy = VideoTransitionPolicy.Auto) => new(
         Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1,
         TransitionPolicy: policy, MaxTransitionRatioPct: 100);
 
@@ -121,7 +121,7 @@ public class SeamChromaPlateNoBlendTests
             new(0, 5, 0, 5, 0, 0) { SourceIndex = 9 }
         ];
 
-        IReadOnlySet<int> plates = VideoCompileStepExecutor.BuildPlateBearingSpanIndices(
+        IReadOnlySet<int> plates = RunTimelinePlanner.BuildPlateBearingSpanIndices(
             ArtifactWith(Region(sourceIndex: 9, startSec: 0, endSec: 5)), spans);
 
         plates.Should().BeEquivalentTo([1], "only the span from source 9 carries the plate");
@@ -132,7 +132,7 @@ public class SeamChromaPlateNoBlendTests
     {
         List<ResolvedSpan> spans = [new(0, 5, 0, 5, 0, 0) { SourceIndex = 9 }];
 
-        IReadOnlySet<int> plates = VideoCompileStepExecutor.BuildPlateBearingSpanIndices(
+        IReadOnlySet<int> plates = RunTimelinePlanner.BuildPlateBearingSpanIndices(
             ArtifactWith(Region(sourceIndex: 9, startSec: 20, endSec: 25)), spans);
 
         plates.Should().BeEmpty("the plate is in a part of the clip this cut never uses");
@@ -143,6 +143,6 @@ public class SeamChromaPlateNoBlendTests
     {
         List<ResolvedSpan> spans = [new(0, 5, 0, 5, 0, 0) { SourceIndex = 0 }];
 
-        VideoCompileStepExecutor.BuildPlateBearingSpanIndices(ArtifactWith(), spans).Should().BeEmpty();
+        RunTimelinePlanner.BuildPlateBearingSpanIndices(ArtifactWith(), spans).Should().BeEmpty();
     }
 }

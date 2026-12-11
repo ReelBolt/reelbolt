@@ -11,6 +11,7 @@ using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.Apps;
 using Xunit;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
@@ -23,7 +24,65 @@ internal static class RecipeSteps
             .Where(p => typeof(WorkflowStep).GetProperty(p.Name) is { CanWrite: true } t && t.PropertyType == p.PropertyType),
     ];
 
-    public static List<WorkflowStep> Of(WorkflowTemplateDefinition template)
+    /// <summary>
+    /// The shape a workflow made from <paramref name="template"/> was stored in before templates authored their renders: no cut-only resolve
+    /// step and no render, each render plan step a compile with its config as authored. Stored data the legacy converter still reads.
+    /// </summary>
+    public static WorkflowTemplateDefinition Legacy(WorkflowTemplateDefinition template)
+    {
+        List<WorkflowStep> steps = Current(template);
+        Dictionary<Guid, WorkflowTemplateStepDefinition> defs = steps.Select((s, i) => (s.Id, template.Steps[i])).ToDictionary(x => x.Id, x => x.Item2);
+        for (int i = steps.Count - 1; i >= 0; i--)
+        {
+            bool cutBeforePlan = RenderPlanStep.IsCutOnly(steps[i]) && i + 1 < steps.Count && RenderPlanStep.Is(steps[i + 1]);
+            if (steps[i].StepType != StepType.TimelineRender && !cutBeforePlan)
+                continue;
+            if (steps[i].StepType == StepType.TimelineRender && i > 0 && RenderPlanStep.Is(steps[i - 1])
+                && JsonNode.Parse(steps[i].TimelineRenderConfigJson ?? "{}")?["encode"]?["stage"] is JsonValue stage)
+            {
+                JsonObject plan = JsonNode.Parse(steps[i - 1].PlanConfigJson!)!.AsObject();
+                plan["encodeStage"] = stage.GetValue<string>();
+                steps[i - 1].PlanConfigJson = plan.ToJsonString();
+            }
+
+            int order = steps[i].StepOrder;
+            steps.RemoveAt(i);
+            foreach (WorkflowStep step in steps)
+            {
+                StepRenumbering.ShiftReferences(step, order + 1, -1);
+                if (step.StepOrder > order)
+                    step.StepOrder--;
+            }
+        }
+
+        List<WorkflowTemplateStepDefinition> legacy = [];
+        foreach (WorkflowStep step in steps)
+        {
+            WorkflowTemplateStepDefinition def = defs[step.Id] with { };
+            foreach (PropertyInfo p in SharedProperties)
+                p.SetValue(def, typeof(WorkflowStep).GetProperty(p.Name)!.GetValue(step));
+            if (RenderPlanStep.Is(step))
+            {
+                JsonObject config = JsonNode.Parse(step.PlanConfigJson!)!.AsObject();
+                config.Remove("shadowTimeline");
+                config.Remove("shadowOnly");
+                def = def with { StepType = StepType.VideoCompile, PlanConfigJson = config.ToJsonString() };
+            }
+
+            legacy.Add(def with { SelectedPriorStepOrders = step.SelectedPriorStepOrdersJson is { } prior ? JsonSerializer.Deserialize<List<int>>(prior) : null });
+        }
+
+        return template with { Steps = legacy };
+    }
+
+    /// <summary>The template <paramref name="key"/> in its <see cref="Legacy"/> shape, or null.</summary>
+    public static WorkflowTemplateDefinition? LegacyByKey(string key) => WorkflowTemplateCatalog.GetByKey(key) is { } t ? Legacy(t) : null;
+
+    /// <summary>A stored copy of a workflow made from <paramref name="template"/> before templates authored their renders (see <see cref="Legacy"/>).</summary>
+    public static List<WorkflowStep> Of(WorkflowTemplateDefinition template) => Current(Legacy(template));
+
+    /// <summary>A run's own copy of <paramref name="template"/>'s steps as the template authors them today.</summary>
+    public static List<WorkflowStep> Current(WorkflowTemplateDefinition template)
     {
         Guid workflowId = Guid.NewGuid();
         List<WorkflowStep> steps = [];
@@ -62,10 +121,7 @@ internal static class RecipeSteps
 /// </summary>
 public class TimelineRenderBranchRendersTests
 {
-    private static readonly string[] AllEditionKeys = [.. TimelineRenderEditions.Keys];
-
-    private static IEnumerable<WorkflowTemplateDefinition> ShippedRecipes() =>
-        WorkflowTemplateCatalog.GetAll().Concat(AllEditionKeys.Select(k => WorkflowTemplateCatalog.GetEditionByKey(k)!));
+    private static IEnumerable<WorkflowTemplateDefinition> ShippedRecipes() => WorkflowTemplateCatalog.GetAll();
 
     // ---- a reading of the references that does not share the helper's list: any member named ...StepOrder or ...StepOrders ----
 
@@ -150,7 +206,7 @@ public class TimelineRenderBranchRendersTests
             recipes++;
             for (int after = 1; after <= template.Steps.Count; after++)
             {
-                List<WorkflowStep> steps = RecipeSteps.Of(template);
+                List<WorkflowStep> steps = RecipeSteps.Current(template);
                 List<string> before = References(steps);
                 references += before.Count;
                 WorkflowStep marker = new() { Id = Guid.NewGuid(), WorkflowDefinitionId = steps[0].WorkflowDefinitionId, StepType = StepType.TimelineRender };
@@ -181,7 +237,7 @@ public class TimelineRenderBranchRendersTests
             Id = Guid.NewGuid(),
             StepOrder = 3,
             StepType = StepType.VideoCompile,
-            VideoCompileConfigJson = """{"version":1,"decision":{"from":"Step","stepOrder":3},"analysisStepOrder":1,"voiceoverStepOrder":4,"pickupVoiceoverStepOrder":2,"nested":{"deeper":[{"stepOrder":4}]}}""",
+            PlanConfigJson = """{"version":1,"decision":{"from":"Step","stepOrder":3},"analysisStepOrder":1,"voiceoverStepOrder":4,"pickupVoiceoverStepOrder":2,"nested":{"deeper":[{"stepOrder":4}]}}""",
             InputMappingJson = """{"a":"$.x","sourceStepOrder":3}""",
         };
         WorkflowStep team = new() { Id = Guid.NewGuid(), StepOrder = 4, StepType = StepType.Team, TeamConfigJson = """{"leadStepOrder":3,"adviserStepOrders":[1,3],"memberStepOrders":[4]}""" };
@@ -195,7 +251,7 @@ public class TimelineRenderBranchRendersTests
         review.LoopTargetStepOrder.Should().Be(4);
         review.SelectedPriorStepOrdersJson.Should().Be("[1,4,5]");
         compile.StepOrder.Should().Be(4);
-        JsonNode.Parse(compile.VideoCompileConfigJson!)!.ToJsonString().Should().Be(
+        JsonNode.Parse(compile.PlanConfigJson!)!.ToJsonString().Should().Be(
             """{"version":1,"decision":{"from":"Step","stepOrder":4},"analysisStepOrder":1,"voiceoverStepOrder":5,"pickupVoiceoverStepOrder":2,"nested":{"deeper":[{"stepOrder":5}]}}""");
         compile.InputMappingJson.Should().Be("""{"a":"$.x","sourceStepOrder":4}""");
         team.TeamConfigJson.Should().Be("""{"leadStepOrder":4,"adviserStepOrders":[1,4],"memberStepOrders":[5]}""");
@@ -227,6 +283,7 @@ public class TimelineRenderBranchRendersTests
         Assembly[] engineAssemblies =
         [
             typeof(WorkflowStep).Assembly,
+            typeof(TimelineRenderStepConfig).Assembly,
             typeof(ReelBolt.WorkflowEngine.Execution.StepExecutors.TimelineRenderStepExecutor).Assembly,
             typeof(ReelBolt.Inference.Api.Controllers.WorkflowsController).Assembly,
         ];
@@ -246,7 +303,7 @@ public class TimelineRenderBranchRendersTests
                 IEnumerable<Type> parts = pt.IsArray ? [pt.GetElementType()!] : pt.IsGenericType ? pt.GetGenericArguments() : [pt];
                 foreach (Type part in parts.Select(x => Nullable.GetUnderlyingType(x) ?? x))
                 {
-                    if (Ours(part.Assembly) && (part.IsClass || (part.IsValueType && !part.IsEnum && !part.IsPrimitive)) && part != typeof(string))
+                    if (Ours(part.Assembly) && part.Namespace != "ReelBolt.Shared.Data.Models" && (part.IsClass || (part.IsValueType && !part.IsEnum && !part.IsPrimitive)) && part != typeof(string))
                         pending.Push(part);
                 }
             }
@@ -273,30 +330,30 @@ public class TimelineRenderBranchRendersTests
         "VoiceoverStepConfig.MaxPronunciationEntries", "VideoGenerateStepConfig.DurationSeconds",
         "VideoGenerateStepConfig.Takes", "VideoGenerateStepConfig.MaxClips", "VideoGenerateStepConfig.PollIntervalSeconds",
         "VideoGenerateStepConfig.TimeoutSeconds", "VideoGenerateStepConfig.ConformFps", "VideoGenerateStepConfig.ConformHeight",
-        "VideoEnhanceStepConfig.MaxSourceSeconds", "VideoEnhanceStepConfig.UpscaleFactor", "VideoEnhanceStepConfig.TargetHeight",
+        "VideoSourceRef.TimelineRevision", "VideoEnhanceStepConfig.MaxSourceSeconds", "VideoEnhanceStepConfig.UpscaleFactor", "VideoEnhanceStepConfig.TargetHeight",
         "VideoEnhanceStepConfig.FrameMultiplier", "VideoEnhanceStepConfig.ShutterAngle", "VideoEnhanceStepConfig.SourceWidth",
-        "VideoEnhanceStepConfig.SourceHeight", "VideoCompileStepConfig.Version", "VideoCompileStepConfig.PrePaddingMs",
-        "VideoCompileStepConfig.PostPaddingMs", "VideoCompileStepConfig.MinSegmentMs", "VideoCompileStepConfig.MaxSegments",
-        "VideoCompileStepConfig.Crf", "VideoCompileStepConfig.MaxOverlays", "VideoCompileStepConfig.OverlayShortMs",
-        "VideoCompileStepConfig.OverlayMediumMs", "VideoCompileStepConfig.OverlayHoldMs", "VideoCompileStepConfig.OverlayFadeMs",
-        "VideoCompileStepConfig.OverlayFontSizePct", "VideoCompileStepConfig.OverlayBoxHeightPct", "VideoCompileStepConfig.OverlayBoxWidthPct",
-        "VideoCompileStepConfig.MaxOverlayTextChars", "VideoCompileStepConfig.MaxOverlaySubtextChars", "VideoCompileStepConfig.MusicFadeInMs",
-        "VideoCompileStepConfig.MusicFadeOutMs", "VideoCompileStepConfig.MusicBedQuietDb", "VideoCompileStepConfig.MusicBedBalancedDb",
-        "VideoCompileStepConfig.MusicBedFeatureDb", "VideoCompileStepConfig.MusicDuckLightDb", "VideoCompileStepConfig.MusicDuckNormalDb",
-        "VideoCompileStepConfig.MusicDuckHeavyDb", "VideoCompileStepConfig.MusicDuckRampMs", "VideoCompileStepConfig.MinMusicLiftWindowMs",
-        "VideoCompileStepConfig.MaxMusicLiftWindows", "VideoCompileStepConfig.MusicLiftMergeMs", "VideoCompileStepConfig.ProgramFadeInMs",
-        "VideoCompileStepConfig.ProgramFadeOutMs", "VideoCompileStepConfig.ProgramAudioFadeInMs", "VideoCompileStepConfig.ProgramAudioFadeOutMs",
-        "VideoCompileStepConfig.AudioSeamRampMs", "VideoCompileStepConfig.SoftCutMs", "VideoCompileStepConfig.DissolveMs",
-        "VideoCompileStepConfig.DipToBlackMs", "VideoCompileStepConfig.DipCutMs", "VideoCompileStepConfig.MaxTransitionMs",
-        "VideoCompileStepConfig.MaxTransitionRatioPct", "VideoCompileStepConfig.MaxTransitionSegments", "VideoCompileStepConfig.SectionBreakGapMs",
-        "VideoCompileStepConfig.MaxInserts", "VideoCompileStepConfig.MaxInsertExprKeyframes", "VideoCompileStepConfig.MaxInsertMeshCells",
-        "VideoCompileStepConfig.MaxSfxCues", "VideoCompileStepConfig.SfxSubtleDb", "VideoCompileStepConfig.SfxNormalDb",
-        "VideoCompileStepConfig.SfxStrongDb", "VideoCompileStepConfig.SfxLeadMs", "VideoCompileStepConfig.SfxLagMs",
-        "VideoCompileStepConfig.SfxFadeOutMs", "VideoCompileStepConfig.MaxGeneratedClips", "VideoCompileStepConfig.CaptionFontSizePct",
-        "VideoCompileStepConfig.CaptionMaxCharsPerCue", "VideoCompileStepConfig.MaxCaptionCues", "VideoCompileStepConfig.VoiceoverDuckDb",
-        "VideoCompileStepConfig.VoiceoverDuckRampMs", "VideoCompileStepConfig.MaxSeamBridgeMs", "VideoCompileStepConfig.TargetDurationSec",
-        "VideoCompileStepConfig.InsertAudioGainDb", "VideoCompileStepConfig.SourceFits", "VideoCompileStepConfig.MaxMediaOverlays",
-        "VideoCompileStepConfig.SourceInputProfiles", "VideoCompileStepConfig.VideoBitrateKbps", "VideoCompileStepConfig.MaxMotionCues",
+        "VideoEnhanceStepConfig.SourceHeight", "RunTimelineStepConfig.Version", "RunTimelineStepConfig.PrePaddingMs",
+        "RunTimelineStepConfig.PostPaddingMs", "RunTimelineStepConfig.MinSegmentMs", "RunTimelineStepConfig.MaxSegments",
+        "RunTimelineStepConfig.Crf", "RunTimelineStepConfig.MaxOverlays", "RunTimelineStepConfig.OverlayShortMs",
+        "RunTimelineStepConfig.OverlayMediumMs", "RunTimelineStepConfig.OverlayHoldMs", "RunTimelineStepConfig.OverlayFadeMs",
+        "RunTimelineStepConfig.OverlayFontSizePct", "RunTimelineStepConfig.OverlayBoxHeightPct", "RunTimelineStepConfig.OverlayBoxWidthPct",
+        "RunTimelineStepConfig.MaxOverlayTextChars", "RunTimelineStepConfig.MaxOverlaySubtextChars", "RunTimelineStepConfig.MusicFadeInMs",
+        "RunTimelineStepConfig.MusicFadeOutMs", "RunTimelineStepConfig.MusicBedQuietDb", "RunTimelineStepConfig.MusicBedBalancedDb",
+        "RunTimelineStepConfig.MusicBedFeatureDb", "RunTimelineStepConfig.MusicDuckLightDb", "RunTimelineStepConfig.MusicDuckNormalDb",
+        "RunTimelineStepConfig.MusicDuckHeavyDb", "RunTimelineStepConfig.MusicDuckRampMs", "RunTimelineStepConfig.MinMusicLiftWindowMs",
+        "RunTimelineStepConfig.MaxMusicLiftWindows", "RunTimelineStepConfig.MusicLiftMergeMs", "RunTimelineStepConfig.ProgramFadeInMs",
+        "RunTimelineStepConfig.ProgramFadeOutMs", "RunTimelineStepConfig.ProgramAudioFadeInMs", "RunTimelineStepConfig.ProgramAudioFadeOutMs",
+        "RunTimelineStepConfig.AudioSeamRampMs", "RunTimelineStepConfig.SoftCutMs", "RunTimelineStepConfig.DissolveMs",
+        "RunTimelineStepConfig.DipToBlackMs", "RunTimelineStepConfig.DipCutMs", "RunTimelineStepConfig.MaxTransitionMs",
+        "RunTimelineStepConfig.MaxTransitionRatioPct", "RunTimelineStepConfig.MaxTransitionSegments", "RunTimelineStepConfig.SectionBreakGapMs",
+        "RunTimelineStepConfig.MaxInserts", "RunTimelineStepConfig.MaxInsertExprKeyframes", "RunTimelineStepConfig.MaxInsertMeshCells",
+        "RunTimelineStepConfig.MaxSfxCues", "RunTimelineStepConfig.SfxSubtleDb", "RunTimelineStepConfig.SfxNormalDb",
+        "RunTimelineStepConfig.SfxStrongDb", "RunTimelineStepConfig.SfxLeadMs", "RunTimelineStepConfig.SfxLagMs",
+        "RunTimelineStepConfig.SfxFadeOutMs", "RunTimelineStepConfig.MaxGeneratedClips", "RunTimelineStepConfig.CaptionFontSizePct",
+        "RunTimelineStepConfig.CaptionMaxCharsPerCue", "RunTimelineStepConfig.MaxCaptionCues", "RunTimelineStepConfig.VoiceoverDuckDb",
+        "RunTimelineStepConfig.VoiceoverDuckRampMs", "RunTimelineStepConfig.MaxSeamBridgeMs", "RunTimelineStepConfig.TargetDurationSec",
+        "RunTimelineStepConfig.InsertAudioGainDb", "RunTimelineStepConfig.SourceFits", "RunTimelineStepConfig.MaxMediaOverlays",
+        "RunTimelineStepConfig.SourceInputProfiles", "RunTimelineStepConfig.VideoBitrateKbps", "RunTimelineStepConfig.MaxMotionCues",
         "SilencePolicy.MinSilenceMs", "SilencePolicy.PadMs", "SilencePolicy.MaxGapMs",
         "FollowSubjectRequest.SourceIndex", "VideoMediaOverlay.OpacityPercent", "VideoReframe.SourceIndex",
         "VideoInsertContentAssignment.SourceIndex", "VideoAnalyzeStepConfig.Version", "VideoAnalyzeStepConfig.MinSilenceMs",
@@ -447,7 +504,7 @@ public class TimelineRenderBranchRendersTests
         edit?.Invoke(run);
         List<WorkflowStep> before = [.. run.Select(Copy)];
         NewEngine.Assessment assessment = NewEngine.Assess(VideoAppTemplates.LanguagesKey, run);
-        if (assessment.Supported)
+        if (assessment.EditionKey is not null)
             NewEngine.Apply(assessment, run, Guid.NewGuid()).Should().BeTrue();
         return (assessment, run, before);
     }
@@ -516,20 +573,21 @@ public class TimelineRenderBranchRendersTests
         NewEngine.CoveredKeys.Should().Contain(VideoAppTemplates.LanguagesKey);
         (NewEngine.Assessment assessment, List<WorkflowStep> run, List<WorkflowStep> before) = Applied();
 
-        assessment.Supported.Should().BeTrue();
-        assessment.EditionKey.Should().Be(VideoAppTemplates.LanguagesTimelineKey);
-        run.Should().HaveCount(before.Count + 3 + run.Count(s => s.StepType == StepType.VideoCompile));
+        assessment.UnreadableConfig.Should().BeFalse();
+        assessment.EditionKey.Should().Be(VideoAppTemplates.LanguagesKey);
+        run.Should().HaveCount(before.Count + 3 + run.Count(s => RenderPlanStep.Is(s)));
         run.Select(s => s.StepOrder).Should().Equal(Enumerable.Range(1, run.Count));
         for (int i = 0; i < run.Count; i++)
         {
-            if (run[i].StepType == StepType.VideoCompile)
+            if (RenderPlanStep.Is(run[i]))
                 run[i + 1].StepType.Should().Be(StepType.TimelineRender, "the render is directly after its compile");
         }
 
         run.Count(s => s.StepType == StepType.TimelineRender).Should().Be(3);
         NewEngine.RunsOnNewEngine(run).Should().BeTrue();
-        run.Where(s => s.StepType == StepType.VideoCompile).Should().OnlyContain(s => JsonNode.Parse(s.VideoCompileConfigJson!)!["shadowOnly"]!.GetValue<bool>());
-        WorkflowTemplateCatalog.GetByKey(VideoAppTemplates.LanguagesKey)!.Steps.Should().OnlyContain(s => s.StepType != StepType.TimelineRender, "the catalogue recipe is never edited");
+        run.Where(s => RenderPlanStep.Is(s)).Should().OnlyContain(s => JsonNode.Parse(s.PlanConfigJson!)!["shadowOnly"]!.GetValue<bool>());
+        run.Should().NotContain(s => s.StepType == StepType.VideoCompile);
+        RecipeSteps.LegacyByKey(VideoAppTemplates.LanguagesKey)!.Steps.Should().OnlyContain(s => s.StepType != StepType.TimelineRender, "the catalogue recipe is never edited");
     }
 
     [Fact]
@@ -540,8 +598,8 @@ public class TimelineRenderBranchRendersTests
         {
             List<WorkflowStep> path = Walk(run, label => label == "Dub?" ? dub : translate);
 
-            path.Where(s => s.StepType == StepType.VideoCompile).Select(s => s.Label).Should().Equal([compileLabel], name);
-            WorkflowStep compile = path.Single(s => s.StepType == StepType.VideoCompile);
+            path.Where(s => RenderPlanStep.Is(s)).Select(s => s.Label).Should().Equal([compileLabel], name);
+            WorkflowStep compile = path.Single(s => RenderPlanStep.Is(s));
             List<WorkflowStep> renders = [.. path.Where(s => s.StepType == StepType.TimelineRender)];
             renders.Should().HaveCount(1, name);
             renders[0].StepOrder.Should().Be(compile.StepOrder + 1, $"{name}: the render of this branch's own compile");
@@ -618,9 +676,9 @@ public class TimelineRenderBranchRendersTests
                 && p.Name is not (nameof(WorkflowStep.LoopTargetStepOrder) or nameof(WorkflowStep.TrueBranchStepOrder) or nameof(WorkflowStep.FalseBranchStepOrder) or nameof(WorkflowStep.SelectedPriorStepOrdersJson))
                 && p.PropertyType != typeof(WorkflowDefinition) && p.PropertyType != typeof(AgentDefinition) && !typeof(ICollection<WorkflowStepResult>).IsAssignableFrom(p.PropertyType)))
             {
-                object? value = p.GetValue(s);
+                object? value = p.Name == nameof(WorkflowStep.StepType) ? (RenderPlanStep.Is(s) ? StepType.VideoCompile : s.StepType) : p.GetValue(s);
                 if (value is string text && p.Name.EndsWith("Json", StringComparison.Ordinal) && text.TrimStart().StartsWith('{'))
-                    value = Strip(JsonNode.Parse(text), s.StepType == StepType.VideoCompile)?.ToJsonString();
+                    value = Strip(JsonNode.Parse(text), NewEngine.IsStoredCompile(s))?.ToJsonString();
                 parts.Add($"{p.Name}={value}");
             }
 
@@ -640,85 +698,16 @@ public class TimelineRenderBranchRendersTests
         // The renders carry the edition's render settings and nothing else of the edition.
         foreach (WorkflowStep render in run.Where(s => s.StepType == StepType.TimelineRender))
         {
-            render.VideoCompileConfigJson.Should().BeNull();
+            render.PlanConfigJson.Should().BeNull();
             render.VoiceoverConfigJson.Should().BeNull();
             render.VideoGenerateConfigJson.Should().BeNull();
         }
-    }
-
-    // ---- the single-render editions are exactly what they were ----
-
-    /// <summary>The Apply this change replaces, as it was: shadow the compiles when the edition does, then add the edition's last step after the highest order.</summary>
-    private static bool LegacyApply(NewEngine.Assessment assessment, IList<WorkflowStep> steps, Guid renderAgentId)
-    {
-        if (assessment.EditionKey is not { } key || WorkflowTemplateCatalog.GetEditionByKey(key) is not { } edition || steps.Count == 0)
-            return false;
-        WorkflowTemplateStepDefinition render = edition.Steps[^1];
-        bool shadow = edition.Steps.Any(s => s.StepType == StepType.VideoCompile
-            && s.VideoCompileConfigJson is { } json && JsonNode.Parse(json)?["shadowOnly"]?.GetValue<bool>() == true);
-        if (shadow)
-        {
-            foreach (WorkflowStep step in steps.Where(s => s.StepType == StepType.VideoCompile))
-            {
-                JsonObject config = JsonNode.Parse(step.VideoCompileConfigJson ?? "{}")!.AsObject();
-                config["shadowTimeline"] = true;
-                config["shadowOnly"] = true;
-                step.VideoCompileConfigJson = config.ToJsonString();
-            }
-        }
-
-        NewEngine.AddResolveSteps(steps);
-        steps.Add(new WorkflowStep
-        {
-            Id = Guid.NewGuid(),
-            WorkflowDefinitionId = steps[0].WorkflowDefinitionId,
-            AgentDefinitionId = renderAgentId,
-            StepOrder = steps.Max(s => s.StepOrder) + 1,
-            Label = render.Label,
-            StepType = StepType.TimelineRender,
-            TimelineRenderConfigJson = render.TimelineRenderConfigJson,
-        });
-        return true;
     }
 
     private static string Record(WorkflowStep s) => string.Join("|", typeof(WorkflowStep).GetProperties()
         .Where(p => p.CanWrite && p.Name != nameof(WorkflowStep.Id) && p.PropertyType != typeof(WorkflowDefinition) && p.PropertyType != typeof(AgentDefinition)
             && !typeof(ICollection<WorkflowStepResult>).IsAssignableFrom(p.PropertyType))
         .Select(p => $"{p.Name}={p.GetValue(s)}"));
-
-    [Theory]
-    [InlineData("video-sound-effects")]
-    [InlineData("video-subtitles")]
-    [InlineData("lean-context-promo")]
-    [InlineData("quick-win-promo")]
-    [InlineData("quick-win-promo-ds")]
-    [InlineData("quick-win-promo-plates")]
-    [InlineData("quick-win-promo-plates-ds")]
-    public void A_single_render_edition_gives_exactly_the_result_it_gave_before(string key)
-    {
-        List<WorkflowStep> now = RecipeSteps.Of(key);
-        List<WorkflowStep> then = [.. now.Select(Copy)];
-        Guid agent = Guid.NewGuid();
-        NewEngine.Assessment assessment = NewEngine.Assess(key, now);
-        assessment.Supported.Should().BeTrue();
-
-        NewEngine.Apply(assessment, now, agent).Should().BeTrue();
-        LegacyApply(assessment, then, agent).Should().BeTrue();
-
-        now.Select(Record).Should().Equal(then.Select(Record), "every step, the added render included, is what it was");
-    }
-
-    [Fact]
-    public void Off_the_switch_changes_nothing_languages_is_started_as_it_always_was()
-    {
-        List<WorkflowStep> run = RecipeSteps.Of(VideoAppTemplates.LanguagesKey);
-        List<string> before = [.. run.Select(Record)];
-
-        NewEngine.CheckStart(false, false, VideoAppTemplates.LanguagesKey, run).Should().BeNull();
-        NewEngine.UsesNewEngineSteps(run).Should().BeFalse();
-
-        run.Select(Record).Should().Equal(before);
-    }
 
     // ---- an edited recipe is judged by what it now is ----
 
@@ -727,52 +716,58 @@ public class TimelineRenderBranchRendersTests
     {
         (NewEngine.Assessment assessment, List<WorkflowStep> run, _) = Applied(r => r.Add(new WorkflowStep { StepOrder = 99, StepType = StepType.EditRoom, WorkflowDefinitionId = r[0].WorkflowDefinitionId }));
 
-        assessment.Supported.Should().BeTrue();
+        assessment.UnreadableConfig.Should().BeFalse();
         assessment.Custom.Should().BeTrue();
         run.Should().Contain(s => s.StepType == StepType.EditRoom, "a room stays a decision source");
-        run.Count(s => s.StepType == StepType.TimelineRender).Should().Be(run.Count(s => s.StepType == StepType.VideoCompile));
+        run.Count(s => s.StepType == StepType.TimelineRender).Should().Be(run.Count(s => RenderPlanStep.Is(s)));
     }
 
     [Fact]
-    public void An_edited_languages_recipe_where_two_compiles_can_run_one_after_the_other_is_refused_by_name()
+    public void An_edited_languages_recipe_where_two_compiles_can_run_one_after_the_other_converts_with_a_render_scoped_to_each()
     {
-        // The plain branch no longer finishes after its film: it runs on into the translated branch's compile.
         List<WorkflowStep> edited = RecipeSteps.Of(VideoAppTemplates.LanguagesKey);
         edited.First(s => s.StepType == StepType.Conditional && s.TrueBranchStepOrder == "end").TrueBranchStepOrder = null;
 
-        NewEngine.Assessment refused = NewEngine.Assess(VideoAppTemplates.LanguagesKey, edited);
+        NewEngine.Assessment assessment = NewEngine.Assess(VideoAppTemplates.LanguagesKey, edited);
 
-        refused.Supported.Should().BeFalse();
-        refused.UncoveredStep.Should().Be(StepType.VideoCompile);
-        NewEngine.CheckStart(true, false, VideoAppTemplates.LanguagesKey, edited)!.Code.Should().Be(NewEngine.RefusalCode);
-        NewEngine.CheckStart(true, false, VideoAppTemplates.LanguagesKey, edited)!.Message.Should().Contain("video edit step");
+        assessment.UnreadableConfig.Should().BeFalse();
+        NewEngine.CheckStart(false, VideoAppTemplates.LanguagesKey, edited).Should().BeNull();
+        NewEngine.Apply(assessment, edited, Guid.NewGuid()).Should().BeTrue();
+        edited.Where(s => s.StepType == StepType.TimelineRender).Should().OnlyContain(s => JsonNode.Parse(s.TimelineRenderConfigJson!)!["scopeStepIds"] != null);
     }
 
     [Fact]
-    public void An_edited_languages_recipe_with_a_branch_that_jumps_over_a_compiles_render_is_refused()
+    public void An_edited_languages_recipe_with_a_branch_that_jumps_over_a_compiles_render_converts_and_the_jump_skips_the_pair()
     {
         List<WorkflowStep> edited = RecipeSteps.Of(VideoAppTemplates.LanguagesKey);
         WorkflowStep plain = ByLabel(edited, "Burn in the subtitles");
         ByLabel(edited, "Translate?").FalseBranchStepOrder = (plain.StepOrder + 1).ToString();
 
-        NewEngine.Assess(VideoAppTemplates.LanguagesKey, edited).Supported.Should().BeFalse();
+        NewEngine.Assessment assessment = NewEngine.Assess(VideoAppTemplates.LanguagesKey, edited);
+
+        assessment.UnreadableConfig.Should().BeFalse();
+        NewEngine.Apply(assessment, edited, Guid.NewGuid()).Should().BeTrue();
+        WorkflowStep convertedPlain = ByLabel(edited, "Burn in the subtitles");
+        WorkflowStep jump = ByLabel(edited, "Translate?");
+        int target = int.Parse(jump.FalseBranchStepOrder!);
+        target.Should().Be(convertedPlain.StepOrder + 2, "the jump lands after the compile's render, exactly as it landed after the compile");
     }
 
     [Fact]
     public void A_shipped_languages_recipe_passes_the_start_check_with_the_switch_on_and_an_edit_that_keeps_its_shape_still_does()
     {
         List<WorkflowStep> run = RecipeSteps.Of(VideoAppTemplates.LanguagesKey);
-        NewEngine.CheckStart(true, false, VideoAppTemplates.LanguagesKey, run).Should().BeNull();
+        NewEngine.CheckStart(false, VideoAppTemplates.LanguagesKey, run).Should().BeNull();
 
         ByLabel(run, "Review edit quality").MinScore = 7;
-        NewEngine.Assess(VideoAppTemplates.LanguagesKey, run).Supported.Should().BeTrue();
+        NewEngine.Assess(VideoAppTemplates.LanguagesKey, run).UnreadableConfig.Should().BeFalse();
     }
 
     // ---- the promo shadow write is for the promo chain only ----
 
     private static ReelBolt.WorkflowEngine.Execution.StepExecutionContext ContextOf(string key)
     {
-        WorkflowTemplateDefinition template = WorkflowTemplateCatalog.GetByKey(key)!;
+        WorkflowTemplateDefinition template = RecipeSteps.Legacy(WorkflowTemplateCatalog.GetByKey(key)!);
         List<WorkflowStep> steps = RecipeSteps.Of(template);
         for (int i = 0; i < steps.Count; i++)
             steps[i].AgentDefinition = new AgentDefinition { AgentType = template.Steps[i].AgentType };
@@ -805,16 +800,16 @@ public class TimelineRenderBranchRendersTests
     // ---- Apply refuses what Assess refuses; an edited promo without its scriptwriter or author ----
 
     [Fact]
-    public void Applying_a_shape_it_was_not_assessed_for_is_refused_with_the_code_assess_gives_and_changes_nothing()
+    public void Applying_an_assessment_to_steps_that_lost_a_compile_is_refused_and_changes_nothing()
     {
         List<WorkflowStep> edited = RecipeSteps.Of(VideoAppTemplates.LanguagesKey);
-        edited.First(s => s.StepType == StepType.Conditional && s.TrueBranchStepOrder == "end").TrueBranchStepOrder = null;
+        edited.Remove(ByLabel(edited, "Burn in the subtitles"));
         List<string> before = [.. edited.Select(Record)];
         NewEngine.Assessment shipped = NewEngine.Assess(VideoAppTemplates.LanguagesKey, RecipeSteps.Of(VideoAppTemplates.LanguagesKey));
 
         Action apply = () => NewEngine.Apply(shipped, edited, Guid.NewGuid());
 
-        apply.Should().Throw<NewEngineNotSupportedException>().Which.Code.Should().Be(NewEngine.RefusalCode);
+        apply.Should().Throw<NewEngineNotSupportedException>().Which.Code.Should().Be(NewEngine.RecipeShapeCode);
         edited.Select(Record).Should().Equal(before, "nothing was shadowed or inserted");
     }
 
@@ -826,29 +821,29 @@ public class TimelineRenderBranchRendersTests
     [InlineData("lean-context-promo", AgentType.AuthorAgent)]
     [InlineData("quick-win-promo", AgentType.ScriptwriterAgent)]
     [InlineData("quick-win-promo-plates", AgentType.AuthorAgent)]
-    public void An_edited_covered_promo_without_its_scriptwriter_or_author_is_refused_by_name(string key, AgentType missing)
+    public void An_edited_covered_promo_without_its_scriptwriter_or_author_is_refused_naming_the_missing_step(string key, AgentType missing)
     {
-        WorkflowTemplateDefinition template = WorkflowTemplateCatalog.GetByKey(key)!;
+        WorkflowTemplateDefinition template = RecipeSteps.Legacy(WorkflowTemplateCatalog.GetByKey(key)!);
         List<WorkflowStep> steps = RecipeSteps.Of(template);
         Dictionary<Guid, AgentType> agents = AgentsOf(template, steps);
 
-        NewEngine.Assess(key, steps, agents).Supported.Should().BeTrue("the shipped promo has both");
+        NewEngine.Assess(key, steps, agents).UnreadableConfig.Should().BeFalse("the shipped promo has both");
 
         foreach (WorkflowStep step in steps.Where(s => agents[s.AgentDefinitionId] == missing))
             agents[step.AgentDefinitionId] = AgentType.VideoTransform;
         NewEngine.Assessment refused = NewEngine.Assess(key, steps, agents);
 
-        refused.Supported.Should().BeFalse();
-        refused.UncoveredStep.Should().Be(StepType.Agent);
-        NewEngine.RefusalMessage(StepType.Agent).Should().Contain("script or author step");
+        refused.EditionKey.Should().BeNull();
+        refused.MissingPlanStep.Should().Be(missing == AgentType.ScriptwriterAgent ? "scriptwriter step" : "author step");
+        NewEngine.CheckStart(false, key, steps, agents)!.Code.Should().Be(NewEngine.PlanMissingCode);
     }
 
     [Fact]
     public void A_recipe_that_is_not_a_promo_is_not_asked_for_a_scriptwriter_or_author()
     {
-        WorkflowTemplateDefinition template = WorkflowTemplateCatalog.GetByKey(VideoAppTemplates.LanguagesKey)!;
+        WorkflowTemplateDefinition template = RecipeSteps.Legacy(WorkflowTemplateCatalog.GetByKey(VideoAppTemplates.LanguagesKey)!);
         List<WorkflowStep> steps = RecipeSteps.Of(template);
 
-        NewEngine.Assess(VideoAppTemplates.LanguagesKey, steps, AgentsOf(template, steps)).Supported.Should().BeTrue();
+        NewEngine.Assess(VideoAppTemplates.LanguagesKey, steps, AgentsOf(template, steps)).UnreadableConfig.Should().BeFalse();
     }
 }

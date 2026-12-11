@@ -420,7 +420,7 @@ public sealed class FfmpegPlacementStillGrabber : IPlacementStillGrabber
                 StepId: context.Step.Id,
                 StepOrder: context.Step.StepOrder,
                 // Inert: RunnerEligible is false, so the selector answers Local before it reads the job type.
-                JobType: RunnerJobType.VideoCompile,
+                JobType: RunnerJobType.MediaProcess,
                 Purpose: $"graphics.placement-stills:{context.Step.StepOrder.ToString(CultureInfo.InvariantCulture)}",
                 Iteration: context.IterationCount,
                 RunnerEligible: false),

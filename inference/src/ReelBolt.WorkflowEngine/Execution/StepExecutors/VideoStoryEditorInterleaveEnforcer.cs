@@ -153,7 +153,7 @@ internal static class VideoStoryEditorInterleaveEnforcer
     /// </summary>
     internal static string? FindInvertedSpan(VideoAnalysisArtifact artifact, VideoEditDecisionOutput decision)
     {
-        Dictionary<string, (double Start, double End, int SourceIndex)> times = VideoCompileStepExecutor.BuildIdTimeIndex(artifact);
+        Dictionary<string, (double Start, double End, int SourceIndex)> times = RunTimelinePlanner.BuildIdTimeIndex(artifact);
         foreach (VideoEditKeepSpan span in decision.Keep ?? [])
         {
             if (!times.TryGetValue(span.FromId, out var from) || !times.TryGetValue(span.ToId, out var to) || from.SourceIndex != to.SourceIndex)

@@ -14,7 +14,7 @@ namespace ReelBolt.WorkflowEngine.Agents.Production;
 /// has no numeric or time-bearing property at all (guarded by
 /// <c>VideoEditDecisionOutputInvariantTests</c>), so this agent is physically incapable of
 /// emitting a timestamp — it can only choose among the opaque ids it was actually shown.
-/// Resolving those ids to frame-accurate times is <c>VideoCompileStepExecutor</c>'s job alone.
+/// Resolving those ids to frame-accurate times is <c>RunTimelinePlanner</c>'s job alone.
 /// </summary>
 public class VideoStoryEditorAgent : ReelBoltAgentBase
 {

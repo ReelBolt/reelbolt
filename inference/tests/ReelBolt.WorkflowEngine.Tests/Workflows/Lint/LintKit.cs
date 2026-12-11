@@ -41,7 +41,7 @@ internal static class LintKit
         switch (type)
         {
             case StepType.Voiceover: step.VoiceoverConfigJson = configJson; break;
-            case StepType.VideoCompile: step.VideoCompileConfigJson = configJson; break;
+            case StepType.ResolveRunTimeline: step.PlanConfigJson = configJson; break;
             case StepType.VideoAnalyze: step.VideoAnalyzeConfigJson = configJson; break;
             case StepType.VideoGenerate: step.VideoGenerateConfigJson = configJson; break;
             case StepType.AudioGenerate: step.AudioGenerateConfigJson = configJson; break;
@@ -56,7 +56,21 @@ internal static class LintKit
 
     public static WorkflowStep Voiceover(int order, string configJson) => Of(order, StepType.Voiceover, configJson);
 
-    public static WorkflowStep Compile(int order, string configJson) => Of(order, StepType.VideoCompile, configJson);
+    public static WorkflowStep Compile(int order, string configJson) => Of(order, StepType.ResolveRunTimeline, PlanConfig(configJson));
+
+    private static string PlanConfig(string configJson)
+    {
+        try
+        {
+            System.Text.Json.Nodes.JsonObject config = System.Text.Json.Nodes.JsonNode.Parse(configJson) as System.Text.Json.Nodes.JsonObject ?? new System.Text.Json.Nodes.JsonObject();
+            config["shadowOnly"] = true;
+            return config.ToJsonString();
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return configJson;
+        }
+    }
 
     public static WorkflowStep ReviewLoopAt(int order, int? target) => Of(order, StepType.ReviewLoop, null, target, AgentType.ReviewAgent);
 
@@ -192,7 +206,7 @@ internal static class LintKit
                 FalseBranchStepOrder = s.FalseBranchStepOrder,
                 ExtractConfigJson = s.ExtractConfigJson,
                 VideoAnalyzeConfigJson = s.VideoAnalyzeConfigJson,
-                VideoCompileConfigJson = s.VideoCompileConfigJson,
+                PlanConfigJson = s.PlanConfigJson,
                 EditRoomConfigJson = s.EditRoomConfigJson,
                 GraphicsRoomConfigJson = s.GraphicsRoomConfigJson,
                 ColorGradeRoomConfigJson = s.ColorGradeRoomConfigJson,

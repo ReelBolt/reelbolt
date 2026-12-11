@@ -816,8 +816,8 @@ public sealed class McpTimelineEndToEndProofTests : IDisposable
             CompileTimeoutSeconds = 180,
             FontFilePath = "/fonts/missing.ttf"
         });
-        FfmpegVideoToolRunner runner = new(options, NullLogger<FfmpegVideoToolRunner>.Instance);
-        FfprobeMediaProbe probe = new(runner, options, NullLogger<FfprobeMediaProbe>.Instance);
+        FfmpegVideoToolRunner runner = new(options.Value, NullLogger<FfmpegVideoToolRunner>.Instance);
+        FfprobeMediaProbe probe = new(runner, options.Value, NullLogger<FfprobeMediaProbe>.Instance);
         TimelineRenderStepExecutor executor = new(runner, probe, workspace.Object, options, scopeFactory.Object, NullLogger<TimelineRenderStepExecutor>.Instance);
 
         return await executor.ExecuteAsync(new StepExecutionContext

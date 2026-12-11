@@ -48,7 +48,7 @@ func TestLedgerRecordsAJobFromStartToFinish(t *testing.T) {
 func TestLedgerKeepsFifty(t *testing.T) {
 	l := NewLedger(nil)
 	for i := 0; i < maxJobs+20; i++ {
-		l.ObserveJob(daemon.JobEvent{Kind: daemon.JobStarted, JobID: "j" + strconv.Itoa(i), JobType: protocol.JobVideoCompile})
+		l.ObserveJob(daemon.JobEvent{Kind: daemon.JobStarted, JobID: "j" + strconv.Itoa(i), JobType: protocol.JobMediaProcess})
 		l.ObserveJob(daemon.JobEvent{Kind: daemon.JobFinished, JobID: "j" + strconv.Itoa(i)})
 	}
 	if l.Len() != maxJobs {
@@ -68,7 +68,7 @@ func TestLedgerKeepsFifty(t *testing.T) {
 func TestLedgerDoesNotInventAStartTimeForUnknownProgress(t *testing.T) {
 	base := time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
 	l := NewLedger(fixedClock(base))
-	l.ObserveJob(daemon.JobEvent{Kind: daemon.JobProgress, JobID: "ghost", JobType: protocol.JobVideoCompile, Stage: "probing"})
+	l.ObserveJob(daemon.JobEvent{Kind: daemon.JobProgress, JobID: "ghost", JobType: protocol.JobMediaProcess, Stage: "probing"})
 	jobs := l.Jobs()
 	if len(jobs) != 1 {
 		t.Fatalf("jobs = %+v", jobs)
@@ -104,7 +104,7 @@ func TestLedgerIsSafeUnderConcurrency(t *testing.T) {
 		go func(n int) {
 			defer wg.Done()
 			id := "job-" + strconv.Itoa(n)
-			l.ObserveJob(daemon.JobEvent{Kind: daemon.JobStarted, JobID: id, JobType: protocol.JobVideoCompile})
+			l.ObserveJob(daemon.JobEvent{Kind: daemon.JobStarted, JobID: id, JobType: protocol.JobMediaProcess})
 			for j := 0; j < 50; j++ {
 				p := j
 				l.ObserveJob(daemon.JobEvent{Kind: daemon.JobProgress, JobID: id, Percent: &p})
@@ -128,7 +128,7 @@ func TestLedgerIsSafeUnderConcurrency(t *testing.T) {
 // TestLedgerReturnsCopies keeps the list from being mutated through a caller.
 func TestLedgerReturnsCopies(t *testing.T) {
 	l := NewLedger(nil)
-	l.ObserveJob(daemon.JobEvent{Kind: daemon.JobStarted, JobID: "j1", JobType: protocol.JobVideoCompile})
+	l.ObserveJob(daemon.JobEvent{Kind: daemon.JobStarted, JobID: "j1", JobType: protocol.JobMediaProcess})
 	jobs := l.Jobs()
 	jobs[0].ID = "tampered"
 	if l.Jobs()[0].ID != "j1" {
@@ -139,7 +139,7 @@ func TestLedgerReturnsCopies(t *testing.T) {
 func TestJobTitle(t *testing.T) {
 	cases := map[string]string{
 		protocol.JobRemotionWorkspace: "Rendering a video",
-		protocol.JobVideoCompile:      "Putting the video together",
+		protocol.JobMediaProcess:      "Putting the video together",
 		protocol.JobVideoAnalyzeEx:    "Analyzing footage",
 		// A type this build does not know is still work the computer did.
 		"":              "Processing media",
@@ -156,7 +156,7 @@ func TestJobTitle(t *testing.T) {
 // row must not imply one.
 func TestJobViewCarriesNoVerdict(t *testing.T) {
 	now := time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
-	j := Job{ID: "j1", Type: protocol.JobVideoCompile, Started: now.Add(-2 * time.Minute), Ended: now.Add(-time.Minute)}
+	j := Job{ID: "j1", Type: protocol.JobMediaProcess, Started: now.Add(-2 * time.Minute), Ended: now.Add(-time.Minute)}
 	v := jobView(j, now, "")
 	if v.Running {
 		t.Error("a finished job reported as running")

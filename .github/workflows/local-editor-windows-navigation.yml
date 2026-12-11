@@ -1,0 +1,106 @@
+name: local-editor-windows-navigation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  navigation-block:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: '0'
+      PAGE_PORT: '8771'
+      CANARY_PORT: '8772'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: runner/cmd/reelbolt-runner-desktop/go.mod
+          cache-dependency-path: runner/cmd/reelbolt-runner-desktop/go.sum
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+      - name: Build the desktop app
+        shell: bash
+        run: |
+          node runner/cmd/reelbolt-runner-desktop/build.mjs
+          cd runner/cmd/reelbolt-runner-desktop
+          go build -o "$RUNNER_TEMP/desktop.exe" .
+      - name: Write the page and the canary
+        shell: bash
+        run: |
+          mkdir -p nav-out
+          cat > "$RUNNER_TEMP/servers.mjs" <<'JS'
+          import http from 'node:http';
+          import fs from 'node:fs';
+          const out = process.argv[2];
+          const pagePort = Number(process.env.PAGE_PORT);
+          const canaryPort = Number(process.env.CANARY_PORT);
+          const canary = `http://127.0.0.1:${canaryPort}/hit`;
+          const page = `<!doctype html><title>editor</title><script>
+          const log = (m) => fetch('/log?m=' + encodeURIComponent(m)).catch(() => {});
+          log('loaded');
+          const w = window.open(${JSON.stringify(canary)} + '?via=popup');
+          log('popup:' + (w ? 'opened' : 'blocked'));
+          const frame = document.createElement('iframe');
+          frame.src = ${JSON.stringify(canary)} + '?via=iframe';
+          document.body.appendChild(frame);
+          setTimeout(() => { location.assign(${JSON.stringify(canary)} + '?via=navigation'); }, 1500);
+          setTimeout(() => { location.assign('/redirect'); }, 3000);
+          </script>`;
+          http.createServer((req, res) => {
+            const url = new URL(req.url, 'http://x');
+            if (url.pathname === '/app/bootstrap') {
+              res.writeHead(302, { Location: '/app/editor/local/' });
+              return res.end();
+            }
+            if (url.pathname === '/redirect') {
+              res.writeHead(302, { Location: canary + '?via=redirect' });
+              return res.end();
+            }
+            if (url.pathname === '/log') {
+              fs.appendFileSync(out + '/page.log', url.searchParams.get('m') + '\n');
+              return res.end('ok');
+            }
+            res.writeHead(200, { 'Content-Type': 'text/html' });
+            res.end(page);
+          }).listen(pagePort, '127.0.0.1');
+          http.createServer((req, res) => {
+            fs.appendFileSync(out + '/canary.log', req.url + '\n');
+            res.end('canary');
+          }).listen(canaryPort, '127.0.0.1');
+          JS
+      - name: Run the editor window against the page
+        shell: bash
+        run: |
+          : > nav-out/canary.log
+          : > nav-out/page.log
+          node "$RUNNER_TEMP/servers.mjs" "$PWD/nav-out" > nav-out/servers.log 2>&1 &
+          SERVERS_PID=$!
+          node -e "setTimeout(() => {}, 2000)"
+          LAUNCH="http://127.0.0.1:$PAGE_PORT/app/bootstrap?code=code-1&next=%2Fapp%2Feditor%2Flocal%2F"
+          (echo "$LAUNCH"; node -e "setTimeout(() => {}, 20000)") | "$RUNNER_TEMP/desktop.exe" -editor-window > nav-out/window.log 2>&1 &
+          WINDOW_PID=$!
+          node -e "setTimeout(() => {}, 15000)"
+          taskkill //F //T //IM desktop.exe || true
+          taskkill //F //T //PID "$WINDOW_PID" || true
+          taskkill //F //T //PID "$SERVERS_PID" || true
+          taskkill //F //IM node.exe || true
+          echo "page log:"; cat nav-out/page.log
+          echo "canary log:"; cat nav-out/canary.log
+          if grep -q 'editor_window_unsupported' nav-out/window.log; then echo "the editor window is not offered on Windows: nothing to check"; exit 0; fi
+          if ! grep -q '^loaded' nav-out/page.log; then echo "the editor window never loaded the page"; exit 3; fi
+          if [ -s nav-out/canary.log ]; then echo "a request reached another origin"; exit 1; fi
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: local-editor-windows-navigation
+          path: nav-out/
+          if-no-files-found: warn
+          retention-days: 14

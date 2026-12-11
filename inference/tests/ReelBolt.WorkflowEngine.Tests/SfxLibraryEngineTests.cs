@@ -252,7 +252,7 @@ public class SfxLibraryCacheTests
     }
 }
 
-public partial class VideoCompileStepExecutorTests
+public partial class RunTimelinePlannerTests
 {
     private static VideoAnalysisArtifact WithLibraryCandidate(VideoAnalysisArtifact artifact, Guid libraryItemId) =>
         artifact with
@@ -260,6 +260,11 @@ public partial class VideoCompileStepExecutorTests
             SfxCandidates = [new VideoAnalysisSfxCandidate("x0", Guid.Empty, "Whoosh short", "audio/wav", 4096, libraryItemId, "whoosh", ["transition"])],
             OfferedSfxIds = ["x0"]
         };
+
+
+
+
+
 
     private async Task<(StepExecutionResult Result, JsonElement Edl, Mock<IProjectFileWorkspace> Workspace)> RunLibraryCueAsync(
         FakeSfxLibraryLookup? library, Guid candidateItemId)
@@ -273,7 +278,7 @@ public partial class VideoCompileStepExecutorTests
 
         JsonElement edl = default;
         StepExecutionResult result = await CreateExecutor(
-            workspace, edlCaptured: e => edl = e, scopeFactory: library?.Scopes()).ExecuteAsync(context);
+            workspace, edlCaptured: e => edl = e, scopeFactory: library?.Scopes()).PlanAsync(context);
         return (result, edl, workspace);
     }
 

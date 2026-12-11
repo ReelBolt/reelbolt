@@ -3,7 +3,7 @@ using Xunit;
 namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
-/// Serializes the test classes that drive <see cref="ReelBolt.WorkflowEngine.Execution.StepExecutors.VideoCompileStepExecutor"/>'s
+/// Serializes the test classes that drive <see cref="ReelBolt.WorkflowEngine.Execution.StepExecutors.RunTimelinePlanner"/>'s
 /// ffmpeg filter-availability probes.
 ///
 /// <para>

@@ -455,7 +455,8 @@ internal static class StepConfigColumns
         StepType.ReviewLoop => step.ReviewLoopConfigJson,
         StepType.Extract => step.ExtractConfigJson,
         StepType.VideoAnalyze => step.VideoAnalyzeConfigJson,
-        StepType.VideoCompile => step.VideoCompileConfigJson,
+        StepType.ResolveRunTimeline => step.PlanConfigJson,
+        StepType.TimelineRender => step.TimelineRenderConfigJson,
         StepType.EditRoom => step.EditRoomConfigJson,
         StepType.GraphicsRoom => step.GraphicsRoomConfigJson,
         StepType.ColorGradeRoom => step.ColorGradeRoomConfigJson,
@@ -482,7 +483,8 @@ internal static class StepConfigColumns
             case StepType.ReviewLoop: step.ReviewLoopConfigJson = json; break;
             case StepType.Extract: step.ExtractConfigJson = json; break;
             case StepType.VideoAnalyze: step.VideoAnalyzeConfigJson = json; break;
-            case StepType.VideoCompile: step.VideoCompileConfigJson = json; break;
+            case StepType.ResolveRunTimeline: step.PlanConfigJson = json; break;
+            case StepType.TimelineRender: step.TimelineRenderConfigJson = json; break;
             case StepType.EditRoom: step.EditRoomConfigJson = json; break;
             case StepType.GraphicsRoom: step.GraphicsRoomConfigJson = json; break;
             case StepType.ColorGradeRoom: step.ColorGradeRoomConfigJson = json; break;

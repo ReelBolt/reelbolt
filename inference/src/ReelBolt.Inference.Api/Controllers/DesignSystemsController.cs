@@ -1964,6 +1964,14 @@ public class DesignSystemsController : ControllerBase
         double low = gate.Low;
         double high = gate.High;
 
+        List<(WorkflowStep Step, string? ConfigJson)> laidOn = [];
+        using IDisposable pinRestore = TimelineSourcePinning.Restoring(laidOn);
+        TimelineSourcePinning.Start timelineStart = await new TimelineSourcePinning(_db).StartAsync(
+            projectId, workflow.Id, RunStartPricing.SavedWorkflow, null,
+            _configuration is not null && ReelBolt.Shared.Workflows.Apps.AppsOnTimeline.IsEnabled(_configuration), laidOn, ct);
+        if (timelineStart.Refusal is { } timelineRefusal)
+            return timelineRefusal.Result;
+
         // B7: the shared execute preflight. Advisory — it refuses only a run the balance plainly
         // cannot start; the engine's per-step gate still enforces every credit.
         WorkflowExecutionPreflightResult preflight = await new WorkflowExecutionPreflight(_db, _costEstimator)
@@ -1995,7 +2003,8 @@ public class DesignSystemsController : ControllerBase
                 _currentUser.UserId,
                 "Build the brand and product profile for this project.",
                 ExecutionInitiator.Human,
-                ct);
+                ct,
+                runChoices: ReelBolt.Inference.Api.Services.Styles.RunChoices.WithTimelinePins(null, timelineStart.Pins));
 
             _logger.LogInformation(
                 "design_system.build {ProjectId} {WorkflowId} {ExecutionId} {UserId}",

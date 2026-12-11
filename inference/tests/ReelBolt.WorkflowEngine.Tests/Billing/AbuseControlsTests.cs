@@ -240,7 +240,7 @@ public sealed class OpenBetaAdmissionTests : IDisposable
             using InferenceApiDbContext db = NewDb();
             bool queued = await ReelBolt.Inference.Api.Services.Editing.MediaAnalysisAccess.QueueAsync(
                 db, publish.Object, project, _org, null, "k", null, [Row()], null, null,
-                new System.Collections.Generic.Dictionary<string, ReelBolt.Inference.Api.Controllers.Dto.MediaAnalysisKindState>(), null, default);
+                new System.Collections.Generic.Dictionary<string, ReelBolt.Inference.Api.Controllers.Dto.MediaAnalysisKindState>(), null, default, time: new FixedTime(_now));
 
             queued.Should().BeFalse();
             publish.Invocations.Should().BeEmpty();

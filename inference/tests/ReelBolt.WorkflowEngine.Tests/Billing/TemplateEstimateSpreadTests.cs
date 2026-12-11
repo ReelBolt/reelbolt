@@ -124,7 +124,7 @@ public sealed class TemplateEstimateSpreadTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The two steps of the region-effect template: a VideoAnalyze step and a VideoCompile step, and
+    /// The two steps of the region-effect template: a VideoAnalyze step and a render plan step, and
     /// nothing else, so its displayed band is VideoAnalyze's own.
     /// </summary>
     [Theory]
@@ -232,7 +232,7 @@ public sealed class TemplateEstimateSpreadTests(ITestOutputHelper output)
                 // An analysis that describes events holds the worst case of its own looks the same way (the most it can
                 // take, at the describer's output ceiling): the p90 of other analyses knows nothing of them.
                 var pricer = new SnapshotPricer("claude-opus-5-5");
-                long[] expected = [.. steps.Select(s => CompileEncodeStages.IsPlanStage(s) ? 0 : hold.Estimate(
+                long[] expected = [.. steps.Select(s => CompileEncodeStages.EncodesNothing(s) ? 0 : hold.Estimate(
                         s.StepType, s.AgentDefinitionId,
                         holds is not null && holds.TryGetValue(s.StepOrder, out long v) ? v : null,
                         computeOnly: StepCreditDefaults.IsComputeOnly(s)).HoldMillis
@@ -304,7 +304,7 @@ public sealed class TemplateEstimateSpreadTests(ITestOutputHelper output)
 
         WorkflowCostEstimate estimate = WorkflowCostEstimator.EstimateFrom([], steps, null, Display(), pricer);
 
-        List<WorkflowStep> coldSteps = [.. steps.Where(s => !CompileEncodeStages.IsPlanStage(s)
+        List<WorkflowStep> coldSteps = [.. steps.Where(s => !CompileEncodeStages.EncodesNothing(s)
             && RunCreditHolds.IsCold(s.StepType, cold.Estimate(s.StepType, s.AgentDefinitionId)))];
         coldSteps.Should().NotBeEmpty(templateKey);
         List<RunStepInput> inputs = [.. coldSteps.Select(s => new RunStepInput(
@@ -360,7 +360,7 @@ public sealed class TemplateEstimateSpreadTests(ITestOutputHelper output)
         {
             WorkflowStep[] steps = StepsOf(template.Key);
             var cold = new StepCreditEstimator([], StepCreditEstimator.DefaultMinSamples);
-            long before = steps.Where(s => !CompileEncodeStages.IsPlanStage(s)).Sum(s => cold.Estimate(s.StepType, s.AgentDefinitionId, computeOnly: StepCreditDefaults.IsComputeOnly(s)).HoldMillis);
+            long before = steps.Where(s => !CompileEncodeStages.EncodesNothing(s)).Sum(s => cold.Estimate(s.StepType, s.AgentDefinitionId, computeOnly: StepCreditDefaults.IsComputeOnly(s)).HoldMillis);
             before.Should().Be(BeforeMillis(steps, null));
             WorkflowCostEstimate flash = Estimate(steps, "deepseek-flash");
             WorkflowCostEstimate opus = Estimate(steps, "claude-opus-5-5");
@@ -419,8 +419,8 @@ public sealed class TemplateEstimateSpreadTests(ITestOutputHelper output)
         {
             WorkflowStep[] steps = StepsOf(template.Key);
             var cold = new StepCreditEstimator([], StepCreditEstimator.DefaultMinSamples);
-            long oldLow = steps.Where(s => !CompileEncodeStages.IsPlanStage(s)).Sum(s => cold.Estimate(s.StepType, s.AgentDefinitionId).LowMillis);
-            long oldHigh = steps.Where(s => !CompileEncodeStages.IsPlanStage(s)).Sum(s => cold.Estimate(s.StepType, s.AgentDefinitionId).HighMillis);
+            long oldLow = steps.Where(s => !CompileEncodeStages.EncodesNothing(s)).Sum(s => cold.Estimate(s.StepType, s.AgentDefinitionId).LowMillis);
+            long oldHigh = steps.Where(s => !CompileEncodeStages.EncodesNothing(s)).Sum(s => cold.Estimate(s.StepType, s.AgentDefinitionId).HighMillis);
 
             foreach (string model in new[] { "deepseek-flash", "claude-opus-5-5" })
             {
@@ -476,7 +476,7 @@ public sealed class TemplateEstimateSpreadTests(ITestOutputHelper output)
     }
 
     private static bool IsMediaOnly(string templateKey, IReadOnlyList<WorkflowStep> steps)
-        => steps.All(s => s.StepType is StepType.VideoAnalyze or StepType.VideoCompile) && !IsTranscriptionBound(templateKey);
+        => steps.All(s => s.StepType is StepType.VideoAnalyze or StepType.ResolveRunTimeline or StepType.TimelineRender) && !IsTranscriptionBound(templateKey);
 
     /// <summary>The subtitles recipes: an analyze step that must transcribe, so their band is the speech-to-text spread.</summary>
     private static bool IsTranscriptionBound(string templateKey)
@@ -531,7 +531,7 @@ public sealed class TemplateEstimateSpreadTests(ITestOutputHelper output)
         var cold = new StepCreditEstimator([], StepCreditEstimator.DefaultMinSamples);
         // A plan-only compile is the encode-once split's planning placeholder and never held, so it is not part
         // of the pre-change figure this comparison is about.
-        return steps.Where(s => !CompileEncodeStages.IsPlanStage(s)).Sum(s => cold.Estimate(
+        return steps.Where(s => !CompileEncodeStages.EncodesNothing(s)).Sum(s => cold.Estimate(
             s.StepType, s.AgentDefinitionId,
             videoHolds is not null && videoHolds.TryGetValue(s.StepOrder, out long v) ? v : null,
             computeOnly: StepCreditDefaults.IsComputeOnly(s)).HoldMillis);
@@ -601,7 +601,7 @@ public sealed class TemplateEstimateSpreadTests(ITestOutputHelper output)
                 ? JsonSerializer.Serialize(parallel.Distinct().Select(t => AgentIds[t]))
                 : null,
             VideoAnalyzeConfigJson = s.VideoAnalyzeConfigJson,
-            VideoCompileConfigJson = s.VideoCompileConfigJson,
+            PlanConfigJson = s.PlanConfigJson,
             VideoGenerateConfigJson = s.VideoGenerateConfigJson,
             EditRoomConfigJson = s.EditRoomConfigJson,
             GraphicsRoomConfigJson = s.GraphicsRoomConfigJson,

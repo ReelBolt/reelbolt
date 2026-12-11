@@ -10,6 +10,7 @@ using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.Metering;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.Review;
+using ReelBolt.Shared.Workflows.Apps;
 using ReelBolt.Shared.Workflows.RunTimeline;
 using ReelBolt.Shared.Workflows.RunTimeline.Tools;
 using ReelBolt.WorkflowEngine.Agents;
@@ -208,12 +209,12 @@ public class ReviewLoopStepExecutor : IStepExecutor
                 return new StepExecutionResult
                 {
                     FailureClass = FailureClass.PlatformInternal,
-                    Retryable = !ex.IsUnsupported,
-                    FailureCode = ex.IsUnsupported ? PromoShadowTimelineException.UnsupportedCode : PromoShadowTimelineException.Code,
+                    Retryable = !ex.IsUnplaceable,
+                    FailureCode = ex.IsUnplaceable ? PromoShadowTimelineException.PartUnplaceableCode : PromoShadowTimelineException.Code,
                     Output = new System.Text.Json.Nodes.JsonObject
                     {
                         ["status"] = "failed",
-                        ["error"] = new System.Text.Json.Nodes.JsonObject { ["code"] = ex.IsUnsupported ? PromoShadowTimelineException.UnsupportedCode : PromoShadowTimelineException.Code, ["message"] = ex.UserMessage }
+                        ["error"] = new System.Text.Json.Nodes.JsonObject { ["code"] = ex.IsUnplaceable ? PromoShadowTimelineException.PartUnplaceableCode : PromoShadowTimelineException.Code, ["message"] = ex.UserMessage }
                     }.ToJsonString(),
                     NextStepIndex = result.NextStepIndex,
                     NewIterationCount = result.NewIterationCount,
@@ -354,7 +355,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
         // targeted-look invitation. Each is opt-in; with all of them off nothing is appended (byte-identical).
         if (quality is not null && RenderQualityReport.ReviewInputBlock(quality) is { } qualityBlock)
             input = input + "\n\n" + qualityBlock;
-        if (ReviewSpeechFacts.Block(context.AccumulatedOutput, gateConfig?.VisualCheck?.ClampedFailScoreCap ?? ReviewSpeechFacts.DefaultCap) is { } speechBlock)
+        if (ReviewSpeechFacts.Block(context.ReviewedOutput, gateConfig?.VisualCheck?.ClampedFailScoreCap ?? ReviewSpeechFacts.DefaultCap) is { } speechBlock)
             input = input + "\n\n" + speechBlock;
         VisualCheckConfig? lookConfig = gateConfig?.VisualCheck;
         foreach (string block in await BuildFilmFactBlocksAsync(context, lookConfig))
@@ -474,7 +475,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
         // The interleave cap (docs/video-editing.md "Using every clip offered") rides the same rails:
         // an edit that left offered clips unused without a verified reason from the brief cannot pass.
         int speechCap = SpeechCap(context.Step);
-        int score = ApplyDeterministicCaps(reviewerScore, context.AccumulatedOutput, speechCap);
+        int score = ApplyDeterministicCaps(reviewerScore, context.ReviewedOutput, speechCap);
         string output = visual is null ? result.Output : VisualCheckReport.AttachToOutput(result.Output, visual, reviewerType);
         if (lookRounds.Count > 0 || skippedLooks.Count > 0)
         {
@@ -670,7 +671,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
             manifest = await facts.ReadTimelineAsync(context, timelineKey, context.CancellationToken);
 
         if (config.TimelineFacts && compileStep is not null
-            && ReviewTimelineFacts.Render(manifest, compileEntry?.Output, compileStep.VideoCompileConfigJson, compileStep.StepOrder) is { } timelineBlock)
+            && ReviewTimelineFacts.Render(manifest, compileEntry?.Output, compileStep.PlanConfigJson, compileStep.StepOrder) is { } timelineBlock)
         {
             blocks.Add(timelineBlock);
         }
@@ -687,7 +688,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
         return blocks;
     }
 
-    /// <summary>The newest VideoCompile step before the review and its history entry (last wins among equal orders).</summary>
+    /// <summary>The newest render plan step before the review and its history entry (last wins among equal orders).</summary>
     private static (WorkflowStep? Step, StepOutputHistoryEntry? Entry) LatestCompile(StepExecutionContext context)
     {
         for (int i = context.StepOutputHistory.Count - 1; i >= 0; i--)
@@ -696,7 +697,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
             if (entry.StepOrder >= context.Step.StepOrder)
                 continue;
             WorkflowStep? step = context.AllSteps.FirstOrDefault(s => s.StepOrder == entry.StepOrder);
-            if (step?.StepType == StepType.VideoCompile)
+            if (step is not null && NewEngine.IsStoredCompile(step))
                 return (step, entry);
         }
 
@@ -737,10 +738,10 @@ public class ReviewLoopStepExecutor : IStepExecutor
     private static int? SavedTargetDurationSec(StepExecutionContext context, int stepOrder)
     {
         WorkflowStep? saved = context.Execution.WorkflowDefinition?.Steps?
-            .FirstOrDefault(s => s.StepOrder == stepOrder && s.StepType == StepType.VideoCompile);
+            .FirstOrDefault(s => s.StepOrder == stepOrder && NewEngine.IsStoredCompile(s));
         if (saved is null)
             return null;
-        return ReviewAdjustableSettings.Deserialize(StepType.VideoCompile, saved.VideoCompileConfigJson) is VideoCompileStepConfig config
+        return ReviewAdjustableSettings.Deserialize(StepType.VideoCompile, saved.PlanConfigJson) is RunTimelineStepConfig config
             && config.TargetDurationSec > 0
                 ? config.TargetDurationSec
                 : null;
@@ -798,7 +799,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
         // nothing but an escalation — the failure mode it is already required to prefer — and it
         // short-circuits before the outbound call rather than after it, so a step the caps will
         // reject never costs a provider round trip either.
-        if (DeterministicCapsWouldFire(context.AccumulatedOutput))
+        if (DeterministicCapsWouldFire(context.ReviewedOutput))
         {
             _logger.LogInformation(
                 "ReviewLoop step {StepOrder}: calibrated early stop is enabled but a deterministic cap applies to the prior step's output; escalating to the reviewer so the cap is not declined",
@@ -811,7 +812,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
         // projection on every Gate path). When the prior step produced none of them — the main promo
         // pipeline's ReviewLoop, whose previous step is an Author, has no compile facts at all —
         // there is nothing to ask a score question over, so escalate rather than send an empty state.
-        string? facts = BuildReviewFacts(context.AccumulatedOutput);
+        string? facts = BuildReviewFacts(context.ReviewedOutput);
         if (facts is null)
         {
             _logger.LogInformation(
@@ -1259,7 +1260,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
 
     /// <summary>
     /// The compile node's terminal outcome token for "at least one line was declared and not one of
-    /// them resolved". Set by <c>VideoCompileStepExecutor</c> at exactly that condition, and by
+    /// them resolved". Set by <c>RunTimelinePlanner</c> at exactly that condition, and by
     /// nothing else, so it is a decision value rather than prose. See
     /// <see cref="IsDeclaredAndLostNarration"/> for why the cap accepts it alongside the
     /// declared-vs-applied key pair.
@@ -1283,7 +1284,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
     /// <para>
     /// <b>The prior output is the immediately preceding step's output</b>
     /// (<c>WorkflowExecutorService</c> assigns <c>accumulatedOutput = result.Output</c> after each
-    /// step), which for every video-editing template's ReviewLoop is the <c>VideoCompile</c> step —
+    /// step), which for every video-editing template's ReviewLoop is the render plan step —
     /// the node that publishes the fit.
     /// </para>
     ///
@@ -1295,7 +1296,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
     /// compile shapes — <c>fit.applicable:false</c> (whose <c>reason</c> is
     /// <c>no_resolved_lines</c>, the only value reachable from the mapped path — the
     /// <c>window_not_found</c> arm is unreachable there, see
-    /// <c>VideoCompileStepExecutor.BuildVoiceoverFitNode</c>), no <c>fit</c> node, and a
+    /// <c>RunTimelinePlanner.BuildVoiceoverFitNode</c>), no <c>fit</c> node, and a
     /// <c>voiceover</c> node carrying
     /// <c>reason: voiceover_not_enabled</c> — all land in that first arm, so a workflow without
     /// narration is byte-identically unaffected. A PARTIAL measurement is not exempted: a non-empty
@@ -1379,7 +1380,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
     ///
     /// <para>
     /// <b>The defect.</b> <see cref="VoiceoverStepExecutor"/> can complete with every declared line
-    /// failed, and <c>VideoCompileStepExecutor</c> then renders a green, narration-less video whose
+    /// failed, and <c>RunTimelinePlanner</c> then renders a green, narration-less video whose
     /// own comment calls it out. That node carries NO measurable fit (<c>fit.applicable:false</c>),
     /// so <see cref="ApplyNarrationFitCap"/> is inert to it by design — and a green reviewer score
     /// would advance the loop. "Nobody asked for narration" and "narration was asked for and every
@@ -2159,7 +2160,7 @@ public class ReviewLoopStepExecutor : IStepExecutor
     /// <summary>
     /// Reads one pass's numbers out of the plan/cut output the reviewer judged, or null when the
     /// output is not a compile summary carrying all three measured facts. A plan-only compile
-    /// carries them too (<c>VideoCompileStepExecutor</c> writes <c>segments</c>,
+    /// carries them too (<c>RunTimelinePlanner</c> writes <c>segments</c>,
     /// <c>outputDurationSec</c> and <c>retainedRatio</c> before it skips the encode), so this never
     /// depends on an encoded file existing.
     /// </summary>

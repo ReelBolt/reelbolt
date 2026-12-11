@@ -189,14 +189,14 @@ func checkPayload(t *testing.T, ty protocol.MessageType, payload any) {
 		if len(p.Spec) == 0 || p.Limits.MaxOutputBytes == 0 {
 			t.Errorf("assign.spec/limits are empty: %+v", p)
 		}
-		switch p.JobType {
+		switch protocol.NormalizeJobType(p.JobType) {
 		case protocol.JobRemotionWorkspace:
 			var spec protocol.RemotionWorkspaceSpec
 			if err := p.SpecInto(&spec); err != nil || spec.ExecutionID == "" || spec.Template.Name == "" {
 				t.Errorf("remotion spec = %+v (%v)", spec, err)
 			}
-		case protocol.JobVideoCompile:
-			var spec protocol.VideoCompileSpec
+		case protocol.JobMediaProcess:
+			var spec protocol.MediaProcessSpec
 			if err := p.SpecInto(&spec); err != nil || spec.ExecutionID == "" || spec.StepID == "" || spec.Mode == "" {
 				t.Errorf("compile spec = %+v (%v)", spec, err)
 			}

@@ -6,6 +6,8 @@ using ReelBolt.Inference.Api.Services.Storage;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Editing;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.Workflows.Apps;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Inference.Api.Services.Editing;
 
@@ -88,11 +90,11 @@ public static class LineageSeedResolver
             }).ToList()
         };
 
-        VideoCompileStepConfig? config = null;
+        RunTimelineStepConfig? config = null;
         WorkflowStep? step = await db.WorkflowSteps.AsNoTracking().FirstOrDefaultAsync(s => s.Id == result.WorkflowStepId, ct);
-        if (step is { StepType: StepType.VideoCompile, VideoCompileConfigJson: { Length: > 0 } json })
+        if (step is { PlanConfigJson: { Length: > 0 } json } && NewEngine.IsStoredCompile(step))
         {
-            try { config = JsonSerializer.Deserialize<VideoCompileStepConfig>(json, ConfigJson); }
+            try { config = JsonSerializer.Deserialize<RunTimelineStepConfig>(json, ConfigJson); }
             catch (JsonException) { config = null; }
         }
 

@@ -50,7 +50,8 @@ public static class ComputeMetering
         int height,
         ILogger? logger,
         CancellationToken ct = default,
-        UsageBillingMode billingMode = UsageBillingMode.Platform)
+        UsageBillingMode billingMode = UsageBillingMode.Platform,
+        string? idempotencyKey = null)
     {
         if (recorder is null || !double.IsFinite(seconds) || seconds <= 0) return 0;
 
@@ -61,7 +62,8 @@ public static class ComputeMetering
                 WellKnownModelCatalog.ComputeModelCode, billingMode,
                 Capability: InferenceProviderCapability.Compute,
                 Variant: TierFor(width, height),
-                AccountId: WellKnownModelCatalog.ComputeProviderId), ct);
+                AccountId: WellKnownModelCatalog.ComputeProviderId,
+                IdempotencyKey: idempotencyKey), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not UnattributedUsageException)
         {

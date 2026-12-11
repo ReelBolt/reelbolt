@@ -73,7 +73,7 @@ func TestNothingIsSentWhileTheSwitchIsOff(t *testing.T) {
 
 	rep.Report(NewCrash(testEnv(), "id", time.Now(), "run", errors.New("boom"), []byte("x")))
 	_ = rep.ReportSync(context.Background(), NewCrash(testEnv(), "id", time.Now(), "run", "boom", nil))
-	rep.ReportJobFailure("video.compile", "runner", "stage_failed")
+	rep.ReportJobFailure("media.process", "runner", "stage_failed")
 	ReportPanic(rep, "run", errors.New("boom"), []byte("goroutine 1 [running]:\n"))
 	if err := rep.Flush(context.Background()); err != nil {
 		t.Fatalf("Flush: %v", err)
@@ -91,7 +91,7 @@ func TestNothingIsSentWhileTheSwitchIsOff(t *testing.T) {
 func TestReportsReachTheTransportWhenTheSwitchIsOn(t *testing.T) {
 	tr := &fakeTransport{}
 	rep := newTestReporter(t, true, "https://collector.example/v1/events", tr)
-	rep.ReportJobFailure("video.compile", "runner", "stage_failed")
+	rep.ReportJobFailure("media.process", "runner", "stage_failed")
 	if err := rep.Flush(context.Background()); err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestReportsReachTheTransportWhenTheSwitchIsOn(t *testing.T) {
 	if err := json.Unmarshal([]byte(tr.bodies[0]), &ev); err != nil {
 		t.Fatalf("the payload is not JSON: %v", err)
 	}
-	if ev.Kind != KindJobFailure || ev.JobType != "video.compile" ||
+	if ev.Kind != KindJobFailure || ev.JobType != "media.process" ||
 		ev.FailureClass != "runner" || ev.FailureCode != "stage_failed" {
 		t.Errorf("event = %+v", ev)
 	}
@@ -127,7 +127,7 @@ func TestNoCollectorMeansNothingLeavesEvenWhenTheSwitchIsOn(t *testing.T) {
 		Transport: tr,
 		Log:       func(format string, args ...any) { logged = append(logged, format) },
 	})
-	rep.ReportJobFailure("video.compile", "runner", "stage_failed")
+	rep.ReportJobFailure("media.process", "runner", "stage_failed")
 	if err := rep.Flush(context.Background()); err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
@@ -289,7 +289,7 @@ func TestAFullQueueDropsRatherThanBlocks(t *testing.T) {
 	go func() {
 		defer close(done)
 		for i := 0; i < 50; i++ {
-			rep.ReportJobFailure("video.compile", "runner", "stage_failed")
+			rep.ReportJobFailure("media.process", "runner", "stage_failed")
 		}
 	}()
 	select {
@@ -389,7 +389,7 @@ func TestEndpointIsLoopbackOnlyInADevelopmentBuild(t *testing.T) {
 func TestANilReporterSendsNothingAndPanicsNowhere(t *testing.T) {
 	var rep *Reporter
 	rep.Report(Event{})
-	rep.ReportJobFailure("video.compile", "runner", "x")
+	rep.ReportJobFailure("media.process", "runner", "x")
 	if err := rep.Flush(context.Background()); err != nil {
 		t.Errorf("Flush: %v", err)
 	}

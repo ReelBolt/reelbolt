@@ -412,7 +412,7 @@ public class InterleaveEnforcementTests
     [Fact]
     public void The_compile_warning_says_in_plain_words_what_was_left_out()
     {
-        JsonObject single = VideoCompileStepExecutor.BuildInterleaveWarning(StagingVerdict(InterleaveFixtures.StagingDecision()));
+        JsonObject single = RunTimelinePlanner.BuildInterleaveWarning(StagingVerdict(InterleaveFixtures.StagingDecision()));
         single["code"]!.GetValue<string>().Should().Be("single_source_edit");
         single["message"]!.GetValue<string>().Should().Contain("only one of the 6 clips");
 
@@ -424,7 +424,7 @@ public class InterleaveEnforcementTests
                 new VideoEditKeepSpan { FromId = "s25", ToId = "s25" }
             ]
         };
-        VideoCompileStepExecutor.BuildInterleaveWarning(StagingVerdict(bracketed))["message"]!.GetValue<string>()
+        RunTimelinePlanner.BuildInterleaveWarning(StagingVerdict(bracketed))["message"]!.GetValue<string>()
             .Should().Contain("one unbroken run");
     }
 

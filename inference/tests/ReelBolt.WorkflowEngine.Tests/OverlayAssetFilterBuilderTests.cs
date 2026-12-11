@@ -61,7 +61,7 @@ public class OverlayAssetFilterBuilderTests
     [Fact]
     public void Overlay_filter_references_the_input_index_the_caller_supplied()
     {
-        // Simulates the real VideoCompileStepExecutor wiring: input 0 is the main source video,
+        // Simulates the real RunTimelinePlanner wiring: input 0 is the main source video,
         // so overlay index 0 must reference ffmpeg input 1.
         string chain = OverlayAssetFilterBuilder.BuildFilterChain(
             "[vcut]", new[] { AssetOverlay() }, probedWidth: 1920, probedHeight: 1080,

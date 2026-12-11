@@ -121,7 +121,7 @@ public enum StyleDynamics
 
 /// <summary>
 /// The output shape picked when a workflow is RUN, overriding <c>OutputFormat</c> on every
-/// <c>VideoCompile</c> step of that run. <b>APPEND ONLY</b> — persisted by name on
+/// the render plan step of that run. <b>APPEND ONLY</b> — persisted by name on
 /// <c>workflow_executions.output_format_override</c>. <see cref="Original"/> means "no override":
 /// it is normalized to a null column so a run without a format choice stays byte-identical.
 /// </summary>

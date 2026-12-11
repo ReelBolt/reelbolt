@@ -49,7 +49,7 @@ public class SentenceCutsCorpusTests
         var spans = editor.Select((s, i) => (s.S, s.E, 0, (IReadOnlyList<string>)[$"s{i}"])).ToList();
 
         Dictionary<int, (string Source, string? Reason)> report = [];
-        var units = VideoCompileStepExecutor.BuildSentenceUnits(artifact, [0], new HashSet<int>(), report);
+        var units = RunTimelinePlanner.BuildSentenceUnits(artifact, [0], new HashSet<int>(), report);
         report.Should().ContainKey(0, name + ": the unit source is reported");
         report[0].Source.Should().NotBe("none");
 
@@ -99,7 +99,7 @@ public class SentenceCutsCorpusTests
         var artifact = new VideoAnalysisArtifact(2, media, [new VideoAnalysisShot("s0", 0, 10)], [], segments, [], [], new VideoAnalysisProvenance(VideoTranscriptionMode.Optional, true, false));
 
         Dictionary<int, (string Source, string? Reason)> report = [];
-        var units = VideoCompileStepExecutor.BuildSentenceUnits(artifact, [0], new HashSet<int>(), report);
+        var units = RunTimelinePlanner.BuildSentenceUnits(artifact, [0], new HashSet<int>(), report);
         report[0].Should().Be(("segment_words", "no_word_timings"));
 
         var (after, rep) = SentenceCuts.Apply([(2.6, 6.0, 0, (IReadOnlyList<string>)["s0"])], units, new Dictionary<int, double> { [0] = 10 });
@@ -118,7 +118,7 @@ public class SentenceCutsCorpusTests
         var artifact = new VideoAnalysisArtifact(2, media, [new VideoAnalysisShot("s0", 0, 10)], silences, segments, [], [], new VideoAnalysisProvenance(VideoTranscriptionMode.Optional, true, false));
 
         Dictionary<int, (string Source, string? Reason)> report = [];
-        var units = VideoCompileStepExecutor.BuildSentenceUnits(artifact, [0], new HashSet<int>(), report);
+        var units = RunTimelinePlanner.BuildSentenceUnits(artifact, [0], new HashSet<int>(), report);
         report[0].Should().Be(("segments+pauses", "no_word_timings"));
         units[0].Select(u => (u.StartSec, u.EndSec)).Should().Equal((1d, 2d), (2.6, 4d), (4.5, 6d));
 
@@ -134,7 +134,7 @@ public class SentenceCutsCorpusTests
         foreach (Film film in Load().Values)
         {
             var editor = film.EditorSpans.Select(s => (S: s[0], E: s[1])).ToList();
-            var units = VideoCompileStepExecutor.BuildSentenceUnits(Artifact(film), [0], new HashSet<int>());
+            var units = RunTimelinePlanner.BuildSentenceUnits(Artifact(film), [0], new HashSet<int>());
             var (_, rep) = SentenceCuts.Apply(
                 editor.Select((s, i) => (s.S, s.E, 0, (IReadOnlyList<string>)[$"s{i}"])).ToList(), units, new Dictionary<int, double> { [0] = film.DurationSec });
             moved += rep.Widened;

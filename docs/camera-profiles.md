@@ -3,7 +3,7 @@
 Camera log profiles convert footage shot in a camera's log curve (Apple Log, S-Log3, V-Log and the
 others) to standard Rec.709 colour at the start of its processing chain, so every later stage — trim,
 crop, transform, grade, preview — builds on a picture with normal contrast and saturation. The
-implementation lives in `inference/src/ReelBolt.Shared/Editing/Color/`; the browser mirror is
+implementation lives in `inference/src/ReelBolt.Engine.Core/Editing/Color/`; the browser mirror is
 `web/lib/editing/color/camera-profiles.ts`.
 
 This page covers the model (the clip field and the closed list), the maths, the render and preview
@@ -12,7 +12,7 @@ The customer page is [`user-guide/editor/camera-profiles.md`](user-guide/editor/
 
 ## The model: `MediaClip.inputProfile`
 
-A media clip carries an optional `inputProfile` (`inference/src/ReelBolt.Shared/Editing/Item.cs`): a
+A media clip carries an optional `inputProfile` (`inference/src/ReelBolt.Engine.Core/Editing/Item.cs`): a
 closed camel-case id from `CameraProfiles.Ids`, or `null`/absent for no conversion.
 
 - **Twelve ids**, in the frozen order of `CameraProfiles.All` (`CameraProfiles.cs`):

@@ -36,6 +36,7 @@ using ReelBolt.Inference.Api.Services.Workflows;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.Apps;
 using ReelBolt.Shared.Workflows.Replay;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Inference.Api.Services.Assistant;
 
@@ -1454,12 +1455,12 @@ public sealed partial class AssistantApprovalCardBuilder
             {
                 w.Name,
                 Step = w.Steps.Where(s => s.StepOrder == stepOrder)
-                    .Select(s => new { s.Label, s.StepType })
+                    .Select(s => new { s.Label, s.StepType, s.PlanConfigJson })
                     .FirstOrDefault(),
             })
             .FirstOrDefaultAsync(ct);
-        if (workflow?.Step is null || workflow.Step.StepType != StepType.VideoCompile)
-            return ApprovalVerdict.Unreachable("compile step not found");
+        if (workflow?.Step is null || !RenderPlanStep.Is(workflow.Step.StepType, workflow.Step.PlanConfigJson))
+            return ApprovalVerdict.Unreachable("render plan step not found");
 
         MediaOverlayArg request = new(
             mediaId.Value,
@@ -1530,7 +1531,7 @@ public sealed partial class AssistantApprovalCardBuilder
             : [.. built.Steps.Select(s => AppStepFacts.From(
                 Enum.TryParse(s.StepType, out StepType stepType) ? stepType : StepType.Agent,
                 typeOf.GetValueOrDefault(s.AgentDefinitionId),
-                s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.VideoCompileConfigJson, s.ImageGenerateConfigJson))];
+                s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.PlanConfigJson, s.ImageGenerateConfigJson))];
 
         // The name the workflow WILL get: the requested one (or the recipe title), made unique exactly as the tool does.
         string requested = ToolArgs.GetString(args, "name")?.Trim() is { Length: > 0 } given ? given : recipe.Title;

@@ -9,7 +9,7 @@ using Xunit;
 namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
-/// <c>VideoCompileStepConfig.GeneratedClipAudio</c> (docs/video-editing.md "Generated clips (b-roll)"):
+/// <c>RunTimelineStepConfig.GeneratedClipAudio</c> (docs/video-editing.md "Generated clips (b-roll)"):
 /// how a generated plate's own sound is treated, and the per-clip report of it.
 /// </summary>
 public class GeneratedClipAudioPolicyTests
@@ -101,10 +101,10 @@ public class GeneratedClipAudioPolicyTests
         GeneratedClipAudioPolicy.HasDuckableDialogue(true, [0], audio, new HashSet<int>(), isMultiSource: false).Should().BeTrue();
     }
 
-    private static VideoCompileStepExecutor.GeneratedClipsPlan Plan(bool coldOpenAudio) => new(
-        [new VideoCompileStepExecutor.ResolvedGeneratedClip("c1", "coldopen", "/x/c1.mp4", 3, coldOpenAudio)],
-        [new VideoCompileStepExecutor.ResolvedGeneratedClip("c2", "endcard", "/x/c2.mp4", 2, true)],
-        [new VideoCompileStepExecutor.ResolvedGeneratedClip("c3", "cutaway", "/x/c3.mp4", 1, true, "s1", 4, 5)],
+    private static RunTimelinePlanner.GeneratedClipsPlan Plan(bool coldOpenAudio) => new(
+        [new RunTimelinePlanner.ResolvedGeneratedClip("c1", "coldopen", "/x/c1.mp4", 3, coldOpenAudio)],
+        [new RunTimelinePlanner.ResolvedGeneratedClip("c2", "endcard", "/x/c2.mp4", 2, true)],
+        [new RunTimelinePlanner.ResolvedGeneratedClip("c3", "cutaway", "/x/c3.mp4", 1, true, "s1", 4, 5)],
         [], 5, new JsonObject { ["enabled"] = true });
 
     [Fact]
@@ -145,7 +145,7 @@ public class GeneratedClipAudioPolicyTests
     [Fact]
     public void Nothing_placed_or_no_node_returns_the_plan_unchanged()
     {
-        GeneratedClipAudioPolicy.ApplyToPlacedClips(VideoCompileStepExecutor.GeneratedClipsPlan.None, GeneratedAudioMode.Mute)
-            .Should().BeSameAs(VideoCompileStepExecutor.GeneratedClipsPlan.None);
+        GeneratedClipAudioPolicy.ApplyToPlacedClips(RunTimelinePlanner.GeneratedClipsPlan.None, GeneratedAudioMode.Mute)
+            .Should().BeSameAs(RunTimelinePlanner.GeneratedClipsPlan.None);
     }
 }

@@ -14,7 +14,7 @@
  *      logged (exit 4, no restart loop);
  *   2. `reelbolt-worker enroll` creates exactly one idempotent row;
  *   3. the same binary handshakes as a CloudPool runner;
- *   4. a `video.compile` job is assigned and a session opens;
+ *   4. a `media.process` job is assigned and a session opens;
  *   5. an ffmpeg op runs INSIDE A REAL DOCKER CONTAINER (the sandbox-runtime
  *      image), encodes a real MP4, and ffprobe reads its dimensions back
  *      through the session;
@@ -233,7 +233,7 @@ function printPlan() {
     '1. an UNENROLLED pool worker is refused 4401 (exit 4, remedy logged)',
     '2. enroll creates exactly one idempotent row',
     '3. the same binary handshakes as a CloudPool runner',
-    '4. a video.compile job is assigned and a session opens',
+    '4. a media.process job is assigned and a session opens',
     '5. an ffmpeg op runs INSIDE A REAL CONTAINER; ffprobe reads 320x180 back',
     '6. the job completes Succeeded; the row carries last_seen_at and 2 slots',
     '7. the scaler decides from D5c and runs its -apply hook',
@@ -467,7 +467,7 @@ async function startWorker() {
     // The usual cause is no ffmpeg on the host PATH: the probe runs the host's
     // ffmpeg (REELBOLT_WORKER_FFMPEG, default "ffmpeg") and, without one,
     // advertises no job types at all. Show what it did advertise and why.
-    fail('worker-ads', `the worker did not advertise video.compile\n${tail(out.join(''), 30)}`);
+    fail('worker-ads', `the worker did not advertise media.process\n${tail(out.join(''), 30)}`);
     return false;
   }
   pass('handshake accepted; the pool now has a runner (the same binary that was refused above)');
@@ -492,11 +492,11 @@ function view(job) {
 }
 
 async function runJob() {
-  log('\n=== 7. a video.compile job, a session, and a real container ===');
+  log('\n=== 7. a media.process job, a session, and a real container ===');
   const uuid = () => run('uuidgen').out.trim().toLowerCase();
   const org = uuid();
   const exec = uuid();
-  const body = { orgId: org, executionId: exec, jobType: 'video.compile', target: 'CloudPool', purpose: 'e13-harness', spec: { note: 'E13 harness' } };
+  const body = { orgId: org, executionId: exec, jobType: 'media.process', target: 'CloudPool', purpose: 'e13-harness', spec: { note: 'E13 harness' } };
   const created = run('curl', [
     '-sS', '-X', 'POST', `http://127.0.0.1:${GW_PORT}/internal/v1/jobs`,
     '-H', `Authorization: Bearer ${INTERNAL_TOKEN}`,

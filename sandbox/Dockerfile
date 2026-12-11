@@ -91,7 +91,7 @@ RUN set -eu; \
 		case "$out" in *libfdk*|*nonfree*) echo "$b is not free: libfdk-aac or nonfree" >&2; exit 1;; esac; \
 	done
 
-# Build-time guard (vfr-sync-fix): ffmpeg 8.0.x's aselect does not cut audio, so a VideoCompile
+# Build-time guard (vfr-sync-fix): ffmpeg 8.0.x's aselect does not cut audio, so a MediaProcess
 # output would keep the full audio against a trimmed video. One lavfi run, no network: 10 s of
 # 48 kHz mono s16 audio cut to 3 s must be ~288000 bytes, not 960000. Behavioural rather than a
 # version pin, so it holds when the distro retires a package: 7.0.2, 7.1 and 8.1.3 pass, 8.0.1 fails.
@@ -325,7 +325,7 @@ RUN set -eu; \
 		case "$out" in *libfdk*|*nonfree*) echo "$b is not free: libfdk-aac or nonfree" >&2; exit 1;; esac; \
 	done
 
-# Build-time guard (vfr-sync-fix): ffmpeg 8.0.x's aselect does not cut audio, so a VideoCompile
+# Build-time guard (vfr-sync-fix): ffmpeg 8.0.x's aselect does not cut audio, so a MediaProcess
 # output would keep the full audio against a trimmed video. One lavfi run, no network: 10 s of
 # 48 kHz mono s16 audio cut to 3 s must be ~288000 bytes, not 960000. Behavioural rather than a
 # version pin, so it holds when the distro retires a package: 7.0.2, 7.1 and 8.1.3 pass, 8.0.1 fails.

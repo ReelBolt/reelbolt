@@ -1,9 +1,9 @@
 'use client';
 
 import { Modal, Stack, Button, Text, ScrollArea } from '@mantine/core';
-import { IconRobot, IconGitBranch, IconRepeat, IconStarFilled, IconLayoutColumns, IconFilterCog, IconWaveSine, IconScissors, IconWand, IconMicrophone, IconUsersGroup, IconTypography, IconPalette, IconPhoto, IconPhotoAi, IconPencil, IconMovie, IconColorSwatch, IconCamera, IconMusic, IconVolume2, IconZoomIn, IconDeviceTv } from '@tabler/icons-react';
+import { IconRobot, IconGitBranch, IconRepeat, IconStarFilled, IconLayoutColumns, IconFilterCog, IconWaveSine, IconArchive, IconTimeline, IconWand, IconMicrophone, IconUsersGroup, IconTypography, IconPalette, IconPhoto, IconPhotoAi, IconPencil, IconMovie, IconColorSwatch, IconCamera, IconMusic, IconVolume2, IconZoomIn, IconDeviceTv } from '@tabler/icons-react';
 import { useT } from '@/i18n';
-import type { StepType } from '@/lib/types/workflow';
+import { RESOLVE_RUN_TIMELINE_STEP_TYPE, RETIRED_COMPILE_STEP_TYPE, type StepType } from '@/lib/types/workflow';
 import { STEP_TYPE_COLORS, isAuthorableStepType } from '@/lib/utils/constants';
 import { useStepTypeText } from './step-type-i18n';
 
@@ -12,7 +12,7 @@ interface AddStepModalProps {
   onClose: () => void;
   onAdd: (stepType: StepType) => void;
   /**
-   * True while the builder is still fetching the agent list. Extract/VideoAnalyze/VideoCompile and
+   * True while the builder is still fetching the agent list. Extract/VideoAnalyze and
    * the three room step types auto-assign a built-in placeholder agent id from that list at the
    * moment they're added — adding one before the fetch resolves would bake in a blank id that the
    * create-workflow submit guard would then reject with a confusing "requires an agent" (found by
@@ -23,7 +23,7 @@ interface AddStepModalProps {
 }
 
 const NON_LLM_STEP_TYPES: ReadonlySet<StepType> = new Set([
-  'Extract', 'VideoAnalyze', 'VideoCompile', 'VideoGenerate', 'Voiceover', 'EditRoom', 'GraphicsRoom', 'ColorGradeRoom',
+  'Extract', 'VideoAnalyze', 'VideoGenerate', 'Voiceover', 'EditRoom', 'GraphicsRoom', 'ColorGradeRoom',
   'ThumbnailGenerate', 'DailiesRoom', 'TimelineRender', 'DesignSystem', 'ExtractFrame', 'AudioGenerate', 'AudioCleanup',
   'VideoEnhance', 'PinInsert', 'ImageGenerate',
 ]);
@@ -57,8 +57,11 @@ const STEP_TYPE_PICKER: Record<StepType, { icon: React.ReactNode }> = {
   VideoAnalyze: {
     icon: <IconWaveSine size={24} />,
   },
-  VideoCompile: {
-    icon: <IconScissors size={24} />,
+  [RETIRED_COMPILE_STEP_TYPE]: {
+    icon: <IconArchive size={24} />,
+  },
+  [RESOLVE_RUN_TIMELINE_STEP_TYPE]: {
+    icon: <IconTimeline size={24} />,
   },
   VideoGenerate: {
     icon: <IconWand size={24} />,

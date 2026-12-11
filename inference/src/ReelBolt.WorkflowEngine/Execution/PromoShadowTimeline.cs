@@ -22,10 +22,10 @@ public sealed class PromoShadowTimelineException(string message, Exception? inne
     public const string Code = "RENDER_NOT_WRITTEN";
 
     /// <summary>The code of a deterministic drop: the part of the promo the run timeline cannot hold.</summary>
-    public const string UnsupportedCode = "RENDER_PART_UNSUPPORTED";
+    public const string PartUnplaceableCode = "RENDER_PART_UNPLACEABLE";
 
     /// <summary>True for a deterministic drop (a message was given), false for a write that failed.</summary>
-    public bool IsUnsupported { get; } = userMessage is not null;
+    public bool IsUnplaceable { get; } = userMessage is not null;
 }
 
 /// <summary>Records the promo chain's finished run on the run timeline: required on the new engine, otherwise off.</summary>

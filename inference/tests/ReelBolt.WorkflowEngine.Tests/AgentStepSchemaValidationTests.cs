@@ -28,7 +28,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// <c>VideoStoryEditor</c> step returned 38KB of pure reasoning prose containing not a single
 /// brace, was recorded <c>Completed</c>, and the workflow went on to spend roughly fifty more
 /// minutes running MotionGraphicsPlanner, SoundDesigner and Colorist on top of a decision that did
-/// not exist — until <c>VideoCompile</c> finally failed with "Decision input did not contain a
+/// not exist — until the render plan finally failed with "Decision input did not contain a
 /// recognizable JSON object", a message naming the compile step rather than the step that actually
 /// broke. The schema contract was declared (<c>ChatResponseFormat.ForJsonSchema</c>) but never
 /// verified.

@@ -11,7 +11,7 @@ const KEY = `projects/${P}/agentFiles/video-analysis/${EXEC}/step-1-analysis.jso
 const FILE_A = assetRef(1).projectFileId;
 const FILE_B = assetRef(2).projectFileId;
 
-// The compile EDL as VideoCompileStepExecutor.BuildEdl writes it: no silence, words or shots.
+// The compile EDL as the old compile step wrote it: no silence, words or shots.
 const edl = (analysisStepResultId: string | null) => ({ version: 1, analysisArtifactStorageKey: KEY, analysisStepOrder: 1, analysisStepResultId, mode: 'Keep', segments: [{ index: 0, snappedStartSec: 0, snappedEndSec: 5, sourceIndex: 0 }] });
 const analysis = {
   sources: [{ sourceIndex: 0, storageKey: 'projects/p/userFiles/a.mp4' }, { sourceIndex: 1, storageKey: 'projects/p/userFiles/b.mp4' }],

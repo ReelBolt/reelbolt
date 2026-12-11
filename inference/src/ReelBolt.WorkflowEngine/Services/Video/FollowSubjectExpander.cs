@@ -81,7 +81,7 @@ internal sealed record FollowSubjectExpansion(
 }
 
 /// <summary>
-/// Turns <see cref="VideoCompileStepConfig.FollowSubject"/> into ordinary <see cref="VideoReframe"/>
+/// Turns <see cref="RunTimelineStepConfig.FollowSubject"/> into ordinary <see cref="VideoReframe"/>
 /// spans through the follow core. Pure apart from its inputs: the request names a track and words,
 /// every number comes from the analysis artifact and <see cref="SubjectCameraPath"/>.
 /// </summary>
@@ -94,7 +94,7 @@ internal static class FollowSubjectExpander
     /// <param name="coversSource">Whether a source is covered (cropped) into the canvas by ITS OWN fit (per-source
     /// OutputFit, Pad, subject pad); false frames the whole source.</param>
     internal static FollowSubjectExpansion Expand(
-        VideoCompileStepConfig config,
+        RunTimelineStepConfig config,
         VideoAnalysisArtifact artifact,
         Func<int, VideoAnalysisMedia> sourceMedia,
         VideoAnalysisMedia canvas,
@@ -211,7 +211,7 @@ internal static class FollowSubjectExpander
     /// own <c>SourceIndex</c>, else its track's source). Known before the canvas fit is planned, so the fit
     /// never pads a clip a reframe moves across. An unresolvable track adds nothing (the expansion refuses it).
     /// </summary>
-    internal static IReadOnlySet<int> ReframedSources(VideoCompileStepConfig config, VideoAnalysisArtifact artifact)
+    internal static IReadOnlySet<int> ReframedSources(RunTimelineStepConfig config, VideoAnalysisArtifact artifact)
     {
         var sources = new HashSet<int>();
         foreach (VideoReframe r in config.Reframes ?? [])

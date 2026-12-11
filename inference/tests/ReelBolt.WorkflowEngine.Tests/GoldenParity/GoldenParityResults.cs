@@ -16,7 +16,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// </para>
 /// <para>
 /// <b>What a pass has to mean.</b> The gate exists to answer one question in P4-Q1: <i>does
-/// <c>StepType.TimelineRender</c> reproduce the <c>VideoCompile</c> output for the same edit?</i>
+/// <c>StepType.TimelineRender</c> reproduce the render plan step output for the same edit?</i>
 /// The bar is therefore "visually indistinguishable from the compile output", not "bit-identical":
 /// the two paths genuinely are different encoders, and demanding bit-identity would fail every
 /// legitimate renderer. The floor is placed at the midpoint of the two measured bands (the

@@ -6,6 +6,12 @@ using ReelBolt.WorkflowEngine;
 using ReelBolt.WorkflowEngine.Data;
 using ReelBolt.WorkflowEngine.Execution.Context;
 
+if (!ReelBolt.WorkflowEngine.NonDumpable.Apply()
+    && (Environment.GetEnvironmentVariable("Engine__Process__Enabled") ?? Environment.GetEnvironmentVariable("ENGINE_PROCESS_ENABLED")) is "true" or "1")
+{
+    Console.Error.WriteLine("warning: prctl(PR_SET_DUMPABLE) failed while the engine process switch is on; the child could read host secrets");
+}
+
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Logging.ClearProviders();

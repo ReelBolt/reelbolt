@@ -86,7 +86,7 @@ public class WorkflowsControllerRunReadModelTests
         step.FailureClass.Should().Be("PlatformInternal");
         step.StepOrder.Should().Be(3);
         step.StepLabel.Should().Be("Render film");
-        step.StepType.Should().Be("VideoCompile");
+        step.StepType.Should().Be(nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile));
     }
 
     [Fact]
@@ -101,18 +101,18 @@ public class WorkflowsControllerRunReadModelTests
     }
 
     [Fact]
-    public async Task Get_carries_which_renderer_made_the_run_and_why()
+    public async Task Get_carries_which_renderer_made_a_run_of_history_and_why()
     {
         var (db, controller, project, run) = await ArrangeAsync();
         using (db)
         {
-            run.Renderer = NewEngine.PreviousRenderer;
-            run.RendererReason = NewEngine.PreviousRendererReasons.RoomWithoutCompile;
+            run.Renderer = "previous_renderer";
+            run.RendererReason = "room_without_compile";
             await db.SaveChangesAsync();
 
             WorkflowExecutionResponse response = ((OkObjectResult)(await controller.GetExecution(project.Id, run.Id, CancellationToken.None)).Result!)
                 .Value.Should().BeOfType<WorkflowExecutionResponse>().Subject;
-            response.Renderer.Should().Be("video_compile");
+            response.Renderer.Should().Be("previous_renderer");
             response.RendererReason.Should().Be("room_without_compile");
         }
     }
@@ -123,15 +123,15 @@ public class WorkflowsControllerRunReadModelTests
         var (db, controller, project, run) = await ArrangeAsync();
         using (db)
         {
-            run.Renderer = NewEngine.PreviousRenderer;
-            run.RendererReason = NewEngine.PreviousRendererReasons.BranchShape;
+            run.Renderer = "previous_renderer";
+            run.RendererReason = "uncovered";
             await db.SaveChangesAsync();
             db.ChangeTracker.Clear();
 
             WorkflowExecutionResponse listed = ((OkObjectResult)(await controller.ListExecutions(project.Id, run.WorkflowDefinitionId, CancellationToken.None)).Result!)
                 .Value.Should().BeOfType<List<WorkflowExecutionResponse>>().Subject.Single();
-            listed.Renderer.Should().Be("video_compile");
-            listed.RendererReason.Should().Be("branch_shape");
+            listed.Renderer.Should().Be("previous_renderer");
+            listed.RendererReason.Should().Be("uncovered");
         }
     }
 

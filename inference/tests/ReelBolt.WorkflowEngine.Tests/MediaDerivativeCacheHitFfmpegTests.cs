@@ -801,7 +801,7 @@ internal sealed class MediaDerivativeDispatchFixture : IDisposable
         VideoEditingOptions options = videoEditing ?? MediaDerivativeFfmpegFixture.BuildOptions(scratchRoot);
 
         var runner = new CountingVideoToolRunner(MediaDerivativeFfmpegFixture.BuildRunner(options));
-        var probe = new FfprobeMediaProbe(runner, Options.Create(options), NullLogger<FfprobeMediaProbe>.Instance);
+        var probe = new FfprobeMediaProbe(runner, options, NullLogger<FfprobeMediaProbe>.Instance);
 
         var db = new SharedInMemoryDbFactory();
         var workspace = new LocalObjectStoreWorkspace(objectRoot);

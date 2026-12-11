@@ -28,7 +28,7 @@ RUN set -eu; \
 		case "$out" in *libfdk*|*nonfree*) echo "$b is not free: libfdk-aac or nonfree" >&2; exit 1;; esac; \
 	done
 
-# Build-time guard (vfr-sync-fix): ffmpeg 8.0.x's aselect does not cut audio, so a VideoCompile
+# Build-time guard (vfr-sync-fix): ffmpeg 8.0.x's aselect does not cut audio, so a render plan step
 # output would keep the full audio against a trimmed video. One lavfi run, no network: 10 s of
 # 48 kHz mono s16 audio cut to 3 s must be ~288000 bytes, not 960000. Behavioural rather than a
 # version pin, so it holds when the distro retires a package: 7.0.2, 7.1 and 8.1.3 pass, 8.0.1 fails.
@@ -61,6 +61,8 @@ EXPOSE 8081
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
+COPY ["global.json", "nuget.config", "./"]
+COPY ["src/ReelBolt.Engine.Core/ReelBolt.Engine.Core.csproj", "src/ReelBolt.Engine.Core/"]
 COPY ["src/ReelBolt.Shared/ReelBolt.Shared.csproj", "src/ReelBolt.Shared/"]
 COPY ["src/ReelBolt.WorkflowEngine/ReelBolt.WorkflowEngine.csproj", "src/ReelBolt.WorkflowEngine/"]
 RUN dotnet restore "src/ReelBolt.WorkflowEngine/ReelBolt.WorkflowEngine.csproj"
@@ -72,10 +74,14 @@ FROM build AS publish
 ARG BUILD_CONFIGURATION=Release
 RUN dotnet publish "ReelBolt.WorkflowEngine.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false
 
+FROM build AS engine-publish
+RUN dotnet publish /src/src/ReelBolt.Engine.Host/ReelBolt.Engine.Host.csproj -c Release -r linux-musl-x64 --self-contained true -p:PublishSingleFile=true -o /app/engine
+
 FROM base AS final
 COPY --from=legal /LICENSE /THIRD_PARTY_NOTICES.md /GPL-SOURCE-OFFER.md /licenses/
 WORKDIR /app
 COPY --from=publish /app/publish .
+COPY --from=engine-publish /app/engine/reelbolt-engine /app/engine/reelbolt-engine
 # Vendored SKILL.md corpus (see inference/skills/UPSTREAM.md) — loaded once at runtime by
 # SkillCorpusService from Skills:CorpusPath (default /app/skills, matching this path).
 COPY skills/ /app/skills/

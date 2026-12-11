@@ -15,7 +15,6 @@ export type StepFieldDiff = Map<string, FieldChange>;
 const CONFIG_PAIRS: Array<{ json: keyof CreateWorkflowStepRequest; data: keyof StepData; raw?: boolean }> = [
   { json: 'extractConfigJson', data: 'extractConfig' },
   { json: 'videoAnalyzeConfigJson', data: 'videoAnalyzeConfig' },
-  { json: 'videoCompileConfigJson', data: 'videoCompileConfig' },
   { json: 'videoGenerateConfigJson', data: 'videoGenerateConfig' },
   { json: 'voiceoverConfigJson', data: 'voiceoverConfig' },
   { json: 'thumbnailGenerateConfigJson', data: 'thumbnailGenerateConfig' },
