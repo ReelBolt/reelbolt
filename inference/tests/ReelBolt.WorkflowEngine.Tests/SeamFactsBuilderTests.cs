@@ -7,7 +7,7 @@ using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
-using ResolvedSpan = VideoCompileStepExecutor.ResolvedSpan;
+using ResolvedSpan = ResolvedSpan;
 
 /// <summary>
 /// Tests for <see cref="SeamFactsBuilder"/>. See docs/video-editing.md "Cut transitions".

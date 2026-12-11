@@ -96,12 +96,12 @@ internal static class GoldenParityTooling
     /// </remarks>
     public static FfmpegVideoToolRunner CreateRunner(string ffmpegPath, string ffprobePath) =>
         new(
-            Options.Create(new VideoEditingOptions
+            new VideoEditingOptions
             {
                 FfmpegPath = ffmpegPath,
                 FfprobePath = ffprobePath,
                 MaxConcurrentJobs = 1
-            }),
+            },
             NullLogger<FfmpegVideoToolRunner>.Instance);
 
     /// <summary>

@@ -70,7 +70,7 @@ func newMediaSession(t *testing.T, opts ...func(*Config)) (*session, *recordingR
 	job := &agent.Job{
 		JobID:      "7d1c2e0a-5b7e-4a43-9d57-3f0c1a9b2e11",
 		SessionID:  "0b6f3c58-91d2-4c7a-8e34-5a2d7f1e9c40",
-		JobType:    protocol.JobVideoCompile,
+		JobType:    protocol.JobMediaProcess,
 		LeaseEpoch: 1,
 		JobToken:   "TEST.job.token",
 		Timeout:    time.Hour,
@@ -328,7 +328,7 @@ func TestExecutorJobTypes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	for _, jobType := range []string{protocol.JobVideoCompile, protocol.JobVideoAnalyzeEx} {
+	for _, jobType := range []string{protocol.JobMediaProcess, protocol.JobVideoAnalyzeEx} {
 		job := &agent.Job{JobType: jobType, ScratchDir: t.TempDir()}
 		if _, err := exec.New(context.Background(), job); err != nil {
 			t.Errorf("New(%s): %v", jobType, err)

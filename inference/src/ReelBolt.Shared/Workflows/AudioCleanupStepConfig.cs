@@ -66,7 +66,7 @@ public enum AudioCleanupOutputKind
     "A cleaned audio file, or the video with its audio cleaned, optionally saved as a project file",
     ReelBolt.Shared.Workflows.Apps.AppCostClass.UsesCredits,
     ReadableBy = ["Later steps", "The project's files"],
-    PairsWith = ["VideoAnalyze: the cleaned file can be analysed or transcribed", "VideoCompile: the cleaned video can be the source"])]
+    PairsWith = ["VideoAnalyze: the cleaned file can be analysed or transcribed", "ResolveRunTimeline: the cleaned video can be the source"])]
 public sealed record AudioCleanupStepConfig(
     [property: Description("What to remove: VoiceBasic, Hum, Wind, Hiss, Echo (free, local) or IsolateVoice, RemoveMusic (hosted AI, metered per audio minute).")]
     [property: AppBindable(AppInputType.Choice, Label = "What to clean", Choices = ["VoiceBasic", "Hum", "Wind", "Hiss", "Echo"])]

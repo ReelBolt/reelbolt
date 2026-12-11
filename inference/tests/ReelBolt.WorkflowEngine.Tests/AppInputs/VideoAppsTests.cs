@@ -119,8 +119,8 @@ public class VideoAppsTests
             {
                 string config = (step.Step.ConfigJson ?? string.Empty).Replace(" ", string.Empty, StringComparison.Ordinal);
                 config.Should().NotContain("{{input.", where).And.NotContain("\"allowSourceMediaEgress\":true", where);
-                if (reachable.Contains(step.Step.StepOrder) && step.Step.StepType == StepType.VideoCompile)
-                    JsonSerializer.Deserialize<VideoCompileStepConfig>(config, CompileJson).Should().NotBeNull(where);
+                if (reachable.Contains(step.Step.StepOrder) && step.Step.StepType == StepType.ResolveRunTimeline)
+                    JsonSerializer.Deserialize<RunTimelineStepConfig>(config, CompileJson).Should().NotBeNull(where);
                 if (reachable.Contains(step.Step.StepOrder) && step.Step.StepType == StepType.VideoGenerate)
                     JsonSerializer.Deserialize<VideoGenerateStepConfig>(config, VideoGenerateStepConfig.JsonOptions)!.Validate().Should().BeEmpty(where);
             }
@@ -149,7 +149,7 @@ public class VideoAppsTests
     }
 
     private static string CompileConfig(AppInputBindResult bound, IReadOnlyList<AppBindingStep> steps, bool last) =>
-        bound.Steps.Where(s => s.Step.StepType == StepType.VideoCompile).Select(s => s.Step.ConfigJson!).ToList() is { } l
+        bound.Steps.Where(s => s.Step.StepType == StepType.ResolveRunTimeline).Select(s => s.Step.ConfigJson!).ToList() is { } l
             ? (last ? l.Last() : l.First())
             : "";
 
@@ -178,7 +178,7 @@ public class VideoAppsTests
         Dictionary<string, JsonElement> lite = Defaults(m);
         lite["quickMode"] = J("true");
         IReadOnlySet<int> liteReach = StaticBranchResolver.ReachableStepOrders(steps, AppInputValueChecker.Check(m, steps, lite).Values);
-        liteReach.Count(o => t.Steps[o - 1].StepType == StepType.VideoCompile).Should().Be(1);
+        liteReach.Count(o => ReelBolt.Shared.Workflows.RunTimeline.RenderPlanStep.Is(t.Steps[o - 1].StepType, t.Steps[o - 1].PlanConfigJson)).Should().Be(1);
         liteReach.Should().NotContain(t.Steps.Select((s, i) => (s, i)).Where(p => p.s.StepType == StepType.ReviewLoop).Select(p => p.i + 1));
 
         Dictionary<string, JsonElement> plain = Defaults(m);

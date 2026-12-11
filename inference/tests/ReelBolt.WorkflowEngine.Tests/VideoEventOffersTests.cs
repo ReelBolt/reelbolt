@@ -13,7 +13,7 @@ using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
-using ResolvedSpan = VideoCompileStepExecutor.ResolvedSpan;
+using ResolvedSpan = ResolvedSpan;
 
 /// <summary>Video events analysis: the merged e{n} list, the number-free view, the budget pass and the anchor resolution.</summary>
 public class VideoEventOffersTests
@@ -212,7 +212,7 @@ public class VideoEventOffersTests
             SilenceSpans: [], Segments: [], Words: [], OfferedIds: ["s0"], Provenance: null!,
             Events: merged, OfferedEventIds: ["e0"]);
 
-        VideoCompileStepExecutor.BuildIdTimeIndex(artifact).Should().NotContainKey("e0");
+        RunTimelinePlanner.BuildIdTimeIndex(artifact).Should().NotContainKey("e0");
     }
 
     [Fact]

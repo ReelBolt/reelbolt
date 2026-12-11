@@ -119,7 +119,7 @@ public sealed class StepResultSourceCacheKeyTests : IDisposable
         {
             StepType = StepType.VideoCompile,
             VideoAnalyzeConfigJson = null,
-            VideoCompileConfigJson = configTemplate.Replace("ID", source.Id.ToString("D"), StringComparison.Ordinal)
+            PlanConfigJson = configTemplate.Replace("ID", source.Id.ToString("D"), StringComparison.Ordinal)
         };
         StepResultCache cache = Cache();
         await cache.StoreAsync(inputs, Completed(), CancellationToken.None);

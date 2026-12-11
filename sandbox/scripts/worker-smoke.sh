@@ -3,7 +3,7 @@
 # worker-smoke.sh — the D13 acceptance check that can actually be run here.
 #
 # It stands up a real runner gateway, a real CloudPool worker, and a real
-# throwaway Postgres, then drives one video.compile job through it. Nothing in
+# throwaway Postgres, then drives one media.process job through it. Nothing in
 # the render path is faked:
 #
 #   1. an unenrolled pool worker is refused 4401 — the gap D5a found;
@@ -217,14 +217,14 @@ for _ in $(seq 1 60); do
   sleep 0.5
 done
 [ "$CONNECTED" = "1" ] || { tail -30 "$TMP/worker.log"; fail "the worker never showed up as a connected CloudPool runner"; }
-grep -q "video.compile" "$TMP/worker.log" || { tail -30 "$TMP/worker.log"; fail "the worker did not advertise video.compile"; }
+grep -q "media.process" "$TMP/worker.log" || { tail -30 "$TMP/worker.log"; fail "the worker did not advertise media.process"; }
 pass "handshake accepted; the pool now has a runner (the same binary that was refused above)"
 
 # ── 4. a job ────────────────────────────────────────────────────────────────
-log "4/7 queueing a video.compile job for the pool"
+log "4/7 queueing a media.process job for the pool"
 ORG=$(uuidgen | tr 'A-Z' 'a-z')
 EXEC=$(uuidgen | tr 'A-Z' 'a-z')
-JOB_BODY='{"orgId":"'"$ORG"'","executionId":"'"$EXEC"'","jobType":"video.compile","target":"CloudPool","purpose":"d13-smoke","spec":{"note":"D13 smoke"}}'
+JOB_BODY='{"orgId":"'"$ORG"'","executionId":"'"$EXEC"'","jobType":"media.process","target":"CloudPool","purpose":"d13-smoke","spec":{"note":"D13 smoke"}}'
 CREATED=$(curl -sS -X POST "http://127.0.0.1:$GW_PORT/internal/v1/jobs" -H "Authorization: Bearer $INTERNAL_TOKEN" -H 'Content-Type: application/json' -d "$JOB_BODY")
 JOB=$(printf '%s' "$CREATED" | jq -r '.jobId // empty')
 [ -n "$JOB" ] || { printf '%s\n' "$CREATED"; fail "no jobId came back"; }

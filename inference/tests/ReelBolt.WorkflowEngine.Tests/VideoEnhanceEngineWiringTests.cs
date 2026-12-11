@@ -316,7 +316,7 @@ public sealed class VideoEnhanceEngineWiringTests
     [Fact]
     public void VideoEnhance_depends_on_the_step_whose_output_it_enhances()
     {
-        WorkflowStep make = new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.VideoCompile, VideoCompileConfigJson = "{}" };
+        WorkflowStep make = new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.VideoCompile, PlanConfigJson = "{}" };
         WorkflowStep enhance = Step(2, """{"op":"Denoise","engine":"Local","denoiseStrength":"Light","source":{"kind":"StepOutput","stepOrder":1}}""");
 
         WorkflowStepDependencyGraph.Build([make, enhance]).DependsOn(2).Keys.Should().Contain(1);
@@ -350,7 +350,7 @@ public sealed class VideoEnhanceEngineWiringTests
     {
         typeof(WorkflowStep).GetProperty(nameof(WorkflowStep.VideoEnhanceConfigJson)).Should().NotBeNull();
         typeof(VideoEnhanceStepExecutor).GetProperty(nameof(VideoEnhanceStepExecutor.StepType)).Should().NotBeNull();
-        Enum.GetValues<StepType>().Last().Should().Be(StepType.ResolveRunTimeline, "appended at the end (ResolveRunTimeline follows Team, which follows ImageGenerate)");
+        Enum.GetValues<StepType>().Last().Should().Be(StepType.TimelineChangeSet, "appended at the end (TimelineChangeSet follows ResolveRunTimeline, which follows Team)");
         ((int)StepType.VideoEnhance).Should().Be(23, "the integer is the order (AudioCleanup is 22); the enum is persisted by name but never renumbered");
     }
 }

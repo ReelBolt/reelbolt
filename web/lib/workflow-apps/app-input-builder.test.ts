@@ -12,7 +12,7 @@ function step(over: Partial<StepData>): StepData {
     id: 's', label: 'Step', agentDefinitionId: 'a', stepType: 'Agent', conditionExpression: null, loopSourceExpression: null,
     loopTargetStepOrder: null, maxIterations: 3, minScore: null, inputMappingJson: null, agentInputContextMode: null, cacheMode: null,
     selectedPriorStepOrders: [], trueBranchStepOrder: null, falseBranchStepOrder: null, parallelAgentIds: [], extractConfig: null,
-    videoAnalyzeConfig: null, videoCompileConfig: null, videoGenerateConfig: null, voiceoverConfig: null, thumbnailGenerateConfig: null,
+    videoAnalyzeConfig: null, videoGenerateConfig: null, voiceoverConfig: null, thumbnailGenerateConfig: null,
     ...over,
   } as StepData;
 }
@@ -80,7 +80,7 @@ describe('new fields from a setting', () => {
 
   it('turns choices, shapes and lengths into fields that fit the setting', () => {
     expect(inputForSetting(video, RATIO, 'ratio', empty, 'Shape')).toMatchObject({ type: 'shape', choices: ['9:16', '1:1', '16:9', '4:5'], default: '16:9' });
-    const compile = step({ stepType: 'VideoCompile', videoCompileConfig: { captionStyle: 'Karaoke' } as never });
+    const compile = step({ stepType: 'ThumbnailGenerate', thumbnailGenerateConfig: { captionStyle: 'Karaoke' } as never });
     expect(inputForSetting(compile, LOOK, 'captionStyle', empty, 'Caption look')).toMatchObject({
       type: 'choice', default: 'Karaoke', options: [{ value: 'Subtitle', label: 'Subtitle' }, { value: 'Karaoke', label: 'Karaoke' }],
     });
@@ -211,7 +211,7 @@ describe('mapped and nested bindings, the words and the picture model (F1)', () 
   });
 
   it('expands an item setting to each item and makes the right new field for the words and the picture model', () => {
-    const compile = step({ stepType: 'VideoCompile', videoCompileConfig: { regionEffects: [{ target: 'plate', effect: 'Blur' }] } as never });
+    const compile = step({ stepType: 'VideoGenerate', videoGenerateConfig: { regionEffects: [{ target: 'plate', effect: 'Blur' }] } as never });
     expect(concretePaths({ regionEffects: [{ effect: 'Blur' }] }, EFFECT.path)).toEqual(['regionEffects[0].effect']);
     expect(inputForSetting(compile, EFFECT, 'regionEffects[0].effect', { version: 2, inputs: [] }, 'Effect'))
       .toMatchObject({ type: 'choice', default: 'Blur', options: [{ value: 'Blur' }, { value: 'Pixelate' }] });
@@ -223,11 +223,11 @@ describe('mapped and nested bindings, the words and the picture model (F1)', () 
   it('removing a field removes its mapped entries too', () => {
     const manifest: AppManifest = { version: 2, inputs: [{ kind: 'input', id: 'captions', type: 'toggle', label: 'Captions' }] };
     const compile = step({
-      stepType: 'VideoCompile',
-      videoCompileConfig: { appInputs: { enableCaptions: 'captions', captionSource: { input: 'captions', values: { true: 'Transcript' } }, ratio: 'x' } } as never,
+      stepType: 'ThumbnailGenerate',
+      thumbnailGenerateConfig: { appInputs: { enableCaptions: 'captions', captionSource: { input: 'captions', values: { true: 'Transcript' } }, ratio: 'x' } } as never,
     });
     const result = removeInput(manifest, [compile], 'captions');
-    expect(result.ok && result.steps[0].videoCompileConfig).toEqual({ appInputs: { ratio: 'x' } });
+    expect(result.ok && result.steps[0].thumbnailGenerateConfig).toEqual({ appInputs: { ratio: 'x' } });
     expect(inputUses(manifest, [compile], null).get('captions')).toHaveLength(2);
   });
 });

@@ -99,7 +99,7 @@ public class AssistantToolProvider
     private readonly StepProviderOwnershipValidator _providerOwnership;
     private readonly IWorkflowExecutionPreflight? _executionPreflight;
     private readonly ReelBolt.Inference.Api.Services.Telemetry.IProductEventEmitter? _productEvents;
-    private readonly bool? _newEngineEnabled;
+    private readonly Microsoft.Extensions.Configuration.IConfiguration? _configuration;
     private readonly IDesignBuildEstimateGate? _designBuildGate;
     private readonly WorkflowLintGate? _lintGate;
     private readonly VideoSourceGate? _sourceGate;
@@ -221,17 +221,17 @@ public class AssistantToolProvider
         AssistantVideoEventsTools? videoEventsTools = null,
         AssistantSocialTools? socialTools = null,
         ReelBolt.Inference.Api.Services.Avatars.IMediaEgressCallPermission? mediaEgress = null,
-        bool? newEngineEnabled = null,
         INonWorkflowChargeService? charges = null,
         IWorkflowCostEstimator? costEstimator = null,
         IOrganizationEntitlements? entitlements = null,
         TimeProvider? clock = null,
         IPayloadFileReader? payloadFiles = null,
-        Microsoft.Extensions.Options.IOptions<ReelBolt.Shared.Billing.OpenBetaOptions>? openBeta = null)
+        Microsoft.Extensions.Options.IOptions<ReelBolt.Shared.Billing.OpenBetaOptions>? openBeta = null,
+        Microsoft.Extensions.Configuration.IConfiguration? configuration = null)
     {
+        _configuration = configuration;
         _openBetaOptions = openBeta;
         _payloadFiles = payloadFiles;
-        _newEngineEnabled = newEngineEnabled;
         _charges = charges;
         _costEstimator = costEstimator;
         _entitlements = entitlements;
@@ -622,7 +622,9 @@ public class AssistantToolProvider
 
     private string ListStepSchemas()
     {
-        var all = SchemaExporter.GetAllSchemas();
+        var all = SchemaExporter.GetAllSchemas()
+            .Where(entry => !Enum.TryParse(entry.Key, out StepType type) || !StepCatalog.IsHidden(type))
+            .ToDictionary(entry => entry.Key, entry => entry.Value);
         return JsonSerializer.Serialize(all);
     }
 
@@ -1150,6 +1152,8 @@ public class AssistantToolProvider
             .Where(s => s.WorkflowDefinitionId == workflowId
                 && _db.WorkflowDefinitions.Any(w => w.Id == workflowId && w.ProjectId == project.Id))
             .ToListAsync(ct);
+        if (RunStartGate.RefuseTimelineSink(gatedSteps) is not null)
+            return JsonSerializer.Serialize(new { executed = false, code = AppsOnTimeline.SinkNotAvailableCode, error = AppsOnTimeline.SinkNotAvailableMessage, message = AppsOnTimeline.SinkNotAvailableMessage, workflowName, projectName = project.Name });
         if (await TimelineRenderEstimateRefusalJsonAsync(project, gatedSteps, acceptEstimateCredits, ct) is { } renderEstimateRefusal)
             return renderEstimateRefusal;
 
@@ -1283,7 +1287,7 @@ public class AssistantToolProvider
         if (gatedWorkflow is not null)
         {
             engineRefusal = await Services.Workflows.NewEngineStartCheck.CheckAsync(
-                _db, _currentUser.OrganizationId, _newEngineEnabled ?? ReelBolt.Shared.Workflows.Apps.NewEngine.SwitchOn, false, gatedWorkflow,
+                _db, _currentUser.OrganizationId, false, gatedWorkflow,
                 Services.Workflows.NewEngineStartCheck.StartSettings.From(choices.Choices), ct);
         }
 
@@ -1299,6 +1303,28 @@ public class AssistantToolProvider
                 projectName = project.Name
             });
         }
+
+        List<(WorkflowStep Step, string? ConfigJson)> pinnedForPricing = [];
+        using IDisposable pinnedConfigRestore = TimelineSourcePinning.Restoring(pinnedForPricing);
+        TimelineSourcePinning.Start timelineStart = await new TimelineSourcePinning(_db)
+            .StartAsync(project.Id, workflowId, pricing, null,
+                _configuration is not null && ReelBolt.Shared.Workflows.Apps.AppsOnTimeline.IsEnabled(_configuration), pinnedForPricing, ct);
+        if (timelineStart.Refusal is { } timelineRefusal)
+        {
+            return JsonSerializer.Serialize(new
+            {
+                executed = false,
+                code = timelineRefusal.Code,
+                error = timelineRefusal.Message,
+                message = timelineRefusal.Message,
+                workflowName,
+                projectName = project.Name
+            });
+        }
+
+        if (timelineStart.PricedSteps is { } pinnedSteps)
+            pricing = pricing with { Steps = pinnedSteps };
+        choices = choices with { Choices = RunChoices.WithTimelinePins(choices.Choices, timelineStart.Pins) };
 
         // B7: the same pre-run credit preflight the REST execute paths run — before the paid-clips
         // question and the rate-limit slot, so a run the workspace cannot afford is refused before
@@ -1349,6 +1375,9 @@ public class AssistantToolProvider
                     });
             }
         }
+
+        foreach ((WorkflowStep step, string? configJson) in pinnedForPricing)
+            step.VideoAnalyzeConfigJson = configJson;
 
         if (regenerateVideoClips is null)
         {

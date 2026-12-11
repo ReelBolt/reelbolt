@@ -305,7 +305,7 @@ public class MediaEgressRunStartTests
 
     // ---------------------------------------------------------------- b) the public API key
 
-    private static PublicRunStartService PublicStart(InferenceApiDbContext db, Guid owner, bool? newEngine = null)
+    private static PublicRunStartService PublicStart(InferenceApiDbContext db, Guid owner)
     {
         FakeCurrentUser user = new(owner);
         return new PublicRunStartService(
@@ -314,8 +314,7 @@ public class MediaEgressRunStartTests
             new AssistantExecutionGuard(db, RunLimit()),
             planGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
             costEstimator: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.BillingOffEstimator(),
-            designBuildGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllDesignBuildGate(),
-            newEngineEnabled: newEngine);
+            designBuildGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllDesignBuildGate());
     }
 
     private static async Task AddStepAsync(InferenceApiDbContext db, WorkflowDefinition workflow, WorkflowStep step)
@@ -337,24 +336,16 @@ public class MediaEgressRunStartTests
     }
 
     [Fact]
-    public async Task The_public_api_refuses_an_uncovered_recipe_on_the_new_engine_and_a_stored_new_engine_step_when_it_is_off_before_any_hold()
+    public async Task The_public_api_refuses_unreadable_video_edit_settings_before_any_hold()
     {
         using InferenceApiDbContext db = NewDb();
         (Project project, WorkflowDefinition workflow, Guid owner) = await SeedAsync(db);
         Guid keyId = await AddKeyAsync(db, owner, ApiScopes.RunsExecute);
-        await AddStepAsync(db, workflow, new WorkflowStep { StepOrder = 2, StepType = StepType.VideoCompile, VideoCompileConfigJson = "{}" });
-        await AddStepAsync(db, workflow, new WorkflowStep { StepOrder = 3, StepType = StepType.VideoEnhance });
+        await AddStepAsync(db, workflow, new WorkflowStep { StepOrder = 2, StepType = StepType.VideoCompile, PlanConfigJson = "[1]" });
 
-        (string code, string message) = await PublicRefusalAsync(PublicStart(db, owner, newEngine: true), project.Id, workflow.Id, keyId);
-        code.Should().Be(NewEngine.RefusalCode);
-        message.Should().Be(NewEngine.RefusalMessage(StepType.VideoEnhance));
-        (await db.WorkflowExecutions.CountAsync()).Should().Be(0);
-
-        // Off: a recipe that holds a plan-only compile is refused with the off code.
-        WorkflowStep compile = db.WorkflowSteps.Single(s => s.StepType == StepType.VideoCompile);
-        compile.VideoCompileConfigJson = """{"shadowTimeline":true,"shadowOnly":true}""";
-        await db.SaveChangesAsync();
-        (await PublicRefusalAsync(PublicStart(db, owner, newEngine: false), project.Id, workflow.Id, keyId)).Code.Should().Be(NewEngine.OffCode);
+        (string code, string message) = await PublicRefusalAsync(PublicStart(db, owner), project.Id, workflow.Id, keyId);
+        code.Should().Be(NewEngine.UnreadableCode);
+        message.Should().Be(NewEngine.UnreadableMessage("the settings as a whole"));
         (await db.WorkflowExecutions.CountAsync()).Should().Be(0);
     }
 

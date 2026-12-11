@@ -1,3 +1,8 @@
+using static ReelBolt.Engine.Agentic.TimelineAnswers;
+using static ReelBolt.Engine.Agentic.TimelineSilenceTrimShapes;
+using static ReelBolt.Engine.Agentic.TimelineOpsAnswers;
+using static ReelBolt.Engine.Agentic.TimelineJson;
+using ReelBolt.Engine.Agentic;
 using System.ComponentModel;
 using System.Text;
 using System.Text.Json;
@@ -25,24 +30,10 @@ namespace ReelBolt.Inference.Api.Services.Assistant;
 /// </summary>
 public sealed partial class McpTimelineToolFactory
 {
-    public const string ApplySilenceTrimDescription =
-        "Trim silence out of this timeline with the same shared planner the editor's silence control uses: Remove ripples the " +
-        "picture, Cap shortens a long gap to maxGapMs, Pad keeps padMs either side of speech, and Mute silences the sound in place. " +
-        "Pass { editTimelineId, baseRevision, policy: { mode, minSilenceMs, padMs, maxGapMs, sides }, scope?: { mediaRefs } }. The whole " +
-        "trim is staged as ONE pending change set for the person to accept or reject; the call never commits. The answer names the " +
-        "gaps considered and touched, the seconds removed or muted, every gap left alone with its reason, and both revisions: revision is " +
-        "the base the trim was staged against, landsAtRevision (revision + 1) is what ApplyTimelineChanges will land once accepted. The call " +
-        "itself applies nothing. A stale baseRevision is refused with currentRevision. More than 20,000 gaps on one source or " +
-        "50,000 across the request is refused before any work with the limit and the count, never truncated. Needs the person's Edit " +
-        "permission; a foreign project writes nothing.";
-
-    private static string ApplySilenceTrimShape(
-        [Description("The document revision the caller read (1 or more). A different revision is refused with the current one and nothing is staged.")] int baseRevision,
-        [Description("The shared silence policy: mode is Remove, Cap, Pad or Mute; minSilenceMs defaults to 300; padMs and maxGapMs default to 0; sides is Both, Before or After.")] JsonElement? policy = null,
-        [Description("Optional scope narrowing the trim: { mediaRefs: [\"file:{guid}\" or a file alias like f1] }. Omit for every source the timeline uses.")] JsonElement? scope = null) => string.Empty;
+    public const string ApplySilenceTrimDescription = TimelineToolShapes.ApplySilenceTrimDescription;
 
     private async Task<string> RunApplySilenceTrimAsync(
-        Guid projectId, EditTimelineEntity timeline, EditTimeline document, EditTimelineChangeSet? open, EditProposalView view,
+        Guid projectId, EditTimelineEntity timeline, EditTimeline document, TimelineToolChangeSet? open, EditProposalView view,
         AIFunctionArguments arguments, Guid userId, Guid organizationId, string? clientLabel, DateTime now, CancellationToken ct)
     {
         if (!TryReadInt(arguments, "baseRevision", out int baseRevision) || baseRevision < 1)
@@ -126,7 +117,7 @@ public sealed partial class McpTimelineToolFactory
             return RefusalAnswer("too_large", "SILENCE_TRIM_TOO_LARGE", EditTimelinesController.MaxDocumentBytes, bytes,
                 $"Trimming this many gaps would grow the timeline past {EditTimelinesController.MaxDocumentBytes} bytes; trim a narrower scope.");
 
-        if (open is not null && (StagedOpsOf(open.OutcomeJson).Count > 0 || (ReadStaged(open)?.Count ?? 0) > 0))
+        if (open is not null && (open.Ops.Count > 0 || open.Actions.Count > 0))
             return OpsFail("invalid_argument", "CHANGE_SET_HAS_CHANGES",
                 "this pending change set already holds staged changes; accept or reject that set first, then stage this trim as its own set");
 
@@ -161,64 +152,15 @@ public sealed partial class McpTimelineToolFactory
         if (Encoding.UTF8.GetByteCount(outcomeJson) > EditTimelinesController.MaxRequestBodyBytes)
             return OpsTooLarge("CHANGE_SET_TOO_LARGE", $"the staged change set would exceed the {EditTimelinesController.MaxRequestBodyBytes}-byte limit", "maxRequestBodyBytes", EditTimelinesController.MaxRequestBodyBytes);
 
-        if (!await TakeWriteSlotAsync(userId, projectId, organizationId, now, ledger: true, ct))
+        TimelineStageOutcome staged = await CreateRunner().StageOpsAsync(
+            projectId, timeline.Id, userId, organizationId, McpAgent, clientLabel, timeline.Revision, now, outcomeJson, open,
+            changeSetId, updateBaseRevision: false, ct);
+        if (staged == TimelineStageOutcome.RateLimited)
             return RateLimited;
-
-        if (open is not null)
-        {
-            if (db.Database.IsRelational())
-            {
-                int changed = await db.EditTimelineChangeSets
-                    .Where(c => c.Id == open.Id && c.Status == EditChangeSetStatus.Pending && c.UpdatedAt == open.UpdatedAt)
-                    .ExecuteUpdateAsync(u => u
-                        .SetProperty(c => c.OutcomeStatus, StatusCodes.Status200OK)
-                        .SetProperty(c => c.OutcomeJson, outcomeJson)
-                        .SetProperty(c => c.UpdatedAt, now)
-                        .SetProperty(c => c.ExpiresAt, now.AddHours(24)), ct);
-                if (changed != 1)
-                    return OpsFail("conflict", "CHANGE_SET_BUSY", "the open change set moved while this trim was staged; re-read it and retry");
-            }
-            else
-            {
-                DateTime? current = await db.EditTimelineChangeSets.AsNoTracking()
-                    .Where(c => c.Id == open.Id && c.Status == EditChangeSetStatus.Pending).Select(c => (DateTime?)c.UpdatedAt).FirstOrDefaultAsync(ct);
-                if (current != open.UpdatedAt)
-                    return OpsFail("conflict", "CHANGE_SET_BUSY", "the open change set moved while this trim was staged; re-read it and retry");
-                EditTimelineChangeSet tracked = await db.EditTimelineChangeSets.FirstAsync(c => c.Id == open.Id, ct);
-                tracked.OutcomeStatus = StatusCodes.Status200OK;
-                tracked.OutcomeJson = outcomeJson;
-                tracked.UpdatedAt = now;
-                tracked.ExpiresAt = now.AddHours(24);
-                await db.SaveChangesAsync(ct);
-            }
-        }
-        else
-        {
-            if (await db.EditTimelineChangeSets.AsNoTracking().AnyAsync(
-                    c => c.ProjectId == projectId && c.TimelineId == timeline.Id && c.UserId == userId && c.Agent == McpAgent
-                        && c.Status == EditChangeSetStatus.Pending && c.ExpiresAt > now, ct))
-                return OpsFail("conflict", "CHANGE_SET_BUSY", "another write staged a change set first; re-read it and retry");
-
-            db.EditTimelineChangeSets.Add(new EditTimelineChangeSet
-            {
-                Id = changeSetId,
-                ProjectId = projectId,
-                TimelineId = timeline.Id,
-                UserId = userId,
-                OrganizationId = organizationId,
-                Agent = McpAgent,
-                ClientLabel = McpClientLabel.Sanitize(clientLabel) ?? McpClientLabel.Fallback,
-                BaseRevision = timeline.Revision,
-                OwnerInstance = EditChangeSets.InstanceId,
-                CreatedAt = now,
-                Status = EditChangeSetStatus.Pending,
-                OutcomeStatus = StatusCodes.Status200OK,
-                OutcomeJson = outcomeJson,
-                UpdatedAt = now,
-                ExpiresAt = now.AddHours(24),
-            });
-            await db.SaveChangesAsync(ct);
-        }
+        if (staged == TimelineStageOutcome.Conflict)
+            return OpsFail("conflict", "CHANGE_SET_BUSY", open is null
+                ? "another write staged a change set first; re-read it and retry"
+                : "the open change set moved while this trim was staged; re-read it and retry");
 
         return new JsonObject
         {
@@ -250,65 +192,5 @@ public sealed partial class McpTimelineToolFactory
             JsonNode node => JsonSerializer.SerializeToElement(node, EditTimelineJson.Options),
             _ => JsonSerializer.SerializeToElement(value, EditTimelineJson.Options)
         };
-    }
-
-    private static string ScopeRef(string reference, EditProposalView view)
-    {
-        string token = reference.Trim();
-        return view.FileAliases.TryGetValue(token, out Guid file) ? $"file:{file:D}" : token;
-    }
-
-    private static string RefusalAnswer(string error, string code, int limit, int count, string message) => new JsonObject
-    {
-        ["ok"] = false,
-        ["error"] = error,
-        ["status"] = StatusCodes.Status422UnprocessableEntity,
-        ["code"] = code,
-        ["limit"] = limit,
-        ["count"] = count,
-        ["message"] = message
-    }.ToJsonString();
-
-    private static JsonObject ReportJson(SilenceTrimReport report) => new()
-    {
-        ["source"] = report.Source.ToString(),
-        ["gapsConsidered"] = report.GapsConsidered,
-        ["gapsTouched"] = report.GapsTouched,
-        ["secondsRemoved"] = report.SecondsRemoved,
-        ["secondsMuted"] = report.SecondsMuted,
-        ["leftAlone"] = new JsonArray([.. report.LeftAlone.Select(gap => (JsonNode)new JsonObject
-        {
-            ["startSec"] = gap.StartSec,
-            ["endSec"] = gap.EndSec,
-            ["reason"] = gap.Reason.ToString()
-        })])
-    };
-
-    /// <summary>
-    /// The trim as the closed op catalogue expresses it: a changed track is removed and re-added whole at its own
-    /// index, so any ripple or mute the service planned is written without a new op. Its inverse is the applier's own
-    /// (remove the new track, add the old one back), so the stored undo restores the document exactly.
-    /// </summary>
-    private static List<JsonObject> TrimOps(EditTimeline before, EditTimeline after)
-    {
-        List<JsonObject> ops = [];
-        int count = Math.Min(before.Tracks.Count, after.Tracks.Count);
-        for (int index = 0; index < count; index++)
-        {
-            Track current = before.Tracks[index];
-            Track updated = after.Tracks[index];
-            if (JsonSerializer.Serialize(current, EditTimelineJson.Options) == JsonSerializer.Serialize(updated, EditTimelineJson.Options))
-                continue;
-
-            ops.Add(new JsonObject { ["type"] = "removeTrack", ["trackId"] = current.Id.ToString("D") });
-            ops.Add(new JsonObject
-            {
-                ["type"] = "addTrack",
-                ["index"] = index,
-                ["track"] = JsonSerializer.SerializeToNode(updated, EditTimelineJson.Options)
-            });
-        }
-
-        return ops;
     }
 }

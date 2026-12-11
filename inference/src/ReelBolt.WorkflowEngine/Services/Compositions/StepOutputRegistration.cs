@@ -16,7 +16,7 @@ namespace ReelBolt.WorkflowEngine.Services.Compositions;
 /// Step option <c>registerOutputAsProjectFile</c>: after a step result is persisted as Completed, its
 /// delivered output (every delivered clip of a VideoGenerate manifest) is registered IN PLACE as a
 /// project file — no copy, the same object the step result points at, exactly like
-/// <c>VideoCompile.RegisterProjectFile</c> (plan decision 5).
+/// <c>RegisterProjectFile of the render plan step</c> (plan decision 5).
 ///
 /// <list type="bullet">
 /// <item>Idempotent per storage key: a key that already has a project-file row (a retried run, a cache
@@ -302,7 +302,7 @@ public static class StepOutputRegistration
 
     /// <summary>
     /// Adds <c>registration: {registered, overQuota}</c> to the persisted step output when it is a JSON object
-    /// (VideoGenerate, VideoCompile, TimelineRender). A text output (an Author step's prose) is left as it is.
+    /// (VideoGenerate, render plan, TimelineRender). A text output (an Author step's prose) is left as it is.
     /// </summary>
     private static async Task RecordRegistrationAsync(
         WorkflowEngineDbContext db, WorkflowStep step, WorkflowStepResult stepResult, int registered, bool overQuota,

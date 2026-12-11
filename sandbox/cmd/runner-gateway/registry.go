@@ -29,7 +29,10 @@ type conn struct {
 	remote   string
 	host     string
 	caps     protocol.Capabilities
-	logTag   string
+	// legacyMediaName is set when the runner advertised the legacy media job
+	// name, so jobs of that kind are sent to it under that name.
+	legacyMediaName bool
+	logTag          string
 	// protocolVersion is the version negotiated at hello: the highest minor both
 	// ends speak, echoed in welcome.protocolVersion.
 	protocolVersion string

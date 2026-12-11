@@ -92,6 +92,26 @@ public sealed class UsageScopeState
 public static class UsageScope
 {
     private static readonly AsyncLocal<UsageScopeState?> CurrentState = new();
+    private static readonly AsyncLocal<UsageSource?> SourceOverrideState = new();
+
+    /// <summary>The source rows recorded in the current flow carry instead of the scope's own, or null.</summary>
+    public static UsageSource? SourceOverride => SourceOverrideState.Value;
+
+    /// <summary>
+    /// Tags the usage events recorded in the current flow with <paramref name="source"/> while keeping the same scope,
+    /// step result, call sequence and totals; disposing restores the previous override.
+    /// </summary>
+    public static IDisposable OverrideSource(UsageSource source)
+    {
+        UsageSource? previous = SourceOverrideState.Value;
+        SourceOverrideState.Value = source;
+        return new RestoreOverride(previous);
+    }
+
+    private sealed class RestoreOverride(UsageSource? previous) : IDisposable
+    {
+        public void Dispose() => SourceOverrideState.Value = previous;
+    }
 
     public static UsageScopeState? Current => CurrentState.Value;
 

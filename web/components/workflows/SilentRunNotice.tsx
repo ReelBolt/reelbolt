@@ -21,7 +21,7 @@ const kindOf = (s: RunStepKind): StepType => s.stepType ?? 'Agent';
 
 /**
  * True when a top-level step builds a film whose only possible sound is narration: the Author agent's
- * Remotion promo. Footage edits (VideoCompile, TimelineRender) keep the source clips' own audio, so a
+ * Remotion promo. Footage edits (TimelineRender) keep the source clips' own audio, so a
  * missing Voiceover step does not make them silent.
  */
 export function workflowProducesVideo(steps: RunStepKind[]): boolean {

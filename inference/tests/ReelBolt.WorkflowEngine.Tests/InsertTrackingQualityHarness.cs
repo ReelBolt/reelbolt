@@ -416,11 +416,11 @@ internal static class InsertQualityMeasurement
     /// </summary>
     private static string Composite(string path, int w, int h, int fpsNum, int fpsDen, double duration, IReadOnlyList<VideoInsertRegionTrack> tracks)
     {
-        var compile = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1);
+        var compile = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1);
         var media = new VideoAnalysisMedia(duration, fpsNum, fpsDen, w, h);
         long totalFrames = (long)Math.Round(duration * fpsNum / Math.Max(1, fpsDen));
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan> { new(0, duration, 0, duration, 0, totalFrames) };
-        OutputTimeline timeline = OutputTimeline.Build(spans, VideoCompileStepExecutor.BuildHardCutSeamsForFallback(spans.Count));
+        var spans = new List<ResolvedSpan> { new(0, duration, 0, duration, 0, totalFrames) };
+        OutputTimeline timeline = OutputTimeline.Build(spans, RunTimelinePlanner.BuildHardCutSeamsForFallback(spans.Count));
 
         var inserts = new List<ResolvedScreenInsert>();
         var sbGuards = new StringBuilder();

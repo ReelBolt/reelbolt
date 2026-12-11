@@ -22,7 +22,7 @@ public class RunStyleOverridesTests
         Converters = { new JsonStringEnumConverter() }
     };
 
-    private static VideoCompileStepConfig Compile() =>
+    private static RunTimelineStepConfig Compile() =>
         new(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1);
 
     private static WorkflowExecution Execution(StyleConfig? style = null, RunOutputFormat? format = null) => new()
@@ -35,9 +35,9 @@ public class RunStyleOverridesTests
     [Fact]
     public void A_run_without_choices_returns_the_very_same_config()
     {
-        VideoCompileStepConfig config = Compile();
+        RunTimelineStepConfig config = Compile();
 
-        VideoCompileStepConfig result = RunStyleOverrides.ApplyToCompile(config, Execution(), out var applied);
+        RunTimelineStepConfig result = RunStyleOverrides.ApplyToCompile(config, Execution(), out var applied);
 
         result.Should().BeSameAs(config);
         applied.Should().BeEmpty();
@@ -49,7 +49,7 @@ public class RunStyleOverridesTests
     [InlineData(RunOutputFormat.Portrait, VideoOutputFormat.Portrait)]
     public void A_portrait_or_square_override_sets_the_format_and_reframes_the_default_crop(RunOutputFormat run, VideoOutputFormat expected)
     {
-        VideoCompileStepConfig result = RunStyleOverrides.ApplyToCompile(Compile(), Execution(format: run), out var applied);
+        RunTimelineStepConfig result = RunStyleOverrides.ApplyToCompile(Compile(), Execution(format: run), out var applied);
 
         result.OutputFormat.Should().Be(expected);
         result.OutputFit.Should().Be(VideoOutputFit.Subject);
@@ -59,7 +59,7 @@ public class RunStyleOverridesTests
     [Fact]
     public void A_landscape_override_keeps_the_fit()
     {
-        VideoCompileStepConfig result = RunStyleOverrides.ApplyToCompile(Compile(), Execution(format: RunOutputFormat.Landscape), out _);
+        RunTimelineStepConfig result = RunStyleOverrides.ApplyToCompile(Compile(), Execution(format: RunOutputFormat.Landscape), out _);
 
         result.OutputFormat.Should().Be(VideoOutputFormat.Landscape);
         result.OutputFit.Should().Be(VideoOutputFit.Crop);
@@ -68,7 +68,7 @@ public class RunStyleOverridesTests
     [Fact]
     public void A_step_that_chose_pad_keeps_pad()
     {
-        VideoCompileStepConfig result = RunStyleOverrides.ApplyToCompile(
+        RunTimelineStepConfig result = RunStyleOverrides.ApplyToCompile(
             Compile() with { OutputFit = VideoOutputFit.Pad }, Execution(format: RunOutputFormat.Vertical), out _);
 
         result.OutputFit.Should().Be(VideoOutputFit.Pad);
@@ -79,7 +79,7 @@ public class RunStyleOverridesTests
     {
         // Production run a76cd793: a step patched to outputFit "Crop" still reported fit Subject, because the
         // Vertical run format turned the (indistinguishable) default Crop into Subject.
-        VideoCompileStepConfig result = RunStyleOverrides.ApplyToCompile(
+        RunTimelineStepConfig result = RunStyleOverrides.ApplyToCompile(
             Compile(), Execution(format: RunOutputFormat.Vertical), out var applied, outputFitSetByStep: true);
 
         result.OutputFit.Should().Be(VideoOutputFit.Crop);
@@ -102,10 +102,10 @@ public class RunStyleOverridesTests
     [Fact]
     public void A_format_override_turns_a_stream_copy_step_into_a_reencode()
     {
-        VideoCompileStepConfig result = RunStyleOverrides.ApplyToCompile(
-            Compile() with { Mode = VideoCompileMode.StreamCopy }, Execution(format: RunOutputFormat.Square), out var applied);
+        RunTimelineStepConfig result = RunStyleOverrides.ApplyToCompile(
+            Compile() with { Mode = RunTimelineMode.StreamCopy }, Execution(format: RunOutputFormat.Square), out var applied);
 
-        result.Mode.Should().Be(VideoCompileMode.Reencode);
+        result.Mode.Should().Be(RunTimelineMode.Reencode);
         applied.Should().Contain("mode=Reencode");
     }
 
@@ -129,7 +129,7 @@ public class RunStyleOverridesTests
         RunStyleOverrides.ApplyToCompile(Compile() with { EnableCaptions = true }, punch, out _)
             .CaptionStyle.Should().Be(CaptionStyle.Punch);
 
-        VideoCompileStepConfig off = RunStyleOverrides.ApplyToCompile(Compile(), punch, out _);
+        RunTimelineStepConfig off = RunStyleOverrides.ApplyToCompile(Compile(), punch, out _);
         off.EnableCaptions.Should().BeFalse();
         off.CaptionStyle.Should().Be(CaptionStyle.Subtitle);
 
@@ -140,7 +140,7 @@ public class RunStyleOverridesTests
     [Fact]
     public void Portrait_has_a_fixed_4_by_5_canvas()
     {
-        VideoCompileStepExecutor.FixedCanvasSize(VideoOutputFormat.Portrait).Should().Be((1080, 1350));
+        RunTimelinePlanner.FixedCanvasSize(VideoOutputFormat.Portrait).Should().Be((1080, 1350));
     }
 
     private static List<WorkflowStep> StepsWithCompile(VideoOutputFormat format) =>
@@ -150,7 +150,7 @@ public class RunStyleOverridesTests
         {
             StepOrder = 3,
             StepType = StepType.VideoCompile,
-            VideoCompileConfigJson = JsonSerializer.Serialize(Compile() with { OutputFormat = format }, ConfigJson)
+            PlanConfigJson = JsonSerializer.Serialize(Compile() with { OutputFormat = format }, ConfigJson)
         }
     ];
 

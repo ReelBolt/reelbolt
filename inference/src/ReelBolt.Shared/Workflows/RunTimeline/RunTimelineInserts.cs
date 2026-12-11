@@ -31,9 +31,8 @@ public sealed record AnchorInsertFit(string Word, int TargetWidth, int TargetHei
 
 /// <summary>
 /// One screen insert a timeline-edition compile composited, kept in the compile's own output as the run timeline expresses it: its program window,
-/// the content file, the tracked quad per frame, the matte, the reflections, the static mesh and the sound its content carries. Where the compile
-/// resolved something the timeline cannot lay exactly (a content fit, removed content dips, a moving mesh, a plate guard), <see cref="Unsupported"/>
-/// names it, and the fold refuses the insert by name instead of drawing it differently.
+/// the content file (or, for a plate guard, the solid <see cref="Fill"/> colour it shows instead), the tracked quad per frame, the matte, the
+/// reflections, the mesh, the content fit, the dip treatment and the sound its content carries.
 /// </summary>
 public sealed record AnchorInsert(
     string Id,
@@ -51,9 +50,9 @@ public sealed record AnchorInsert(
     double AudioPlaySec = 0,
     double AudioGainDb = 0,
     double AudioFadeOutSec = 0,
-    string? Unsupported = null,
     AnchorInsertFit? ContentFit = null,
-    string? ContentDips = null);
+    string? ContentDips = null,
+    string? Fill = null);
 
 /// <summary>
 /// The screen inserts a timeline-edition compile composited, kept in the compile's own output so every later fold of the run (a resume, a change,
@@ -71,7 +70,7 @@ public static class RunTimelineInserts
 
     /// <summary>The plain sentence of the refusal; it names the screen inserts.</summary>
     public const string MissingMessage =
-        "The screen inserts in this run were made before the timeline kept them, so the film was not rendered from it. Run the compile step again.";
+        "The screen inserts in this run were made before the timeline kept them, so the film was not rendered from it. Run the video step again.";
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 
@@ -88,7 +87,7 @@ public static class RunTimelineInserts
         {
             try
             {
-                if (node.Deserialize<AnchorInsert>(Options) is { Id.Length: > 0 } insert && (insert.Unsupported is not null || IsLaid(insert))) kept.Add(insert);
+                if (node.Deserialize<AnchorInsert>(Options) is { Id.Length: > 0 } insert && IsLaid(insert)) kept.Add(insert);
             }
             catch (JsonException)
             {
@@ -98,10 +97,13 @@ public static class RunTimelineInserts
         return kept;
     }
 
-    /// <summary>True when an entry holds what a fold can lay: a finite window, at least one finite corner row, a finite mesh grid and a well-formed content fit.</summary>
+    /// <summary>
+    /// True when an entry holds what a fold can lay: a finite window, either a content file or a well-formed solid fill (never both), at least
+    /// one finite corner row, a finite mesh grid and a well-formed content fit.
+    /// </summary>
     private static bool IsLaid(AnchorInsert insert) =>
         double.IsFinite(insert.StartSec) && double.IsFinite(insert.EndSec) && insert.EndSec > insert.StartSec
-        && insert.ContentFileId != Guid.Empty
+        && (insert.Fill is null ? insert.ContentFileId != Guid.Empty : insert.ContentFileId == Guid.Empty && IsFillColour(insert.Fill))
         && insert.Keys.Count > 0
         && insert.Keys.All(k => double.IsFinite(k.X0) && double.IsFinite(k.Y0) && double.IsFinite(k.X1) && double.IsFinite(k.Y1)
             && double.IsFinite(k.X2) && double.IsFinite(k.Y2) && double.IsFinite(k.X3) && double.IsFinite(k.Y3))
@@ -116,6 +118,9 @@ public static class RunTimelineInserts
                         && framePoints.All(p => p is not null && double.IsFinite(p.X) && double.IsFinite(p.Y))))))
         && (insert.ContentFit is null || IsFitLaid(insert.ContentFit))
         && (insert.ContentDips is null || insert.ContentDips is "Freeze" or "Cut");
+
+    /// <summary>True for a <c>#RRGGBB</c> colour, the document's spelling of an insert's solid fill.</summary>
+    public static bool IsFillColour(string fill) => fill is { Length: 7 } && fill[0] == '#' && fill.Skip(1).All(Uri.IsHexDigit);
 
     /// <summary>True when a carried content fit is in the document's vocabulary and bounds.</summary>
     private static bool IsFitLaid(AnchorInsertFit fit) =>

@@ -94,7 +94,6 @@ export default function NewWorkflowPage({ params }: { params: Promise<{ id: stri
           parallelAgentIdsJson: s.parallelAgentIds.length > 0 ? JSON.stringify(s.parallelAgentIds) : null,
           extractConfigJson: s.extractConfig ? JSON.stringify(s.extractConfig) : null,
           videoAnalyzeConfigJson: s.videoAnalyzeConfig ? JSON.stringify(s.videoAnalyzeConfig) : null,
-          videoCompileConfigJson: s.videoCompileConfig ? JSON.stringify(s.videoCompileConfig) : null,
           videoGenerateConfigJson: s.videoGenerateConfig ? JSON.stringify(s.videoGenerateConfig) : null,
           voiceoverConfigJson: s.voiceoverConfig ? JSON.stringify(s.voiceoverConfig) : null,
           thumbnailGenerateConfigJson: s.thumbnailGenerateConfig ? JSON.stringify(s.thumbnailGenerateConfig) : null,
@@ -112,6 +111,7 @@ export default function NewWorkflowPage({ params }: { params: Promise<{ id: stri
           graphicsRoomConfigJson: s.graphicsRoomConfigJson ?? null,
           colorGradeRoomConfigJson: s.colorGradeRoomConfigJson ?? null,
           dailiesRoomConfigJson: s.dailiesRoomConfigJson ?? null,
+          videoCompileConfigJson: s.videoCompileConfigJson ?? null,
           cacheMode: s.cacheMode,
         })),
       });

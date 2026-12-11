@@ -24,6 +24,12 @@ public sealed record RunTimelineGeneratedClipsResult(
 }
 
 /// <summary>
+/// A generated clip a dynamics <c>BeatAlternate</c> or <c>StrobeCut</c> names as its other side, resolved as the compile resolves it: its own
+/// source index after every analysed source, the stored object registered as a project file the timeline names, and its probed picture.
+/// </summary>
+public sealed record RunTimelineAlternationClip(string ClipId, int SourceIndex, Guid FileId, string StorageKey, VideoAnalysisMedia Media);
+
+/// <summary>
 /// Resolves the compile's generated-clip manifest for the run timeline: registers each delivered clip as a stored object the timeline can
 /// name, probes it (never trusting the manifest's requested length), and carries it as an <see cref="AnchorResolvedSpan"/> of its own kind
 /// with the output window the compile would lay it in — the body in film time, with cold opens before it, seam bridges spliced into it and
@@ -54,7 +60,7 @@ public sealed class RunTimelineGeneratedClips(IProjectFileWorkspace files, IMedi
     public static string KeyPrefix(Guid projectId) => $"projects/{projectId}/agentFiles/generated/";
 
     public async Task<RunTimelineGeneratedClipsResult> ResolveAsync(
-        Guid projectId, VideoCompileStepConfig config, VideoAnalysisArtifact artifact,
+        Guid projectId, RunTimelineStepConfig config, VideoAnalysisArtifact artifact,
         IReadOnlyList<AnchorResolvedSpan> footage, string manifestJson, CancellationToken ct,
         IReadOnlyList<string>? selectedTakeIds = null)
     {
@@ -89,7 +95,7 @@ public sealed class RunTimelineGeneratedClips(IProjectFileWorkspace files, IMedi
         HashSet<string> offered = config.KeepWholeSources
             ? new(artifact.Shots.Select(s => s.Id), StringComparer.Ordinal)
             : new(artifact.OfferedIds, StringComparer.Ordinal);
-        Dictionary<string, (double Start, double End, int SourceIndex)> idTimes = VideoCompileStepExecutor.BuildIdTimeIndex(artifact);
+        Dictionary<string, (double Start, double End, int SourceIndex)> idTimes = RunTimelinePlanner.BuildIdTimeIndex(artifact);
         double maxBridgeSec = Math.Max(0.5, config.MaxSeamBridgeMs / 1000.0);
         int maxClips = Math.Max(0, config.MaxGeneratedClips);
 
@@ -200,6 +206,58 @@ public sealed class RunTimelineGeneratedClips(IProjectFileWorkspace files, IMedi
         return new RunTimelineGeneratedClipsResult(spans, refused, dropped);
     }
 
+    /// <summary>
+    /// The generated clips named as the other side of an alternation, through the compile's own gates (a picture purpose, delivered, under the
+    /// generated prefix with a video extension, admitted by the take selection, never more than <c>MaxGeneratedClips</c>), each probed (a
+    /// picture with a length and a rate) and registered, numbered from <paramref name="firstSourceIndex"/> in manifest order. Soft, as the
+    /// compile is: a clip that fails a gate is not offered, and the planner drops the entry naming it as an unknown id.
+    /// </summary>
+    public async Task<IReadOnlyList<RunTimelineAlternationClip>> ResolveAlternationAsync(
+        Guid projectId, RunTimelineStepConfig config, IReadOnlyList<string> wantedClipIds, string manifestJson, int firstSourceIndex,
+        CancellationToken ct, IReadOnlyList<string>? selectedTakeIds = null)
+    {
+        List<RunTimelineAlternationClip> resolved = [];
+        if (probe is null || wantedClipIds.Count == 0) return resolved;
+        JsonArray? clips;
+        try
+        {
+            clips = JsonNode.Parse(manifestJson) is JsonObject { } manifest ? manifest["clips"] as JsonArray : null;
+        }
+        catch (JsonException)
+        {
+            return resolved;
+        }
+
+        if (clips is null) return resolved;
+        TakeSelectionFilter? takeFilter = selectedTakeIds is null ? null : new TakeSelectionFilter(selectedTakeIds);
+        takeFilter?.Prime(clips);
+        foreach (JsonNode? node in clips)
+        {
+            if (node is not JsonObject clip || clip["clipId"]?.GetValue<string>() is not { Length: > 0 } clipId || !wantedClipIds.Contains(clipId, StringComparer.Ordinal))
+                continue;
+            string purpose = clip["purpose"]?.GetValue<string>()?.Trim().ToLowerInvariant() ?? string.Empty;
+            if (purpose is not ("cutaway" or "coldopen" or "endcard") || resolved.Count >= Math.Max(0, config.MaxGeneratedClips))
+                continue;
+            string? storageKey = clip["storageKey"]?.GetValue<string>()?.Trim();
+            if (!string.Equals(clip["status"]?.GetValue<string>(), "succeeded", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(storageKey))
+                continue;
+            if (!storageKey.StartsWith(KeyPrefix(projectId), StringComparison.Ordinal) || storageKey.Contains("..", StringComparison.Ordinal)
+                || !AllowedExtensions.Contains(Path.GetExtension(storageKey)))
+                continue;
+            if (takeFilter is not null && !takeFilter.Admits(clip, clipId, out _))
+                continue;
+            if (await ProbeMediaAsync(projectId, storageKey, ct) is not { DurationSec: > 0, VideoCodec: not null, FpsNum: > 0, FpsDen: > 0 } media)
+                continue;
+            Guid fileId = await RegisterAsync(projectId, storageKey, ct);
+            if (fileId == Guid.Empty)
+                continue;
+            resolved.Add(new RunTimelineAlternationClip(clipId, firstSourceIndex + resolved.Count, fileId, storageKey,
+                new VideoAnalysisMedia(media.DurationSec, media.FpsNum, media.FpsDen, media.Width, media.Height)));
+        }
+
+        return resolved;
+    }
+
     private static (double Start, double End) BridgeWindow(Pending p, IReadOnlyList<(double At, double Length, int Ordinal)> bridges, double coldOpenTotal)
     {
         int at = bridges.ToList().FindIndex(b => b.Ordinal == p.Ordinal);
@@ -249,7 +307,12 @@ public sealed class RunTimelineGeneratedClips(IProjectFileWorkspace files, IMedi
         return null;
     }
 
-    private async Task<(double DurationSec, bool Audio, bool Video)> ProbeAsync(Guid projectId, string storageKey, int ordinal, CancellationToken ct)
+    private async Task<(double DurationSec, bool Audio, bool Video)> ProbeAsync(Guid projectId, string storageKey, int ordinal, CancellationToken ct) =>
+        await ProbeMediaAsync(projectId, storageKey, ct) is { } result
+            ? (result.DurationSec, result.AudioCodec is not null, result.VideoCodec is not null)
+            : (0, false, false);
+
+    private async Task<MediaProbeResult?> ProbeMediaAsync(Guid projectId, string storageKey, CancellationToken ct)
     {
         string directory = Path.Combine(Path.GetTempPath(), "rt-generated-" + Guid.NewGuid().ToString("N"));
         string path = Path.Combine(directory, "clip" + Path.GetExtension(storageKey));
@@ -259,8 +322,7 @@ public sealed class RunTimelineGeneratedClips(IProjectFileWorkspace files, IMedi
         try
         {
             await files.DownloadStorageKeyToFileAsync(projectId, storageKey, path, MaxClipBytes, ct);
-            MediaProbeResult result = await probe.ProbeAsync(path, ct);
-            return (result.DurationSec, result.AudioCodec is not null, result.VideoCodec is not null);
+            return await probe.ProbeAsync(path, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -268,7 +330,7 @@ public sealed class RunTimelineGeneratedClips(IProjectFileWorkspace files, IMedi
         }
         catch (Exception)
         {
-            return (0, false, false);
+            return null;
         }
         finally
         {
@@ -277,7 +339,8 @@ public sealed class RunTimelineGeneratedClips(IProjectFileWorkspace files, IMedi
         }
     }
 
-    private async Task<Guid> RegisterAsync(Guid projectId, string storageKey, CancellationToken ct)
+    /// <summary>The project file a stored generated clip is named by: the one already registered for its key, or a new one; empty when it cannot be registered.</summary>
+    internal async Task<Guid> RegisterAsync(Guid projectId, string storageKey, CancellationToken ct)
     {
         try
         {

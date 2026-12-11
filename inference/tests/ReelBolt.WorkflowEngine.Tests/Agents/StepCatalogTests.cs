@@ -94,7 +94,7 @@ public class StepCatalogTests
         StepCompatibilityRules.AppliesTo("WL001").Should().BeEquivalentTo(new[] { StepType.Voiceover });
         StepCompatibilityRules.AppliesTo("WL006").Should().BeEquivalentTo(new[] { StepType.Voiceover, StepType.VideoGenerate, StepType.AudioGenerate, StepType.VideoAnalyze, StepType.AudioCleanup, StepType.ImageGenerate });
         StepCompatibilityRules.AppliesTo("WL007").Should().Contain([StepType.EditRoom, StepType.GraphicsRoom, StepType.ColorGradeRoom, StepType.VideoGenerate, StepType.AudioGenerate]);
-        StepCompatibilityRules.AppliesTo("WL010").Should().BeEquivalentTo(new[] { StepType.Agent, StepType.VideoAnalyze, StepType.VideoCompile });
+        StepCompatibilityRules.AppliesTo("WL010").Should().BeEquivalentTo(new[] { StepType.Agent, StepType.VideoAnalyze, StepType.ResolveRunTimeline });
         StepCompatibilityRules.AppliesTo("WL015").Should().BeEquivalentTo(new[] { StepType.VideoAnalyze, StepType.VideoGenerate, StepType.AudioCleanup, StepType.VideoEnhance, StepType.ImageGenerate });
         StepCompatibilityRules.AppliesTo("WL016").Should().BeEmpty("WL016 is a brief-level rule, not a step's");
         StepCompatibilityRules.All.Select(r => r.Id).Where(id => StepCompatibilityRules.AppliesTo(id).Count > 0)
@@ -161,7 +161,7 @@ public class StepCatalogTests
             card.PairsWith.Select(p => p.Next).Should().OnlyContain(n => Enum.IsDefined(typeof(StepType), n),
                 $"{card.StepType} pairs only with real step types");
             if (card.Produces.OutputContract is { } contract)
-                typeof(StepType).Assembly.GetTypes().Should().Contain(t => t.Name == contract && t.Namespace == "ReelBolt.Shared.Data.OutputSchemas");
+                typeof(StepType).Assembly.GetTypes().Concat(typeof(StepCardAttribute).Assembly.GetTypes()).Should().Contain(t => t.Name == contract && t.Namespace == "ReelBolt.Shared.Data.OutputSchemas");
         }
     }
 
@@ -190,7 +190,7 @@ public class StepCatalogTests
     {
         IReadOnlyList<TemplateFact> facts = StepCatalog.GetTemplateFacts();
         // The hidden receipt editions are measurement-only and left out of the assistant's corpus.
-        facts.Select(f => f.Key).Should().Equal(WorkflowTemplateCatalog.GetAll().Select(t => t.Key).Where(k => !ReceiptEditions.Keys.Contains(k) && !TimelineRenderEditions.Keys.Contains(k)));
+        facts.Select(f => f.Key).Should().Equal(WorkflowTemplateCatalog.GetAll().Select(t => t.Key).Where(k => !ReceiptEditions.Keys.Contains(k)));
         facts.Should().OnlyContain(f => f.StepTypes.Count > 0);
         string[] classes = [AppCostClass.NoCredits, AppCostClass.UsesCredits, AppCostClass.UsesCreditsAndVoice, AppCostClass.UsesCreditsAndAiShots];
         facts.Select(f => f.CostClass).Should().OnlyContain(c => classes.Contains(c));
@@ -200,13 +200,13 @@ public class StepCatalogTests
     public void Generated_fact_chunks_are_one_per_step_type_and_per_template_with_metadata()
     {
         IReadOnlyList<PlatformDocsChunk> chunks = PlatformDocsGeneratedFacts.Build();
-        chunks.Count.Should().Be(StepCatalog.GetAll().Count + WorkflowTemplateCatalog.GetAll().Count(t => !ReceiptEditions.Keys.Contains(t.Key) && !TimelineRenderEditions.Keys.Contains(t.Key)));
+        chunks.Count.Should().Be(StepCatalog.GetAll().Count + WorkflowTemplateCatalog.GetAll().Count(t => !ReceiptEditions.Keys.Contains(t.Key)));
         chunks.Should().OnlyContain(c => c.Meta.Kind == "generated-fact" && c.Audience == PlatformDocsAudience.Developer && c.Url == "");
         chunks.Select(c => c.Id).Should().OnlyHaveUniqueItems();
         chunks.Count(c => c.Meta.StepTypes.Count == 1 && c.Meta.TemplateKeys.Count == 0)
             .Should().Be(StepCatalog.GetAll().Count);
         chunks.Where(c => c.Meta.TemplateKeys.Count == 1).SelectMany(c => c.Meta.TemplateKeys)
-            .Should().Equal(WorkflowTemplateCatalog.GetAll().Select(t => t.Key).Where(k => !ReceiptEditions.Keys.Contains(k) && !TimelineRenderEditions.Keys.Contains(k)));
+            .Should().Equal(WorkflowTemplateCatalog.GetAll().Select(t => t.Key).Where(k => !ReceiptEditions.Keys.Contains(k)));
         chunks.Select(c => c.Meta.CostClass).Should().OnlyContain(k => PlatformDocsMetadata.CostClasses.Contains(k!));
         chunks.Single(c => c.Meta.StepTypes.SequenceEqual(new[] { "Voiceover" }) && c.Meta.TemplateKeys.Count == 0)
             .Text.Should().Contain("Uses credits and a voice");

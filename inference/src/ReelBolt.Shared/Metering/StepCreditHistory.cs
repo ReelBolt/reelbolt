@@ -90,7 +90,7 @@ public static class StepCreditHistoryQuery
         // on EF binding a constructor of ours.
         var rows = await events.AsNoTracking()
             .Where(e => e.OrganizationId == organizationId
-                && e.Source == UsageSource.Workflow
+                && (e.Source == UsageSource.Workflow || e.Source == UsageSource.GuardrailScreening || e.Source == UsageSource.GuardrailSpanScreening)
                 && e.StepResultId != null
                 && e.OccurredAt >= since)
             .Join(

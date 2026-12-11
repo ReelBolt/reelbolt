@@ -234,7 +234,7 @@ public class EditTimelinePatchRacePostgresTests
     }
 
     [Fact]
-    public async Task ATimelineSeededFromAVideoCompileResult_RoundTripsThroughGetAndPatch()
+    public async Task ATimelineSeededFromARenderPlanResult_RoundTripsThroughGetAndPatch()
     {
         await WithDatabaseAsync(async connectionString =>
         {

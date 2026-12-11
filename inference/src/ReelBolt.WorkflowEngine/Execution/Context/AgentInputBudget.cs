@@ -23,7 +23,7 @@ public sealed record BudgetedConcatenation(
 /// <b>Safety contract (read this before changing anything here) — this is prompt-only budgeting.</b>
 /// It must NEVER change <c>StepExecutionContext.StepOutputHistory</c> itself, NEVER change what
 /// <c>WorkflowExecutorService</c> persists as <c>WorkflowStepResult.OutputJson</c>, and NEVER
-/// affect any deterministic by-<c>StepOrder</c> consumer (e.g. <c>VideoCompileStepExecutor</c>
+/// affect any deterministic by-<c>StepOrder</c> consumer (e.g. <c>RunTimelinePlanner</c>
 /// resolving a decision/plan/artifact by StepOrder straight off the persisted step result). This
 /// mirrors <see cref="Execution.StepExecutionContext.SetPromptOutputOverride"/>'s existing
 /// contract — an override/budget may only ever change what a PROMPT sees, never the underlying

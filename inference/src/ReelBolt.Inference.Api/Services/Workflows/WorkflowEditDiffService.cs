@@ -155,7 +155,7 @@ public class WorkflowEditDiffService : IWorkflowEditDiffService
         // real change, but a whitespace/key-order difference (jsonb normalizes on store) is not.
         if (ConfigJsonDiffers(current.ExtractConfigJson, proposed.ExtractConfigJson)
             || ConfigJsonDiffers(current.VideoAnalyzeConfigJson, proposed.VideoAnalyzeConfigJson)
-            || ConfigJsonDiffers(current.VideoCompileConfigJson, proposed.VideoCompileConfigJson)
+            || ConfigJsonDiffers(current.PlanConfigJson, proposed.PlanConfigJson)
             || ConfigJsonDiffers(current.EditRoomConfigJson, proposed.EditRoomConfigJson)
             || ConfigJsonDiffers(current.GraphicsRoomConfigJson, proposed.GraphicsRoomConfigJson)
             || ConfigJsonDiffers(current.ColorGradeRoomConfigJson, proposed.ColorGradeRoomConfigJson)
@@ -308,7 +308,7 @@ public class WorkflowEditDiffService : IWorkflowEditDiffService
             {
                 StepType.Extract => step.ExtractConfigJson,
                 StepType.VideoAnalyze => step.VideoAnalyzeConfigJson,
-                StepType.VideoCompile => step.VideoCompileConfigJson,
+                StepType.ResolveRunTimeline => step.PlanConfigJson,
                 StepType.EditRoom => step.EditRoomConfigJson,
                 StepType.GraphicsRoom => step.GraphicsRoomConfigJson,
                 StepType.ColorGradeRoom => step.ColorGradeRoomConfigJson,
@@ -378,7 +378,7 @@ public class WorkflowEditDiffService : IWorkflowEditDiffService
             ParallelAgentIdsJson = req.ParallelAgentIdsJson,
             ExtractConfigJson = req.ExtractConfigJson,
             VideoAnalyzeConfigJson = req.VideoAnalyzeConfigJson,
-            VideoCompileConfigJson = req.VideoCompileConfigJson,
+            PlanConfigJson = req.PlanConfigJson,
             EditRoomConfigJson = req.EditRoomConfigJson,
             GraphicsRoomConfigJson = req.GraphicsRoomConfigJson,
             ColorGradeRoomConfigJson = req.ColorGradeRoomConfigJson,
@@ -616,7 +616,7 @@ public static class WorkflowStepNormalizer
             ParallelAgentIdsJson = Json(step.ParallelAgentIdsJson),
             ExtractConfigJson = Json(step.ExtractConfigJson),
             VideoAnalyzeConfigJson = Json(step.VideoAnalyzeConfigJson),
-            VideoCompileConfigJson = Json(step.VideoCompileConfigJson),
+            PlanConfigJson = Json(step.PlanConfigJson),
             EditRoomConfigJson = Json(step.EditRoomConfigJson),
             GraphicsRoomConfigJson = Json(step.GraphicsRoomConfigJson),
             ColorGradeRoomConfigJson = Json(step.ColorGradeRoomConfigJson),

@@ -138,6 +138,29 @@ public sealed class ColdStartHoldParityTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task An_unreadable_video_analysis_config_that_names_a_timeline_range_is_held_at_the_worst_case_encode()
+    {
+        Guid org = Guid.NewGuid();
+        Fixture fixture = new(org, Resolver(org));
+        WorkflowStep Analyze(string config)
+        {
+            WorkflowStep analyze = fixture.Step(1, StepType.VideoAnalyze, AgentType.VideoTransform);
+            analyze.VideoAnalyzeConfigJson = config;
+            return analyze;
+        }
+
+        WorkflowStep[] unreadablePlain = [Analyze("not json")];
+        WorkflowStep[] unreadableTimeline = [Analyze("""{"version":1,"source":{"kind":"TimelineRange"},"SOURCE":{"kind":"ProjectFile"}}""")];
+
+        WorkflowCostEstimate plain = await fixture.ApiEstimateAsync(unreadablePlain);
+        WorkflowCostEstimate timeline = await fixture.ApiEstimateAsync(unreadableTimeline);
+        long[] engineTimeline = await fixture.EngineHoldsAsync(unreadableTimeline);
+
+        timeline.RequiredMillis.Should().BeGreaterThan(plain.RequiredMillis, "a config that names a timeline range holds the worst-case encode");
+        engineTimeline.Should().Equal(timeline.Steps.Select(s => s.HoldMillis));
+    }
+
+    [Fact]
     public async Task A_video_analysis_that_calls_no_provider_holds_and_estimates_only_its_compute_part_in_both()
     {
         Guid org = Guid.NewGuid();
@@ -231,7 +254,7 @@ public sealed class ColdStartHoldParityTests(ITestOutputHelper output)
         WorkflowStep[] steps =
         [
             fixture.Step(1, StepType.Agent, AgentType.NarrationWriter),
-            fixture.Step(2, StepType.VideoCompile, AgentType.NarrationWriter),
+            fixture.Step(2, StepType.TimelineRender, AgentType.NarrationWriter),
             fixture.Step(3, StepType.Agent, AgentType.AuthorAgent)
         ];
         await fixture.SeedEngineHistoryAsync(steps[0], [1_000, 2_000, 3_000, 4_000, 5_000]);
@@ -258,13 +281,13 @@ public sealed class ColdStartHoldParityTests(ITestOutputHelper output)
         WorkflowStep[] steps =
         [
             fixture.Step(1, StepType.Agent, AgentType.NarrationWriter),
-            fixture.Step(1, StepType.VideoCompile, AgentType.NarrationWriter)
+            fixture.Step(1, StepType.TimelineRender, AgentType.NarrationWriter)
         ];
 
         WorkflowCostEstimate api = await fixture.ApiEstimateAsync(steps);
         long[] engine = await fixture.EngineHoldsAsync(steps);
 
-        long[] b0 = [StepCreditDefaults.MillisFor(StepType.Agent).Low, StepCreditDefaults.MillisFor(StepType.VideoCompile).Low];
+        long[] b0 = [StepCreditDefaults.MillisFor(StepType.Agent).Low, StepCreditDefaults.MillisFor(StepType.TimelineRender).Low];
         engine.Should().Equal(b0);
         api.Steps.Select(s => s.HoldMillis).Should().Equal(b0);
     }

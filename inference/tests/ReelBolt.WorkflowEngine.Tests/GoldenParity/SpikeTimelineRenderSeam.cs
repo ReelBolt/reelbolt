@@ -23,7 +23,7 @@ public enum SpikeSeamPath
 
     /// <summary>
     /// Independently encoded per-cut segments joined by the concat demuxer, with the audio mixed in
-    /// a separate pass — the shape <c>VideoCompileStepExecutor</c> already uses. This is the
+    /// a separate pass — the shape <c>RunTimelinePlanner</c> already uses. This is the
     /// divergence the parity gate exists to police.
     /// </summary>
     SegmentedConcat
@@ -314,7 +314,7 @@ public sealed class SpikeTimelineRenderSeam : ITimelineRenderSeam
     }
 
     /// <summary>
-    /// Path B — the <c>VideoCompile</c>-shaped route: each cut encoded on its own, the segments
+    /// Path B — the render plan step-shaped route: each cut encoded on its own, the segments
     /// joined by the concat demuxer with stream copy, and the audio mixed in a separate pass before
     /// a final mux.
     /// </summary>
