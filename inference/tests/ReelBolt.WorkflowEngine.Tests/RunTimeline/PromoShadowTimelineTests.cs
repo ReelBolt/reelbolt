@@ -653,13 +653,13 @@ public class PromoShadowTimelineTests
     [Fact]
     public async Task A_deterministic_drop_is_unsupported_with_a_plain_message_and_a_transient_one_is_a_failed_write()
     {
-        PromoShadowTimelineException deterministic = await DropFailureAsync(TimelineDropReason.NoParity, filmProbed: true);
-        Assert.True(deterministic.IsUnsupported);
+        PromoShadowTimelineException deterministic = await DropFailureAsync(TimelineDropReason.PartMissing, filmProbed: true);
+        Assert.True(deterministic.IsUnplaceable);
         Assert.Contains("could not be rendered", deterministic.UserMessage);
         Assert.Contains("This step was not charged", deterministic.UserMessage);
         Assert.DoesNotContain("Nothing was charged", deterministic.UserMessage);
 
-        Assert.False((await DropFailureAsync(TimelineDropReason.VoiceLineUnregistered, filmProbed: true)).IsUnsupported);
-        Assert.False((await DropFailureAsync(TimelineDropReason.NoParity, filmProbed: false)).IsUnsupported);
+        Assert.False((await DropFailureAsync(TimelineDropReason.VoiceLineUnregistered, filmProbed: true)).IsUnplaceable);
+        Assert.False((await DropFailureAsync(TimelineDropReason.PartMissing, filmProbed: false)).IsUnplaceable);
     }
 }

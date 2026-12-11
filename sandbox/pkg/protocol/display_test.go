@@ -11,7 +11,7 @@ import (
 // An assign without display must serialise exactly as it did before the field
 // existed, so an older runner sees no change at all.
 func TestAssignWithoutDisplayOmitsTheField(t *testing.T) {
-	raw, err := json.Marshal(protocol.AssignPayload{JobType: protocol.JobVideoCompile, Spec: json.RawMessage(`{}`)})
+	raw, err := json.Marshal(protocol.AssignPayload{JobType: protocol.JobMediaProcess, Spec: json.RawMessage(`{}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +22,7 @@ func TestAssignWithoutDisplayOmitsTheField(t *testing.T) {
 
 func TestAssignDisplayRoundTripsAndOmitsEmptyNames(t *testing.T) {
 	in := protocol.AssignPayload{
-		JobType: protocol.JobVideoCompile,
+		JobType: protocol.JobMediaProcess,
 		Spec:    json.RawMessage(`{}`),
 		Display: &protocol.AssignDisplay{WorkspaceName: "Acme", ProjectName: "Launch", ExecutionID: "e-1"},
 	}
@@ -45,7 +45,7 @@ func TestAssignDisplayRoundTripsAndOmitsEmptyNames(t *testing.T) {
 // A newer gateway may add display fields; an older runner must not fail on them.
 func TestAssignDisplayToleratesUnknownFields(t *testing.T) {
 	var out protocol.AssignPayload
-	err := json.Unmarshal([]byte(`{"jobType":"video.compile","spec":{},"display":{"projectName":"P","stepName":"later"}}`), &out)
+	err := json.Unmarshal([]byte(`{"jobType":"media.process","spec":{},"display":{"projectName":"P","stepName":"later"}}`), &out)
 	if err != nil {
 		t.Fatalf("an unknown display field broke the decode: %v", err)
 	}

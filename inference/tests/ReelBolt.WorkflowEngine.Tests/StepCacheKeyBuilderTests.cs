@@ -32,7 +32,7 @@ public class StepCacheKeyBuilderTests
         InputMappingJson = "{\"a\":1}",
         ExtractConfigJson = "{\"op\":\"Project\"}",
         VideoAnalyzeConfigJson = "{\"source\":\"ProjectFile\"}",
-        VideoCompileConfigJson = "{\"mode\":\"Reencode\"}",
+        PlanConfigJson = "{\"mode\":\"Reencode\"}",
         VoiceoverConfigJson = "{\"source\":{\"kind\":\"Inline\"},\"model\":\"s2.1-pro-free\"}",
         EditRoomConfigJson = "{\"seats\":3}",
         GraphicsRoomConfigJson = "{\"seats\":2}",
@@ -161,7 +161,7 @@ public class StepCacheKeyBuilderTests
         yield return new object[] { "InputMappingJson", (Func<StepCacheKeyInputs, StepCacheKeyInputs>)(i => i with { InputMappingJson = "{\"b\":2}" }) };
         yield return new object[] { "ExtractConfigJson", (Func<StepCacheKeyInputs, StepCacheKeyInputs>)(i => i with { ExtractConfigJson = "{\"op\":\"Resolve\"}" }) };
         yield return new object[] { "VideoAnalyzeConfigJson", (Func<StepCacheKeyInputs, StepCacheKeyInputs>)(i => i with { VideoAnalyzeConfigJson = "{\"source\":\"StepOutput\"}" }) };
-        yield return new object[] { "VideoCompileConfigJson", (Func<StepCacheKeyInputs, StepCacheKeyInputs>)(i => i with { VideoCompileConfigJson = "{\"mode\":\"StreamCopy\"}" }) };
+        yield return new object[] { "PlanConfigJson", (Func<StepCacheKeyInputs, StepCacheKeyInputs>)(i => i with { PlanConfigJson = "{\"mode\":\"StreamCopy\"}" }) };
         yield return new object[] { "VideoGenerateConfigJson", (Func<StepCacheKeyInputs, StepCacheKeyInputs>)(i => i with { VideoGenerateConfigJson = "{\"prompt\":\"a red fox at dusk\",\"takes\":1}" }) };
         yield return new object[] { "VoiceoverConfigJson", (Func<StepCacheKeyInputs, StepCacheKeyInputs>)(i => i with { VoiceoverConfigJson = "{\"source\":{\"kind\":\"Inline\"},\"model\":\"s1\"}" }) };
         yield return new object[] { "EditRoomConfigJson", (Func<StepCacheKeyInputs, StepCacheKeyInputs>)(i => i with { EditRoomConfigJson = "{\"seats\":5}" }) };
@@ -380,7 +380,6 @@ public class StepCacheKeyBuilderTests
     {
         // A fixed executor must not keep replaying its pre-fix output from cache.
         ReelBolt.WorkflowEngine.Execution.Caching.DeterministicStepRevisions.For(StepType.VideoAnalyze).Should().NotBeEmpty();
-        ReelBolt.WorkflowEngine.Execution.Caching.DeterministicStepRevisions.For(StepType.VideoCompile).Should().NotBeEmpty();
         ReelBolt.WorkflowEngine.Execution.Caching.DeterministicStepRevisions.For(StepType.Agent).Should().BeEmpty();
     }
 

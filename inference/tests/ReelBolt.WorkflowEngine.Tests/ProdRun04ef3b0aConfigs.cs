@@ -4,8 +4,8 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// <summary>
 /// The step configs of prod run 04ef3b0a (read-only SELECT of workflow_steps), verbatim except the project
 /// file id, which is the placeholder <c>__PROJECT_FILE_ID__</c> (swap for a fresh test id). Chain:
-/// 1 VideoAnalyze (segmentation track "digital speedometer") -> 2 VideoCompile (Landscape, Crop, keepWholeSources,
-/// regionEffects Blur + censorLabels on the same track) -> 3 VideoAnalyze of step 2's output -> 4 VideoCompile
+/// 1 VideoAnalyze (segmentation track "digital speedometer") -> 2 the render plan (Landscape, Crop, keepWholeSources,
+/// regionEffects Blur + censorLabels on the same track) -> 3 VideoAnalyze of step 2's output -> 4 the render plan
 /// (Vertical, Pad + canvasFill Blur, keepWholeSources, "vertical-filled.mp4").
 /// </summary>
 internal static class ProdRun04ef3b0aConfigs

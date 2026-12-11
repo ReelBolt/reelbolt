@@ -12,7 +12,7 @@ using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
-/// <summary>S13: ramps keep every later item on its frame (as VideoCompile does), old documents hash as before, a flash renders as a tinted generator.</summary>
+/// <summary>S13: ramps keep every later item on its frame (as the render plan does), old documents hash as before, a flash renders as a tinted generator.</summary>
 public class SpeedRampParityTests
 {
     private static readonly AssetRef AssetA = new(AssetRefKind.ProjectFile, Guid.Parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), null);

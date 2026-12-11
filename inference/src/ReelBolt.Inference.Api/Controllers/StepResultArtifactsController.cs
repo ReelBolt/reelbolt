@@ -12,6 +12,8 @@ using ReelBolt.Shared.Data.Models;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ReelBolt.Shared.Workflows.Apps;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Inference.Api.Controllers;
 
@@ -161,7 +163,7 @@ public class StepResultArtifactsController : ControllerBase
         if (string.IsNullOrEmpty(timelineStorageKey) && stepResult.WorkflowStepId != Guid.Empty)
         {
             WorkflowStep? step = await _db.WorkflowSteps.FirstOrDefaultAsync(s => s.Id == stepResult.WorkflowStepId, ct);
-            if (step != null && step.StepType == StepType.VideoCompile)
+            if (step != null && NewEngine.IsStoredCompile(step))
             {
                 timelineStorageKey = $"projects/{projectId}/agentFiles/video-analysis/{stepResult.WorkflowExecutionId:D}/step-{step.StepOrder}-timeline.json";
             }
@@ -231,7 +233,7 @@ public class StepResultArtifactsController : ControllerBase
         WorkflowStep? step = stepResult.WorkflowStepId == Guid.Empty
             ? null
             : await _db.WorkflowSteps.FirstOrDefaultAsync(s => s.Id == stepResult.WorkflowStepId, ct);
-        if (step is null || step.StepType != StepType.VideoCompile) return NotFound("No subtitles were written for this step.");
+        if (step is null || !NewEngine.IsStoredCompile(step)) return NotFound("No subtitles were written for this step.");
 
         string? key = null;
         if (!string.IsNullOrWhiteSpace(stepResult.OutputJson))

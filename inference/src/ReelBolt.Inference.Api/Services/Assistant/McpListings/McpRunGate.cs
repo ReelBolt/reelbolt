@@ -49,6 +49,7 @@ public static class McpRunGate
         StepType.ImageGenerate => [McpListingPolicy.GenerateImage],
         StepType.Team => [], // a team runs Agent seats (model turns only, like Agent); media generation is its own steps
         StepType.ResolveRunTimeline => [],
+        StepType.TimelineChangeSet => [],
     };
 
     /// <summary>The tools with an explicit case in <see cref="CheckAsync"/>; a drift test compares it with the runGate entries.</summary>

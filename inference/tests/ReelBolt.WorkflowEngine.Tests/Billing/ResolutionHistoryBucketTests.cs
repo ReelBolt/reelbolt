@@ -37,7 +37,7 @@ public sealed class ResolutionHistoryBucketTests
     };
 
     private static WorkflowStep Compile() =>
-        new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.VideoCompile, AgentDefinitionId = Compiler };
+        new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.TimelineRender, AgentDefinitionId = Compiler };
 
     private static IEnumerable<StepCreditSample> Samples(StepType type, Guid agent, int? resolution, params long[] credits)
         => credits.Select(c => new StepCreditSample(type, agent, c, resolution));
@@ -59,8 +59,8 @@ public sealed class ResolutionHistoryBucketTests
 
     private static StepCreditSample[] Mixed() =>
     [
-        .. Repeat(StepType.VideoCompile, Compiler, null, 10_000, 5),
-        .. Repeat(StepType.VideoCompile, Compiler, 2160, 40_000, 5)
+        .. Repeat(StepType.TimelineRender, Compiler, null, 10_000, 5),
+        .. Repeat(StepType.TimelineRender, Compiler, 2160, 40_000, 5)
     ];
 
     [Fact]
@@ -79,7 +79,7 @@ public sealed class ResolutionHistoryBucketTests
     public void Only4KHistory_ReferenceIsCold_4KHoldAtLeastColdTimesFour()
     {
         WorkflowStep[] steps = [Compile()];
-        StepCreditSample[] samples = [.. Samples(StepType.VideoCompile, Compiler, 2160, 300_000, 310_000, 320_000, 330_000, 340_000)];
+        StepCreditSample[] samples = [.. Samples(StepType.TimelineRender, Compiler, 2160, 300_000, 310_000, 320_000, 330_000, 340_000)];
         long cold = ColdPlanHold(steps);
         cold.Should().BePositive();
 
@@ -94,8 +94,8 @@ public sealed class ResolutionHistoryBucketTests
     {
         StepCreditSample[] samples =
         [
-            .. Repeat(StepType.VideoCompile, Compiler, null, 10_000, 5),
-            .. Repeat(StepType.VideoCompile, Compiler, 2160, 20_000, 5)
+            .. Repeat(StepType.TimelineRender, Compiler, null, 10_000, 5),
+            .. Repeat(StepType.TimelineRender, Compiler, 2160, 20_000, 5)
         ];
 
         HoldAt([Compile()], samples, 2160).Should().Be(40_000, "cheaper 4K history never lowers the scaled reference");
@@ -106,8 +106,8 @@ public sealed class ResolutionHistoryBucketTests
     {
         StepCreditSample[] samples =
         [
-            .. Repeat(StepType.VideoCompile, Compiler, 1080, 10_000, 5),
-            .. Repeat(StepType.VideoCompile, Compiler, 720, 3_000, 5)
+            .. Repeat(StepType.TimelineRender, Compiler, 1080, 10_000, 5),
+            .. Repeat(StepType.TimelineRender, Compiler, 720, 3_000, 5)
         ];
 
         HoldAt([Compile()], samples, 720).Should().Be(10_000, "a 720p run holds no less than the reference hold");
@@ -131,8 +131,8 @@ public sealed class ResolutionHistoryBucketTests
     {
         StepCreditSample[] samples =
         [
-            .. Repeat(StepType.VideoCompile, Compiler, null, 10_000, 5),
-            .. Repeat(StepType.VideoCompile, Compiler, 2160, 90_000, StepCreditEstimator.DefaultMinSamples - 1)
+            .. Repeat(StepType.TimelineRender, Compiler, null, 10_000, 5),
+            .. Repeat(StepType.TimelineRender, Compiler, 2160, 90_000, StepCreditEstimator.DefaultMinSamples - 1)
         ];
 
         HoldAt([Compile()], samples, 2160).Should().Be(40_000);
@@ -172,10 +172,10 @@ public sealed class ResolutionHistoryBucketTests
         };
         WorkflowStep[] steps =
         [
-            Compile(),
+            new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.Revise, AgentDefinitionId = Compiler },
             new() { Id = Guid.NewGuid(), StepOrder = 2, StepType = StepType.Agent, AgentDefinitionId = author.Id, AgentDefinition = author },
             new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.Agent, AgentDefinitionId = Director.Id, AgentDefinition = Director },
-            new() { Id = Guid.NewGuid(), StepOrder = 4, StepType = StepType.TimelineRender, AgentDefinitionId = Compiler }
+            new() { Id = Guid.NewGuid(), StepOrder = 4, StepType = StepType.TimelineRender, AgentDefinitionId = Director.Id }
         ];
         long[] compile = [9_000, 10_000, 12_000, 15_000, 21_000];
         long[] authoring = [40_000, 45_000, 47_000, 60_000, 90_000];
@@ -183,10 +183,10 @@ public sealed class ResolutionHistoryBucketTests
         long[] rendering = [2_000, 2_500, 3_000, 3_200, 7_000];
         StepCreditSample[] samples =
         [
-            .. Samples(StepType.VideoCompile, Compiler, historyResolution, compile),
+            .. Samples(StepType.Revise, Compiler, historyResolution, compile),
             .. Samples(StepType.Agent, author.Id, historyResolution, authoring),
             .. Samples(StepType.Agent, Director.Id, historyResolution, directing),
-            .. Samples(StepType.TimelineRender, Compiler, historyResolution, rendering)
+            .. Samples(StepType.TimelineRender, Director.Id, historyResolution, rendering)
         ];
         var pooled = new StepCreditEstimator(samples);
         IReadOnlyDictionary<Guid, AgentType> types = ColdStartStepPricing.KnownAgentTypes(steps);
@@ -216,8 +216,8 @@ public sealed class ResolutionHistoryBucketTests
     {
         IEnumerable<DisplayStepSample> display =
         [
-            .. ReferenceCredits.Select(c => new DisplayStepSample(StepType.VideoCompile, null, Compiler, c, null)),
-            .. native.Select(c => new DisplayStepSample(StepType.VideoCompile, null, Compiler, c, 2160))
+            .. ReferenceCredits.Select(c => new DisplayStepSample(StepType.TimelineRender, null, Compiler, c, null)),
+            .. native.Select(c => new DisplayStepSample(StepType.TimelineRender, null, Compiler, c, 2160))
         ];
 
         return WorkflowCostEstimator.EstimateFrom(
@@ -260,7 +260,7 @@ public sealed class ResolutionHistoryBucketTests
         DateTime past = DateTime.UtcNow.AddDays(-1);
         db.AgentDefinitions.Add(new AgentDefinition { Id = Compiler, Name = "c", AgentType = AgentType.DirectorAgent });
         db.WorkflowDefinitions.Add(new WorkflowDefinition { Id = definitionId, Name = "h", ProjectId = projectId });
-        db.WorkflowSteps.Add(new WorkflowStep { Id = stepId, WorkflowDefinitionId = definitionId, StepOrder = 1, StepType = StepType.VideoCompile, AgentDefinitionId = Compiler });
+        db.WorkflowSteps.Add(new WorkflowStep { Id = stepId, WorkflowDefinitionId = definitionId, StepOrder = 1, StepType = StepType.TimelineRender, AgentDefinitionId = Compiler });
 
         (int? Resolution, bool HasRow)[] runs = [(2160, true), (null, true), (2160, false)];
         int n = 0;
@@ -345,7 +345,7 @@ public sealed class ResolutionHistoryBucketTests
             Guid executionId = Guid.NewGuid();
             db.AgentDefinitions.Add(new AgentDefinition { Id = Compiler, Name = "c", AgentType = AgentType.DirectorAgent });
             db.WorkflowDefinitions.Add(new WorkflowDefinition { Id = definitionId, Name = "h", ProjectId = projectId });
-            db.WorkflowSteps.Add(new WorkflowStep { Id = stepId, WorkflowDefinitionId = definitionId, StepOrder = 1, StepType = StepType.VideoCompile, AgentDefinitionId = Compiler });
+            db.WorkflowSteps.Add(new WorkflowStep { Id = stepId, WorkflowDefinitionId = definitionId, StepOrder = 1, StepType = StepType.TimelineRender, AgentDefinitionId = Compiler });
             db.WorkflowExecutions.Add(new WorkflowExecution
             {
                 Id = executionId,

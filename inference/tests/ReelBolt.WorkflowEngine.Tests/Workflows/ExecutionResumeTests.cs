@@ -185,6 +185,7 @@ public class ExecutionResumeTests
                     Id = Guid.NewGuid(),
                     Name = spec.AgentType + " agent",
                     AgentType = spec.AgentType,
+                    IsBuiltIn = spec.AgentType == AgentType.VideoTransform,
                     OrganizationId = orgId,
                     SystemPrompt = "Do the thing."
                 };
@@ -978,19 +979,23 @@ public class ExecutionResumeTests
         public Task<CreditSettlement> ReleaseOpenAsync(Guid reserveId, FailureClass failureClass, long? recordedMillis, CancellationToken ct = default) => Task.FromResult(new CreditSettlement(true));
     }
 
-    private const string PlanConfig = """{"version":1,"decision":{"from":"Previous"},"analysisStepOrder":1,"encodeStage":"Plan"}""";
-    private const string FinalConfig = """{"version":1,"decision":{"from":"Step","stepOrder":1},"analysisStepOrder":1,"encodeStage":"Final"}""";
+    private const string PlanConfig = """{"version":1,"decision":{"from":"Previous"},"analysisStepOrder":1,"shadowOnly":true}""";
+    private const string RenderConfig = """{"useRunTimeline":true}""";
 
-    private static Seeded SeedEncodeOnce(DbContext db, int maxIterations = 3) => Seed(db,
-        new(StepType.Agent, "Editor"),
-        new(StepType.VideoCompile, "Compile", st => st.VideoCompileConfigJson = PlanConfig),
-        new(StepType.ReviewLoop, "Review", st =>
-        {
-            st.LoopTargetStepOrder = 1;
-            st.MaxIterations = maxIterations;
-            st.MinScore = 9;
-        }),
-        new(StepType.VideoCompile, "Render", st => st.VideoCompileConfigJson = FinalConfig));
+    private static Seeded SeedEncodeOnce(DbContext db, int maxIterations = 3)
+    {
+        Seeded seeded = Seed(db,
+            new(StepType.Agent, "Editor"),
+            new(StepType.ResolveRunTimeline, "Compile", st => st.PlanConfigJson = PlanConfig),
+            new(StepType.ReviewLoop, "Review", st =>
+            {
+                st.LoopTargetStepOrder = 1;
+                st.MaxIterations = maxIterations;
+                st.MinScore = 9;
+            }),
+            new(StepType.TimelineRender, "Render", st => st.TimelineRenderConfigJson = RenderConfig, AgentType.VideoTransform));
+        return seeded;
+    }
 
     /// <summary>The compile stand-in: a plan pass writes no file, the final one does. Counts both.</summary>
     private sealed class FakeCompile(Action<string> ran, Func<StepExecutionContext, bool>? failFinal = null)
@@ -1001,7 +1006,7 @@ public class ExecutionResumeTests
         public Task<StepExecutionResult> Run(StepExecutionContext c)
         {
             ran(c.Step.Label!);
-            if (CompileEncodeStages.IsPlanStage(c.Step))
+            if (c.Step.StepType == StepType.ResolveRunTimeline)
             {
                 Planned++;
                 return Task.FromResult(Done(c, "{\"status\":\"completed\",\"planOnly\":true,\"outputDurationSec\":42}"));
@@ -1043,7 +1048,8 @@ public class ExecutionResumeTests
 
         await Service(new Scopes(newDb), gate, null, null,
             new Executor(StepType.Agent, c => { ran.Add(c.Step.Label!); return Task.FromResult(Done(c, "{\"keep\":[]}")); }),
-            new Executor(StepType.VideoCompile, compile.Run),
+            new Executor(StepType.ResolveRunTimeline, compile.Run),
+            new Executor(StepType.TimelineRender, compile.Run),
             new Executor(StepType.ReviewLoop, c => { ran.Add(c.Step.Label!); return Task.FromResult(Reviewed(c)); }))
             .ExecuteAsync(s.ExecutionId, "corr", CancellationToken.None);
 
@@ -1076,7 +1082,8 @@ public class ExecutionResumeTests
 
         await RunExpectingFailure(Service(scopes, firstGate, null, null,
             new Executor(StepType.Agent, c => { first.Add(c.Step.Label!); return Task.FromResult(Done(c, "{}")); }),
-            new Executor(StepType.VideoCompile, failing.Run),
+            new Executor(StepType.ResolveRunTimeline, failing.Run),
+            new Executor(StepType.TimelineRender, failing.Run),
             new Executor(StepType.ReviewLoop, c => { first.Add(c.Step.Label!); return Task.FromResult(Reviewed(c)); })), s.ExecutionId);
         failing.Encoded.Should().Be(0);
         firstGate.Releases.Should().ContainSingle("the one encode's hold is the only one left open when it fails")
@@ -1088,7 +1095,8 @@ public class ExecutionResumeTests
         FakeCompile compile = new(second.Add);
         await Service(scopes, new EstimateGate(), null, null,
             new Executor(StepType.Agent, c => { second.Add(c.Step.Label!); return Task.FromResult(Done(c, "{}")); }),
-            new Executor(StepType.VideoCompile, compile.Run),
+            new Executor(StepType.ResolveRunTimeline, compile.Run),
+            new Executor(StepType.TimelineRender, compile.Run),
             new Executor(StepType.ReviewLoop, c => { second.Add(c.Step.Label!); return Task.FromResult(Reviewed(c)); }))
             .ExecuteAsync(s.ExecutionId, "corr", CancellationToken.None);
 
@@ -1110,7 +1118,8 @@ public class ExecutionResumeTests
 
         await RunExpectingFailure(Service(scopes, null, null, null,
             new Executor(StepType.Agent, c => Task.FromResult(Done(c, "{}"))),
-            new Executor(StepType.VideoCompile, failing.Run),
+            new Executor(StepType.ResolveRunTimeline, failing.Run),
+            new Executor(StepType.TimelineRender, failing.Run),
             new Executor(StepType.ReviewLoop, c => Task.FromResult(Reviewed(c)))), s.ExecutionId);
 
         // As if the engine died after the review row and before the encode's row was written.
@@ -1127,7 +1136,8 @@ public class ExecutionResumeTests
         FakeCompile compile = new(ran.Add);
         await Service(scopes, null, null, null,
             new Executor(StepType.Agent, c => { ran.Add(c.Step.Label!); return Task.FromResult(Done(c, "{}")); }),
-            new Executor(StepType.VideoCompile, compile.Run),
+            new Executor(StepType.ResolveRunTimeline, compile.Run),
+            new Executor(StepType.TimelineRender, compile.Run),
             new Executor(StepType.ReviewLoop, c => { ran.Add(c.Step.Label!); return Task.FromResult(Reviewed(c)); }))
             .ExecuteAsync(s.ExecutionId, "corr", CancellationToken.None);
 

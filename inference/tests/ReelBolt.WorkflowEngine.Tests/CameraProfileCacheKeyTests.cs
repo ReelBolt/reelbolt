@@ -22,7 +22,7 @@ public sealed class CameraProfileCacheKeyTests
         AgentType = AgentType.Custom,
         AgentDefinitionId = Guid.Empty,
         AgentInputContextMode = AgentInputContextMode.PreviousStepOnly,
-        VideoCompileConfigJson = configJson,
+        PlanConfigJson = configJson,
         MaxIterations = 1,
         ProjectFileFingerprint = "fp",
         WorkflowDefinitionId = Guid.Parse("44444444-4444-4444-4444-444444444444"),

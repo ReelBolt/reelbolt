@@ -150,7 +150,7 @@ public class FfmpegArgvBuilderGridTests
         var (_, workspace, argvs) = SamplerRig();
         Mock<IScratchDiskGuard> guard = new(MockBehavior.Strict);
         FfmpegFrameGridSampler sampler = new(
-            new Mock<IVideoToolRunner>().Object, Options.Create(new VideoEditingOptions()),
+            new Mock<IVideoToolRunner>().Object, new VideoEditingOptions(),
             NullLogger<FfmpegFrameGridSampler>.Instance, guard.Object);
 
         // 600 s at 12 fps would be 7,200 frames: the caller's cap of 100 lowers the rate and bounds the output.
@@ -179,7 +179,7 @@ public class FfmpegArgvBuilderGridTests
             .ReturnsAsync(new byte[4 * 3 * 3 * 2]);
         FfmpegFrameGridSampler sampler = new(
             new Mock<IVideoToolRunner>().Object,
-            Options.Create(new VideoEditingOptions()),
+            new VideoEditingOptions(),
             NullLogger<FfmpegFrameGridSampler>.Instance);
         return (sampler, workspace, argvs);
     }

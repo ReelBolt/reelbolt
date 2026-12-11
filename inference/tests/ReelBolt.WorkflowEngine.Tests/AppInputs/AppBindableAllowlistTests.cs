@@ -31,7 +31,10 @@ public class AppBindableAllowlistTests
             ["AudioGenerate"] = ["prompt", "durationSec", "takes", "maxSpendCredits", "@model"],
             ["Voiceover"] = ["@model", "@spokenText"],
             ["ThumbnailGenerate"] = ["atTimeSec", "overlayText"],
-            ["VideoCompile"] = ["programFadeOutMs", "programAudioFadeOutMs", "transitionPolicy", "enableCaptions", "captionStyle", "musicGainDb",
+            ["ResolveRunTimeline"] = ["programFadeOutMs", "programAudioFadeOutMs", "transitionPolicy", "enableCaptions", "captionStyle", "musicGainDb",
+                "regionEffects[].target", "regionEffects[].effect", "captionSource", "enableGraphics", "enableMusic", "enableColorGrade", "enableSfx",
+                "enableGeneratedClips", "enableVoiceover", "enablePickups", "enableMotion", "cutOnEvents", "beatSync", "muteSourceAudio"],
+            ["ResolveRunTimeline"] = ["programFadeOutMs", "programAudioFadeOutMs", "transitionPolicy", "enableCaptions", "captionStyle", "musicGainDb",
                 "regionEffects[].target", "regionEffects[].effect", "captionSource", "enableGraphics", "enableMusic", "enableColorGrade", "enableSfx",
                 "enableGeneratedClips", "enableVoiceover", "enablePickups", "enableMotion", "cutOnEvents", "beatSync", "muteSourceAudio"],
             ["VideoAnalyze"] = ["transcription", "sceneDetection", "trackObjects[].label", "emitOverlayPlacements", "offerMusicTracks", "offerSfxClips", "maxDescribedEvents", "sfxOnFootage", "deriveCursorTracks", "@visionModel"],
@@ -65,8 +68,8 @@ public class AppBindableAllowlistTests
         }
 
         leaks.Should().BeEmpty("consent, egress, providers, ids, step references, timeouts and cache settings are never bindable");
-        AppBindableCatalog.Find(StepType.VideoCompile, "mode").Should().BeNull("stream copy vs re-encode stays the author's");
-        AppBindableCatalog.Find(StepType.VideoCompile, "targetDurationSec").Should().BeNull("the brief's lengthSec governs it");
+        AppBindableCatalog.Find(StepType.ResolveRunTimeline, "mode").Should().BeNull("stream copy vs re-encode stays the author's");
+        AppBindableCatalog.Find(StepType.ResolveRunTimeline, "targetDurationSec").Should().BeNull("the brief's lengthSec governs it");
         AppBindableCatalog.Find(StepType.VideoGenerate, "maxSpendCredits")!.SpendCap.Should().BeTrue("a person sets the step cap; the validator keeps it visible");
         AppBindableCatalog.Find(StepType.VideoGenerate, "allowSourceMediaEgress").Should().BeNull();
         AppBindableCatalog.Find(StepType.VideoGenerate, "avatarId").Should().BeNull("the brief's avatar governs it");
@@ -155,10 +158,10 @@ public class AppBindableAllowlistTests
     [Fact]
     public void Each_setting_states_the_json_kind_it_holds()
     {
-        AppBindableCatalog.Find(StepType.VideoCompile, "enableCaptions")!.ValueKind.Should().Be(AppBindableValueKind.Boolean);
-        AppBindableCatalog.Find(StepType.VideoCompile, "programFadeOutMs")!.ValueKind.Should().Be(AppBindableValueKind.Number);
-        AppBindableCatalog.Find(StepType.VideoCompile, "captionSource")!.ValueKind.Should().Be(AppBindableValueKind.Text);
-        AppBindableCatalog.Find(StepType.VideoCompile, "regionEffects[].effect")!.Choices.Should().Contain(["Blur", "Pixelate"]);
+        AppBindableCatalog.Find(StepType.ResolveRunTimeline, "enableCaptions")!.ValueKind.Should().Be(AppBindableValueKind.Boolean);
+        AppBindableCatalog.Find(StepType.ResolveRunTimeline, "programFadeOutMs")!.ValueKind.Should().Be(AppBindableValueKind.Number);
+        AppBindableCatalog.Find(StepType.ResolveRunTimeline, "captionSource")!.ValueKind.Should().Be(AppBindableValueKind.Text);
+        AppBindableCatalog.Find(StepType.ResolveRunTimeline, "regionEffects[].effect")!.Choices.Should().Contain(["Blur", "Pixelate"]);
         AppBindableCatalog.Find(StepType.VideoGenerate, AppBindableCatalog.StillModelKey)!.Capabilities.Should().Equal("ImageEdit");
     }
 

@@ -43,18 +43,18 @@ func TestBuild(t *testing.T) {
 			name:      "docker rootless remotion ready",
 			mut:       func(in *Inputs) { in.Runtime = ready(runtime.KindDocker, runtime.ModeRootless) },
 			container: "docker", mode: "rootless", digestSet: true,
-			jobs: []string{JobRemotion, JobVideoCompile, JobVideoAnalyzeExt},
+			jobs: []string{JobRemotion, JobMediaProcess, JobVideoAnalyzeExt},
 		},
 		{
 			name:      "podman vm remotion ready",
 			mut:       func(in *Inputs) { in.Runtime = ready(runtime.KindPodman, runtime.ModeVM) },
 			container: "podman", mode: "vm", digestSet: true,
-			jobs: []string{JobRemotion, JobVideoCompile, JobVideoAnalyzeExt},
+			jobs: []string{JobRemotion, JobMediaProcess, JobVideoAnalyzeExt},
 		},
 		{
 			name:      "no container runtime: ffmpeg only, no error",
 			mut:       func(in *Inputs) { in.Runtime = nil },
-			container: "none", jobs: []string{JobVideoCompile, JobVideoAnalyzeExt},
+			container: "none", jobs: []string{JobMediaProcess, JobVideoAnalyzeExt},
 		},
 		{
 			name: "runtime usable but image not pulled: no remotion, null digest",
@@ -63,7 +63,7 @@ func TestBuild(t *testing.T) {
 				r.RemotionReady, r.Failure = false, runtime.FailImageMissing
 				in.Runtime = r
 			},
-			container: "docker", mode: "rootful", jobs: []string{JobVideoCompile, JobVideoAnalyzeExt},
+			container: "docker", mode: "rootful", jobs: []string{JobMediaProcess, JobVideoAnalyzeExt},
 		},
 		{
 			name: "remotion ready but image ref is not digest-pinned",
@@ -71,14 +71,14 @@ func TestBuild(t *testing.T) {
 				in.Runtime = ready(runtime.KindDocker, runtime.ModeRootless)
 				in.Image = "ghcr.io/reelbolt/reelbolt-sandbox-runtime:1.0.0"
 			},
-			container: "docker", mode: "rootless", jobs: []string{JobVideoCompile, JobVideoAnalyzeExt},
+			container: "docker", mode: "rootless", jobs: []string{JobMediaProcess, JobVideoAnalyzeExt},
 		},
 		{
 			name: "runtime failed probe is treated as none",
 			mut: func(in *Inputs) {
 				in.Runtime = &runtime.Report{Candidate: runtime.Candidate{Kind: runtime.KindDocker}, Failure: runtime.FailUnreachable}
 			},
-			container: "none", jobs: []string{JobVideoCompile, JobVideoAnalyzeExt},
+			container: "none", jobs: []string{JobMediaProcess, JobVideoAnalyzeExt},
 		},
 		{
 			name: "no ffmpeg: no job types at all",

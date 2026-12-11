@@ -58,11 +58,11 @@ public class SeamParityRealFfmpegTests : IDisposable
         return source;
     }
 
-    private static VideoCompileExecutorSpans Spans() => new();
+    private static RenderPlanExecutorSpans Spans() => new();
 
-    private sealed class VideoCompileExecutorSpans
+    private sealed class RenderPlanExecutorSpans
     {
-        public IReadOnlyList<VideoCompileStepExecutor.ResolvedSpan> Both { get; } =
+        public IReadOnlyList<ResolvedSpan> Both { get; } =
         [
             new(A0, A1, A0, A1, 0, 48),
             new(B0, B1, B0, B1, 60, 108)
@@ -125,7 +125,7 @@ public class SeamParityRealFfmpegTests : IDisposable
     private string CompileFile(SeamPlan plan)
     {
         string output = Path.Combine(_work, "compile-" + Guid.NewGuid().ToString("N") + ".mp4");
-        IReadOnlyList<VideoCompileStepExecutor.ResolvedSpan> spans = Spans().Both;
+        IReadOnlyList<ResolvedSpan> spans = Spans().Both;
         OutputTimeline timeline = OutputTimeline.Build(spans, [plan]);
         string prep =
             $"[0:v]trim={A0}:{A1},setpts=PTS-STARTPTS[v0];[0:a]atrim={A0}:{A1},asetpts=PTS-STARTPTS[a0];" +
@@ -176,7 +176,7 @@ public class SeamParityRealFfmpegTests : IDisposable
         EditTimeline document = fold.Document with { Name = "seams" };
         string source = Source();
         Dictionary<AssetRef, LocalAsset> assets = new() { [Film] = new LocalAsset(source, "film|1", new MediaProbeResult(3.6, 30, 1, 320, 180, "h264", "aac", 48000)) };
-        FfmpegVideoToolRunner runner = new(Options.Create(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }),
+        FfmpegVideoToolRunner runner = new(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 },
             NullLogger<FfmpegVideoToolRunner>.Instance);
         string scratch = Path.Combine(_work, "scratch-" + Guid.NewGuid().ToString("N"));
         string output = Path.Combine(_work, "out-" + Guid.NewGuid().ToString("N") + ".mp4");
@@ -209,11 +209,10 @@ public class SeamParityRealFfmpegTests : IDisposable
 
     public static IEnumerable<object[]> Blends() => [["fade", 0.5], ["fadeblack", 0.4], ["wipeleft", 0.6], ["coverleft", 0.5], ["revealup", 0.5], ["hlwind", 0.5], ["slidedown", 0.3]];
 
-    [Theory]
+    [X264Theory]
     [MemberData(nameof(Blends))]
     public async Task A_blend_overlaps_the_two_clips_as_the_compile_does(string word, double seconds)
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         SeamPlan plan = new(0, SeamTreatment.Dissolve, seconds, seconds, word, 0, "test");
         (Seen c, Seen t) = await BothAsync(plan, plan);
         (double picture, double sound, double length) = Gap(c, t);
@@ -223,13 +222,12 @@ public class SeamParityRealFfmpegTests : IDisposable
         length.Should().BeLessThan(LengthLimit, $"{word}: the program is as long as the compile's");
     }
 
-    [Theory]
+    [X264Theory]
     [InlineData(SeamTreatment.DipCut, 0.5)]
     [InlineData(SeamTreatment.AudioOnly, 0.48)]
     [InlineData(SeamTreatment.AudioOnly, 0.24)]
     public async Task A_dip_and_a_sound_ramp_keep_the_cut_and_fade_as_the_compile_does(SeamTreatment treatment, double seconds)
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         SeamPlan plan = new(0, treatment, seconds, 0, "", 0, "test");
         (Seen c, Seen t) = await BothAsync(plan, plan);
         (double picture, double sound, double length) = Gap(c, t);
@@ -241,10 +239,9 @@ public class SeamParityRealFfmpegTests : IDisposable
         length.Should().BeLessThan(LengthLimit, $"{treatment}: the program is as long as the compile's");
     }
 
-    [Fact]
+    [X264Fact]
     public async Task A_timeline_with_another_word_length_or_no_seam_is_seen_as_different()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         SeamPlan compile = new(0, SeamTreatment.Dissolve, 0.6, 0.6, "wipeleft", 0, "test");
         foreach ((string what, SeamPlan? timeline) in new (string, SeamPlan?)[]
         {
@@ -279,10 +276,9 @@ public class SeamParityRealFfmpegTests : IDisposable
     /// The single-pass encoder's dip darkens only its own window: its picture matches the per-span fades of the compile's segmented path (the ones the
     /// timeline follows), and the frames away from the seam are not black.
     /// </summary>
-    [Fact]
+    [X264Fact]
     public void The_compiles_single_pass_dip_path_darkens_only_its_window()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         SeamPlan plan = new(0, SeamTreatment.DipCut, 0.5, 0, "", 0, "test");
         OutputTimeline timeline = OutputTimeline.Build(Spans().Both, [plan]);
         string dip = TransitionFilterBuilder.BuildDipCutVideoFilterSuffix([plan], timeline)!;

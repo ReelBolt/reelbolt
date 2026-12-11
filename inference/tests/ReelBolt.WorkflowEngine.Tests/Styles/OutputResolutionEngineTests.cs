@@ -61,7 +61,7 @@ public class OutputResolutionEngineTests
     public void A_fixed_canvas_is_the_1080_class_size_scaled_to_the_chosen_short_side(
         VideoOutputFormat format, int? shortSide, int width, int height)
     {
-        VideoCompileStepExecutor.FixedCanvasSize(format, shortSide).Should().Be((width, height));
+        RunTimelinePlanner.FixedCanvasSize(format, shortSide).Should().Be((width, height));
     }
 
     [Theory]
@@ -70,7 +70,7 @@ public class OutputResolutionEngineTests
     [InlineData(2160)]
     public void A_source_canvas_stays_the_source(int? shortSide)
     {
-        VideoCompileStepExecutor.FixedCanvasSize(VideoOutputFormat.Source, shortSide).Should().BeNull();
+        RunTimelinePlanner.FixedCanvasSize(VideoOutputFormat.Source, shortSide).Should().BeNull();
     }
 
     // ---------------------------------------------------------------- plan cap
@@ -103,23 +103,23 @@ public class OutputResolutionEngineTests
     [Fact]
     public void A_chosen_resolution_turns_a_stream_copy_step_into_a_reencode()
     {
-        var config = new VideoCompileStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1)
+        var config = new RunTimelineStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1)
         {
-            Mode = VideoCompileMode.StreamCopy
+            Mode = RunTimelineMode.StreamCopy
         };
 
-        VideoCompileStepConfig result = RunStyleOverrides.ApplyToCompile(config, Execution(720), out var applied);
+        RunTimelineStepConfig result = RunStyleOverrides.ApplyToCompile(config, Execution(720), out var applied);
 
-        result.Mode.Should().Be(VideoCompileMode.Reencode);
+        result.Mode.Should().Be(RunTimelineMode.Reencode);
         applied.Should().Equal("mode=Reencode");
     }
 
     [Fact]
     public void A_chosen_resolution_on_a_reencoding_step_changes_nothing_in_its_config()
     {
-        var config = new VideoCompileStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1)
+        var config = new RunTimelineStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1)
         {
-            Mode = VideoCompileMode.Reencode
+            Mode = RunTimelineMode.Reencode
         };
 
         RunStyleOverrides.ApplyToCompile(config, Execution(2160), out var applied).Should().BeSameAs(config);
@@ -252,117 +252,6 @@ public class OutputResolutionEngineTests
             .Should().Equal("--props={}");
     }
 
-    // ---------------------------------------------------------------- cache validate-on-hit
-
-    private static async Task<(StepResultCache Cache, StepCacheKeyInputs Inputs)> CacheWithEntryAsync(
-        WorkflowEngineDbContext db, StepType stepType, string output)
-    {
-        var cache = new StepResultCache(
-            db,
-            new StepCacheKeyBuilder(),
-            new StepCachePolicy(),
-            Options.Create(new StepCacheOptions { Enabled = true, TtlHours = 24 }),
-            NullLogger<StepResultCache>.Instance);
-
-        StepCacheKeyInputs inputs = new()
-        {
-            ProjectId = Guid.NewGuid(),
-            StepType = stepType,
-            AgentType = AgentType.Custom,
-            AgentDefinitionId = Guid.Empty,
-            AgentInputContextMode = AgentInputContextMode.PreviousStepOnly,
-            MaxIterations = 0,
-            ProjectFileFingerprint = "fp"
-        };
-
-        await cache.StoreAsync(inputs, new StepExecutionResult
-        {
-            Output = output,
-            NextStepIndex = 1,
-            Status = StepStatus.Completed
-        }, CancellationToken.None);
-        (await db.WorkflowStepCacheEntries.CountAsync()).Should().Be(1);
-        return (cache, inputs);
-    }
-
-    private static WorkflowEngineDbContext Db() => new(
-        new DbContextOptionsBuilder<WorkflowEngineDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
-
-    private const string Uhd = "{\"status\":\"completed\",\"output\":{\"format\":\"Landscape\",\"width\":3840,\"height\":2160,\"fit\":\"Crop\"}}";
-
-    [Theory]
-    [InlineData(1080, false)]
-    [InlineData(2160, true)]
-    [InlineData(OrganizationEntitlementSet.UnlimitedInt, true)]
-    public async Task A_cached_compile_above_the_current_cap_is_a_miss(int cap, bool hit)
-    {
-        using WorkflowEngineDbContext db = Db();
-        (StepResultCache cache, StepCacheKeyInputs inputs) = await CacheWithEntryAsync(db, StepType.VideoCompile, Uhd);
-
-        StepCacheLookupResult lookup = await cache.TryGetAsync(inputs with { MaxOutputShortSide = cap }, CancellationToken.None);
-
-        lookup.Hit.Should().Be(hit);
-    }
-
-    [Fact]
-    public async Task A_cached_compile_is_a_hit_when_no_cap_is_known()
-    {
-        using WorkflowEngineDbContext db = Db();
-        (StepResultCache cache, StepCacheKeyInputs inputs) = await CacheWithEntryAsync(db, StepType.VideoCompile, Uhd);
-
-        (await cache.TryGetAsync(inputs, CancellationToken.None)).Hit.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task A_compile_that_was_capped_when_encoded_is_judged_by_its_encoded_short_side()
-    {
-        using WorkflowEngineDbContext db = Db();
-        (StepResultCache cache, StepCacheKeyInputs inputs) = await CacheWithEntryAsync(
-            db, StepType.VideoCompile,
-            "{\"output\":{\"format\":\"Vertical\",\"width\":1080,\"height\":1920,\"fit\":\"Crop\",\"encodedShortSide\":720}}");
-
-        (await cache.TryGetAsync(inputs with { MaxOutputShortSide = 720 }, CancellationToken.None)).Hit.Should().BeTrue();
-    }
-
-    [Theory]
-    [InlineData("{\"status\":\"completed\"}")]
-    [InlineData("not json")]
-    [InlineData("{\"output\":{\"width\":\"wide\"}}")]
-    public async Task A_cached_compile_whose_size_is_unknown_stays_a_hit(string output)
-    {
-        using WorkflowEngineDbContext db = Db();
-        (StepResultCache cache, StepCacheKeyInputs inputs) = await CacheWithEntryAsync(db, StepType.VideoCompile, output);
-
-        (await cache.TryGetAsync(inputs with { MaxOutputShortSide = 720 }, CancellationToken.None)).Hit.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task Only_a_compile_is_checked_against_the_cap()
-    {
-        using WorkflowEngineDbContext db = Db();
-        (StepResultCache cache, StepCacheKeyInputs inputs) = await CacheWithEntryAsync(db, StepType.VideoAnalyze, Uhd);
-
-        (await cache.TryGetAsync(inputs with { MaxOutputShortSide = 720 }, CancellationToken.None)).Hit.Should().BeTrue();
-    }
-
-    [Fact]
-    public void The_cap_is_not_part_of_the_cache_key()
-    {
-        var builder = new StepCacheKeyBuilder();
-        StepCacheKeyInputs inputs = new()
-        {
-            ProjectId = Guid.NewGuid(),
-            StepType = StepType.VideoCompile,
-            AgentType = AgentType.Custom,
-            AgentDefinitionId = Guid.Empty,
-            AgentInputContextMode = AgentInputContextMode.PreviousStepOnly,
-            MaxIterations = 0,
-            ProjectFileFingerprint = "fp"
-        };
-
-        builder.Build(inputs with { MaxOutputShortSide = 720 }).Should().Be(builder.Build(inputs));
-    }
-
     // ---------------------------------------------------------------- credit hold
 
     private sealed class ThrowingFactory : IDbContextFactory<WorkflowEngineDbContext>
@@ -378,9 +267,9 @@ public class OutputResolutionEngineTests
     [Fact]
     public async Task A_4k_compile_holds_four_times_the_1080p_hold()
     {
-        long baseline = await HoldEstimator().HoldMillisAsync(Guid.NewGuid(), StepType.VideoCompile, null, CancellationToken.None);
+        long baseline = await HoldEstimator().HoldMillisAsync(Guid.NewGuid(), StepType.TimelineRender, null, CancellationToken.None);
 
-        long hold = await HoldEstimator().HoldMillisAsync(Guid.NewGuid(), StepType.VideoCompile, null, 2160, CancellationToken.None);
+        long hold = await HoldEstimator().HoldMillisAsync(Guid.NewGuid(), StepType.TimelineRender, null, 2160, CancellationToken.None);
 
         baseline.Should().BePositive();
         hold.Should().Be(4 * baseline);
@@ -392,9 +281,9 @@ public class OutputResolutionEngineTests
     [InlineData(1080)]
     public async Task A_compile_hold_never_shrinks_below_the_1080p_hold(int? resolution)
     {
-        long baseline = await HoldEstimator().HoldMillisAsync(Guid.NewGuid(), StepType.VideoCompile, null, CancellationToken.None);
+        long baseline = await HoldEstimator().HoldMillisAsync(Guid.NewGuid(), StepType.TimelineRender, null, CancellationToken.None);
 
-        (await HoldEstimator().HoldMillisAsync(Guid.NewGuid(), StepType.VideoCompile, null, resolution, CancellationToken.None))
+        (await HoldEstimator().HoldMillisAsync(Guid.NewGuid(), StepType.TimelineRender, null, resolution, CancellationToken.None))
             .Should().Be(baseline);
     }
 

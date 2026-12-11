@@ -309,7 +309,7 @@ if [ "$cross_windows" = no ]; then
 fi
 
 # Behavioural guard (vfr-sync-fix): ffmpeg 8.0.x's aselect does not cut audio, which would
-# leave a VideoCompile output holding the full sound against a trimmed picture (the engine
+# leave a MediaProcess output holding the full sound against a trimmed picture (the engine
 # carries the same guard in its image). One lavfi run, no network: 10 s of 48 kHz mono s16
 # cut to 3 s must be ~288000 bytes, not 960000. A Windows exe cannot run here; the source
 # version is the same, so the Linux target is the measurement.
@@ -321,7 +321,7 @@ if [ "$cross_windows" = no ]; then
 	rm -f "$guard"
 	if [ "$guard_bytes" -lt 100000 ] || [ "$guard_bytes" -gt 400000 ]; then
 		echo "build.sh: this ffmpeg does not cut audio with aselect ($guard_bytes bytes for 3 of 10 s; expected ~288000)." >&2
-		echo "  A VideoCompile output would keep the full sound against a trimmed picture. Do not release it." >&2
+		echo "  A MediaProcess output would keep the full sound against a trimmed picture. Do not release it." >&2
 		exit 1
 	fi
 	echo "build.sh: aselect cuts audio ($guard_bytes bytes for 3 of 10 s)"

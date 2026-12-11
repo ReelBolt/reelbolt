@@ -1,0 +1,66 @@
+name: local-editor-windows-probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: '0'
+      STUB_PORT: '8765'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/local-editor-probe/go.mod
+          cache-dependency-path: tools/local-editor-probe/go.sum
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+      - name: Build the local editor
+        shell: bash
+        working-directory: web
+        run: |
+          npm ci
+          npm run build:local-editor
+      - name: Build the probe
+        shell: bash
+        working-directory: tools/local-editor-probe
+        run: go build -o probe.exe .
+      - name: Run the probe against WebView2
+        shell: bash
+        env:
+          PROJECT_ID: 5b0f6c1e-2a3d-4c8e-9f10-1a2b3c4d5e60
+          TIMELINE_ID: 0e4d2c1b-7a6f-4e3d-8c2b-1a0f9e8d7c60
+          CLIP_ID: 7d3c2b1a-0f9e-4d8c-b7a6-5f4e3d2c1b01
+        run: |
+          mkdir -p probe-out
+          node web/scripts/local-contract-stub.mjs --ui web/.local-editor-out --port "$STUB_PORT" > probe-out/stub.log 2>&1 &
+          STUB_PID=$!
+          EDITOR_URL="http://127.0.0.1:$STUB_PORT/app/editor/local/?project=$PROJECT_ID&timeline=$TIMELINE_ID"
+          MEDIA_URL="http://127.0.0.1:$STUB_PORT/api/v1/projects/$PROJECT_ID/files/$CLIP_ID/content"
+          ready=1
+          for _ in $(seq 1 30); do
+            if curl -fs -o /dev/null "$EDITOR_URL" && curl -fs -o /dev/null "$MEDIA_URL"; then ready=0; break; fi
+            node -e "setTimeout(() => {}, 1000)"
+          done
+          if [ "$ready" -ne 0 ]; then echo "stub did not serve the editor"; cat probe-out/stub.log; exit 3; fi
+          rc=0
+          ./tools/local-editor-probe/probe.exe -url "$EDITOR_URL" -media-url "$MEDIA_URL" -out probe-out || rc=$?
+          kill "$STUB_PID" || true
+          exit "$rc"
+      - name: Upload probe results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: local-editor-windows-probe
+          path: probe-out/
+          if-no-files-found: warn
+          retention-days: 14

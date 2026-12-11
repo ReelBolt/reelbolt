@@ -145,7 +145,7 @@ func (r *runtimeState) Close() {
 // send one — it filters by the capability document — so this branch is a bug
 // catcher rather than a routing path.
 func (r *runtimeState) New(ctx context.Context, job *agent.Job) (agent.Session, error) {
-	switch job.JobType {
+	switch protocol.NormalizeJobType(job.JobType) {
 	case protocol.JobRemotionWorkspace:
 		if r.remotion == nil {
 			return nil, &agent.JobError{
@@ -156,7 +156,7 @@ func (r *runtimeState) New(ctx context.Context, job *agent.Job) (agent.Session, 
 			}
 		}
 		return r.remotion.New(ctx, job)
-	case protocol.JobVideoCompile, protocol.JobVideoAnalyzeEx:
+	case protocol.JobMediaProcess, protocol.JobVideoAnalyzeEx:
 		return r.media.New(ctx, job)
 	default:
 		return nil, &agent.JobError{
@@ -168,12 +168,7 @@ func (r *runtimeState) New(ctx context.Context, job *agent.Job) (agent.Session, 
 }
 
 func hasJobType(caps protocol.Capabilities, jobType string) bool {
-	for _, t := range caps.JobTypes {
-		if t == jobType {
-			return true
-		}
-	}
-	return false
+	return caps.Supports(jobType)
 }
 
 // probeRunner runs one probe command with a deadline of its own.

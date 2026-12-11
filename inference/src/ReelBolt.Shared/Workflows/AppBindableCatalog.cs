@@ -104,14 +104,22 @@ public static class AppBindableCatalog
 
     /// <summary>The config record type of a step type (<c>&lt;StepType&gt;StepConfig</c> in this namespace), or null.</summary>
     public static Type? ConfigTypeOf(StepType stepType) =>
-        typeof(AppBindableCatalog).Assembly.GetType($"{typeof(AppBindableCatalog).Namespace}.{stepType}StepConfig");
+        stepType == StepType.ResolveRunTimeline || Apps.NewEngine.IsStoredCompile(stepType, null)
+            ? typeof(RunTimelineStepConfig)
+            : $"{typeof(AppBindableCatalog).Namespace}.{stepType}StepConfig" is var name
+                ? typeof(AppBindableCatalog).Assembly.GetType(name) ?? typeof(StepCardAttribute).Assembly.GetType(name)
+                : null;
 
     /// <summary>Every bindable field of a step type, in declaration order, pseudo-keys last.</summary>
     public static IReadOnlyList<AppBindableField> For(StepType stepType) => Cache.GetOrAdd(stepType, Build);
 
-    /// <summary>The bindable field at <paramref name="path"/> (array indexes written <c>[]</c>), or null.</summary>
+    /// <summary>
+    /// The bindable field at <paramref name="path"/> (array indexes written <c>[]</c>), or null. A stored compile is bound as the render plan
+    /// step it converts to, so a saved workflow's app inputs still bind before its run converts it.
+    /// </summary>
     public static AppBindableField? Find(StepType stepType, string path) =>
-        For(stepType).FirstOrDefault(f => string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase));
+        For(Apps.NewEngine.IsStoredCompile(stepType, null) ? StepType.ResolveRunTimeline : stepType)
+            .FirstOrDefault(f => string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Every bindable field of every step type.</summary>
     public static IReadOnlyList<AppBindableField> All() => [.. Enum.GetValues<StepType>().SelectMany(For)];
@@ -160,6 +168,8 @@ public static class AppBindableCatalog
     private static IReadOnlyList<AppBindableField> Build(StepType stepType)
     {
         List<AppBindableField> fields = [];
+        if (Apps.NewEngine.IsStoredCompile(stepType, null))
+            return fields;
         if (ConfigTypeOf(stepType) is { } configType)
             Walk(stepType, configType, prefix: string.Empty, fields, depth: 0);
 

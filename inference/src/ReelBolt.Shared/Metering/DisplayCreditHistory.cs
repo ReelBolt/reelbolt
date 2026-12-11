@@ -49,7 +49,7 @@ public static class DisplayCreditHistory
 
         var rows = await events.AsNoTracking()
             .Where(e => e.OrganizationId == organizationId
-                && e.Source == UsageSource.Workflow
+                && (e.Source == UsageSource.Workflow || e.Source == UsageSource.GuardrailScreening || e.Source == UsageSource.GuardrailSpanScreening)
                 && e.StepResultId != null
                 && e.OccurredAt >= since)
             .Join(
@@ -174,7 +174,7 @@ public static class DisplayCreditHistory
             .Select(t => new { t.ExecutionId, t.ResultId })
             .Join(
                 events.AsNoTracking().Where(e => e.OrganizationId == organizationId
-                    && e.Source == UsageSource.Workflow
+                    && (e.Source == UsageSource.Workflow || e.Source == UsageSource.GuardrailScreening || e.Source == UsageSource.GuardrailSpanScreening)
                     && e.StepResultId != null),
                 x => (Guid?)x.ResultId,
                 e => e.StepResultId,

@@ -54,6 +54,24 @@ public static class FailureClassifier
         ["RENDER_NOT_SUPPORTED_YET"] = FailureClass.PlatformInternal,
         ["RENDER_SETTING_UNAVAILABLE"] = FailureClass.PlatformInternal,
         ["RENDER_PART_UNSUPPORTED"] = FailureClass.PlatformInternal,
+        ["RENDER_SETTING_UNREADABLE"] = FailureClass.PlatformInternal,
+        ["RENDER_PLAN_MISSING"] = FailureClass.PlatformInternal,
+        ["RENDER_RECIPE_SHAPE"] = FailureClass.PlatformInternal,
+        ["RENDER_PART_UNPLACEABLE"] = FailureClass.PlatformInternal,
+        ["RENDER_OUTPUT_OUTDATED"] = FailureClass.PlatformInternal,
+        ["RENDER_SAVED_OUTPUT_UNREADABLE"] = FailureClass.PlatformInternal,
+        ["RENDER_RESOLVER_SETTINGS_MISSING"] = FailureClass.PlatformInternal,
+        ["RENDER_RESOLVER_SETTINGS_UNREADABLE"] = FailureClass.PlatformInternal,
+        ["RENDER_ANALYSIS_UNREADABLE"] = FailureClass.PlatformInternal,
+        ["RENDER_DECISION_UNRESOLVED"] = FailureClass.PlatformInternal,
+        ["RENDER_DECISION_UNREADABLE"] = FailureClass.PlatformInternal,
+        ["RENDER_DECISION_INVALID"] = FailureClass.PlatformInternal,
+        ["RENDER_GENERATED_MANIFEST_MISSING"] = FailureClass.PlatformInternal,
+        ["RENDER_GENERATED_MANIFEST_UNREADABLE"] = FailureClass.PlatformInternal,
+        ["RENDER_TAKE_SELECTION_UNRESOLVED"] = FailureClass.PlatformInternal,
+        ["RENDER_TAKE_SELECTION_UNREADABLE"] = FailureClass.PlatformInternal,
+        ["RENDER_GENERATED_CLIP_REFUSED"] = FailureClass.PlatformInternal,
+        ["VOICE_LINE_FILE_GONE"] = FailureClass.UserInput,
         ["RENDER_NOT_WRITTEN"] = FailureClass.PlatformInternal,
         ["TEAM_STOPPED_NO_RENDER"] = FailureClass.UserCancelled,
         ["COLOR_NOT_ALLOWED"] = FailureClass.UserInput,
@@ -65,6 +83,9 @@ public static class FailureClassifier
         // Content moderation (content-moderation T-005): a generation prompt the moderation gate
         // refused at high confidence. Nothing was reserved or submitted, and the prompt is the author's.
         ["CONTENT_BLOCKED"] = FailureClass.UserInput,
+        ["CONTENT_SCREEN_UNAVAILABLE"] = FailureClass.PlatformInternal,
+        ["INSERT_INVALID"] = FailureClass.UserInput,
+        ["INSERT_UNRESOLVED"] = FailureClass.UserInput,
         ["INPUT_MISSING"] = FailureClass.UserInput,
         ["PATH_NOT_FOUND"] = FailureClass.UserInput,
         ["SHAPE_MISMATCH"] = FailureClass.UserInput,
@@ -468,7 +489,7 @@ public static class FailureClassifier
         // ContextTooLargeException (Execution/Context): an Anthropic tool loop whose frozen prefix outgrew
         // WorkflowEngine:ToolLoopBudget:HardMaxChars, stopped before the provider call. Our limit, refunded.
         ["CONTEXT_TOO_LARGE"] = FailureClass.PlatformInternal,
-        // VideoCompile: a Keep span whose end id comes before its start id by more than the sentence pass's reach. The story editor
+        // the render plan: a Keep span whose end id comes before its start id by more than the sentence pass's reach. The story editor
         // (our agent) paired two ids that do not belong together, and nothing the editor chose can be guessed at, so the step stops
         // and is refunded instead of playing footage nobody picked.
         ["INVERTED_SPAN"] = FailureClass.PlatformInternal,
@@ -630,6 +651,8 @@ public static class FailureClassifier
         "AUDIO_CODEC_COPY_IGNORED",
         "AUDIO_ONLY_MP3_IGNORED",
         "POD_NAME",          // Environment.GetEnvironmentVariable("POD_NAME") in ExecutionLeaseService
+        "ENGINE_GRANT_PUBLIC_KEY", // the engine verifier's public-key env var, read by the hosted spawner
+        "ENGINE_PROCESS_ENABLED",  // the hosted switch env var, read for a startup warning
         "ROOM_DECIDED",      // the room directors' end-of-discussion sentinel
         "EDIT_ROOM",         // RoomStepExecutorBase.FailureCodePrefix
         "GRAPHICS_ROOM",     // ditto
@@ -637,9 +660,11 @@ public static class FailureClassifier
         "DAILIES_ROOM",      // ditto (issue #93 phase 4)
         "BILLING_DISABLED",  // CreditGate reservation reason
         "OPEN_BETA",
+        "SCREENER_CAP_REACHED", // logged when the screener cap skips a model check, never a step failure
         "NO_PLATFORM_COST",  // CreditGate reservation reason
         "GATE_UNAVAILABLE",  // CreditGate reservation reason
         "RUNNER_INTERNAL_TOKEN", // the gateway's shared service token: an env var name, never a failure code
+        "ENGINE_GRANT_PRIVATE_KEY",
         "DOMAIN_MAX",        // .cube LUT file keywords parsed/written by CubeLut (P7), never failure codes
         "DOMAIN_MIN",        // ditto
         "LUT_3D_SIZE",       // ditto

@@ -15,7 +15,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// structurally incapable of expressing an RGB value, a curve/level number, a
 /// gamma/gain/contrast/saturation value, a percentage, or a timestamp. The model contributes only
 /// enum WORDS (a named look plus strength/shadow/highlight words) that
-/// <c>VideoCompileStepExecutor</c>/<c>ColorGradeFilterBuilder</c> alone resolve to concrete
+/// <c>RunTimelinePlanner</c>/<c>ColorGradeFilterBuilder</c> alone resolve to concrete
 /// ffmpeg filter parameters from first-party tables. If a future change adds e.g. a numeric
 /// Gamma/SaturationPct property here, this test must fail.
 /// </summary>

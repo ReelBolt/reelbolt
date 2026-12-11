@@ -12,7 +12,7 @@ internal sealed record EventCutSpan(double Start, double End, int SourceIndex, s
 }
 
 /// <summary>
-/// Cut on an event (<c>VideoCompileStepConfig.CutOnEvents</c>, docs/video-editing.md "Cutting on an event"): lets a
+/// Cut on an event (<c>RunTimelineStepConfig.CutOnEvents</c>, docs/video-editing.md "Cutting on an event"): lets a
 /// Keep span begin or end on an offered event id <c>e{n}</c>. A SEPARATE lookup beside <c>BuildIdTimeIndex</c> - the
 /// s/g/t index is untouched. An event is a zero-length anchor: the boundary is the event's frame snapped to a whole
 /// frame of its source, except that when a transcript segment covers the event the cut moves to the middle of the

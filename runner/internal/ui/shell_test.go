@@ -40,7 +40,7 @@ func capableProbe() daemon.ProbeResult {
 			OS:            "linux",
 			Arch:          "amd64",
 			Slots:         1,
-			JobTypes:      []string{protocol.JobVideoCompile},
+			JobTypes:      []string{protocol.JobMediaProcess},
 			FfmpegVersion: "7.1",
 		},
 	}
@@ -339,7 +339,7 @@ func TestClearCacheRemovesLeftovers(t *testing.T) {
 func TestClearCacheRefusesWhileAJobIsRunning(t *testing.T) {
 	s, cleanup := newTestShell(t, nil)
 	defer cleanup()
-	s.Ledger().ObserveJob(daemon.JobEvent{Kind: daemon.JobStarted, JobID: "j1", JobType: protocol.JobVideoCompile})
+	s.Ledger().ObserveJob(daemon.JobEvent{Kind: daemon.JobStarted, JobID: "j1", JobType: protocol.JobMediaProcess})
 	if _, err := s.ClearCache(); !errors.Is(err, ErrBusy) {
 		t.Fatalf("ClearCache = %v, want ErrBusy", err)
 	}

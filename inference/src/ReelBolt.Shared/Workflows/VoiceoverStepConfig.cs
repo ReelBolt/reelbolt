@@ -115,8 +115,8 @@ public sealed record VoiceoverSource(
     ["Lines to speak: written inline, or from an earlier writer step", "A voice (a project voice also needs live consent)"],
     "One narration audio clip per line, with timings",
     ReelBolt.Shared.Workflows.Apps.AppCostClass.UsesCreditsAndVoice,
-    ReadableBy = ["VideoCompile"],
-    PairsWith = ["VideoCompile: mixes the narration in when its voiceover switch is on"])]
+    ReadableBy = ["ResolveRunTimeline"],
+    PairsWith = ["ResolveRunTimeline: mixes the narration in when voiceover is on"])]
 public sealed record VoiceoverStepConfig(
     VoiceoverSource Source,
     Guid? ProviderId = null,

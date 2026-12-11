@@ -504,7 +504,7 @@ public class LeastPrivilegeRolesPostgresTests(LeastPrivilegeRolesFixture fixture
             }
         }
         // Review-loop adjustments update the two adjustable settings columns of a snapshot step, nothing else.
-        (await ColumnAsync(Db, fixture.EngineRole, "workflow_steps", "video_compile_config_json", "UPDATE")).Should().BeTrue();
+        (await ColumnAsync(Db, fixture.EngineRole, "workflow_steps", ReelBolt.Shared.Editing.StoredCompileConfigReader.ColumnName, "UPDATE")).Should().BeTrue();
         (await ColumnAsync(Db, fixture.EngineRole, "workflow_steps", "video_analyze_config_json", "UPDATE")).Should().BeTrue();
         (await ColumnAsync(Db, fixture.EngineRole, "workflow_steps", "agent_definition_id", "UPDATE")).Should().BeFalse();
     }

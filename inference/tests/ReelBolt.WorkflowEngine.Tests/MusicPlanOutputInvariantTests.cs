@@ -14,7 +14,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// music-supervisor agent's structured output must be structurally incapable of expressing a dB
 /// value, volume, level, percentage, or timestamp/duration. The model contributes only an opaque
 /// music-track id drawn from a set <c>VideoAnalyzeStepExecutor</c> actually offered it, plus
-/// enum-word choices (Intensity/Ducking/Fit) that <c>VideoCompileStepExecutor</c> alone resolves to
+/// enum-word choices (Intensity/Ducking/Fit) that <c>RunTimelinePlanner</c> alone resolves to
 /// concrete dB levels/ffmpeg behavior. If a future change adds e.g. a numeric VolumeDb/StartSec
 /// property here, this test must fail.
 /// </summary>

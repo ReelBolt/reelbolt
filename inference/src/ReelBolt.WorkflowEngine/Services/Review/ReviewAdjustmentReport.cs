@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Workflows.ChangeRequests;
 using ReelBolt.Shared.Workflows.Review;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.WorkflowEngine.Services.Review;
 
@@ -74,7 +75,7 @@ public static class ReviewAdjustmentReport
             section.Append('\n').Append("Step ").Append(step.StepOrder.ToString(CultureInfo.InvariantCulture))
                 .Append(" (").Append(step.StepType).Append("):");
             string? json = ReviewAdjustableSettings.ConfigJson(step);
-            foreach (ReviewAdjustableSetting setting in ReviewAdjustableSettings.For(step.StepType))
+            foreach (ReviewAdjustableSetting setting in ReviewAdjustableSettings.For(step))
             {
                 int? baseLength = ReviewAdjustmentPlanner.BaseLength(request, step, setting, json);
                 string? range = ReviewAdjustableSettings.RangeText(setting, baseLength);

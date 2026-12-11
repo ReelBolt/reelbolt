@@ -31,7 +31,8 @@ import { ReviewLoopNode } from './nodes/ReviewLoopNode';
 import { ParallelNode } from './nodes/ParallelNode';
 import { ExtractNode } from './nodes/ExtractNode';
 import { VideoAnalyzeNode } from './nodes/VideoAnalyzeNode';
-import { VideoCompileNode } from './nodes/VideoCompileNode';
+import { RetiredStepNode } from './nodes/RetiredStepNode';
+import { ResolveRunTimelineNode } from './nodes/ResolveRunTimelineNode';
 import { ThumbnailGenerateNode } from './nodes/ThumbnailGenerateNode';
 import { TimelineRenderNode } from './nodes/TimelineRenderNode';
 import { DesignSystemNode } from './nodes/DesignSystemNode';
@@ -58,7 +59,6 @@ import { createDefaultAudioCleanupStepConfig, AUDIO_CLEANUP_FIRST_STEP_SOURCE } 
 import { createDefaultVideoEnhanceStepConfig, VIDEO_ENHANCE_FIRST_STEP_SOURCE } from './VideoEnhanceStepConfig';
 import { createDefaultPinInsertStepConfig } from './PinInsertStepConfig';
 import { createDefaultVideoAnalyzeStepConfig, NEW_CLIP_SOURCE_REF } from './VideoAnalyzeStepConfig';
-import { createDefaultVideoCompileStepConfig } from './VideoCompileStepConfig';
 import { createDefaultThumbnailGenerateStepConfig } from './ThumbnailGenerateStepConfig';
 import { createDefaultTimelineRenderStepConfig } from './TimelineRenderStepConfig';
 import { createDefaultVideoGenerateStepConfig } from './VideoGenerateStepConfig';
@@ -144,7 +144,8 @@ const nodeTypes = {
   parallel: ParallelNode,
   extract: ExtractNode,
   videoAnalyze: VideoAnalyzeNode,
-  videoCompile: VideoCompileNode,
+  retiredStep: RetiredStepNode,
+  resolveRunTimeline: ResolveRunTimelineNode,
   videoGenerate: VideoGenerateNode,
   voiceover: VoiceoverNode,
   // All three room step types (EditRoom/GraphicsRoom/ColorGradeRoom) share one node component —
@@ -377,7 +378,7 @@ export function FlowchartBuilder({ steps, onChange, projectId, pendingAssistantD
   }, []);
 
   const handleAddStep = (stepType: StepType) => {
-    // Extract, VideoAnalyze, VideoCompile and the three room step types don't resolve their model
+    // Extract, VideoAnalyze and the three room step types don't resolve their model
     // from the step's own agent FK — auto-assign the appropriate built-in placeholder agent so the
     // non-nullable AgentDefinitionId FK is always satisfied without user action. VideoTransform is
     // a single deterministic-placeholder row that serves every video-editing step type, exactly as
@@ -388,7 +389,7 @@ export function FlowchartBuilder({ steps, onChange, projectId, pendingAssistantD
 
     let agentDefinitionId = '';
     if (stepType === 'Conditional' || stepType === 'Extract' || stepType === 'Parallel' || stepType === 'DesignSystem') agentDefinitionId = extractTransformAgentId;
-    if (stepType === 'VideoAnalyze' || stepType === 'VideoCompile' || stepType === 'VideoGenerate' || stepType === 'Voiceover' || stepType === 'ThumbnailGenerate' || stepType === 'TimelineRender' || stepType === 'ExtractFrame' || stepType === 'AudioGenerate' || stepType === 'ImageGenerate' || stepType === 'AudioCleanup' || stepType === 'VideoEnhance' || stepType === 'PinInsert' || isRoomStepType(stepType)) agentDefinitionId = videoTransformAgentId;
+    if (stepType === 'VideoAnalyze' || stepType === 'VideoGenerate' || stepType === 'Voiceover' || stepType === 'ThumbnailGenerate' || stepType === 'TimelineRender' || stepType === 'ExtractFrame' || stepType === 'AudioGenerate' || stepType === 'ImageGenerate' || stepType === 'AudioCleanup' || stepType === 'VideoEnhance' || stepType === 'PinInsert' || isRoomStepType(stepType)) agentDefinitionId = videoTransformAgentId;
 
     const newStep: StepData = {
       id: `step-${Date.now()}`,
@@ -413,7 +414,6 @@ export function FlowchartBuilder({ steps, onChange, projectId, pendingAssistantD
       videoAnalyzeConfig: stepType === 'VideoAnalyze'
         ? { ...createDefaultVideoAnalyzeStepConfig(), ...(steps.length === 0 ? { source: NEW_CLIP_SOURCE_REF } : {}) }
         : null,
-      videoCompileConfig: stepType === 'VideoCompile' ? createDefaultVideoCompileStepConfig() : null,
       videoGenerateConfig: stepType === 'VideoGenerate' ? createDefaultVideoGenerateStepConfig() : null,
       voiceoverConfig: stepType === 'Voiceover' ? createDefaultVoiceoverStepConfig() : null,
       thumbnailGenerateConfig: stepType === 'ThumbnailGenerate' ? createDefaultThumbnailGenerateStepConfig() : null,
@@ -453,7 +453,7 @@ export function FlowchartBuilder({ steps, onChange, projectId, pendingAssistantD
     const msgs = stepErrors?.get(selectedStepIndex === null ? -1 : selectedStepIndex + 1);
     const step = selectedStepIndex === null ? undefined : steps[selectedStepIndex];
     if (!msgs || !step) return null;
-    const raw = (step.videoGenerateConfig ?? step.videoAnalyzeConfig ?? step.videoCompileConfig ?? step.voiceoverConfig
+    const raw = (step.videoGenerateConfig ?? step.videoAnalyzeConfig ?? step.voiceoverConfig
       ?? step.thumbnailGenerateConfig ?? step.extractFrameConfig ?? step.audioGenerateConfig ?? step.imageGenerateConfig ?? step.audioCleanupConfig ?? step.videoEnhanceConfig ?? step.pinInsertConfig ?? step.extractConfig ?? step.conditionalConfig ?? step.reviewLoopConfig) as unknown;
     const json = raw ? JSON.stringify(camelizeKeys(raw)) : (step.editRoomConfigJson ?? step.graphicsRoomConfigJson ?? step.colorGradeRoomConfigJson ?? step.dailiesRoomConfigJson ?? null);
     const out = new Map<string, string>();

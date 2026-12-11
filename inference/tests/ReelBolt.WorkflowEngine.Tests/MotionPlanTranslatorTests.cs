@@ -13,7 +13,7 @@ public class MotionPlanTranslatorTests
 {
     private static readonly string[] Offered = ["e0", "e1", "e2", "e3"];
 
-    private static VideoCompileStepConfig Config(int? max = null, IReadOnlyList<EventMoveRequest>? moves = null) =>
+    private static RunTimelineStepConfig Config(int? max = null, IReadOnlyList<EventMoveRequest>? moves = null) =>
         new(1, new ExtractInputRef(ExtractInputSource.Previous), 1, EventMoves: moves, MaxMotionCues: max);
 
     private static MotionPlanOutput Plan(params MotionCue[] cues) => new() { Cues = [.. cues] };

@@ -74,7 +74,6 @@ export function mapWorkflowStepsToStepData(workflow: WorkflowDefinition): StepDa
       parallelAgentIds: s.parallelAgentIdsJson ? JSON.parse(s.parallelAgentIdsJson) : [],
       extractConfig: parseConfigJson(s.extractConfigJson),
       videoAnalyzeConfig: s.videoAnalyzeConfigJson ? normalizeVideoAnalyzeConfig(s.videoAnalyzeConfigJson) : null,
-      videoCompileConfig: parseConfigJson(s.videoCompileConfigJson),
       videoGenerateConfig: parseConfigJson(s.videoGenerateConfigJson),
       voiceoverConfig: parseConfigJson(s.voiceoverConfigJson),
       thumbnailGenerateConfig: parseConfigJson(s.thumbnailGenerateConfigJson),
@@ -94,6 +93,7 @@ export function mapWorkflowStepsToStepData(workflow: WorkflowDefinition): StepDa
       graphicsRoomConfigJson: camelizeConfigJsonString(s.graphicsRoomConfigJson),
       colorGradeRoomConfigJson: camelizeConfigJsonString(s.colorGradeRoomConfigJson),
       dailiesRoomConfigJson: camelizeConfigJsonString(s.dailiesRoomConfigJson),
+      videoCompileConfigJson: s.videoCompileConfigJson ?? null,
       cacheMode: s.cacheMode ?? null,
     }));
 }
@@ -184,7 +184,6 @@ export function stepDataToCreateRequest(s: StepData, stepOrder: number): CreateW
     parallelAgentIdsJson: s.parallelAgentIds.length > 0 ? JSON.stringify(s.parallelAgentIds) : null,
     extractConfigJson: s.extractConfig ? JSON.stringify(s.extractConfig) : null,
     videoAnalyzeConfigJson: s.videoAnalyzeConfig ? JSON.stringify(s.videoAnalyzeConfig) : null,
-    videoCompileConfigJson: s.videoCompileConfig ? JSON.stringify(s.videoCompileConfig) : null,
     videoGenerateConfigJson: s.videoGenerateConfig ? JSON.stringify(s.videoGenerateConfig) : null,
     voiceoverConfigJson: s.voiceoverConfig ? JSON.stringify(s.voiceoverConfig) : null,
     thumbnailGenerateConfigJson: s.thumbnailGenerateConfig ? JSON.stringify(s.thumbnailGenerateConfig) : null,
@@ -202,6 +201,7 @@ export function stepDataToCreateRequest(s: StepData, stepOrder: number): CreateW
     graphicsRoomConfigJson: s.graphicsRoomConfigJson ?? null,
     colorGradeRoomConfigJson: s.colorGradeRoomConfigJson ?? null,
     dailiesRoomConfigJson: s.dailiesRoomConfigJson ?? null,
+    videoCompileConfigJson: s.videoCompileConfigJson ?? null,
     cacheMode: s.cacheMode,
   };
 }

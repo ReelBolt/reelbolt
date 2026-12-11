@@ -13,7 +13,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
 /// T-208: the <c>green-screen-insert</c> template puts a screen recording (or any video or image) onto a tracked green
-/// plate with no agent and no model credit: a deterministic VideoAnalyze then a VideoCompile that keeps the footage whole.
+/// plate with no agent and no model credit: a deterministic VideoAnalyze then a render plan step that keeps the footage whole.
 /// </summary>
 public class GreenScreenInsertTemplateTests
 {
@@ -23,7 +23,7 @@ public class GreenScreenInsertTemplateTests
     };
 
     private static WorkflowTemplateDefinition Template() =>
-        WorkflowTemplateCatalog.GetByKey("green-screen-insert").Should().NotBeNull().And.Subject.As<WorkflowTemplateDefinition>();
+        RecipeSteps.LegacyByKey("green-screen-insert").Should().NotBeNull().And.Subject.As<WorkflowTemplateDefinition>();
 
     [Fact]
     public void Template_is_opt_in_and_is_two_deterministic_steps_with_no_agent()
@@ -51,10 +51,10 @@ public class GreenScreenInsertTemplateTests
     [Fact]
     public void Compile_step_keeps_the_footage_whole_and_composites_the_referenced_content()
     {
-        VideoCompileStepConfig config = JsonSerializer.Deserialize<VideoCompileStepConfig>(Template().Steps[1].VideoCompileConfigJson!, Options)!;
+        RunTimelineStepConfig config = JsonSerializer.Deserialize<RunTimelineStepConfig>(Template().Steps[1].PlanConfigJson!, Options)!;
 
         config.KeepWholeSources.Should().BeTrue();
-        config.Mode.Should().Be(VideoCompileMode.Reencode);
+        config.Mode.Should().Be(RunTimelineMode.Reencode);
         config.EnableInserts.Should().BeTrue();
         config.AnalysisStepOrder.Should().Be(1);
         config.InsertContentRef.Should().BeNull("a reference with no id fails save validation, so the content is added when the workflow is made");
@@ -66,7 +66,7 @@ public class GreenScreenInsertTemplateTests
         // QA-P2-15: a copy applied from the picker (not through ProposeGreenScreenInsert) used to be
         // unrunnable with nothing saying which id it was missing. Each config now names the field.
         JsonObject analyze = JsonNode.Parse(Template().Steps[0].VideoAnalyzeConfigJson!)!.AsObject();
-        JsonObject compile = JsonNode.Parse(Template().Steps[1].VideoCompileConfigJson!)!.AsObject();
+        JsonObject compile = JsonNode.Parse(Template().Steps[1].PlanConfigJson!)!.AsObject();
 
         analyze["placeholders"]!["source.projectFileId"]!.GetValue<string>()
             .Should().Contain("green screen").And.Contain("source.projectFileId");
@@ -76,13 +76,13 @@ public class GreenScreenInsertTemplateTests
         // Naming is inert: both configs still read as the deterministic shapes the tests above pin, so
         // the step still calls no provider and still has no content reference to validate.
         JsonSerializer.Deserialize<VideoAnalyzeStepConfig>(analyze.ToJsonString(), Options)!.CallsAnyProvider.Should().BeFalse();
-        JsonSerializer.Deserialize<VideoCompileStepConfig>(compile.ToJsonString(), Options)!.InsertContentRef.Should().BeNull();
+        JsonSerializer.Deserialize<RunTimelineStepConfig>(compile.ToJsonString(), Options)!.InsertContentRef.Should().BeNull();
 
         // And the report the tool writes names the ids it filled in, so what is left is a real reference.
         analyze["source"] = new JsonObject { ["kind"] = "ProjectFile", ["projectFileId"] = Guid.NewGuid() };
         compile["insertContentRef"] = new JsonObject { ["from"] = "ProjectFile", ["projectFileId"] = Guid.NewGuid() };
         JsonSerializer.Deserialize<VideoAnalyzeStepConfig>(analyze.ToJsonString(), Options)!.Source.ProjectFileId.Should().NotBeNull();
-        JsonSerializer.Deserialize<VideoCompileStepConfig>(compile.ToJsonString(), Options)!.InsertContentRef!.ProjectFileId.Should().NotBeNull();
+        JsonSerializer.Deserialize<RunTimelineStepConfig>(compile.ToJsonString(), Options)!.InsertContentRef!.ProjectFileId.Should().NotBeNull();
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public class GreenScreenInsertTemplateTests
             StepOrder = i + 1,
             StepType = s.StepType,
             VideoAnalyzeConfigJson = s.VideoAnalyzeConfigJson,
-            VideoCompileConfigJson = s.VideoCompileConfigJson
+            PlanConfigJson = s.PlanConfigJson
         }).ToList();
 
         RunRateClassifier.Classify(steps).Should().Be(RunRateBucket.Free);

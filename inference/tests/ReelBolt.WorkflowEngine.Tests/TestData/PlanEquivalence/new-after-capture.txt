@@ -1,0 +1,10 @@
+# Tests new since the capture from master c17617c4ec, each with the reason it has no recorded plan.
+RunTimelinePlannerTests.Plan_to_render_streamcopy_a_cut_of_more_than_one_span_is_re_encoded_at_the_planned_length # ported from master VideoCompileStreamCopyRealFfmpegTests, which ran the retired executor directly and so has no captured plan
+RunTimelinePlannerTests.Plan_to_render_streamcopy_a_cut_of_more_than_one_span_from_an_x265_source_is_re_encoded_at_the_planned_length # ported from master VideoCompileStreamCopyRealFfmpegTests, which ran the retired executor directly and so has no captured plan
+RunTimelinePlannerTests.Plan_to_render_streamcopy_a_single_continuous_span_is_a_lossless_copy_of_the_cut # ported from master VideoCompileStreamCopyRealFfmpegTests, which ran the retired executor directly and so has no captured plan
+RunTimelinePlannerTests.Plan_to_render_streamcopy_a_source_with_a_mov_text_track_compiles_with_one_span_as_before_and_with_more_than_one # ported from master VideoCompileStreamCopyRealFfmpegTests, which ran the retired executor directly and so has no captured plan
+RunTimelinePlannerTests.Plan_to_render_streamcopy_a_copy_carries_neither_extra_streams_nor_metadata_and_matches_the_re_encode # new with the copy path; the retired compile never planned it
+RunTimelinePlannerTests.Plan_to_render_streamcopy_a_single_span_with_the_trial_watermark_is_re_encoded_with_the_mark # new with the copy path; the retired compile never planned it
+RunTimelinePlannerTests.Plan_to_render_streamcopy_a_single_span_with_a_loudness_target_is_re_encoded_and_normalised # new with the copy path; the retired compile never planned it
+RunTimelinePlannerTests.Plan_to_render_streamcopy_a_single_span_with_silence_to_mute_is_never_delivered_as_an_unmuted_copy # new with the copy path; the retired compile never planned it
+RunTimelinePlannerTests.The_authored_plan_stops_on_the_sources_last_whole_frame_too # new with the source-end clamp; this container length has no plan recorded from the retired compile

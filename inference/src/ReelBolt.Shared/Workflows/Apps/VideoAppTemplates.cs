@@ -28,32 +28,6 @@ public static class VideoAppTemplates
     /// <summary>The keys of the three apps, in listing order.</summary>
     public static readonly IReadOnlyList<string> Keys = [EditMyVideoKey, LanguagesKey, EffectsOnAClipKey];
 
-    /// <summary>"edit-my-video" whose Lite cut is a render of the run timeline (hidden edition).</summary>
-    public const string EditMyVideoTimelineKey = EditMyVideoKey + "-timeline";
-
-    /// <summary>"languages" whose subtitle branches are a render of the run timeline (hidden edition).</summary>
-    public const string LanguagesTimelineKey = LanguagesKey + "-timeline";
-
-    /// <summary>"effects-on-a-clip" whose three compile branches are each a render of the run timeline (hidden edition).</summary>
-    public const string EffectsOnAClipTimelineKey = EffectsOnAClipKey + "-timeline";
-
-    /// <summary>The timeline editions of the apps (<see cref="TimelineRenderEditions"/> lists them).</summary>
-    internal static IReadOnlyList<WorkflowTemplateDefinition> BuildTimelineEditions() =>
-    [
-        Hide(EditMyVideo(timeline: true), "the Lite cut is a render of the run timeline"),
-        Hide(Languages(timeline: true), "the subtitle branches and the dub are a render of the run timeline"),
-        Hide(EffectsOnAClip(timeline: true), "each of the three compile branches is a render of the run timeline")
-    ];
-
-    private static WorkflowTemplateDefinition Hide(WorkflowTemplateDefinition edition, string how) => edition with
-    {
-        Name = edition.Name + " (timeline render)",
-        Description = edition.Description + " Timeline edition: " + how + ". Not listed.",
-        Hidden = true,
-        SupersededBy = null,
-        AutoCreateOnProject = false
-    };
-
     /// <summary>
     /// Switches each named compile to shadow-only (the run timeline gets its decisions, nothing is encoded) and puts a render of
     /// the run timeline right after it, so the film is made once, by the timeline renderer. Branch orders resolve by name.
@@ -69,8 +43,8 @@ public static class VideoAppTemplates
                 continue;
             }
 
-            string json = n.Step.VideoCompileConfigJson!;
-            result.Add(n with { Step = n.Step with { VideoCompileConfigJson = "{\"shadowTimeline\":true,\"shadowOnly\":true," + json.TrimStart()[1..] } });
+            string json = n.Step.PlanConfigJson!;
+            result.Add(n with { Step = n.Step with { PlanConfigJson = "{\"shadowTimeline\":true,\"shadowOnly\":true," + json.TrimStart()[1..] } });
             string render = "{\"version\":1,\"" + ReelBolt.Shared.Workflows.RunTimeline.RunTimelineConfigKeys.UseRunTimeline + "\":true,\"outputFileName\":\"" + outputFileName + "\"" + (captionsBoth && withoutCaptionFiles?.Contains(n.Key, StringComparer.Ordinal) != true ? ",\"captions\":\"Both\"" : "") + "}";
             result.Add(new Named(n.Key + "Render", new(AgentType.VideoTransform, "Render the film from the run timeline", StepType.TimelineRender, TimelineRenderConfigJson: render)));
         }
@@ -147,7 +121,7 @@ public static class VideoAppTemplates
             TrueBranchStepOrder = Sub(n.Step.TrueBranchStepOrder),
             FalseBranchStepOrder = Sub(n.Step.FalseBranchStepOrder),
             VideoAnalyzeConfigJson = Sub(n.Step.VideoAnalyzeConfigJson),
-            VideoCompileConfigJson = Sub(n.Step.VideoCompileConfigJson),
+            PlanConfigJson = Sub(n.Step.PlanConfigJson),
             VideoGenerateConfigJson = Sub(n.Step.VideoGenerateConfigJson),
             VoiceoverConfigJson = Sub(n.Step.VoiceoverConfigJson),
             ColorGradeRoomConfigJson = Sub(n.Step.ColorGradeRoomConfigJson),
@@ -188,7 +162,7 @@ public static class VideoAppTemplates
 
     private static string LiteCompileJson() => "{" + CompileBase + ",\"appInputs\":{" + CaptionBindings + "}}";
 
-    private static WorkflowTemplateDefinition EditMyVideo(bool timeline = false)
+    private static WorkflowTemplateDefinition EditMyVideo()
     {
         List<Named> steps =
         [
@@ -196,7 +170,7 @@ public static class VideoAppTemplates
             new("story", Agent(AgentType.VideoStoryEditor, "Decide which spans to keep", AgentInputContextMode.PreviousStepOnly)),
             // Lite mode: a plain cut with captions and transitions, no extras and no AI review, then the run ends.
             new("lite", If("Lite mode?", "input.quickMode", "@@liteCompile@@", "@@sfxIf@@")),
-            new("liteCompile", new(AgentType.VideoTransform, "Compile the edited video", StepType.VideoCompile, VideoCompileConfigJson: LiteCompileJson())),
+            new("liteCompile", new(AgentType.VideoTransform, "Compile the edited video", StepType.ResolveRunTimeline, PlanConfigJson: LiteCompileJson())),
             new("liteEnd", new(AgentType.ExtractTransform, "Finish here", StepType.Conditional, TrueBranchStepOrder: "end")),
             new("sfxIf", If("Sound effects?", "input.soundEffects != 'off'", "@@sfx@@", "@@musicIf@@")),
             new("sfx", Agent(AgentType.SoundDesigner, "Plan sound-effect cues")),
@@ -224,10 +198,9 @@ public static class VideoAppTemplates
             new("pickup", Agent(AgentType.PickupPlanner, "Plan pickups for flubbed lines")),
             new("pickupVoice", new(AgentType.VideoTransform, "Re-record the pickups", StepType.Voiceover,
                 VoiceoverConfigJson: """{"source":{"kind":"PickupPlan","pickupPlannerStepOrder":@@pickup@@}}""")),
-            new("compile", new(AgentType.VideoTransform, "Compile the edited video", StepType.VideoCompile, VideoCompileConfigJson: FullCompileJson())),
+            new("compile", new(AgentType.VideoTransform, "Compile the edited video", StepType.ResolveRunTimeline, PlanConfigJson: FullCompileJson())),
         ];
-        if (timeline)
-            steps = RenderFromRunTimeline(steps, ["liteCompile", "compile"], "film.mp4");
+        steps = RenderFromRunTimeline(steps, ["liteCompile", "compile"], "film.mp4");
         // The review loop follows the compile directly and goes back to the story editor (explicit orders, never "Previous").
         int storyOrder = steps.FindIndex(n => n.Key == "story") + 1;
         steps.Add(new("review", new(AgentType.VideoReviewAgent, "Review edit quality", StepType.ReviewLoop,
@@ -236,7 +209,7 @@ public static class VideoAppTemplates
             AgentInputContextMode: AgentInputContextMode.FullWorkflow, CacheMode: StepCacheMode.Never)));
 
         return new WorkflowTemplateDefinition(
-            Key: timeline ? EditMyVideoTimelineKey : EditMyVideoKey,
+            Key: EditMyVideoKey,
             Name: "Edit my video",
             Description: "Upload raw footage, a screen recording or a finished animation and get a tight edit. Switch on what you want added: sound effects, music, zooms and camera moves, titles, a colour look, extra AI shots, a voice-over or captions. Uses credits, but only for what you switch on.",
             Version: 1,
@@ -333,21 +306,21 @@ public static class VideoAppTemplates
         "appInputs":{"enableCaptions":{"input":"subtitles","values":{"off":false,"burned":true}},"captionSource":{"input":"subtitles","values":{"off":"Voiceover","burned":"Transcript"}}}
         """;
 
-    private static WorkflowTemplateDefinition Languages(bool timeline = false)
+    private static WorkflowTemplateDefinition Languages()
     {
         List<Named> steps =
         [
             new("analyze", new(AgentType.VideoTransform, "Listen to the video", StepType.VideoAnalyze, VideoAnalyzeConfigJson: TranscribeJson)),
             new("dubIf", If("Dub?", "input.dub != 'off'", "@@dubStory@@", "@@translateIf@@")),
             new("translateIf", If("Translate?", "input.translate", "@@extract@@", "@@plain@@")),
-            new("plain", new(AgentType.VideoTransform, "Burn in the subtitles", StepType.VideoCompile, VideoCompileConfigJson:
+            new("plain", new(AgentType.VideoTransform, "Burn in the subtitles", StepType.ResolveRunTimeline, PlanConfigJson:
                 "{\"version\":1,\"decision\":{\"from\":\"Step\",\"stepOrder\":@@analyze@@},\"analysisStepOrder\":@@analyze@@,\"keepWholeSources\":true,\"mode\":\"Reencode\",\"captionStyle\":\"Subtitle\"," + SubtitleBindings + "}")),
             new("plainEnd", new(AgentType.ExtractTransform, "Finish here", StepType.Conditional, TrueBranchStepOrder: "end")),
             new("extract", new(AgentType.ExtractTransform, "Reduce the transcript to what is said", StepType.Extract, ExtractConfigJson: """
                 {"version":1,"operation":"Project","inputs":{"source":{"from":"Step","stepOrder":1}},"path":"view.segments","fields":["text"],"idField":"id","maxOutputChars":100000,"expect":{"minItems":1}}
                 """)),
             new("translate", Agent(AgentType.NarrationTranslator, "Translate what is said into the other language", AgentInputContextMode.PreviousStepOnly)),
-            new("translated", new(AgentType.VideoTransform, "Burn in the translated subtitles", StepType.VideoCompile, VideoCompileConfigJson:
+            new("translated", new(AgentType.VideoTransform, "Burn in the translated subtitles", StepType.ResolveRunTimeline, PlanConfigJson:
                 "{\"version\":1,\"decision\":{\"from\":\"Step\",\"stepOrder\":@@analyze@@},\"analysisStepOrder\":@@analyze@@,\"keepWholeSources\":true,\"mode\":\"Reencode\",\"enableCaptions\":true,\"captionSource\":\"Transcript\",\"captionTranslationStepOrder\":@@translate@@,\"captionStyle\":\"Subtitle\"}")),
             new("translatedEnd", new(AgentType.ExtractTransform, "Finish here", StepType.Conditional, TrueBranchStepOrder: "end")),
             new("dubStory", Agent(AgentType.VideoStoryEditor, "Decide which spans to keep", AgentInputContextMode.PreviousStepOnly)),
@@ -355,12 +328,10 @@ public static class VideoAppTemplates
             new("dubTranslate", Agent(AgentType.NarrationTranslator, "Translate the narration into the target language", AgentInputContextMode.PreviousStepOnly)),
             new("dubVoice", new(AgentType.VideoTransform, "Speak the dub", StepType.Voiceover,
                 VoiceoverConfigJson: """{"source":{"kind":"NarrationPlan","narrationWriterStepOrder":@@dubTranslate@@}}""")),
-            new("dubCompile", new(AgentType.VideoTransform, "Compile the dubbed video", StepType.VideoCompile, VideoCompileConfigJson:
+            new("dubCompile", new(AgentType.VideoTransform, "Compile the dubbed video", StepType.ResolveRunTimeline, PlanConfigJson:
                 "{\"version\":1,\"decision\":{\"from\":\"Step\",\"stepOrder\":@@dubStory@@},\"analysisStepOrder\":@@analyze@@,\"enableVoiceover\":true,\"voiceoverStepOrder\":@@dubVoice@@,\"voiceoverMode\":\"ReplaceDialogue\",\"enableCaptions\":false,\"captionStyle\":\"Subtitle\",\"transitionPolicy\":\"Auto\",\"programFadeInMs\":500,\"programFadeOutMs\":800,\"programAudioFadeInMs\":300,\"programAudioFadeOutMs\":900,\"minSegmentMs\":800,\"appInputs\":{\"enableCaptions\":{\"input\":\"subtitles\",\"values\":{\"off\":false,\"burned\":true}}}}")),
         ];
-        // Timeline edition: the two subtitle branches and the dub render from the run timeline (the dub has no subtitle files).
-        if (timeline)
-            steps = RenderFromRunTimeline(steps, ["plain", "translated", "dubCompile"], "film.mp4", captionsBoth: true, withoutCaptionFiles: ["dubCompile"]);
+        steps = RenderFromRunTimeline(steps, ["plain", "translated", "dubCompile"], "film.mp4", captionsBoth: true, withoutCaptionFiles: ["dubCompile"]);
         int storyOrder = steps.FindIndex(n => n.Key == "dubStory") + 1;
         steps.Add(new("review", new(AgentType.VideoReviewAgent, "Review edit quality", StepType.ReviewLoop,
             ReviewLoopConfigJson: WorkflowTemplateCatalog.ShippedReviewLoopConfigJson,
@@ -368,7 +339,7 @@ public static class VideoAppTemplates
             AgentInputContextMode: AgentInputContextMode.FullWorkflow, CacheMode: StepCacheMode.Never)));
 
         return new WorkflowTemplateDefinition(
-            Key: timeline ? LanguagesTimelineKey : LanguagesKey,
+            Key: LanguagesKey,
             Name: "Languages",
             Description: "Add subtitles to a video, translate them into another language, or dub the video into that language. Subtitles are burned in and come as SRT and VTT files. Uses credits for the speech-to-text, the translation and, for a dub, the voice.",
             Version: 1,
@@ -400,7 +371,7 @@ public static class VideoAppTemplates
 
     // ---- 3. Effects on a clip ----
 
-    private static WorkflowTemplateDefinition EffectsOnAClip(bool timeline = false)
+    private static WorkflowTemplateDefinition EffectsOnAClip()
     {
         List<Named> steps =
         [
@@ -409,29 +380,28 @@ public static class VideoAppTemplates
             new("blurAnalyze", new(AgentType.VideoTransform, "Find the object you named", StepType.VideoAnalyze, VideoAnalyzeConfigJson: """
                 {"version":1,"source":{"kind":"ProjectFile"},"transcription":"Off","trackObjects":[{"label":"{{input.hideTarget}}","method":"Segmentation"}],"allowSourceMediaEgress":false,"maxSegmentationSeconds":60}
                 """)),
-            new("blurCompile", new(AgentType.VideoTransform, "Hide it through the whole clip", StepType.VideoCompile, VideoCompileConfigJson: """
+            new("blurCompile", new(AgentType.VideoTransform, "Hide it through the whole clip", StepType.ResolveRunTimeline, PlanConfigJson: """
                 {"version":1,"decision":{"from":"Step","stepOrder":@@blurAnalyze@@},"analysisStepOrder":@@blurAnalyze@@,"keepWholeSources":true,"mode":"Reencode","regionEffects":[{"target":"{{input.hideTarget}}","effect":"Blur"}],"appInputs":{"regionEffects[0].effect":"hideWith"}}
                 """)),
             new("blurEnd", new(AgentType.ExtractTransform, "Finish here", StepType.Conditional, TrueBranchStepOrder: "end")),
             new("followAnalyze", new(AgentType.VideoTransform, "Find the subject you named", StepType.VideoAnalyze, VideoAnalyzeConfigJson: """
                 {"version":1,"source":{"kind":"ProjectFile"},"transcription":"Off","trackObjects":[{"label":"{{input.followTarget}}","method":"Segmentation"}],"allowSourceMediaEgress":false,"maxSegmentationSeconds":60}
                 """)),
-            new("followCompile", new(AgentType.VideoTransform, "Follow it with the camera", StepType.VideoCompile, VideoCompileConfigJson: """
+            new("followCompile", new(AgentType.VideoTransform, "Follow it with the camera", StepType.ResolveRunTimeline, PlanConfigJson: """
                 {"version":1,"decision":{"from":"Step","stepOrder":@@followAnalyze@@},"analysisStepOrder":@@followAnalyze@@,"keepWholeSources":true,"mode":"Reencode","followSubject":[{"trackId":"g0"}]}
                 """)),
             new("followEnd", new(AgentType.ExtractTransform, "Finish here", StepType.Conditional, TrueBranchStepOrder: "end")),
             new("screenAnalyze", new(AgentType.VideoTransform, "Find the green screen", StepType.VideoAnalyze, VideoAnalyzeConfigJson: """
                 {"version":1,"source":{"kind":"ProjectFile"},"detectInsertRegions":true,"transcription":"Off","vision":"Off"}
                 """)),
-            new("screenCompile", new(AgentType.VideoTransform, "Put the content on the screen", StepType.VideoCompile, VideoCompileConfigJson: """
+            new("screenCompile", new(AgentType.VideoTransform, "Put the content on the screen", StepType.ResolveRunTimeline, PlanConfigJson: """
                 {"version":1,"decision":{"from":"Step","stepOrder":@@screenAnalyze@@},"analysisStepOrder":@@screenAnalyze@@,"keepWholeSources":true,"mode":"Reencode","enableInserts":true}
                 """)),
         ];
-        if (timeline)
-            steps = RenderFromRunTimeline(steps, ["blurCompile", "followCompile", "screenCompile"], "film.mp4");
+        steps = RenderFromRunTimeline(steps, ["blurCompile", "followCompile", "screenCompile"], "film.mp4");
 
         return new WorkflowTemplateDefinition(
-            Key: timeline ? EffectsOnAClipTimelineKey : EffectsOnAClipKey,
+            Key: EffectsOnAClipKey,
             Name: "Effects on a clip",
             Description: "Blur or pixelate one object through a whole clip, put a picture or video on a screen in your clip, or have the camera follow a subject. Needs permission to send the clip to the tracking service, which stays off until you allow it in the first step. Uses credits for tracking an object; a screen insert uses only processing time.",
             Version: 1,

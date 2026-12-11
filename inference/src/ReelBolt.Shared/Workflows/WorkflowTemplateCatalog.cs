@@ -21,7 +21,7 @@ public sealed record WorkflowTemplateStepDefinition(
     IReadOnlyList<AgentType>? ParallelAgentTypes = null,
     string? ExtractConfigJson = null,
     string? VideoAnalyzeConfigJson = null,
-    string? VideoCompileConfigJson = null,
+    [property: System.Text.Json.Serialization.JsonPropertyName(ReelBolt.Shared.Editing.StoredCompileConfigReader.WireName)] string? PlanConfigJson = null,
     string? EditRoomConfigJson = null,
     string? GraphicsRoomConfigJson = null,
     string? ColorGradeRoomConfigJson = null,
@@ -31,7 +31,7 @@ public sealed record WorkflowTemplateStepDefinition(
     // authoring, review, and every video-editorial agent/room) are pinned to Never so a rerun
     // always gets a fresh decision instead of silently replaying a stale one from the cache.
     // Deterministic extraction/analysis steps (the five *Analyzer agents, Extract, VideoAnalyze,
-    // VideoCompile) are left at Default, which the built-in StepCachePolicy already treats as
+    // the render plan) are left at Default, which the built-in StepCachePolicy already treats as
     // cacheable for a read-only/deterministic step. See docs/workflow-execution-optimization.md.
     StepCacheMode? CacheMode = null,
     string? ThumbnailGenerateConfigJson = null,
@@ -338,13 +338,13 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Compile edited video",
-                    StepType.VideoCompile,
+                    StepType.ResolveRunTimeline,
                     // EncodeStage=Plan: the review reads the plan (sentence check, interleave, segments, length), never the
                     // pixels or the sound, so every pass only plans and the one encode is the "Render the final video" step
                     // after the review. See docs/video-editing.md "Encoding once after the review". The decision and the
                     // overlay plan are pinned by step order (the story editor at 2, the planner at 3) so the review's
                     // rerun passes re-resolve the same steps.
-                    VideoCompileConfigJson: """
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Step","stepOrder":2},"analysisStepOrder":1,"mediaOverlayPlan":{"from":"Step","stepOrder":3},"transitionPolicy":"Auto","programFadeInMs":0,"programFadeOutMs":800,"programAudioFadeInMs":300,"programAudioFadeOutMs":900,"minSegmentMs":800,"encodeStage":"Plan","cutOnEvents":true,"enableMotion":true,"motionPlan":{"from":"Step","stepOrder":4}}
                         """),
                 new(
@@ -368,8 +368,8 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Render the final video",
-                    StepType.VideoCompile,
-                    VideoCompileConfigJson: """
+                    StepType.ResolveRunTimeline,
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Step","stepOrder":2},"analysisStepOrder":1,"mediaOverlayPlan":{"from":"Step","stepOrder":3},"transitionPolicy":"Auto","programFadeInMs":0,"programFadeOutMs":800,"programAudioFadeInMs":300,"programAudioFadeOutMs":900,"minSegmentMs":800,"encodeStage":"Final","cutOnEvents":true,"enableMotion":true,"motionPlan":{"from":"Step","stepOrder":4}}
                         """)
             ]),
@@ -414,11 +414,11 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Compile edited video",
-                    StepType.VideoCompile,
+                    StepType.ResolveRunTimeline,
                     // Same encode-once split as video-derush-edit: Plan for the review, Final once after
                     // it. The decision and the overlay plan are pinned by step order (the story editor at
                     // 2, the planner at 3) so the review's rerun passes resolve the same steps.
-                    VideoCompileConfigJson: """
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Step","stepOrder":2},"analysisStepOrder":1,"mediaOverlayPlan":{"from":"Step","stepOrder":3},"transitionPolicy":"Auto","programFadeInMs":0,"programFadeOutMs":800,"programAudioFadeInMs":300,"programAudioFadeOutMs":900,"minSegmentMs":800,"encodeStage":"Plan","cutOnEvents":true,"enableMotion":true,"motionPlan":{"from":"Step","stepOrder":4}}
                         """),
                 new(
@@ -435,8 +435,8 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Render the final video",
-                    StepType.VideoCompile,
-                    VideoCompileConfigJson: """
+                    StepType.ResolveRunTimeline,
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Step","stepOrder":2},"analysisStepOrder":1,"mediaOverlayPlan":{"from":"Step","stepOrder":3},"transitionPolicy":"Auto","programFadeInMs":0,"programFadeOutMs":800,"programAudioFadeInMs":300,"programAudioFadeOutMs":900,"minSegmentMs":800,"encodeStage":"Final","cutOnEvents":true,"enableMotion":true,"motionPlan":{"from":"Step","stepOrder":4}}
                         """)
             ]),
@@ -483,12 +483,12 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Compile edited video with graphics",
-                    StepType.VideoCompile,
+                    StepType.ResolveRunTimeline,
                     // Decision/GraphicsPlan reference their source steps explicitly by
                     // StepOrder — "Previous" relative to THIS step would resolve to the
                     // MotionGraphicsPlanner step's output (step 3), not the story editor's
                     // decision (step 2).
-                    VideoCompileConfigJson: """
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Step","stepOrder":2},"analysisStepOrder":1,"enableGraphics":true,"graphicsPlan":{"from":"Step","stepOrder":3},"transitionPolicy":"Auto","programFadeInMs":0,"programFadeOutMs":800,"programAudioFadeInMs":300,"programAudioFadeOutMs":900,"minSegmentMs":800,"cutOnEvents":true,"enableMotion":true,"motionPlan":{"from":"Step","stepOrder":4}}
                         """),
                 new(
@@ -548,11 +548,11 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Compile edited video with music",
-                    StepType.VideoCompile,
+                    StepType.ResolveRunTimeline,
                     // Decision/MusicPlan reference their source steps explicitly by StepOrder —
                     // "Previous" relative to THIS step would resolve to the MusicSupervisor step's
                     // output (step 3), not the story editor's decision (step 2).
-                    VideoCompileConfigJson: """
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Step","stepOrder":2},"analysisStepOrder":1,"enableMusic":true,"musicPlan":{"from":"Step","stepOrder":3},"transitionPolicy":"Auto","programFadeInMs":0,"programFadeOutMs":800,"programAudioFadeInMs":300,"programAudioFadeOutMs":900,"minSegmentMs":800,"cutOnEvents":true,"enableMotion":true,"motionPlan":{"from":"Step","stepOrder":4}}
                         """),
                 new(
@@ -591,7 +591,7 @@ public static class WorkflowTemplateCatalog
                         """),
                 new(
                     // The step's own AgentDefinitionId FK is satisfied by the same deterministic
-                    // VideoTransform placeholder VideoAnalyze/VideoCompile steps use — the room's
+                    // VideoTransform placeholder VideoAnalyze/render plan steps use — the room's
                     // actual LLM seats/director are resolved independently by EditRoomStepExecutor
                     // from EditRoomConfigJson, never from this step's own AgentDefinitionId.
                     AgentType.VideoTransform,
@@ -614,14 +614,14 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Compile edited video",
-                    StepType.VideoCompile,
+                    StepType.ResolveRunTimeline,
                     // Decision/AnalysisStepOrder reference their source steps explicitly by
                     // StepOrder — "Previous" relative to the compile step already resolves
                     // correctly here (the EditRoom step immediately precedes it and emits the
                     // exact same VideoEditDecisionOutput shape a solo VideoStoryEditor step
                     // would), kept explicit anyway for the same auditability the other video
                     // templates' compile steps already follow.
-                    VideoCompileConfigJson: """
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Step","stepOrder":2},"analysisStepOrder":1,"transitionPolicy":"Auto","programFadeInMs":0,"programFadeOutMs":800,"programAudioFadeInMs":300,"programAudioFadeOutMs":900,"minSegmentMs":800,"cutOnEvents":true,"enableMotion":true,"motionPlan":{"from":"Step","stepOrder":3}}
                         """),
                 new(
@@ -666,7 +666,7 @@ public static class WorkflowTemplateCatalog
                     CacheMode: StepCacheMode.Never),
                 new(
                     // The step's own AgentDefinitionId FK is satisfied by the same deterministic
-                    // VideoTransform placeholder VideoAnalyze/VideoCompile/EditRoom steps use — the
+                    // VideoTransform placeholder VideoAnalyze/render plan/EditRoom steps use — the
                     // room's actual LLM seats/director are resolved independently by
                     // GraphicsRoomStepExecutor from GraphicsRoomConfigJson, never from this step's
                     // own AgentDefinitionId.
@@ -694,14 +694,14 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Compile edited video with graphics",
-                    StepType.VideoCompile,
+                    StepType.ResolveRunTimeline,
                     // Decision/GraphicsPlan reference their source steps explicitly by StepOrder —
                     // "Previous" relative to THIS step would resolve to the graphics room's plan
                     // (step 3), not the story editor's decision (step 2). GraphicsPlan pointing at
                     // the GraphicsRoom step works UNCHANGED because that step emits the exact same
                     // MotionGraphicsPlanOutput shape a solo MotionGraphicsPlanner step would (the
                     // additive "room" metadata key is skipped by deserialization).
-                    VideoCompileConfigJson: """
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Step","stepOrder":2},"analysisStepOrder":1,"enableGraphics":true,"graphicsPlan":{"from":"Step","stepOrder":3},"transitionPolicy":"Auto","programFadeInMs":0,"programFadeOutMs":800,"programAudioFadeInMs":300,"programAudioFadeOutMs":900,"minSegmentMs":800,"cutOnEvents":true,"enableMotion":true,"motionPlan":{"from":"Step","stepOrder":4}}
                         """),
                 new(
@@ -747,7 +747,7 @@ public static class WorkflowTemplateCatalog
                     CacheMode: StepCacheMode.Never),
                 new(
                     // The step's own AgentDefinitionId FK is satisfied by the same deterministic
-                    // VideoTransform placeholder VideoAnalyze/VideoCompile/EditRoom/GraphicsRoom
+                    // VideoTransform placeholder VideoAnalyze/render plan/EditRoom/GraphicsRoom
                     // steps use — the room's actual LLM seats/director are resolved independently
                     // by ColorGradeRoomStepExecutor from ColorGradeRoomConfigJson, never from
                     // this step's own AgentDefinitionId.
@@ -775,14 +775,14 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Compile edited video with grade",
-                    StepType.VideoCompile,
+                    StepType.ResolveRunTimeline,
                     // Decision/ColorGradePlan reference their source steps explicitly by
                     // StepOrder — "Previous" relative to THIS step would resolve to the grade
                     // room's plan (step 3), not the story editor's decision (step 2).
                     // ColorGradePlan pointing at the ColorGradeRoom step works because that step
                     // emits the exact same ColorGradePlanOutput shape a solo Colorist step would
                     // (the additive "room" metadata key is skipped by deserialization).
-                    VideoCompileConfigJson: """
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Step","stepOrder":2},"analysisStepOrder":1,"enableColorGrade":true,"colorGradePlan":{"from":"Step","stepOrder":3},"transitionPolicy":"Auto","programFadeInMs":0,"programFadeOutMs":800,"programAudioFadeInMs":300,"programAudioFadeOutMs":900,"minSegmentMs":800,"cutOnEvents":true,"enableMotion":true,"motionPlan":{"from":"Step","stepOrder":4}}
                         """),
                 new(
@@ -843,11 +843,11 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Compile edited video with sound effects",
-                    StepType.VideoCompile,
+                    StepType.ResolveRunTimeline,
                     // Decision/SfxPlan reference their source steps explicitly by StepOrder —
                     // "Previous" relative to THIS step would resolve to the SoundDesigner step's
                     // output (step 3), not the story editor's decision (step 2).
-                    VideoCompileConfigJson: """
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Step","stepOrder":2},"analysisStepOrder":1,"enableSfx":true,"sfxPlan":{"from":"Step","stepOrder":3},"transitionPolicy":"Auto","programFadeInMs":0,"programFadeOutMs":800,"programAudioFadeInMs":300,"programAudioFadeOutMs":900,"minSegmentMs":800,"cutOnEvents":true,"enableMotion":true,"motionPlan":{"from":"Step","stepOrder":4}}
                         """),
                 new(
@@ -943,12 +943,12 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Compile edited video with generated clips",
-                    StepType.VideoCompile,
+                    StepType.ResolveRunTimeline,
                     // Decision/GeneratedClips reference their source steps explicitly by
                     // StepOrder — "Previous" relative to THIS step would resolve to the
                     // VideoGenerate step's output (step 4), not the story editor's decision
                     // (step 2).
-                    VideoCompileConfigJson: """
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Step","stepOrder":2},"analysisStepOrder":1,"enableGeneratedClips":true,"generatedClips":{"from":"Step","stepOrder":4},"maxGeneratedClips":4,"transitionPolicy":"Auto","programFadeInMs":0,"programFadeOutMs":800,"programAudioFadeInMs":300,"programAudioFadeOutMs":900,"minSegmentMs":800,"cutOnEvents":true,"enableMotion":true,"motionPlan":{"from":"Step","stepOrder":5},"dynamicsPlan":{"from":"Step","stepOrder":6}}
                         """),
                 new(
@@ -1025,7 +1025,7 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Compile edited video with narration",
-                    StepType.VideoCompile,
+                    StepType.ResolveRunTimeline,
                     // Decision/Voiceover reference their source steps explicitly by StepOrder —
                     // "Previous" relative to THIS step would resolve to the voiceover step's output
                     // (step 4), not the story editor's decision (step 2). Mode is left at its
@@ -1033,7 +1033,7 @@ public static class WorkflowTemplateCatalog
                     // are ON: a narrated video without captions is not what anyone posts (customer
                     // finding 2026-10-04). Karaoke needs word timings (a Transcription provider);
                     // without them each line degrades with no_word_alignment and the node says so.
-                    VideoCompileConfigJson: """
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Step","stepOrder":2},"analysisStepOrder":1,"enableVoiceover":true,"voiceoverStepOrder":4,"enableCaptions":true,"captionStyle":"Karaoke","transitionPolicy":"Auto","programFadeInMs":0,"programFadeOutMs":800,"programAudioFadeInMs":300,"programAudioFadeOutMs":900,"minSegmentMs":800,"cutOnEvents":true,"enableMotion":true,"motionPlan":{"from":"Step","stepOrder":5}}
                         """),
                 new(
@@ -1102,8 +1102,8 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Compile edited video with pickups spliced in",
-                    StepType.VideoCompile,
-                    VideoCompileConfigJson: """
+                    StepType.ResolveRunTimeline,
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Step","stepOrder":2},"analysisStepOrder":1,"enablePickups":true,"pickupVoiceoverStepOrder":4,"transitionPolicy":"Auto","minSegmentMs":800,"cutOnEvents":true,"enableMotion":true,"motionPlan":{"from":"Step","stepOrder":5}}
                         """),
                 new(
@@ -1169,8 +1169,8 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Compile the dubbed video",
-                    StepType.VideoCompile,
-                    VideoCompileConfigJson: """
+                    StepType.ResolveRunTimeline,
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Step","stepOrder":2},"analysisStepOrder":1,"enableVoiceover":true,"voiceoverStepOrder":5,"voiceoverMode":"ReplaceDialogue","enableCaptions":true,"captionStyle":"Subtitle","transitionPolicy":"Auto","programFadeInMs":0,"programFadeOutMs":800,"programAudioFadeInMs":300,"programAudioFadeOutMs":900,"minSegmentMs":800,"cutOnEvents":true,"enableMotion":true,"motionPlan":{"from":"Step","stepOrder":6}}
                         """),
                 new(
@@ -1243,11 +1243,11 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Compile the narrated video",
-                    StepType.VideoCompile,
+                    StepType.ResolveRunTimeline,
                     // Explicit step orders: "Previous" relative to this step would resolve the
                     // voiceover step (4), not the editor's decision (3). Captions ON (Karaoke); the
                     // output format is left at Source for the customer to choose in this step.
-                    VideoCompileConfigJson: """
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Step","stepOrder":3},"analysisStepOrder":1,"enableVoiceover":true,"voiceoverStepOrder":4,"enableCaptions":true,"captionStyle":"Karaoke","transitionPolicy":"Auto","programFadeInMs":0,"programFadeOutMs":800,"programAudioFadeInMs":300,"programAudioFadeOutMs":900,"minSegmentMs":800,"cutOnEvents":true,"enableMotion":true,"motionPlan":{"from":"Step","stepOrder":5}}
                         """),
                 new(
@@ -1337,10 +1337,10 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Compile edited video with the chosen takes",
-                    StepType.VideoCompile,
+                    StepType.ResolveRunTimeline,
                     // Every reference is an explicit StepOrder: Previous relative to this step is
                     // the dailies room's selection, not the story editor's decision.
-                    VideoCompileConfigJson: """
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Step","stepOrder":2},"analysisStepOrder":1,"enableGeneratedClips":true,"generatedClips":{"from":"Step","stepOrder":4},"takeSelection":{"from":"Step","stepOrder":6},"maxGeneratedClips":4,"transitionPolicy":"Auto","programFadeInMs":0,"programFadeOutMs":800,"programAudioFadeInMs":300,"programAudioFadeOutMs":900,"minSegmentMs":800,"cutOnEvents":true,"enableMotion":true,"motionPlan":{"from":"Step","stepOrder":7},"dynamicsPlan":{"from":"Step","stepOrder":8}}
                         """),
                 new(
@@ -1381,14 +1381,14 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Blur it through the whole clip",
-                    StepType.VideoCompile,
+                    StepType.ResolveRunTimeline,
                     // This workflow ADDS an effect and never cuts, so KeepWholeSources keeps every
                     // analyzed source whole in source order and no editor decision is ever resolved
                     // (Decision stays required by the record's shape). Mode=Reencode because masking an
                     // effect onto the picture has no stream-copy equivalent (EFFECT_REQUIRES_REENCODE).
                     // The target is the prompt label the analyze step tracked under — a name the
                     // customer typed, never an opaque id.
-                    VideoCompileConfigJson: """
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Previous"},"analysisStepOrder":1,"keepWholeSources":true,"mode":"Reencode","regionEffects":[{"target":"the speedometer","effect":"Blur"}]}
                         """)
             ]),
@@ -1505,12 +1505,12 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Put the content on the screen",
-                    StepType.VideoCompile,
+                    StepType.ResolveRunTimeline,
                     // No editor agent: keepWholeSources keeps the clip whole and only adds the insert. The
                     // content is named by insertContentRef, left out here because a reference with no id does not
                     // pass save validation; ProposeGreenScreenInsert adds it (a project file, or a prior render).
                     // "placeholders" names that field so a template-picker copy says what it still needs.
-                    VideoCompileConfigJson: """
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Previous"},"analysisStepOrder":1,"keepWholeSources":true,"mode":"Reencode","enableInserts":true,"placeholders":{"insertContentRef":"the content to put on the screen: set insertContentRef to {\"from\":\"ProjectFile\",\"projectFileId\":\"<file id>\"}, or to {\"from\":\"Step\",\"stepOrder\":<an earlier step>} for a render"}}
                         """)
             ]),
@@ -1601,12 +1601,12 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Mix the sound effects in",
-                    StepType.VideoCompile,
+                    StepType.ResolveRunTimeline,
                     // No editor agent: keepWholeSources keeps the video whole, so nothing of a finished edit is cut
                     // and every moment keeps its time. Reencode because mixing sounds into the audio has no
                     // stream-copy equivalent. maxSfxCues: a film full of graphics takes many more cues than the
                     // default of eight; the sound designer still decides how many.
-                    VideoCompileConfigJson: """
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Step","stepOrder":1},"analysisStepOrder":1,"keepWholeSources":true,"mode":"Reencode","enableSfx":true,"sfxPlan":{"from":"Step","stepOrder":2},"maxSfxCues":80}
                         """)
             ]),
@@ -1634,11 +1634,11 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Burn in the subtitles",
-                    StepType.VideoCompile,
+                    StepType.ResolveRunTimeline,
                     // No editor agent: keepWholeSources keeps the clip whole, so nothing is cut and the
                     // transcript's own timing is the output's timing. Reencode because burning text into
                     // the picture has no stream-copy equivalent (CAPTIONS_REQUIRE_REENCODE).
-                    VideoCompileConfigJson: """
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Previous"},"analysisStepOrder":1,"keepWholeSources":true,"mode":"Reencode","enableCaptions":true,"captionSource":"Transcript","captionStyle":"Subtitle"}
                         """)
             ]),
@@ -1680,8 +1680,8 @@ public static class WorkflowTemplateCatalog
                 new(
                     AgentType.VideoTransform,
                     "Burn in the subtitles",
-                    StepType.VideoCompile,
-                    VideoCompileConfigJson: """
+                    StepType.ResolveRunTimeline,
+                    PlanConfigJson: """
                         {"version":1,"decision":{"from":"Previous"},"analysisStepOrder":1,"keepWholeSources":true,"mode":"Reencode","enableCaptions":true,"captionSource":"Transcript","captionTranslationStepOrder":3,"captionStyle":"Subtitle"}
                         """)
             ])
@@ -1722,11 +1722,14 @@ public static class WorkflowTemplateCatalog
         new(() => WorkflowTemplateAppInputs.Edition(_templates));
 
     /// <summary>The authored templates before app inputs are laid over them (the base of <see cref="GetAll()"/>); for tests that pin what the app-input layer changes.</summary>
-    internal static IReadOnlyList<WorkflowTemplateDefinition> BaseTemplates => _templates;
+    internal static IReadOnlyList<WorkflowTemplateDefinition> BaseTemplates => _baseTemplates.Value;
+
+    private static readonly Lazy<IReadOnlyList<WorkflowTemplateDefinition>> _baseTemplates =
+        new(() => [.. _templates.Select(Apps.TemplateRenders.Expand)]);
 
     /// <summary>A base template by key (see <see cref="BaseTemplates"/>).</summary>
     internal static WorkflowTemplateDefinition? BaseByKey(string key) =>
-        _templates.FirstOrDefault(t => string.Equals(t.Key, key, StringComparison.OrdinalIgnoreCase));
+        BaseTemplates.FirstOrDefault(t => string.Equals(t.Key, key, StringComparison.OrdinalIgnoreCase));
 
     private static readonly Lazy<IReadOnlyList<WorkflowTemplateDefinition>> _servedTemplatesNoAvatarInput =
         new(() => WithoutAvatarInput(_servedTemplates.Value));
@@ -1750,18 +1753,10 @@ public static class WorkflowTemplateCatalog
         Apps.AppStepFacts.AvatarsEnabled ? _publicTemplates.Value : _publicTemplatesNoAvatarInput.Value;
 
     private static readonly Lazy<IReadOnlyList<WorkflowTemplateDefinition>> _publicTemplates =
-        new(() => [.. _servedTemplates.Value.Where(t => !Apps.TimelineRenderEditions.Keys.Contains(t.Key))]);
+        new(() => _servedTemplates.Value);
 
     private static readonly Lazy<IReadOnlyList<WorkflowTemplateDefinition>> _publicTemplatesNoAvatarInput =
-        new(() => [.. _servedTemplatesNoAvatarInput.Value.Where(t => !Apps.TimelineRenderEditions.Keys.Contains(t.Key))]);
-
-    /// <summary>
-    /// The internal steps of a recipe on the new engine (<see cref="Apps.NewEngine"/>): the timeline-render edition of
-    /// <paramref name="key"/>. Never listed and never creatable by key; <see cref="GetAll()"/> and <see cref="GetByKey"/> leave it out.
-    /// </summary>
-    internal static WorkflowTemplateDefinition? GetEditionByKey(string key) =>
-        _servedTemplates.Value.FirstOrDefault(t => Apps.TimelineRenderEditions.Keys.Contains(t.Key)
-            && string.Equals(t.Key, key, StringComparison.OrdinalIgnoreCase));
+        new(() => _servedTemplatesNoAvatarInput.Value);
 
     /// <summary>The templates a person or the gallery may pick from: <see cref="GetAll()"/> without the hidden ones.</summary>
     public static IReadOnlyList<WorkflowTemplateDefinition> GetListed() =>

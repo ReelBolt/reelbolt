@@ -23,17 +23,17 @@ namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
 /// The encoder settings of a compile under the new engine (N18): each mapped member reaches the run-timeline render that replaces the compile, through
-/// <see cref="NewEngine.CarryEncodeSettings"/>; each refused member is Open and named by the start check. A member whose carry is dropped leaves the
+/// <see cref="NewEngine.CarryEncodeSettings"/>; a value outside the compile's own closed set is refused by name at the start. A member whose carry is dropped leaves the
 /// render with the edition's own value, so its row here fails.
 /// </summary>
 public class EncoderCarryTests
 {
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
-    private static readonly JsonSerializerOptions CompileJson = VideoCompileParityInventory.ConfigJson;
+    private static readonly JsonSerializerOptions CompileJson = StoredCompileConfigReader.ConfigJson;
 
-    public sealed record Mapped(string Member, Func<VideoCompileStepConfig, VideoCompileStepConfig> Set, string JsonPath, string Expected);
+    public sealed record Mapped(string Member, Func<RunTimelineStepConfig, RunTimelineStepConfig> Set, string JsonPath, string Expected);
 
-    private static VideoCompileStepConfig Base() => new(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2), AnalysisStepOrder: 1);
+    private static RunTimelineStepConfig Base() => new(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2), AnalysisStepOrder: 1);
 
     public static IEnumerable<object[]> MappedMembers() =>
     [
@@ -48,9 +48,9 @@ public class EncoderCarryTests
         [new Mapped("RegisterProjectFile", c => c with { RegisterProjectFile = false }, "registerProjectFile", "false")],
     ];
 
-    private static (WorkflowStep Compile, WorkflowStep Render) Steps(VideoCompileStepConfig compile)
+    private static (WorkflowStep Compile, WorkflowStep Render) Steps(RunTimelineStepConfig compile)
     {
-        WorkflowStep c = new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.VideoCompile, VideoCompileConfigJson = JsonSerializer.Serialize(compile, CompileJson) };
+        WorkflowStep c = new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.VideoCompile, PlanConfigJson = JsonSerializer.Serialize(compile, CompileJson) };
         WorkflowStep r = new()
         {
             Id = Guid.NewGuid(),
@@ -61,10 +61,10 @@ public class EncoderCarryTests
         return (c, r);
     }
 
-    private static JsonObject Carried(VideoCompileStepConfig compile, string? runFileName = null)
+    private static JsonObject Carried(RunTimelineStepConfig compile, string? runFileName = null)
     {
         (WorkflowStep c, WorkflowStep r) = Steps(compile);
-        NewEngine.CarryEncodeSettings([c, r], runFileName).Should().BeEmpty();
+        NewEngine.CarryEncodeSettings([c, r], runFileName);
         return JsonNode.Parse(r.TimelineRenderConfigJson)!.AsObject();
     }
 
@@ -79,8 +79,8 @@ public class EncoderCarryTests
     [MemberData(nameof(MappedMembers))]
     public void A_mapped_encoder_setting_reaches_the_converteds_render_config(Mapped m)
     {
-        VideoCompileStepConfig compile = m.Set(Base());
-        VideoCompileParityInventory.MembersSet(compile).Should().Contain(m.Member);
+        RunTimelineStepConfig compile = m.Set(Base());
+        StoredCompileConfigReader.MembersSet(compile).Should().Contain(m.Member);
         JsonObject render = Carried(compile);
         At(render, m.JsonPath)?.ToJsonString().Trim('"').Should().Be(m.Expected, $"{m.Member} must reach the render's Encode contract");
     }
@@ -102,7 +102,7 @@ public class EncoderCarryTests
     public void A_name_the_compile_and_the_render_would_clean_differently_is_delivered_under_the_compiles_name()
     {
         const string raw = "café final.mp4";
-        string expected = VideoCompileStepExecutor.SanitizeOutputFileName(raw);
+        string expected = RunTimelinePlanner.SanitizeOutputFileName(raw);
         expected.Should().Be("caf__final.mp4");
         TimelineEncodeCarry.SafeFileName(raw).Should().Be(expected, "the carried name must be the compile's own sanitized name");
 
@@ -129,7 +129,7 @@ public class EncoderCarryTests
             await db.SaveChangesAsync();
         }
 
-        string? name = await VideoCompileStepExecutor.ResolveRunFileNameAsync(
+        string? name = await RunTimelinePlanner.ResolveRunFileNameAsync(
             provider.GetRequiredService<IServiceScopeFactory>(), current, 0, NullLogger.Instance, default);
         name.Should().Be("Spring teaser - run 2.mp4", "the query must run inside the live scope that resolves the context");
     }
@@ -143,6 +143,16 @@ public class EncoderCarryTests
     }
 
     [Fact]
+    public void A_run_name_with_parentheses_is_carried_unchanged_and_the_render_accepts_it()
+    {
+        JsonObject render = Carried(Base(), "remediation derush (no LLM).mp4");
+
+        TimelineRenderStepConfig carried = JsonSerializer.Deserialize<TimelineRenderStepConfig>(render.ToJsonString(), Web)!;
+        carried.OutputFileName.Should().Be("remediation derush (no LLM).mp4", "the run name reaches the render exactly as the workflow named it");
+        carried.Validate().Should().BeEmpty("parentheses and commas are inside the render's name rule");
+    }
+
+    [Fact]
     public async Task The_run_file_name_carried_to_the_render_is_the_compiles_own()
     {
         await using WorkflowEngineDbContext db = new(new DbContextOptionsBuilder<WorkflowEngineDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
@@ -153,31 +163,52 @@ public class EncoderCarryTests
         db.WorkflowExecutions.AddRange(earlier, current);
         await db.SaveChangesAsync();
 
-        string? name = await VideoCompileStepExecutor.ResolveRunFileNameAsync(db, current, 0, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, default);
+        string? name = await RunTimelinePlanner.ResolveRunFileNameAsync(db, current, 0, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, default);
         name.Should().Be("Spring teaser - run 2.mp4");
 
         (WorkflowStep c, WorkflowStep r) = Steps(Base());
-        NewEngine.CarryEncodeSettings([c, r], name).Should().BeEmpty();
+        NewEngine.CarryEncodeSettings([c, r], name);
         JsonNode.Parse(r.TimelineRenderConfigJson)!["outputFileName"]!.GetValue<string>().Should().Be(name);
     }
 
-    [Fact]
-    public void A_codec_the_render_contract_cannot_encode_is_refused_by_name_at_the_start()
+    [Theory]
+    [InlineData("videoCodec", "libvpx-vp9")]
+    [InlineData("videoCodec", "vp9")]
+    public void A_vp9_codec_the_compile_accepts_is_carried_and_not_refused_at_the_start(string member, string value)
     {
         string key = CoveredKey();
         List<WorkflowStep> steps = RecipeSteps.Of(key);
         foreach (WorkflowStep step in steps.Where(s => s.StepType == StepType.VideoCompile))
         {
-            JsonObject config = JsonNode.Parse(step.VideoCompileConfigJson ?? "{}")!.AsObject();
-            config["videoCodec"] = "libvpx-vp9";
-            step.VideoCompileConfigJson = config.ToJsonString();
+            JsonObject config = JsonNode.Parse(step.PlanConfigJson ?? "{}")!.AsObject();
+            config[member] = value;
+            step.PlanConfigJson = config.ToJsonString();
         }
 
-        NewEngine.UnavailableSettings(steps, null, out _).Should().Contain("VideoCodec");
-        NewEngine.StartRefusal? refusal = NewEngine.CheckStart(true, false, key, steps, new RunSettingContext(null, null));
+        NewEngine.CheckStart(false, key, steps, new RunSettingContext(null, null)).Should().BeNull();
+        Carried(Base() with { VideoCodec = value }).Should().NotBeNull();
+        At(Carried(Base() with { VideoCodec = value }), "encode.codec")!.GetValue<string>().Should().Be("Vp9");
+    }
+
+    [Theory]
+    [InlineData("videoCodec", "prores", "video codec")]
+    [InlineData("audioCodec", "opus", "audio codec")]
+    [InlineData("preset", "turbo", "encoding speed")]
+    public void A_word_outside_the_compiles_own_closed_set_is_refused_by_name_with_its_own_code(string member, string value, string phrase)
+    {
+        string key = CoveredKey();
+        List<WorkflowStep> steps = RecipeSteps.Of(key);
+        foreach (WorkflowStep step in steps.Where(s => s.StepType == StepType.VideoCompile))
+        {
+            JsonObject config = JsonNode.Parse(step.PlanConfigJson ?? "{}")!.AsObject();
+            config[member] = value;
+            step.PlanConfigJson = config.ToJsonString();
+        }
+
+        NewEngine.StartRefusal? refusal = NewEngine.CheckStart(false, key, steps, new RunSettingContext(null, null));
         refusal.Should().NotBeNull();
-        refusal!.Code.Should().Be(NewEngine.OffCode);
-        refusal.Message.Should().Contain(VideoCompileParityInventory.LabelOf("VideoCodec"));
+        refusal!.Code.Should().Be(TimelineEncodeCarry.CodecNotAllowedCode);
+        refusal.Message.Should().Contain(phrase).And.NotContain(value);
     }
 
     [Fact]
@@ -187,44 +218,12 @@ public class EncoderCarryTests
         List<WorkflowStep> steps = RecipeSteps.Of(key);
         foreach (WorkflowStep step in steps.Where(s => s.StepType == StepType.VideoCompile))
         {
-            JsonObject config = JsonNode.Parse(step.VideoCompileConfigJson ?? "{}")!.AsObject();
+            JsonObject config = JsonNode.Parse(step.PlanConfigJson ?? "{}")!.AsObject();
             config["silenceTrim"] = new JsonObject { ["mode"] = "Mute" };
-            step.VideoCompileConfigJson = config.ToJsonString();
+            step.PlanConfigJson = config.ToJsonString();
         }
 
-        NewEngine.UnavailableSettings(steps, null, out _).Should().NotContain("SilenceTrim");
-        NewEngine.CheckStart(true, false, key, steps, new RunSettingContext(null, null)).Should().BeNull();
-        TimelineEncodeCarry.RefusedMembers(Base() with { SilenceTrim = new SilencePolicy(Mode: SilenceTrimMode.Mute) })
-            .Should().NotContain("SilenceTrim", "the compile's mute spans are carried on the run timeline's dialogue track");
-    }
-
-    [Theory]
-    [InlineData(SilenceTrimMode.Remove)]
-    [InlineData(SilenceTrimMode.Cap)]
-    [InlineData(SilenceTrimMode.Pad)]
-    public void A_silence_trim_that_cuts_is_carried_in_the_kept_spans_and_is_not_refused(SilenceTrimMode mode)
-    {
-        TimelineEncodeCarry.RefusedMembers(Base() with { SilenceTrim = new SilencePolicy(Mode: mode) })
-            .Should().NotContain("SilenceTrim", $"{mode} is already in the kept spans the run timeline keeps");
-    }
-
-    [Fact]
-    public void A_rendered_compile_set_to_mute_silence_is_carried_and_not_refused()
-    {
-        (WorkflowStep compile, _) = Steps(Base() with { SilenceTrim = new SilencePolicy(Mode: SilenceTrimMode.Mute) });
-
-        NewEngine.RenderTimeRefusal([compile], null).Should().BeNull();
-        NewEngine.RenderTimeRefusal([compile], new HashSet<Guid> { compile.Id }).Should().BeNull(
-            "a compile the run actually reached is judged the same way");
-    }
-
-    [Fact]
-    public void A_rendered_compile_set_to_cut_silence_is_not_refused()
-    {
-        (WorkflowStep compile, _) = Steps(Base() with { SilenceTrim = new SilencePolicy(Mode: SilenceTrimMode.Remove) });
-
-        NewEngine.RenderTimeRefusal([compile], null).Should().BeNull(
-            "Remove is already in the kept spans the run timeline keeps");
+        NewEngine.CheckStart(false, key, steps, new RunSettingContext(null, null)).Should().BeNull();
     }
 
     [Fact]
@@ -238,19 +237,33 @@ public class EncoderCarryTests
     }
 
     [Fact]
-    public void Compiles_that_disagree_on_the_audio_codec_are_not_carried_in_silence()
+    public void Compiles_that_disagree_on_the_audio_codec_each_get_a_render_carrying_their_own()
     {
         (WorkflowStep one, WorkflowStep render) = Steps(Base() with { AudioCodec = "libmp3lame" });
-        WorkflowStep two = new() { Id = Guid.NewGuid(), StepOrder = 5, StepType = StepType.VideoCompile, VideoCompileConfigJson = JsonSerializer.Serialize(Base() with { AudioCodec = "aac" }, CompileJson) };
-        NewEngine.CarryEncodeSettings([one, render, two], null).Should().Contain("AudioCodec");
+        WorkflowStep two = new() { Id = Guid.NewGuid(), StepOrder = 5, StepType = StepType.VideoCompile, PlanConfigJson = JsonSerializer.Serialize(Base() with { AudioCodec = "aac" }, CompileJson) };
+        List<WorkflowStep> steps = [one, render, two];
+        NewEngine.CarryEncodeSettings(steps, null);
+        AssertEachCompileHasItsOwnRender(steps, one, two, "encode.audioCodec", "Mp3", null);
+    }
+
+    private static void AssertEachCompileHasItsOwnRender(List<WorkflowStep> steps, WorkflowStep one, WorkflowStep two, string path, string expectedOne, string? expectedTwo)
+    {
+        List<WorkflowStep> renders = [.. steps.Where(x => x.StepType == StepType.TimelineRender).OrderBy(x => x.StepOrder)];
+        renders.Should().HaveCount(2, "compiles that disagree are served by one render each");
+        JsonObject first = JsonNode.Parse(renders[0].TimelineRenderConfigJson)!.AsObject();
+        JsonObject second = JsonNode.Parse(renders[1].TimelineRenderConfigJson)!.AsObject();
+        first["scopeStepIds"]!.AsArray().Select(x => x!.GetValue<string>()).Should().Contain(one.Id.ToString()).And.NotContain(two.Id.ToString());
+        second["scopeStepIds"]!.AsArray().Select(x => x!.GetValue<string>()).Should().Contain(two.Id.ToString()).And.NotContain(one.Id.ToString());
+        At(first, path)?.ToJsonString().Trim('"').Should().Be(expectedOne);
+        At(second, path)?.ToJsonString().Trim('"').Should().Be(expectedTwo);
     }
 
     [Fact]
     public void An_encode_once_pair_carries_one_final_stage_for_its_one_render()
     {
         (WorkflowStep plan, WorkflowStep render) = Steps(Base() with { EncodeStage = CompileEncodeStage.Plan });
-        WorkflowStep final = new() { Id = Guid.NewGuid(), StepOrder = 5, StepType = StepType.VideoCompile, VideoCompileConfigJson = JsonSerializer.Serialize(Base() with { EncodeStage = CompileEncodeStage.Final }, CompileJson) };
-        NewEngine.CarryEncodeSettings([plan, final, render], null).Should().BeEmpty("the one render is the Final encode");
+        WorkflowStep final = new() { Id = Guid.NewGuid(), StepOrder = 5, StepType = StepType.VideoCompile, PlanConfigJson = JsonSerializer.Serialize(Base() with { EncodeStage = CompileEncodeStage.Final }, CompileJson) };
+        NewEngine.CarryEncodeSettings([plan, final, render], null);
         At(JsonNode.Parse(render.TimelineRenderConfigJson)!.AsObject(), "encode.stage")!.GetValue<string>().Should().Be("Final");
     }
 
@@ -258,7 +271,7 @@ public class EncoderCarryTests
     public void A_run_whose_compiles_all_plan_carries_the_plan_stage()
     {
         (WorkflowStep plan, WorkflowStep render) = Steps(Base() with { EncodeStage = CompileEncodeStage.Plan });
-        NewEngine.CarryEncodeSettings([plan, render], null).Should().BeEmpty();
+        NewEngine.CarryEncodeSettings([plan, render], null);
         At(JsonNode.Parse(render.TimelineRenderConfigJson)!.AsObject(), "encode.stage")!.GetValue<string>().Should().Be("Plan");
     }
 
@@ -275,17 +288,19 @@ public class EncoderCarryTests
     {
         foreach (string member in TimelineEncodeCarry.MappedMembers)
         {
-            VideoCompileParityInventory.Entries[member].Status.Should().NotBe(ParityStatus.Open, member);
-            VideoCompileParityInventory.Entries[member].Reason.Should().NotBeNullOrWhiteSpace(member);
+            typeof(RunTimelineStepConfig).GetProperty(member).Should().NotBeNull(member + " is a member of the stored config");
+            StoredCompileConfigReader.LabelOf(member).Should().NotBeNullOrWhiteSpace(member);
         }
     }
 
     [Fact]
-    public void Compiles_that_disagree_on_a_mapped_member_are_not_carried_in_silence()
+    public void Compiles_that_disagree_on_a_mapped_member_each_get_a_render_carrying_their_own()
     {
         (WorkflowStep one, WorkflowStep render) = Steps(Base() with { Crf = 23 });
-        WorkflowStep two = new() { Id = Guid.NewGuid(), StepOrder = 5, StepType = StepType.VideoCompile, VideoCompileConfigJson = JsonSerializer.Serialize(Base() with { Crf = 30 }, CompileJson) };
-        NewEngine.CarryEncodeSettings([one, render, two], null).Should().Contain("Crf");
+        WorkflowStep two = new() { Id = Guid.NewGuid(), StepOrder = 5, StepType = StepType.VideoCompile, PlanConfigJson = JsonSerializer.Serialize(Base() with { Crf = 30 }, CompileJson) };
+        List<WorkflowStep> steps = [one, render, two];
+        NewEngine.CarryEncodeSettings(steps, null);
+        AssertEachCompileHasItsOwnRender(steps, one, two, "encode.crf", "23", "30");
     }
 
     [Fact]
@@ -293,11 +308,10 @@ public class EncoderCarryTests
     {
         foreach (string member in new[] { "ShadowTimeline", "ShadowOnly" })
         {
-            VideoCompileParityInventory.Entries[member].Status.Should().Be(ParityStatus.NotCarried, member);
-            VideoCompileParityInventory.Entries[member].Reason.Should().Contain("no customer path", member);
+            TimelineEncodeCarry.MappedMembers.Should().NotContain(member, "the shadow selectors have no customer path and are not carried");
         }
     }
 
-    private static string CoveredKey() => NewEngine.CoveredKeys.First(k => !NewEngineOpenSettingsTests.BranchJudged.Contains(k)
-        && WorkflowTemplateCatalog.GetByKey(k)!.Steps.Any(s => s.StepType == StepType.VideoCompile));
+    private static string CoveredKey() => NewEngine.CoveredKeys.First(k => k != VideoAppTemplates.EditMyVideoKey && k != VideoAppTemplates.EffectsOnAClipKey
+        && RecipeSteps.LegacyByKey(k)!.Steps.Any(s => s.StepType == StepType.VideoCompile));
 }

@@ -116,7 +116,7 @@ public static class StepChangeRequestSources
     /// target a Completed result of it (404 unknown, 409 did not complete).
     /// </summary>
     public static async Task<StepChangeSourceResolution> ResolveAsync(
-        InferenceApiDbContext db, Guid projectId, Guid executionId, StepChangeTarget target, CancellationToken ct, bool? enabled = null)
+        InferenceApiDbContext db, Guid projectId, Guid executionId, StepChangeTarget target, CancellationToken ct)
     {
         StepChangeSourceResolution loaded = await LoadAsync(db, projectId, executionId, ct);
         if (!loaded.Found)
@@ -136,7 +136,7 @@ public static class StepChangeRequestSources
         StepChangeSourceResolution converted;
         try
         {
-            converted = await ConvertForNewEngineAsync(db, projectId, source, found.Target!, ct, enabled ?? NewEngine.SwitchOn);
+            converted = await ConvertForNewEngineAsync(db, projectId, source, found.Target!, ct);
         }
         catch (NewEngineNotSupportedException ex)
         {
@@ -146,9 +146,9 @@ public static class StepChangeRequestSources
     }
 
     private static async Task<StepChangeSourceResolution> ConvertForNewEngineAsync(
-        InferenceApiDbContext db, Guid projectId, StepChangeSource source, StepChangeResult target, CancellationToken ct, bool enabled)
+        InferenceApiDbContext db, Guid projectId, StepChangeSource source, StepChangeResult target, CancellationToken ct)
     {
-        if (!enabled || NewEngine.IsConverted(source.Steps))
+        if (NewEngine.IsConverted(source.Steps))
             return new StepChangeSourceResolution(source, target, 200, null, null);
         WorkflowDefinition? definition = await db.WorkflowDefinitions.AsNoTracking()
             .FirstOrDefaultAsync(w => w.Id == source.Execution.WorkflowDefinitionId && w.ProjectId == projectId, ct);

@@ -12,6 +12,7 @@
 import { guardVideoColorSpace } from './colorspace-guard';
 import { hardwareHintFor, type HardwareHint } from './decoder-hint';
 import { SequentialReader } from './sequential-reader';
+import { isWebKitEngine } from './webkit-engine';
 
 /** What a read yields: the decoded `VideoFrame`, or an `ImageBitmap` of it when it was scaled down. The caller closes it. */
 export type FrameImage = VideoFrame | ImageBitmap;
@@ -176,6 +177,8 @@ export async function openMediabunnyInput(url: string): Promise<MediabunnyInput 
     input.dispose();
     return null;
   }
+
+  if (isWebKitEngine()) (await import('./webkit-decoder-guard')).installWebKitDecoderGuard();
 
   const hint = await hardwareHintFor(track);
   const diagnostics = await decodeDiagnostics(hint, track);

@@ -33,6 +33,7 @@ CREATE TABLE runner_devices (
 	runner_version text NULL,
 	last_seen_at timestamp with time zone NULL,
 	revoked_at timestamp with time zone NULL,
+	revoked_by_user_id uuid NULL,
 	created_by_user_id uuid NULL,
 	created_at timestamp with time zone NOT NULL DEFAULT now(),
 	CONSTRAINT ck_runner_devices_org_or_pool CHECK (kind = 'CloudPool' OR organization_id IS NOT NULL)
@@ -40,8 +41,8 @@ CREATE TABLE runner_devices (
 `
 
 const suspensionTablesDDL = `
-CREATE TABLE organizations (id uuid PRIMARY KEY, suspended_at timestamp with time zone NULL);
-CREATE TABLE application_users (id uuid PRIMARY KEY, is_admin boolean NOT NULL DEFAULT false, suspended_at timestamp with time zone NULL)
+CREATE TABLE IF NOT EXISTS organizations (id uuid PRIMARY KEY, name text NOT NULL DEFAULT '', suspended_at timestamp with time zone NULL);
+CREATE TABLE IF NOT EXISTS application_users (id uuid PRIMARY KEY, is_admin boolean NOT NULL DEFAULT false, suspended_at timestamp with time zone NULL)
 `
 
 // TestPostgresDeviceStore exercises the gateway's raw SQL against a real
@@ -248,7 +249,7 @@ func TestPostgresDeviceStore(t *testing.T) {
 		if err := json.Unmarshal([]byte(stored), &roundTripped); err != nil {
 			t.Fatalf("capabilities_json is not valid JSON: %v (%s)", err, stored)
 		}
-		if roundTripped.Slots != 2 || !roundTripped.Supports(protocol.JobVideoCompile) {
+		if roundTripped.Slots != 2 || !roundTripped.Supports(protocol.JobMediaProcess) {
 			t.Errorf("stored capabilities = %+v", roundTripped)
 		}
 		if os != "linux" || arch != "amd64" || version != "0.1.0" {

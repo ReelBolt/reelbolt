@@ -63,12 +63,12 @@ public sealed partial class TimelineFold
         MediaClip? previous = seam is null ? null : video.Items.OfType<MediaClip>().OrderBy(c => c.RecordIn).LastOrDefault();
         MediaClip? previousSound = previous?.LinkId is { } prevLink ? audio.Items.OfType<MediaClip>().FirstOrDefault(c => c.LinkId == prevLink) : null;
         long overlap = seam is { Treatment: "blend" } ? OverlapFrames(withAudio, seam) : 0;
-        if (seam is not null && previous is null) return Step.Fail(TimelineDropReason.SeamNotPlaced);
+        if (seam is not null && previous is null) return Step.Fail(TimelineDropReason.TransitionUnplaceable);
         if (overlap > 0)
         {
             // The blend plays the end of the one and the start of the other together, so the program is shorter by it: the outgoing clip ends
             // that much earlier and its tail is played inside the transition (the clip's own source goes on there).
-            if (previous!.RecordOut - previous.RecordIn <= overlap || length <= overlap) return Step.Fail(TimelineDropReason.SeamNotPlaced);
+            if (previous!.RecordOut - previous.RecordIn <= overlap || length <= overlap) return Step.Fail(TimelineDropReason.TransitionUnplaceable);
             withAudio = UpdateItem(withAudio, previous.Id, i => Patch(i, n => n["recordOut"] = previous.RecordOut - overlap));
             if (previousSound is not null)
                 withAudio = UpdateItem(withAudio, previousSound.Id, i => Patch(i, n => n["recordOut"] = previousSound.RecordOut - overlap));
@@ -79,7 +79,7 @@ public sealed partial class TimelineFold
         long at = End(video);
         string transition = Word(action, "transition");
         // Always anchored to the kept span's offered id, so later folds find the clip by it (the intent catalogue is closed).
-        ItemIntent intent = transition.Length > 0 ? new ItemIntent("transition", SafeId(action.Ids[0]), transition) : new ItemIntent("note", SafeId(action.Ids[0]), "keep");
+        ItemIntent intent = transition.Length > 0 ? new ItemIntent("transition", SafeId(action.Ids[0]), transition) : new ItemIntent("note", SafeId(action.Ids[0]), carried?.Reason is { Length: > 0 } reason ? Truncate(reason, EditTimelineValidator.MaxNoteLength) : "keep");
 
         string name = Truncate(action.Ids.Count > 1 ? $"{action.Ids[0]}-{action.Ids[1]}" : action.Ids[0], 40);
         IReadOnlyList<ClipWhip>? whips = carried?.Whips is { Count: > 0 } carriedWhips
@@ -106,26 +106,32 @@ public sealed partial class TimelineFold
             MediaClip fill = FillClip(ItemIdOf(key, 4), clip, fit);
             (EditTimeline withFill, Track fillTrack) = EnsureTrackUnder(beforeMain, FillTrack, TrackKind.Video, VideoTrack);
             if (primitives.InsertClip(withFill, fillTrack.Id.ToString(), ItemNode(fill)).Edit is not { } filled)
-                return Step.Fail(seam is null ? TimelineDropReason.ValidatorRefused : TimelineDropReason.SeamNotPlaced);
+                return Step.Fail(seam is null ? TimelineDropReason.SettingRejected : TimelineDropReason.TransitionUnplaceable);
             beforeMain = filled.Document;
             video = Find(beforeMain, VideoTrack)!;
             audio = Find(beforeMain, DialogTrack)!;
         }
 
         if (primitives.InsertClip(beforeMain, video.Id.ToString(), ItemNode(clip)).Edit is not { } inserted)
-            return Step.Fail(seam is null ? TimelineDropReason.ValidatorRefused : TimelineDropReason.SeamNotPlaced);
-        if (canvas?.MuteSourceAudio == true)
+            return Step.Fail(seam is null ? TimelineDropReason.SettingRejected : TimelineDropReason.TransitionUnplaceable);
+        if (canvas?.MuteSourceAudio == true || fit?.MuteAudio == true || carried?.Purpose == AnchorResolvedSpanKinds.AlternationPurpose)
         {
             EditTimeline placedOnly = inserted.Document;
-            return seam is null ? Step.Ok(placedOnly) : ApplySeam(placedOnly, seam, previous!, previousSound, clip, sound, overlap, key);
+            Step placedStep = seam is null ? Step.Ok(placedOnly) : ApplySeam(placedOnly, seam, previous!, previousSound, clip, sound, overlap, key);
+            return WithFlashes(placedStep, carried, at, length, key);
         }
 
         if (primitives.InsertClip(inserted.Document, audio.Id.ToString(), ItemNode(sound)).Edit is not { } both)
-            return Step.Fail(seam is null ? TimelineDropReason.ValidatorRefused : TimelineDropReason.SeamNotPlaced);
+            return Step.Fail(seam is null ? TimelineDropReason.SettingRejected : TimelineDropReason.TransitionUnplaceable);
         Step laid = seam is null ? Step.Ok(both.Document) : ApplySeam(both.Document, seam, previous!, previousSound, clip, sound, overlap, key);
+        return WithFlashes(laid, carried, at, length, key);
+    }
+
+    private static Step WithFlashes(Step laid, AnchorResolvedSpan? carried, long recordIn, long length, string key)
+    {
         if (laid.Document is not { } withSeam || carried?.Flashes is not { Count: > 0 } flashes)
             return laid;
-        return PlaceFlashes(withSeam, carried.Id, at, length, flashes, key) is { } flashed
+        return PlaceFlashes(withSeam, carried.Id, recordIn, length, flashes, key) is { } flashed
             ? Step.Ok(flashed)
             : Step.Fail(TimelineDropReason.Overlap);
     }
@@ -183,7 +189,7 @@ public sealed partial class TimelineFold
         if (seam.Treatment == "blend")
         {
             string word = EditTimelineValidator.TransitionTypes.Contains(seam.Xfade) ? seam.Xfade : string.Empty;
-            if (word.Length == 0) return Step.Fail(TimelineDropReason.SeamNotPlaced);
+            if (word.Length == 0) return Step.Fail(TimelineDropReason.TransitionUnplaceable);
             JsonObject Node(Guid id, string? audioRamp)
             {
                 JsonObject node = new() { ["id"] = id.ToString(), ["name"] = Truncate("Seam " + clip.Name, 40), ["transitionType"] = word, ["easing"] = "linear", ["enabled"] = true };
@@ -191,11 +197,11 @@ public sealed partial class TimelineFold
                 return node;
             }
 
-            if (primitives.AddTransition(document, previous.Id.ToString(), Node(ItemIdOf(key, 2), null), 0, overlap).Edit is not { } video) return Step.Fail(TimelineDropReason.SeamNotPlaced);
+            if (primitives.AddTransition(document, previous.Id.ToString(), Node(ItemIdOf(key, 2), null), 0, overlap).Edit is not { } video) return Step.Fail(TimelineDropReason.TransitionUnplaceable);
             EditTimeline next = video.Document;
             if (previousSound is not null)
             {
-                if (primitives.AddTransition(next, previousSound.Id.ToString(), Node(ItemIdOf(key, 3), "crossfade"), 0, overlap).Edit is not { } audio) return Step.Fail(TimelineDropReason.SeamNotPlaced);
+                if (primitives.AddTransition(next, previousSound.Id.ToString(), Node(ItemIdOf(key, 3), "crossfade"), 0, overlap).Edit is not { } audio) return Step.Fail(TimelineDropReason.TransitionUnplaceable);
                 next = audio.Document;
             }
 
@@ -215,12 +221,12 @@ public sealed partial class TimelineFold
             return Step.Ok(UpdateItem(next, sound.Id, i => Patch(i, n => n["fadeInFrames"] = half)));
         }
 
-        return Step.Fail(TimelineDropReason.SeamNotPlaced);
+        return Step.Fail(TimelineDropReason.TransitionUnplaceable);
     }
 
     /// <summary>
     /// AddRamp [eventId]: the compile's ramp, in the document. The window(s) come from <see cref="SpeedRampPlanner.Windows"/> (the same word
-    /// tables as VideoCompile: 0.5/1/1.5 s spans, the 4-step staircase for ramp in/out, 0.3/0.6/1 s freezes, 0.35-0.75 slow and 1.5-3 fast
+    /// tables as the render plan: 0.5/1/1.5 s spans, the 4-step staircase for ramp in/out, 0.3/0.6/1 s freezes, 0.35-0.75 slow and 1.5-3 fast
     /// rates), and <see cref="RampRipple"/> retimes the whole program through them: the clips under the window play at its rates, the
     /// program grows or shrinks by the ramp, and every later item (captions, sound, overlays, music) moves with it.
     /// </summary>
@@ -230,7 +236,7 @@ public sealed partial class TimelineFold
         if (ClipAt(document, range.Start) is null) return Step.Fail(TimelineDropReason.AnchorCutAway);
 
         if (!Known(action, ("ramp", RampWords), ("strength", StrengthWords), ("span", ["short", "medium", "long"])))
-            return Step.Fail(TimelineDropReason.ValidatorRefused);
+            return Step.Fail(TimelineDropReason.SettingRejected);
 
         SpeedRampRequest request = new(
             action.Ids[0],
@@ -249,7 +255,7 @@ public sealed partial class TimelineFold
         double programSec = document.Tracks.SelectMany(t => t.Items).Select(i => i.RecordOut).DefaultIfEmpty(0).Max() / fps;
         List<RampWindow> windows = SpeedRampPlanner.Windows(request, range.Start / fps, programSec);
         if (windows.Count == 0 || (!windows[0].IsFreeze && windows[^1].End - windows[0].Start < SpeedRampPlanner.MinWindowSeconds))
-            return Step.Fail(TimelineDropReason.ValidatorRefused);
+            return Step.Fail(TimelineDropReason.SettingRejected);
 
         // One ramp per stretch, like the compile (overlaps_other_ramp): a window over clips already retimed or held is dropped.
         long from = (long)Math.Floor(windows[0].Start * fps), to = (long)Math.Ceiling(windows[^1].End * fps);

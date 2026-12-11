@@ -88,6 +88,44 @@ docker compose down -v             # stop and delete all data
 
 Public signup is off by default (`SIGNUP_ENABLED=false`); the admin creates users. After signing in, configure a model provider as an administrator: see [inference providers](docs/user-guide/admin/inference-providers.md).
 
+## Run it locally
+
+ReelBolt can also run on your own computer, in two ways.
+
+**A paired desktop runner** executes the media work of your hosted runs — video renders, compiles and analysis extraction — on a Windows or Linux machine you own. Work done there uses no ReelBolt credits; the AI steps, transcription and billing stay on the hosted service. Install it from [reelbolt.ai/runner](https://reelbolt.ai/runner), pair it with the short code it shows, and choose where media work runs in **Workspace → Settings → Where your work runs**.
+
+**The local engine** (`reelbolt-engine`) is a self-contained binary that keeps a project and file index on your computer. A project is a folder; your media stays where it is and is never copied. It indexes footage in the background, stores edit timelines in a local SQLite database, renders them with the same renderer as the hosted product, and exposes the timeline tools over MCP. The `reelbolt` command line can target it instead of the hosted service.
+
+What you need:
+
+- `reelbolt`, the command line: `curl -fsSL https://reelbolt.ai/install.sh | sh` on Linux or macOS (`install.ps1` on Windows). See [the CLI guide](docs/user-guide/cli/install.md).
+- `reelbolt-engine`, on your `PATH` or installed next to the desktop app. There is no engine download yet; build it from `inference/` with the .NET 10 SDK: `dotnet publish src/ReelBolt.Engine.Host -c Release -r linux-x64 --self-contained` (use `osx-arm64` or `win-x64` for another platform).
+- `ffmpeg` and `ffprobe` on your `PATH`, and the DejaVu Sans font at its usual Linux path for captions and titles.
+- A folder for the engine, for example `~/ReelBolt`.
+
+Start the engine and point the CLI at it:
+
+```bash
+reelbolt target add local --kind local --root ~/ReelBolt
+reelbolt target use local
+reelbolt engine start
+
+reelbolt projects list
+reelbolt engine status
+reelbolt engine logs --lines 100
+```
+
+Or run the engine directly:
+
+```bash
+reelbolt-engine serve --root ~/ReelBolt     # loopback HTTP; prints a handshake line
+reelbolt-engine mcp --root ~/ReelBolt       # the timeline tools over stdio
+```
+
+`serve` listens on `127.0.0.1` only, and the CLI starts it on demand with a fresh per-run token. The local engine serves projects, files, footage analysis, timelines and their renders. Agent workflows, model calls, the assistant and billing are not served locally: on a local target the CLI stops with `NOT_AVAILABLE_LOCALLY` (exit 6) and the engine answers `404 not_available_locally`. Use a paired runner when you want a hosted run's media work on your own machine.
+
+The full guide — install and pairing, MCP client setup, where files land and every limit — is [Run ReelBolt on your own machine](docs/user-guide/local-engine.md).
+
 ## Configuration
 
 `.env.example` documents every variable. For admin tasks, see `docs/user-guide/admin/`: [providers](docs/user-guide/admin/inference-providers.md), [users](docs/user-guide/admin/users.md), [semantic search](docs/user-guide/admin/semantic-search.md). If something fails, see [troubleshooting](docs/user-guide/troubleshooting.md).

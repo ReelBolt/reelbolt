@@ -38,7 +38,7 @@ public class DefaultAudioParityRealFfmpegTests(ITestOutputHelper output)
     private static readonly AssetRef Film = new(AssetRefKind.ProjectFile, FilmFile, null);
     private static readonly AssetRef Music = new(AssetRefKind.ProjectFile, MusicFile, null);
     private static readonly AssetRef Sfx = new(AssetRefKind.ProjectFile, SfxFile, null);
-    private static readonly VideoCompileStepConfig Defaults = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0);
+    private static readonly RunTimelineStepConfig Defaults = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0);
 
     private static double MeanDb(string file, double from, double to)
     {
@@ -108,7 +108,7 @@ public class DefaultAudioParityRealFfmpegTests(ITestOutputHelper output)
         anchors.AddAsset("m", new AnchorAsset(Music, musicSec));
         anchors.AddAsset("x1", new AnchorAsset(Sfx, sfxSec));
         if (planGainDb is { } db) anchors.SetProgramPlan(new AnchorProgramPlan(db, null, []));
-        if (VideoCompileStepExecutor.BuildSoundMix(cue is null ? [] : [cue], music) is { } mix) anchors.SetSoundMix(mix);
+        if (RunTimelinePlanner.BuildSoundMix(cue is null ? [] : [cue], music) is { } mix) anchors.SetSoundMix(mix);
         ShadowTimelineTarget target = new(Guid.NewGuid(), Guid.NewGuid(), Author.Step, Guid.NewGuid());
         TimelineBatch batch = new(Guid.NewGuid(), target.ExecutionId, target.StepResultId, null, null, null, null, null,
             TimelineBatchMode.Replace, 0, 1, 1, 0, [.. AudioTranslator.Translate(Author, music, cue is null ? null : [cue]).Actions]);
@@ -140,10 +140,9 @@ public class DefaultAudioParityRealFfmpegTests(ITestOutputHelper output)
         }
     }
 
-    [Fact]
+    [X264Fact]
     public void Default_music_bed_on_the_timeline_against_the_compile()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         Run run = Media(musicSec: 5, sfxSec: 1);
         try
         {
@@ -170,10 +169,9 @@ public class DefaultAudioParityRealFfmpegTests(ITestOutputHelper output)
         }
     }
 
-    [Fact]
+    [X264Fact]
     public void Default_sound_effect_on_the_timeline_against_the_compile()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         Run run = Media(musicSec: 1, sfxSec: 6);
         try
         {

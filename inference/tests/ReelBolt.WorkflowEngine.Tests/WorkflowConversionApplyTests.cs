@@ -19,9 +19,6 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// <summary>The admin conversion endpoints: off is a 404, a dry run writes nothing, a confirmed apply writes one new definition and one audit row.</summary>
 public class WorkflowConversionApplyTests
 {
-    private static IConfiguration Switch(bool on) =>
-        new ConfigurationBuilder().AddInMemoryCollection(new System.Collections.Generic.Dictionary<string, string?> { [NewEngine.EnabledKey] = on ? "true" : "false" }).Build();
-
     private static InferenceApiDbContext NewDb() =>
         new(new DbContextOptionsBuilder<InferenceApiDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
 
@@ -29,14 +26,14 @@ public class WorkflowConversionApplyTests
     {
         Guid id = Guid.NewGuid();
         db.WorkflowDefinitions.Add(new WorkflowDefinition { Id = id, Name = "Saved", TemplateKey = templateKey, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow });
-        db.WorkflowSteps.AddRange(WorkflowTemplateCatalog.GetByKey(templateKey)!.Steps.Select((s, i) => new WorkflowStep
+        db.WorkflowSteps.AddRange(RecipeSteps.LegacyByKey(templateKey)!.Steps.Select((s, i) => new WorkflowStep
         {
             Id = Guid.NewGuid(),
             WorkflowDefinitionId = id,
             StepOrder = i + 1,
             StepType = s.StepType,
             Label = s.Label,
-            VideoCompileConfigJson = s.VideoCompileConfigJson,
+            PlanConfigJson = s.PlanConfigJson,
             TimelineRenderConfigJson = s.TimelineRenderConfigJson,
         }));
         db.AgentDefinitions.Add(new AgentDefinition { Id = Guid.NewGuid(), Name = "Render", IsBuiltIn = true, AgentType = AgentType.VideoTransform });
@@ -54,8 +51,8 @@ public class WorkflowConversionApplyTests
         public ReelBolt.Shared.Tenancy.OrganizationRole? OrgRole => null;
     }
 
-    private static WorkflowConversionReportController Controller(InferenceApiDbContext db, bool on, bool admin = true) =>
-        new(db, new Admin(admin), Switch(on));
+    private static WorkflowConversionReportController Controller(InferenceApiDbContext db, bool admin = true) =>
+        new(db, new Admin(admin));
 
     [Fact]
     public async Task Another_orgs_custom_scriptwriter_reads_convertible_and_apply_accepts_the_workflow()
@@ -66,7 +63,7 @@ public class WorkflowConversionApplyTests
         InferenceApiDbContext db = new(
             new DbContextOptionsBuilder<InferenceApiDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options, tenant);
 
-        WorkflowTemplateDefinition template = WorkflowTemplateCatalog.GetByKey(WorkflowTemplateCatalog.StarterTemplateKey)!;
+        WorkflowTemplateDefinition template = RecipeSteps.Legacy(WorkflowTemplateCatalog.GetByKey(WorkflowTemplateCatalog.StarterTemplateKey)!);
         Guid workflowId = Guid.NewGuid();
         List<WorkflowStep> steps = [];
         for (int i = 0; i < template.Steps.Count; i++)
@@ -90,7 +87,7 @@ public class WorkflowConversionApplyTests
                 StepOrder = i + 1,
                 StepType = definition.StepType,
                 Label = definition.Label,
-                VideoCompileConfigJson = definition.VideoCompileConfigJson,
+                PlanConfigJson = definition.PlanConfigJson,
                 TimelineRenderConfigJson = definition.TimelineRenderConfigJson
             });
         }
@@ -115,34 +112,20 @@ public class WorkflowConversionApplyTests
             tenantScoped.Values.Should().NotContain(AgentType.ScriptwriterAgent);
             crossTenant.Values.Should().Contain(AgentType.ScriptwriterAgent);
 
-            WorkflowConversionOutcome dryRun = (await Controller(db, true).Apply(new([workflowId]), default)).Value!.Outcomes.Single();
+            WorkflowConversionOutcome dryRun = (await Controller(db).Apply(new([workflowId]), default)).Value!.Outcomes.Single();
             dryRun.Outcome.Should().Be("dry-run");
             dryRun.Status.Should().Be(nameof(SavedWorkflowConversionStatus.Convertible));
 
-            WorkflowConversionOutcome confirmed = (await Controller(db, true).Apply(new([workflowId], Confirm: true), default)).Value!.Outcomes.Single();
+            WorkflowConversionOutcome confirmed = (await Controller(db).Apply(new([workflowId], Confirm: true), default)).Value!.Outcomes.Single();
             confirmed.Outcome.Should().Be("converted");
         }
-    }
-
-    [Fact]
-    public async Task While_the_switch_is_off_both_endpoints_are_404_and_nothing_is_written()
-    {
-        InferenceApiDbContext db = NewDb();
-        Guid id = Seed(db, NewEngine.CoveredKeys.First());
-        int definitions = await db.WorkflowDefinitions.CountAsync();
-
-        (await Controller(db, on: false).Report(default)).Result.Should().BeOfType<NotFoundResult>();
-        (await Controller(db, on: false).Apply(new([id], Confirm: true), default)).Result.Should().BeOfType<NotFoundResult>();
-
-        (await db.WorkflowDefinitions.CountAsync()).Should().Be(definitions);
-        (await db.AdminAuditEvents.CountAsync()).Should().Be(0);
     }
 
     [Fact]
     public async Task A_non_admin_is_forbidden()
     {
         InferenceApiDbContext db = NewDb();
-        (await Controller(db, on: true, admin: false).Report(default)).Result.Should().BeOfType<ForbidResult>();
+        (await Controller(db, admin: false).Report(default)).Result.Should().BeOfType<ForbidResult>();
     }
 
     [Fact]
@@ -152,13 +135,13 @@ public class WorkflowConversionApplyTests
         Guid id = Seed(db, NewEngine.CoveredKeys.First());
         int steps = await db.WorkflowSteps.CountAsync();
 
-        var dry = (await Controller(db, true).Apply(new([id]), default)).Value!;
+        var dry = (await Controller(db).Apply(new([id]), default)).Value!;
         dry.DryRun.Should().BeTrue();
         dry.Outcomes.Single().Outcome.Should().Be("dry-run");
         (await db.WorkflowDefinitions.CountAsync()).Should().Be(1);
         (await db.WorkflowSteps.CountAsync()).Should().Be(steps);
 
-        var done = (await Controller(db, true).Apply(new([id], Confirm: true), default)).Value!;
+        var done = (await Controller(db).Apply(new([id], Confirm: true), default)).Value!;
         done.Outcomes.Single().Outcome.Should().Be("converted");
         Guid newId = done.Outcomes.Single().NewWorkflowDefinitionId!.Value;
         (await db.WorkflowDefinitions.CountAsync()).Should().Be(2);
@@ -166,7 +149,7 @@ public class WorkflowConversionApplyTests
         (await db.WorkflowSteps.CountAsync(s => s.WorkflowDefinitionId == newId && s.StepType == StepType.TimelineRender)).Should().Be(1);
         (await db.AdminAuditEvents.SingleAsync()).Action.Should().Be(WorkflowConversionReportController.AuditAction);
 
-        var again = (await Controller(db, true).Apply(new([newId], Confirm: true), default)).Value!;
+        var again = (await Controller(db).Apply(new([newId], Confirm: true), default)).Value!;
         again.Outcomes.Single().Outcome.Should().Be("refused");
         (await db.WorkflowDefinitions.CountAsync()).Should().Be(2);
     }
@@ -177,9 +160,9 @@ public class WorkflowConversionApplyTests
         InferenceApiDbContext db = NewDb();
         Guid id = Seed(db, NewEngine.CoveredKeys.First());
 
-        var first = (await Controller(db, true).Apply(new([id], Confirm: true), default)).Value!.Outcomes.Single();
-        var second = (await Controller(db, true).Apply(new([id], Confirm: true), default)).Value!.Outcomes.Single();
-        var dry = (await Controller(db, true).Apply(new([id]), default)).Value!.Outcomes.Single();
+        var first = (await Controller(db).Apply(new([id], Confirm: true), default)).Value!.Outcomes.Single();
+        var second = (await Controller(db).Apply(new([id], Confirm: true), default)).Value!.Outcomes.Single();
+        var dry = (await Controller(db).Apply(new([id]), default)).Value!.Outcomes.Single();
 
         first.Outcome.Should().Be("converted");
         foreach (var o in new[] { second, dry })
@@ -201,6 +184,6 @@ public class WorkflowConversionApplyTests
         (await db.WorkflowDefinitions.SingleAsync()).Kind = WorkflowDefinitionKind.CompositionRevision;
         await db.SaveChangesAsync();
 
-        (await Controller(db, true).Apply(new([id], Confirm: true), default)).Value!.Outcomes.Single().Outcome.Should().Be("not-found");
+        (await Controller(db).Apply(new([id], Confirm: true), default)).Value!.Outcomes.Single().Outcome.Should().Be("not-found");
     }
 }

@@ -42,8 +42,7 @@ public sealed partial class MarketplaceCopyService(
     IOptions<MarketplaceOptions> options,
     ILogger<MarketplaceCopyService> logger,
     WorkflowLintGate? lintGate = null,
-    IProductEventEmitter? productEvents = null,
-    Microsoft.Extensions.Configuration.IConfiguration? configuration = null)
+    IProductEventEmitter? productEvents = null)
 {
     /// <summary>The product-event name of a copy (detail = <c>market:</c> + recipe id without dashes).</summary>
     public const string CopiedEvent = "product.marketplace_copied";
@@ -211,13 +210,11 @@ public sealed partial class MarketplaceCopyService(
     }
 
     /// <summary>
-    /// With compile retirement on, a copied compile-bearing workflow converts through <see cref="SavedWorkflowConverter"/> (the same
+    /// A copied compile-bearing workflow converts through <see cref="SavedWorkflowConverter"/> (the same
     /// assess/apply a run's snapshot uses). A shape it cannot serve keeps its compile: the copy is made and the run records the fallback.
     /// </summary>
     private async Task ConvertCompilesAsync(WorkflowDefinition workflow, CancellationToken ct)
     {
-        if (configuration is null || !StepCatalog.IsCompileRetired(configuration))
-            return;
         List<WorkflowStep> steps = [.. workflow.Steps];
         if (!steps.Any(s => s.StepType == StepType.VideoCompile))
             return;
@@ -246,20 +243,18 @@ public sealed partial class MarketplaceCopyService(
     }
 
     /// <summary>
-    /// With the new engine on, the copy is judged the way a run's snapshot judges it: a film the new engine cannot make yet is listed as a need
-    /// carrying <see cref="NewEngine.RefusalCode"/> (the copy itself is still made, and the run is refused with the same code). Off: nothing is added.
+    /// The copy is judged the way a run's snapshot judges it: a video edit step whose settings cannot be read is listed as a need
+    /// carrying <see cref="NewEngine.UnreadableCode"/> (the copy itself is still made, and the run is refused with the same code).
     /// </summary>
     private async Task<IReadOnlyList<CopyNeedDto>> NewEngineNeedsAsync(Guid workflowId, CancellationToken ct)
     {
-        if (configuration is null || !NewEngine.IsEnabled(configuration))
-            return [];
         WorkflowDefinition? copy = await db.WorkflowDefinitions.AsNoTracking().FirstOrDefaultAsync(w => w.Id == workflowId, ct);
         if (copy is null)
             return [];
         List<WorkflowStep> steps = await db.WorkflowSteps.AsNoTracking().Where(s => s.WorkflowDefinitionId == workflowId).ToListAsync(ct);
         IReadOnlyDictionary<Guid, AgentType> agentTypes = await NewEngineStartCheck.AgentTypesAsync(db, steps, ct);
         SavedWorkflowConversionReport report = SavedWorkflowConverter.Analyze(copy.TemplateKey, steps, agentTypes);
-        return [.. report.Findings.Select(f => new CopyNeedDto(f.Code, NewEngine.RefusalMessage(f.StepType), "edit-recipe", f.StepOrder))];
+        return [.. report.Findings.Select(f => new CopyNeedDto(f.Code, f.Message, "edit-recipe", f.StepOrder))];
     }
 
     /// <summary>The open slots of the recipe plus what the project lacks for its steps (<see cref="ProjectReadinessFacts.Evaluate"/>).</summary>

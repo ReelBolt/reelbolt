@@ -287,6 +287,80 @@ public sealed class WorkflowExecutePreflightTests
         log.Rows[0].UserId.Should().Be(owner);
     }
 
+    private static IConfiguration TimelineSwitch(bool on) =>
+        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["AppsOnTimeline:Enabled"] = on ? "true" : "false" }).Build();
+
+    private static async Task<(Project Project, WorkflowDefinition Workflow, Guid Timeline)> SeedTimelineRunAsync(InferenceApiDbContext db, Guid owner)
+    {
+        (Project project, WorkflowDefinition workflow) = await SeedAsync(db, owner, balanceMillis: 5_000_000);
+        Guid timeline = Guid.NewGuid();
+        var document = new ReelBolt.Shared.Editing.EditTimeline(
+            id: timeline, projectId: project.Id, name: "Cut",
+            settings: new ReelBolt.Shared.Editing.EditTimelineSettings(1920, 1080, new ReelBolt.Shared.Editing.Rational(30, 1), 48000, new ReelBolt.Shared.Editing.Rational(1, 1), ReelBolt.Shared.Data.Models.AspectPolicy.Fit, 0),
+            tracks: [new ReelBolt.Shared.Editing.Track(Guid.NewGuid(), ReelBolt.Shared.Data.Models.TrackKind.Video, "V1", null, 64, false, true, false, false, null,
+                [new ReelBolt.Shared.Editing.MediaClip(Guid.NewGuid(), "C", 0, 300, new ReelBolt.Shared.Editing.AssetRef(ReelBolt.Shared.Data.Models.AssetRefKind.ProjectFile, ProjectFileId: Guid.NewGuid()))])],
+            markers: []);
+        db.EditTimelines.Add(new EditTimelineEntity
+        {
+            Id = timeline,
+            ProjectId = project.Id,
+            Name = "Cut",
+            Revision = 3,
+            DocumentJson = JsonSerializer.Serialize(document, ReelBolt.Shared.Editing.EditTimelineJson.Options)
+        });
+        db.WorkflowSteps.Add(new WorkflowStep
+        {
+            Id = Guid.NewGuid(),
+            WorkflowDefinitionId = workflow.Id,
+            StepOrder = 90,
+            StepType = StepType.VideoAnalyze,
+            AgentDefinitionId = workflow.Steps.First().AgentDefinitionId,
+            VideoAnalyzeConfigJson = "{\"source\":{\"kind\":\"TimelineRange\",\"timelineId\":\"" + timeline + "\",\"timelineInFrame\":0,\"timelineOutFrame\":120}}"
+        });
+        await db.SaveChangesAsync();
+        return (project, workflow, timeline);
+    }
+
+    [Fact]
+    public async Task The_assistant_ExecuteWorkflow_tool_refuses_a_timeline_source_while_the_switch_is_off()
+    {
+        using InferenceApiDbContext db = NewContext();
+        Guid owner = Guid.NewGuid();
+        (Project project, WorkflowDefinition workflow, _) = await SeedTimelineRunAsync(db, owner);
+        var executionService = new RecordingExecutionService(db);
+        AssistantToolProvider provider = CreateToolProvider(
+            db, owner, new RecordingGuard(db, config: new ConfigurationBuilder().Build(), grant: true), executionService, CreateEstimator(db),
+            configuration: TimelineSwitch(false));
+
+        string text = await InvokeToolAsync(
+            provider, new AssistantToolContext(owner, project.Id), "ExecuteWorkflow",
+            ("workflowId", workflow.Id), ("userRequest", "go"), ("regenerateVideoClips", false));
+
+        text.Should().Contain("TIMELINE_SOURCE_DISABLED");
+        executionService.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_assistant_ExecuteWorkflow_tool_pins_a_timeline_source_into_the_run_brief()
+    {
+        using InferenceApiDbContext db = NewContext();
+        Guid owner = Guid.NewGuid();
+        (Project project, WorkflowDefinition workflow, Guid timeline) = await SeedTimelineRunAsync(db, owner);
+        var executionService = new RecordingExecutionService(db);
+        AssistantToolProvider provider = CreateToolProvider(
+            db, owner, new RecordingGuard(db, config: new ConfigurationBuilder().Build(), grant: true), executionService, CreateEstimator(db),
+            configuration: TimelineSwitch(true));
+
+        await InvokeToolAsync(
+            provider, new AssistantToolContext(owner, project.Id), "ExecuteWorkflow",
+            ("workflowId", workflow.Id), ("userRequest", "go"), ("regenerateVideoClips", false));
+
+        executionService.Calls.Should().ContainSingle();
+        executionService.Choices.Single()!.Brief!.TimelinePins.Should().ContainSingle()
+            .Which.Should().Be(new TimelinePin(90, 0, timeline, 3, 0, 120));
+        (await db.WorkflowSteps.AsNoTracking().SingleAsync(s => s.StepOrder == 90)).VideoAnalyzeConfigJson.Should().NotContain("timelineRevision");
+    }
+
     [Fact]
     public async Task The_assistant_ExecuteWorkflow_tool_refuses_an_unaffordable_run_before_anything_is_queued()
     {
@@ -325,10 +399,9 @@ public sealed class WorkflowExecutePreflightTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task The_assistant_ExecuteWorkflow_tool_on_the_new_engine_refuses_an_open_compile_setting_by_name_before_anything_is_queued(bool refused)
+    public async Task The_assistant_ExecuteWorkflow_tool_on_the_new_engine_refuses_a_codec_outside_the_compiles_set_by_name_before_anything_is_queued(bool refused)
     {
-        OpenSettingExamples.Example example = refused ? OpenSettingExamples.Refused() : OpenSettingExamples.AtParity();
-        string compileConfig = example.ConfigJson;
+        string compileConfig = refused ? """{"audioCodec":"opus"}""" : """{"audioCodec":"libmp3lame"}""";
         using InferenceApiDbContext db = NewContext();
         Guid owner = Guid.NewGuid();
         (Project project, WorkflowDefinition workflow) = await SeedAsync(db, owner, balanceMillis: 5_000_000);
@@ -339,7 +412,7 @@ public sealed class WorkflowExecutePreflightTests
         db.WorkflowSteps.RemoveRange(workflow.Steps);
         await db.SaveChangesAsync();
         int order = 1;
-        foreach (WorkflowTemplateStepDefinition t in WorkflowTemplateCatalog.GetByKey(key)!.Steps)
+        foreach (WorkflowTemplateStepDefinition t in RecipeSteps.LegacyByKey(key)!.Steps)
         {
             db.WorkflowSteps.Add(new WorkflowStep
             {
@@ -349,7 +422,7 @@ public sealed class WorkflowExecutePreflightTests
                 StepType = t.StepType,
                 AgentDefinitionId = agent,
                 Label = t.Label,
-                VideoCompileConfigJson = t.StepType == StepType.VideoCompile ? compileConfig : t.VideoCompileConfigJson
+                PlanConfigJson = t.StepType == StepType.VideoCompile ? compileConfig : t.PlanConfigJson
             });
         }
 
@@ -357,7 +430,7 @@ public sealed class WorkflowExecutePreflightTests
 
         var guard = new RecordingGuard(db, config: new ConfigurationBuilder().Build(), grant: true);
         var executionService = new RecordingExecutionService(db);
-        AssistantToolProvider provider = CreateToolProvider(db, owner, guard, executionService, CreateEstimator(db), newEngineEnabled: true);
+        AssistantToolProvider provider = CreateToolProvider(db, owner, guard, executionService, CreateEstimator(db));
 
         string text = await InvokeToolAsync(
             provider, new AssistantToolContext(owner, project.Id), "ExecuteWorkflow",
@@ -371,8 +444,8 @@ public sealed class WorkflowExecutePreflightTests
         }
 
         doc.RootElement.GetProperty("executed").GetBoolean().Should().BeFalse();
-        doc.RootElement.GetProperty("code").GetString().Should().Be(ReelBolt.Shared.Workflows.Apps.NewEngine.OffCode);
-        doc.RootElement.GetProperty("message").GetString().Should().Contain(example.Label).And.NotContain(example.Member);
+        doc.RootElement.GetProperty("code").GetString().Should().Be(ReelBolt.Shared.Workflows.Apps.TimelineEncodeCarry.CodecNotAllowedCode);
+        doc.RootElement.GetProperty("message").GetString().Should().Contain("audio codec").And.Contain("Use aac, libmp3lame or copy").And.NotContain("opus");
         guard.Calls.Should().BeEmpty("a refusal at the engine check spends no rate-limit slot");
         executionService.Calls.Should().BeEmpty();
         db.WorkflowExecutions.Should().BeEmpty();
@@ -868,7 +941,7 @@ public sealed class WorkflowExecutePreflightTests
 
     /// <summary>
     /// The cold-start hold of the seeded workflow (the cold-start hold re-plan): each of its one AuthorAgent
-    /// step and one VideoCompile step holds the larger of B0's default low and its share of the low edge
+    /// step and one render plan step holds the larger of B0's default low and its share of the low edge
     /// of the run's usual range, priced at the seed constants (this harness registers no provider
     /// resolver or rate-card service).
     /// </summary>
@@ -879,11 +952,11 @@ public sealed class WorkflowExecutePreflightTests
             RunStepInput[] cold =
             [
                 new RunStepInput(1, ColdStartStepPricing.Price(StepUsageProfiles.For(StepType.Agent, AgentType.AuthorAgent), null, SeedProfilePricer.Instance).Cost, 0),
-                new RunStepInput(2, ColdStartStepPricing.Price(StepUsageProfiles.For(StepType.VideoCompile, AgentType.AuthorAgent), null, SeedProfilePricer.Instance).Cost, 0)
+                new RunStepInput(2, ColdStartStepPricing.Price(StepUsageProfiles.For(StepType.Revise, AgentType.AuthorAgent), null, SeedProfilePricer.Instance).Cost, 0)
             ];
             IReadOnlyDictionary<int, long> shares = ColdStartHoldPlan.Allocate(cold, []);
             return Math.Max(StepCreditDefaults.MillisFor(StepType.Agent).Low, shares[1])
-                + Math.Max(StepCreditDefaults.MillisFor(StepType.VideoCompile).Low, shares[2]);
+                + Math.Max(StepCreditDefaults.MillisFor(StepType.Revise).Low, shares[2]);
         }
     }
 
@@ -963,7 +1036,7 @@ public sealed class WorkflowExecutePreflightTests
             Steps =
             [
                 new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.Agent, AgentDefinitionId = agent.Id },
-                new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 2, StepType = StepType.VideoCompile, AgentDefinitionId = agent.Id }
+                new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 2, StepType = StepType.Revise, AgentDefinitionId = agent.Id }
             ]
         };
 
@@ -1060,7 +1133,7 @@ public sealed class WorkflowExecutePreflightTests
         IWorkflowExecutionService executionService,
         IWorkflowCostEstimator? costEstimator,
         ReelBolt.Inference.Api.Services.Telemetry.IProductEventEmitter? productEvents = null,
-        bool? newEngineEnabled = null)
+        IConfiguration? configuration = null)
     {
         var user = new FakeCurrentUser(ownerId);
         IConfirmationTokenService tokens = ConfirmationTokenService.CreateEphemeral();
@@ -1099,7 +1172,7 @@ public sealed class WorkflowExecutePreflightTests
             designBuildGate: SpendGateTestDoubles.AllowAllDesignBuildGate(),
             sourceGate: SpendGateTestDoubles.SourceGate(db),
             productEvents: productEvents,
-            newEngineEnabled: newEngineEnabled);
+            configuration: configuration);
     }
 
     /// <summary>Invokes one registered tool BY NAME, exactly as the model's tool call would.</summary>
@@ -1183,6 +1256,8 @@ public sealed class WorkflowExecutePreflightTests
             => throw new NotSupportedException("The execute paths under test never queue by workflow kind.");
         public List<(Guid ProjectId, Guid WorkflowId, Guid InitiatedByUserId, string? UserRequest, ExecutionInitiator Initiator)> Calls { get; } = new();
 
+        public List<RunChoices?> Choices { get; } = new();
+
         public async Task<WorkflowExecutionResponse> ExecuteAsync(
             Guid projectId,
             Guid workflowId,
@@ -1194,6 +1269,7 @@ public sealed class WorkflowExecutePreflightTests
             RunChoices? runChoices = null)
         {
             Calls.Add((projectId, workflowId, initiatedByUserId, userRequest, initiator));
+            Choices.Add(runChoices);
 
             var execution = new WorkflowExecution
             {

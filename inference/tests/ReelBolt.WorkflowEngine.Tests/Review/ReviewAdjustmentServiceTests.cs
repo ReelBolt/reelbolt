@@ -34,7 +34,7 @@ public class ReviewAdjustmentServiceTests
 
         public Task<StepExecutionResult> ExecuteAsync(StepExecutionContext context)
         {
-            Configs.Add(type == StepType.VideoAnalyze ? context.Step.VideoAnalyzeConfigJson : context.Step.VideoCompileConfigJson);
+            Configs.Add(type == StepType.VideoAnalyze ? context.Step.VideoAnalyzeConfigJson : context.Step.PlanConfigJson);
             return Task.FromResult(new StepExecutionResult
             {
                 Output = output,
@@ -92,7 +92,7 @@ public class ReviewAdjustmentServiceTests
         Guid projectId = Guid.NewGuid();
         Guid definitionId = Guid.NewGuid();
         Guid executionId = Guid.NewGuid();
-        AgentDefinition transform = new() { Id = Guid.NewGuid(), Name = "Transform", AgentType = AgentType.VideoTransform, SystemPrompt = "" };
+        AgentDefinition transform = new() { Id = Guid.NewGuid(), Name = "Transform", AgentType = AgentType.VideoTransform, IsBuiltIn = true, SystemPrompt = "" };
         AgentDefinition room = new() { Id = Guid.NewGuid(), Name = "Room", AgentType = AgentType.VideoEditDirector, SystemPrompt = "" };
         AgentDefinition reviewer = new() { Id = Guid.NewGuid(), Name = "Review", AgentType = AgentType.VideoReviewAgent, SystemPrompt = "" };
         const string analyzeConfig = """{"transcription":"Off","vision":"Off","maxOutputChars":24000}""";
@@ -111,7 +111,7 @@ public class ReviewAdjustmentServiceTests
         WorkflowStep audio = S(2, StepType.AudioGenerate, transform);
         WorkflowStep editRoom = S(3, StepType.EditRoom, room);
         WorkflowStep compile = S(4, StepType.VideoCompile, transform);
-        compile.VideoCompileConfigJson = """{"version":1}""";
+        compile.PlanConfigJson = """{"version":1}""";
         WorkflowStep review = S(5, StepType.ReviewLoop, reviewer);
         review.LoopTargetStepOrder = 3;
         review.MaxIterations = 3;
@@ -145,7 +145,7 @@ public class ReviewAdjustmentServiceTests
             scopeFactory: new FakeScopeFactory(db),
             eventPublisher: new NoOpPublisher(),
             logger: NullLogger<WorkflowExecutorService>.Instance,
-            executors: [analyzer, audioGen, rooms, compiler, new AdjustingReviewExecutor()],
+            executors: [analyzer, audioGen, rooms, compiler, new AdjustingReviewExecutor(), .. ConvertedFilmStubs.ForTheStepsTheEngineAddsAroundAFilmStep([compiler])],
             rabbitHelper: new RabbitMqHelper(new ConfigurationBuilder().Build()),
             hardeningOptions: Options.Create(new WorkflowHardeningOptions()),
             cancellationRegistry: new ExecutionCancellationRegistry());

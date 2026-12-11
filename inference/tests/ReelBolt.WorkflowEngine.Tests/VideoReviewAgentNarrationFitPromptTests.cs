@@ -96,7 +96,7 @@ public class VideoReviewAgentNarrationFitPromptTests
     {
         string prompt = Normalized(source);
 
-        prompt.Should().Contain("`voiceover` (on the VideoCompile step's output");
+        prompt.Should().Contain("`voiceover` (on the render plan step's output");
         prompt.Should().Contain("`voiceover.fit`");
     }
 

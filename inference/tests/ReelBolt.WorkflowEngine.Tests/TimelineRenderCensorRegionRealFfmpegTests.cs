@@ -82,9 +82,9 @@ public sealed class TimelineRenderCensorRegionRealFfmpegTests : IDisposable
 
     private static CensorClearance Clearance(EditTimeline head)
     {
-        WorkflowStep compile = new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.VideoCompile, VideoCompileConfigJson = Censoring() };
+        WorkflowStep compile = new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.ResolveRunTimeline, PlanConfigJson = PlanConfig.With(Censoring()) };
         TimelineBatch own = new(Guid.NewGuid(), head.Id, Guid.NewGuid(), null, null, null, null, null, TimelineBatchMode.Replace, 0, 5, 1, 0,
-            [new TimelineAction(TimelineActionKind.KeepSpans, TimelineLane.Cut, ["s1"], new Dictionary<string, string>(), "", "", "VideoCompile", compile.Id)]);
+            [new TimelineAction(TimelineActionKind.KeepSpans, TimelineLane.Cut, ["s1"], new Dictionary<string, string>(), "", "", nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), compile.Id)]);
         CensorDecision decision = RunTimelineCensorGuard.Decide(
             [compile], _ => CompileOutput(Media(head)), head, 7, [own], new Dictionary<long, EditTimeline> { [5] = head });
         decision.Refused.Should().BeFalse();
@@ -171,7 +171,7 @@ public sealed class TimelineRenderCensorRegionRealFfmpegTests : IDisposable
     private async Task<string> RenderTimeline(EditTimeline doc, CensorClearance clearance, TimelineRenderRange? range = null)
     {
         FfmpegVideoToolRunner runner = new(
-            Options.Create(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }),
+            new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 },
             NullLogger<FfmpegVideoToolRunner>.Instance);
         string scratch = Path.Combine(_work, "scratch-" + Guid.NewGuid().ToString("N"));
         string output = Path.Combine(_work, "timeline-" + Guid.NewGuid().ToString("N") + ".mp4");

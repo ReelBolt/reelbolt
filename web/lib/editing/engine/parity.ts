@@ -180,6 +180,15 @@ export function contentDipsProblem(d: unknown, path: string): string | undefined
   return `${path} must be 'Freeze' or 'Cut'`;
 }
 
+export function contentFillProblem(fill: unknown, fields: Record<string, unknown>, path: string): string | undefined {
+  if (fill === undefined || fill === null) return undefined;
+  if (typeof fill !== 'string' || !/^#[0-9A-Fa-f]{6}$/.test(fill)) return `${path} must be a '#RRGGBB' colour`;
+  if ((fields.assetRef !== undefined && fields.assetRef !== null) || (fields.insertIntent !== undefined && fields.insertIntent !== null)) {
+    return `${path} is a solid fill or content, never both`;
+  }
+  return undefined;
+}
+
 export function surfaceProblem(s: unknown, path: string): string | undefined {
   if (s === undefined || s === null) return undefined;
   if (!isObj(s)) return `${path} must be an object`;
@@ -237,6 +246,18 @@ export function overlayProblem(o: unknown, path: string): string | undefined {
   if (set(o, 'size') && !(isNum(o.size) && o.size > 0 && o.size <= 1)) return `${path}.size must be in (0, 1]`;
   if (set(o, 'opacity') && !inR(o.opacity, 0, 1)) return `${path}.opacity must be in [0, 1]`;
   if (set(o, 'safeMargin') && o.safeMargin !== null && !inR(o.safeMargin, 0, 0.15)) return `${path}.safeMargin must be in [0, 0.15]`;
+  if (set(o, 'box') && o.box !== null) return overlayBoxProblem(o.box, `${path}.box`);
+  return undefined;
+}
+
+function overlayBoxProblem(b: unknown, path: string): string | undefined {
+  if (!isObj(b)) return `${path} must be an object`;
+  if (!inR(b.x, 0, 1)) return `${path}.x must be in [0, 1]`;
+  if (!inR(b.y, 0, 1)) return `${path}.y must be in [0, 1]`;
+  if (!(isNum(b.width) && b.width > 0 && b.width <= 1)) return `${path}.width must be in (0, 1]`;
+  if (!(isNum(b.height) && b.height > 0 && b.height <= 1)) return `${path}.height must be in (0, 1]`;
+  if ((b.x as number) + (b.width as number) > 1 + 1e-9) return `${path}.width runs past the right edge of the canvas`;
+  if ((b.y as number) + (b.height as number) > 1 + 1e-9) return `${path}.height runs past the bottom edge of the canvas`;
   return undefined;
 }
 

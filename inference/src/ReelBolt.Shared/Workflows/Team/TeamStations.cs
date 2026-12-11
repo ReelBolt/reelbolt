@@ -49,7 +49,7 @@ public static class TeamWorkflow
     public static TeamStationRole RoleOf(StepType t) => t switch
     {
         StepType.VideoAnalyze => TeamStationRole.FixedBefore,
-        StepType.VideoCompile or StepType.TimelineRender => TeamStationRole.FinalRender,
+        StepType.TimelineRender => TeamStationRole.FinalRender,
         _ => TeamStationRole.Requestable
     };
 

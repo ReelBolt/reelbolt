@@ -2,7 +2,7 @@
 title: Installare la riga di comando
 sidebar_position: 2
 description: Installa reelbolt su Linux, macOS o Windows con una riga, scegli una versione, controlla il download, accedi, aggiorna e disinstalla.
-i18n_source_sha: bdddf2b87dda9afeb8e174c21e6dde8327c42eac
+i18n_source_sha: 7ad0c00d8093a98d092b6b33dae567542327675a
 ---
 
 # Installare la riga di comando {#install-the-command-line}
@@ -78,6 +78,8 @@ reelbolt auth status
 ```
 
 `reelbolt auth logout` ti fa uscire.
+
+Se usi anche il motore locale, un target locale non richiede l'accesso: l'unica credenziale è il token del motore. Vedi [Esegui ReelBolt sulla tua macchina](../local-engine.md).
 
 ## Primi comandi da provare {#first-commands-to-try}
 
