@@ -18,6 +18,7 @@ import (
 	"github.com/ReelBolt/reelbolt/cli/internal/exitcode"
 	"github.com/ReelBolt/reelbolt/cli/internal/httpx"
 	"github.com/ReelBolt/reelbolt/cli/internal/oauth"
+	"github.com/ReelBolt/reelbolt/cli/internal/targets"
 )
 
 const mePath = "/api/public/v1/me"
@@ -148,7 +149,24 @@ func (a *app) configDir() (string, error) {
 	return filepath.Join(base, "reelbolt"), nil
 }
 
+var errAuthLocal = exitcode.New(exitcode.Usage, "auth_not_applicable_locally", "a local target is authenticated by its engine token; sign-in commands apply to hosted targets only")
+
+func (a *app) setupHostedAuth(operation string) (config.Config, error) {
+	cfg, err := a.resolveConfig(operation)
+	if err != nil {
+		return cfg, err
+	}
+	if cfg.Target.Kind == targets.KindLocal {
+		return cfg, errAuthLocal
+	}
+	cfg, _, err = a.setup(operation)
+	return cfg, err
+}
+
 func (a *app) session(cfg config.Config) (*oauth.Session, error) {
+	if cfg.Target.Kind == targets.KindLocal {
+		return nil, errAuthLocal
+	}
 	dir, err := a.configDir()
 	if err != nil {
 		return nil, err
@@ -161,7 +179,7 @@ func (a *app) session(cfg config.Config) (*oauth.Session, error) {
 		Store:  credstore.New(credstore.Options{Dir: dir, NoKeyring: a.env.Getenv("REELBOLT_NO_KEYRING") == "1"}),
 		Client: &oauth.Client{Server: cfg.Server, HTTP: httpClient},
 		Origin: credstore.Origin(cfg.Server),
-		Getenv: a.env.Getenv,
+		Getenv: a.sessionGetenv(cfg),
 	}, nil
 }
 
@@ -224,7 +242,7 @@ func (a *app) loginCommand() *cobra.Command {
 }
 
 func (a *app) runLogin(ctx context.Context, flags loginFlags) error {
-	cfg, _, err := a.setup("auth.login")
+	cfg, err := a.setupHostedAuth("auth.login")
 	if err != nil {
 		return err
 	}
@@ -399,6 +417,13 @@ func (a *app) runStatus(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if cfg.Target.Kind == targets.KindLocal {
+		result := StatusResult{SignedIn: true, Server: cfg.Server.String(), Method: "engine token", Source: "local engine", Scopes: []string{}}
+		if a.flags.JSON {
+			return a.out.Result("auth.status", result)
+		}
+		return a.out.Result("auth.status", result.text())
+	}
 	session, err := a.session(cfg)
 	if err != nil {
 		return err
@@ -447,7 +472,7 @@ func (a *app) logoutCommand() *cobra.Command {
 }
 
 func (a *app) runLogout(ctx context.Context) error {
-	cfg, _, err := a.setup("auth.logout")
+	cfg, err := a.setupHostedAuth("auth.logout")
 	if err != nil {
 		return err
 	}
@@ -505,4 +530,16 @@ func (a *app) warnQuiet(failure error, message string) {
 		return
 	}
 	fmt.Fprintf(a.env.Stderr, "error [revoke_failed]: %s\n", message)
+}
+
+func (a *app) sessionGetenv(cfg config.Config) func(string) string {
+	if !cfg.EnvKeyIgnored {
+		return a.env.Getenv
+	}
+	return func(name string) string {
+		if name == oauth.APIKeyEnv {
+			return ""
+		}
+		return a.env.Getenv(name)
+	}
 }

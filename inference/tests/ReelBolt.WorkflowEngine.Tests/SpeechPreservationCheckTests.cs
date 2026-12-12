@@ -258,7 +258,7 @@ public sealed class SpeechPreservationCheckTests
     [Fact]
     public void The_authors_own_order_is_never_a_reorder_failure()
     {
-        VideoCompileStepConfig asListed = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with { KeepOrder = VideoKeepOrder.AsListed };
+        RunTimelineStepConfig asListed = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with { KeepOrder = VideoKeepOrder.AsListed };
         asListed.ReorderPermitted.Should().BeTrue();
         SpeechPreservationCheck.Check(Words(En), [Span(4, 7), Span(0, 3)], reorderPermitted: asListed.ReorderPermitted).Fails.Should().BeFalse();
         SpeechPreservationCheck.Check(Words(En), [Span(4, 7), Span(0, 3)], reorderPermitted: false).Fails.Should().BeTrue();

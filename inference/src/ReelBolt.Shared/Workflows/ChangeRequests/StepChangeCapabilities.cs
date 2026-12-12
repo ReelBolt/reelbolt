@@ -316,7 +316,8 @@ public static class StepChangeCapabilities
         StepType.DailiesRoom => StepChangeCapability.NotSupported(NotBuilt),
         StepType.DesignGraphic => StepChangeCapability.NotSupported(NotBuilt),
         StepType.TimelineRender => StepChangeCapability.NotSupported("the timeline is changed in the editor"),
-        StepType.ResolveRunTimeline => StepChangeCapability.NotSupported("a deterministic cut-resolution step: change the decisions or analysis it reads")
+        StepType.ResolveRunTimeline => StepChangeCapability.NotSupported("a deterministic cut-resolution step: change the decisions or analysis it reads"),
+        StepType.TimelineChangeSet => StepChangeCapability.NotSupported("a deterministic timeline sink that is not available yet: change the decisions it reads")
         // No default arm on purpose: a step type added without a deliberate entry here throws, and the drift guard fails.
     };
 

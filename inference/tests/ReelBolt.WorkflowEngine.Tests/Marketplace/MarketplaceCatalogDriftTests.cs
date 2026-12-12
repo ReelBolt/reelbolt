@@ -15,7 +15,7 @@ namespace ReelBolt.WorkflowEngine.Tests.Marketplace;
 /// </summary>
 public sealed class MarketplaceCatalogDriftTests
 {
-    private static readonly StepType[] Refused = [StepType.Revise, StepType.DesignGraphic, StepType.TimelineRender, StepType.ResolveRunTimeline];
+    private static readonly StepType[] Refused = [StepType.Revise, StepType.DesignGraphic, StepType.VideoCompile, StepType.TimelineChangeSet];
 
     public static TheoryData<StepType> AllStepTypes()
     {
@@ -43,9 +43,9 @@ public sealed class MarketplaceCatalogDriftTests
     }
 
     [Fact]
-    public void Step_types_covered_are_the_26_known_members()
+    public void Step_types_covered_are_the_28_known_members()
     {
-        Enum.GetValues<StepType>().Should().HaveCount(27, "a new StepType needs a verdict in MarketplaceStepPublishability and a decision about its config");
+        Enum.GetValues<StepType>().Should().HaveCount(28, "a new StepType needs a verdict in MarketplaceStepPublishability and a decision about its config");
     }
 
     [Fact]
@@ -116,7 +116,7 @@ public sealed class MarketplaceCatalogDriftTests
     public void Every_step_config_record_is_either_catalogued_or_refused_on_purpose()
     {
         HashSet<Type> known = [.. ShareableConfigTypes(), .. MarketplaceStepPublishability.RefusedConfigTypes];
-        IEnumerable<Type> all = typeof(ConditionalStepConfig).Assembly.GetTypes()
+        IEnumerable<Type> all = typeof(ConditionalStepConfig).Assembly.GetTypes().Concat(typeof(StepCardAttribute).Assembly.GetTypes())
             .Where(t => t.Namespace == "ReelBolt.Shared.Workflows" && t.Name.EndsWith("StepConfig", StringComparison.Ordinal) && !t.IsInterface);
 
         all.Where(t => !known.Contains(t)).Select(t => t.Name).Should().BeEmpty("a new *StepConfig must be classified or refused in MarketplaceStepPublishability");
@@ -125,8 +125,8 @@ public sealed class MarketplaceCatalogDriftTests
     [Fact]
     public void Refused_config_types_belong_to_refused_step_types()
     {
-        MarketplaceStepPublishability.RefusedConfigTypes.Should().ContainSingle().Which.Should().Be(typeof(TimelineRenderStepConfig));
-        MarketplaceStepPublishability.For(StepType.TimelineRender).Should().BeOfType<StepPublishability.NotShareable>();
+        MarketplaceStepPublishability.RefusedConfigTypes.Should().BeEmpty();
+        MarketplaceStepPublishability.For(StepType.TimelineRender).Should().BeOfType<StepPublishability.Shareable>();
     }
 
     [Fact]

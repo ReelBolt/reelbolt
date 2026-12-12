@@ -44,7 +44,7 @@ namespace ReelBolt.WorkflowEngine.Tests.ChangeRequests;
 /// replays the queued snapshot over the SAME in-memory store (so the service's rows are exactly what the engine reads),
 /// through the REAL <see cref="CompositionReplaySession"/>, the REAL <see cref="StepChangeRequestContext"/>, and a
 /// recording credit gate. Steps: 1 analyze -> 2 scriptwriter -> 3 Voiceover (5 lines) -> 4 VideoGenerate (3 clips) ->
-/// 5 VideoCompile -> 6 review, plus 7, an analysis that reads only step 1.
+/// 5 the render plan -> 6 review, plus 7, an analysis that reads only step 1.
 ///
 /// Covered precisely: Voiceover is the REAL <see cref="VoiceoverStepExecutor"/> (fake speech client, fake object store,
 /// counting alignment). VideoGenerate / compile / review / analyze / agent are COUNTING FAKE executors - the real
@@ -440,7 +440,9 @@ public class MinimalRecomputeProofTests
 
                 return await Done(c, manifest.ToJsonString());
             }),
+            new Counting(StepType.ResolveRunTimeline, executed, c => Done(c, "{\"ok\":true}")),
             new Counting(StepType.VideoCompile, executed, c => Done(c, "{\"status\":\"completed\"}", "projects/p/outputFiles/replay.mp4")),
+            new Counting(StepType.TimelineRender, executed, c => Done(c, "{\"ok\":true}")),
             new Counting(StepType.ReviewLoop, executed, c => Done(c, "{\"score\":9,\"passesReview\":true}"))
         ];
 
@@ -467,6 +469,8 @@ public class MinimalRecomputeProofTests
         return new Replayed(w, created, executed, gate, rows.ToDictionary(r => orderOfStep[r.WorkflowStepId]), scopes, submitted);
     }
 
+    private static WorkflowStepResult SourceOf(World w, int orderInTheEngineRun) => w.Source[orderInTheEngineRun == 9 ? 7 : orderInTheEngineRun];
+
     private static (int Order, string Disposition)[] Table(IReadOnlyList<StepChangeReplayStepResponse> replay) =>
         [.. replay.Select(s => (s.StepOrder, s.Disposition))];
 
@@ -476,17 +480,17 @@ public class MinimalRecomputeProofTests
     public async Task One_voiceover_line_prices_only_the_changed_step_and_what_depends_on_it_before_the_user_confirms()
     {
         World w = new();
-        (int, string)[] expected = [(1, "Reuse"), (2, "Reuse"), (3, "Revise"), (4, "Reuse"), (5, "Run"), (6, "Run"), (7, "Reuse")];
+        (int, string)[] expected = [(1, "Reuse"), (2, "Reuse"), (3, "Revise"), (4, "Reuse"), (5, "Run"), (6, "Run"), (7, "Run"), (8, "Run"), (9, "Reuse")];
 
         // Shown BEFORE confirming: the estimate endpoint writes nothing.
         StepChangeRequestResult preview = await w.Estimate(w.SlowerSecondLine());
 
         preview.StatusCode.Should().Be(200);
         Table(preview.Preview!.Replay.Steps).Should().Equal(expected, "the exact disposition table of a Voiceover change on the promo shape");
-        w.Estimator.Charged.Should().Equal([3, 5, 6], "only the Revise step and the steps that depend on it are priced; 1, 2, 4 and 7 are free");
-        preview.Preview.Estimate!.LowCredits.Should().Be(3, "1 credit x 3 priced steps, not 7");
-        preview.Preview.Estimate.HighCredits.Should().Be(9);
-        preview.Preview.Estimate.RequiredCredits.Should().Be(9);
+        w.Estimator.Charged.Should().Equal([3, 5, 6, 7, 8], "only the Revise step and the steps that depend on it (the run timeline, the compile, the render and the review) are priced; 1, 2, 4 and the sibling analysis (9) are free");
+        preview.Preview.Estimate!.LowCredits.Should().Be(5, "1 credit x 5 priced steps, not 9");
+        preview.Preview.Estimate.HighCredits.Should().Be(15);
+        preview.Preview.Estimate.RequiredCredits.Should().Be(15);
         (await w.ApiDb.StepChangeRequests.CountAsync()).Should().Be(0, "the estimate writes nothing");
         (await w.ApiDb.WorkflowExecutions.CountAsync()).Should().Be(1);
 
@@ -521,30 +525,33 @@ public class MinimalRecomputeProofTests
         Replayed r = await RequestAndReplayAsync(w, w.SlowerSecondLine());
 
         // Reused steps: copied rows, no cost, no executor, no ledger entry.
-        foreach (int order in new[] { 1, 2, 4, 7 })
+        foreach (int order in new[] { 1, 2, 4, 9 })
         {
+            WorkflowStepResult source = SourceOf(w, order);
             WorkflowStepResult row = r.Rows[order];
-            row.ReusedFromStepResultId.Should().Be(w.Source[order].Id, $"step {order} is a copy of the source result");
-            row.Output.Should().Be(w.Source[order].Output);
-            row.CreditsChargedMillis.Should().Be(0, $"reusing step {order} is free (the source run charged {w.Source[order].CreditsChargedMillis})");
+            row.ReusedFromStepResultId.Should().Be(source.Id, $"step {order} is a copy of the source result");
+            row.Output.Should().Be(source.Output);
+            row.CreditsChargedMillis.Should().Be(0, $"reusing step {order} is free (the source run charged {source.CreditsChargedMillis})");
             row.TokensUsed.Should().Be(0);
         }
 
-        r.Executed.OrderBy(o => o).Should().Equal([3, 5, 6], "only the Voiceover, the compile that mixes it, and the review ran; the sibling analysis (7) and 1, 2, 4 did not");
-        foreach (int order in new[] { 3, 5, 6 })
+        r.Executed.OrderBy(o => o).Should().Equal([3, 5, 6, 7, 8], "only the Voiceover, the run timeline, the compile that mixes it, the render and the review ran; the sibling analysis (9) and 1, 2, 4 did not");
+        foreach (int order in new[] { 3, 5, 6, 7, 8 })
             r.Rows[order].ReusedFromStepResultId.Should().BeNull($"step {order} really ran");
 
         Dictionary<Guid, int> orderOfResult = r.Rows.ToDictionary(kv => kv.Value.Id, kv => kv.Key);
-        r.Gate.Reserved.Select(x => orderOfResult[x.StepResultId]).OrderBy(o => o).Should().Equal([3, 5, 6], "the ledger was asked to hold credits for exactly the steps that ran");
-        r.Gate.Reserved.Select(x => x.StepResultId).Should().NotIntersectWith(new[] { 1, 2, 4, 7 }.Select(o => r.Rows[o].Id), "a copied step never reaches the ledger");
+        r.Gate.Reserved.Select(x => orderOfResult[x.StepResultId]).OrderBy(o => o).Should().Equal([3, 5, 6, 7, 8], "the ledger was asked to hold credits for exactly the steps that ran");
+        r.Gate.Reserved.Select(x => x.StepResultId).Should().NotIntersectWith(new[] { 1, 2, 4, 9 }.Select(o => r.Rows[o].Id), "a copied step never reaches the ledger");
         long fullHold = 10_000;
         long voiceHold = r.Gate.Reserved.Single(x => orderOfResult[x.StepResultId] == 3).Millis;
         voiceHold.Should().Be((long)Math.Ceiling(fullHold * (9d / 49d)), "the Voiceover hold is the line's share of the full-step hold, not the whole step");
         voiceHold.Should().BeLessThan(fullHold);
-        r.Gate.Reserved.Where(x => orderOfResult[x.StepResultId] != 3).Select(x => x.Millis).Should().OnlyContain(m => m == fullHold, "dependents hold their whole step");
+        const int planStepOrder = 6;
+        r.Gate.Reserved.Single(x => orderOfResult[x.StepResultId] == planStepOrder).Millis.Should().Be(0, "the plan step only plans the film: the render after it carries the encode and its hold");
+        r.Gate.Reserved.Where(x => orderOfResult[x.StepResultId] != 3 && orderOfResult[x.StepResultId] != planStepOrder).Select(x => x.Millis).Should().OnlyContain(m => m == fullHold, "every other dependent holds its whole step");
         HashSet<Guid> reservations = [.. r.Gate.Reserved.Select(x => x.ReservationId)];
         r.Gate.Settled.Should().BeSubsetOf(reservations, "nothing but a held step is ever settled");
-        r.Gate.Settled.Should().HaveCount(3, "one settle for each step that ran, none for a copy");
+        r.Gate.Settled.Should().HaveCount(5, "one settle for each step that ran, none for a copy");
 
         // The real Voiceover executor re-made exactly the changed line.
         w.Speech.CallCount.Should().Be(1, "one speech call for one line, not five");
@@ -554,7 +561,11 @@ public class MinimalRecomputeProofTests
         JsonElement original = JsonDocument.Parse(w.OriginalVoiceoverOutput).RootElement.GetProperty("view").GetProperty("lines");
         lines.GetArrayLength().Should().Be(5);
         foreach (int unchanged in new[] { 0, 1, 3, 4 })
-            lines[unchanged].GetRawText().Should().Be(original[unchanged].GetRawText(), $"vo{unchanged} is carried over verbatim");
+        {
+            JsonObject carried = JsonNode.Parse(lines[unchanged].GetRawText())!.AsObject();
+            carried.Remove("voiceProject").Should().BeTrue($"the run, made by the engine, stamps vo{unchanged} with the voice it is spoken in");
+            carried.ToJsonString().Should().Be(JsonNode.Parse(original[unchanged].GetRawText())!.ToJsonString(), $"vo{unchanged} is carried over verbatim");
+        }
         JsonDocument.Parse(r.Rows[3].Output!).RootElement.GetProperty("meta").GetProperty("changeRequest").GetProperty("reusedLineCount").GetInt32().Should().Be(4);
     }
 
@@ -564,23 +575,23 @@ public class MinimalRecomputeProofTests
     public async Task One_clip_of_three_submits_once_keeps_the_other_manifest_entries_and_leaves_the_voiceover_alone()
     {
         World w = new();
-        (int, string)[] expected = [(1, "Reuse"), (2, "Reuse"), (3, "Reuse"), (4, "Revise"), (5, "Run"), (6, "Run"), (7, "Reuse")];
+        (int, string)[] expected = [(1, "Reuse"), (2, "Reuse"), (3, "Reuse"), (4, "Revise"), (5, "Run"), (6, "Run"), (7, "Run"), (8, "Run"), (9, "Reuse")];
 
         StepChangeRequestResult preview = await w.Estimate(w.RedoSecondClip());
 
         preview.StatusCode.Should().Be(200, preview.Code + JsonSerializer.Serialize(preview.Extra));
         Table(preview.Preview!.Replay.Steps).Should().Equal(expected, "the voiceover is independent of the clips, so it is a free copy");
-        w.Estimator.Charged.Should().Equal([4, 5, 6]);
-        preview.Preview.Estimate!.RequiredCredits.Should().Be(9);
+        w.Estimator.Charged.Should().Equal([4, 5, 6, 7, 8]);
+        preview.Preview.Estimate!.RequiredCredits.Should().Be(15);
 
         Replayed r = await RequestAndReplayAsync(w, w.RedoSecondClip());
 
         (await w.ApiDb.StepChangeRequests.SingleAsync()).ScopeFraction.Should().BeApproximately(1d / 3d, 1e-9, "one clip of three equal clips");
         Table(r.Created.Replay!.Steps).Should().Equal(expected);
-        r.Executed.OrderBy(o => o).Should().Equal([4, 5, 6], "the generate step, the compile that cuts it and the review ran once each");
-        foreach (int order in new[] { 1, 2, 3, 7 })
+        r.Executed.OrderBy(o => o).Should().Equal([4, 5, 6, 7, 8], "the generate step, the run timeline, the compile that cuts it, the render and the review ran once each");
+        foreach (int order in new[] { 1, 2, 3, 9 })
         {
-            r.Rows[order].ReusedFromStepResultId.Should().Be(w.Source[order].Id);
+            r.Rows[order].ReusedFromStepResultId.Should().Be(SourceOf(w, order).Id);
             r.Rows[order].CreditsChargedMillis.Should().Be(0);
         }
 
@@ -598,7 +609,7 @@ public class MinimalRecomputeProofTests
         clips[1].GetProperty("storageKey").GetString().Should().NotBe(before[1].GetProperty("storageKey").GetString());
 
         Dictionary<Guid, int> orderOfResult = r.Rows.ToDictionary(kv => kv.Value.Id, kv => kv.Key);
-        r.Gate.Reserved.Select(x => orderOfResult[x.StepResultId]).OrderBy(o => o).Should().Equal([4, 5, 6]);
+        r.Gate.Reserved.Select(x => orderOfResult[x.StepResultId]).OrderBy(o => o).Should().Equal([4, 5, 6, 7, 8]);
         r.Gate.Reserved.Single(x => orderOfResult[x.StepResultId] == 4).Millis.Should().Be((long)Math.Ceiling(10_000 / 3d), "the generate hold is one clip's third of the step");
     }
 

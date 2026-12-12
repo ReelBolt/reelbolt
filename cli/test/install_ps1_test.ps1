@@ -18,26 +18,23 @@ Set-Content -Path (Join-Path $release 'SHA256SUMS') -Value "$hash  $archive"
 Set-Content -Path (Join-Path $root 'listing.json') -Value '[{"tag_name": "runner-v0.3.0"}, {"tag_name": "cli/v9.9.9"}, {"tag_name": "cli/v9.9.8"}]'
 Set-Content -Path (Join-Path $root 'listing-nocli.json') -Value '[{"tag_name": "runner-v0.3.0"}]'
 
-$keyDir = Join-Path $root 'keys'
-New-Item -ItemType Directory -Path $keyDir | Out-Null
-foreach ($name in 'release', 'other') {
-  $keyPath = Join-Path $keyDir "$name.key"
-  Start-Process -FilePath (Get-Command ssh-keygen).Source -ArgumentList ('-q -t ed25519 -N "" -f "' + $keyPath + '"') -Wait -NoNewWindow | Out-Null
+Set-Content -Path (Join-Path $release 'SHA256SUMS.sigstore.bundle') -Value 'fake sigstore bundle'
+$withCosign = Join-Path $root 'withcosign'
+$cosignLog = Join-Path $root 'cosign.log'
+New-Item -ItemType Directory -Path $withCosign | Out-Null
+$cosignPath = Join-Path $withCosign 'cosign'
+Set-Content -Path $cosignPath -Value @('#!/bin/sh', 'printf ''%s\n'' "$*" >> "$COSIGN_LOG"', '[ "${FAKE_COSIGN:-ok}" = ok ]')
+& chmod 755 $cosignPath
+$withoutCosign = Join-Path $root 'nocosign'
+New-Item -ItemType Directory -Path $withoutCosign | Out-Null
+$sep = [System.IO.Path]::PathSeparator
+foreach ($tool in 'pwsh', 'dotnet', 'sh', 'printf') {
+  $found = Get-Command $tool -ErrorAction SilentlyContinue
+  if ($found) { New-Item -ItemType SymbolicLink -Path (Join-Path $withoutCosign $tool) -Target $found.Source | Out-Null }
+  if ($found) { New-Item -ItemType SymbolicLink -Path (Join-Path $withCosign $tool) -Target $found.Source -ErrorAction SilentlyContinue | Out-Null }
 }
-$pub = (Get-Content -Raw (Join-Path $keyDir 'release.key.pub')).Trim() -split ' '
-$allowed = Join-Path $root 'allowed_signers'
-Set-Content -Path $allowed -Value ('release@reelbolt.ai namespaces="reelbolt-release" ' + $pub[0] + ' ' + $pub[1])
-
-function Sign-Sums([string]$KeyName) {
-  Remove-Item -ErrorAction SilentlyContinue (Join-Path $release 'SHA256SUMS.sig')
-  Push-Location $release
-  try { & ssh-keygen -Y sign -q -f (Join-Path $keyDir "$KeyName.key") -n reelbolt-release SHA256SUMS | Out-Null } finally { Pop-Location }
-}
-Sign-Sums 'release'
-
-$placeholderScript = Join-Path $root 'install-placeholder.ps1'
-$realKey = [regex]::Match((Get-Content -Raw $script), 'ssh-ed25519 [A-Za-z0-9+/=]+').Value
-(Get-Content -Raw $script).Replace($realKey, 'ssh-ed25519 PLACEHOLDER_REPLACE_WITH_RELEASE_PUBLIC_KEY') | Set-Content -NoNewline -Path $placeholderScript
+$withCosignPath = $withCosign
+$withoutCosignPath = $withoutCosign
 
 $failures = 0
 function Check([string]$Name, [bool]$Ok) {
@@ -45,13 +42,16 @@ function Check([string]$Name, [bool]$Ok) {
 }
 
 function Invoke-Installer([hashtable]$Environment, [string[]]$Arguments, [bool]$ThroughIex = $false, [string]$ScriptPath = $script) {
+  Set-Content -Path $cosignLog -Value ''
   $saved = @{}
   $base = @{
     REELBOLT_RELEASE_BASE = $release
     REELBOLT_RELEASES_API = (Join-Path $root 'listing.json')
     REELBOLT_NO_MODIFY_PATH = '1'
-    REELBOLT_TEST_ALLOWED_SIGNERS = $allowed
     REELBOLT_INSECURE_SKIP_SIGNATURE = ''
+    COSIGN_LOG = $cosignLog
+    FAKE_COSIGN = 'ok'
+    PATH = $withCosignPath
   }
   foreach ($key in $Environment.Keys) { $base[$key] = $Environment[$key] }
   foreach ($key in $base.Keys) {
@@ -78,6 +78,8 @@ try {
   $dir = Join-Path $root 'pinned'
   $r = Invoke-Installer @{} @('-Version', 'v9.9.9', '-InstallDir', $dir)
   Check '-Version and -InstallDir are honoured and the plan is printed' (($r.Code -eq 0) -and (Test-Path (Join-Path $dir 'reelbolt.exe')) -and ($r.Output -match 'This will:') -and ($r.Output -match 'new terminal|PATH'))
+  Check 'cosign is called with the pinned workflow identity, issuer and bundle' ((Get-Content -Raw $cosignLog) -match 'verify-blob --bundle .*SHA256SUMS\.sigstore\.bundle' -and (Get-Content -Raw $cosignLog) -match 'cli-release\\\.yml@refs/tags/cli/v9\\\.9\\\.9\$' -and (Get-Content -Raw $cosignLog) -match '--certificate-oidc-issuer https://token\.actions\.githubusercontent\.com')
+  Check 'a good release prints the cosign verification and no warning' (($r.Code -eq 0) -and ($r.Output -match 'Cosign signature verified') -and ($r.Output -notmatch 'WARNING'))
 
   $dir = Join-Path $root 'envver'
   $r = Invoke-Installer @{ REELBOLT_VERSION = '9.9.9'; REELBOLT_INSTALL_DIR = $dir } @()
@@ -91,58 +93,40 @@ try {
   $r = Invoke-Installer @{} @('-Version', '1.0;calc', '-InstallDir', $dir)
   Check 'a version with shell characters is rejected' (($r.Code -ne 0) -and -not (Test-Path $dir) -and ($r.Output -match 'unexpected characters'))
 
-  $dir = Join-Path $root 'nossh'
-  $emptyBin = Join-Path $root 'emptybin'
-  New-Item -ItemType Directory -Path $emptyBin | Out-Null
-  foreach ($tool in 'pwsh', 'dotnet') {
-    $found = Get-Command $tool -ErrorAction SilentlyContinue
-    if ($found) { New-Item -ItemType SymbolicLink -Path (Join-Path $emptyBin $tool) -Target $found.Source | Out-Null }
-  }
-  $r = Invoke-Installer @{ PATH = $emptyBin } @('-Version', $version, '-InstallDir', $dir)
-  Check 'without ssh-keygen it fails closed and installs nothing' (($r.Code -ne 0) -and -not (Test-Path $dir) -and ($r.Output -match 'ssh-keygen is required'))
 
-  $dir = Join-Path $root 'placeholder'
-  $r = Invoke-Installer @{ REELBOLT_TEST_ALLOWED_SIGNERS = '' } @('-Version', $version, '-InstallDir', $dir) $false $placeholderScript
-  Check 'the placeholder key fails closed with a clear message' (($r.Code -ne 0) -and -not (Test-Path $dir) -and ($r.Output -match 'no signing key'))
+  $dir = Join-Path $root 'nocosign-dir'
+  $r = Invoke-Installer @{ PATH = $withoutCosignPath } @('-Version', $version, '-InstallDir', $dir)
+  Check 'without cosign it is refused by default and installs nothing' (($r.Code -ne 0) -and -not (Test-Path $dir) -and ($r.Output -match 'cosign is required') -and ($r.Output -match 'InsecureSkipSignature'))
+
+  $dir = Join-Path $root 'cosignfail'
+  $r = Invoke-Installer @{ FAKE_COSIGN = 'fail' } @('-Version', $version, '-InstallDir', $dir)
+  Check 'a failing cosign verification is refused and installs nothing' (($r.Code -ne 0) -and -not (Test-Path $dir) -and ($r.Output -match 'does not verify'))
 
   $dir = Join-Path $root 'optout'
-  $r = Invoke-Installer @{ PATH = $emptyBin; REELBOLT_TEST_ALLOWED_SIGNERS = '' } @('-Version', $version, '-InstallDir', $dir, '-InsecureSkipSignature')
+  $r = Invoke-Installer @{ FAKE_COSIGN = 'fail' } @('-Version', $version, '-InstallDir', $dir, '-InsecureSkipSignature')
   Check '-InsecureSkipSignature installs with a loud warning' (($r.Code -eq 0) -and (Test-Path (Join-Path $dir 'reelbolt.exe')) -and ($r.Output -match 'NOT verified'))
 
   $dir = Join-Path $root 'optoutenv'
-  $r = Invoke-Installer @{ PATH = $emptyBin; REELBOLT_INSECURE_SKIP_SIGNATURE = '1' } @('-Version', $version, '-InstallDir', $dir)
+  $r = Invoke-Installer @{ PATH = $withoutCosignPath; REELBOLT_INSECURE_SKIP_SIGNATURE = '1' } @('-Version', $version, '-InstallDir', $dir)
   Check 'REELBOLT_INSECURE_SKIP_SIGNATURE=1 is the same opt-out' (($r.Code -eq 0) -and (Test-Path (Join-Path $dir 'reelbolt.exe')) -and ($r.Output -match 'NOT verified'))
 
-  Sign-Sums 'other'
-  $dir = Join-Path $root 'wrongkey'
+  Move-Item (Join-Path $release 'SHA256SUMS.sigstore.bundle') (Join-Path $root 'bundle.keep')
+  $dir = Join-Path $root 'nobundle'
   $r = Invoke-Installer @{} @('-Version', $version, '-InstallDir', $dir)
-  Check 'a signature from another key fails and installs nothing' (($r.Code -ne 0) -and -not (Test-Path $dir) -and ($r.Output -match 'does not verify'))
-  Sign-Sums 'release'
-
-  Move-Item (Join-Path $release 'SHA256SUMS.sig') (Join-Path $root 'sig.keep')
-  $dir = Join-Path $root 'nosig'
-  $r = Invoke-Installer @{} @('-Version', $version, '-InstallDir', $dir)
-  Check 'a missing SHA256SUMS.sig fails closed and installs nothing' (($r.Code -ne 0) -and -not (Test-Path $dir) -and ($r.Output -match 'not found'))
-  Move-Item (Join-Path $root 'sig.keep') (Join-Path $release 'SHA256SUMS.sig')
+  Check 'a missing bundle with cosign installed fails closed and installs nothing' (($r.Code -ne 0) -and -not (Test-Path $dir) -and ($r.Output -match 'not found'))
+  Move-Item (Join-Path $root 'bundle.keep') (Join-Path $release 'SHA256SUMS.sigstore.bundle')
 
   $keep = Get-Content -Raw (Join-Path $release 'SHA256SUMS')
   Set-Content -Path (Join-Path $release 'SHA256SUMS') -Value ('0' * 64 + "  $archive")
-  $dir = Join-Path $root 'tampered-sums'
-  $r = Invoke-Installer @{} @('-Version', $version, '-InstallDir', $dir)
-  Check 'a tampered SHA256SUMS fails the signature and installs nothing' (($r.Code -ne 0) -and -not (Test-Path $dir) -and ($r.Output -match 'does not verify'))
-
   $dir = Join-Path $root 'badsum'
-  Sign-Sums 'release'
   $r = Invoke-Installer @{} @('-Version', $version, '-InstallDir', $dir)
-  Check 'a validly signed bad checksum fails and installs nothing' (($r.Code -ne 0) -and -not (Test-Path $dir) -and ($r.Output -match 'checksum mismatch'))
+  Check 'a bad checksum fails and installs nothing even when cosign passes' (($r.Code -ne 0) -and -not (Test-Path $dir) -and ($r.Output -match 'checksum mismatch'))
 
   Set-Content -Path (Join-Path $release 'SHA256SUMS') -Value ''
-  Sign-Sums 'release'
   $dir = Join-Path $root 'unlisted'
   $r = Invoke-Installer @{} @('-Version', $version, '-InstallDir', $dir)
-  Check 'an archive missing from a signed SHA256SUMS installs nothing' (($r.Code -ne 0) -and -not (Test-Path $dir) -and ($r.Output -match 'not listed'))
+  Check 'an archive missing from SHA256SUMS installs nothing' (($r.Code -ne 0) -and -not (Test-Path $dir) -and ($r.Output -match 'not listed'))
   Set-Content -Path (Join-Path $release 'SHA256SUMS') -Value $keep -NoNewline
-  Sign-Sums 'release'
 
   $ast = [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$null, [ref]$null)
   $fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-DownloadFailure' }, $true)
@@ -154,6 +138,10 @@ try {
   $m500 = Get-DownloadFailure 'https://h/a' $serverError
   $mnone = Get-DownloadFailure 'https://h/a' $noResponse
   Check 'a 404 and a 500 are told apart in the download error' (($m404 -match 'not found \(HTTP 404\)') -and ($m500 -match 'HTTP 500') -and ($m500 -notmatch 'not found') -and ($mnone -match 'timed out'))
+
+  $dir = Join-Path $root 'badarch'
+  $r = Invoke-Installer @{ PROCESSOR_ARCHITEW6432 = ''; PROCESSOR_ARCHITECTURE = 'X86' } @('-Version', $version, '-InstallDir', $dir)
+  Check 'an unknown architecture is refused cleanly and installs nothing' (($r.Code -ne 0) -and -not (Test-Path $dir) -and ($r.Output -match 'unsupported architecture'))
 
   $dir = Join-Path $root 'missing'
   $r = Invoke-Installer @{} @('-Version', '1.2.3', '-InstallDir', $dir)

@@ -202,7 +202,7 @@ public class StepConfigSchemaExporter
 
         // Find all sealed records ending in StepConfig in the Workflows namespace
         Assembly sharedAssembly = typeof(StepType).Assembly;
-        Type[] workflowTypes = sharedAssembly.GetTypes()
+        Type[] workflowTypes = sharedAssembly.GetTypes().Concat(typeof(StepCardAttribute).Assembly.GetTypes())
             .Where(t => t.Namespace == typeof(StepConfigSchemaExporter).Namespace
                 && t.Name.EndsWith("StepConfig", StringComparison.Ordinal)
                 && !t.IsInterface)
@@ -219,6 +219,9 @@ public class StepConfigSchemaExporter
                 cache[stepTypeName] = configType;
             }
         }
+
+        cache[nameof(StepType.VideoCompile)] = typeof(RunTimelineStepConfig);
+        cache[nameof(StepType.ResolveRunTimeline)] = typeof(RunTimelineStepConfig);
 
         return cache;
     }

@@ -385,12 +385,12 @@ public class MediaWorkspaceTests
         string mediaPath = scratch.GetPath("source.mp4");
 
         RecordingVideoToolRunner localRunner = FfmpegAnswers();
-        MediaProbeResult local = await new FfprobeMediaProbe(localRunner, Options(scratchRoot.Root), Microsoft.Extensions.Logging.Abstractions.NullLogger<FfprobeMediaProbe>.Instance)
+        MediaProbeResult local = await new FfprobeMediaProbe(localRunner, Options(scratchRoot.Root).Value, Microsoft.Extensions.Logging.Abstractions.NullLogger<FfprobeMediaProbe>.Instance)
             .ProbeAsync(mediaPath, CancellationToken.None);
 
         RecordingVideoToolRunner wsRunner = FfmpegAnswers();
         IMediaWorkspace workspace = LocalMediaWorkspace.Create(scratch, wsRunner);
-        MediaProbeResult remote = await new FfprobeMediaProbe(wsRunner, Options(scratchRoot.Root), Microsoft.Extensions.Logging.Abstractions.NullLogger<FfprobeMediaProbe>.Instance)
+        MediaProbeResult remote = await new FfprobeMediaProbe(wsRunner, Options(scratchRoot.Root).Value, Microsoft.Extensions.Logging.Abstractions.NullLogger<FfprobeMediaProbe>.Instance)
             .ProbeAsync(workspace, "source.mp4", CancellationToken.None);
 
         AssertSameArgv(localRunner, wsRunner);
@@ -405,12 +405,12 @@ public class MediaWorkspaceTests
         string mediaPath = scratch.GetPath("source.mp4");
 
         RecordingVideoToolRunner localRunner = FfmpegAnswers();
-        await new FfmpegSilenceDetector(localRunner, Options(scratchRoot.Root), Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegSilenceDetector>.Instance)
+        await new FfmpegSilenceDetector(localRunner, Options(scratchRoot.Root).Value, Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegSilenceDetector>.Instance)
             .DetectAsync(mediaPath, -30, 0.5, 10.0, CancellationToken.None);
 
         RecordingVideoToolRunner wsRunner = FfmpegAnswers();
         IMediaWorkspace workspace = LocalMediaWorkspace.Create(scratch, wsRunner);
-        await new FfmpegSilenceDetector(wsRunner, Options(scratchRoot.Root), Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegSilenceDetector>.Instance)
+        await new FfmpegSilenceDetector(wsRunner, Options(scratchRoot.Root).Value, Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegSilenceDetector>.Instance)
             .DetectAsync(workspace, "source.mp4", -30, 0.5, 10.0, CancellationToken.None);
 
         AssertSameArgv(localRunner, wsRunner);
@@ -424,12 +424,12 @@ public class MediaWorkspaceTests
         string mediaPath = scratch.GetPath("source.mp4");
 
         RecordingVideoToolRunner localRunner = FfmpegAnswers();
-        await new FfmpegShotDetector(localRunner, Options(scratchRoot.Root), Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegShotDetector>.Instance)
+        await new FfmpegShotDetector(localRunner, Options(scratchRoot.Root).Value, Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegShotDetector>.Instance)
             .DetectShotsAsync(mediaPath, 0.3, 10.0, CancellationToken.None);
 
         RecordingVideoToolRunner wsRunner = FfmpegAnswers();
         IMediaWorkspace workspace = LocalMediaWorkspace.Create(scratch, wsRunner);
-        await new FfmpegShotDetector(wsRunner, Options(scratchRoot.Root), Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegShotDetector>.Instance)
+        await new FfmpegShotDetector(wsRunner, Options(scratchRoot.Root).Value, Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegShotDetector>.Instance)
             .DetectShotsAsync(workspace, "source.mp4", 0.3, 10.0, CancellationToken.None);
 
         AssertSameArgv(localRunner, wsRunner);
@@ -445,13 +445,13 @@ public class MediaWorkspaceTests
         string chunkPath = scratch.GetPath("audio-chunk-0.wav");
 
         RecordingVideoToolRunner localRunner = FfmpegAnswers();
-        FfmpegAudioExtractor localExtractor = new(localRunner, Options(scratchRoot.Root), Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegAudioExtractor>.Instance);
+        FfmpegAudioExtractor localExtractor = new(localRunner, Options(scratchRoot.Root).Value, Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegAudioExtractor>.Instance);
         await localExtractor.ExtractWavAsync(mediaPath, wavPath, CancellationToken.None);
         await localExtractor.ExtractWavRangeAsync(mediaPath, chunkPath, 1.5, 4.5, CancellationToken.None);
 
         RecordingVideoToolRunner wsRunner = FfmpegAnswers();
         IMediaWorkspace workspace = LocalMediaWorkspace.Create(scratch, wsRunner);
-        FfmpegAudioExtractor wsExtractor = new(wsRunner, Options(scratchRoot.Root), Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegAudioExtractor>.Instance);
+        FfmpegAudioExtractor wsExtractor = new(wsRunner, Options(scratchRoot.Root).Value, Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegAudioExtractor>.Instance);
         await wsExtractor.ExtractWavAsync(workspace, "source.mp4", "audio-full.wav", CancellationToken.None);
         await wsExtractor.ExtractWavRangeAsync(workspace, "source.mp4", "audio-chunk-0.wav", 1.5, 4.5, CancellationToken.None);
 
@@ -466,7 +466,7 @@ public class MediaWorkspaceTests
         string mediaPath = scratch.GetPath("source.mp4");
 
         RecordingVideoToolRunner localRunner = FfmpegAnswers();
-        FfmpegFrameGridSampler localSampler = new(localRunner, Options(scratchRoot.Root), Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegFrameGridSampler>.Instance);
+        FfmpegFrameGridSampler localSampler = new(localRunner, Options(scratchRoot.Root).Value, Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegFrameGridSampler>.Instance);
         FrameGridResult localGrid = await localSampler.SampleAsync(
             mediaPath, scratch, 2.0, 4, 3, 10.0, 100, CancellationToken.None);
 
@@ -476,7 +476,7 @@ public class MediaWorkspaceTests
 
         RecordingVideoToolRunner wsRunner = FfmpegAnswers();
         IMediaWorkspace workspace = LocalMediaWorkspace.Create(scratch, wsRunner);
-        FrameGridResult remoteGrid = await new FfmpegFrameGridSampler(wsRunner, Options(scratchRoot.Root), Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegFrameGridSampler>.Instance)
+        FrameGridResult remoteGrid = await new FfmpegFrameGridSampler(wsRunner, Options(scratchRoot.Root).Value, Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegFrameGridSampler>.Instance)
             .SampleAsync(workspace, "source.mp4", 2.0, 4, 3, 10.0, 100, CancellationToken.None);
 
         AssertSameArgv(localRunner, wsRunner);
@@ -494,12 +494,12 @@ public class MediaWorkspaceTests
         string mediaPath = scratch.GetPath("source.mp4");
 
         RecordingVideoToolRunner localRunner = FfmpegAnswers();
-        FrameGridResult localGray = await new FfmpegFrameGridSampler(localRunner, Options(scratchRoot.Root), Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegFrameGridSampler>.Instance)
+        FrameGridResult localGray = await new FfmpegFrameGridSampler(localRunner, Options(scratchRoot.Root).Value, Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegFrameGridSampler>.Instance)
             .SampleGrayAsync(mediaPath, scratch, 2.0, 4, 3, 10.0, 100, CancellationToken.None);
 
         RecordingVideoToolRunner wsRunner = FfmpegAnswers();
         IMediaWorkspace workspace = LocalMediaWorkspace.Create(scratch, wsRunner);
-        FrameGridResult remoteGray = await new FfmpegFrameGridSampler(wsRunner, Options(scratchRoot.Root), Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegFrameGridSampler>.Instance)
+        FrameGridResult remoteGray = await new FfmpegFrameGridSampler(wsRunner, Options(scratchRoot.Root).Value, Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegFrameGridSampler>.Instance)
             .SampleGrayAsync(workspace, "source.mp4", 2.0, 4, 3, 10.0, 100, CancellationToken.None);
 
         // The gray buffer gets a fresh GUID name per pass, so every session path is folded to one
@@ -567,7 +567,7 @@ public class MediaWorkspaceTests
         };
 
         FrameGridResult gray = await new FfmpegFrameGridSampler(
-                runner, Options(scratchRoot.Root), Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegFrameGridSampler>.Instance, guard)
+                runner, Options(scratchRoot.Root).Value, Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegFrameGridSampler>.Instance, guard)
             .SampleGrayAsync(mediaPath, scratch, 2.0, 4, 3, 10.0, 100, CancellationToken.None);
 
         long cap = FfmpegFrameGridSampler.PlanMaxGrayFrames(100);
@@ -598,7 +598,7 @@ public class MediaWorkspaceTests
         };
 
         Func<Task> act = () => new FfmpegFrameGridSampler(
-                runner, Options(scratchRoot.Root), Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegFrameGridSampler>.Instance, guard)
+                runner, Options(scratchRoot.Root).Value, Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegFrameGridSampler>.Instance, guard)
             .SampleGrayAsync(mediaPath, scratch, 2.0, 4, 3, 10.0, 100, CancellationToken.None);
 
         await act.Should().ThrowAsync<Exception>();
@@ -622,14 +622,14 @@ public class MediaWorkspaceTests
         string zoomPath = scratch.GetPath("subject-shot1-zoom.jpg");
 
         RecordingVideoToolRunner localRunner = FfmpegAnswers();
-        FfmpegKeyframeExtractor localExtractor = new(localRunner, Options(scratchRoot.Root), Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegKeyframeExtractor>.Instance);
+        FfmpegKeyframeExtractor localExtractor = new(localRunner, Options(scratchRoot.Root).Value, Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegKeyframeExtractor>.Instance);
         await localExtractor.ExtractKeyframeAsync(mediaPath, framePath, 1.5, 320, CancellationToken.None);
         await localExtractor.ExtractContactSheetAsync(mediaPath, sheetPath, new[] { 1.0, 2.0, 3.0 }, 320, CancellationToken.None);
         await localExtractor.ExtractCroppedKeyframeAsync(mediaPath, zoomPath, 2.5, 0.1, 0.2, 0.3, 0.4, 320, CancellationToken.None);
 
         RecordingVideoToolRunner wsRunner = FfmpegAnswers();
         IMediaWorkspace workspace = LocalMediaWorkspace.Create(scratch, wsRunner);
-        FfmpegKeyframeExtractor wsExtractor = new(wsRunner, Options(scratchRoot.Root), Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegKeyframeExtractor>.Instance);
+        FfmpegKeyframeExtractor wsExtractor = new(wsRunner, Options(scratchRoot.Root).Value, Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegKeyframeExtractor>.Instance);
         await wsExtractor.ExtractKeyframeAsync(workspace, "source.mp4", "keyframe-shot1.jpg", 1.5, 320, CancellationToken.None);
         await wsExtractor.ExtractContactSheetAsync(workspace, "source.mp4", "sheet-shot1.jpg", new[] { 1.0, 2.0, 3.0 }, 320, CancellationToken.None);
         await wsExtractor.ExtractCroppedKeyframeAsync(workspace, "source.mp4", "subject-shot1-zoom.jpg", 2.5, 0.1, 0.2, 0.3, 0.4, 320, CancellationToken.None);
@@ -645,12 +645,12 @@ public class MediaWorkspaceTests
         string mediaPath = scratch.GetPath("source.mp4");
 
         RecordingVideoToolRunner localRunner = FfmpegAnswers();
-        double? localScore = await new FfmpegSharpnessSampler(localRunner, Options(scratchRoot.Root), Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegSharpnessSampler>.Instance)
+        double? localScore = await new FfmpegSharpnessSampler(localRunner, Options(scratchRoot.Root).Value, Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegSharpnessSampler>.Instance)
             .MeasureAsync(mediaPath, scratch, "sharp-shot1.gray", 1.5, 8, CancellationToken.None);
 
         RecordingVideoToolRunner wsRunner = FfmpegAnswers();
         IMediaWorkspace workspace = LocalMediaWorkspace.Create(scratch, wsRunner);
-        double? remoteScore = await new FfmpegSharpnessSampler(wsRunner, Options(scratchRoot.Root), Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegSharpnessSampler>.Instance)
+        double? remoteScore = await new FfmpegSharpnessSampler(wsRunner, Options(scratchRoot.Root).Value, Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegSharpnessSampler>.Instance)
             .MeasureAsync(workspace, "source.mp4", "sharp-shot1.gray", 1.5, 8, CancellationToken.None);
 
         AssertSameArgv(localRunner, wsRunner);
@@ -669,7 +669,7 @@ public class MediaWorkspaceTests
         };
         IMediaWorkspace workspace = LocalMediaWorkspace.Create(scratch, runner);
 
-        double? score = await new FfmpegSharpnessSampler(runner, Options(scratchRoot.Root), Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegSharpnessSampler>.Instance)
+        double? score = await new FfmpegSharpnessSampler(runner, Options(scratchRoot.Root).Value, Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegSharpnessSampler>.Instance)
             .MeasureAsync(workspace, "source.mp4", "missing.gray", 1.5, 8, CancellationToken.None);
 
         score.Should().BeNull();

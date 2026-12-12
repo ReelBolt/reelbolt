@@ -13,7 +13,7 @@ import (
 // so that the runtime check does not decide the answer for them.
 func capable() RuntimeView {
 	return RuntimeView{
-		JobTypes:      []string{protocol.JobVideoCompile},
+		JobTypes:      []string{protocol.JobMediaProcess},
 		FfmpegVersion: "7.1",
 		Slots:         1,
 	}
@@ -241,7 +241,7 @@ func TestAScheduleHoldDoesNotClaimResumeWouldFixIt(t *testing.T) {
 // not depend on a clock it was not given.
 func TestRebuildWithoutChangeIsStable(t *testing.T) {
 	in := base()
-	in.Jobs = []Job{{ID: "j1", Type: protocol.JobVideoCompile, Started: in.Now.Add(-time.Minute), Ended: in.Now.Add(-30 * time.Second)}}
+	in.Jobs = []Job{{ID: "j1", Type: protocol.JobMediaProcess, Started: in.Now.Add(-time.Minute), Ended: in.Now.Add(-30 * time.Second)}}
 	a := Build(in)
 	b := Build(in)
 	if !sameView(a, b) {

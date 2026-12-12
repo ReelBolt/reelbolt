@@ -21,7 +21,7 @@ public class ReframePlannerTests
     private static readonly VideoAnalysisMedia Landscape = new(10, 30, 1, 1920, 1080);
     private static readonly VideoAnalysisMedia Vertical = new(10, 30, 1, 1080, 1920);
 
-    private static VideoCompileStepConfig Config(
+    private static RunTimelineStepConfig Config(
         VideoOutputFit fit = VideoOutputFit.Crop,
         VideoOutputFormat format = VideoOutputFormat.Vertical,
         IReadOnlyDictionary<int, VideoOutputFit>? sourceFits = null,
@@ -50,15 +50,15 @@ public class ReframePlannerTests
         new(id, start, end, SourceIndex: source, Subject: subject,
             Caption: new VideoShotCaption(id, "s", [], "", "", "", "Wide", "", [], [], "Unknown", "", "", "", []));
 
-    private static VideoCompileStepExecutor.ResolvedSpan Span(int source, double start, double end) =>
+    private static ResolvedSpan Span(int source, double start, double end) =>
         new(start, end, start, end, (long)(start * 30), (long)(end * 30), source, ["x"]);
 
-    private static SourceFitPlan Fits(VideoCompileStepConfig config, VideoAnalysisArtifact artifact, IReadOnlyList<VideoCompileStepExecutor.ResolvedSpan> spans) =>
+    private static SourceFitPlan Fits(RunTimelineStepConfig config, VideoAnalysisArtifact artifact, IReadOnlyList<ResolvedSpan> spans) =>
         SourceFitPlanner.Plan(config, artifact, spans.Select(s => (s.SourceIndex, s.SnappedStart, s.SnappedEnd)).ToList(),
             idx => artifact.Sources!.Single(s => s.SourceIndex == idx).Media, Vertical, fixedFormat: true);
 
     private static ReframePlan Plan(
-        VideoCompileStepConfig config, VideoAnalysisArtifact artifact, IReadOnlyList<VideoCompileStepExecutor.ResolvedSpan> spans,
+        RunTimelineStepConfig config, VideoAnalysisArtifact artifact, IReadOnlyList<ResolvedSpan> spans,
         IReadOnlyList<VideoReframe>? reframes = null, IReadOnlyList<ReframeClamp>? clamps = null) =>
         ReframePlanner.Build(config, reframes ?? [], clamps ?? [], artifact, spans,
             idx => artifact.Sources!.Single(s => s.SourceIndex == idx).Media, Vertical, Fits(config, artifact, spans), _ => false);
@@ -135,7 +135,7 @@ public class ReframePlannerTests
         VideoAnalysisArtifact artifact = Artifact(
             [ReadShot("s0", 0, 0, 4), Shot("s1", 0, 4, 8, "Launch day", "  ")],
             (0, Landscape, false));
-        List<VideoCompileStepExecutor.ResolvedSpan> spans = [Span(0, 0, 4), Span(0, 4, 8)];
+        List<ResolvedSpan> spans = [Span(0, 0, 4), Span(0, 4, 8)];
 
         ReframePlan plan = Plan(Config(VideoOutputFit.Subject), artifact, spans);
 
@@ -153,7 +153,7 @@ public class ReframePlannerTests
     public void A_padded_span_carries_the_uniform_scale_that_puts_it_in_the_safe_box()
     {
         VideoAnalysisArtifact artifact = Artifact([Shot("s0", 0, 0, 10, "Title")], (0, Landscape, false));
-        List<VideoCompileStepExecutor.ResolvedSpan> spans = [Span(0, 0, 4)];
+        List<ResolvedSpan> spans = [Span(0, 0, 4)];
 
         ReframePlan plan = Plan(Config(VideoOutputFit.Subject, safeArea: 0.1), artifact, spans);
 
@@ -167,7 +167,7 @@ public class ReframePlannerTests
     public void Every_span_of_a_designed_composition_is_text_bearing()
     {
         VideoAnalysisArtifact artifact = Artifact([Shot("s0", 0, 0, 10)], (0, Landscape, true));
-        List<VideoCompileStepExecutor.ResolvedSpan> spans = [Span(0, 0, 4)];
+        List<ResolvedSpan> spans = [Span(0, 0, 4)];
 
         ReframePlan plan = Plan(Config(VideoOutputFit.Subject), artifact, spans);
 
@@ -180,7 +180,7 @@ public class ReframePlannerTests
     {
         VideoAnalysisArtifact text = Artifact([Shot("s0", 0, 0, 10, "Title")], (0, Landscape, false));
         VideoAnalysisArtifact sameShape = Artifact([Shot("s0", 0, 0, 10, "Title")], (0, Vertical, false));
-        List<VideoCompileStepExecutor.ResolvedSpan> spans = [Span(0, 0, 4)];
+        List<ResolvedSpan> spans = [Span(0, 0, 4)];
 
         Plan(Config(VideoOutputFit.Subject, safeArea: 0), text, spans).SafePads(spans[0]).Should().BeFalse();
         Plan(Config(VideoOutputFit.Crop), text, spans).SafePads(spans[0]).Should().BeFalse();
@@ -194,7 +194,7 @@ public class ReframePlannerTests
     {
         // No caption (never captioned) and no Subject box (no SubjectLabel / LocateSubjects): a blind centre crop could cut text.
         VideoAnalysisArtifact artifact = Artifact([Shot("s0", 0, 0, 10)], (0, Landscape, false));
-        List<VideoCompileStepExecutor.ResolvedSpan> spans = [Span(0, 0, 4)];
+        List<ResolvedSpan> spans = [Span(0, 0, 4)];
 
         ReframePlan plan = Plan(Config(VideoOutputFit.Subject), artifact, spans);
 
@@ -208,7 +208,7 @@ public class ReframePlannerTests
         VideoAnalysisArtifact artifact = Artifact(
             [new VideoAnalysisShot("s0", 0, 10, SourceIndex: 0, Subject: new VideoAnalysisRect(0.4, 0.4, 0.2, 0.2))],
             (0, Landscape, false));
-        List<VideoCompileStepExecutor.ResolvedSpan> spans = [Span(0, 0, 4)];
+        List<ResolvedSpan> spans = [Span(0, 0, 4)];
 
         Plan(Config(VideoOutputFit.Subject), artifact, spans).SafePads(spans[0]).Should().BeFalse();
     }
@@ -224,7 +224,7 @@ public class ReframePlannerTests
         VideoAnalysisArtifact artifact = Artifact(
             [Shot("s0", 0, 0, 4), Shot("s1", 0, 4, 8, "Launch day")],
             (0, Landscape, false));
-        List<VideoCompileStepExecutor.ResolvedSpan> spans = [Span(0, 0, 4), Span(0, 4, 8)];
+        List<ResolvedSpan> spans = [Span(0, 0, 4), Span(0, 4, 8)];
         VideoReframe reframe = new(0, 0, null, [new ReframeKeyframe(0, 1, 0.3, 0.5)]) { Anchor = anchor };
 
         ReframePlan plan = Plan(Config(VideoOutputFit.Subject), artifact, spans, [reframe]);
@@ -245,7 +245,7 @@ public class ReframePlannerTests
     public void Only_the_spans_a_reframe_covers_yield_the_safe_area()
     {
         VideoAnalysisArtifact artifact = Artifact([Shot("s0", 0, 0, 10, "Title")], (0, Landscape, false));
-        List<VideoCompileStepExecutor.ResolvedSpan> spans = [Span(0, 0, 3), Span(0, 6, 9)];
+        List<ResolvedSpan> spans = [Span(0, 0, 3), Span(0, 6, 9)];
         VideoReframe reframe = new(0, 0, 4, [new ReframeKeyframe(0, 2, 0.5, 0.5)]);
 
         ReframePlan plan = Plan(Config(VideoOutputFit.Subject), artifact, spans, [reframe]);
@@ -282,7 +282,7 @@ public class ReframePlannerTests
     public void A_safe_padded_span_maps_geometry_through_the_inset_pad()
     {
         VideoAnalysisArtifact artifact = Artifact([Shot("s0", 0, 0, 10, "Title")], (0, Landscape, false));
-        List<VideoCompileStepExecutor.ResolvedSpan> spans = [Span(0, 2, 4)];
+        List<ResolvedSpan> spans = [Span(0, 2, 4)];
         ReframePlan plan = Plan(Config(VideoOutputFit.Subject), artifact, spans);
         var cover = SourceCanvasFit.For(Landscape, Vertical, cover: true);
 
@@ -302,7 +302,7 @@ public class ReframePlannerTests
     public void A_reframe_is_reported_with_the_spans_it_applies_to_and_its_clamps()
     {
         VideoAnalysisArtifact artifact = Artifact([Shot("s0", 0, 0, 10), Shot("s1", 1, 0, 10)], (0, Landscape, false), (1, Landscape, false));
-        List<VideoCompileStepExecutor.ResolvedSpan> spans = [Span(0, 0, 2), Span(1, 0, 3), Span(0, 5, 7)];
+        List<ResolvedSpan> spans = [Span(0, 0, 2), Span(1, 0, 3), Span(0, 5, 7)];
         VideoReframe applied = new(0, 1, 6, [new ReframeKeyframe(0, 2, 0.25)]);
         VideoReframe unused = new(1, 5, null, [new ReframeKeyframe(0, 2)]);
 
@@ -333,7 +333,7 @@ public class ReframePlannerTests
     public void Nothing_configured_is_a_plan_that_changes_nothing()
     {
         VideoAnalysisArtifact artifact = Artifact([Shot("s0", 0, 0, 10)], (0, Landscape, false));
-        List<VideoCompileStepExecutor.ResolvedSpan> spans = [Span(0, 0, 2)];
+        List<ResolvedSpan> spans = [Span(0, 0, 2)];
 
         ReframePlan plan = Plan(Config(), artifact, spans);
 

@@ -9,7 +9,7 @@ using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
-using ResolvedSpan = VideoCompileStepExecutor.ResolvedSpan;
+using ResolvedSpan = ResolvedSpan;
 
 /// <summary>
 /// T-110: <c>e{n}</c> event anchors — built from render event sidecars at analysis (source and insert
@@ -189,6 +189,6 @@ public class RenderEventAnchorsTests
             RenderEvents: [new VideoAnalysisRenderEvent("e0", "row", "Row", 30, 1, SourceIndex: 0)],
             OfferedEventIds: ["e0"]);
 
-        VideoCompileStepExecutor.BuildIdTimeIndex(artifact).Should().NotContainKey("e0");
+        RunTimelinePlanner.BuildIdTimeIndex(artifact).Should().NotContainKey("e0");
     }
 }

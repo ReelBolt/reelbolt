@@ -44,6 +44,7 @@ public static class StepRenumbering
         "memberStepOrders",
         "designFallbackStepOrders",
         "productFallbackStepOrders",
+        "scopeStepOrders",
     };
 
     /// <summary>The config members (matched without regard to case) whose object keys are the orders of steps (a station's use count by step order).</summary>
@@ -61,7 +62,7 @@ public static class StepRenumbering
         (nameof(WorkflowStep.InputMappingJson), s => s.InputMappingJson, (s, v) => s.InputMappingJson = v),
         (nameof(WorkflowStep.ExtractConfigJson), s => s.ExtractConfigJson, (s, v) => s.ExtractConfigJson = v),
         (nameof(WorkflowStep.VideoAnalyzeConfigJson), s => s.VideoAnalyzeConfigJson, (s, v) => s.VideoAnalyzeConfigJson = v),
-        (nameof(WorkflowStep.VideoCompileConfigJson), s => s.VideoCompileConfigJson, (s, v) => s.VideoCompileConfigJson = v),
+        (nameof(WorkflowStep.PlanConfigJson), s => s.PlanConfigJson, (s, v) => s.PlanConfigJson = v),
         (nameof(WorkflowStep.VideoGenerateConfigJson), s => s.VideoGenerateConfigJson, (s, v) => s.VideoGenerateConfigJson = v),
         (nameof(WorkflowStep.EditRoomConfigJson), s => s.EditRoomConfigJson, (s, v) => s.EditRoomConfigJson = v),
         (nameof(WorkflowStep.GraphicsRoomConfigJson), s => s.GraphicsRoomConfigJson, (s, v) => s.GraphicsRoomConfigJson = v),

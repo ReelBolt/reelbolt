@@ -10,7 +10,7 @@ public enum StepCacheMode
 {
     /// <summary>
     /// Defer to the built-in policy: cacheable for deterministic step types (Extract,
-    /// VideoAnalyze, VideoCompile, EditRoom, ColorGradeRoom) and for Agent steps whose granted
+    /// VideoAnalyze, render plan, EditRoom, ColorGradeRoom) and for Agent steps whose granted
     /// tools carry no state-mutating side effect outside their own output (no ProjectWrite, no
     /// SandboxAuthoring, no SandboxRender). Never cacheable for GraphicsRoom, ReviewLoop,
     /// Conditional, ForEach, or Parallel.

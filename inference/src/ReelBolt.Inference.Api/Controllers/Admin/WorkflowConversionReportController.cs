@@ -28,15 +28,14 @@ public sealed record ApplyWorkflowConversionResponse(bool DryRun, IReadOnlyList<
 /// Platform-admin tooling for the new engine (<see cref="NewEngine"/>). The report says, for every saved workflow that makes a film outside the run
 /// timeline, whether the new engine can make it and, if not, which steps stop it, each with a code. The apply path writes a NEW workflow definition
 /// (the original is never edited or deleted) and records it in <c>admin_audit_events</c>. It is a dry run unless <c>confirm</c> is true.
-/// Both answer 404 while <c>ENGINE_TIMELINE_RENDER_ENABLED</c> is off. Routed under <c>/api/v1/platform</c>.
-/// The copy is named "... (new engine)" and keeps its source's recipe key. It is made to be used with the switch on: once the switch is turned
-/// off again, a run of the copy is refused at start with <see cref="NewEngine.OffCode"/>. A source is converted once: a second confirmed apply
+/// Routed under <c>/api/v1/platform</c>.
+/// The copy is named "... (new engine)" and keeps its source's recipe key. A source is converted once: a second confirmed apply
 /// is refused with <see cref="AlreadyConvertedCode"/>, naming the copy the audit row links to.
 /// </summary>
 [ApiController]
 [Route("api/v1/platform/workflow-conversion")]
 [Authorize]
-public class WorkflowConversionReportController(InferenceApiDbContext db, ICurrentUser currentUser, IConfiguration configuration) : ControllerBase
+public class WorkflowConversionReportController(InferenceApiDbContext db, ICurrentUser currentUser) : ControllerBase
 {
     public const string AuditAction = "workflow.convert_new_engine";
     public const string AlreadyConvertedCode = "ALREADY_CONVERTED";
@@ -46,7 +45,6 @@ public class WorkflowConversionReportController(InferenceApiDbContext db, ICurre
     [HttpGet("report")]
     public async Task<ActionResult<WorkflowConversionReportResponse>> Report(CancellationToken ct)
     {
-        if (!NewEngine.IsEnabled(configuration)) return NotFound();
         if (!currentUser.IsPlatformAdmin) return Forbid();
 
         List<WorkflowDefinition> workflows = await db.WorkflowDefinitions.IgnoreQueryFilters().AsNoTracking()
@@ -77,7 +75,6 @@ public class WorkflowConversionReportController(InferenceApiDbContext db, ICurre
     [HttpPost("apply")]
     public async Task<ActionResult<ApplyWorkflowConversionResponse>> Apply(ApplyWorkflowConversionRequest request, CancellationToken ct)
     {
-        if (!NewEngine.IsEnabled(configuration)) return NotFound();
         if (!currentUser.IsPlatformAdmin) return Forbid();
         if (request.WorkflowIds is not { Count: > 0 } ids)
             return BadRequest(new { message = "workflowIds must list at least one workflow." });

@@ -67,9 +67,9 @@ public class SeamManyParityRealFfmpegTests : IDisposable
 
     private (string File, double[] SeamMiddles, double[] SpanMiddles, OutputTimeline Timeline) Compile(int fps, double overlap)
     {
-        VideoCompileStepExecutor.ResolvedSpan[] spans =
+        ResolvedSpan[] spans =
         [
-            .. Enumerable.Range(0, Spans).Select(i => new VideoCompileStepExecutor.ResolvedSpan(
+            .. Enumerable.Range(0, Spans).Select(i => new ResolvedSpan(
                 Window(i).Start, Window(i).End, Window(i).Start, Window(i).End, (long)Math.Round(Window(i).Start * fps), (long)Math.Round(Window(i).End * fps), OriginKeepFromIds: [$"s{i}"]))
         ];
         SeamPlan[] seams = [.. Enumerable.Range(0, Spans - 1).Select(i => new SeamPlan(i, SeamTreatment.Dissolve, overlap, overlap, "fade", 0, "test"))];
@@ -104,7 +104,7 @@ public class SeamManyParityRealFfmpegTests : IDisposable
         EditTimeline document = fold.Document with { Name = "many" };
 
         Dictionary<AssetRef, LocalAsset> assets = new() { [Film] = new LocalAsset(Source(fps), "film|1", new MediaProbeResult(Spans * Stretch, fps, 1, 160, 90, "h264", "aac", 48000)) };
-        FfmpegVideoToolRunner runner = new(Options.Create(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 240 }),
+        FfmpegVideoToolRunner runner = new(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 240 },
             NullLogger<FfmpegVideoToolRunner>.Instance);
         string output = Path.Combine(_work, "out-" + Guid.NewGuid().ToString("N") + ".mp4");
         TimelineRenderEnvironment env = new(runner, Path.Combine(_work, "scratch-" + Guid.NewGuid().ToString("N")), "/fonts/missing.ttf", TimeSpan.FromMinutes(4), 2, NullRegionCache.Instance, ProjectId)

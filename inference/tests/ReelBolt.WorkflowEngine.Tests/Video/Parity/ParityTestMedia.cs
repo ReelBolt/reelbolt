@@ -106,6 +106,7 @@ public sealed class ParityRealClipFactAttribute : ParityFfmpegFactAttribute
 {
     public ParityRealClipFactAttribute()
     {
+        Skip ??= X264Host.Missing;
         if (Skip is null && ParityTestMedia.CorpusClip() is null)
         {
             Skip = "the corpus clip c04 is not on this machine (set PARITY_CORPUS_MEDIA to the directory that holds it)";

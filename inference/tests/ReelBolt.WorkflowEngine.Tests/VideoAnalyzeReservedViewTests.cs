@@ -145,7 +145,7 @@ public partial class VideoAnalyzeStepExecutorTests
 
         // A keep on the last phrase of the film resolves in the compile's id index.
         VideoAnalysisArtifact artifact = ReelBolt.Shared.Workflows.VideoEvents.VideoEventReader.Parse(_lastArtifactJson!)!;
-        var idTimes = ReelBolt.WorkflowEngine.Execution.StepExecutors.VideoCompileStepExecutor.BuildIdTimeIndex(artifact);
+        var idTimes = ReelBolt.WorkflowEngine.Execution.StepExecutors.RunTimelinePlanner.BuildIdTimeIndex(artifact);
         string lastPhrase = view["outline"]!["phrases"]!.AsArray().Last()!["ids"]!.GetValue<string>();
         foreach (string id in lastPhrase.Split('-'))
             idTimes.Should().ContainKey(id);

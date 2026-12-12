@@ -9,6 +9,7 @@ using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.Apps;
 using Xunit;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
@@ -25,18 +26,17 @@ public class TimelineRenderBranchRendersEditionOracleTests
     private static bool IsJson(string text) => text.TrimStart().StartsWith('{') || text.TrimStart().StartsWith('[');
 
     [Theory]
-    [InlineData(VideoAppTemplates.LanguagesKey, VideoAppTemplates.LanguagesTimelineKey)]
-    [InlineData(VideoAppTemplates.EditMyVideoKey, VideoAppTemplates.EditMyVideoTimelineKey)]
-    [InlineData(VideoAppTemplates.EffectsOnAClipKey, VideoAppTemplates.EffectsOnAClipTimelineKey)]
+    [InlineData(VideoAppTemplates.LanguagesKey, VideoAppTemplates.LanguagesKey)]
+    [InlineData(VideoAppTemplates.EditMyVideoKey, VideoAppTemplates.EditMyVideoKey)]
+    [InlineData(VideoAppTemplates.EffectsOnAClipKey, VideoAppTemplates.EffectsOnAClipKey)]
     public void Applying_a_covered_app_gives_the_catalogues_own_timeline_edition_field_for_field(string key, string editionKey)
     {
         List<WorkflowStep> run = RecipeSteps.Of(key);
         NewEngine.Assessment assessment = NewEngine.Assess(key, run);
-        assessment.Supported.Should().BeTrue();
+        assessment.UnreadableConfig.Should().BeFalse();
         NewEngine.Apply(assessment, run, Guid.NewGuid()).Should().BeTrue();
 
-        List<WorkflowStep> edition = RecipeSteps.Of(WorkflowTemplateCatalog.GetEditionByKey(editionKey)!);
-        NewEngine.AddResolveSteps(edition);
+        List<WorkflowStep> edition = RecipeSteps.Current(WorkflowTemplateCatalog.GetByKey(editionKey)!);
 
         run.Select(s => s.StepType).Should().Equal(edition.Select(s => s.StepType));
         run.Select(s => s.StepOrder).Should().Equal(edition.Select(s => s.StepOrder));

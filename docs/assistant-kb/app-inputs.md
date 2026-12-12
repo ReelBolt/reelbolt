@@ -104,9 +104,9 @@ Generated from the step catalog; do not edit by hand.
 - `@visionModel` (Picture model): whole value (appInputs); type model; a Vision model.
 <!-- bindable:end VideoAnalyze -->
 
-## Settings a field can fill: VideoCompile
+## Settings a field can fill: ResolveRunTimeline
 
-<!-- bindable:begin VideoCompile -->
+<!-- bindable:begin ResolveRunTimeline -->
 Generated from the step catalog; do not edit by hand.
 
 - `enableGraphics` (Titles and callouts): true or false (a switch, or a choice mapping its values).
@@ -129,7 +129,7 @@ Generated from the step catalog; do not edit by hand.
 - `captionSource` (Caption text from): whole value (appInputs); type choice; one of Voiceover, Transcript.
 - `cutOnEvents` (Cut on the action): true or false (a switch, or a choice mapping its values).
 - `enableMotion` (Zooms and camera moves): true or false (a switch, or a choice mapping its values).
-<!-- bindable:end VideoCompile -->
+<!-- bindable:end ResolveRunTimeline -->
 
 ## Settings a field can fill: Voiceover
 

@@ -1,7 +1,7 @@
 import type { T } from '@/i18n/translator';
 import { enLabels, enT, labelOf } from '../i18n-default';
 import workflowsEn from '../../messages/en/workflows.json';
-import type { StepType } from '../types/workflow';
+import { RESOLVE_RUN_TIMELINE_STEP_TYPE, RETIRED_COMPILE_STEP_TYPE, stepCatalogKey, type StepType } from '../types/workflow';
 
 export const STATUS_COLORS: Record<string, string> = {
   Queued: 'gray',
@@ -78,7 +78,7 @@ export function getAgentGroup(agentType: string): string {
   return AGENT_TYPE_GROUP[agentType] || 'Custom';
 }
 
-const STEP_TYPE_KEYS = ['Agent', 'Conditional', 'ForEach', 'ReviewLoop', 'Parallel', 'Extract', 'VideoAnalyze', 'VideoCompile', 'VideoGenerate', 'Voiceover', 'EditRoom', 'GraphicsRoom', 'ColorGradeRoom', 'ThumbnailGenerate', 'Revise', 'DesignGraphic', 'DailiesRoom', 'TimelineRender', 'DesignSystem', 'ExtractFrame', 'AudioGenerate', 'PinInsert', 'AudioCleanup', 'VideoEnhance', 'ImageGenerate'] as const satisfies readonly StepType[];
+const STEP_TYPE_KEYS = ['Agent', 'Conditional', 'ForEach', 'ReviewLoop', 'Parallel', 'Extract', 'VideoAnalyze', RETIRED_COMPILE_STEP_TYPE, RESOLVE_RUN_TIMELINE_STEP_TYPE, 'VideoGenerate', 'Voiceover', 'EditRoom', 'GraphicsRoom', 'ColorGradeRoom', 'ThumbnailGenerate', 'Revise', 'DesignGraphic', 'DailiesRoom', 'TimelineRender', 'DesignSystem', 'ExtractFrame', 'AudioGenerate', 'PinInsert', 'AudioCleanup', 'VideoEnhance', 'ImageGenerate'] as const satisfies readonly StepType[];
 
 /**
  * `libLabels.stepTypes` predates the namespaced `workflows.stepType` catalogue. A step type added
@@ -86,14 +86,17 @@ const STEP_TYPE_KEYS = ['Agent', 'Conditional', 'ForEach', 'ReviewLoop', 'Parall
  * instead of showing a raw key (every pre-existing entry keeps resolving from `libLabels`).
  */
 function stepTypeText(prefix: 'stepTypes' | 'stepTypeDescriptions', keys: readonly StepType[]): Record<StepType, string> {
-  const legacy = enLabels(prefix, keys) as Record<StepType, string>;
+  const legacy = enLabels(prefix, keys.map(stepCatalogKey));
   const field = prefix === 'stepTypes' ? 'label' : 'description';
-  return Object.fromEntries(keys.map((key) => [
-    key,
-    enT.has(`libLabels.${prefix}.${key}`)
-      ? legacy[key]
-      : ((workflowsEn.stepType as Record<string, Record<string, string> | undefined>)[key]?.[field] ?? key),
-  ])) as Record<StepType, string>;
+  return Object.fromEntries(keys.map((key) => {
+    const catalogKey = stepCatalogKey(key);
+    return [
+      key,
+      enT.has(`libLabels.${prefix}.${catalogKey}`)
+        ? legacy[catalogKey]
+        : ((workflowsEn.stepType as Record<string, Record<string, string> | undefined>)[catalogKey]?.[field] ?? key),
+    ];
+  })) as Record<StepType, string>;
 }
 
 /**
@@ -104,12 +107,10 @@ export const STEP_TYPE_LABELS: Record<StepType, string> = stepTypeText('stepType
 
 /** The step type's name in the active language (an unknown type shows as it is). */
 export function stepTypeLabel(t: T, stepType: string): string {
-  return labelOf(t, 'stepTypes', stepType, t.has(`workflows.stepType.${stepType}.label`) ? t(`workflows.stepType.${stepType}.label`) : undefined);
+  const key = stepCatalogKey(stepType);
+  return labelOf(t, 'stepTypes', key, t.has(`workflows.stepType.${key}.label`) ? t(`workflows.stepType.${key}.label`) : undefined);
 }
 
-// Note: 'cyan'/'teal' were the plan's suggested colors for VideoAnalyze/VideoCompile, but both are
-// already taken by ForEach/Parallel in this exact map — picked 'blue'/'indigo' instead so every
-// step type badge in the flowchart builder is visually distinct, not just distinct from Extract.
 export const STEP_TYPE_COLORS: Record<StepType, string> = {
   Agent: 'violet',
   Conditional: 'orange',
@@ -118,7 +119,8 @@ export const STEP_TYPE_COLORS: Record<StepType, string> = {
   Parallel: 'teal',
   Extract: 'grape',
   VideoAnalyze: 'blue',
-  VideoCompile: 'indigo',
+  [RETIRED_COMPILE_STEP_TYPE]: 'gray',
+  [RESOLVE_RUN_TIMELINE_STEP_TYPE]: 'indigo',
   VideoGenerate: 'red',
   Voiceover: 'red',
   EditRoom: 'pink',
@@ -136,8 +138,7 @@ export const STEP_TYPE_COLORS: Record<StepType, string> = {
   DesignGraphic: 'violet',
   // The dailies room judges generated takes; 'grape' is Extract's hue but the two never share a picker row.
   DailiesRoom: 'grape',
-  // The editor's delivery step and VideoCompile's sibling (both turn a decided cut into a file), so
-  // it shares indigo: Mantine's palette has no distinct slot left that reads on a light card.
+  // The editor's delivery step: indigo, a hue no other step type in this map uses.
   TimelineRender: 'indigo',
   // A system-flavoured deterministic step that reads no model; it shares the brand hue the other
   // non-model steps Revise/DesignGraphic use — Mantine's palette has no distinct light-card slot left.
@@ -163,7 +164,8 @@ export const STEP_TYPE_DESCRIPTIONS: Record<StepType, string> = stepTypeText('st
 
 /** The step type's one-line explanation in the active language. */
 export function stepTypeDescription(t: T, stepType: string): string {
-  return labelOf(t, 'stepTypeDescriptions', stepType, t.has(`workflows.stepType.${stepType}.description`) ? t(`workflows.stepType.${stepType}.description`) : undefined);
+  const key = stepCatalogKey(stepType);
+  return labelOf(t, 'stepTypeDescriptions', key, t.has(`workflows.stepType.${key}.description`) ? t(`workflows.stepType.${key}.description`) : undefined);
 }
 
 /**
@@ -172,7 +174,7 @@ export function stepTypeDescription(t: T, stepType: string): string {
  * `Record<StepType, …>` still carries an entry (so a revision run renders like any other), but the
  * add-step picker and the step-type Select both leave these out.
  */
-export const SYSTEM_STEP_TYPES: ReadonlySet<StepType> = new Set<StepType>(['Revise', 'DesignGraphic']);
+export const SYSTEM_STEP_TYPES: ReadonlySet<StepType> = new Set<StepType>(['Revise', 'DesignGraphic', RETIRED_COMPILE_STEP_TYPE, RESOLVE_RUN_TIMELINE_STEP_TYPE]);
 
 /** True for a step type an author may add to a workflow (i.e. not a system step). */
 export function isAuthorableStepType(stepType: StepType): boolean {

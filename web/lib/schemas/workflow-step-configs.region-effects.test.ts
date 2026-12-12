@@ -2,8 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { STEP_CONFIG_SCHEMAS } from './workflow-step-configs';
 import { validateStepConfig } from './schema-form';
 import { createDefaultVideoAnalyzeStepConfig } from '@/components/workflows/VideoAnalyzeStepConfig';
-import { createDefaultVideoCompileStepConfig } from '@/components/workflows/VideoCompileStepConfig';
-import { OBJECT_TRACK_METHODS, REGION_EFFECTS } from '@/lib/types/workflow';
+import { OBJECT_TRACK_METHODS } from '@/lib/types/workflow';
 
 /**
  * prompted-region-effects T-006 — the schema half.
@@ -19,20 +18,6 @@ import { OBJECT_TRACK_METHODS, REGION_EFFECTS } from '@/lib/types/workflow';
 const legacyAnalyzeConfig = (): Record<string, unknown> => {
   const config = { ...(createDefaultVideoAnalyzeStepConfig() as unknown as Record<string, unknown>) };
   delete config.expect;
-  return config;
-};
-
-/** The same for VideoCompile: the factory minus the keys whose $refs are non-nullable objects it emits as null, plus the two fades the schema requires. */
-const legacyCompileConfig = (): Record<string, unknown> => {
-  const config = {
-    ...createDefaultVideoCompileStepConfig(),
-    musicFadeInMs: 1500,
-    musicFadeOutMs: 2500,
-  } as unknown as Record<string, unknown>;
-  delete config.expect;
-  delete config.graphicsPlan;
-  delete config.generatedClips;
-  delete config.takeSelection;
   return config;
 };
 
@@ -128,80 +113,5 @@ describe('VideoAnalyze — tracked objects and the segmentation knobs', () => {
       maxSegmentationObjects: 16,
       segmentationTimeoutSeconds: 3600,
     }).valid).toBe(true);
-  });
-});
-
-describe('VideoCompile — region effects', () => {
-  const schema = STEP_CONFIG_SCHEMAS.VideoCompile;
-  const props = schema.properties as Record<string, Record<string, unknown>>;
-
-  it('spreads the one shared effect list into a closed enum, in the C# order', () => {
-    const items = props.regionEffects.items as {
-      properties: Record<string, Record<string, unknown>>;
-      required: string[];
-    };
-    expect(items.properties.effect.enum).toEqual([...REGION_EFFECTS]);
-    expect(REGION_EFFECTS).toEqual(['Blur', 'Pixelate', 'Highlight', 'Spotlight', 'ColorPop', 'Outline']);
-    expect(items.required).toEqual(['target', 'effect']);
-  });
-
-  it('caps the list at eight entries and bounds every number', () => {
-    const items = props.regionEffects.items as { properties: Record<string, Record<string, unknown>> };
-    expect(props.regionEffects.maxItems).toBe(8);
-    expect(props.regionEffects.type).toEqual(['array', 'null']);
-    expect(items.properties.strength).toMatchObject({ minimum: 0, maximum: 2 });
-    expect(items.properties.featherPx).toMatchObject({ minimum: 0, maximum: 64 });
-    expect(items.properties.opacity).toMatchObject({ minimum: 0, maximum: 1 });
-    expect(items.properties.target.maxLength).toBe(120);
-    expect(items.properties.invert.type).toBe('boolean');
-  });
-
-  it('appends regionEffects last, after the last member master had, and requires nothing', () => {
-    const keys = Object.keys(props);
-    expect(keys[keys.length - 1]).toBe('regionEffects');
-    expect(schema.required).not.toContain('regionEffects');
-  });
-
-  it('still validates a config written before the feature existed, unchanged', () => {
-    const legacy = legacyCompileConfig();
-    expect(legacy).not.toHaveProperty('regionEffects');
-    expect(validateStepConfig('VideoCompile', legacy)).toEqual({ valid: true, errors: [] });
-    expect(legacy).not.toHaveProperty('regionEffects');
-  });
-
-  it('accepts a well-formed list and rejects an unknown effect or a stray bound', () => {
-    const base = legacyCompileConfig();
-    const withEffects = (regionEffects: unknown[]) => validateStepConfig('VideoCompile', { ...base, regionEffects });
-
-    expect(withEffects([{ target: 'g1', effect: 'Blur' }])).toEqual({ valid: true, errors: [] });
-    expect(withEffects([
-      { target: 'speedometer', effect: 'Highlight', invert: false, strength: 1.5, featherPx: 8, opacity: 0.75 },
-      { target: 'g2', effect: 'ColorPop', invert: true },
-    ])).toEqual({ valid: true, errors: [] });
-
-    // An effect the engine does not implement must never validate: the enum is the argv allowlist.
-    expect(withEffects([{ target: 'g1', effect: 'Glow' }]).valid).toBe(false);
-    expect(withEffects([{ target: 'g1', effect: 'blur' }]).valid).toBe(false);
-    // Out-of-range numbers are refused here rather than clamped at render time.
-    expect(withEffects([{ target: 'g1', effect: 'Blur', strength: 2.1 }]).valid).toBe(false);
-    expect(withEffects([{ target: 'g1', effect: 'Blur', strength: -0.1 }]).valid).toBe(false);
-    expect(withEffects([{ target: 'g1', effect: 'Blur', featherPx: 65 }]).valid).toBe(false);
-    expect(withEffects([{ target: 'g1', effect: 'Blur', opacity: 1.1 }]).valid).toBe(false);
-    // The target is a lookup key, and it is never a leaf name.
-    expect(withEffects([{ target: 'x'.repeat(121), effect: 'Blur' }]).valid).toBe(false);
-    // Both members are required: an entry with no object, or no effect, cannot be executed.
-    expect(withEffects([{ effect: 'Blur' }]).valid).toBe(false);
-    expect(withEffects([{ target: 'g1' }]).valid).toBe(false);
-  });
-
-  it('accepts eight entries and refuses a ninth (EFFECT_LIMIT_EXCEEDED, never a silent drop)', () => {
-    const base = legacyCompileConfig();
-    const effects = (count: number) =>
-      Array.from({ length: count }, (_, i) => ({ target: `g${i + 1}`, effect: 'Blur' }));
-
-    expect(validateStepConfig('VideoCompile', { ...base, regionEffects: effects(8) })).toEqual({ valid: true, errors: [] });
-    const nine = validateStepConfig('VideoCompile', { ...base, regionEffects: effects(9) });
-    expect(nine.valid).toBe(false);
-    expect(nine.errors.some((e) => e.path === '/regionEffects')).toBe(true);
   });
 });

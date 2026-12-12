@@ -1,0 +1,143 @@
+using System.Text.Json.Nodes;
+using AwesomeAssertions;
+using ReelBolt.Engine.Host.Rpc;
+using ReelBolt.WorkflowEngine.Services.Video.TimelineRender;
+using Xunit;
+
+namespace ReelBolt.Engine.Host.Tests.Rpc;
+
+public sealed class InitializeValidationTests
+{
+    private static async Task<JsonObject> InitializeWith(string field, JsonNode? value)
+    {
+        await using var harness = new RpcHarness();
+        var parameters = RpcHarness.InitializeParams();
+        parameters[field] = value;
+        return await harness.CallAsync(1, "initialize", parameters);
+    }
+
+    private static void ShouldRefuse(JsonObject response, string field)
+    {
+        response["error"]!["code"]!.GetValue<int>().Should().Be(-32602);
+        response["error"]!["data"]!["code"]!.GetValue<string>().Should().Be("ENGINE_INVALID_PARAMS");
+        response["error"]!["data"]!["field"]!.GetValue<string>().Should().Be(field);
+    }
+
+    [Theory]
+    [InlineData("scratchRoot", "relative/scratch")]
+    [InlineData("fontFile", "relative.ttf")]
+    [InlineData("fontFile", "/definitely/not/here.ttf")]
+    [InlineData("captionFontsDir", "fonts")]
+    [InlineData("captionFontsDir", "/definitely/not/here")]
+    [InlineData("ffmpegPath", "ffmpeg")]
+    [InlineData("ffmpegPath", "/definitely/not/here/ffmpeg")]
+    [InlineData("ffprobePath", "ffprobe")]
+    [InlineData("ffprobePath", "/definitely/not/here/ffprobe")]
+    public async Task A_bad_path_is_refused_with_the_field_name(string field, string value)
+    {
+        ShouldRefuse(await InitializeWith(field, value), field);
+    }
+
+    [Fact]
+    public async Task A_scratch_root_that_is_a_file_is_refused()
+    {
+        ShouldRefuse(await InitializeWith("scratchRoot", RpcFixtures.FontFile), "scratchRoot");
+    }
+
+    [UnixOnlyFact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task A_scratch_root_others_can_write_to_is_refused()
+    {
+        var directory = RpcFixtures.NewDirectory();
+        File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.OtherWrite);
+
+        ShouldRefuse(await InitializeWith("scratchRoot", directory), "scratchRoot");
+    }
+
+    [UnixOnlyFact]
+    public async Task A_scratch_root_owned_by_someone_else_is_refused()
+    {
+        HostPathRules.UserOverride.Value = HostPathRules.Geteuid() + 1;
+        try
+        {
+            ShouldRefuse(await InitializeWith("scratchRoot", RpcFixtures.NewScratchRoot()), "scratchRoot");
+        }
+        finally
+        {
+            HostPathRules.UserOverride.Value = null;
+        }
+    }
+
+    [UnixOnlyFact]
+    public async Task A_scratch_root_that_is_a_symbolic_link_is_refused()
+    {
+        var link = Path.Combine(RpcFixtures.NewDirectory(), "link");
+        Directory.CreateSymbolicLink(link, RpcFixtures.ScratchRoot);
+
+        ShouldRefuse(await InitializeWith("scratchRoot", link), "scratchRoot");
+    }
+
+    [UnixOnlyFact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task A_tool_that_is_not_executable_is_refused()
+    {
+        var file = Path.Combine(RpcFixtures.NewDirectory(), "ffmpeg");
+        File.WriteAllText(file, "#!/bin/sh\n");
+        File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+
+        ShouldRefuse(await InitializeWith("ffmpegPath", file), "ffmpegPath");
+    }
+
+    [UnixOnlyFact]
+    public async Task A_tool_that_is_a_directory_is_refused()
+    {
+        ShouldRefuse(await InitializeWith("ffprobePath", RpcFixtures.FontsDir), "ffprobePath");
+    }
+
+    [Fact]
+    public async Task A_valid_initialize_reports_only_what_works_and_the_real_renderer_version()
+    {
+        await using var harness = new RpcHarness();
+
+        var response = await harness.CallAsync(1, "initialize", RpcHarness.InitializeParams());
+
+        var result = response["result"]!;
+        result["rendererVersion"]!.GetValue<string>().Should().Be(RegionRecipeHasher.RendererVersion);
+        var capabilities = result["capabilities"]!.AsArray().Select(c => c!.GetValue<string>()).ToArray();
+        capabilities.Should().Contain(["timeline.validate", "timeline.applyOps", "job.cancel", "media.probe", "analysis.run", "analysis.pass.silence", "analysis.pass.shots", "analysis.pass.frameGrid", "analysis.pass.beats", "analysis.pass.events", "analysis.pass.chroma", "analysis.pass.feature"]);
+        capabilities.Should().Contain(["render.timeline", "callback.cache.fetch", "callback.cache.store", "callback.text.screen", "notification.progress"]);
+        capabilities.Should().Contain("callback.insert.resolve");
+    }
+
+    [UnixOnlyFact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task A_tool_others_can_write_to_or_in_a_folder_others_can_write_to_is_refused()
+    {
+        var writableTool = Path.Combine(RpcFixtures.NewScratchRoot(), "ffmpeg");
+        File.WriteAllText(writableTool, "#!/bin/sh\n");
+        File.SetUnixFileMode(writableTool, (UnixFileMode)0x1ED | UnixFileMode.OtherWrite);
+        var openFolder = RpcFixtures.NewDirectory();
+        File.SetUnixFileMode(openFolder, (UnixFileMode)0x1FF);
+        var toolInOpenFolder = Path.Combine(openFolder, "ffprobe");
+        File.WriteAllText(toolInOpenFolder, "#!/bin/sh\n");
+        File.SetUnixFileMode(toolInOpenFolder, (UnixFileMode)0x1ED);
+
+        ShouldRefuse(await InitializeWith("ffmpegPath", writableTool), "ffmpegPath");
+        ShouldRefuse(await InitializeWith("ffprobePath", toolInOpenFolder), "ffprobePath");
+    }
+
+    [UnixOnlyFact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task A_font_or_font_folder_others_can_write_to_is_refused()
+    {
+        var fonts = RpcFixtures.NewDirectory();
+        var font = Path.Combine(fonts, "a.ttf");
+        File.WriteAllText(font, "font");
+        File.SetUnixFileMode(font, (UnixFileMode)0x1B4 | UnixFileMode.OtherWrite);
+        var writableFolder = RpcFixtures.NewDirectory();
+        File.SetUnixFileMode(writableFolder, (UnixFileMode)0x1FF);
+
+        ShouldRefuse(await InitializeWith("fontFile", font), "fontFile");
+        ShouldRefuse(await InitializeWith("captionFontsDir", writableFolder), "captionFontsDir");
+    }
+}

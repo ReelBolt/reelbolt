@@ -68,8 +68,8 @@ public static class RecipeInstance
                 nameof(StepType.Voiceover) when step.VoiceoverConfigJson is { } json && (language is not null || brief.Voice?.ProjectVoiceId is not null)
                     => step with { VoiceoverConfigJson = SetIfEmpty(json, ("language", language is null ? null : JsonValue.Create(language)),
                         ("projectVoiceId", brief.Voice?.ProjectVoiceId is { } voice ? JsonValue.Create(voice) : null)) },
-                nameof(StepType.VideoCompile) when step.VideoCompileConfigJson is { } json && brief.LengthSec is { } length
-                    => step with { VideoCompileConfigJson = SetIfEmpty(json, ("targetDurationSec", JsonValue.Create(length))) },
+                nameof(StepType.ResolveRunTimeline) when step.PlanConfigJson is { } json && brief.LengthSec is { } length
+                    => step with { PlanConfigJson = SetIfEmpty(json, ("targetDurationSec", JsonValue.Create(length))) },
                 _ => step,
             }),
         ];

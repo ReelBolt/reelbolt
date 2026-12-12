@@ -28,10 +28,20 @@ public class RunnerSchemaTests
     public void RunnerEnums_AreAppendOnly_InTheDocumentedOrder()
     {
         Enum.GetNames<RunnerKind>().Should().Equal("Desktop", "CloudPool");
-        Enum.GetNames<RunnerJobType>().Should().Equal("RemotionWorkspaceSession", "VideoCompile", "VideoAnalyzeExtract");
+        Enum.GetNames<RunnerJobType>().Should().Equal("RemotionWorkspaceSession", "MediaProcess", "VideoAnalyzeExtract");
         Enum.GetNames<RunnerJobStatus>().Should().Equal(
             "Queued", "Assigned", "Running", "Succeeded", "Failed", "Cancelled", "Expired");
         Enum.GetNames<RunnerJobTarget>().Should().Equal("CloudPool", "OrgRunner");
+    }
+
+    [Fact]
+    public void RunnerJobType_StoresMediaProcessUnderItsExistingRowName_AndReadsBothNames()
+    {
+        Enum.GetValues<RunnerJobType>().Select(RunnerJobTypeStorage.ToStored)
+            .Should().Equal("RemotionWorkspaceSession", nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), "VideoAnalyzeExtract");
+        RunnerJobTypeStorage.FromStored(nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile)).Should().Be(RunnerJobType.MediaProcess);
+        RunnerJobTypeStorage.FromStored("MediaProcess").Should().Be(RunnerJobType.MediaProcess);
+        RunnerJobTypeStorage.FromStored("VideoAnalyzeExtract").Should().Be(RunnerJobType.VideoAnalyzeExtract);
     }
 
     [Fact]
@@ -135,10 +145,10 @@ public class RunnerSchemaTests
             await run($"INSERT INTO workflow_executions (id,workflow_definition_id,project_id,organization_id,status,iteration_count,correlation_id) VALUES ('{exec}','{wf}','{project}','{org}','Queued',0,'c')");
 
             Guid job = Guid.NewGuid();
-            await run($"INSERT INTO runner_jobs (id,idempotency_key,organization_id,execution_id,type,target,status,priority,attempt,max_attempts,lease_epoch,created_at,updated_at) VALUES ('{job}','k1','{org}','{exec}','VideoCompile','CloudPool','Queued',0,0,2,0,now(),now())");
+            await run($"INSERT INTO runner_jobs (id,idempotency_key,organization_id,execution_id,type,target,status,priority,attempt,max_attempts,lease_epoch,created_at,updated_at) VALUES ('{job}','k1','{org}','{exec}','{RunnerJobTypeStorage.StoredMediaProcess}','CloudPool','Queued',0,0,2,0,now(),now())");
             await run($"INSERT INTO runner_sessions (id,job_id,execution_id,runner_id,opened_at) VALUES (gen_random_uuid(),'{job}','{exec}',gen_random_uuid(),now())");
 
-            Func<Task> dupKey = () => run($"INSERT INTO runner_jobs (id,idempotency_key,organization_id,execution_id,type,target,status,priority,attempt,max_attempts,lease_epoch,created_at,updated_at) VALUES (gen_random_uuid(),'k1','{org}','{exec}','VideoCompile','CloudPool','Queued',0,0,2,0,now(),now())");
+            Func<Task> dupKey = () => run($"INSERT INTO runner_jobs (id,idempotency_key,organization_id,execution_id,type,target,status,priority,attempt,max_attempts,lease_epoch,created_at,updated_at) VALUES (gen_random_uuid(),'k1','{org}','{exec}','{RunnerJobTypeStorage.StoredMediaProcess}','CloudPool','Queued',0,0,2,0,now(),now())");
             (await dupKey.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("23505");
 
             // Deleting the execution cascades through jobs to sessions.

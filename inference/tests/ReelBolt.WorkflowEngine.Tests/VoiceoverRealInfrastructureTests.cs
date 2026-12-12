@@ -31,7 +31,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 ///
 /// <para>
 /// <b>Why this file exists.</b> Two defects were fixed late on this branch —
-/// <c>VideoCompileStepExecutor.ResolveVoiceoverAsync</c> (consumer) and the sandbox
+/// <c>RunTimelinePlanner.ResolveVoiceoverAsync</c> (consumer) and the sandbox
 /// <c>StageVoiceoverAudio</c> tool (producer) — and both had requested the WRONG S3 object key, so
 /// every per-line voiceover WAV went missing and the feature silently did nothing end to end. Both
 /// fixes are covered ONLY by mocked-<c>IAmazonS3</c> unit tests that match <c>GetObjectAsync</c> on
@@ -96,7 +96,7 @@ public class VoiceoverRealInfrastructureTests
 
             // This is the *exact* predicate VoiceoverStepExecutor applies after probing a freshly
             // synthesized line before it uploads it, and the exact one
-            // VideoCompileStepExecutor.ResolveVoiceoverAsync applies after downloading it back.
+            // RunTimelinePlanner.ResolveVoiceoverAsync applies after downloading it back.
             // Proving it against REAL synthesized audio is the point of this test: a probe that
             // reports zero duration or a null codec for real speech is what makes a line silently
             // "dropped" end to end.
@@ -123,7 +123,7 @@ public class VoiceoverRealInfrastructureTests
         string artifactName = $"voiceover/{executionId}/vo0.wav";
 
         // The same expression, with the same arguments, that
-        // VideoCompileStepExecutor.ResolveVoiceoverAsync uses to address the line it must download.
+        // RunTimelinePlanner.ResolveVoiceoverAsync uses to address the line it must download.
         // If the two sides ever drift apart again, the round trip below fails here.
         string consumerKey = ProjectFilePath.BuildStorageKey(
             projectId, "agentFiles", directoryPath: null, storageFileName: artifactName);
@@ -240,8 +240,8 @@ public class VoiceoverRealInfrastructureTests
     private static IMediaProbe CreateMediaProbe()
     {
         IOptions<VideoEditingOptions> options = Options.Create(new VideoEditingOptions());
-        FfmpegVideoToolRunner runner = new(options, NullLogger<FfmpegVideoToolRunner>.Instance);
-        return new FfprobeMediaProbe(runner, options, NullLogger<FfprobeMediaProbe>.Instance);
+        FfmpegVideoToolRunner runner = new(options.Value, NullLogger<FfmpegVideoToolRunner>.Instance);
+        return new FfprobeMediaProbe(runner, options.Value, NullLogger<FfprobeMediaProbe>.Instance);
     }
 
     /// <summary>

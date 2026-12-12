@@ -35,17 +35,14 @@ public interface IObjectTrackingService
 public sealed class ObjectTrackingService : IObjectTrackingService
 {
     /// <summary>Overlap (IoU of bounding boxes) above which a new seed is the same object an existing track already follows.</summary>
-    internal const double SameObjectIou = 0.3;
-
-    private const int MaxSampleFrames = 3000;
-    private const long MaxSampleBytes = 600L * 1024 * 1024;
+    internal const double SameObjectIou = FeatureTracking.SameObjectIou;
     private const int LocatorImageWidth = 1280;
     private const int RefineImageWidth = 768;
 
     private readonly IFrameGridSampler _sampler;
     private readonly IKeyframeExtractor _keyframes;
-    private readonly IObjectLocator _locator;
-    private readonly IInferenceProviderResolver _providers;
+    private readonly IObjectLocator? _locator;
+    private readonly IInferenceProviderResolver? _providers;
     private readonly ILogger<ObjectTrackingService> _logger;
 
     public ObjectTrackingService(
@@ -59,6 +56,19 @@ public sealed class ObjectTrackingService : IObjectTrackingService
         _keyframes = keyframes;
         _locator = locator;
         _providers = providers;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// A placed-targets-only service: every target carries its own region, so the Vision provider
+    /// (and the keyframe extractor) is never consulted. The engine binary's seeded feature pass
+    /// uses this so it stays provider-free by construction; a target without a region degrades
+    /// with the ordinary "no Vision provider" reason instead of failing.
+    /// </summary>
+    public ObjectTrackingService(IFrameGridSampler sampler, IKeyframeExtractor keyframes, ILogger<ObjectTrackingService> logger)
+    {
+        _sampler = sampler;
+        _keyframes = keyframes;
         _logger = logger;
     }
 
@@ -91,7 +101,7 @@ public sealed class ObjectTrackingService : IObjectTrackingService
         // high tracking resolution lowers the sample rate instead of overflowing the 2 GB array
         // limit (3000 frames at 1280x720 is 2.8 GB) — which would degrade, and then fail every
         // censor compile behind it.
-        int maxFrames = (int)Math.Clamp(MaxSampleBytes / ((long)w * h), 30, MaxSampleFrames);
+        int maxFrames = FeatureTracking.MaxFrames(w, h);
         FrameGridResult grid = await _sampler.SampleGrayAsync(localVideoPath, scratch, fps, w, h, durationSec, maxFrames, ct);
         var frames = new GrayFrames(grid.PixelData, grid.GridWidth, grid.GridHeight, grid.FrameCount, grid.EffectiveFps);
         if (frames.Count == 0)
@@ -125,7 +135,7 @@ public sealed class ObjectTrackingService : IObjectTrackingService
         List<ObjectTrackTarget> found = targets.Where(t => t.Region is null).ToList();
         if (found.Count > 0)
         {
-            ResolvedInferenceProvider? vision = await _providers.ResolveVisionAsync(config.ObjectVisionProviderId, ct);
+            ResolvedInferenceProvider? vision = _providers is null ? null : await _providers.ResolveVisionAsync(config.ObjectVisionProviderId, ct);
             if (vision is null)
             {
                 degraded = true;
@@ -215,18 +225,17 @@ public sealed class ObjectTrackingService : IObjectTrackingService
         return new ObjectTrackingResult(tracks, seeds.Count, visionCalls, degraded, degradedReason);
     }
 
-    internal const string SamplingStoppedEarlyReason =
-        "the video is longer than its file says, so the objects were followed only up to the point the frame reading stopped";
+    internal const string SamplingStoppedEarlyReason = FeatureTracking.SamplingStoppedEarlyReason;
 
     internal const string NoVisionProviderReason = "no Vision provider is configured to find labelled objects";
 
     internal const string VisionLookupFailedReason = "a vision lookup failed";
 
     /// <summary>The fixed part of <see cref="TrackLimitReason"/>: how a recorded reason is known to be that one.</summary>
-    private const string TrackLimitReasonMark = " sighting(s) were not tracked because MaxObjectTracks (";
+    private const string TrackLimitReasonMark = FeatureTracking.TrackLimitReasonMark;
 
     internal static string TrackLimitReason(int untracked, int maxTracks) =>
-        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{untracked}{TrackLimitReasonMark}{maxTracks}) was reached");
+        FeatureTracking.TrackLimitReason(untracked, maxTracks);
 
     /// <summary>
     /// What to do about a recorded reason, as the last sentence of a refusal that names it. A reason a new run of the
@@ -255,7 +264,7 @@ public sealed class ObjectTrackingService : IObjectTrackingService
     /// an honest file asked for <paramref name="maxSampleFrames"/> stays below that, so a full buffer means frames were left unread.
     /// </summary>
     internal static bool SamplingStoppedEarly(int frameCount, int maxSampleFrames) =>
-        frameCount >= FfmpegFrameGridSampler.PlanMaxGrayFrames(maxSampleFrames);
+        FeatureTracking.SamplingStoppedEarly(frameCount, maxSampleFrames);
 
     /// <summary>
     /// Coarse boxes on the whole frame, then each refined on a zoomed crop around it — vision
@@ -267,7 +276,8 @@ public sealed class ObjectTrackingService : IObjectTrackingService
     {
         string full = scratch.GetPath($"locate-{Guid.NewGuid():N}.jpg");
         await _keyframes.ExtractKeyframeAsync(video, full, at, LocatorImageWidth, ct);
-        IReadOnlyList<LocatedBox> coarse = await _locator.LocateAsync(vision, full, label, ct);
+        IObjectLocator locator = _locator ?? throw new InvalidOperationException("Object location needs a vision locator; this service was built for placed targets only.");
+        IReadOnlyList<LocatedBox> coarse = await locator.LocateAsync(vision, full, label, ct);
         int calls = 1;
 
         var refined = new List<LocatedBox>(coarse.Count);
@@ -278,7 +288,7 @@ public sealed class ObjectTrackingService : IObjectTrackingService
             try
             {
                 await _keyframes.ExtractCroppedKeyframeAsync(video, zoom, at, crop.X0, crop.Y0, crop.Width, crop.Height, RefineImageWidth, ct);
-                IReadOnlyList<LocatedBox> inner = await _locator.LocateAsync(vision, zoom, label, ct);
+                IReadOnlyList<LocatedBox> inner = await locator.LocateAsync(vision, zoom, label, ct);
                 calls++;
                 LocatedBox? best = inner
                     .OrderBy(b => Math.Pow((b.X0 + b.X1) / 2 - 0.5, 2) + Math.Pow((b.Y0 + b.Y1) / 2 - 0.5, 2))
@@ -311,18 +321,8 @@ public sealed class ObjectTrackingService : IObjectTrackingService
     }
 
     /// <summary>0, then every <paramref name="everySec"/>, capped at <paramref name="max"/> lookups spread over the whole clip.</summary>
-    internal static IReadOnlyList<double> DetectionTimes(double durationSec, double everySec, int max)
-    {
-        if (durationSec <= 0)
-            return [0];
-
-        // Every everySec while that fits under the cap; past it, the cap spread evenly instead,
-        // so a long clip is still covered end to end rather than only at its start.
-        int wanted = (int)Math.Floor(durationSec / everySec) + 1;
-        double step = wanted <= max ? everySec : durationSec / max;
-        int count = Math.Min(wanted, max);
-        return Enumerable.Range(0, count).Select(i => Math.Round(i * step, 3)).ToList();
-    }
+    internal static IReadOnlyList<double> DetectionTimes(double durationSec, double everySec, int max) =>
+        FeatureTracking.DetectionTimes(durationSec, everySec, max);
 
     /// <summary>
     /// Does an existing track already follow this seed's object at the seed's frame? Overlap, OR
@@ -331,118 +331,18 @@ public sealed class ObjectTrackingService : IObjectTrackingService
     /// plate start a second and third track — on a real clip those duplicates used up the track
     /// cap and a plate that reappeared later went untracked.
     /// </summary>
-    private static bool Covers(List<TrackedQuad> quads, Seed seed)
-    {
-        TrackedQuad? at = quads.FirstOrDefault(q => q.FrameIndex == seed.Frame);
-        if (at is null)
-            return false;
-        if (Iou(at.Corners, seed.Corners) > SameObjectIou)
-            return true;
-        double cx = seed.Corners.Average(c => c.X), cy = seed.Corners.Average(c => c.Y);
-        return Geometry.PointInPolygon(PlanarTracker.Grow(at.Corners, 0.5), cx, cy);
-    }
+    private static bool Covers(List<TrackedQuad> quads, Seed seed) =>
+        FeatureTracking.Covers(quads, seed.Frame, seed.Corners);
 
-    internal static double Iou((double X, double Y)[] a, (double X, double Y)[] b)
-    {
-        double ax0 = a.Min(p => p.X), ay0 = a.Min(p => p.Y), ax1 = a.Max(p => p.X), ay1 = a.Max(p => p.Y);
-        double bx0 = b.Min(p => p.X), by0 = b.Min(p => p.Y), bx1 = b.Max(p => p.X), by1 = b.Max(p => p.Y);
-        double iw = Math.Max(0, Math.Min(ax1, bx1) - Math.Max(ax0, bx0));
-        double ih = Math.Max(0, Math.Min(ay1, by1) - Math.Max(ay0, by0));
-        double inter = iw * ih;
-        double union = (ax1 - ax0) * (ay1 - ay0) + (bx1 - bx0) * (by1 - by0) - inter;
-        return union <= 0 ? 0 : inter / union;
-    }
+    internal static double Iou((double X, double Y)[] a, (double X, double Y)[] b) =>
+        FeatureTracking.Iou(a, b);
 
     /// <summary>Tracking resolution: the source scaled so its longest side is at most <paramref name="maxSide"/>, even dimensions.</summary>
-    internal static (int Width, int Height) TrackingSize(int sourceWidth, int sourceHeight, int maxSide)
-    {
-        int side = Math.Clamp(maxSide, 320, 1920);
-        double scale = Math.Min(1.0, side / (double)Math.Max(sourceWidth, sourceHeight));
-        int w = Math.Max(16, (int)Math.Round(sourceWidth * scale / 2) * 2);
-        int h = Math.Max(16, (int)Math.Round(sourceHeight * scale / 2) * 2);
-        return (w, h);
-    }
+    internal static (int Width, int Height) TrackingSize(int sourceWidth, int sourceHeight, int maxSide) =>
+        FeatureTracking.TrackingSize(sourceWidth, sourceHeight, maxSide);
 
     /// <summary>One tracker run as an insert-region track, coordinates normalized to the frame.</summary>
     internal static VideoInsertRegionTrack? ToTrack(
-        string label, List<TrackedQuad> quads, VideoInsertTrackTuning tuning, GrayFrames frames, int sourceWidth, int sourceHeight)
-    {
-        if (quads.Count == 0)
-            return null;
-
-        double w = frames.Width, h = frames.Height, fps = frames.Fps;
-        List<TrackedQuad> smoothed = SmoothCorners(quads);
-        var keyframes = smoothed
-            .Select(q => new VideoInsertQuadKeyframe(
-                Math.Round(q.FrameIndex / fps, 4),
-                Math.Round(q.Corners[0].X / w, 5), Math.Round(q.Corners[0].Y / h, 5),
-                Math.Round(q.Corners[1].X / w, 5), Math.Round(q.Corners[1].Y / h, 5),
-                Math.Round(q.Corners[3].X / w, 5), Math.Round(q.Corners[3].Y / h, 5),
-                Math.Round(q.Corners[2].X / w, 5), Math.Round(q.Corners[2].Y / h, 5)))
-            .ToList();
-
-        double meanArea = quads.Average(q => Math.Abs(Geometry.Area(q.Corners)) / (w * h));
-        double sx = sourceWidth / w, sy = sourceHeight / h;
-        double meanAspect = quads.Average(q =>
-        {
-            double top = Dist(q.Corners[0], q.Corners[1], sx, sy), bottom = Dist(q.Corners[3], q.Corners[2], sx, sy);
-            double left = Dist(q.Corners[0], q.Corners[3], sx, sy), right = Dist(q.Corners[1], q.Corners[2], sx, sy);
-            double hh = (left + right) / 2;
-            return hh > 1e-6 ? (top + bottom) / 2 / hh : 1.0;
-        });
-
-        int span = quads[^1].FrameIndex - quads[0].FrameIndex + 1;
-        double coverage = quads.Count / (double)Math.Max(1, span);
-        double confidence = Math.Clamp(coverage * quads.Average(q => q.Confidence), 0, 1);
-
-        return new VideoInsertRegionTrack(
-            Id: string.Empty,
-            ShotId: null,
-            StartSec: Math.Round(quads[0].FrameIndex / fps, 4),
-            EndSec: Math.Round((quads[^1].FrameIndex + 1) / fps, 4),
-            Keyframes: keyframes,
-            Confidence: Math.Round(confidence, 4),
-            MeanAreaRatio: Math.Round(meanArea, 5),
-            MeanAspectRatio: Math.Round(meanAspect, 3),
-            MotionClass: ClassifyMotion(quads, fps, w, h),
-            ColorName: "none",
-            Tuning: tuning,
-            Method: "feature",
-            Label: label);
-
-        static double Dist((double X, double Y) a, (double X, double Y) b, double sx, double sy) =>
-            Math.Sqrt(Math.Pow((a.X - b.X) * sx, 2) + Math.Pow((a.Y - b.Y) * sy, 2));
-    }
-
-    /// <summary>3-frame centred average of each corner — the tracker's per-frame estimates carry sub-pixel jitter a corner pin would show as shimmer.</summary>
-    internal static List<TrackedQuad> SmoothCorners(List<TrackedQuad> quads)
-    {
-        if (quads.Count < 3)
-            return quads;
-        var output = new List<TrackedQuad>(quads.Count);
-        for (int i = 0; i < quads.Count; i++)
-        {
-            int from = Math.Max(0, i - 1), to = Math.Min(quads.Count - 1, i + 1);
-            var corners = new (double X, double Y)[4];
-            for (int c = 0; c < 4; c++)
-            {
-                double x = 0, y = 0;
-                for (int j = from; j <= to; j++)
-                {
-                    x += quads[j].Corners[c].X;
-                    y += quads[j].Corners[c].Y;
-                }
-
-                corners[c] = (x / (to - from + 1), y / (to - from + 1));
-            }
-
-            output.Add(quads[i] with { Corners = corners });
-        }
-
-        return output;
-    }
-
-    /// <summary>The motion word of a track whose corners are in pixels of a <paramref name="w"/> by <paramref name="h"/> frame.</summary>
-    private static string ClassifyMotion(List<TrackedQuad> quads, double fps, double w, double h) =>
-        TrackMotion.Classify(quads.Count, fps, i => (quads[i].Corners.Average(c => c.X), quads[i].Corners.Average(c => c.Y)), w, h);
+        string label, List<TrackedQuad> quads, VideoInsertTrackTuning tuning, GrayFrames frames, int sourceWidth, int sourceHeight) =>
+        FeatureTracking.ToTrack(label, quads, tuning, frames, sourceWidth, sourceHeight);
 }

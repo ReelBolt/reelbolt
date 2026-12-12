@@ -13,9 +13,9 @@ namespace ReelBolt.WorkflowEngine.Services.Video.Timeline;
 /// batches in dispatch order onto the base document, one compile function per action kind (the <c>TimelineFold.*.cs</c>
 /// files, one per family, so parity slices extend them without colliding). Pure and deterministic. Every number comes from
 /// <see cref="ITimelineAnchors"/> (the artifact) or a table in code. A kind with no compile function drops with
-/// <see cref="TimelineDropReason.NoParity"/>; an id the artifact does not know drops with
+/// <see cref="TimelineDropReason.PartMissing"/>; an id the artifact does not know drops with
 /// <see cref="TimelineDropReason.AnchorCutAway"/>; an item that is gone, <see cref="TimelineDropReason.TargetGone"/>; an
-/// edit the primitives refuse, <see cref="TimelineDropReason.ValidatorRefused"/>; a place that is taken,
+/// edit the primitives refuse, <see cref="TimelineDropReason.SettingRejected"/>; a place that is taken,
 /// <see cref="TimelineDropReason.Overlap"/>. Every item it creates has the action's content key as its id
 /// (<see cref="ItemIdOf"/>), stable across refolds.
 /// </summary>
@@ -104,7 +104,7 @@ public sealed partial class TimelineFold(ITimelinePrimitives primitives, ITimeli
                 string key = keys[i];
                 if (!compilers.TryGetValue(action.Kind, out Compiler? compile))
                 {
-                    dropped.Add(new TimelineActionDrop(key, TimelineDropReason.NoParity));
+                    dropped.Add(new TimelineActionDrop(key, TimelineDropReason.PartMissing));
                     continue;
                 }
 
@@ -116,7 +116,7 @@ public sealed partial class TimelineFold(ITimelinePrimitives primitives, ITimeli
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     // One action that cannot compile is one typed drop, never a refused batch.
-                    step = Step.Fail(TimelineDropReason.ValidatorRefused);
+                    step = Step.Fail(TimelineDropReason.SettingRejected);
                 }
 
                 if (step.Document is { } next)
@@ -126,7 +126,7 @@ public sealed partial class TimelineFold(ITimelinePrimitives primitives, ITimeli
                 }
                 else
                 {
-                    dropped.Add(new TimelineActionDrop(key, step.Drop ?? TimelineDropReason.NoParity));
+                    dropped.Add(new TimelineActionDrop(key, step.Drop ?? TimelineDropReason.PartMissing));
                 }
             }
         }
@@ -304,14 +304,14 @@ public sealed partial class TimelineFold(ITimelinePrimitives primitives, ITimeli
 
         string? link = (item as MediaClip)?.LinkId;
         PrimitiveResult removed = primitives.RippleRemove(document, item.Id.ToString());
-        if (removed.Edit is not { } edit) return Step.Fail(TimelineDropReason.ValidatorRefused);
+        if (removed.Edit is not { } edit) return Step.Fail(TimelineDropReason.SettingRejected);
 
         EditTimeline next = edit.Document;
         if (link is not null)
         {
             foreach (Item linked in next.Tracks.SelectMany(t => t.Items).Where(i => i is MediaClip m && m.LinkId == link).ToList())
             {
-                if (primitives.RippleRemove(next, linked.Id.ToString()).Edit is not { } more) return Step.Fail(TimelineDropReason.ValidatorRefused);
+                if (primitives.RippleRemove(next, linked.Id.ToString()).Edit is not { } more) return Step.Fail(TimelineDropReason.SettingRejected);
                 next = more.Document;
             }
         }
@@ -321,5 +321,5 @@ public sealed partial class TimelineFold(ITimelinePrimitives primitives, ITimeli
 
     /// <summary>A primitive's answer as a step: the edited document, or a refused edit as a validator refusal.</summary>
     private static Step Of(PrimitiveResult result) =>
-        result.Edit is { } edit ? Step.Ok(edit.Document) : Step.Fail(TimelineDropReason.ValidatorRefused);
+        result.Edit is { } edit ? Step.Ok(edit.Document) : Step.Fail(TimelineDropReason.SettingRejected);
 }

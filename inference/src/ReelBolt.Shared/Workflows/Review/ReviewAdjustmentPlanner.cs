@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Workflows.ChangeRequests;
 using ReelBolt.Shared.Workflows.Replay;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Shared.Workflows.Review;
 
@@ -190,7 +191,7 @@ public static class ReviewAdjustmentPlanner
                 continue;
             }
 
-            ReviewAdjustableSetting? setting = ReviewAdjustableSettings.Find(step.StepType, p.Setting);
+            ReviewAdjustableSetting? setting = ReviewAdjustableSettings.Find(step, p.Setting);
             if (setting is null)
             {
                 decisions[i] = Refuse($"not on the list of {step.StepType} settings a review may change");
@@ -330,7 +331,7 @@ public static class ReviewAdjustmentPlanner
     public static IReadOnlyList<WorkflowStep> AdjustableSteps(ReviewAdjustmentRequest request) =>
         [.. request.Steps.Where(s =>
             s.StepOrder < request.ReviewStep.StepOrder
-            && (ReviewAdjustableSettings.For(s.StepType).Count > 0 || AcceptsChanges(s)))];
+            && (ReviewAdjustableSettings.For(s).Count > 0 || AcceptsChanges(s)))];
 
     /// <summary>True when <paramref name="step"/> accepts a change request (and so a review's change entries).</summary>
     public static bool AcceptsChanges(WorkflowStep step) =>

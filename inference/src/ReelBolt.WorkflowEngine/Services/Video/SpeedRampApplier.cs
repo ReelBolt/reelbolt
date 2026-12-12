@@ -44,7 +44,7 @@ internal static class SpeedRampApplier
             args.Add("-map"); args.Add("[aout]");
         }
 
-        VideoCompileStepExecutor.AddOutputVideoArgs(args, videoCodec, crf, preset);
+        RunTimelinePlanner.AddOutputVideoArgs(args, videoCodec, crf, preset);
         if (hasAudio)
         {
             args.Add("-c:a"); args.Add(string.Equals(audioCodec, "copy", StringComparison.OrdinalIgnoreCase) ? "aac" : audioCodec);

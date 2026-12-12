@@ -34,16 +34,16 @@ public class TimelineRenderPromoEditionTests
     }
 
     [Theory]
-    [InlineData(TimelineRenderEditions.PromoKey, "lean-context-promo")]
-    [InlineData(TimelineRenderEditions.QuickWinPromoKey, "quick-win-promo")]
-    [InlineData(TimelineRenderEditions.QuickWinPromoDsKey, "quick-win-promo-ds")]
-    [InlineData(TimelineRenderEditions.QuickWinPromoPlatesKey, "quick-win-promo-plates")]
-    [InlineData(TimelineRenderEditions.QuickWinPromoPlatesDsKey, "quick-win-promo-plates-ds")]
+    [InlineData("lean-context-promo", "lean-context-promo")]
+    [InlineData(WorkflowTemplateCatalog.StarterTemplateKey, "quick-win-promo")]
+    [InlineData(WorkflowTemplateCatalog.QuickWinPromoDsTemplateKey, "quick-win-promo-ds")]
+    [InlineData("quick-win-promo-plates", "quick-win-promo-plates")]
+    [InlineData(WorkflowTemplateCatalog.QuickWinPromoPlatesDsTemplateKey, "quick-win-promo-plates-ds")]
     public void The_film_item_of_a_recorded_promo_run_folds_to_one_clip_the_render_step_would_accept(string editionKey, string baseKey)
     {
         // The edition is the base's own steps plus one render of the run timeline, with no compile of its own to encode.
-        WorkflowTemplateDefinition edition = WorkflowTemplateCatalog.GetEditionByKey(editionKey)!;
-        WorkflowTemplateDefinition source = WorkflowTemplateCatalog.GetByKey(baseKey)!;
+        WorkflowTemplateDefinition edition = WorkflowTemplateCatalog.GetByKey(editionKey)!;
+        WorkflowTemplateDefinition source = RecipeSteps.LegacyByKey(baseKey)!;
         Assert.Equal(source.Steps.Count + 1, edition.Steps.Count);
         Assert.Equal(StepType.TimelineRender, edition.Steps[^1].StepType);
         Assert.DoesNotContain(edition.Steps, s => s.StepType == StepType.VideoCompile);

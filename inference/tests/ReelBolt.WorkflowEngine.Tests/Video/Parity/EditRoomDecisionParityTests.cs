@@ -39,7 +39,7 @@ namespace ReelBolt.WorkflowEngine.Tests.Video.Parity;
 /// its decision.
 /// </summary>
 [Collection(VideoFilterProbeCacheCollection.Name)]
-public class EditRoomDecisionParityTests : IDisposable
+public partial class EditRoomDecisionParityTests : IDisposable
 {
     private static readonly Guid ProjectId = Guid.Parse("44444444-4444-4444-8444-444444444444");
     private static readonly Guid FilmFile = Guid.Parse("aaaaaaaa-0000-4000-8000-0000000000e9");
@@ -198,72 +198,6 @@ public class EditRoomDecisionParityTests : IDisposable
 
     private sealed record Resolved(StepExecutionResult Result, IReadOnlyList<AnchorResolvedSpan> Spans, IReadOnlyList<TimelineAction> Actions);
 
-    private static async Task<Resolved> ResolveAsync(string decisionOutput)
-    {
-        VideoAnalysisArtifact artifact = Artifact();
-        var workspace = new Mock<IProjectFileWorkspace>();
-        workspace
-            .Setup(w => w.DownloadStorageKeyToFileAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .Returns<Guid, string, string, long, CancellationToken>((_, _, dest, _, _) =>
-            {
-                File.WriteAllText(dest, JsonSerializer.Serialize(artifact, ConfigJson));
-                return Task.CompletedTask;
-            });
-
-        List<TimelineAction> actions = [];
-        var writer = new Mock<IRunTimelineWriter>();
-        writer.Setup(w => w.EnsureAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns<Guid, string, CancellationToken>((execution, seed, _) => Task.FromResult(new RunTimelineHead(execution, ProjectId, 0, 1, seed)));
-        writer.Setup(w => w.CommitAsync(It.IsAny<TimelineCommitRequest>(), It.IsAny<CancellationToken>()))
-            .Returns<TimelineCommitRequest, CancellationToken>((request, _) =>
-            {
-                actions.AddRange(request.Actions);
-                return Task.FromResult(new TimelineCommitResult(true, TimelineItemKeys.KeysFor(request.Actions), [], 1));
-            });
-
-        var provider = new Mock<IServiceProvider>();
-        provider.Setup(p => p.GetService(typeof(IRunTimelineWriter))).Returns(writer.Object);
-        provider.Setup(p => p.GetService(typeof(ShadowAnchorsRegistry))).Returns(new ShadowAnchorsRegistry());
-        var scope = new Mock<IServiceScope>();
-        scope.Setup(s => s.ServiceProvider).Returns(provider.Object);
-        var factory = new Mock<IServiceScopeFactory>();
-        factory.Setup(f => f.CreateScope()).Returns(scope.Object);
-
-        WorkflowStep step = new()
-        {
-            Id = Guid.NewGuid(),
-            StepOrder = 3,
-            StepType = StepType.ResolveRunTimeline,
-            VideoCompileConfigJson = JsonSerializer.Serialize(
-                new VideoCompileStepConfig(
-                    Version: 1,
-                    Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2),
-                    AnalysisStepOrder: 1,
-                    PrePaddingMs: 0,
-                    PostPaddingMs: 0), ConfigJson)
-        };
-        var context = new StepExecutionContext
-        {
-            Execution = new WorkflowExecution { Id = Guid.NewGuid(), ProjectId = ProjectId },
-            Step = step,
-            AllSteps = [step],
-            AccumulatedOutput = decisionOutput,
-            StepOutputHistory =
-            [
-                new StepOutputHistoryEntry(1, "Analyze", "{}", OutputStorageKey: null, ArtifactStorageKey: VideoCompileReelFeatureTests.AnalysisKey),
-                new StepOutputHistoryEntry(2, "Decision", decisionOutput)
-            ],
-            CurrentStepIndex = 2,
-            IterationCount = 0,
-            CorrelationId = "test",
-            CancellationToken = CancellationToken.None
-        };
-
-        var executor = new ResolveRunTimelineStepExecutor(workspace.Object, factory.Object, NullLogger<ResolveRunTimelineStepExecutor>.Instance);
-        StepExecutionResult result = await executor.ExecuteAsync(context);
-        IReadOnlyList<AnchorResolvedSpan> spans = RunTimelineResolvedSpans.Read(result.Output) ?? [];
-        return new Resolved(result, spans, actions);
-    }
 
     private static string ErrorCode(StepExecutionResult result)
     {
@@ -285,41 +219,7 @@ public class EditRoomDecisionParityTests : IDisposable
 
     private static string SpansJson(IReadOnlyList<AnchorResolvedSpan> spans) => JsonSerializer.Serialize(spans);
 
-    [Fact]
-    public async Task The_same_decision_from_the_room_and_from_a_solo_editor_resolves_to_the_identical_run_timeline()
-    {
-        RoomRun room = BuildRoom(ConfigText(RoomConfig()), newEngine: false, directorDecision: () => TwoShotDecision);
-        StepExecutionResult roomResult = await RunRoom(room);
-        roomResult.Status.Should().Be(StepStatus.Completed, because: roomResult.ErrorDetails ?? roomResult.Output);
 
-        Resolved fromRoom = await ResolveAsync(roomResult.Output);
-        Resolved fromSolo = await ResolveAsync(TwoShotDecision);
-
-        fromRoom.Result.Status.Should().Be(StepStatus.Completed, because: fromRoom.Result.ErrorDetails ?? fromRoom.Result.Output);
-        fromSolo.Result.Status.Should().Be(StepStatus.Completed, because: fromSolo.Result.ErrorDetails ?? fromSolo.Result.Output);
-        ActionsJson(fromRoom.Actions).Should().Be(ActionsJson(fromSolo.Actions), "the room's decision and the solo editor's are the same run timeline");
-        SpansJson(fromRoom.Spans).Should().Be(SpansJson(fromSolo.Spans));
-    }
-
-    [Fact]
-    public async Task The_room_proceeds_as_a_decision_source_on_the_new_engine_and_writes_no_lane_itself()
-    {
-        bool? hostVisible = null;
-        RoomRun room = BuildRoom(ConfigText(RoomConfig()), newEngine: true,
-            directorDecision: () => TwoShotDecision, observedHost: visible => hostVisible = visible);
-        StepExecutionResult result = await RunRoom(room);
-
-        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
-        using (JsonDocument doc = JsonDocument.Parse(result.Output))
-            doc.RootElement.GetProperty("keep").GetArrayLength().Should().Be(2, "the room hands over its structured decision");
-
-        room.Host.Verify(h => h.CommitAsync(It.IsAny<IReadOnlyList<TimelineAction>>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never,
-            "a room is a decision source, never a lane writer");
-
-        Resolved folded = await ResolveAsync(result.Output);
-        folded.Result.Status.Should().Be(StepStatus.Completed, because: folded.Result.ErrorDetails ?? folded.Result.Output);
-        folded.Actions.Should().NotBeEmpty("the fold, not the room, writes the lanes");
-    }
 
     [Fact]
     public async Task The_new_engine_hides_the_timeline_host_from_the_rooms_director_run()
@@ -357,81 +257,9 @@ public class EditRoomDecisionParityTests : IDisposable
         secondResult.Output.Should().Be(firstResult.Output, "the room's decision bytes are deterministic for the same inputs");
     }
 
-    [Fact]
-    public async Task A_room_that_falls_back_to_the_solo_editor_resolves_like_the_solo_editor()
-    {
-        RoomRun room = BuildRoom(ConfigText(RoomConfig(fallback: true)), newEngine: false,
-            chatFault: () => new InvalidOperationException("no chat-capable provider configured"),
-            soloDecision: TwoShotDecision);
-        StepExecutionResult result = await RunRoom(room);
 
-        result.Status.Should().Be(StepStatus.Completed);
-        using (JsonDocument doc = JsonDocument.Parse(result.Output))
-            doc.RootElement.GetProperty("room").GetProperty("degraded").GetBoolean().Should().BeTrue();
 
-        Resolved resolved = await ResolveAsync(result.Output);
-        Resolved solo = await ResolveAsync(TwoShotDecision);
-        resolved.Result.Status.Should().Be(StepStatus.Completed);
-        ActionsJson(resolved.Actions).Should().Be(ActionsJson(solo.Actions));
-    }
 
-    [Fact]
-    public async Task An_empty_decision_is_retried_then_deferred_to_the_solo_editor_and_resolves()
-    {
-        const string empty = """{"keep":[],"editRationale":"nothing","suggestedTitle":"Empty"}""";
-        RoomRun room = BuildRoom(ConfigText(RoomConfig(fallback: true, attempts: 2)), newEngine: false,
-            directorDecision: () => empty, soloDecision: TwoShotDecision);
-        StepExecutionResult result = await RunRoom(room);
-
-        result.Status.Should().Be(StepStatus.Completed);
-        room.Registry.Verify(r => r.GetByType(AgentType.VideoEditDirector, null), Times.Once);
-        using (JsonDocument doc = JsonDocument.Parse(result.Output))
-        {
-            doc.RootElement.GetProperty("room").GetProperty("degraded").GetBoolean().Should().BeTrue();
-            doc.RootElement.GetProperty("room").GetProperty("synthesisAttempts").GetInt32().Should().Be(2, "the empty Keep list is sent back once and deferred after the last attempt");
-        }
-
-        Resolved resolved = await ResolveAsync(result.Output);
-        ActionsJson(resolved.Actions).Should().Be(ActionsJson((await ResolveAsync(TwoShotDecision)).Actions));
-    }
-
-    [Fact]
-    public async Task A_decision_naming_unknown_ids_is_dropped_then_deferred_to_the_solo_editor_and_resolves()
-    {
-        const string unknown = """{"keep":[{"fromId":"zz9","toId":"zz9","reason":"invented"}],"editRationale":"invented","suggestedTitle":"Unknown"}""";
-        RoomRun room = BuildRoom(ConfigText(RoomConfig(fallback: true)), newEngine: false,
-            directorDecision: () => unknown, soloDecision: TwoShotDecision);
-        StepExecutionResult result = await RunRoom(room);
-
-        result.Status.Should().Be(StepStatus.Completed);
-        using (JsonDocument doc = JsonDocument.Parse(result.Output))
-        {
-            doc.RootElement.GetProperty("room").GetProperty("degraded").GetBoolean().Should().BeTrue();
-            doc.RootElement.GetProperty("keep").EnumerateArray()
-                .Select(k => k.GetProperty("fromId").GetString() ?? string.Empty)
-                .Should().NotContain("zz9", "the invented id never reaches the decision or the timeline");
-        }
-
-        Resolved resolved = await ResolveAsync(result.Output);
-        ActionsJson(resolved.Actions).Should().Be(ActionsJson((await ResolveAsync(TwoShotDecision)).Actions));
-    }
-
-    [Fact]
-    public async Task A_failing_room_turn_does_not_kill_the_step_and_still_resolves()
-    {
-        RoomRun room = BuildRoom(ConfigText(RoomConfig(fallback: true)), newEngine: false,
-            chat: () => new FaultingChatClient(),
-            soloDecision: TwoShotDecision);
-        StepExecutionResult result = await RunRoom(room);
-
-        result.Status.Should().Be(StepStatus.Completed);
-        using (JsonDocument doc = JsonDocument.Parse(result.Output))
-            doc.RootElement.GetProperty("room").GetProperty("degraded").GetBoolean().Should().BeTrue();
-
-        Resolved resolved = await ResolveAsync(result.Output);
-        resolved.Result.Status.Should().Be(StepStatus.Completed);
-        ActionsJson(resolved.Actions).Should().Be(ActionsJson((await ResolveAsync(TwoShotDecision)).Actions));
-    }
 
     private static FootageAnchors FoldAnchors(Resolved resolved)
     {
@@ -470,7 +298,7 @@ public class EditRoomDecisionParityTests : IDisposable
     {
         string source = Source();
         Dictionary<AssetRef, LocalAsset> assets = new() { [Film] = new LocalAsset(source, "film|1", new MediaProbeResult(4, 30, 1, 320, 180, "h264", "aac", 48000)) };
-        FfmpegVideoToolRunner runner = new(Options.Create(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }),
+        FfmpegVideoToolRunner runner = new(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 },
             NullLogger<FfmpegVideoToolRunner>.Instance);
         string scratch = Path.Combine(_work, "scratch-" + Guid.NewGuid().ToString("N"));
         string output = Path.Combine(_work, "out-" + Guid.NewGuid().ToString("N") + ".mp4");
@@ -479,33 +307,6 @@ public class EditRoomDecisionParityTests : IDisposable
         return output;
     }
 
-    [Fact]
-    public async Task The_room_and_the_solo_editor_film_identically_with_real_ffmpeg_where_the_picture_changes()
-    {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
-
-        RoomRun room = BuildRoom(ConfigText(RoomConfig()), newEngine: false, directorDecision: () => TwoShotDecision);
-        StepExecutionResult roomResult = await RunRoom(room);
-        roomResult.Status.Should().Be(StepStatus.Completed);
-
-        Resolved fromRoom = await ResolveAsync(roomResult.Output);
-        Resolved fromSolo = await ResolveAsync(TwoShotDecision);
-        fromRoom.Result.Status.Should().Be(StepStatus.Completed, because: fromRoom.Result.ErrorDetails ?? fromRoom.Result.Output);
-
-        double[] times = [0.2, 0.6, 1.2, 1.6];
-        string soloFilm = await RenderFilm(Fold(fromSolo) with { Name = "solo" });
-        string soloFilmAgain = await RenderFilm(Fold(fromSolo) with { Name = "solo" });
-        string roomFilm = await RenderFilm(Fold(fromRoom) with { Name = "room" });
-
-        Seen solo = Look(soloFilm, times), soloAgain = Look(soloFilmAgain, times), fromTheRoom = Look(roomFilm, times);
-        (double basePicture, double baseSound, double baseLength) = Gap(solo, soloAgain);
-        (double picture, double sound, double length) = Gap(fromTheRoom, solo);
-
-        picture.Should().BeLessThanOrEqualTo(basePicture + 0.01, $"the two-compile baseline is {basePicture:0.0}; the room's film matches it");
-        sound.Should().BeLessThanOrEqualTo(baseSound + 0.01, $"the two-compile baseline is {baseSound:0.0}");
-        length.Should().BeLessThanOrEqualTo(baseLength + 0.01, "the room's film is as long as the solo editor's");
-        Math.Abs(solo.Picture[0][0] - solo.Picture[2][0]).Should().BeGreaterThan(8, "the kept spans cut from one source stretch to another: the picture changes");
-    }
 
     private sealed class ProseChatClient(string text) : IChatClient
     {

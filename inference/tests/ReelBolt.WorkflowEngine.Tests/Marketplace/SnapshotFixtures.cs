@@ -50,7 +50,7 @@ internal static class SnapshotFixtures
                     : null,
                 ExtractConfigJson = s.ExtractConfigJson,
                 VideoAnalyzeConfigJson = s.VideoAnalyzeConfigJson,
-                VideoCompileConfigJson = s.VideoCompileConfigJson,
+                PlanConfigJson = s.PlanConfigJson,
                 EditRoomConfigJson = s.EditRoomConfigJson,
                 GraphicsRoomConfigJson = s.GraphicsRoomConfigJson,
                 ColorGradeRoomConfigJson = s.ColorGradeRoomConfigJson,

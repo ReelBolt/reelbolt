@@ -70,7 +70,6 @@ function createVideoAnalyzeStep(): StepData {
       version: 1,
       source: { kind: 'ProjectFile', projectFileId: null, stepOrder: null },
     } as StepData['videoAnalyzeConfig'],
-    videoCompileConfig: null,
     thumbnailGenerateConfig: null,
     videoGenerateConfig: null,
     voiceoverConfig: null,
@@ -146,5 +145,20 @@ describe('StepConfigSheet projectId wiring to the VideoAnalyze file picker', () 
     expect(useProjectFilesSpy).toHaveBeenCalledWith('');
     expect(screen.getByText('This project has no matching files')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Choose' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('StepConfigSheet with a stored compile step', () => {
+  it('shows the runnable notice instead of a form, and no refusal wording', () => {
+    const step = { ...createVideoAnalyzeStep(), stepType: 'VideoCompile' as StepData['stepType'], videoAnalyzeConfig: null };
+    render(
+      <MantineProvider>
+        <StepConfigSheet step={step} opened onClose={vi.fn()} onChange={vi.fn()} projectId={PROJECT_ID} />
+      </MantineProvider>,
+    );
+
+    const notice = screen.getByTestId('retired-step-notice');
+    expect(notice.textContent).toContain('runs as usual');
+    expect(notice.textContent).not.toMatch(/cannot be edited or run/);
   });
 });

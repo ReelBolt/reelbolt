@@ -108,7 +108,7 @@ type Event struct {
 	// themselves are not worth loosening the rule for.
 	FramesDropped int `json:"framesDropped,omitempty"`
 
-	// JobType is the PROTOCOL's job type ("video.compile"), never a project,
+	// JobType is the PROTOCOL's job type ("media.process"), never a project,
 	// a file or a workflow name.
 	JobType string `json:"jobType,omitempty"`
 	// FailureClass and FailureCode are the protocol's own bounded values

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using ReelBolt.Engine.Agentic;
 
 namespace ReelBolt.Inference.Api.Services.Assistant;
 
@@ -33,14 +34,12 @@ public sealed class AssistantReplySanitizer
 {
     private const int MaxRememberedNames = 5_000;
     private const int MaxRememberedTokens = 64;
-    private const int MaxNameLength = 120;
     private const int MinTokenLength = 8;
     private const int MaxJsonWalkDepth = 16;
 
     private static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(250);
 
-    private const string GuidPattern =
-        @"(?<![0-9A-Za-z])[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![0-9A-Za-z])";
+    private const string GuidPattern = AssistantNames.GuidPattern;
 
     private const string LabelPattern =
         @"(?<![0-9A-Za-z])(?:(?:with|having|has)\s+(?:the\s+)?)?(?:ids?|identifiers?|guid|uuid)\s*[:=#]?";
@@ -68,8 +67,6 @@ public sealed class AssistantReplySanitizer
         "\"confirmationToken\"\\s*:\\s*\"(?<t>[^\"]{" + MinTokenLength + ",})\"",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         MatchTimeout);
-
-    private static readonly Regex GuidInName = new(GuidPattern, RegexOptions.CultureInvariant, MatchTimeout);
 
     /// <summary>Property names that name the object they sit in, in priority order.</summary>
     private static readonly string[] GenericNameProperties =
@@ -232,43 +229,7 @@ public sealed class AssistantReplySanitizer
     /// A name fit to print: single line, no curly quotes (they are the delimiters), bounded, and never an
     /// identifier itself — a name that holds a GUID would put that GUID straight back into the reply.
     /// </summary>
-    internal static string? CleanName(string rawName)
-    {
-        var sb = new StringBuilder(Math.Min(rawName.Length, MaxNameLength + 1));
-        bool lastWasSpace = true;
-        foreach (char c in rawName)
-        {
-            char mapped = c is '“' or '”' ? '"' : c;
-            if (char.IsControl(mapped) || char.IsWhiteSpace(mapped))
-            {
-                if (!lastWasSpace)
-                    sb.Append(' ');
-                lastWasSpace = true;
-                continue;
-            }
-
-            sb.Append(mapped);
-            lastWasSpace = false;
-            if (sb.Length > MaxNameLength + 1)
-                break;
-        }
-
-        string name = sb.ToString().Trim();
-        if (name.Length == 0)
-            return null;
-
-        if (name.Length > MaxNameLength)
-            name = name[..MaxNameLength].TrimEnd() + "…";
-
-        try
-        {
-            return GuidInName.IsMatch(name) ? null : name;
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            return null;
-        }
-    }
+    internal static string? CleanName(string rawName) => AssistantNames.CleanName(rawName);
 
     // ---------------------------------------------------------------------
     // Sanitizing

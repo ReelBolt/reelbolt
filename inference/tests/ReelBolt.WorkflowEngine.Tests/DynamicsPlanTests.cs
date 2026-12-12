@@ -85,7 +85,7 @@ public class DynamicsPlanTests
     public void The_music_of_the_downstream_compile_config_is_found_when_the_analysis_has_none()
     {
         var track = System.Guid.NewGuid();
-        var compile = new VideoCompileStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1)
+        var compile = new RunTimelineStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1)
         {
             DynamicsPlan = new ExtractInputRef(ExtractInputSource.Previous),
             MusicTrackProjectFileId = track
@@ -93,7 +93,7 @@ public class DynamicsPlanTests
         var steps = new List<WorkflowStep>
         {
             new() { StepOrder = 2, StepType = StepType.Agent },
-            new() { StepOrder = 3, StepType = StepType.VideoCompile, VideoCompileConfigJson = JsonSerializer.Serialize(compile, Options) }
+            new() { StepOrder = 3, StepType = StepType.VideoCompile, PlanConfigJson = JsonSerializer.Serialize(compile, Options) }
         };
         DynamicsPlannerViewBuilder.ConfiguredMusicFileId(steps, 2).Should().Be(track);
         DynamicsPlannerViewBuilder.ConfiguredMusicFileId(steps, 3).Should().BeNull("no compile step follows");
@@ -125,7 +125,7 @@ public class DynamicsPlanTests
         var editor = new List<DynamicsEntryOutput> { Entry("PunchIn", "s0"), Entry("BeatAlternate", "s1", "s2", "A"), Entry("WhipOnBar", "s2") };
         var plan = new List<DynamicsEntryOutput> { Entry("beatalternate", "s1", "v1t1", "B") };
 
-        List<DynamicsEntryOutput> merged = VideoCompileStepExecutor.MergeDynamicsEntries(editor, plan);
+        List<DynamicsEntryOutput> merged = RunTimelinePlanner.MergeDynamicsEntries(editor, plan);
 
         merged.Select(e => $"{e.Effect}:{e.AnchorId}:{e.OtherId}").Should().Equal("beatalternate:s1:v1t1", "PunchIn:s0:", "WhipOnBar:s2:");
     }
@@ -135,9 +135,9 @@ public class DynamicsPlanTests
     {
         var editor = new List<DynamicsEntryOutput> { Entry("PunchIn", "s0") };
 
-        VideoCompileStepExecutor.MergeDynamicsEntries(editor, null).Should().Equal(editor);
-        VideoCompileStepExecutor.MergeDynamicsEntries(null, [Entry("PunchIn", "s0")]).Should().HaveCount(1);
-        VideoCompileStepExecutor.MergeDynamicsEntries(null, null).Should().BeEmpty();
+        RunTimelinePlanner.MergeDynamicsEntries(editor, null).Should().Equal(editor);
+        RunTimelinePlanner.MergeDynamicsEntries(null, [Entry("PunchIn", "s0")]).Should().HaveCount(1);
+        RunTimelinePlanner.MergeDynamicsEntries(null, null).Should().BeEmpty();
     }
 
     // ---- the config ----
@@ -145,23 +145,21 @@ public class DynamicsPlanTests
     [Fact]
     public void A_compile_without_a_dynamics_plan_serializes_and_keys_byte_for_byte_as_before()
     {
-        string json = JsonSerializer.Serialize(JsonSerializer.Deserialize<VideoCompileStepConfig>("""{"version":1,"decision":{"from":"Previous"}}""", Options)!, Options);
+        string json = JsonSerializer.Serialize(JsonSerializer.Deserialize<RunTimelineStepConfig>("""{"version":1,"decision":{"from":"Previous"}}""", Options)!, Options);
         json.Should().NotContainEquivalentOf("dynamicsPlan");
         DeterministicStepRevisions.For(StepType.VideoCompile, """{"dynamics":{"pace":"Fast"}}""").Should().NotContain("dynamics-plan");
         DeterministicStepRevisions.For(StepType.VideoCompile, "{}").Should().Be(DeterministicStepRevisions.For(StepType.VideoCompile));
     }
 
     [Fact]
-    public void A_compile_with_a_dynamics_plan_round_trips_and_carries_the_revision_tag_only_then()
+    public void A_compile_with_a_dynamics_plan_round_trips()
     {
         const string config = """{"version":1,"decision":{"from":"Step","stepOrder":2},"dynamicsPlan":{"from":"Step","stepOrder":6}}""";
 
-        VideoCompileStepConfig parsed = JsonSerializer.Deserialize<VideoCompileStepConfig>(config, Options)!;
+        RunTimelineStepConfig parsed = JsonSerializer.Deserialize<RunTimelineStepConfig>(config, Options)!;
         parsed.DynamicsPlan.Should().NotBeNull();
         parsed.DynamicsPlan!.StepOrder.Should().Be(6);
         JsonSerializer.Serialize(parsed, Options).Should().Contain("\"dynamicsPlan\"");
-        DeterministicStepRevisions.For(StepType.VideoCompile, config).Should().EndWith("+dynamics-plan-1");
-        DeterministicStepRevisions.For(StepType.VideoCompile, """{"dynamicsPlan":null}""").Should().NotContain("dynamics-plan");
     }
 
     // ---- why words get dropped (docs/design/dynamic-edit.md "Why words get dropped"): the model is told as words ----
@@ -297,11 +295,11 @@ public class DynamicsPlanTests
     [InlineData("video-derush-edit-dailies", 8, 9)]
     public void The_b_roll_templates_plan_dynamics_after_the_clips_and_before_the_compile(string key, int plannerOrder, int compileOrder)
     {
-        WorkflowTemplateDefinition template = WorkflowTemplateCatalog.GetAll().Single(t => t.Key == key);
+        WorkflowTemplateDefinition template = RecipeSteps.Legacy(WorkflowTemplateCatalog.GetAll().Single(t => t.Key == key));
 
         template.Steps[plannerOrder - 1].AgentType.Should().Be(AgentType.DynamicsPlanner);
         template.Steps[compileOrder - 1].StepType.Should().Be(StepType.VideoCompile);
-        VideoCompileStepConfig compile = JsonSerializer.Deserialize<VideoCompileStepConfig>(template.Steps[compileOrder - 1].VideoCompileConfigJson!, Options)!;
+        RunTimelineStepConfig compile = JsonSerializer.Deserialize<RunTimelineStepConfig>(template.Steps[compileOrder - 1].PlanConfigJson!, Options)!;
         compile.DynamicsPlan!.From.Should().Be(ExtractInputSource.Step);
         compile.DynamicsPlan.StepOrder.Should().Be(plannerOrder);
         compile.GeneratedClips!.StepOrder.Should().Be(4);

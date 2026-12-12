@@ -1,0 +1,122 @@
+{
+  "OTIO_SCHEMA": "ReelBoltChangeSet.1",
+  "name": "Rebalance the scene",
+  "metadata": {},
+  "id": "cs-0003",
+  "base": {
+    "digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "revision": 31
+  },
+  "author": {
+    "kind": "agent",
+    "name": "cut-assistant",
+    "model": "example-model-1"
+  },
+  "created_at": "2026-03-03T09:00:00Z",
+  "rationale": "Split the long take, speed up the middle and add a dissolve.",
+  "ops": [
+    {
+      "op": "split",
+      "id": "o1",
+      "group": "cuts",
+      "target": {
+        "id": "clp-long"
+      },
+      "at": {
+        "OTIO_SCHEMA": "RationalTime.1",
+        "rate": 24,
+        "value": 120
+      },
+      "new_id": "clp-long-b"
+    },
+    {
+      "op": "set_rate",
+      "id": "o2",
+      "group": "speed",
+      "rationale": "The middle section drags.",
+      "target": {
+        "id": "clp-long-b"
+      },
+      "rate": 1.5,
+      "duration": {
+        "OTIO_SCHEMA": "RationalTime.1",
+        "rate": 24,
+        "value": 80
+      }
+    },
+    {
+      "op": "add_transition",
+      "id": "o3",
+      "group": "dissolve",
+      "after": {
+        "id": "clp-long"
+      },
+      "transition": {
+        "OTIO_SCHEMA": "Transition.1",
+        "name": "Dissolve",
+        "transition_type": "SMPTE_Dissolve",
+        "in_offset": {
+          "OTIO_SCHEMA": "RationalTime.1",
+          "rate": 24,
+          "value": 6
+        },
+        "out_offset": {
+          "OTIO_SCHEMA": "RationalTime.1",
+          "rate": 24,
+          "value": 6
+        },
+        "metadata": {
+          "timeline_change": {
+            "id": "trn-1"
+          }
+        }
+      },
+      "in_offset": {
+        "OTIO_SCHEMA": "RationalTime.1",
+        "rate": 24,
+        "value": 6
+      },
+      "out_offset": {
+        "OTIO_SCHEMA": "RationalTime.1",
+        "rate": 24,
+        "value": 6
+      }
+    }
+  ],
+  "groups": [
+    {
+      "id": "cuts",
+      "label": "Split"
+    },
+    {
+      "id": "speed",
+      "label": "Speed-up"
+    },
+    {
+      "id": "dissolve",
+      "label": "Dissolve"
+    }
+  ],
+  "after": {
+    "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "revision": 32
+  },
+  "status": "partially_accepted",
+  "decisions": [
+    {
+      "group": "cuts",
+      "decision": "accepted",
+      "decided_by": "editor"
+    },
+    {
+      "group": "speed",
+      "decision": "rejected",
+      "decided_by": "editor"
+    },
+    {
+      "group": "dissolve",
+      "decision": "accepted",
+      "decided_by": "editor"
+    }
+  ]
+}

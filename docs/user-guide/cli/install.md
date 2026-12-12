@@ -25,7 +25,11 @@ The script installs the latest release of `reelbolt` for your computer (64-bit I
 - Linux and macOS: `~/.local/bin/reelbolt`. If that folder is not on your `PATH`, the script tells you the line to add.
 - Windows: `%LOCALAPPDATA%\Programs\reelbolt\reelbolt.exe`.
 
-The files come from the public [ReelBolt releases on GitHub](https://github.com/ReelBolt/reelbolt/releases). Every release has a `SHA256SUMS` list signed with ReelBolt's release key (`SHA256SUMS.sig`). The script checks that signature, then the file's SHA-256 checksum, and installs nothing if either check fails. This needs `ssh-keygen`, which comes with Linux, macOS and Windows 10 or newer (the OpenSSH client).
+The files come from the public [ReelBolt releases on GitHub](https://github.com/ReelBolt/reelbolt/releases) (tag `cli/vX.Y.Z`, files `reelbolt_<version>_<os>_<arch>.tar.gz`, or `.zip` on Windows). Every release has a `SHA256SUMS` list. The script verifies the signature of that list with cosign, then checks your file against it, and installs nothing if a check fails. You can run the same checks yourself: see [Check the download yourself](#check-the-download-yourself).
+
+The `engine/v*` and `runner/v*` releases do not exist until they are published, so those lists are empty until then. The existing `cli/v0.6.0` and `runner-v0.6.0` releases carry only the older signature and no cosign bundle, so the installers cannot verify them. Install the next version (for example `cli/v0.6.1`); until it exists, the installers cannot verify a download.
+
+The first public release ships the command line for macOS, Linux and Windows; the local engine for Linux only (`linux-x64`, `linux-arm64`, `linux-musl-x64`); and the desktop runner for Linux and Windows. The Windows runner is the compute runner only, and it is unsigned. There is no macOS runner or engine, and the local engine and the local editor are Linux first.
 
 ### Read the script first
 
@@ -78,6 +82,8 @@ reelbolt auth status
 
 `reelbolt auth logout` signs you out.
 
+If you also run the local engine, a local target needs no sign-in: the engine's own token is the only credential. See [Run the local engine, the runner and the local editor](../local-editor.md) and [Run ReelBolt on your own machine](../local-engine.md).
+
 ## First commands to try
 
 ```sh
@@ -90,22 +96,29 @@ reelbolt doctor
 
 ## Check the download yourself
 
-A checksum shows the file was not damaged on the way. The signature shows who published it: it was made with ReelBolt's release key, and the script has the matching public key built in.
+A checksum shows the file was not damaged on the way. The signature shows who published it: `SHA256SUMS.sigstore.bundle` is a [Sigstore](https://docs.sigstore.dev/) signature made by ReelBolt's public build on GitHub, with no key for you to look after.
 
 ### Verify the signature by hand
 
-Download `SHA256SUMS` and `SHA256SUMS.sig` from the release page, and `release-signing.pub` from the `cli` folder of the source repository. Then run:
+Download `SHA256SUMS` and `SHA256SUMS.sigstore.bundle` from the release page. The signature was made by the release workflow with cosign, without a stored key. With [cosign](https://docs.sigstore.dev/cosign/installation/) installed, run (replace `X.Y.Z` with the version you downloaded):
+
+Replace `X.Y.Z` with the version number of the release you downloaded.
 
 ```sh
-ssh-keygen -Y verify -f release-signing.pub -I release@reelbolt.ai -n reelbolt-release \
-  -s SHA256SUMS.sig < SHA256SUMS
+cosign verify-blob \
+  --bundle SHA256SUMS.sigstore.bundle \
+  --certificate-identity 'https://github.com/ReelBolt/reelbolt/.github/workflows/cli-release.yml@refs/tags/cli/vX.Y.Z' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-repository ReelBolt/reelbolt \
+  --certificate-github-workflow-trigger push \
+  SHA256SUMS
 ```
 
-It prints "Good signature" when the list is genuine. Then check your file against the list: `sha256sum -c --ignore-missing SHA256SUMS` on Linux, `shasum -a 256 -c --ignore-missing SHA256SUMS` on macOS.
+It prints "Verified OK" when the list is genuine. Then check your file against the list: `sha256sum -c --ignore-missing SHA256SUMS` on Linux, `shasum -a 256 -c --ignore-missing SHA256SUMS` on macOS.
 
-### If you cannot verify the signature
+### Without cosign
 
-If a release has no valid signature, or `ssh-keygen` is missing, the script installs nothing. If you accept the risk and want the checksum check only, add `--insecure-skip-signature` (Linux and macOS) or, in PowerShell, set `$env:REELBOLT_INSECURE_SKIP_SIGNATURE='1'` before the install line.
+The install script needs [cosign](https://docs.sigstore.dev/cosign/installation/) to verify the signature of `SHA256SUMS`, and it always checks the SHA-256 of the download against that list. Without cosign, or with a missing or invalid signature, it installs nothing. If you knowingly accept checking the SHA-256 only, add `--insecure-skip-signature` (Linux and macOS), `-InsecureSkipSignature` (PowerShell), or set `REELBOLT_INSECURE_SKIP_SIGNATURE=1` (`$env:REELBOLT_INSECURE_SKIP_SIGNATURE='1'` in PowerShell). The script prints a warning when you do.
 
 ## Other ways to install
 
@@ -121,7 +134,7 @@ If a release has no valid signature, or `ssh-keygen` is missing, the script inst
 
 ## Windows warning
 
-The Windows program is **not code-signed**. The first time you run it, Windows may show "Windows protected your PC". That is expected for a program without a publisher signature, and it does not by itself mean something is wrong. The signature and checksum checks above are how you confirm the file is the one that was published.
+The Windows program is **not code-signed**. The first time you run it, Windows may show "Windows protected your PC". That is expected for a program without a publisher signature, and it does not by itself mean something is wrong. The signature and checksum checks above, and the checksum the install script makes, are how you confirm the file is the one that was published.
 
 ## Update
 

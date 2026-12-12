@@ -184,7 +184,7 @@ public class CompositionReplayExecutionTests
                 return Done(c, replayedAnalysis, artifactKey: NewAnalysisArtifact);
             }),
             new Executor(StepType.EditRoom, c => { rec.EditRoomCalls++; return Done(c, "{\"keep\":[{\"fromId\":\"s1\",\"toId\":\"s1\"}]}"); }),
-            new Executor(StepType.VideoCompile, c =>
+            new Executor(StepType.ResolveRunTimeline, c =>
             {
                 rec.CompileCalls++;
                 rec.CompileSawDecision = c.StepOutputHistory.LastOrDefault(h => h.StepOrder == 6)?.Output;

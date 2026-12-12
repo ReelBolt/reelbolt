@@ -145,27 +145,27 @@ public class VideoReframeValidationTests
              "sourceFits":{"1":"Pad"},"subjectSafeArea":0.08}
             """;
 
-        VideoCompileStepConfig config = JsonSerializer.Deserialize<VideoCompileStepConfig>(json, options)!;
+        RunTimelineStepConfig config = JsonSerializer.Deserialize<RunTimelineStepConfig>(json, options)!;
 
         config.Reframes!.Single().Keyframes[0].Easing.Should().Be(ReframeEasing.EaseOut);
         config.Reframes!.Single().Keyframes[1].CenterX.Should().Be(0.5, "an omitted centre is the frame centre");
         config.SourceFits![1].Should().Be(VideoOutputFit.Pad);
         config.SubjectSafeArea.Should().Be(0.08);
-        VideoCompileStepConfig plain = JsonSerializer.Deserialize<VideoCompileStepConfig>("{}", options)!;
+        RunTimelineStepConfig plain = JsonSerializer.Deserialize<RunTimelineStepConfig>("{}", options)!;
         plain.Reframes.Should().BeNull();
         plain.SourceFits.Should().BeNull();
         plain.SubjectSafeArea.Should().BeNull();
     }
 
-    private static VideoCompileStepConfig Config(VideoCompileMode mode = VideoCompileMode.Reencode, IReadOnlyList<VideoReframe>? reframes = null, double? safeArea = null) =>
+    private static RunTimelineStepConfig Config(RunTimelineMode mode = RunTimelineMode.Reencode, IReadOnlyList<VideoReframe>? reframes = null, double? safeArea = null) =>
         new(1, new ExtractInputRef(ExtractInputSource.Previous), 1, Mode: mode, Reframes: reframes, SubjectSafeArea: safeArea);
 
     [Fact]
     public void Reframing_a_stream_copy_is_a_config_error()
     {
-        VideoReframe.CheckConfig(Config(VideoCompileMode.StreamCopy, [new VideoReframe(0, null, null, [Key(0, 2)])]))
+        VideoReframe.CheckConfig(Config(RunTimelineMode.StreamCopy, [new VideoReframe(0, null, null, [Key(0, 2)])]))
             .ErrorCode.Should().Be("REFRAME_REQUIRES_REENCODE");
-        VideoReframe.CheckConfig(Config(VideoCompileMode.StreamCopy)).IsValid.Should().BeTrue("no reframes, nothing to re-encode for");
+        VideoReframe.CheckConfig(Config(RunTimelineMode.StreamCopy)).IsValid.Should().BeTrue("no reframes, nothing to re-encode for");
     }
 
     [Theory]

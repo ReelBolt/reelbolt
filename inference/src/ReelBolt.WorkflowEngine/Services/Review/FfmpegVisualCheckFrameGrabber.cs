@@ -4,6 +4,8 @@ using ReelBolt.Shared.Data.Models;
 using ReelBolt.WorkflowEngine.Execution;
 using ReelBolt.WorkflowEngine.Services.Compute;
 using ReelBolt.WorkflowEngine.Services.Video;
+using ReelBolt.Shared.Workflows.Apps;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.WorkflowEngine.Services.Review;
 
@@ -55,7 +57,7 @@ public sealed class FfmpegVisualCheckFrameGrabber : IVisualCheckFrameGrabber
                 StepId: context.Step.Id,
                 StepOrder: context.Step.StepOrder,
                 // Inert: RunnerEligible is false, so the selector answers Local before it reads the job type.
-                JobType: RunnerJobType.VideoCompile,
+                JobType: RunnerJobType.MediaProcess,
                 Purpose: $"review.visual-check:{context.Step.StepOrder.ToString(CultureInfo.InvariantCulture)}",
                 Iteration: context.IterationCount,
                 RunnerEligible: false),
@@ -175,7 +177,7 @@ public sealed class FfmpegVisualCheckFrameGrabber : IVisualCheckFrameGrabber
     /// </summary>
     private static IReadOnlyList<double> OverlayMidpoints(StepExecutionContext context, VisualCheckSource source, double durationSec)
     {
-        if (!context.AllSteps.Any(s => s.StepOrder == source.StepOrder && s.StepType == StepType.VideoCompile))
+        if (!context.AllSteps.Any(s => s.StepOrder == source.StepOrder && NewEngine.IsStoredCompile(s)))
             return [];
 
         StepOutputHistoryEntry? entry = null;

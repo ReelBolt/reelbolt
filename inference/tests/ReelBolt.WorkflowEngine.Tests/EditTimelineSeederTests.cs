@@ -842,8 +842,8 @@ public class EditTimelineSeederTests
         public AssetRef? Resolve(string identifier) => identifier == "sources/seam.mp4" ? Source : null;
 
         /// <summary>500 ms program fade makes the lineage seeder prefer its own decomposition over the plain seed.</summary>
-        public VideoCompileStepConfig Config() =>
-            JsonSerializer.Deserialize<VideoCompileStepConfig>(
+        public RunTimelineStepConfig Config() =>
+            JsonSerializer.Deserialize<RunTimelineStepConfig>(
                 """{"version":1,"decision":{"from":"Previous"},"analysisStepOrder":1,"programFadeInMs":500}""",
                 ConfigJson)!;
 

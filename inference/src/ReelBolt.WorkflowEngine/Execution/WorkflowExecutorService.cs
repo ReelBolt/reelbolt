@@ -125,9 +125,6 @@ public class WorkflowExecutorService
     /// </summary>
     internal IReadOnlyList<TimeSpan> CreditCloseRetryDelays { get; init; } = [TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(1)];
 
-    /// <summary>The new engine switch as read at startup; it only decides the engine of a run that is being snapshotted now.</summary>
-    private readonly bool _newEngine;
-
     public WorkflowExecutorService(
         IServiceScopeFactory scopeFactory,
         IWorkflowEventPublisher eventPublisher,
@@ -145,7 +142,6 @@ public class WorkflowExecutorService
         ICreditHoldEstimator? creditHoldEstimator = null,
         Microsoft.Extensions.Configuration.IConfiguration? configuration = null)
     {
-        _newEngine = configuration is not null && ReelBolt.Shared.Workflows.Apps.NewEngine.IsEnabled(configuration);
         _scopeFactory = scopeFactory;
         _eventPublisher = eventPublisher;
         _logger = logger;
@@ -218,6 +214,13 @@ public class WorkflowExecutorService
             // best effort: an unreadable plan queues the run at the standard class, never fails it
             return RunPriority.Standard;
         }
+    }
+
+    /// <summary>Throws for a step type whose executor does not exist yet, so it never falls back to the Agent executor.</summary>
+    internal static void RefuseUndispatchableStep(WorkflowStep step)
+    {
+        if (step.StepType == StepType.TimelineChangeSet)
+            throw new InvalidOperationException($"Step {step.StepOrder} ({step.StepType}): {AppsOnTimeline.SinkNotAvailableCode}: {AppsOnTimeline.SinkNotAvailableMessage}");
     }
 
     /// <summary>
@@ -393,7 +396,7 @@ public class WorkflowExecutorService
 
         // The execution's tenancy, opened ONCE for the whole run. Provider resolution is org-scoped
         // (IInferenceTenantAccessor reads this), and several callers resolve providers OUTSIDE any
-        // agent scope: the VideoAnalyze/VideoCompile/Voiceover/VideoGenerate executors, the decision
+        // agent scope: the VideoAnalyze/render plan/Voiceover/VideoGenerate executors, the decision
         // gate, the context-relevance selector and the guardrail screeners. Without this scope they
         // would silently fall to the platform-only view and ignore the org's own providers. The
         // nested per-agent scopes the executors open re-state the same organization.
@@ -485,7 +488,7 @@ public class WorkflowExecutorService
             // one SaveChanges writes the new pointer together with the snapshot rows.
             if (archivedSnapshot)
                 execution.SnapshotDefinitionId = null;
-            runPlan = await ExecutionSnapshotter.PrepareAsync(db, execution, ct, _newEngine);
+            runPlan = await ExecutionSnapshotter.PrepareAsync(db, execution, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -814,6 +817,9 @@ public class WorkflowExecutorService
                 // SQFU-S1: never dispatch a step of a run this instance no longer owns.
                 await EnsureLeaseHeldAsync(executionId, ct);
 
+                if (!_executors.ContainsKey(StepType.VideoCompile))
+                    RenderPlanStep.RetireAll([step]);
+                RefuseUndispatchableStep(step);
                 if (!_executors.TryGetValue(step.StepType, out IStepExecutor? executor))
                 {
                     _logger.LogWarning("No executor for step type {StepType}, using Agent executor", step.StepType);
@@ -1321,7 +1327,7 @@ public class WorkflowExecutorService
                         // The score the loop gated on: the reviewer's, after the deterministic caps the loop applied
                         // to the same prior output. The revision brief states this number, never the raw one.
                         ReviewLoopStepExecutor.CappedReviewScore scored =
-                            ReviewLoopStepExecutor.ScoreReview(result.Output, context.AccumulatedOutput, step.AgentDefinition?.AgentType,
+                            ReviewLoopStepExecutor.ScoreReview(result.Output, context.ReviewedOutput, step.AgentDefinition?.AgentType,
                                 visualCheckEnabled: ReviewLoopStepExecutor.VisualCheckEnabled(step),
                                 renderQualityEnabled: ReviewLoopStepExecutor.RenderQualityEnabled(step),
                                 speechCap: ReviewLoopStepExecutor.SpeechCap(step));
@@ -1337,7 +1343,7 @@ public class WorkflowExecutorService
                         // an encoded file, so T-004's plan-only passes work. Null for a prior output
                         // that is not a compile summary, which leaves the next prompt unchanged.
                         if (ReviewLoopStepExecutor.TryReadReviewPassFact(
-                                context.AccumulatedOutput,
+                                context.ReviewedOutput,
                                 result.IterationNumber ?? iterationCount + 1,
                                 scored.ReviewerScore) is { } passFact)
                         {
@@ -2078,7 +2084,7 @@ public class WorkflowExecutorService
     {
         if (step.StepType == StepType.Extract
             || step.StepType == StepType.VideoAnalyze
-            || step.StepType == StepType.VideoCompile
+            || NewEngine.IsStoredCompile(step)
             || step.StepType == StepType.EditRoom
             || step.StepType == StepType.GraphicsRoom
             || step.StepType == StepType.ThumbnailGenerate
@@ -2098,7 +2104,7 @@ public class WorkflowExecutorService
             // blindly — a failed revision is refunded by its class and the owner asks again.
             // Deterministic, non-LLM steps: retrying the whole step reproduces the same failure
             // (Extract) or re-burns minutes of ffmpeg decode/encode to reproduce a deterministic
-            // failure (VideoAnalyze/VideoCompile). ASR's own network call inside
+            // failure (VideoAnalyze/render plan). ASR's own network call inside
             // VideoAnalyzeStepExecutor has its own small bounded retry around just that call —
             // it does not go through this outer step-level retry mechanism. The room steps
             // (EditRoom/GraphicsRoom) are NOT deterministic (they make many LLM calls), but an
@@ -2130,7 +2136,7 @@ public class WorkflowExecutorService
             // ("invalid input syntax for type json"), which then gets retried at the message-bus
             // level while the execution is already marked Running — leaving it stuck forever.
             // This is the single most common way to reach this method: any step whose
-            // ResolveMaxRetries is 1 (Extract, VideoAnalyze, VideoCompile) throws here on its
+            // ResolveMaxRetries is 1 (Extract, VideoAnalyze, render plan) throws here on its
             // very first failure, discarding its own already-valid-JSON failure envelope. Wrap
             // the diagnostic in a minimal JSON envelope so persistence never crashes.
             Output = JsonSerializer.Serialize(new { status = "failed", error = new { message = diagnostic } }),
@@ -2602,7 +2608,7 @@ public class WorkflowExecutorService
     /// <c>RequiredMillis</c>): a history step its p90, a cold step the larger of its previous default and
     /// its share of the low edge of the cold steps' usual range. <paramref name="runSteps"/> defaults to
     /// the execution's loaded workflow steps. The plan is made at the run's output resolution and its holds
-    /// are final: a step that renders the output (VideoCompile, TimelineRender, Revise, an Agent granted
+    /// are final: a step that renders the output (the render plan, TimelineRender, Revise, an Agent granted
     /// <c>SandboxRender</c>) holds its Auto/1080p plan figure times the run's <c>OutputResolution.PixelFactor</c>
     /// above 1, never less, raised to the p90 of its own history at that resolution when that is higher
     /// (<c>ResolutionHoldScaling.HoldAt</c>), exactly what the API's preflight sums.
@@ -2699,7 +2705,7 @@ public class WorkflowExecutorService
     {
         // Encode-once: a Plan-stage compile records no usage, so it reserves nothing (the Final-stage compile
         // after the review reserves the one encode). Ahead of the pinned override, which would give it a hold.
-        if (CompileEncodeStages.IsPlanStage(step))
+        if (CompileEncodeStages.EncodesNothing(step))
         {
             return 0;
         }
@@ -3287,10 +3293,6 @@ public class WorkflowExecutorService
 
             StepCacheKeyInputs inputs = await BuildCacheKeyInputsAsync(fingerprintProvider, providerResolver, execution, step, context, resolvedInput, upstreamDigest, ct, services);
             inputs = inputs with { ProjectPronunciation = await ProjectPronunciationDigestAsync(execution, step, ct) };
-            // Validate-on-hit: a compile cached under a higher output cap (before a plan downgrade) must
-            // not be served; the cache compares the cached render's short side with this run's cap.
-            if (step.StepType == StepType.VideoCompile && services is not null)
-                inputs = inputs with { MaxOutputShortSide = await ResolveOutputCapAsync(services, execution, ct) };
             StepCacheLookupResult lookup = await cache.TryGetAsync(inputs, ct);
             return lookup.Hit ? lookup.Entry : null;
         }
@@ -3306,22 +3308,6 @@ public class WorkflowExecutorService
                 execution.Id, step.StepOrder, step.StepType);
             return null;
         }
-    }
-
-    /// <summary>
-    /// The tallest short side this run may produce (<see cref="RunStyleOverrides.OutputCap"/>), or null
-    /// when the run has no plan to read (no organization, no entitlement service) — the same cases in
-    /// which <c>VideoCompileStepExecutor</c> applies no output policy, so nothing is checked.
-    /// </summary>
-    private static async Task<int?> ResolveOutputCapAsync(IServiceProvider services, WorkflowExecution execution, CancellationToken ct)
-    {
-        if (execution.OrganizationId == Guid.Empty)
-            return null;
-        IOrganizationEntitlements? entitlements = services.GetService<IOrganizationEntitlements>();
-        if (entitlements is null)
-            return null;
-
-        return RunStyleOverrides.OutputCap(await entitlements.GetAsync(execution.OrganizationId, ct), execution);
     }
 
     /// <summary>
@@ -3479,7 +3465,7 @@ public class WorkflowExecutorService
             InputMappingJson = step.InputMappingJson,
             ExtractConfigJson = step.ExtractConfigJson,
             VideoAnalyzeConfigJson = step.VideoAnalyzeConfigJson,
-            VideoCompileConfigJson = step.VideoCompileConfigJson,
+            PlanConfigJson = step.PlanConfigJson,
             VideoGenerateConfigJson = step.VideoGenerateConfigJson,
             VoiceoverConfigJson = step.VoiceoverConfigJson,
             ThumbnailGenerateConfigJson = step.ThumbnailGenerateConfigJson,
@@ -3498,22 +3484,21 @@ public class WorkflowExecutorService
             MaxIterations = step.MaxIterations,
             MinScore = step.MinScore,
             ResolvedInput = resolvedInput,
-            InputProfileRecipes = step.StepType switch
-            {
-                StepType.VideoCompile => ReelBolt.WorkflowEngine.Services.Video.SourceCameraProfile.CacheKeyComponentFromJson(step.VideoCompileConfigJson),
-                StepType.VideoAnalyze => ReelBolt.WorkflowEngine.Services.Video.SourceCameraProfile.CacheKeyComponentFromJson(step.VideoAnalyzeConfigJson),
-                _ => null
-            },
+            InputProfileRecipes = NewEngine.IsStoredCompile(step)
+                ? ReelBolt.WorkflowEngine.Services.Video.SourceCameraProfile.CacheKeyComponentFromJson(step.PlanConfigJson)
+                : step.StepType == StepType.VideoAnalyze
+                    ? ReelBolt.WorkflowEngine.Services.Video.SourceCameraProfile.CacheKeyComponentFromJson(step.VideoAnalyzeConfigJson)
+                    : null,
             UserRequest = context.UserRequest,
             RunStyle = RunStyleOverrides.CacheKeyComponent(execution, context.AllSteps),
             // QA-DYN-61: the run's dynamics key a compile only (a pace-only change must not re-run analysis, voice or paid generation).
-            RunDynamics = step.StepType == StepType.VideoCompile ? RunStyleOverrides.DynamicsCacheKeyComponent(execution) : null,
+            RunDynamics = NewEngine.IsStoredCompile(step) ? RunStyleOverrides.DynamicsCacheKeyComponent(execution) : null,
             // Only the brief fields this step's role or type reads, null (not hashed) when none are set.
             RunBrief = RunBriefAmbient.Current?.CacheKeyComponent(
                 step.StepType, step.AgentDefinition?.AgentType, step.VideoAnalyzeConfigJson, step.ImageGenerateConfigJson),
             // The rendered design/product blocks this role consumes, from the ambient the execution
             // entered above; null when there is no usable pin or the role sees no view. For
-            // VideoCompile with brand overrides on, the same call also carries the derived-values
+            // the render plan with brand overrides on, the same call also carries the derived-values
             // c= component (SPEC 14.2), which is derived from the step's own config.
             DesignSystem = DesignSystemAmbient.Current?.CacheKeyComponent(
                 step.StepType, step.AgentDefinition?.AgentType, step),
@@ -3593,13 +3578,13 @@ public class WorkflowExecutorService
     }
 
     /// <summary>
-    /// The built-in sound library's content digest for a VideoAnalyze or VideoCompile step of a workflow where some analysis
+    /// The built-in sound library's content digest for a VideoAnalyze or the render plan step of a workflow where some analysis
     /// offers the library (<c>offerSfxClips</c> with <c>includeSfxLibrary</c>); null for everything else, so no other key changes.
     /// </summary>
     private static async Task<string?> SfxLibraryDigestAsync(
         IServiceProvider? services, WorkflowStep step, IEnumerable<WorkflowStep>? allSteps, CancellationToken ct)
     {
-        if (services is null || step.StepType is not (StepType.VideoAnalyze or StepType.VideoCompile))
+        if (services is null || (step.StepType != StepType.VideoAnalyze && !NewEngine.IsStoredCompile(step)))
             return null;
 
         static bool OffersLibrary(WorkflowStep s)
@@ -3857,11 +3842,11 @@ public class WorkflowExecutorService
         int StepOrder, int LineCount, int AppliedLineCount, int ReanchoredLineCount);
 
     /// <summary>
-    /// Reads narration counts from the NEWEST VideoCompile step output in this run — the render
+    /// Reads narration counts from the NEWEST render plan step output in this run — the render
     /// that actually shipped — and returns null when that compile was complete (or carried no
     /// readable voiceover node). History entries are appended in completion order and pruned on a
-    /// review-loop rewind, so the last VideoCompile entry is the freshest; an OLDER incomplete
-    /// compile (a previous attempt, or another VideoCompile step earlier in the workflow) must
+    /// review-loop rewind, so the last the render plan entry is the freshest; an OLDER incomplete
+    /// compile (a previous attempt, or another render plan step earlier in the workflow) must
     /// never override it. Returns non-null only when the newest compile itself reports fewer
     /// applied lines than declared.
     /// </summary>
@@ -3871,7 +3856,7 @@ public class WorkflowExecutorService
         for (int i = history.Count - 1; i >= 0; i--)
         {
             StepOutputHistoryEntry entry = history[i];
-            if (steps.FirstOrDefault(s => s.StepOrder == entry.StepOrder)?.StepType != StepType.VideoCompile)
+            if (steps.FirstOrDefault(s => s.StepOrder == entry.StepOrder) is not { } entryStep || !NewEngine.IsStoredCompile(entryStep))
                 continue;
 
             // This IS the newest compile: whatever it says is the answer. Do not fall back to an

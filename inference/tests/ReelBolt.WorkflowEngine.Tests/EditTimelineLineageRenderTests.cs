@@ -62,8 +62,8 @@ public class EditTimelineLineageRenderTests(ITestOutputHelper output) : IDisposa
             [new TimelineTrack("v", "video", "Video", 0, [new TimelineItem(Id: "c1", TimelineStartSec: 0, TimelineEndSec: 3, SourceIndex: 0, SourceStartSec: 0, SourceEndSec: 3, Label: "Whole")])]);
         return
         [
-            new LineageLevel(Render4, m4, JsonSerializer.Deserialize<VideoCompileStepConfig>(ProdRun04ef3b0aConfigs.Step4Compile, ConfigJson)),
-            new LineageLevel(Render2, m2, JsonSerializer.Deserialize<VideoCompileStepConfig>(step2, ConfigJson), Analysis,
+            new LineageLevel(Render4, m4, JsonSerializer.Deserialize<RunTimelineStepConfig>(ProdRun04ef3b0aConfigs.Step4Compile, ConfigJson)),
+            new LineageLevel(Render2, m2, JsonSerializer.Deserialize<RunTimelineStepConfig>(step2, ConfigJson), Analysis,
                 [new LineageSegmentationTrack("g1", 0, "digital speedometer", new SegmentationTrackFacts("g1", new AssetRef(AssetRefKind.ProjectFile, FileId), false, 3, null))])
         ];
     }

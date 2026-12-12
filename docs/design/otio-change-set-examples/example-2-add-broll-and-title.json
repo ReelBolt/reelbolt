@@ -1,0 +1,140 @@
+{
+  "OTIO_SCHEMA": "ReelBoltChangeSet.1",
+  "name": "Add b-roll and a title",
+  "metadata": {},
+  "id": "cs-0002",
+  "base": {
+    "digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "revision": 20
+  },
+  "author": {
+    "kind": "agent",
+    "name": "cut-assistant",
+    "model": "example-model-1"
+  },
+  "created_at": "2026-03-02T11:00:00Z",
+  "rationale": "Cover the jump cut at 00:12 with b-roll and add a lower-third.",
+  "ops": [
+    {
+      "op": "add_track",
+      "id": "o1",
+      "group": "broll",
+      "index": 1,
+      "track": {
+        "OTIO_SCHEMA": "Track.1",
+        "name": "B-roll",
+        "kind": "Video",
+        "children": [],
+        "metadata": {
+          "timeline_change": {
+            "id": "trk-broll"
+          }
+        }
+      }
+    },
+    {
+      "op": "insert_child",
+      "id": "o2",
+      "group": "broll",
+      "rationale": "Covers the jump cut.",
+      "parent": {
+        "id": "trk-broll"
+      },
+      "index": 0,
+      "item": {
+        "OTIO_SCHEMA": "Clip.2",
+        "name": "harbor",
+        "source_range": {
+          "OTIO_SCHEMA": "TimeRange.1",
+          "start_time": {
+            "OTIO_SCHEMA": "RationalTime.1",
+            "rate": 24,
+            "value": 0
+          },
+          "duration": {
+            "OTIO_SCHEMA": "RationalTime.1",
+            "rate": 24,
+            "value": 72
+          }
+        },
+        "metadata": {
+          "timeline_change": {
+            "id": "clp-broll-1"
+          }
+        },
+        "media_references": {
+          "DEFAULT_MEDIA": {
+            "OTIO_SCHEMA": "ExternalReference.1",
+            "target_url": "media/harbor.mp4"
+          }
+        },
+        "active_media_reference_key": "DEFAULT_MEDIA"
+      }
+    },
+    {
+      "op": "add_marker",
+      "id": "o3",
+      "group": "title",
+      "target": {
+        "path": "/tracks/children/0/children/3"
+      },
+      "marker": {
+        "OTIO_SCHEMA": "Marker.2",
+        "name": "Lower-third here",
+        "marked_range": {
+          "OTIO_SCHEMA": "TimeRange.1",
+          "start_time": {
+            "OTIO_SCHEMA": "RationalTime.1",
+            "rate": 24,
+            "value": 0
+          },
+          "duration": {
+            "OTIO_SCHEMA": "RationalTime.1",
+            "rate": 24,
+            "value": 1
+          }
+        },
+        "color": "GREEN",
+        "metadata": {}
+      }
+    },
+    {
+      "op": "x-reelbolt.set_color_group",
+      "id": "o4",
+      "group": "title",
+      "params": {
+        "group_id": "grp-1",
+        "group": {
+          "name": "Interview"
+        }
+      }
+    }
+  ],
+  "groups": [
+    {
+      "id": "broll",
+      "label": "B-roll cover"
+    },
+    {
+      "id": "title",
+      "label": "Title marker and colour group"
+    }
+  ],
+  "after": {
+    "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "revision": 21
+  },
+  "status": "accepted",
+  "decisions": [
+    {
+      "group": "broll",
+      "decision": "accepted",
+      "decided_by": "editor"
+    },
+    {
+      "group": "title",
+      "decision": "accepted",
+      "decided_by": "editor"
+    }
+  ]
+}

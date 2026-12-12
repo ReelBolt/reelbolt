@@ -2,7 +2,7 @@
  * R05.2 / R05.6: browsing the pool - search, sort, filters - and the smart-bin rule in plain words.
  * Pure functions only; the components feed them the pool, the annotations and the user's choices.
  *
- * `matchesSmartFilter` mirrors `MediaSmartFilter.Matches` (inference/src/ReelBolt.Shared/Editing/MediaSmartFilter.cs):
+ * `matchesSmartFilter` mirrors `MediaSmartFilter.Matches` (inference/src/ReelBolt.Engine.Core/Editing/MediaSmartFilter.cs):
  * every clause ANDs, keywords must ALL be present (exact, lower-case), name is a case-insensitive
  * substring, a missing annotation counts as no keywords / no label / not favourite / not flagged.
  */

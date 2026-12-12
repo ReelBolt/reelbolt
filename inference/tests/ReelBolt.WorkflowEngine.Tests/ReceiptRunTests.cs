@@ -35,7 +35,7 @@ public partial class VideoAnalyzeStepExecutorTests
         full["meta"]!["receipt"].Should().BeNull();
         full["view"]!["shots"].Should().NotBeNull();
 
-        // The artifact (what VideoCompile reads its offered ids from) is the same: same offered lists.
+        // The artifact (what the render plan reads its offered ids from) is the same: same offered lists.
         JsonNode a = JsonNode.Parse(fullArtifact)!, b = JsonNode.Parse(receiptArtifact)!;
         b["offeredIds"]!.ToJsonString().Should().Be(a["offeredIds"]!.ToJsonString());
         b["offeredSfxIds"]!.ToJsonString().Should().Be(a["offeredSfxIds"]!.ToJsonString());

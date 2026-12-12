@@ -45,7 +45,7 @@ function makeStep(id: string): StepData {
     conditionExpression: null, loopSourceExpression: null, loopTargetStepOrder: null, maxIterations: 3, minScore: null,
     inputMappingJson: null, agentInputContextMode: null, cacheMode: null, selectedPriorStepOrders: [],
     trueBranchStepOrder: null, falseBranchStepOrder: null, parallelAgentIds: [],
-    extractConfig: null, videoAnalyzeConfig: null, videoCompileConfig: null, videoGenerateConfig: null, voiceoverConfig: null,
+    extractConfig: null, videoAnalyzeConfig: null, videoGenerateConfig: null, voiceoverConfig: null,
     thumbnailGenerateConfig: null,
   } as StepData;
 }

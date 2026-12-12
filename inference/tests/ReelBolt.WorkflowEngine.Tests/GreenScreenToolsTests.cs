@@ -156,7 +156,7 @@ public class GreenScreenToolsTests
         JsonElement result = await rig.CallAsync("ProposeGreenScreenInsert", rig.Args(rig.Plate.Id, rig.ScreenContent));
 
         result.GetProperty("confirmationToken").GetString().Should().NotBeNullOrWhiteSpace();
-        result.GetProperty("workflowName").GetString().Should().Be("Green-screen insert v1");
+        result.GetProperty("workflowName").GetString().Should().Be("Green-screen insert v2");
         result.GetProperty("action").GetString().Should().Be("create");
         result.GetProperty("summary").GetString().Should().Contain("cat-and-phone.mp4").And.Contain("app-demo.mp4").And.Contain("only processing time is charged").And.Contain("one flat colour, such as green or blue");
         rig.Db.WorkflowDefinitions.Should().BeEmpty();
@@ -171,8 +171,8 @@ public class GreenScreenToolsTests
 
         JsonElement result = await rig.CallAsync("ApplyGreenScreenInsert", rig.Args(rig.Plate.Id, rig.ScreenContent, token: token));
 
-        result.GetProperty("workflowName").GetString().Should().Be("Green-screen insert v1");
-        result.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("stepType").GetString()).Should().Equal("VideoAnalyze", "VideoCompile");
+        result.GetProperty("workflowName").GetString().Should().Be("Green-screen insert v2");
+        result.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("stepType").GetString()).Should().Equal("VideoAnalyze", "ResolveRunTimeline", "ResolveRunTimeline", "TimelineRender");
         result.GetProperty("hint").GetString().Should().Contain("ExecuteWorkflow");
         WorkflowDefinition workflow = rig.Db.WorkflowDefinitions.Single();
         workflow.Id.Should().Be(result.GetProperty("workflowId").GetGuid());
@@ -181,11 +181,11 @@ public class GreenScreenToolsTests
         steps.Should().OnlyContain(s => s.AgentDefinitionId == rig.AgentId);
         steps[0].VideoAnalyzeConfigJson.Should().Contain(rig.Plate.Id.ToString());
         steps[0].VideoAnalyzeConfigJson.Should().NotContain("placeholders", "the template's fill-in note is gone once the id is in");
-        steps[1].VideoCompileConfigJson.Should().NotContain("placeholders");
+        steps[1].PlanConfigJson.Should().NotContain("placeholders");
         VideoAnalyzeStepConfig analyze = JsonSerializer.Deserialize<VideoAnalyzeStepConfig>(steps[0].VideoAnalyzeConfigJson!, new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } })!;
         analyze.Source.ProjectFileId.Should().Be(rig.Plate.Id);
         analyze.DetectInsertRegions.Should().BeTrue();
-        VideoCompileStepConfig compile = JsonSerializer.Deserialize<VideoCompileStepConfig>(steps[1].VideoCompileConfigJson!, new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } })!;
+        RunTimelineStepConfig compile = JsonSerializer.Deserialize<RunTimelineStepConfig>(steps[1].PlanConfigJson!, new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } })!;
         compile.InsertContentRef.Should().Be(new InsertContentRef("ProjectFile", ProjectFileId: rig.Screen.Id));
         compile.KeepWholeSources.Should().BeTrue();
         RunRateClassifier.Classify(steps).Should().Be(RunRateBucket.Free);
@@ -210,7 +210,7 @@ public class GreenScreenToolsTests
 
         await rig.CallAsync("ApplyGreenScreenInsert", apply);
 
-        VideoCompileStepConfig compile = JsonSerializer.Deserialize<VideoCompileStepConfig>(rig.Db.WorkflowSteps.Single(s => s.StepType == StepType.VideoCompile).VideoCompileConfigJson!, FitJson)!;
+        RunTimelineStepConfig compile = JsonSerializer.Deserialize<RunTimelineStepConfig>(rig.Db.WorkflowSteps.AsEnumerable().Single(s => ReelBolt.Shared.Workflows.RunTimeline.RenderPlanStep.Is(s)).PlanConfigJson!, FitJson)!;
         compile.InsertFit.Should().Be(expected);
     }
 
@@ -281,8 +281,8 @@ public class GreenScreenToolsTests
 
         applied.GetProperty("workflowId").GetGuid().Should().Be(id);
         rig.Db.WorkflowDefinitions.Should().ContainSingle();
-        rig.Db.WorkflowSteps.Where(s => s.WorkflowDefinitionId == id).Should().HaveCount(2);
-        rig.Db.WorkflowSteps.Single(s => s.StepType == StepType.VideoCompile).VideoCompileConfigJson.Should().Contain(other.Id.ToString());
+        rig.Db.WorkflowSteps.Where(s => s.WorkflowDefinitionId == id).Should().HaveCount(4);
+        rig.Db.WorkflowSteps.AsEnumerable().Single(s => ReelBolt.Shared.Workflows.RunTimeline.RenderPlanStep.Is(s)).PlanConfigJson.Should().Contain(other.Id.ToString());
     }
 
     [Fact]
@@ -294,7 +294,7 @@ public class GreenScreenToolsTests
 
         // A snapshot-less run of that workflow whose result references one of its stored steps: exactly the
         // shape WorkflowStepReplacer's archive exists for.
-        Guid referencedStepId = rig.Db.WorkflowSteps.Single(s => s.WorkflowDefinitionId == workflowId && s.StepType == StepType.VideoCompile).Id;
+        Guid referencedStepId = rig.Db.WorkflowSteps.AsEnumerable().Single(s => s.WorkflowDefinitionId == workflowId && ReelBolt.Shared.Workflows.RunTimeline.RenderPlanStep.Is(s)).Id;
         WorkflowExecution run = new() { Id = Guid.NewGuid(), WorkflowDefinitionId = workflowId, ProjectId = rig.Project.Id, OrganizationId = rig.Project.OrganizationId, Status = ExecutionStatus.Passed, StartedAt = DateTime.UtcNow };
         WorkflowStepResult result = new() { Id = Guid.NewGuid(), WorkflowExecutionId = run.Id, WorkflowStepId = referencedStepId, Status = StepStatus.Completed, OutputStorageKey = $"projects/{rig.Project.Id}/outputFiles/{run.Id}/render.mp4" };
         rig.Db.WorkflowExecutions.Add(run);
@@ -311,11 +311,11 @@ public class GreenScreenToolsTests
         rig.Db.ChangeTracker.Clear();
 
         // The workflow holds exactly the new steps...
-        rig.Db.WorkflowSteps.Where(s => s.WorkflowDefinitionId == workflowId).Should().HaveCount(2);
+        rig.Db.WorkflowSteps.Where(s => s.WorkflowDefinitionId == workflowId).Should().HaveCount(4);
         // ...and the step the run's result points at was re-parented into an archive, not deleted. That is the
         // replacer's own guarantee; a raw RemoveRange leaves the result pointing at a gone step and writes no
         // archive at all.
-        WorkflowStep archived = rig.Db.WorkflowSteps.Single(s => s.Id == referencedStepId);
+        WorkflowStep archived = rig.Db.WorkflowSteps.AsEnumerable().Single(s => s.Id == referencedStepId);
         archived.WorkflowDefinitionId.Should().NotBe(workflowId);
         rig.Db.WorkflowDefinitions.Single(w => w.Id == archived.WorkflowDefinitionId).Kind.Should().Be(WorkflowDefinitionKind.ExecutionSnapshot);
         // The result survives and the run is attached to the archive, so its detail stays readable.
@@ -327,18 +327,18 @@ public class GreenScreenToolsTests
     public async Task A_same_named_workflow_this_tool_did_not_make_is_never_replaced_a_suffixed_one_is_created()
     {
         using Rig rig = new();
-        WorkflowDefinition mine = new() { Id = Guid.NewGuid(), Name = "Green-screen insert v1", ProjectId = rig.Project.Id };
+        WorkflowDefinition mine = new() { Id = Guid.NewGuid(), Name = "Green-screen insert v2", ProjectId = rig.Project.Id };
         rig.Db.WorkflowDefinitions.Add(mine);
-        rig.Db.WorkflowSteps.Add(new WorkflowStep { Id = Guid.NewGuid(), WorkflowDefinitionId = mine.Id, AgentDefinitionId = rig.AgentId, StepOrder = 1, Label = "My own edit", StepType = StepType.VideoCompile, VideoCompileConfigJson = "{\"version\":1}" });
+        rig.Db.WorkflowSteps.Add(new WorkflowStep { Id = Guid.NewGuid(), WorkflowDefinitionId = mine.Id, AgentDefinitionId = rig.AgentId, StepOrder = 1, Label = "My own edit", StepType = StepType.VideoCompile, PlanConfigJson = "{\"version\":1}" });
         rig.Db.SaveChanges();
 
         JsonElement proposal = await rig.CallAsync("ProposeGreenScreenInsert", rig.Args(rig.Plate.Id, rig.ScreenContent));
         proposal.GetProperty("action").GetString().Should().Be("create");
-        proposal.GetProperty("workflowName").GetString().Should().Be("Green-screen insert v1 (2)");
+        proposal.GetProperty("workflowName").GetString().Should().Be("Green-screen insert v2 (2)");
         JsonElement applied = await rig.CallAsync("ApplyGreenScreenInsert", rig.Args(rig.Plate.Id, rig.ScreenContent, token: proposal.GetProperty("confirmationToken").GetString()));
 
         applied.GetProperty("workflowId").GetGuid().Should().NotBe(mine.Id);
-        applied.GetProperty("workflowName").GetString().Should().Be("Green-screen insert v1 (2)");
+        applied.GetProperty("workflowName").GetString().Should().Be("Green-screen insert v2 (2)");
         rig.Db.WorkflowSteps.Where(s => s.WorkflowDefinitionId == mine.Id).Select(s => s.Label).Should().Equal("My own edit");
         rig.Db.WorkflowDefinitions.Should().HaveCount(2);
     }
@@ -355,14 +355,14 @@ public class GreenScreenToolsTests
         proposal.GetProperty("action").GetString().Should().Be("update");
 
         // The user edits a setting of the stored workflow between the proposal and the apply.
-        WorkflowStep compile = rig.Db.WorkflowSteps.Single(s => s.WorkflowDefinitionId == id && s.StepType == StepType.VideoCompile);
-        compile.VideoCompileConfigJson = compile.VideoCompileConfigJson!.Replace("\"keepWholeSources\":true", "\"keepWholeSources\":false", StringComparison.Ordinal);
+        WorkflowStep compile = rig.Db.WorkflowSteps.AsEnumerable().Single(s => s.WorkflowDefinitionId == id && ReelBolt.Shared.Workflows.RunTimeline.RenderPlanStep.Is(s));
+        compile.PlanConfigJson = compile.PlanConfigJson!.Replace("\"keepWholeSources\":true", "\"keepWholeSources\":false", StringComparison.Ordinal);
         rig.Db.SaveChanges();
 
         JsonElement result = await rig.CallAsync("ApplyGreenScreenInsert", rig.Args(rig.Plate.Id, newContent, token: proposal.GetProperty("confirmationToken").GetString()));
 
         result.GetProperty("error").GetString().Should().Contain("stale confirmationToken");
-        rig.Db.WorkflowSteps.Single(s => s.WorkflowDefinitionId == id && s.StepType == StepType.VideoCompile).VideoCompileConfigJson.Should().NotContain(other.Id.ToString());
+        rig.Db.WorkflowSteps.AsEnumerable().Single(s => s.WorkflowDefinitionId == id && ReelBolt.Shared.Workflows.RunTimeline.RenderPlanStep.Is(s)).PlanConfigJson.Should().NotContain(other.Id.ToString());
     }
 
     [Fact]

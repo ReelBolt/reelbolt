@@ -72,7 +72,7 @@ internal static class MotionPlanTranslator
     internal static MotionTranslation Translate(
         MotionPlanOutput plan,
         IReadOnlyCollection<string> offeredEventIds,
-        VideoCompileStepConfig config,
+        RunTimelineStepConfig config,
         bool graphicsEnabled,
         MotionReasonContext? reasons = null)
     {
