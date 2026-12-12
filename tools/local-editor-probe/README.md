@@ -3,8 +3,28 @@
 Developer tooling: a minimal Wails v3 (`v3.0.0-beta.28`) window that loads an editor URL, runs a
 capability probe in the page (WebGL2, WebCodecs H.264 and AAC decoder configs, MediaSource, `<video>`
 playback, VideoFrame upload to WebGL), plays the editor timeline, and writes `probe-result.json` and
-screenshots to an output directory. The exit code is non-zero when a required capability is missing
-(1), on timeout (2) or on setup failure (3).
+screenshots to an output directory.
+
+The window first loads a self-test page served by the probe, which reports that it ran and then each
+capability on its own, and then opens the editor URL, where the probe script is injected. On Windows
+the script is injected after each completed navigation, because Wails only applies `options.JS` to
+inline HTML there.
+
+The log and `probe-result.json` carry a verdict, and the exit code matches it:
+
+| Code | Verdict | Meaning |
+| --- | --- | --- |
+| 0 | `PROBE_PASS` | every required capability was shown to work |
+| 1 | `PROBE_CAPABILITY_ABSENT` | a capability is missing or was never checked |
+| 2 | `PROBE_TIMEOUT` | no result in time |
+| 3 | `PROBE_SETUP_FAILED` | the probe could not start |
+| 4 | `PROBE_SCRIPT_NEVER_RAN` | the self-test page or the injected script never ran |
+| 5 | `PROBE_NEEDS_MANUAL_HARDWARE` | nothing is absent, but some capabilities cannot be proven on this machine |
+
+Without a GPU (software renderer or no WebGL2), `webgl2` and `frameUpload` are never counted as
+passed, and a failing `videoDecoderH264` or `videoPlayback` is not counted as absent. Without an
+audio output device, a failing `audioDecoderAAC` is treated the same way. Those are listed in
+`needsManualRunOnRealHardware`: run the probe on real Windows hardware.
 
 This is its own Go module, like `runner/cmd/reelbolt-runner-desktop`, so the parent module does not
 need a GUI toolchain.

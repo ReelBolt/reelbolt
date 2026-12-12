@@ -11,8 +11,12 @@
     return;
   }
   window.__probeStarted = true;
-  window.addEventListener('error', () => beacon('page-error'));
-  window.addEventListener('unhandledrejection', () => beacon('page-rejection'));
+  const failure = (message) =>
+    fetch(`${cfg.receiver}/error?t=${encodeURIComponent(cfg.token)}`, { method: 'POST', mode: 'no-cors', body: JSON.stringify({ message }) }).catch(() => {});
+  window.addEventListener('error', (e) => failure(String(e.message)));
+  window.addEventListener('unhandledrejection', (e) => failure('rejection: ' + String(e.reason)));
+  const consoleError = console.error.bind(console);
+  console.error = (...args) => { failure(args.map(String).join(' ')); consoleError(...args); };
 
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const stageLimitMs = 30000;

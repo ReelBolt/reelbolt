@@ -19,16 +19,16 @@ import (
 
 	"github.com/ReelBolt/reelbolt/tools/local-editor-probe/internal/capture"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 //go:embed probe.js
 var probeScript string
 
 const (
-	exitMissingCapability = 1
-	exitTimeout           = 2
-	exitSetup             = 3
-	defaultRequired       = "webgl2,videoDecoderH264,audioDecoderAAC,mediaSource,videoPlayback,frameUpload"
+	defaultRequired = "webgl2,videoDecoderH264,audioDecoderAAC,mediaSource,videoPlayback,frameUpload"
+	selftestLimit   = 30 * time.Second
+	scriptLimit     = 60 * time.Second
 )
 
 type options struct {
@@ -78,7 +78,7 @@ func parseOptions() (options, error) {
 	flag.StringVar(&opts.outDir, "out", "probe-out", "directory for probe-result.json and screenshots")
 	flag.StringVar(&opts.mediaURL, "media-url", "", "H.264/AAC clip for the standalone playback test (default: <origin>/probe/clip.mp4)")
 	flag.StringVar(&required, "require", defaultRequired, "comma separated capabilities that must be true")
-	flag.DurationVar(&opts.timeout, "timeout", 120*time.Second, "give up after this long")
+	flag.DurationVar(&opts.timeout, "timeout", 240*time.Second, "give up after this long")
 	flag.DurationVar(&opts.playFor, "play", 6*time.Second, "how long the editor timeline plays")
 	flag.DurationVar(&opts.shotEvery, "shot-every", 2*time.Second, "screenshot interval while the probe runs")
 	flag.StringVar(&opts.shotCmd, "shot-cmd", "", "screenshot command; it receives the target png path in the PROBE_SHOT_OUT environment variable (default: per-OS tool)")
@@ -121,59 +121,60 @@ func takeShot(opts options, shots *shotLog, label string) {
 	shots.add(filepath.Base(file))
 }
 
-func startReceiver(token string, results chan<- map[string]any, phases chan<- string) (string, func(), error) {
+func startReceiver(token string, results chan<- map[string]any, phases chan<- string, report *capture.Report) (string, func(), error) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return "", nil, err
 	}
-	server := &http.Server{Handler: capture.NewReceiverHandler(token, results, phases), ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{Handler: capture.NewReceiverHandler(token, results, phases, report), ReadHeaderTimeout: 5 * time.Second}
 	go func() { _ = server.Serve(listener) }()
 	return "http://" + listener.Addr().String(), func() { _ = server.Shutdown(context.Background()) }, nil
 }
 
-func missingCapabilities(result map[string]any, required []string) []string {
-	flat := map[string]any{}
+func mergedCapabilities(result map[string]any, selftest map[string]bool) map[string]bool {
+	merged := map[string]bool{}
+	for k, v := range selftest {
+		merged[k] = v
+	}
 	if caps, ok := result["capabilities"].(map[string]any); ok {
 		for k, v := range caps {
-			flat[k] = v
+			if value, isBool := v.(bool); isBool {
+				merged[k] = value
+			}
 		}
 	}
 	if clip, ok := result["clip"].(map[string]any); ok {
-		flat["videoPlayback"] = clip["played"]
-		flat["frameUpload"] = clip["frameUpload"]
-	}
-	var missing []string
-	for _, name := range required {
-		if value, _ := flat[name].(bool); !value {
-			missing = append(missing, name)
+		if value, isBool := clip["played"].(bool); isBool {
+			merged["videoPlayback"] = value
+		}
+		if value, isBool := clip["frameUpload"].(bool); isBool {
+			merged["frameUpload"] = value
 		}
 	}
-	return missing
+	return merged
 }
 
-func collect(opts options, results <-chan map[string]any, phases <-chan string, shots *shotLog) (map[string]any, int) {
-	ticker := time.NewTicker(opts.shotEvery)
-	defer ticker.Stop()
-	deadline := time.After(opts.timeout)
-	var seen []string
-	for {
-		select {
-		case result := <-results:
-			takeShot(opts, shots, "final")
-			if len(missingCapabilities(result, opts.required)) > 0 {
-				return result, exitMissingCapability
-			}
-			return result, 0
-		case phase := <-phases:
-			seen = append(seen, phase)
-			fmt.Printf("probe phase: %s\n", phase)
-			takeShot(opts, shots, phase)
-		case <-ticker.C:
-			takeShot(opts, shots, "tick")
-		case <-deadline:
-			return map[string]any{"error": "timed out before the page reported a result", "phasesSeen": seen}, exitTimeout
+func judge(opts options, outcome capture.Outcome, report *capture.Report) int {
+	selftest, detail, pageErrors := report.Snapshot()
+	statuses := capture.Classify(opts.required, mergedCapabilities(outcome.Result, selftest))
+	code := outcome.Code
+	if code == capture.ExitPass {
+		code = capture.CapabilityExit(statuses)
+	}
+	var manual []string
+	for _, name := range opts.required {
+		if statuses[name] == capture.StatusNeedsManual {
+			manual = append(manual, name)
 		}
 	}
+	outcome.Result["selftest"] = selftest
+	outcome.Result["selftestDetail"] = detail
+	outcome.Result["pageErrors"] = pageErrors
+	outcome.Result["phasesSeen"] = outcome.Seen
+	outcome.Result["capabilityStatus"] = statuses
+	outcome.Result["needsManualRunOnRealHardware"] = manual
+	outcome.Result["verdict"] = capture.VerdictName(code)
+	return code
 }
 
 func writeResult(opts options, result map[string]any, shots *shotLog, code int) error {
@@ -182,7 +183,6 @@ func writeResult(opts options, result map[string]any, shots *shotLog, code int) 
 		"arch":         runtime.GOARCH,
 		"url":          opts.target,
 		"required":     opts.required,
-		"missing":      missingCapabilities(result, opts.required),
 		"screenshots":  shots.files,
 		"shotNotes":    shots.notes,
 		"exitCode":     code,
@@ -192,7 +192,7 @@ func writeResult(opts options, result map[string]any, shots *shotLog, code int) 
 	if err != nil {
 		return err
 	}
-	fmt.Printf("probe exit code %d, missing %v\n", code, missingCapabilities(result, opts.required))
+	fmt.Printf("probe verdict %s (exit %d)\n", capture.VerdictName(code), code)
 	fmt.Printf("probe result:\n%s\n", encoded)
 	return os.WriteFile(filepath.Join(opts.outDir, "probe-result.json"), encoded, 0o644)
 }
@@ -201,23 +201,24 @@ func main() {
 	opts, err := parseOptions()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(exitSetup)
+		os.Exit(capture.ExitSetup)
 	}
 	if err := os.MkdirAll(opts.outDir, 0o755); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(exitSetup)
+		os.Exit(capture.ExitSetup)
 	}
 	results := make(chan map[string]any, 1)
 	phases := make(chan string, 8)
 	token, err := capture.NewToken()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(exitSetup)
+		os.Exit(capture.ExitSetup)
 	}
-	receiver, stopReceiver, err := startReceiver(token, results, phases)
+	report := capture.NewReport()
+	receiver, stopReceiver, err := startReceiver(token, results, phases, report)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(exitSetup)
+		os.Exit(capture.ExitSetup)
 	}
 	defer stopReceiver()
 
@@ -233,22 +234,49 @@ func main() {
 	})
 
 	app := application.New(application.Options{Name: "local-editor-probe"})
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	script := "window.__probeCfg=" + string(config) + ";" + probeScript
+	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:   "probe",
 		Title:  "local editor probe",
 		Width:  opts.windowSize[0],
 		Height: opts.windowSize[1],
-		URL:    opts.target,
-		JS:     "window.__probeCfg=" + string(config) + ";" + probeScript,
+		URL:    receiver + "/selftest?t=" + token,
+		JS:     script,
 	})
+	if runtime.GOOS == "windows" {
+		window.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) {
+			window.HandleMessage("wails:runtime:ready")
+			window.ExecJS(script)
+		})
+	}
 
 	shots := &shotLog{}
 	outcome := make(chan int, 1)
 	go func() {
-		result, code := collect(opts, results, phases, shots)
+		ticker := time.NewTicker(opts.shotEvery)
+		defer ticker.Stop()
+		session := capture.Session{
+			Results:     results,
+			Phases:      phases,
+			Total:       opts.timeout,
+			SelftestFor: selftestLimit,
+			ScriptFor:   scriptLimit,
+			Tick:        ticker.C,
+			OpenEditor:  func() { window.SetURL(opts.target) },
+			OnPhase: func(phase string) {
+				if phase != "tick" {
+					fmt.Printf("probe phase: %s\n", phase)
+				}
+				takeShot(opts, shots, phase)
+			},
+		}
+		collected := session.Collect()
+		takeShot(opts, shots, "final")
+		result := collected.Result
+		code := judge(opts, collected, report)
 		if err := writeResult(opts, result, shots, code); err != nil {
 			fmt.Fprintln(os.Stderr, err)
-			code = exitSetup
+			code = capture.ExitSetup
 		}
 		outcome <- code
 		app.Quit()
@@ -256,12 +284,12 @@ func main() {
 
 	if err := app.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(exitSetup)
+		os.Exit(capture.ExitSetup)
 	}
 	select {
 	case code := <-outcome:
 		os.Exit(code)
 	default:
-		os.Exit(exitSetup)
+		os.Exit(capture.ExitSetup)
 	}
 }
