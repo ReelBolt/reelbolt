@@ -21,8 +21,6 @@ if (!existsSync(join(frontend, "package.json"))) {
   process.exit(1);
 }
 
-// Node refuses to spawn npm.cmd without a shell, and a shell is not needed:
-// run npm's own entry script with this node. The arguments are fixed.
 function npmCommand(args) {
   if (process.platform !== "win32") {
     return { file: "npm", args };
@@ -35,8 +33,6 @@ function npmCommand(args) {
   return { file: process.execPath, args: [cli, ...args] };
 }
 
-// The build runs tsc and vite from the frontend's own node_modules. Say so by
-// name when they are not installed instead of letting the shell fail.
 if (!existsSync(join(frontend, "node_modules", "typescript")) || !existsSync(join(frontend, "node_modules", "vite"))) {
   console.error("BUILD_DEPS_MISSING: run `npm ci --ignore-scripts` in " + frontend + " first");
   process.exit(1);

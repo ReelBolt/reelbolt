@@ -1,8 +1,18 @@
 (() => {
   if (window.__probeStarted) return;
   const cfg = window.__probeCfg;
-  if (!cfg || location.pathname.indexOf(cfg.editorPath) !== 0) return;
+  if (!cfg) return;
+  const trimSlash = (value) => String(value).replace(/\/+$/, '');
+  const onEditor = () => trimSlash(location.pathname).indexOf(trimSlash(cfg.editorPath)) === 0;
+  const beacon = (phase) =>
+    fetch(`${cfg.receiver}/phase?t=${encodeURIComponent(cfg.token)}`, { method: 'POST', mode: 'no-cors', body: JSON.stringify({ phase }) }).catch(() => {});
+  if (!onEditor()) {
+    beacon('script-seen-off-editor');
+    return;
+  }
   window.__probeStarted = true;
+  window.addEventListener('error', () => beacon('page-error'));
+  window.addEventListener('unhandledrejection', () => beacon('page-rejection'));
 
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const stageLimitMs = 30000;

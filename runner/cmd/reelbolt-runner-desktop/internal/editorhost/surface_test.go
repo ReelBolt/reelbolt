@@ -186,6 +186,17 @@ func TestPolicyExplainsEveryVerdict(t *testing.T) {
 		{"foreign redirect", navEvent{Kind: navTopLevel, URI: "http://127.0.0.1:4200/hit"}, true, "foreign_origin"},
 		{"unreadable", navEvent{Kind: navFrame, URIErr: errors.New("no uri")}, true, "unreadable_uri"},
 		{"new window", navEvent{Kind: navNewWindow}, false, "new_window_blocked"},
+		{"permission prompt", navEvent{Kind: navPermission, URI: "http://127.0.0.1:4100/"}, true, "denied"},
+		{"microphone for the engine origin", navEvent{Kind: navPermission, URI: "http://127.0.0.1:4100/app/editor/local/", Permission: permissionMicrophone}, false, "microphone_engine_origin"},
+		{"microphone for another origin", navEvent{Kind: navPermission, URI: "http://127.0.0.1:4200/", Permission: permissionMicrophone}, true, "denied"},
+		{"camera for the engine origin", navEvent{Kind: navPermission, URI: "http://127.0.0.1:4100/", Permission: 2}, true, "denied"},
+		{"unreadable permission origin", navEvent{Kind: navPermission, URIErr: errors.New("no uri"), Permission: permissionMicrophone}, true, "denied"},
+		{"download of an engine blob", navEvent{Kind: navDownload, URI: "blob:http://127.0.0.1:4100/x"}, false, "engine_origin_download"},
+		{"download from the engine origin", navEvent{Kind: navDownload, URI: "http://127.0.0.1:4100/api/v1/files/1/content"}, false, "engine_origin_download"},
+		{"download of a foreign blob", navEvent{Kind: navDownload, URI: "blob:http://127.0.0.1:4200/x"}, true, "denied"},
+		{"download of a data url", navEvent{Kind: navDownload, URI: "data:text/plain,x"}, true, "denied"},
+		{"download from a foreign origin", navEvent{Kind: navDownload, URI: "http://127.0.0.1:4200/x"}, true, "denied"},
+		{"download with an unreadable address", navEvent{Kind: navDownload, URIErr: errors.New("no uri")}, true, "denied"},
 	}
 	for _, c := range cases {
 		verdict, reason := policy.explain(c.event)

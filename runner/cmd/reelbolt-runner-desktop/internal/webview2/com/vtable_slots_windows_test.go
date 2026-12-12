@@ -21,6 +21,10 @@ func TestHostVtableSlotsMatchTheWebView2Idl(t *testing.T) {
 		prf ICoreWebView2ProcessFailedEventArgsVtbl
 		set ICoreWebView2SettingsVtbl
 		wrq ICoreWebView2WebResourceRequestedEventArgsVtbl
+		w4  ICoreWebView2_4Vtbl
+		dls ICoreWebView2DownloadStartingEventArgsVtbl
+		prq ICoreWebView2PermissionRequestedEventArgsVtbl
+		dop ICoreWebView2DownloadOperationVtbl
 	)
 	cases := []struct {
 		name string
@@ -53,6 +57,13 @@ func TestHostVtableSlotsMatchTheWebView2Idl(t *testing.T) {
 		{"ICoreWebView2Environment.CreateWebResourceResponse", unsafe.Offsetof(env.CreateWebResourceResponse), 4},
 		{"ICoreWebView2WebResourceRequestedEventArgs.get_Request", unsafe.Offsetof(wrq.GetRequest), 3},
 		{"ICoreWebView2WebResourceRequestedEventArgs.put_Response", unsafe.Offsetof(wrq.PutResponse), 5},
+		{"ICoreWebView2.add_PermissionRequested", unsafe.Offsetof(wv.AddPermissionRequested), 23},
+		{"ICoreWebView2.Stop", unsafe.Offsetof(wv.Stop), 43},
+		{"ICoreWebView2_4.add_DownloadStarting", unsafe.Offsetof(w4.AddDownloadStarting), 75},
+		{"ICoreWebView2DownloadStartingEventArgs.put_Cancel", unsafe.Offsetof(dls.PutCancel), 5},
+		{"ICoreWebView2DownloadStartingEventArgs.get_DownloadOperation", unsafe.Offsetof(dls.GetDownloadOperation), 3},
+		{"ICoreWebView2DownloadOperation.get_Uri", unsafe.Offsetof(dop.GetUri), 9},
+		{"ICoreWebView2PermissionRequestedEventArgs.put_State", unsafe.Offsetof(prq.PutState), 7},
 		{"ICoreWebView2Environment.get_BrowserVersionString", unsafe.Offsetof(env.GetBrowserVersionString), 5},
 		{"ICoreWebView2NavigationStartingEventArgs.get_Uri", unsafe.Offsetof(nst.GetUri), 3},
 		{"ICoreWebView2NavigationStartingEventArgs.get_IsRedirected", unsafe.Offsetof(nst.GetIsRedirected), 5},
@@ -77,6 +88,8 @@ func TestHostVtableSlotsMatchTheWebView2Idl(t *testing.T) {
 
 func TestHandlerInvokeSitsRightAfterIUnknown(t *testing.T) {
 	invokes := map[string]uintptr{
+		"DownloadStarting":          unsafe.Offsetof(ICoreWebView2DownloadStartingEventHandlerVtbl{}.Invoke),
+		"PermissionRequested":       unsafe.Offsetof(ICoreWebView2PermissionRequestedEventHandlerVtbl{}.Invoke),
 		"NavigationStarting":        unsafe.Offsetof(ICoreWebView2NavigationStartingEventHandlerVtbl{}.Invoke),
 		"NavigationCompleted":       unsafe.Offsetof(ICoreWebView2NavigationCompletedEventHandlerVtbl{}.Invoke),
 		"NewWindowRequested":        unsafe.Offsetof(ICoreWebView2NewWindowRequestedEventHandlerVtbl{}.Invoke),

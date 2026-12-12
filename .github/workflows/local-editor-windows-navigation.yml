@@ -133,6 +133,8 @@ jobs:
               document.body.appendChild(f);
               f.submit();
             });
+            await attempt('foreign-image', () => { new Image().src = canary + '?via=image'; });
+            await attempt('foreign-fetch', () => fetch(canary + '?via=fetch', { mode: 'no-cors' }));
             await attempt('top-level-navigation', () => { location.assign(canary + '?via=navigation'); });
             await attempt('server-redirect', () => { location.assign('/redirect'); });
             log('still-here:' + (document.getElementById('visible') !== null));
@@ -250,6 +252,15 @@ jobs:
           if ! grep -q 'stage=navigation_completed frame=false success=true' nav-out/window.log; then hostfail "the top-level navigation did not complete successfully"; fi
           if ! grep -q 'stage=navigation_completed frame=true success=true' nav-out/window.log; then hostfail "the frame navigation did not complete successfully"; fi
           if ! grep -q 'stage=page_state .*readyState.*complete' nav-out/window.log; then hostfail "the page document did not reach readyState complete"; fi
+          for kind in navigation_starting frame_navigation_starting new_window_requested web_resource_requested permission_requested download_starting; do
+            if ! grep -q "stage=handler $kind registered hresult=0x00000000" nav-out/window.log; then hostfail "the $kind handler was not registered"; fi
+          done
+          if grep -q 'stage=abort' nav-out/window.log; then hostfail "the host aborted after start"; fi
+          if ! grep -q 'stage=navigation_starting kind=frame_navigation_starting .*redirected=false cancel=true' nav-out/window.log; then hostfail "no foreign frame navigation was cancelled by the host"; fi
+          if ! grep -q 'stage=navigation_starting kind=navigation_starting .*redirected=false cancel=true' nav-out/window.log; then hostfail "no foreign top-level navigation was cancelled by the host"; fi
+          if ! grep -q 'stage=navigation_starting kind=navigation_starting .*redirected=true cancel=true' nav-out/window.log; then hostfail "no foreign redirect was cancelled by the host"; fi
+          if ! grep -q 'stage=new_window_requested handled=true' nav-out/window.log; then hostfail "no popup was handled by the host"; fi
+          if ! grep -q 'stage=web_resource_blocked ' nav-out/window.log; then hostfail "no foreign sub-resource request was blocked by the host"; fi
           if [ "$alive" -ne 1 ]; then hostfail "the editor window process was not running at the end"; fi
           if [ -s nav-out/canary.log ]; then hostfail "a request reached another origin (foreign request seen)"; fi
           if ! grep -q '^loaded$\|^img:script-start$' nav-out/page.log; then
@@ -258,7 +269,7 @@ jobs:
             for item in loaded rendered:true same-origin-frame-loaded done still-here:true; do
               if ! grep -q "^$item\$" nav-out/page.log; then pagefail "the page did not report $item"; fi
             done
-            for item in attempted:popup attempted:popup-noopener attempted:foreign-iframe attempted:link-click attempted:link-click-blank attempted:form-post attempted:form-post-blank attempted:top-level-navigation attempted:server-redirect; do
+            for item in attempted:popup attempted:popup-noopener attempted:foreign-iframe attempted:foreign-image attempted:foreign-fetch attempted:link-click attempted:link-click-blank attempted:form-post attempted:form-post-blank attempted:top-level-navigation attempted:server-redirect; do
               if ! grep -q "^$item\$" nav-out/page.log; then pagefail "the page did not report the attempt $item"; fi
             done
           fi

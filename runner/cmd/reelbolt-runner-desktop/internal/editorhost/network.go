@@ -19,6 +19,10 @@ func browserArguments(origin string) (string, error) {
 		"--proxy-bypass-list=<-loopback>;" + u.Host,
 		"--disable-features=NetworkPrediction,PrefetchProxy,SpeculationRulesPrefetch,NoStatePrefetch,OptimizationHints,Translate",
 		"--no-pings",
+		"--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+		"--webrtc-ip-handling-policy=disable_non_proxied_udp",
+		"--disable-features=WebRtcHideLocalIpsWithMdns,WebRtcUseGpuMemoryBufferVideoFrames",
+		"--enforce-webrtc-ip-permission-check",
 		"--dns-prefetch-disable",
 	}, " "), nil
 }
@@ -37,6 +41,17 @@ func resourceAllowed(origin, uri string) bool {
 		return ui.NavigationAllowed(origin, "http:"+strings.TrimPrefix(uri, u.Scheme+":"))
 	case "wss":
 		return ui.NavigationAllowed(origin, "https:"+strings.TrimPrefix(uri, u.Scheme+":"))
+	}
+	return ui.NavigationAllowed(origin, uri)
+}
+
+func downloadAllowed(origin, uri string) bool {
+	u, err := url.Parse(uri)
+	if err != nil {
+		return false
+	}
+	if strings.EqualFold(u.Scheme, "blob") {
+		return ui.NavigationAllowed(origin, u.Opaque)
 	}
 	return ui.NavigationAllowed(origin, uri)
 }

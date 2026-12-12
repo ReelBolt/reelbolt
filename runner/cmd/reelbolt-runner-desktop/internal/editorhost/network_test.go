@@ -10,7 +10,7 @@ func TestBrowserArgumentsBlackholeEverythingButTheEditorOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"--proxy-server=http://127.0.0.1:1", "--proxy-bypass-list=<-loopback>;127.0.0.1:4100", "--dns-prefetch-disable"} {
+	for _, want := range []string{"--proxy-server=http://127.0.0.1:1", "--proxy-bypass-list=<-loopback>;127.0.0.1:4100", "--dns-prefetch-disable", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--webrtc-ip-handling-policy=disable_non_proxied_udp"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("missing %q in %q", want, args)
 		}
@@ -41,6 +41,23 @@ func TestResourcePolicyAllowsOnlyTheEditorOrigin(t *testing.T) {
 	for uri, want := range cases {
 		if got := resourceAllowed(origin, uri); got != want {
 			t.Errorf("resourceAllowed(%q) = %v want %v", uri, got, want)
+		}
+	}
+}
+
+func TestDownloadsAreAllowedOnlyFromTheEngineOrigin(t *testing.T) {
+	const origin = "http://127.0.0.1:4100"
+	cases := map[string]bool{
+		origin + "/api/v1/projects/1/files/2/content": true,
+		"blob:" + origin + "/1b2c":                    true,
+		"blob:http://127.0.0.1:4200/1b2c":             false,
+		"data:text/plain,x":                           false,
+		"http://127.0.0.1:4200/x":                     false,
+		"file:///c:/x":                                false,
+	}
+	for uri, want := range cases {
+		if got := downloadAllowed(origin, uri); got != want {
+			t.Errorf("downloadAllowed(%q) = %v want %v", uri, got, want)
 		}
 	}
 }

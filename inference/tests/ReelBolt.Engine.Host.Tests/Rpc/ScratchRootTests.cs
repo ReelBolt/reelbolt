@@ -288,10 +288,15 @@ public sealed class ScratchRootTests
         ErrorCode(response).Should().Be("ENGINE_SCRATCH_PARENT_UNTRUSTED");
     }
 
-    [UnixOnlyFact]
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    [Fact]
     public async Task A_created_root_is_private()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            await A_created_root_gets_a_protected_owner_only_access_list();
+            return;
+        }
+
         var root = Path.Combine(RpcFixtures.NewScratchRoot(), "created");
         await using (var harness = new RpcHarness())
         {
@@ -300,10 +305,15 @@ public sealed class ScratchRootTests
         }
     }
 
-    [FfmpegUnixFact]
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    [FfmpegFact]
     public async Task A_root_swapped_for_another_directory_or_a_link_after_creation_is_not_cleared()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            await A_claimed_root_cannot_be_renamed_deleted_or_swapped_while_the_engine_holds_it();
+            return;
+        }
+
         foreach (var swapForLink in new[] { false, true })
         {
             var parent = RpcFixtures.NewScratchRoot();
@@ -366,6 +376,22 @@ public sealed class ScratchRootTests
         }
     }
 
+    [WindowsOnlyFact]
+    public async Task A_junction_two_levels_above_the_scratch_root_is_refused_as_an_untrusted_parent()
+    {
+        var real = RpcFixtures.NewScratchRoot();
+        Directory.CreateDirectory(Path.Combine(real, "inner"));
+        var links = RpcFixtures.NewScratchRoot();
+        var junction = Path.Combine(links, "junction");
+        PlatformFiles.CreateDirectoryLink(junction, real);
+        await using var harness = new RpcHarness();
+
+        var response = await harness.CallAsync(1, "initialize", ParamsWith(Path.Combine(junction, "inner", "scratch")));
+
+        ErrorCode(response).Should().Be("ENGINE_SCRATCH_PARENT_UNTRUSTED");
+        Directory.Exists(Path.Combine(real, "inner", "scratch")).Should().BeFalse();
+    }
+
     [Fact]
     public async Task A_missing_parent_is_refused_and_no_parent_folder_is_created()
     {
@@ -411,10 +437,16 @@ public sealed class ScratchRootTests
         Directory.GetFileSystemEntries(real).Should().BeEmpty();
     }
 
-    [UnixOnlyFact]
+    [Fact]
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public void An_existing_root_adopted_by_path_must_be_a_private_real_directory()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            An_existing_root_adopted_on_windows_must_be_a_private_real_directory();
+            return;
+        }
+
         string root = RpcFixtures.NewScratchRoot();
         string marker = Path.Combine(root, Marker);
         File.WriteAllText(marker, new JsonObject
@@ -440,9 +472,8 @@ public sealed class ScratchRootTests
         linked.Should().Throw<RpcException>().Which.DataCode.Should().Be("ENGINE_SCRATCH_PARENT_UNTRUSTED");
     }
 
-    [WindowsOnlyFact]
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    public async Task A_created_root_gets_a_protected_owner_only_access_list()
+    private static async Task A_created_root_gets_a_protected_owner_only_access_list()
     {
         var root = Path.Combine(RpcFixtures.NewScratchRoot(), "created");
         await using var harness = new RpcHarness();
@@ -450,11 +481,10 @@ public sealed class ScratchRootTests
         (await harness.CallAsync(1, "initialize", ParamsWith(root)))["result"].Should().NotBeNull();
 
         var user = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
-        ReelBolt.Engine.Local.PrivateDirectory.IsOwnerOnly(new DirectoryInfo(root).GetAccessControl(), user).Should().BeTrue();
+        ReelBolt.Engine.Local.PrivateDirectory.IsPrivate(new DirectoryInfo(root).GetAccessControl(), user, System.Security.Principal.WindowsIdentity.GetCurrent().Owner!).Should().BeTrue();
     }
 
-    [WindowsOnlyFact]
-    public async Task A_claimed_root_cannot_be_renamed_deleted_or_swapped_while_the_engine_holds_it()
+    private static async Task A_claimed_root_cannot_be_renamed_deleted_or_swapped_while_the_engine_holds_it()
     {
         var parent = RpcFixtures.NewScratchRoot();
         var root = Path.Combine(parent, "scratch");
@@ -512,9 +542,8 @@ public sealed class ScratchRootTests
         Directory.Exists(Path.Combine(work, "a")).Should().BeFalse();
     }
 
-    [WindowsOnlyFact]
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    public void An_existing_root_adopted_on_windows_must_be_a_private_real_directory()
+    private static void An_existing_root_adopted_on_windows_must_be_a_private_real_directory()
     {
         var root = RpcFixtures.NewScratchRoot();
         File.WriteAllText(Path.Combine(root, Marker), new JsonObject
@@ -612,6 +641,6 @@ public sealed class ScratchRootTests
         var work = claim.PrepareWorkDirectory();
 
         var user = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
-        ReelBolt.Engine.Local.PrivateDirectory.IsOwnerOnly(new DirectoryInfo(work).GetAccessControl(), user).Should().BeTrue();
+        ReelBolt.Engine.Local.PrivateDirectory.IsPrivate(new DirectoryInfo(work).GetAccessControl(), user, System.Security.Principal.WindowsIdentity.GetCurrent().Owner!).Should().BeTrue();
     }
 }

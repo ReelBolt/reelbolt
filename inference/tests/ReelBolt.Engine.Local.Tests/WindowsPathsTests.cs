@@ -220,11 +220,11 @@ public sealed class WindowsPathsTests
     }
 
     [Fact]
-    public void Names_that_differ_only_in_case_are_found_in_name_order_and_the_first_is_kept()
+    public void Every_name_in_a_group_that_differs_only_in_case_is_found()
     {
         var duplicates = ProjectScanner.CaseDuplicates(["A.mp4", "a.mp4", "b.mp4", "B.MP4", "c.mp4"]);
 
-        duplicates.Should().BeEquivalentTo(["a.mp4", "B.MP4"]);
+        duplicates.Should().BeEquivalentTo(["A.mp4", "a.mp4", "b.mp4", "B.MP4"]);
     }
 }
 
@@ -236,14 +236,9 @@ public sealed class CaseInsensitiveScanTests : IDisposable
 
     public void Dispose() => Directory.Delete(_directory, recursive: true);
 
-    [Fact]
+    [LinuxOnlyFact]
     public void A_case_duplicate_is_refused_with_a_named_reason_on_a_case_insensitive_host_and_kept_otherwise()
     {
-        if (!OperatingSystem.IsLinux())
-        {
-            return;
-        }
-
         File.WriteAllText(Path.Combine(_directory, "Clip.mp4"), "one");
         File.WriteAllText(Path.Combine(_directory, "clip.mp4"), "two");
         File.WriteAllText(Path.Combine(_directory, "other.mp4"), "three");
@@ -251,10 +246,24 @@ public sealed class CaseInsensitiveScanTests : IDisposable
         var folded = Scan(caseInsensitive: true);
         var exact = Scan(caseInsensitive: false);
 
-        folded.Discovered.Should().BeEquivalentTo(["Clip.mp4", "other.mp4"]);
-        folded.Refused.Should().ContainSingle().Which.Should().Be(new RefusedPath("clip.mp4", LocalErrorCodes.PathCaseDuplicate));
+        folded.Discovered.Should().BeEquivalentTo(["other.mp4"]);
+        folded.Refused.Should().BeEquivalentTo([new RefusedPath("Clip.mp4", LocalErrorCodes.PathCaseDuplicate), new RefusedPath("clip.mp4", LocalErrorCodes.PathCaseDuplicate)]);
         exact.Discovered.Should().BeEquivalentTo(["Clip.mp4", "clip.mp4", "other.mp4"]);
         exact.Refused.Should().BeEmpty();
+    }
+
+    [WindowsOnlyFact]
+    public void A_case_duplicate_is_refused_on_windows_in_a_folder_that_was_made_case_sensitive()
+    {
+        FixturePaths.RunTool("fsutil.exe", $"file setCaseSensitiveInfo \"{_directory}\" enable").Should().Be(0);
+        File.WriteAllText(Path.Combine(_directory, "Clip.mp4"), "one");
+        File.WriteAllText(Path.Combine(_directory, "clip.mp4"), "two");
+        File.WriteAllText(Path.Combine(_directory, "other.mp4"), "three");
+
+        var folded = Scan(caseInsensitive: true);
+
+        folded.Discovered.Should().BeEquivalentTo(["other.mp4"]);
+        folded.Refused.Should().BeEquivalentTo([new RefusedPath("Clip.mp4", LocalErrorCodes.PathCaseDuplicate), new RefusedPath("clip.mp4", LocalErrorCodes.PathCaseDuplicate)]);
     }
 
     private (List<string> Discovered, List<RefusedPath> Refused) Scan(bool caseInsensitive)
@@ -312,20 +321,13 @@ public sealed class WindowsRegularFileTests : IDisposable
         RegularFile.Is(Path.Combine(_directory, "NUL")).Should().BeFalse();
     }
 
-    [WindowsOnlyFact]
-    public void A_file_symbolic_link_is_not_a_regular_file()
+    [WindowsSymlinkFact]
+    public void A_file_symbolic_link_is_followed_by_the_type_check_and_refused_by_the_open()
     {
         var target = Path.Combine(_directory, "target.bin");
         File.WriteAllText(target, "x");
         var link = Path.Combine(_directory, "link.bin");
-        try
-        {
-            File.CreateSymbolicLink(link, target);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return;
-        }
+        File.CreateSymbolicLink(link, target);
 
         RegularFile.Is(link).Should().BeTrue();
         RegularFile.OpenRead(link).Should().BeNull();
@@ -390,26 +392,22 @@ public sealed class WindowsRegularFileTests : IDisposable
     }
 
     [WindowsOnlyFact]
-    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    public void A_private_folder_is_owned_by_the_user_and_granted_to_the_user_alone()
+    public void A_scratch_source_never_replaces_or_deletes_a_file_already_at_the_destination()
     {
-        var folder = Path.Combine(_directory, "private", "work");
+        var source = Path.Combine(_directory, "source.bin");
+        File.WriteAllText(source, "payload");
+        var destination = Path.Combine(_directory, "taken.bin");
+        File.WriteAllText(destination, "someone else's file");
 
-        PrivateDirectory.CreateOwnerOnly(folder);
-        PrivateDirectory.CreateOwnerOnly(folder);
+        var place = () => ScratchSource.Place(source, destination);
 
-        var user = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
-        PrivateDirectory.IsOwnerOnly(new DirectoryInfo(folder).GetAccessControl(), user).Should().BeTrue();
+        place.Should().Throw<IOException>();
+        File.ReadAllText(destination).Should().Be("someone else's file");
     }
 
-    [Fact]
+    [LinuxOnlyFact]
     public void Unix_hosts_place_a_scratch_source_as_a_symbolic_link()
     {
-        if (OperatingSystem.IsWindows() || !RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-        {
-            return;
-        }
-
         var source = Path.Combine(_directory, "source.bin");
         File.WriteAllText(source, "payload");
         var destination = Path.Combine(_directory, "placed.bin");

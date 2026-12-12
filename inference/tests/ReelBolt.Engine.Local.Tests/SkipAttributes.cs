@@ -86,6 +86,71 @@ public sealed class SymlinkTheoryAttribute : TheoryAttribute
     }
 }
 
+public sealed class LinuxOnlyFactAttribute : FactAttribute
+{
+    public LinuxOnlyFactAttribute()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            Skip = "Runs on Linux only, where names can differ by case and hold any character but slash.";
+        }
+    }
+}
+
+public sealed class NonWindowsSymlinkTheoryAttribute : TheoryAttribute
+{
+    public NonWindowsSymlinkTheoryAttribute()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Skip = "Windows enforces its own reparse limit; see WindowsLinkChainTests.";
+            return;
+        }
+
+        var skip = new SymlinkFactAttribute().Skip;
+        if (skip is not null)
+        {
+            Skip = skip;
+        }
+    }
+}
+
+public sealed class WindowsSymlinkTheoryAttribute : TheoryAttribute
+{
+    public WindowsSymlinkTheoryAttribute()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Skip = "Runs on Windows only.";
+            return;
+        }
+
+        var skip = new SymlinkFactAttribute().Skip;
+        if (skip is not null)
+        {
+            Skip = skip;
+        }
+    }
+}
+
+public sealed class WindowsSymlinkFactAttribute : FactAttribute
+{
+    public WindowsSymlinkFactAttribute()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Skip = "Runs on Windows only.";
+            return;
+        }
+
+        var skip = new SymlinkFactAttribute().Skip;
+        if (skip is not null)
+        {
+            Skip = skip;
+        }
+    }
+}
+
 public sealed class WindowsOnlyFactAttribute : FactAttribute
 {
     public WindowsOnlyFactAttribute()

@@ -404,7 +404,15 @@ public sealed class UiSurfaceTests : IAsyncLifetime
     {
         // Given the engine root, its state folder and the parent of the root as candidate export folders
         var root = Path.Combine(_base, "wide");
-        Directory.CreateDirectory(Path.Combine(root, ".reelbolt"));
+        if (OperatingSystem.IsWindows())
+        {
+            PrivateDirectory.CreateOwnerOnly(Path.Combine(root, ".reelbolt"));
+        }
+        else
+        {
+            Directory.CreateDirectory(Path.Combine(root, ".reelbolt"));
+        }
+
         foreach (var ui in new[] { root, Path.Combine(root, ".reelbolt"), _base })
         {
             // When starting

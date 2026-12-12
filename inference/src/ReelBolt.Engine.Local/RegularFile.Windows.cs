@@ -212,11 +212,18 @@ public static partial class RegularFile
         {
             return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             return false;
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return true;
+        }
     }
+
+    /// <summary>The real path of an opened file, read from its handle; null where the platform gives none.</summary>
+    public static string? PathOf(FileStream stream) => OperatingSystem.IsWindows() ? WindowsFinalPath(stream.SafeFileHandle) : RealPathOf(stream);
 
     [LibraryImport("kernel32", EntryPoint = "CreateFileW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
     private static partial SafeFileHandle WindowsCreateFile(string path, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);

@@ -10,6 +10,10 @@ import (
 
 func callbackTable() map[string]interface{} {
 	return map[string]interface{}{
+		"ICoreWebView2DownloadStartingEventHandlerIUnknownQueryInterface":                        ICoreWebView2DownloadStartingEventHandlerIUnknownQueryInterface,
+		"ICoreWebView2DownloadStartingEventHandlerIUnknownAddRef":                                ICoreWebView2DownloadStartingEventHandlerIUnknownAddRef,
+		"ICoreWebView2DownloadStartingEventHandlerIUnknownRelease":                               ICoreWebView2DownloadStartingEventHandlerIUnknownRelease,
+		"ICoreWebView2DownloadStartingEventHandlerInvoke":                                        ICoreWebView2DownloadStartingEventHandlerInvoke,
 		"ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandlerIUnknownQueryInterface": ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandlerIUnknownQueryInterface,
 		"ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandlerIUnknownAddRef":         ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandlerIUnknownAddRef,
 		"ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandlerIUnknownRelease":        ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandlerIUnknownRelease,

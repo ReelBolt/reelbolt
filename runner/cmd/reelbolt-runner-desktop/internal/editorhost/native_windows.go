@@ -115,11 +115,17 @@ type nativeHost struct {
 }
 
 func HostAvailable() bool {
+	if archRefusal(runtime.GOOS, runtime.GOARCH) != nil {
+		return false
+	}
 	_, err := loader.GetAvailableCoreWebView2BrowserVersionString("")
 	return err == nil
 }
 
 func RunNative(target string) error {
+	if err := archRefusal(runtime.GOOS, runtime.GOARCH); err != nil {
+		return err
+	}
 	policy, err := newEditorPolicy(target)
 	if err != nil {
 		return err
@@ -252,6 +258,12 @@ func (h *nativeHost) messageLoop() {
 		call(procTranslateMsg, uintptr(unsafe.Pointer(&msg)))
 		call(procDispatchMsg, uintptr(unsafe.Pointer(&msg)))
 	}
+}
+
+func (h *nativeHost) abort(err error) {
+	stage("abort", "%v", err)
+	fmt.Fprintf(os.Stderr, "reelbolt-runner-desktop: %v\n", err)
+	os.Exit(1)
 }
 
 func (h *nativeHost) fail(err error) {
@@ -519,6 +531,24 @@ func (s *webviewSurface) subscribe(kind navKind, decide func(navEvent) navVerdic
 			return err
 		}
 		return h.webview.AddWebResourceRequestedFilter("*", com.COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
+	case navPermission:
+		handler := &permissionHandler{host: h, decide: decide}
+		object := com.NewICoreWebView2PermissionRequestedEventHandler(handler)
+		handler.self = unsafe.Pointer(object)
+		h.keep = append(h.keep, handler, object)
+		_, err := h.webview.AddPermissionRequested(object)
+		return err
+	case navDownload:
+		extended := h.webview.GetICoreWebView2_4()
+		if extended == nil {
+			return errSettingUnavailable
+		}
+		handler := &downloadHandler{host: h, decide: decide}
+		object := com.NewICoreWebView2DownloadStartingEventHandler(handler)
+		handler.self = unsafe.Pointer(object)
+		h.keep = append(h.keep, handler, object)
+		_, err := extended.AddDownloadStarting(object)
+		return err
 	case navNewWindow:
 		handler := &newWindowHandler{host: h, decide: decide}
 		object := com.NewICoreWebView2NewWindowRequestedEventHandler(handler)
@@ -550,7 +580,7 @@ type navigationStartingHandler struct {
 
 func (n *navigationStartingHandler) NavigationStarting(_ *com.ICoreWebView2, args *com.ICoreWebView2NavigationStartingEventArgs) uintptr {
 	if args == nil {
-		n.host.fail(fmt.Errorf("editor_window_event_failed: %s without arguments", n.kind))
+		n.host.abort(fmt.Errorf("editor_window_event_failed: %s without arguments", n.kind))
 		return 0
 	}
 	uri, uriErr := args.GetUri()
@@ -559,7 +589,7 @@ func (n *navigationStartingHandler) NavigationStarting(_ *com.ICoreWebView2, arg
 	stage("navigation_starting", "kind=%s origin=%s redirected=%t cancel=%t uri_err=%v", n.kind, originOf(uri), redirected, verdict.Cancel, uriErr)
 	if verdict.Cancel {
 		if err := args.PutCancel(true); err != nil {
-			n.host.fail(fmt.Errorf("editor_window_event_failed: %s cancel: %w", n.kind, err))
+			n.host.abort(fmt.Errorf("editor_window_event_failed: %s cancel: %w", n.kind, err))
 		}
 	}
 	return 0
@@ -573,13 +603,13 @@ type newWindowHandler struct {
 
 func (n *newWindowHandler) NewWindowRequested(_ *com.ICoreWebView2, args *com.ICoreWebView2NewWindowRequestedEventArgs) uintptr {
 	if args == nil {
-		n.host.fail(errors.New("editor_window_event_failed: new_window_requested without arguments"))
+		n.host.abort(errors.New("editor_window_event_failed: new_window_requested without arguments"))
 		return 0
 	}
 	verdict := n.decide(navEvent{Kind: navNewWindow})
 	stage("new_window_requested", "handled=%t", verdict.Handled)
 	if err := args.PutHandled(verdict.Handled); err != nil {
-		n.host.fail(fmt.Errorf("editor_window_event_failed: new_window_requested handled: %w", err))
+		n.host.abort(fmt.Errorf("editor_window_event_failed: new_window_requested handled: %w", err))
 	}
 	return 0
 }
@@ -592,7 +622,7 @@ type resourceHandler struct {
 
 func (r *resourceHandler) WebResourceRequested(_ *com.ICoreWebView2, args *com.ICoreWebView2WebResourceRequestedEventArgs) uintptr {
 	if args == nil {
-		r.host.fail(errors.New("editor_window_event_failed: web_resource_requested without arguments"))
+		r.host.abort(errors.New("editor_window_event_failed: web_resource_requested without arguments"))
 		return 0
 	}
 	request, requestErr := args.GetRequest()
@@ -612,7 +642,71 @@ func (r *resourceHandler) WebResourceRequested(_ *com.ICoreWebView2, args *com.I
 	}
 	stage("web_resource_blocked", "origin=%s hresult=%s err=%v", originOf(uri), hexResult(err), err)
 	if err != nil {
-		r.host.fail(fmt.Errorf("editor_window_event_failed: web_resource_requested block: %w", err))
+		r.host.abort(fmt.Errorf("editor_window_event_failed: web_resource_requested block: %w", err))
 	}
 	return 0
+}
+
+type permissionHandler struct {
+	comObject
+	host   *nativeHost
+	decide func(navEvent) navVerdict
+}
+
+func (p *permissionHandler) PermissionRequested(_ *com.ICoreWebView2, args *com.ICoreWebView2PermissionRequestedEventArgs) uintptr {
+	if args == nil {
+		p.host.abort(errors.New("editor_window_event_failed: permission_requested without arguments"))
+		return 0
+	}
+	kind, kindErr := args.GetPermissionKind()
+	uri, uriErr := args.GetUri()
+	if kindErr != nil {
+		uriErr = kindErr
+	}
+	verdict := p.decide(navEvent{Kind: navPermission, URI: uri, URIErr: uriErr, Permission: uint32(kind)})
+	state := com.COREWEBVIEW2_PERMISSION_STATE(com.COREWEBVIEW2_PERMISSION_STATE_ALLOW)
+	outcome := "permission_allowed"
+	if verdict.Cancel {
+		state = com.COREWEBVIEW2_PERMISSION_STATE(com.COREWEBVIEW2_PERMISSION_STATE_DENY)
+		outcome = "permission_denied"
+	}
+	err := args.PutState(state)
+	stage(outcome, "kind=%d origin=%s hresult=%s err=%v", kind, originOf(uri), hexResult(err), err)
+	if err != nil {
+		p.host.abort(fmt.Errorf("editor_window_event_failed: permission_requested %s: %w", outcome, err))
+	}
+	return 0
+}
+
+type downloadHandler struct {
+	comObject
+	host   *nativeHost
+	decide func(navEvent) navVerdict
+}
+
+func (d *downloadHandler) DownloadStarting(_ *com.ICoreWebView2, args *com.ICoreWebView2DownloadStartingEventArgs) uintptr {
+	if args == nil {
+		d.host.abort(errors.New("editor_window_event_failed: download_starting without arguments"))
+		return 0
+	}
+	uri, uriErr := downloadURI(args)
+	verdict := d.decide(navEvent{Kind: navDownload, URI: uri, URIErr: uriErr})
+	if !verdict.Cancel {
+		stage("download_allowed", "origin=%s", originOf(uri))
+		return 0
+	}
+	err := args.PutCancel(true)
+	stage("download_cancelled", "origin=%s uri_err=%v hresult=%s err=%v", originOf(uri), uriErr, hexResult(err), err)
+	if err != nil {
+		d.host.abort(fmt.Errorf("editor_window_event_failed: download_starting cancel: %w", err))
+	}
+	return 0
+}
+
+func downloadURI(args *com.ICoreWebView2DownloadStartingEventArgs) (string, error) {
+	operation, err := args.GetDownloadOperation()
+	if err != nil || operation == nil {
+		return "", orMissing(err, "no download operation")
+	}
+	return operation.GetUri()
 }

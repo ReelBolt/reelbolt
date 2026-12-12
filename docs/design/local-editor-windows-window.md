@@ -2,7 +2,8 @@
 
 ## Status
 
-Option C is implemented and has never run on Windows. The editor window process on Windows is now
+Option C is implemented. The workflow `local-editor-windows-navigation` has run it on a Windows runner;
+the latest commit is re-checked by that workflow before each merge. The editor window process on Windows is now
 a dedicated host in `runner/cmd/reelbolt-runner-desktop/internal/editorhost` (`native_windows.go`)
 that drives WebView2 directly with `CGO_ENABLED=0`. It replaces the `editor_window_unsupported`
 refusal, and the tray offers "Open editor" on Windows only when the WebView2 runtime is installed
@@ -159,6 +160,26 @@ omits "Open editor" and the window process refuses `-editor-window` with
     window never shows a page.
   - Not chosen: a host-resolver rule (it does not apply to an IP address) and an environment
     variable override (the loader ignores them on purpose).
+- WebRTC: UDP and STUN do not pass through the request filter or the proxy setting by default,
+  so the environment also gets `--force-webrtc-ip-handling-policy=disable_non_proxied_udp`,
+  `--webrtc-ip-handling-policy=disable_non_proxied_udp` and `--enforce-webrtc-ip-permission-check`.
+  With the proxy being a closed port, no UDP route exists. This relies on Chromium honouring those
+  switches in WebView2 and is checked only by the argument test, not on a runtime.
+- Permissions and downloads: `PermissionRequested` allows the microphone only when the requesting
+  address passes `ui.NavigationAllowed` for the engine origin (the voiceover recorder) and denies
+  every other kind and origin (camera, geolocation, notifications, clipboard, sensors).
+  `DownloadStarting` (on `ICoreWebView2_4`) reads the download address from the download operation
+  and lets the download continue only if it is on the engine origin or is a `blob:` of the engine
+  origin (film and output downloads); every other download, including `data:`, is cancelled and
+  an unreadable address is cancelled. Both are lockdown steps: a runtime without `ICoreWebView2_4`,
+  or a failed registration, stops the window before it shows a page. The Linux and macOS windows
+  keep the platform default behaviour for these prompts.
+- Worker requests: the filter is registered for the default request source kinds, which do not
+  include service and shared workers. Those are covered by the proxy layer only.
+- After startup the host does not rely on posting a close message: if a cancel, a handled flag, a
+  deny state or a block response cannot be set, or an event arrives without arguments, the process
+  prints `editor_window_event_failed` and exits at once, so no request is let through while the
+  window waits to close.
 - Fail closed: if any setting or handler cannot be applied, or a cancel cannot be set, the window
   never shows a page and the process exits with `editor_window_lockdown_failed: <step>` (or
   `editor_window_event_failed` after startup). A startup that does not complete in 60 seconds
@@ -184,7 +205,10 @@ click, a link click with `target=_blank`, a form post, a form post with `target=
 top-level navigation and a server 302 redirect, all to the canary. Before the run, the workflow
 requests the canary itself to prove it records requests, then clears it.
 
-The check passes only if all of these hold:
+The check passes only if all of these hold (besides the host and server evidence listed below,
+the window log must show every handler registered, a cancel for a foreign frame navigation, a
+foreign top-level navigation and a foreign redirect, a handled popup, and a blocked foreign
+sub-resource request, so a zero-hit canary is not accepted as proof on its own):
 
 - the canary received zero requests (its log carries a timestamp, the `Sec-Fetch-*` headers and the
   user agent of each hit, and the window log a millisecond timestamp `at=` per line, so a hit can
@@ -200,3 +224,10 @@ the artifact `local-editor-windows-navigation`.
 
 The capability probe in `tools/local-editor-probe` is a separate manual check
 (`local-editor-windows-probe`, see its README).
+
+## Windows arm64
+
+The editor window is refused on Windows arm64 with the code `WINDOWS_ARM64_UNSUPPORTED`
+(`editorhost.Run` exits 2 with that code, `HostAvailable` reports false so the tray does not
+offer "Open editor", and `RunNative` returns the same error). The host has only been built and
+checked for amd64.

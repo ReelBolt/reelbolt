@@ -16,6 +16,8 @@ const (
 	navFrame
 	navNewWindow
 	navResource
+	navPermission
+	navDownload
 )
 
 func (k navKind) String() string {
@@ -28,19 +30,26 @@ func (k navKind) String() string {
 		return "new_window_requested"
 	case navResource:
 		return "web_resource_requested"
+	case navPermission:
+		return "permission_requested"
+	case navDownload:
+		return "download_starting"
 	}
 	return "unknown"
 }
 
-var navKinds = []navKind{navTopLevel, navFrame, navNewWindow, navResource}
+var navKinds = []navKind{navTopLevel, navFrame, navNewWindow, navResource, navPermission, navDownload}
 
 var errBadOrigin = errors.New("editor_window_bad_url")
 
 type navEvent struct {
-	Kind   navKind
-	URI    string
-	URIErr error
+	Kind       navKind
+	URI        string
+	URIErr     error
+	Permission uint32
 }
+
+const permissionMicrophone = 1
 
 type navVerdict struct {
 	Cancel  bool
@@ -95,6 +104,18 @@ func (p editorPolicy) decide(ev navEvent) navVerdict {
 func (p editorPolicy) explain(ev navEvent) (navVerdict, string) {
 	if ev.Kind == navNewWindow {
 		return navVerdict{Handled: true}, "new_window_blocked"
+	}
+	if ev.Kind == navPermission {
+		if ev.URIErr == nil && ev.Permission == permissionMicrophone && ui.NavigationAllowed(p.origin, ev.URI) {
+			return navVerdict{}, "microphone_engine_origin"
+		}
+		return navVerdict{Cancel: true}, "denied"
+	}
+	if ev.Kind == navDownload {
+		if ev.URIErr == nil && downloadAllowed(p.origin, ev.URI) {
+			return navVerdict{}, "engine_origin_download"
+		}
+		return navVerdict{Cancel: true}, "denied"
 	}
 	if ev.URIErr != nil {
 		return navVerdict{Cancel: true}, "unreadable_uri"

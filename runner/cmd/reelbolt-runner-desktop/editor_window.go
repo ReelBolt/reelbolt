@@ -43,6 +43,7 @@ func guardNavigation(w *application.WebviewWindow, guard *ui.NavGuard) {
 func runEditorWindow() int {
 	return editorhost.Run(os.Stdin, os.Stderr, editorhost.Deps{
 		GOOS:        runtime.GOOS,
+		GOARCH:      runtime.GOARCH,
 		WindowsHost: editorhost.HostAvailable(),
 		Native:      editorhost.RunNative,
 		Portable:    runPortableEditorWindow,

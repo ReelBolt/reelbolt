@@ -70,10 +70,15 @@ public sealed class InitializeValidationTests
         ShouldRefuse(await InitializeWith("scratchRoot", link), "scratchRoot");
     }
 
-    [UnixOnlyFact]
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    [Fact]
     public async Task A_tool_that_is_not_executable_is_refused()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            await A_tool_that_is_not_an_exe_program_is_refused_on_windows();
+            return;
+        }
+
         var file = Path.Combine(RpcFixtures.NewDirectory(), "ffmpeg");
         File.WriteAllText(file, "#!/bin/sh\n");
         File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
@@ -81,8 +86,7 @@ public sealed class InitializeValidationTests
         ShouldRefuse(await InitializeWith("ffmpegPath", file), "ffmpegPath");
     }
 
-    [WindowsOnlyFact]
-    public async Task A_tool_that_is_not_an_exe_program_is_refused_on_windows()
+    private static async Task A_tool_that_is_not_an_exe_program_is_refused_on_windows()
     {
         foreach (var name in new[] { "ffmpeg", "ffmpeg.cmd", "ffmpeg.bat", "ffmpeg.ps1", "ffmpeg.txt", "ffmpeg.exe.txt" })
         {
