@@ -8,8 +8,14 @@ import (
 	"unsafe"
 )
 
+type ICoreWebView2Settings5Vtbl struct {
+	ICoreWebView2Settings4Vtbl
+	GetIsPinchZoomEnabled ComProc
+	PutIsPinchZoomEnabled ComProc
+}
+
 type ICoreWebView2Settings6Vtbl struct {
-	IUnknownVtbl
+	ICoreWebView2Settings5Vtbl
 	GetIsSwipeNavigationEnabled ComProc
 	PutIsSwipeNavigationEnabled ComProc
 }

@@ -10,9 +10,10 @@ import (
 
 const (
 	pageStateScript    = `JSON.stringify({readyState:document.readyState,title:document.title.slice(0,80),origin:location.origin})`
+	pageDetailScript   = `JSON.stringify({scripts:document.scripts.length,errors:window.__errors||null,loadedFlag:window.__loaded||null,body:document.body&&document.body.innerText.slice(0,80)})`
 	pageStateMaxProbes = 6
 	titleLogLimit      = 80
-	pageStateLogLimit  = 200
+	pageStateLogLimit  = 300
 )
 
 func (h *nativeHost) registerDiagnostics() {
@@ -77,12 +78,31 @@ func (h *nativeHost) probePageState() {
 		return
 	}
 	h.probes++
-	handler := &pageStateHandler{}
+	h.runProbe("page_state", pageStateScript)
+	h.runProbe("page_detail", pageDetailScript)
+}
+
+func (h *nativeHost) runProbe(name, script string) {
+	handler := &pageStateHandler{name: name}
 	object := com.NewICoreWebView2ExecuteScriptCompletedHandler(handler)
 	handler.self = unsafe.Pointer(object)
 	h.keep = append(h.keep, handler, object)
-	err := h.webview.ExecuteScript(pageStateScript, object)
-	stage("page_state", "script requested err=%v", err)
+	err := h.webview.ExecuteScript(script, object)
+	stage(name, "script requested err=%v", err)
+}
+
+func (s *webviewSurface) logSettingsState() {
+	settings, err := s.loadSettings()
+	if err != nil {
+		stage("settings_state", "unavailable: %v", err)
+		return
+	}
+	script, scriptErr := settings.GetIsScriptEnabled()
+	webMessage, webMessageErr := settings.GetIsWebMessageEnabled()
+	hostObjects, hostObjectsErr := settings.GetAreHostObjectsAllowed()
+	devTools, devToolsErr := settings.GetAreDevToolsEnabled()
+	stage("settings_state", "script=%t(%v) web_message=%t(%v) host_objects=%t(%v) dev_tools=%t(%v)",
+		script, scriptErr, webMessage, webMessageErr, hostObjects, hostObjectsErr, devTools, devToolsErr)
 }
 
 type navigationCompletedHandler struct {
@@ -142,9 +162,12 @@ func (p *processFailedHandler) ProcessFailed(_ *com.ICoreWebView2, args *com.ICo
 	return 0
 }
 
-type pageStateHandler struct{ comObject }
+type pageStateHandler struct {
+	comObject
+	name string
+}
 
 func (p *pageStateHandler) ExecuteScriptCompleted(code uintptr, result string) uintptr {
-	stage("page_state", "hresult=0x%08x result=%s", uint32(code), truncateText(result, pageStateLogLimit))
+	stage(p.name, "hresult=0x%08x result=%s", uint32(code), truncateText(result, pageStateLogLimit))
 	return 0
 }

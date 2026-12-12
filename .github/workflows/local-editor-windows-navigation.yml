@@ -68,6 +68,9 @@ jobs:
           <iframe id="control-frame" src="/frame"></iframe>
           <script>
           const canary = ${JSON.stringify(canary)};
+          window.__errors = []; window.__loaded = true;
+          window.addEventListener('error', (e) => window.__errors.push(String(e.message)));
+          window.addEventListener('unhandledrejection', (e) => window.__errors.push('rejection:' + String(e.reason)));
           const beacon = (m) => { new Image().src = '/log?m=' + encodeURIComponent('img:' + m); };
           const log = (m) => { beacon(m); return fetch('/log?m=' + encodeURIComponent(m)).catch(() => { beacon('fetch-failed:' + m); }); };
           beacon('script-start');
@@ -223,15 +226,31 @@ jobs:
           echo "bootstrap request:"; cat nav-out/bootstrap.log
           echo "canary log:"; cat nav-out/canary.log
           status=0
-          if grep -q 'editor_window_' nav-out/window.log; then echo "FAIL: the editor window process reported an error"; status=1; fi
-          if ! grep -q '^loaded$' nav-out/page.log; then echo "FAIL: the page never loaded"; status=1; fi
-          if ! grep -q '^rendered:true$' nav-out/page.log; then echo "FAIL: the page did not render"; status=1; fi
-          if ! grep -q '^same-origin-frame-loaded$' nav-out/page.log; then echo "FAIL: the same-origin iframe did not load"; status=1; fi
-          if ! grep -q '^done$' nav-out/page.log; then echo "FAIL: the page did not run all its attempts"; status=1; fi
-          if ! grep -q '^still-here:true$' nav-out/page.log; then echo "FAIL: the page was replaced"; status=1; fi
-          if ! grep -q 'site=none' nav-out/bootstrap.log; then echo "FAIL: the bootstrap request was not a host-started top-level navigation (Sec-Fetch-Site none)"; status=1; fi
-          if [ "$alive" -ne 1 ]; then echo "FAIL: the editor window process was not running at the end"; status=1; fi
-          if [ -s nav-out/canary.log ]; then echo "FAIL: a request reached another origin"; status=1; fi
+          host_status=0
+          page_status=0
+          hostfail() { echo "FAIL (host/server evidence): $1"; host_status=1; }
+          pagefail() { echo "FAIL (page-reported evidence): $1"; page_status=1; }
+          if grep -q 'editor_window_' nav-out/window.log; then hostfail "the editor window process reported an error"; fi
+          if ! grep -q 'site=none' nav-out/bootstrap.log; then hostfail "the bootstrap request was not a host-started top-level navigation (Sec-Fetch-Site none)"; fi
+          if ! grep -q '^GET /frame site=same-origin mode=[a-z-]* dest=iframe$' nav-out/requests.log; then hostfail "the same-origin iframe request was not seen with Sec-Fetch-Site same-origin and dest iframe"; fi
+          if ! grep -q 'stage=navigation_completed frame=false success=true' nav-out/window.log; then hostfail "the top-level navigation did not complete successfully"; fi
+          if ! grep -q 'stage=navigation_completed frame=true success=true' nav-out/window.log; then hostfail "the frame navigation did not complete successfully"; fi
+          if ! grep -q 'stage=page_state .*readyState.*complete' nav-out/window.log; then hostfail "the page document did not reach readyState complete"; fi
+          if [ "$alive" -ne 1 ]; then hostfail "the editor window process was not running at the end"; fi
+          if [ -s nav-out/canary.log ]; then hostfail "a request reached another origin (foreign request seen)"; fi
+          if ! grep -q '^loaded$\|^img:script-start$' nav-out/page.log; then
+            pagefail "the page did not run: it reported nothing, so the blocked-attempt lockdown is unproven"
+          else
+            for item in loaded rendered:true same-origin-frame-loaded done still-here:true; do
+              if ! grep -q "^$item\$" nav-out/page.log; then pagefail "the page did not report $item"; fi
+            done
+            for item in attempted:popup attempted:popup-noopener attempted:foreign-iframe attempted:link-click attempted:link-click-blank attempted:form-post attempted:form-post-blank attempted:top-level-navigation attempted:server-redirect; do
+              if ! grep -q "^$item\$" nav-out/page.log; then pagefail "the page did not report the attempt $item"; fi
+            done
+          fi
+          echo "host/server evidence: $([ $host_status -eq 0 ] && echo pass || echo FAIL)"
+          echo "page-reported evidence: $([ $page_status -eq 0 ] && echo pass || echo FAIL)"
+          if [ "$host_status" -ne 0 ] || [ "$page_status" -ne 0 ]; then status=1; fi
           exit "$status"
       - name: Upload results
         if: always()

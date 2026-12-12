@@ -8,8 +8,14 @@ import (
 	"unsafe"
 )
 
+type ICoreWebView2Settings2Vtbl struct {
+	ICoreWebView2SettingsVtbl
+	GetUserAgent ComProc
+	PutUserAgent ComProc
+}
+
 type ICoreWebView2Settings3Vtbl struct {
-	IUnknownVtbl
+	ICoreWebView2Settings2Vtbl
 	GetAreBrowserAcceleratorKeysEnabled ComProc
 	PutAreBrowserAcceleratorKeysEnabled ComProc
 }

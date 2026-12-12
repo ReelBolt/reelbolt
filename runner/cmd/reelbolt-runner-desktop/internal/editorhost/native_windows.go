@@ -403,10 +403,12 @@ func (c *controllerCompleted) CreateCoreWebView2ControllerCompleted(code uintptr
 	}
 	h.resize()
 	h.registerDiagnostics()
-	if err := lockDownAndNavigate(&webviewSurface{host: h}, h.target); err != nil {
+	surface := &webviewSurface{host: h}
+	if err := lockDownAndNavigate(surface, h.target); err != nil {
 		h.fail(err)
 		return 0
 	}
+	surface.logSettingsState()
 	showErr := controller.PutIsVisible(true)
 	stage("visible", "put_IsVisible(true) err=%v", showErr)
 	if showErr != nil {

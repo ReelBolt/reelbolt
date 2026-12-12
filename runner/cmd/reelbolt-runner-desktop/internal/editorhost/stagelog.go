@@ -10,7 +10,7 @@ import (
 
 const (
 	stageLogMaxLines = 400
-	stageLogMaxLine  = 300
+	stageLogMaxLine  = 400
 )
 
 type stageLog struct {
