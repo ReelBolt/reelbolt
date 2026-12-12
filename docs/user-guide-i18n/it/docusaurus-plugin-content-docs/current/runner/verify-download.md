@@ -11,6 +11,16 @@ Ogni release del runner su [GitHub](https://github.com/ReelBolt/reelbolt/release
 
 L'elenco è firmato con la chiave di rilascio di ReelBolt (`SHA256SUMS.sig`). Controlla prima la firma, così sai che l'elenco è di ReelBolt, poi controlla il tuo file rispetto all'elenco. I file per Windows in sé non sono firmati come codice.
 
+Le release sono firmate anche con cosign, quando il job di rilascio lo aveva a disposizione: ogni file e `SHA256SUMS` hanno un bundle `*.sigstore.json`. Se usi cosign, puoi controllare l'elenco rispetto al workflow di rilascio del repository:
+
+```sh
+cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity "https://github.com/ReelBolt/reelbolt/.github/workflows/runner-release.yml@refs/tags/runner-vX.Y.Z" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Se una release non ha il bundle, usa il controllo con `SHA256SUMS.sig` qui sopra.
+
 ## Controlla la firma dell'elenco {#check-the-signature-of-the-list}
 
 Scarica `SHA256SUMS` e `SHA256SUMS.sig` dalla release, e `release-signing.pub` dalla cartella `cli` del repository del codice sorgente. Poi esegui:
@@ -28,7 +38,7 @@ Stampa "Good signature" quando l'elenco è autentico. Altrimenti elimina i file 
 Get-FileHash .\reelbolt-runner-<version>-windows-amd64.msi -Algorithm SHA256
 ```
 
-Usa il nome esatto del file che hai scaricato (`.msi` o `.zip`).
+Usa il nome esatto del file che hai scaricato (`.msi` o `.zip`). Le release Windows non firmate hanno `-unsigned` nel nome del file, per esempio `reelbolt-runner-<version>-windows-amd64-unsigned.msi`.
 
 ## Linux {#linux}
 

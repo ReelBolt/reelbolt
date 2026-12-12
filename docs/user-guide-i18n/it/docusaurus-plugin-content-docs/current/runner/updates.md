@@ -11,6 +11,8 @@ Le build attuali del Runner **non si aggiornano ancora da sole**. Per avere una 
 
 ## Aggiornare su Windows {#update-on-windows}
 
+Un Runner compilato come release Windows non firmata può scaricare da solo gli aggiornamenti. Accetta comunque solo file elencati in un manifest firmato con la chiave di rilascio di ReelBolt e il cui SHA-256 coincide; salta solo il controllo della firma dell'editore di Windows, perché i file non ne hanno una. Su una build di questo tipo `reelbolt-runner version` mostra `authenticode: skipped (unsigned release build)`. Per aggiornare invece a mano, segui i passaggi qui sotto.
+
 1. Chiudi il Runner.
 2. Scarica il nuovo file per Windows da [reelbolt.ai/download](https://reelbolt.ai/download) o dalle [release su GitHub](https://github.com/ReelBolt/reelbolt/releases) (tag `runner-vX.Y.Z`) e [controlla il suo checksum](verify-download.md).
 3. Installalo. Se Windows rifiuta di installare sopra la vecchia versione, disinstalla prima quella vecchia (vedi [Disinstallare](uninstall.md)).
