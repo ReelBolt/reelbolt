@@ -199,6 +199,7 @@ public sealed class ProjectScanner
         foreach (var entry in entries)
         {
             var rel = Path.GetRelativePath(projectFolder, entry.FullName).Replace('\\', '/');
+            rel = rel[..(rel.LastIndexOf('/') + 1)] + entry.Name;
             if (entry.Name.StartsWith('.'))
             {
                 continue;

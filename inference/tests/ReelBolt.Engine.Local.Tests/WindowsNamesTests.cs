@@ -167,6 +167,7 @@ public sealed class WindowsNamesTests : IDisposable
         Directory.CreateDirectory(project);
         File.WriteAllText(FixturePaths.Raw(Path.Combine(project, name)), "x");
         File.WriteAllText(Path.Combine(project, "ok.mp4"), "x");
+        Directory.EnumerateFileSystemEntries(FixturePaths.Raw(project)).Select(Path.GetFileName).Should().Contain(name);
 
         // When it is scanned
         var result = await new ProjectScanner(store, new StubProbe()).ScanProjectAsync(project);

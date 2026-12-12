@@ -20,9 +20,15 @@ public sealed class DoctorToolTests
         return path;
     }
 
-    [UnixOnlyFact]
+    [Fact]
     public async Task A_hung_tool_is_killed_with_its_children_and_reported_as_not_found()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            await A_hung_tool_is_killed_with_its_children_and_reported_as_not_found_on_windows();
+            return;
+        }
+
         var pidFile = Path.Combine(Path.GetTempPath(), $"fake-tool-{Guid.NewGuid():N}.pid");
         var tool = Script($"sleep 120 &\necho $! > {pidFile}\nwait");
         var output = new StringWriter();
@@ -42,9 +48,15 @@ public sealed class DoctorToolTests
         }
     }
 
-    [UnixOnlyFact]
+    [Fact]
     public async Task Tool_output_over_the_cap_is_refused()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            await Tool_output_over_the_cap_is_refused_on_windows();
+            return;
+        }
+
         var tool = Script("exec yes");
         var output = new StringWriter();
 
@@ -69,8 +81,7 @@ public sealed class DoctorToolTests
         JsonNode.Parse(output.ToString())!["ffmpeg"]!["found"]!.GetValue<bool>().Should().BeFalse();
     }
 
-    [WindowsOnlyFact]
-    public async Task A_hung_tool_is_killed_with_its_children_and_reported_as_not_found_on_windows()
+    private static async Task A_hung_tool_is_killed_with_its_children_and_reported_as_not_found_on_windows()
     {
         var childName = $"hung-{Guid.NewGuid():N}";
         var childExe = Path.Combine(Path.GetTempPath(), childName + ".exe");
@@ -115,8 +126,7 @@ public sealed class DoctorToolTests
         Process.GetProcessesByName(childName).Should().BeEmpty();
     }
 
-    [WindowsOnlyFact]
-    public async Task Tool_output_over_the_cap_is_refused_on_windows()
+    private static async Task Tool_output_over_the_cap_is_refused_on_windows()
     {
         var tool = Path.Combine(Path.GetTempPath(), $"fake-tool-{Guid.NewGuid():N}.cmd");
         File.WriteAllText(tool, "@echo off\r\n:loop\r\necho yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\r\ngoto loop\r\n");

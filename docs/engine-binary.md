@@ -192,3 +192,7 @@ published binary copied into the workflow-engine image by its Dockerfile
 (`/app/engine/reelbolt-engine`).
 
 The switch is wired through `docker-compose.yml` and `.env.example` and changes nothing when off. On, it also needs both grant keys (`ENGINE_GRANT_PUBLIC_KEY` for the engine, `ENGINE_GRANT_PRIVATE_KEY` for the hosted issuer): a run timeline without a grant is refused, and the engine without the public key answers `CLEARANCE_GRANT_KEY_UNAVAILABLE`. The child is spawned with a scrubbed environment (PATH, temp, and only the public key) so it never inherits the private key, the database password or provider keys; the hosted process also calls `prctl(PR_SET_DUMPABLE, 0)` at startup on Linux, so a same-UID child cannot read them from `/proc/<ppid>/environ` on a ptrace-permitting host.
+
+### Test notes: skips on Windows
+
+The Engine.Host tests have no Unix-only duplicates left: each pair runs one test body with an explicit Windows branch. The tests that exercise FIFOs are skipped on Windows because Windows has no FIFOs; the same refusal of a non-regular file is covered there by the reparse-point and device-name tests.
