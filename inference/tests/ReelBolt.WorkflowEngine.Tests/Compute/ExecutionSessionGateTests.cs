@@ -216,7 +216,7 @@ public class ExecutionSessionGateTests
         async Task RunOne(string purpose)
         {
             await using RunnerJobSession session = await client.OpenJobAsync(new RunnerJobRequest(
-                execution, Guid.NewGuid(), RunnerJobType.VideoCompile, RunnerJobTarget.OrgRunner,
+                execution, Guid.NewGuid(), RunnerJobType.MediaProcess, RunnerJobTarget.OrgRunner,
                 StepId: Guid.NewGuid(), Purpose: purpose));
             await Task.Delay(20);
 
@@ -258,7 +258,7 @@ public class ExecutionSessionGateTests
         async Task RunOne(Guid execution)
         {
             await using RunnerJobSession session = await client.OpenJobAsync(new RunnerJobRequest(
-                execution, Guid.NewGuid(), RunnerJobType.VideoCompile, RunnerJobTarget.CloudPool,
+                execution, Guid.NewGuid(), RunnerJobType.MediaProcess, RunnerJobTarget.CloudPool,
                 StepId: Guid.NewGuid(), Purpose: "video.compile"));
             await Task.Delay(20);
 

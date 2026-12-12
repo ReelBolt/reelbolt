@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ReelBolt.Shared.Inference;
+using ReelBolt.Shared.Metering;
 using ReelBolt.WorkflowEngine.Agents.Tools;
 using ReelBolt.WorkflowEngine.Execution.Decision;
 
@@ -73,18 +74,21 @@ public sealed class GuardrailScreener : IGuardrailScreener
     private readonly GuardrailConfig _config;
     private readonly HardRuleSet _hardRules;
     private readonly ILogger<GuardrailScreener> _logger;
+    private readonly IScreenerCallBudget? _budget;
 
     public GuardrailScreener(
         IInferenceProviderResolver resolver,
         IDecisionClientFactory clientFactory,
         IOptions<GuardrailConfig> options,
-        ILogger<GuardrailScreener> logger)
+        ILogger<GuardrailScreener> logger,
+        IScreenerCallBudget? budget = null)
     {
         ArgumentNullException.ThrowIfNull(options);
 
         _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
         _clientFactory = clientFactory ?? throw new ArgumentNullException(nameof(clientFactory));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _budget = budget;
 
         _config = options.Value;
         _hardRules = new HardRuleSet(_config.HardRules);
@@ -206,11 +210,20 @@ public sealed class GuardrailScreener : IGuardrailScreener
                 return GuardrailVerdict.Allow;
             }
 
+            if (_budget is not null
+                && !await _budget.TryAdmitAsync(ScreenerSurface.ToolCall, UsageScope.Current?.OrganizationId, ct))
+            {
+                return GuardrailVerdict.Allow;
+            }
+
             IDecisionClient client = _clientFactory.Get(provider);
 
             DecisionQuestion question = new(questionName, DecisionKind.Noul, instructions, []);
-            DecisionResult result = await client.DecideAsync(
-                new DecisionState(state), [question], ct);
+            DecisionResult result;
+            using (_budget?.BeginScreeningScope(ScreenerSurface.ToolCall))
+            {
+                result = await client.DecideAsync(new DecisionState(state), [question], ct);
+            }
 
             if (!result.Answers.TryGetValue(questionName, out DecisionAnswer? answer)
                 || answer.Kind != DecisionKind.Noul

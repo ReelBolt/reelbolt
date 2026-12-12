@@ -133,3 +133,7 @@ __pycache__/
 
 # Local test scratch (TRX, gate clips, temp media)
 /tmp/
+
+# Local editor build (web/scripts/build-local-editor.mjs)
+/.local-editor-stage/
+/web/.local-editor-out/

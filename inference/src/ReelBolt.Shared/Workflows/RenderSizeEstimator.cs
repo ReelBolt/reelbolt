@@ -36,7 +36,7 @@ public static class RenderSizeEstimator
             return ((long)Math.Round((((target * 1000.0 * seconds) + audioBits) / 8) * ContainerAllowance), true);
 
         double bpp = BaseBitsPerPixelAtCrf23 * Math.Pow(2, -(crf - 23) / 6.0)
-            * (codec == TimelineRenderVideoCodec.H265 ? 0.6 : 1.0)
+            * (codec is TimelineRenderVideoCodec.H265 or TimelineRenderVideoCodec.Vp9 ? 0.6 : 1.0)
             * speed switch { TimelineRenderEncoderSpeed.Fast => 1.15, TimelineRenderEncoderSpeed.Slow => 0.9, _ => 1.0 };
         double videoBitsPerSecond = bpp * width * height * fps;
         if (rateControl == TimelineRenderRateControl.Capped && videoBitrateKbps is { } cap)

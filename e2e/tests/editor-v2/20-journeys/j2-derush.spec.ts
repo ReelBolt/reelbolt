@@ -15,7 +15,7 @@ import { waitRender, type RenderSummary } from '../../../fixtures/editor-v2/rows
  * stored document or the downloaded bytes.
  */
 
-const DL_DIR = '/tmp/editor-remediation/journeys-downloads';
+const DL_DIR = `${process.env.EDITOR_E2E_ARTIFACTS ?? '/tmp/editor-remediation'}/journeys-downloads`;
 const FPS = 30;
 /** Source A is cut to its first 9 s on the timeline: its last second (silent from 8.0 s) runs straight into source B. */
 const A_END = 270;

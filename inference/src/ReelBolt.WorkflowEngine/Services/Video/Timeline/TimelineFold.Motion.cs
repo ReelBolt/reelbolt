@@ -36,7 +36,7 @@ public sealed partial class TimelineFold
     /// </summary>
     private Step CompileApplyReframe(EditTimeline document, TimelineAction action, string key)
     {
-        if (action.Ids.Count == 0 || anchors.Reframe(action.Ids[0]) is not { } reframe) return Step.Fail(TimelineDropReason.NoParity);
+        if (action.Ids.Count == 0 || anchors.Reframe(action.Ids[0]) is not { } reframe) return Step.Fail(TimelineDropReason.PartMissing);
         if (anchors.SourceAsset(reframe.SourceIndex) is not { } source || Find(document, VideoTrack) is not { } video)
             return Step.Fail(TimelineDropReason.AnchorCutAway);
 
@@ -71,7 +71,7 @@ public sealed partial class TimelineFold
             List<ResolvedReframeKey> kept = [];
             foreach (ResolvedReframeKey cue in keys.OrderBy(k => k.Frame))
             {
-                if (cue.Frame < clip.RecordIn || cue.Frame > clip.RecordOut - 1) continue;
+                if (cue.Frame < clip.RecordIn || cue.Frame > clip.RecordOut) continue;
                 if (kept.Count > 0 && kept[^1].Frame == cue.Frame) kept[^1] = cue;
                 else kept.Add(cue);
             }
@@ -91,17 +91,18 @@ public sealed partial class TimelineFold
             }
 
             EditTimeline current = next;
+            (double fitScale, double fitX, double fitY) = ReframePlacement.FitOf(clip.Transform);
             foreach ((string param, Func<ResolvedReframeKey, double> value) in new (string, Func<ResolvedReframeKey, double>)[]
             {
-                ("scale", k => k.Zoom),
-                ("positionX", k => k.Zoom * (0.5 - k.CenterX)),
-                ("positionY", k => k.Zoom * (0.5 - k.CenterY)),
+                ("scale", k => fitScale * k.Zoom),
+                ("positionX", k => k.Zoom * (fitX + 0.5 - k.CenterX)),
+                ("positionY", k => k.Zoom * (fitY + 0.5 - k.CenterY)),
             })
             {
                 if (param != "scale" && kept.All(k => Math.Abs(value(k)) < 1e-9)) continue;
                 KeyframeSpec[] specs = [.. kept.Select(k => new KeyframeSpec(k.Frame, Math.Round(value(k), 6), k.Interp))];
                 if (primitives.AddKeyframes(current, clip.Id.ToString(), false, param, specs).Edit is not { } edit)
-                    return Step.Fail(TimelineDropReason.ValidatorRefused);
+                    return Step.Fail(TimelineDropReason.SettingRejected);
                 current = edit.Document;
             }
 
@@ -138,7 +139,7 @@ public sealed partial class TimelineFold
                 action,
                 ("move", ["punchin", "pushin", "pullout", "panleft", "panright", "panup", "pandown", "shake"]),
                 ("intensity", StrengthWords), ("hold", ["short", "medium", "long"]), ("easing", ["linear", "easein", "easeout", "easeinout"])))
-            return Step.Fail(TimelineDropReason.ValidatorRefused);
+            return Step.Fail(TimelineDropReason.SettingRejected);
 
         EventMoveRequest request = new(
             action.Ids[0],
@@ -180,9 +181,9 @@ public sealed partial class TimelineFold
         if (placed.Count < 2) return Step.Fail(TimelineDropReason.AnchorCutAway);
 
         EditTimeline next = document;
-        foreach ((string param, IReadOnlyList<KeyframeSpec> specs) in ReframePlacement.Channels(placed))
+        foreach ((string param, IReadOnlyList<KeyframeSpec> specs) in ReframePlacement.Channels(placed, clip.Transform))
         {
-            if (primitives.AddKeyframes(next, clip.Id.ToString(), false, param, specs).Edit is not { } edit) return Step.Fail(TimelineDropReason.ValidatorRefused);
+            if (primitives.AddKeyframes(next, clip.Id.ToString(), false, param, specs).Edit is not { } edit) return Step.Fail(TimelineDropReason.SettingRejected);
             next = edit.Document;
         }
 
@@ -196,21 +197,21 @@ public sealed partial class TimelineFold
     /// </summary>
     private Step CompileFollowSubject(EditTimeline document, TimelineAction action, string key)
     {
-        if (anchors is not FootageAnchors footage || action.Ids.Count == 0) return Step.Fail(TimelineDropReason.NoParity);
+        if (anchors is not FootageAnchors footage || action.Ids.Count == 0) return Step.Fail(TimelineDropReason.PartMissing);
         if (!Known(action, ("tightness", ["loose", "medium", "tight"]), ("smoothness", ["gentle", "normal", "snappy"]), ("onlost", ["hold", "widen"])))
-            return Step.Fail(TimelineDropReason.ValidatorRefused);
+            return Step.Fail(TimelineDropReason.SettingRejected);
 
         FollowSubjectRequest request = new(
             action.Ids[0],
             Tightness: Word(action, "tightness", "medium") switch { "loose" => FollowTightness.Loose, "tight" => FollowTightness.Tight, _ => FollowTightness.Medium },
             Smoothness: Word(action, "smoothness", "normal") switch { "gentle" => FollowSmoothness.Gentle, "snappy" => FollowSmoothness.Snappy, _ => FollowSmoothness.Normal },
             OnLost: Word(action, "onlost", "hold") == "widen" ? FollowOnLost.Widen : FollowOnLost.Hold);
-        VideoCompileStepConfig config = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with { FollowSubject = [request] };
+        RunTimelineStepConfig config = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with { FollowSubject = [request] };
         VideoAnalysisArtifact artifact = footage.Artifact;
         VideoAnalysisMedia canvas = new(0, document.Settings.Rate.Num, document.Settings.Rate.Den, document.Settings.Width, document.Settings.Height, "h264", "aac");
         FollowSubjectExpansion expansion = FollowSubjectExpander.Expand(
             config, artifact, i => artifact.Sources?.FirstOrDefault(s => s.SourceIndex == i)?.Media ?? artifact.Media, canvas, _ => true);
-        if (expansion.ErrorCode is not null || expansion.Reframes.Count == 0) return Step.Fail(TimelineDropReason.NoParity);
+        if (expansion.ErrorCode is not null || expansion.Reframes.Count == 0) return Step.Fail(TimelineDropReason.PartMissing);
 
         EditTimeline next = document;
         foreach (VideoReframe reframe in expansion.Reframes)
@@ -231,7 +232,7 @@ public sealed partial class TimelineFold
         if (RangeOfIds(document, action.Ids) is not { } range) return Step.Fail(TimelineDropReason.AnchorCutAway);
 
         if (!Known(action, ("colour", ["white", "warm", "cool"]), ("strength", StrengthWords), ("length", ["short", "medium", "long"])))
-            return Step.Fail(TimelineDropReason.ValidatorRefused);
+            return Step.Fail(TimelineDropReason.SettingRejected);
 
         string colour = Word(action, "colour", "white");
         string hex = colour switch { "warm" => "#FFD699", "cool" => "#AACDFF", _ => "#FFFFFF" };
@@ -262,14 +263,14 @@ public sealed partial class TimelineFold
     {
         if (action.Ids.Count == 1 && anchors.RegionEffects is { } carried
             && carried.FirstOrDefault(e => e.Key == action.Ids[0]) is { } kept)
-            return anchors.RegionEffectsTrusted ? ApplyCarriedRegionEffect(document, kept) : Step.Fail(TimelineDropReason.NoParity);
+            return anchors.RegionEffectsTrusted ? ApplyCarriedRegionEffect(document, kept) : Step.Fail(TimelineDropReason.PartMissing);
 
-        if (action.Ids.Count < 3 || !Guid.TryParse(action.Ids[2], out Guid analysis)) return Step.Fail(TimelineDropReason.NoParity);
+        if (action.Ids.Count < 3 || !Guid.TryParse(action.Ids[2], out Guid analysis)) return Step.Fail(TimelineDropReason.PartMissing);
         if (RangeOfIds(document, [action.Ids[0]]) is not { } range || ClipAt(document, range.Start) is not { } clip)
             return Step.Fail(TimelineDropReason.AnchorCutAway);
 
         if (!Known(action, ("effect", ["blur", "pixelate", "highlight", "spotlight", "colorpop", "outline", "flash", "glow"]), ("strength", StrengthWords)))
-            return Step.Fail(TimelineDropReason.ValidatorRefused);
+            return Step.Fail(TimelineDropReason.SettingRejected);
 
         // The optional window: ids[3] / ids[4] are the compile's FromEventId / ToEventId. Each is anchored to the event's own instant by a
         // marker named after the event id, which the renderer resolves (RegionEffectWindowResolver); an event that cannot be placed holds
@@ -308,7 +309,7 @@ public sealed partial class TimelineFold
     /// </summary>
     private Step ApplyCarriedRegionEffect(EditTimeline document, AnchorRegionEffect kept)
     {
-        if (!Guid.TryParse(kept.AnalysisStepResultId, out Guid analysis)) return Step.Fail(TimelineDropReason.NoParity);
+        if (!Guid.TryParse(kept.AnalysisStepResultId, out Guid analysis)) return Step.Fail(TimelineDropReason.PartMissing);
         if (Find(document, VideoTrack) is not { } video) return Step.Fail(TimelineDropReason.AnchorCutAway);
 
         long windowStart = kept.FromSec is { } from ? Frames(document, from) : 0;
@@ -340,7 +341,7 @@ public sealed partial class TimelineFold
         foreach (AnchorRegionTrack track in kept.Tracks)
         {
             if (track.Windows is not { Count: > 0 }) continue;
-            if (track.TrackIds is not { Count: > 0 }) return Step.Fail(TimelineDropReason.NoParity);
+            if (track.TrackIds is not { Count: > 0 }) return Step.Fail(TimelineDropReason.PartMissing);
             if (anchors.SourceAsset(track.SourceIndex)?.Ref is not { } asset) return Step.Fail(TimelineDropReason.AnchorCutAway);
             int placedForTrack = 0;
             foreach (MediaClip clip in Find(next, VideoTrack)!.Items.OfType<MediaClip>()

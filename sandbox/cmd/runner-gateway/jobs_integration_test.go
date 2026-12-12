@@ -185,8 +185,8 @@ func TestQueueAssignAcceptHeartbeatComplete(t *testing.T) {
 
 	view := qg.createJob(t, map[string]any{
 		"orgId": testOrgA, "executionId": testExecA, "stepId": testStepID,
-		"jobType": protocol.JobVideoCompile, "target": targetOrgRunner,
-		"purpose": "video.compile",
+		"jobType": protocol.JobMediaProcess, "target": targetOrgRunner,
+		"purpose": "media.process",
 		"spec":    map[string]any{"executionId": testExecA, "stepId": testStepID, "mode": "Reencode"},
 	})
 	if !view.Created || view.Status != jobQueued {
@@ -208,7 +208,7 @@ func TestQueueAssignAcceptHeartbeatComplete(t *testing.T) {
 		t.Fatalf("assigned %s, want %s", assignEnv.JobID, view.JobID)
 	}
 	assign := readPayload[protocol.AssignPayload](t, assignEnv)
-	if assign.JobType != protocol.JobVideoCompile || assign.LeaseEpoch != 1 || assign.Attempt != 1 {
+	if assign.JobType != protocol.JobMediaProcess || assign.LeaseEpoch != 1 || assign.Attempt != 1 {
 		t.Errorf("assign = %+v", assign)
 	}
 	if assign.JobToken == "" {
@@ -220,7 +220,7 @@ func TestQueueAssignAcceptHeartbeatComplete(t *testing.T) {
 	if assign.Limits.MaxOutputBytes == 0 || assign.Limits.IdleTimeoutSec == 0 {
 		t.Errorf("assign.limits = %+v", assign.Limits)
 	}
-	var spec protocol.VideoCompileSpec
+	var spec protocol.MediaProcessSpec
 	if err := assign.SpecInto(&spec); err != nil {
 		t.Fatalf("assign.spec: %v", err)
 	}
@@ -314,7 +314,7 @@ func TestQueueStaleEpochIsRejectedOverTheWire(t *testing.T) {
 	r := qg.newQueueRunner(t, testOrgA)
 	view := qg.createJob(t, map[string]any{
 		"orgId": testOrgA, "executionId": testExecA,
-		"jobType": protocol.JobVideoCompile, "target": targetOrgRunner,
+		"jobType": protocol.JobMediaProcess, "target": targetOrgRunner,
 	})
 	ws, _ := qg.handshake(t, r)
 	send(t, ws, mustEnvelope(t, protocol.TypeReady, protocol.ReadyPayload{FreeSlots: 1}))
@@ -357,11 +357,11 @@ func TestQueueRoutingNeverCrossAssigns(t *testing.T) {
 	// A job for another organisation, and a CloudPool job.
 	otherOrg := qg.createJob(t, map[string]any{
 		"orgId": testOrgB, "executionId": testExecB,
-		"jobType": protocol.JobVideoCompile, "target": targetOrgRunner,
+		"jobType": protocol.JobMediaProcess, "target": targetOrgRunner,
 	})
 	poolJob := qg.createJob(t, map[string]any{
 		"orgId": testOrgB, "executionId": testExecB,
-		"jobType": protocol.JobVideoCompile, "target": targetCloudPool,
+		"jobType": protocol.JobMediaProcess, "target": targetCloudPool,
 	})
 
 	ws, _ := qg.handshake(t, r)
@@ -379,7 +379,7 @@ func TestQueueRoutingNeverCrossAssigns(t *testing.T) {
 	// Its own organisation's job is assigned straight away.
 	mine := qg.createJob(t, map[string]any{
 		"orgId": testOrgA, "executionId": testExecA,
-		"jobType": protocol.JobVideoCompile, "target": targetOrgRunner,
+		"jobType": protocol.JobMediaProcess, "target": targetOrgRunner,
 	})
 	send(t, ws, mustEnvelope(t, protocol.TypeReady, protocol.ReadyPayload{FreeSlots: 2}))
 	env := readEnvelope(t, ws)
@@ -395,7 +395,7 @@ func TestQueueCancellationWithinGraceWindow(t *testing.T) {
 	r := qg.newQueueRunner(t, testOrgA)
 	view := qg.createJob(t, map[string]any{
 		"orgId": testOrgA, "executionId": testExecA,
-		"jobType": protocol.JobVideoCompile, "target": targetOrgRunner,
+		"jobType": protocol.JobMediaProcess, "target": targetOrgRunner,
 	})
 	ws, _ := qg.handshake(t, r)
 	send(t, ws, mustEnvelope(t, protocol.TypeReady, protocol.ReadyPayload{FreeSlots: 1}))
@@ -521,7 +521,7 @@ func TestQueueReleasesAJobNobodyAccepted(t *testing.T) {
 	r := qg.newQueueRunner(t, testOrgA)
 	view := qg.createJob(t, map[string]any{
 		"orgId": testOrgA, "executionId": testExecA,
-		"jobType": protocol.JobVideoCompile, "target": targetOrgRunner,
+		"jobType": protocol.JobMediaProcess, "target": targetOrgRunner,
 	})
 	ws, _ := qg.handshake(t, r)
 	send(t, ws, mustEnvelope(t, protocol.TypeReady, protocol.ReadyPayload{FreeSlots: 1}))
@@ -545,7 +545,7 @@ func TestQueueReleasesAJobNobodyAccepted(t *testing.T) {
 func TestInternalAPIRequiresTheToken(t *testing.T) {
 	qg := newQueueGateway(t, nil)
 	body := []byte(`{"orgId":"` + testOrgA + `","executionId":"` + testExecA +
-		`","jobType":"video.compile","target":"OrgRunner"}`)
+		`","jobType":"media.process","target":"OrgRunner"}`)
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, qg.server.URL+"/internal/v1/jobs", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -585,10 +585,10 @@ func TestInternalAPIRequiresTheToken(t *testing.T) {
 
 func TestInternalAPIDuplicateIdempotencyKeyReturnsTheSameJob(t *testing.T) {
 	qg := newQueueGateway(t, nil)
-	key := IdempotencyKey(testExecA, testStepID, 3, "video.compile")
+	key := IdempotencyKey(testExecA, testStepID, 3, "media.process")
 	body := map[string]any{
 		"idempotencyKey": key, "orgId": testOrgA, "executionId": testExecA, "stepId": testStepID,
-		"jobType": protocol.JobVideoCompile, "target": targetOrgRunner,
+		"jobType": protocol.JobMediaProcess, "target": targetOrgRunner,
 	}
 	first := qg.createJob(t, body)
 	second := qg.createJob(t, body)
@@ -755,7 +755,7 @@ func TestRevokedDeviceEventDropsTheSocket(t *testing.T) {
 	r := qg.newQueueRunner(t, testOrgA)
 	victim := qg.createJob(t, map[string]any{
 		"orgId": testOrgA, "executionId": testExecA,
-		"jobType": protocol.JobVideoCompile, "target": targetOrgRunner,
+		"jobType": protocol.JobMediaProcess, "target": targetOrgRunner,
 	})
 	ws, _ := qg.handshake(t, r)
 	send(t, ws, mustEnvelope(t, protocol.TypeReady, protocol.ReadyPayload{FreeSlots: 1}))
@@ -859,7 +859,7 @@ func TestNoWorkIsAssignedWhileComputeIsPaused(t *testing.T) {
 	r := qg.newQueueRunner(t, testOrgA)
 	view := qg.createJob(t, map[string]any{
 		"orgId": testOrgA, "executionId": testExecA, "stepId": testStepID,
-		"jobType": protocol.JobVideoCompile, "target": targetOrgRunner,
+		"jobType": protocol.JobMediaProcess, "target": targetOrgRunner,
 	})
 	setPlatformSetting(t, qg.pool, settingsKeyCompute, true, nil)
 
@@ -900,7 +900,7 @@ func TestNoWorkIsAssignedWhileTheSettingsAreUnreadable(t *testing.T) {
 	r := qg.newQueueRunner(t, testOrgA)
 	view := qg.createJob(t, map[string]any{
 		"orgId": testOrgA, "executionId": testExecA, "stepId": testStepID,
-		"jobType": protocol.JobVideoCompile, "target": targetOrgRunner,
+		"jobType": protocol.JobMediaProcess, "target": targetOrgRunner,
 	})
 	if _, err := qg.pool.Exec(context.Background(), "DROP TABLE platform_settings"); err != nil {
 		t.Fatalf("drop platform_settings: %v", err)
@@ -956,11 +956,11 @@ func TestPoolWorkerIsNotGivenADisabledOrganizationsJob(t *testing.T) {
 
 	blocked := createJob(t, qg.jobs, CreateJobParams{
 		IdempotencyKey: "pool-disabled", OrganizationID: testOrgA, ExecutionID: testExecA,
-		JobType: protocol.JobVideoCompile, Target: targetCloudPool, Priority: 10,
+		JobType: protocol.JobMediaProcess, Target: targetCloudPool, Priority: 10,
 	})
 	allowed := createJob(t, qg.jobs, CreateJobParams{
 		IdempotencyKey: "pool-enabled", OrganizationID: testOrgB, ExecutionID: testExecB,
-		JobType: protocol.JobVideoCompile, Target: targetCloudPool,
+		JobType: protocol.JobMediaProcess, Target: targetCloudPool,
 	})
 	setPlatformSetting(t, qg.pool, settingsKeyOrgPrefix+testOrgA, true, nil)
 
@@ -977,5 +977,61 @@ func TestPoolWorkerIsNotGivenADisabledOrganizationsJob(t *testing.T) {
 	}
 	if status := qg.jobFor(t, blocked.ID).Status; status != jobQueued {
 		t.Errorf("the disabled organisation's job is %q, want Queued", status)
+	}
+}
+
+func legacyMediaJobTypes() []string {
+	types := []string{"video.compile"}
+	for _, jt := range protocol.JobTypes() {
+		if jt != protocol.JobMediaProcess {
+			types = append(types, jt)
+		}
+	}
+	return types
+}
+
+func assignedJobTypeOverTheSocket(t *testing.T, qg *queueGateway, r *runner, advertised []string, createdAs string) string {
+	t.Helper()
+	qg.createJob(t, map[string]any{
+		"orgId": testOrgA, "executionId": testExecA, "stepId": testStepID,
+		"jobType": createdAs, "target": targetOrgRunner, "purpose": createdAs,
+		"spec": map[string]any{"executionId": testExecA, "stepId": testStepID, "mode": "Reencode"},
+	})
+	ws := qg.connectHello(t, desktopHello(t, r, qg.dialedHost(t), func(p *protocol.HelloPayload) {
+		if advertised != nil {
+			p.Capabilities.JobTypes = advertised
+		}
+	}))
+	if env := readEnvelope(t, ws); env.Type != protocol.TypeWelcome {
+		t.Fatalf("first answer is %s, want welcome", env.Type)
+	}
+	send(t, ws, mustEnvelope(t, protocol.TypeReady, protocol.ReadyPayload{FreeSlots: 1}))
+	assignEnv := readEnvelope(t, ws)
+	if assignEnv.Type != protocol.TypeAssign {
+		t.Fatalf("first message after ready is %s, want assign", assignEnv.Type)
+	}
+	return readPayload[protocol.AssignPayload](t, assignEnv).JobType
+}
+
+func TestAssignSpeaksTheMediaNameEachRunnerAdvertised(t *testing.T) {
+	cases := []struct {
+		name       string
+		advertised []string
+		createdAs  string
+		want       string
+	}{
+		{"legacy runner, job created as media.process", legacyMediaJobTypes(), protocol.JobMediaProcess, "video.compile"},
+		{"legacy runner, job created as video.compile", legacyMediaJobTypes(), "video.compile", "video.compile"},
+		{"new runner, job created as media.process", nil, protocol.JobMediaProcess, protocol.JobMediaProcess},
+		{"new runner, job created as video.compile", nil, "video.compile", protocol.JobMediaProcess},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			qg := newQueueGateway(t, nil)
+			r := qg.newQueueRunner(t, testOrgA)
+			if got := assignedJobTypeOverTheSocket(t, qg, r, tc.advertised, tc.createdAs); got != tc.want {
+				t.Fatalf("assign.jobType = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

@@ -13,7 +13,7 @@ import { enT } from '@/lib/i18n-default';
 
 /** The three v1 job types (sandbox/pkg/protocol/constants.go). */
 export const JOB_REMOTION_WORKSPACE = 'remotion.workspace-session';
-export const JOB_VIDEO_COMPILE = 'video.compile';
+export const JOB_MEDIA_PROCESS = 'media.process';
 export const JOB_VIDEO_ANALYZE_EXTRACT = 'video.analyze.extract';
 
 /** The container runtimes a runner may advertise. */
@@ -93,7 +93,7 @@ function sharedLocalModelCount(raw: unknown): number | null {
 
 /**
  * Whether this runner can render Remotion. The advertised job list is the authority: the protocol
- * requires a runner with `container: "none"` to advertise only `video.compile` and
+ * requires a runner with `container: "none"` to advertise only `media.process` and
  * `video.analyze.extract`, so a device that names `remotion.workspace-session` is claiming a
  * container runtime it verified at startup. The claim is self-reported and may be wrong; the chip
  * says what the device SAID, and the container chip next to it shows the same claim's precondition.

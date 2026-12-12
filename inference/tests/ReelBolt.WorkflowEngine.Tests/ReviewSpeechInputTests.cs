@@ -33,9 +33,9 @@ public partial class VideoReviewPassHistoryTests
         using var db = new WorkflowEngineDbContext(options);
         Guid projectId = Guid.NewGuid(), workflowDefId = Guid.NewGuid(), executionId = Guid.NewGuid();
 
-        AgentDefinition analyzeAgent = new() { Id = Guid.NewGuid(), Name = "Analyze", AgentType = AgentType.VideoTransform, SystemPrompt = "" };
+        AgentDefinition analyzeAgent = new() { Id = Guid.NewGuid(), Name = "Analyze", AgentType = AgentType.VideoTransform, IsBuiltIn = true, SystemPrompt = "" };
         AgentDefinition editorAgent = new() { Id = Guid.NewGuid(), Name = "Editor", AgentType = AgentType.VideoStoryEditor, SystemPrompt = "" };
-        AgentDefinition compileAgent = new() { Id = Guid.NewGuid(), Name = "Compile", AgentType = AgentType.VideoTransform, SystemPrompt = "" };
+        AgentDefinition compileAgent = new() { Id = Guid.NewGuid(), Name = "Compile", AgentType = AgentType.VideoTransform, IsBuiltIn = true, SystemPrompt = "" };
         AgentDefinition reviewAgent = new() { Id = Guid.NewGuid(), Name = "Review", AgentType = AgentType.VideoReviewAgent, SystemPrompt = "" };
         WorkflowStep step1 = new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.VideoAnalyze, AgentDefinitionId = analyzeAgent.Id, AgentDefinition = analyzeAgent };
         WorkflowStep step2 = new() { Id = Guid.NewGuid(), StepOrder = 2, StepType = StepType.Agent, AgentDefinitionId = editorAgent.Id, AgentDefinition = editorAgent, AgentInputContextMode = AgentInputContextMode.PreviousStepOnly };
@@ -62,7 +62,7 @@ public partial class VideoReviewPassHistoryTests
             scopeFactory: new FakeScopeFactory(db),
             eventPublisher: new NoOpEventPublisher(),
             logger: NullLogger<WorkflowExecutorService>.Instance,
-            executors: executors,
+            executors: [.. executors, .. ConvertedFilmStubs.ForTheStepsTheEngineAddsAroundAFilmStep(executors)],
             rabbitHelper: new RabbitMqHelper(new ConfigurationBuilder().Build()),
             hardeningOptions: Options.Create(new WorkflowHardeningOptions()),
             cancellationRegistry: new ExecutionCancellationRegistry());

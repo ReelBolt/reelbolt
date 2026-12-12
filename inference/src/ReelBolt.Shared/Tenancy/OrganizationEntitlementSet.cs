@@ -40,7 +40,7 @@ public sealed record OrganizationEntitlementSet
 
     /// <summary>
     /// May run TEXT-PROMPTED VIDEO SEGMENTATION — <c>VideoAnalyze</c> targets with
-    /// <c>ObjectTrackMethod.Segmentation</c>, and therefore <c>VideoCompile</c>'s <c>RegionEffects</c>
+    /// <c>ObjectTrackMethod.Segmentation</c>, and therefore the render plan's <c>RegionEffects</c>
     /// (an effect with no mask has nothing to apply through). Refused by
     /// <see cref="PlanGate.CheckSegmentation"/> as <c>PLAN_NOT_ENTITLED</c> feature
     /// <c>segmentation</c>, before any provider call or credit hold. Defaults to <c>true</c> for the

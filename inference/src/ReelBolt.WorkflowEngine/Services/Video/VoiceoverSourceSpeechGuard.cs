@@ -44,7 +44,7 @@ public static class VoiceoverSourceSpeechGuard
     internal const double ShotSpeechRatioFloor = 0.5;
 
     public static VoiceoverSourceSpeechGuardResult Evaluate(
-        VideoCompileStepConfig config,
+        RunTimelineStepConfig config,
         VideoAnalysisArtifact artifact,
         IReadOnlyList<int> usedSourceIndices,
         OutputTimeline timeline,

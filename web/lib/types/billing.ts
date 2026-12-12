@@ -24,6 +24,8 @@ export type UsageSource =
   | 'FileSummary'
   | 'Indexing'
   | 'DocsIndex'
+  | 'GuardrailScreening'
+  | 'GuardrailSpanScreening'
   | 'Storage'
   | 'Unattributed';
 

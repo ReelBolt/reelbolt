@@ -10,7 +10,7 @@ namespace ReelBolt.WorkflowEngine.Services.Video;
 /// <c>ReelBolt.Shared.Editing</c>) applies the identical rule to a timeline's
 /// <c>TitleClip</c>/<c>Caption</c> text, and <c>ReelBolt.Shared</c> cannot reference
 /// <c>ReelBolt.WorkflowEngine</c>. Deleting this type outright would have forced a
-/// <c>using</c> edit into every WorkflowEngine call site (<c>VideoCompileStepExecutor</c>,
+/// <c>using</c> edit into every WorkflowEngine call site (<c>RunTimelinePlanner</c>,
 /// <c>VisionShotCaptioner</c>) plus the existing <c>OverlayTextSanitizerTests</c>, while sibling
 /// initiatives were still landing on those very files; keeping the class name and namespace
 /// stable is what let all four need no edit.

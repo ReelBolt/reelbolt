@@ -17,7 +17,7 @@ public sealed record PinInsertEntry(string? RegionId, InsertContentRef Content);
 /// JSON configuration for a <c>StepType.PinInsert</c> workflow step, deserialised from
 /// <c>WorkflowStep.PinInsertConfigJson</c>. Deterministic, non-LLM and free: the "pinning step" without an agent.
 /// It reads the tracked screens a <c>VideoAnalyze</c> step offered and emits a <c>MotionGraphicsPlanOutput</c>
-/// carrying screen inserts only (no overlays), so a <c>VideoCompile</c> with <c>graphicsPlan: Step N</c> and
+/// carrying screen inserts only (no overlays), so a render plan step with <c>graphicsPlan: Step N</c> and
 /// <c>enableInserts: true</c> consumes it unchanged. Every content key is resolved by the server; none is ever
 /// supplied by a model.
 /// </summary>
@@ -33,8 +33,8 @@ public sealed record PinInsertEntry(string? RegionId, InsertContentRef Content);
     ["A footage analysis with tracked screens from an earlier VideoAnalyze step"],
     "A graphics plan with screen inserts only",
     ReelBolt.Shared.Workflows.Apps.AppCostClass.NoCredits,
-    ReadableBy = ["VideoCompile"],
-    PairsWith = ["VideoCompile: reads the plan as its graphics"],
+    ReadableBy = ["ResolveRunTimeline"],
+    PairsWith = ["ResolveRunTimeline: reads the plan as its graphics"],
     OutputContract = "MotionGraphicsPlanOutput")]
 public sealed record PinInsertStepConfig(
     ExtractInputRef Analysis,

@@ -546,7 +546,7 @@ public class EditTimelineSchemaDriftGuardTests
             {
                 return Path.Combine(
                     candidate,
-                    "inference/src/ReelBolt.Shared/Editing/EditTimeline.schema.json");
+                    "inference/src/ReelBolt.Engine.Core/Editing/EditTimeline.schema.json");
             }
         }
 

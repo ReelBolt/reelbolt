@@ -126,12 +126,12 @@ public static class AssistantToolProviderFactory
             services.GetService<AssistantSocialTools>(),
             // The one media rule every surface asks (the run's own fallback is the same rule over the request's database).
             services.GetService<ReelBolt.Inference.Api.Services.Avatars.IMediaEgressCallPermission>(),
-            null,
             services.GetService<ReelBolt.Inference.Api.Services.Billing.INonWorkflowChargeService>(),
             services.GetService<ReelBolt.Inference.Api.Services.Billing.IWorkflowCostEstimator>(),
             services.GetService<ReelBolt.Shared.Tenancy.IOrganizationEntitlements>(),
             payloadFiles: services.GetService<IPayloadFileReader>(),
-            openBeta: services.GetService<Microsoft.Extensions.Options.IOptions<ReelBolt.Shared.Billing.OpenBetaOptions>>());
+            openBeta: services.GetService<Microsoft.Extensions.Options.IOptions<ReelBolt.Shared.Billing.OpenBetaOptions>>(),
+            configuration: services.GetService<Microsoft.Extensions.Configuration.IConfiguration>());
 
     }
 }

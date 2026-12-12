@@ -35,9 +35,6 @@ public class WorkflowConversionPostgresTests
         public bool IsPlatformAdmin => true;
     }
 
-    private static IConfiguration On() =>
-        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { [NewEngine.EnabledKey] = "true" }).Build();
-
     private sealed class Db(string name, string connection) : IAsyncDisposable
     {
         private readonly DbContextOptions<InferenceApiDbContext> _options = new DbContextOptionsBuilder<InferenceApiDbContext>().UseNpgsql(connection).Options;
@@ -85,7 +82,7 @@ public class WorkflowConversionPostgresTests
                 StepOrder = i + 1,
                 StepType = s.StepType,
                 Label = s.Label,
-                VideoCompileConfigJson = s.VideoCompileConfigJson,
+                PlanConfigJson = s.PlanConfigJson,
                 TimelineRenderConfigJson = s.TimelineRenderConfigJson,
             }));
             await ctx.SaveChangesAsync();
@@ -105,7 +102,7 @@ public class WorkflowConversionPostgresTests
     private static async Task<WorkflowConversionOutcome> ApplyAsync(Db db, Guid id)
     {
         await using InferenceApiDbContext ctx = db.Context();
-        WorkflowConversionReportController controller = new(ctx, new Admin(), On());
+        WorkflowConversionReportController controller = new(ctx, new Admin());
         return (await controller.Apply(new([id], Confirm: true), default)).Value!.Outcomes.Single();
     }
 

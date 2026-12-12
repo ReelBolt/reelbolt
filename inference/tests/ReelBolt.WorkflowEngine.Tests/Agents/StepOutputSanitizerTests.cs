@@ -15,7 +15,7 @@ public class StepOutputSanitizerTests
     private static readonly Guid P = Guid.Parse("8b0f7a52-3c1e-4d7e-9a51-2f1f3c8d4e10");
     private static readonly Guid E = Guid.Parse("1d6c0e3a-5b7f-4a2e-8c9d-0e1f2a3b4c5d");
 
-    // The real VideoCompile success summary (VideoCompileStepExecutor outputSummary).
+    // The real the render plan success summary (RunTimelinePlanner outputSummary).
     private static string CompileOutput() => $$"""
         {"status":"completed","outputStorageKey":"projects/{{P}}/outputFiles/{{E}}/final.mp4","artifactStorageKey":"projects/{{P}}/agentFiles/video-analysis/{{E}}/step-4-edl.json","timelineStorageKey":"projects/{{P}}/agentFiles/video-analysis/{{E}}/step-4-timeline.json","segments":7,"outputDurationSec":61.2,"retainedRatio":0.42,"droppedSegmentsOverCap":0}
         """;

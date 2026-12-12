@@ -424,7 +424,7 @@ public class VoiceReuseGuardTests
         List<string> ran = [];
         await ExecutionResumeTests.Service(new DbScopes(db, null, new VoiceReuseGuard(new DbScopes(db))), null, null, null,
             new ExecutionResumeTests.Executor(StepType.Voiceover, c => { ran.Add("voiceover"); return Task.FromResult(ExecutionResumeTests.Done(c, OutputFor(null, null))); }),
-            new ExecutionResumeTests.Executor(StepType.VideoCompile, c => { ran.Add("compile"); return Task.FromResult(ExecutionResumeTests.Done(c, "{\"live\":true}")); }),
+            new ExecutionResumeTests.Executor(StepType.ResolveRunTimeline, c => { ran.Add("compile"); return Task.FromResult(ExecutionResumeTests.Done(c, "{\"live\":true}")); }),
             new ExecutionResumeTests.Executor(StepType.Agent, c => { ran.Add("agent"); return Task.FromResult(ExecutionResumeTests.Done(c, "{}")); }))
             .ExecuteAsync(s.ExecutionId, "corr", CancellationToken.None);
         return ran;
@@ -480,14 +480,16 @@ public class VoiceReuseGuardTests
             Func<WorkflowEngineDbContext> db = NewDb();
             ExecutionResumeTests.Seeded s;
             using (WorkflowEngineDbContext seed = db())
-                s = ExecutionResumeTests.Seed(seed, new ExecutionResumeTests.StepSpec(type, "S", st => st.VoiceoverConfigJson = ConfigFor(Guid.NewGuid())));
+                s = ExecutionResumeTests.Seed(seed, new ExecutionResumeTests.StepSpec(type, "S", st => st.VoiceoverConfigJson = ConfigFor(Guid.NewGuid()),
+                    type == StepType.VideoCompile ? AgentType.VideoTransform : AgentType.Custom));
             string cached = OutputFor(Guid.NewGuid(), "r");
             var guard = new Mock<IVoiceReuseGuard>();
             guard.Setup(g => g.IsReuseAllowedAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
 
             List<string> ran = [];
             await ExecutionResumeTests.Service(new DbScopes(db, new HitCache(cached), guard.Object), null, null, null, cached: true,
-                new ExecutionResumeTests.Executor(type, c => { ran.Add("live"); return Task.FromResult(ExecutionResumeTests.Done(c, "{}")); }))
+                [new ExecutionResumeTests.Executor(type, c => { ran.Add("live"); return Task.FromResult(ExecutionResumeTests.Done(c, "{}")); }),
+                    .. ConvertedFilmStubs.ForTheStepsTheEngineAddsAroundAFilmStep([new ExecutionResumeTests.Executor(type, c => { ran.Add("live"); return Task.FromResult(ExecutionResumeTests.Done(c, "{}")); })])])
                 .ExecuteAsync(s.ExecutionId, "corr", CancellationToken.None);
 
             if (type == StepType.Voiceover)

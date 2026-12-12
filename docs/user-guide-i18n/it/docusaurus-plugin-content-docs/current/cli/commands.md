@@ -2,7 +2,7 @@
 title: Comandi per argomento
 sidebar_position: 3
 description: Come si chiamano i comandi reelbolt, con i comandi per timeline, media, eventi video e flussi di lavoro e cosa aspettarti quando qualcosa è cambiato sul server.
-i18n_source_sha: 032c995447d83402c957ebf2f9cfd630660e373b
+i18n_source_sha: aeb77a96e7bf3a9bd4e77d03f431abab585b7916
 ---
 
 # Comandi per argomento {#commands-by-topic}
@@ -15,6 +15,10 @@ Ogni operazione dell'[API](/api/index.md) ha un comando: `reelbolt <argomento> <
 - Un'azione più lunga si scrive con i trattini: `reelbolt timelines ops-apply`.
 - Un id è un'opzione che porta il nome di ciò che è: `--project`, `--timeline`, `--workflow`. Se preferisci, aggiungi `-id`: `--project-id`. L'id di un file è `--file-id`, perché `--file` legge una richiesta da un file.
 - Il corpo di una richiesta arriva da `--file`, `--stdin` o `--body`. Usa `--file` per i corpi grandi; il file deve stare nella cartella indicata da `--payload-root`, obbligatoria per i corpi da file.
+
+## Target {#targets}
+
+Per impostazione predefinita la riga di comando parla con il server ReelBolt ospitato. Un target con nome può puntarla al servizio ospitato o a un motore locale sul tuo computer. `reelbolt target list`, `add`, `use` e `remove` li gestiscono; `--target` o `REELBOLT_TARGET` ne sceglie uno per un singolo comando. Vedi [Esegui ReelBolt sulla tua macchina](../local-engine.md) per entrambi, compresi i comandi propri del motore locale (`reelbolt engine start`, `status`, `logs` e `stop`) e ciò che non serve.
 
 ## Timeline {#timelines}
 

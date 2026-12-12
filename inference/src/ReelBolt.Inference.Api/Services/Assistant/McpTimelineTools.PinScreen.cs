@@ -1,3 +1,7 @@
+using ReelBolt.Engine.Agentic;
+using static ReelBolt.Engine.Agentic.TimelineAnswers;
+using static ReelBolt.Engine.Agentic.TimelineJson;
+using static ReelBolt.Engine.Agentic.TimelineCompileKit;
 using System.ComponentModel;
 using System.Globalization;
 using System.Text.Json;
@@ -21,30 +25,7 @@ namespace ReelBolt.Inference.Api.Services.Assistant;
 /// </summary>
 public sealed partial class McpTimelineToolFactory
 {
-    /// <summary>When to use the tool and what it writes (published as the tool's description).</summary>
-    public const string PinScreenDescription =
-        "Pin a video or picture into one tracked screen of the clip under an anchor. Pass the region's engine track id from " +
-        "this clip's video analysis (r{n}) and the content to fill it: a project file (f{n}) or a rendered step result. " +
-        "The insert is stored as intent (which screen takes which content, and how) and the engine resolves its corners, " +
-        "curved mesh, matte and reflections at render, so a curved screen stays curved. surface is auto, flat or mesh; " +
-        "matte and reflections are inherit or none; fit is auto, contain, cover or stretch. Ids and words only, never a " +
-        "time. Answers {ok, applied, dropped, revision}.";
-
-    private static string PinScreenShape(
-        [Description("The tracked screen region id from this clip's video analysis, like r1.")] string region,
-        [Description("The clip the screen appears in (an item id).")] string anchor,
-        [Description("The content to pin into the screen: a project file (f{n}) or a rendered step result.")] string content,
-        [Description("auto, flat or mesh. Omit for auto.")] string? surface = null,
-        [Description("inherit or none. Omit for inherit.")] string? matte = null,
-        [Description("inherit or none. Omit for inherit.")] string? reflections = null,
-        [Description("auto, contain, cover or stretch. Omit for the compile's own fit.")] string? fit = null,
-        [Description("Overscan fraction 0..0.1. Omit for 0.02.")] double? overscan = null,
-        [Description("The analysed source index the region belongs to. Omit to accept any.")] int? sourceIndex = null,
-        [Description("Confidence floor 0..1. Omit for 0.5.")] double? minConfidence = null,
-        [Description("Mesh cells 1..64. Omit for 24.")] int? maxMeshCells = null,
-        [Description("Mesh tolerance in pixels 0.05..8. Omit for 0.6.")] double? meshTolerancePx = null,
-        [Description("Curvature floor, 0 or more. Omit for 0.01.")] double? minCurvature = null,
-        [Description("Why.")] string? reason = null) => string.Empty;
+    public const string PinScreenDescription = TimelineToolShapes.PinScreenDescription;
 
     private async Task<string> RunPinScreenAsync(
         McpTimelineSessions.Session session, EditTimeline document, EditProposalView view,
@@ -61,17 +42,17 @@ public sealed partial class McpTimelineToolFactory
         if (anchor is not MediaClip clip)
             return TrackFailure("not_a_clip", $"PinScreen: {anchorAlias} is not a video clip.");
 
-        if (PinMediaOf(clip.AssetRef) is not { } media)
+        if (TimelinePinScreen.PinMediaOf(clip.AssetRef) is not { } media)
             return TrackFailure("not_analysed_media", $"PinScreen: {anchorAlias} does not play a project file or a step result, so it has no screen analysis.");
 
         string contentToken = (ReadString(arguments, "content") ?? string.Empty).Trim();
         if (contentToken.Length == 0)
             return Fail("id_required");
-        (InsertContentRef? content, string? contentCode, string? contentMessage) = ResolvePinContent(contentToken, view, document);
+        (InsertContentRef? content, string? contentCode, string? contentMessage) = TimelinePinScreen.ResolvePinContent(contentToken, view, document);
         if (content is null)
             return TrackFailure(contentCode!, contentMessage!);
 
-        if (!TryPinIntentWords(arguments, out Dictionary<string, string> words, out string? badWord))
+        if (!TimelinePinScreen.TryIntentWords(key => ReadString(arguments, key), key => ReadPinNumber(arguments, key), out Dictionary<string, string> words, out string? badWord))
             return TrackFailure("invalid_argument", badWord!);
 
         if (storage is null)
@@ -102,134 +83,6 @@ public sealed partial class McpTimelineToolFactory
 
         return await StageTrackActionAsync(
             session.Host, TimelineActionKind.PinScreen, [regionId, anchorAlias], words, ReadString(arguments, "reason"));
-    }
-
-    private static (string IntentRef, string ReaderRef)? PinMediaOf(AssetRef asset) => asset.Kind switch
-    {
-        AssetRefKind.ProjectFile when asset.ProjectFileId is Guid fileId =>
-            ($"{InsertContentRef.ProjectFileKind}:{fileId:D}", $"file:{fileId:D}"),
-        AssetRefKind.StepResult when asset.StepResultId is Guid resultId =>
-            ($"{InsertContentRef.StepResultKind}:{resultId:D}", $"step_result:{resultId:D}"),
-        _ => null
-    };
-
-    private static (InsertContentRef? Ref, string? Code, string? Message) ResolvePinContent(
-        string token, EditProposalView view, EditTimeline document)
-    {
-        if (view.FileAliases.TryGetValue(token, out Guid fileId))
-            return (new InsertContentRef(InsertContentRef.ProjectFileKind, ProjectFileId: fileId), null, null);
-
-        if (view.ItemAliases.TryGetValue(token, out Guid itemId) && TryLocate(document, itemId, out Item item) && item is MediaClip assetClip)
-        {
-            return assetClip.AssetRef.Kind switch
-            {
-                AssetRefKind.ProjectFile when assetClip.AssetRef.ProjectFileId is Guid clipFile =>
-                    (new InsertContentRef(InsertContentRef.ProjectFileKind, ProjectFileId: clipFile), null, null),
-                AssetRefKind.StepResult when assetClip.AssetRef.StepResultId is Guid clipResult =>
-                    (new InsertContentRef(InsertContentRef.StepResultKind, StepResultId: clipResult), null, null),
-                _ => (null, "unknown_id", $"PinScreen: '{token}' does not name content that can fill a screen.")
-            };
-        }
-
-        string[] parts = token.Split(':', 2);
-        if (parts.Length == 2)
-        {
-            string kind = parts[0].Trim();
-            string value = parts[1].Trim();
-            if (string.Equals(kind, InsertContentRef.StepKind, StringComparison.OrdinalIgnoreCase))
-                return (null, "step_content",
-                    $"PinScreen: '{token}' names a run step. A timeline has no run step history, so it cannot use a Step content reference; pass a project file (f1) or a step result instead.");
-            if (string.Equals(kind, InsertContentRef.ProjectFileKind, StringComparison.OrdinalIgnoreCase) && Guid.TryParse(value, out Guid projectFile))
-                return (new InsertContentRef(InsertContentRef.ProjectFileKind, ProjectFileId: projectFile), null, null);
-            if (string.Equals(kind, InsertContentRef.StepResultKind, StringComparison.OrdinalIgnoreCase) && Guid.TryParse(value, out Guid stepResult))
-                return (new InsertContentRef(InsertContentRef.StepResultKind, StepResultId: stepResult), null, null);
-        }
-
-        if (Guid.TryParse(token, out Guid bare))
-            return (new InsertContentRef(InsertContentRef.ProjectFileKind, ProjectFileId: bare), null, null);
-
-        return (null, "unknown_id", $"PinScreen: '{token}' is not an offered content file.");
-    }
-
-    private static bool TryPinIntentWords(
-        AIFunctionArguments arguments, out Dictionary<string, string> words, out string? problem)
-    {
-        words = new Dictionary<string, string>(StringComparer.Ordinal);
-        problem = null;
-
-        string? surface = (ReadString(arguments, "surface") ?? string.Empty).Trim().ToLowerInvariant();
-        if (surface.Length > 0)
-        {
-            if (!EditTimelineValidator.InsertIntentSurfaceWords.Contains(surface))
-                return Bad($"PinScreen: surface is 'auto', 'flat' or 'mesh', not '{surface}'.", out words, out problem);
-            words["surface"] = surface;
-        }
-
-        foreach ((string key, IReadOnlySet<string> allowed, string sentence) in new (string, IReadOnlySet<string>, string)[]
-                 {
-                     ("matte", EditTimelineValidator.InsertIntentMatteWords, "matte is 'inherit' or 'none'"),
-                     ("reflections", EditTimelineValidator.InsertIntentReflectionWords, "reflections is 'inherit' or 'none'"),
-                     ("fit", EditTimelineValidator.InsertIntentFitWords, "fit is 'auto', 'contain', 'cover' or 'stretch'")
-                 })
-        {
-            string? word = (ReadString(arguments, key) ?? string.Empty).Trim().ToLowerInvariant();
-            if (word.Length == 0)
-                continue;
-            if (!allowed.Contains(word))
-                return Bad($"PinScreen: {sentence}, not '{word}'.", out words, out problem);
-            words[key] = word;
-        }
-
-        if (ReadPinNumber(arguments, "overscan") is { } overscan)
-        {
-            if (overscan is < 0 or > 0.1)
-                return Bad("PinScreen: overscan is between 0 and 0.1.", out words, out problem);
-            words["overscan"] = overscan.ToString("R", CultureInfo.InvariantCulture);
-        }
-
-        if (ReadPinNumber(arguments, "sourceIndex") is { } sourceIndex)
-        {
-            if (sourceIndex < 0 || sourceIndex != Math.Floor(sourceIndex))
-                return Bad("PinScreen: sourceIndex is a whole number, 0 or more.", out words, out problem);
-            words["sourceIndex"] = ((int)sourceIndex).ToString(CultureInfo.InvariantCulture);
-        }
-
-        if (ReadPinNumber(arguments, "minConfidence") is { } minConfidence)
-        {
-            if (minConfidence is < 0 or > 1)
-                return Bad("PinScreen: minConfidence is between 0 and 1.", out words, out problem);
-            words["minConfidence"] = minConfidence.ToString("R", CultureInfo.InvariantCulture);
-        }
-
-        if (ReadPinNumber(arguments, "maxMeshCells") is { } maxMeshCells)
-        {
-            if (maxMeshCells < 1 || maxMeshCells > 64 || maxMeshCells != Math.Floor(maxMeshCells))
-                return Bad("PinScreen: maxMeshCells is a whole number from 1 to 64.", out words, out problem);
-            words["maxMeshCells"] = ((int)maxMeshCells).ToString(CultureInfo.InvariantCulture);
-        }
-
-        if (ReadPinNumber(arguments, "meshTolerancePx") is { } meshTolerance)
-        {
-            if (meshTolerance is < 0.05 or > 8)
-                return Bad("PinScreen: meshTolerancePx is between 0.05 and 8.", out words, out problem);
-            words["meshTolerancePx"] = meshTolerance.ToString("R", CultureInfo.InvariantCulture);
-        }
-
-        if (ReadPinNumber(arguments, "minCurvature") is { } minCurvature)
-        {
-            if (minCurvature < 0)
-                return Bad("PinScreen: minCurvature is 0 or more.", out words, out problem);
-            words["minCurvature"] = minCurvature.ToString("R", CultureInfo.InvariantCulture);
-        }
-
-        return true;
-
-        static bool Bad(string why, out Dictionary<string, string> badWords, out string? bad)
-        {
-            badWords = new Dictionary<string, string>(StringComparer.Ordinal);
-            bad = why;
-            return false;
-        }
     }
 
     private static double? ReadPinNumber(AIFunctionArguments arguments, string key)
@@ -295,69 +148,4 @@ public sealed partial class McpTimelineToolFactory
             ? (recordIn, recordOut, null, null)
             : (0, 0, "region_outside_clip", $"PinScreen: {region.Id} has no program window in '{anchorName}'.");
     }
-
-    private static (EditProposalGroupResponse? Group, string? Why) CompilePinScreen(
-        TimelineAction action, EditTimeline document, EditProposalView view, double fps)
-    {
-        if (action.Ids.Count < 2)
-            return (null, "PinScreen: no region was resolved for this insert");
-        string regionId = action.Ids[0];
-        string anchorAlias = action.Ids[1];
-        if (!TryAnchor(anchorAlias, view, document, out Item anchor, out _))
-            return (null, $"PinScreen: '{anchorAlias}' is not an offered item");
-        if (anchor is not MediaClip clip)
-            return (null, $"PinScreen: {anchorAlias} is not a video clip");
-
-        string mediaRef = WordOf(action, "mediaRef") ?? string.Empty;
-        if (mediaRef.Length == 0)
-            return (null, "PinScreen: no analysed media was resolved for this region");
-        if (!long.TryParse(WordOf(action, "recordIn"), NumberStyles.Integer, CultureInfo.InvariantCulture, out long recordIn)
-            || !long.TryParse(WordOf(action, "recordOut"), NumberStyles.Integer, CultureInfo.InvariantCulture, out long recordOut)
-            || recordOut <= recordIn)
-            return (null, "PinScreen: the screen has no program window");
-
-        (InsertContentRef? content, string? contentWhy) = PinContentOf(action);
-        if (content is null)
-            return (null, contentWhy);
-
-        InsertIntent intent = PinIntentOf(action, mediaRef, regionId, content);
-        InsertClip insert = new(Guid.NewGuid(), "Insert", recordIn, recordOut, InsertIntent: intent);
-        List<JsonObject> ops = [TrackOp(document, TrackKind.Video, "Inserts", out Guid trackId), PlaceOp(trackId, insert)];
-        return (StagedGroup($"Screen insert {regionId} over {anchorAlias}", ops, [anchor.Id, insert.Id], false, action.Reason), null);
-    }
-
-    private static (InsertContentRef? Ref, string? Why) PinContentOf(TimelineAction action)
-    {
-        string from = WordOf(action, "contentFrom") ?? string.Empty;
-        if (string.Equals(from, InsertContentRef.StepKind, StringComparison.OrdinalIgnoreCase))
-            return (null, "PinScreen: a timeline has no run step history, so it cannot carry a Step content reference");
-        if (string.Equals(from, InsertContentRef.StepResultKind, StringComparison.OrdinalIgnoreCase))
-            return (Guid.TryParse(WordOf(action, "contentStepResultId"), out Guid resultId)
-                ? (new InsertContentRef(InsertContentRef.StepResultKind, StepResultId: resultId), null)
-                : (null, "PinScreen: no step result was resolved for this insert"));
-        if (Guid.TryParse(WordOf(action, "contentProjectFileId"), out Guid fileId))
-            return (new InsertContentRef(InsertContentRef.ProjectFileKind, ProjectFileId: fileId), null);
-        return (null, "PinScreen: no content was resolved for this insert");
-    }
-
-    private static InsertIntent PinIntentOf(TimelineAction action, string mediaRef, string regionId, InsertContentRef content) =>
-        new(
-            mediaRef,
-            regionId,
-            content,
-            Surface: WordOf(action, "surface") ?? "auto",
-            Matte: WordOf(action, "matte") ?? "inherit",
-            Reflections: WordOf(action, "reflections") ?? "inherit",
-            Fit: WordOf(action, "fit"),
-            Overscan: PinWordNumber(action, "overscan") ?? 0.02,
-            SourceIndex: PinWordNumber(action, "sourceIndex") is { } source ? (int)source : null,
-            MinConfidence: PinWordNumber(action, "minConfidence") ?? 0.5,
-            MaxMeshCells: PinWordNumber(action, "maxMeshCells") is { } cells ? (int)cells : 24,
-            MeshTolerancePx: PinWordNumber(action, "meshTolerancePx") ?? 0.6,
-            MinCurvature: PinWordNumber(action, "minCurvature") ?? 0.01);
-
-    private static double? PinWordNumber(TimelineAction action, string key) =>
-        double.TryParse(WordOf(action, key), NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
-            ? value
-            : null;
 }

@@ -61,9 +61,9 @@ public class GraphicsSeeAndSizeTests
     [Fact]
     public void The_compile_floor_setting_defaults_to_two_and_a_half_percent_and_is_clamped()
     {
-        new VideoCompileStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1).MinOverlayCapHeightPct.Should().Be(2.5);
-        (new VideoCompileStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1) with { MinOverlayCapHeightPct = 30 }).ClampedMinOverlayCapHeightPct.Should().Be(12);
-        JsonSerializer.Deserialize<VideoCompileStepConfig>("""{"minOverlayCapHeightPct":4}""", new JsonSerializerOptions(JsonSerializerDefaults.Web))!
+        new RunTimelineStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1).MinOverlayCapHeightPct.Should().Be(2.5);
+        (new RunTimelineStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1) with { MinOverlayCapHeightPct = 30 }).ClampedMinOverlayCapHeightPct.Should().Be(12);
+        JsonSerializer.Deserialize<RunTimelineStepConfig>("""{"minOverlayCapHeightPct":4}""", new JsonSerializerOptions(JsonSerializerDefaults.Web))!
             .ClampedMinOverlayCapHeightPct.Should().Be(4);
     }
 
@@ -442,7 +442,7 @@ public class GraphicsSeeAndSizeTests
         var step = new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.GraphicsRoom };
         List<WorkflowStep> steps = [step];
         if (compileConfigJson is not null)
-            steps.Add(new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 7, StepType = StepType.VideoCompile, VideoCompileConfigJson = compileConfigJson });
+            steps.Add(new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 7, StepType = StepType.VideoCompile, PlanConfigJson = compileConfigJson });
 
         return new StepExecutionContext
         {

@@ -22,8 +22,8 @@ export const ThumbnailGenerateNode = memo(({ data }: { data: BaseStepNodeData })
   if (config.overlayPosition !== 'None' && config.overlayText?.trim()) summary.push({ text: tn('thumbnail.text') });
 
   // The step has nothing to take a frame from without one, and the failure otherwise surfaces only
-  // when the run reaches this step — so it is flagged on the card, exactly as the missing-audio
-  // notices on VideoCompile's node are. A step pinned to an earlier run's analysis is runnable
+  // when the run reaches this step — so it is flagged on the card, as the other cards flag
+  // their missing inputs. A step pinned to an earlier run's analysis is runnable
   // without any Watch footage step above it, so it is not flagged.
   const hasAnalysisStep = Boolean(config.analysisStepResultId)
     || (data.allSteps ?? []).slice(0, data.currentStepIndex ?? 0).some((s) => s.stepType === 'VideoAnalyze');

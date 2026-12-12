@@ -160,6 +160,9 @@ func queueTestDatabase(t *testing.T) *pgxpool.Pool {
 	// its own cleanup, so a repeated run (or any test that drops a table it owns)
 	// must find the schema whole again. Every statement is IF NOT EXISTS, so this
 	// is a no-op when nothing has changed.
+	if _, err := queueTestPool.Exec(context.Background(), suspensionTablesDDL); err != nil {
+		t.Fatalf("prepare the suspension tables: %v", err)
+	}
 	if _, err := queueTestPool.Exec(context.Background(), queueTestDDL); err != nil {
 		t.Fatalf("prepare the queue schema: %v", err)
 	}
@@ -260,25 +263,25 @@ func TestJobIdempotencyKeyReturnsTheSameJob(t *testing.T) {
 	store := queueTestStore(t)
 	ctx := context.Background()
 
-	key := IdempotencyKey(testExecA, testStepID, 1, "video.compile")
+	key := IdempotencyKey(testExecA, testStepID, 1, "media.process")
 	if len(key) != 64 {
 		t.Fatalf("idempotency key = %q, want a hex sha256", key)
 	}
 	// The digest is sha256(executionId|stepId|iteration|purpose): two different
 	// iterations of the same step are two different jobs.
-	if other := IdempotencyKey(testExecA, testStepID, 2, "video.compile"); other == key {
+	if other := IdempotencyKey(testExecA, testStepID, 2, "media.process"); other == key {
 		t.Error("a different iteration produced the same idempotency key")
 	}
 
 	first := createJob(t, store, CreateJobParams{
 		IdempotencyKey: key, OrganizationID: testOrgA, ExecutionID: testExecA,
-		StepID: testStepID, JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		StepID: testStepID, JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
 
 	// The engine retried after a timeout: same key, same job, no second row.
 	second, created, err := store.CreateJob(ctx, CreateJobParams{
 		IdempotencyKey: key, OrganizationID: testOrgA, ExecutionID: testExecA,
-		StepID: testStepID, JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		StepID: testStepID, JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
 	if err != nil {
 		t.Fatalf("CreateJob (repeat): %v", err)
@@ -302,6 +305,29 @@ func TestJobIdempotencyKeyReturnsTheSameJob(t *testing.T) {
 	}
 }
 
+func TestOneJobCreatedUnderBothMediaNamesIsOneJob(t *testing.T) {
+	store := queueTestStore(t)
+	ctx := context.Background()
+	params := func(jobType string) CreateJobParams {
+		return CreateJobParams{
+			OrganizationID: testOrgA, ExecutionID: testExecA, StepID: testStepID,
+			JobType: jobType, Target: targetOrgRunner,
+		}
+	}
+
+	first := createJob(t, store, params("video.compile"))
+	second, created, err := store.CreateJob(ctx, params(protocol.JobMediaProcess))
+	if err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+	if created || second.ID != first.ID {
+		t.Fatalf("created=%v job=%s, want the existing %s", created, second.ID, first.ID)
+	}
+	if first.JobType != protocol.JobMediaProcess {
+		t.Errorf("stored job type = %q, want %q", first.JobType, protocol.JobMediaProcess)
+	}
+}
+
 // TestJobIdempotencyKeyComputedFromComponents covers the case where the engine
 // does not supply a key: the gateway computes the specification's digest, so a
 // retry with the same components still deduplicates.
@@ -310,14 +336,14 @@ func TestJobIdempotencyKeyComputedFromComponents(t *testing.T) {
 
 	first := createJob(t, store, CreateJobParams{
 		OrganizationID: testOrgA, ExecutionID: testExecA, StepID: testStepID,
-		JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
-	if first.IdempotencyKey != IdempotencyKey(testExecA, testStepID, 0, protocol.JobVideoCompile) {
+	if first.IdempotencyKey != IdempotencyKey(testExecA, testStepID, 0, protocol.JobMediaProcess) {
 		t.Errorf("computed key = %q", first.IdempotencyKey)
 	}
 	second, created, err := store.CreateJob(context.Background(), CreateJobParams{
 		OrganizationID: testOrgA, ExecutionID: testExecA, StepID: testStepID,
-		JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
 	if err != nil {
 		t.Fatalf("CreateJob (repeat): %v", err)
@@ -340,7 +366,7 @@ func TestRepeatedKeyRetargetsAJobNobodyHasLeased(t *testing.T) {
 	key := IdempotencyKey(testExecA, testStepID, 0, "remotion.workspace-session")
 	first := createJob(t, store, CreateJobParams{
 		IdempotencyKey: key, OrganizationID: testOrgA, ExecutionID: testExecA,
-		StepID: testStepID, JobType: protocol.JobVideoCompile, Target: targetCloudPool,
+		StepID: testStepID, JobType: protocol.JobMediaProcess, Target: targetCloudPool,
 	})
 
 	// Nothing eligible yet: a desktop runner cannot take a CloudPool job.
@@ -355,7 +381,7 @@ func TestRepeatedKeyRetargetsAJobNobodyHasLeased(t *testing.T) {
 	// The engine retries, now routed to the desktop runner.
 	second, created, err := store.CreateJob(ctx, CreateJobParams{
 		IdempotencyKey: key, OrganizationID: testOrgA, ExecutionID: testExecA,
-		StepID: testStepID, JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		StepID: testStepID, JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
 	if err != nil {
 		t.Fatalf("CreateJob (retarget): %v", err)
@@ -395,10 +421,10 @@ func TestRepeatedKeyNeverMovesAJobThatIsAlreadyLeased(t *testing.T) {
 	ctx := context.Background()
 	now := testTime(t)
 
-	key := IdempotencyKey(testExecA, testStepID, 0, "video.compile")
+	key := IdempotencyKey(testExecA, testStepID, 0, "media.process")
 	first := createJob(t, store, CreateJobParams{
 		IdempotencyKey: key, OrganizationID: testOrgA, ExecutionID: testExecA,
-		StepID: testStepID, JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		StepID: testStepID, JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
 	claimed, err := store.ClaimJobs(ctx, orgRunnerRequest(5, now))
 	if err != nil || len(claimed) != 1 || claimed[0].ID != first.ID {
@@ -407,7 +433,7 @@ func TestRepeatedKeyNeverMovesAJobThatIsAlreadyLeased(t *testing.T) {
 
 	again, created, err := store.CreateJob(ctx, CreateJobParams{
 		IdempotencyKey: key, OrganizationID: testOrgA, ExecutionID: testExecA,
-		StepID: testStepID, JobType: protocol.JobVideoCompile, Target: targetCloudPool,
+		StepID: testStepID, JobType: protocol.JobMediaProcess, Target: targetCloudPool,
 	})
 	if err != nil {
 		t.Fatalf("CreateJob (repeat of a leased job): %v", err)
@@ -432,15 +458,15 @@ func TestClaimRoutingIsolation(t *testing.T) {
 
 	orgA := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "org-a", OrganizationID: testOrgA, ExecutionID: testExecA,
-		JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
 	orgB := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "org-b", OrganizationID: testOrgB, ExecutionID: testExecB,
-		JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
 	pool := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "pool", OrganizationID: testOrgB, ExecutionID: testExecB,
-		JobType: protocol.JobVideoCompile, Target: targetCloudPool,
+		JobType: protocol.JobMediaProcess, Target: targetCloudPool,
 	})
 
 	// An org-A desktop runner gets only org A's OrgRunner job.
@@ -503,14 +529,14 @@ func TestClaimFiltersOnCapabilities(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("b", 64)
 	needsB := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "needs-digest-b", OrganizationID: testOrgA, ExecutionID: testExecA,
-		JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 		RequiredCaps: RequiredCaps{RuntimeImageDigest: digest, FfmpegMajor: 7},
 	})
 	// The runner advertises a different digest, so this one must be skipped and
 	// the next eligible job taken instead: an ineligible job is never assigned.
 	runs := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "plain", OrganizationID: testOrgA, ExecutionID: testExecB,
-		JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
 
 	claimed, err := store.ClaimJobs(ctx, orgRunnerRequest(5, now))
@@ -578,15 +604,15 @@ func TestClaimAppliesThePerOrgPoolCap(t *testing.T) {
 
 	busy := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "org-a-1", OrganizationID: testOrgA, ExecutionID: testExecA,
-		JobType: protocol.JobVideoCompile, Target: targetCloudPool,
+		JobType: protocol.JobMediaProcess, Target: targetCloudPool,
 	})
 	waiting := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "org-a-2", OrganizationID: testOrgA, ExecutionID: testExecA,
-		JobType: protocol.JobVideoCompile, Target: targetCloudPool,
+		JobType: protocol.JobMediaProcess, Target: targetCloudPool,
 	})
 	orgBJob := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "org-b-1", OrganizationID: testOrgB, ExecutionID: testExecB,
-		JobType: protocol.JobVideoCompile, Target: targetCloudPool,
+		JobType: protocol.JobMediaProcess, Target: targetCloudPool,
 	})
 
 	pool := func(want, cap int) []Job {
@@ -644,15 +670,15 @@ func TestClaimOrdersByPriorityThenCreatedAt(t *testing.T) {
 
 	first := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "first", OrganizationID: testOrgA, ExecutionID: testExecA,
-		JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
 	urgent := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "urgent", OrganizationID: testOrgA, ExecutionID: testExecB,
-		JobType: protocol.JobVideoCompile, Target: targetOrgRunner, Priority: 10,
+		JobType: protocol.JobMediaProcess, Target: targetOrgRunner, Priority: 10,
 	})
 	second := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "second", OrganizationID: testOrgA, ExecutionID: testExecA,
-		JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
 
 	claimed, err := store.ClaimJobs(ctx, orgRunnerRequest(3, now))
@@ -683,7 +709,7 @@ func TestTwoWorkersCannotHoldOneJob(t *testing.T) {
 	for i := 0; i < jobs; i++ {
 		createJob(t, store, CreateJobParams{
 			IdempotencyKey: fmt.Sprintf("contended-%d", i), OrganizationID: testOrgA,
-			ExecutionID: testExecA, JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+			ExecutionID: testExecA, JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 		})
 	}
 
@@ -777,7 +803,7 @@ func TestClaimIsSafeUnderRepeatedRacingRounds(t *testing.T) {
 		createJob(t, store, CreateJobParams{
 			IdempotencyKey: fmt.Sprintf("rounds-%d", i), OrganizationID: testOrgA,
 			ExecutionID: fmt.Sprintf("1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b%04d", i),
-			JobType:     protocol.JobVideoCompile, Target: targetOrgRunner,
+			JobType:     protocol.JobMediaProcess, Target: targetOrgRunner,
 		})
 	}
 
@@ -839,7 +865,7 @@ func TestStaleEpochIsRejected(t *testing.T) {
 
 	job := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "fencing", OrganizationID: testOrgA, ExecutionID: testExecA,
-		JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
 	claimed, err := store.ClaimJobs(ctx, orgRunnerRequest(1, now))
 	if err != nil {
@@ -894,7 +920,7 @@ func TestStaleEpochAfterReassignment(t *testing.T) {
 
 	job := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "reassigned", OrganizationID: testOrgA, ExecutionID: testExecA,
-		JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
 	first, err := store.ClaimJobs(ctx, orgRunnerRequest(1, now))
 	if err != nil || len(first) != 1 {
@@ -963,7 +989,7 @@ func TestRejectReturnsToQueueWithoutConsumingAttempt(t *testing.T) {
 
 	job := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "rejected", OrganizationID: testOrgA, ExecutionID: testExecA,
-		JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
 	if _, err := store.ClaimJobs(ctx, orgRunnerRequest(1, now)); err != nil {
 		t.Fatalf("claim: %v", err)
@@ -1000,7 +1026,7 @@ func TestRenewLeaseRefusesAnExpiredLease(t *testing.T) {
 
 	job := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "renew", OrganizationID: testOrgA, ExecutionID: testExecA,
-		JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
 	if _, err := store.ClaimJobs(ctx, orgRunnerRequest(1, now)); err != nil {
 		t.Fatalf("claim: %v", err)
@@ -1204,7 +1230,7 @@ func TestCancelWithinGraceWindow(t *testing.T) {
 
 	queued := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "cancel-queued", OrganizationID: testOrgA, ExecutionID: testExecA,
-		JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
 	if job, immediate, err := store.CancelQueued(ctx, queued.ID, now); err != nil || !immediate {
 		t.Fatalf("CancelQueued = %+v %v %v", job, immediate, err)
@@ -1215,7 +1241,7 @@ func TestCancelWithinGraceWindow(t *testing.T) {
 
 	leased := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "cancel-leased", OrganizationID: testOrgA, ExecutionID: testExecB,
-		JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
 	if _, err := store.ClaimJobs(ctx, orgRunnerRequest(1, now)); err != nil {
 		t.Fatalf("claim: %v", err)
@@ -1234,7 +1260,7 @@ func TestCancelWithinGraceWindow(t *testing.T) {
 	// A cancellation at a different epoch is discarded.
 	other := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "cancel-epoch", OrganizationID: testOrgA, ExecutionID: testExecB,
-		JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
 	if _, err := store.ClaimJobs(ctx, orgRunnerRequest(1, now)); err != nil {
 		t.Fatalf("claim: %v", err)
@@ -1290,11 +1316,11 @@ func TestJobsForEndedExecutions(t *testing.T) {
 
 	live := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "live-exec", OrganizationID: testOrgA, ExecutionID: testExecA,
-		JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
 	ended := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "ended-exec", OrganizationID: testOrgA, ExecutionID: testExecB,
-		JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
 	if _, err := store.ClaimJobs(ctx, orgRunnerRequest(2, now)); err != nil {
 		t.Fatalf("claim: %v", err)
@@ -1321,7 +1347,7 @@ func TestQueueDepthCountsQueuedJobs(t *testing.T) {
 		createJob(t, store, CreateJobParams{
 			IdempotencyKey: fmt.Sprintf("depth-%d", i), OrganizationID: testOrgA,
 			ExecutionID: fmt.Sprintf("1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b%04d", i),
-			JobType:     protocol.JobVideoCompile, Target: targetOrgRunner,
+			JobType:     protocol.JobMediaProcess, Target: targetOrgRunner,
 		})
 	}
 	if _, err := store.ClaimJobs(ctx, orgRunnerRequest(1, now)); err != nil {
@@ -1333,8 +1359,8 @@ func TestQueueDepthCountsQueuedJobs(t *testing.T) {
 		t.Fatalf("QueueDepth: %v", err)
 	}
 	if len(depth) != 1 || depth[0].Queued != 2 || depth[0].Target != targetOrgRunner ||
-		depth[0].JobType != protocol.JobVideoCompile {
-		t.Fatalf("queue depth = %+v, want 2 queued OrgRunner video.compile jobs", depth)
+		depth[0].JobType != protocol.JobMediaProcess {
+		t.Fatalf("queue depth = %+v, want 2 queued OrgRunner media.process jobs", depth)
 	}
 }
 
@@ -1532,11 +1558,11 @@ func TestClaimSkipsDisabledOrganizations(t *testing.T) {
 
 	desktop := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "disabled-desktop", OrganizationID: testOrgA, ExecutionID: testExecA,
-		JobType: protocol.JobVideoCompile, Target: targetOrgRunner,
+		JobType: protocol.JobMediaProcess, Target: targetOrgRunner,
 	})
 	pooled := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "disabled-pool", OrganizationID: testOrgA, ExecutionID: testExecB,
-		JobType: protocol.JobVideoCompile, Target: targetCloudPool,
+		JobType: protocol.JobMediaProcess, Target: targetCloudPool,
 	})
 	setPlatformSetting(t, pool, settingsKeyOrgPrefix+testOrgA, true, nil)
 
@@ -1609,15 +1635,15 @@ func TestClaimHonoursTheOrganizationSlotCapOverride(t *testing.T) {
 
 	createJob(t, store, CreateJobParams{
 		IdempotencyKey: "cap-a-1", OrganizationID: testOrgA, ExecutionID: testExecA,
-		JobType: protocol.JobVideoCompile, Target: targetCloudPool,
+		JobType: protocol.JobMediaProcess, Target: targetCloudPool,
 	})
 	second := createJob(t, store, CreateJobParams{
 		IdempotencyKey: "cap-a-2", OrganizationID: testOrgA, ExecutionID: testExecA,
-		JobType: protocol.JobVideoCompile, Target: targetCloudPool,
+		JobType: protocol.JobMediaProcess, Target: targetCloudPool,
 	})
 	createJob(t, store, CreateJobParams{
 		IdempotencyKey: "cap-b-1", OrganizationID: testOrgB, ExecutionID: testExecB,
-		JobType: protocol.JobVideoCompile, Target: targetCloudPool,
+		JobType: protocol.JobMediaProcess, Target: targetCloudPool,
 	})
 	// One concurrent CloudPool slot for org A. The deployment-wide cap in the
 	// same claim is five, so an override that were ignored would take every job

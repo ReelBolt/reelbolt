@@ -67,7 +67,7 @@ public sealed class RegionMaskCropGeometryTests : IDisposable
 
         // A face right of centre, high in the frame: source x 700..780, y 150..250.
         VideoAnalysisRect face = new(700 / 1280.0, 150 / 720.0, 80 / 1280.0, 100 / 720.0);
-        VideoAnalysisRect onCanvas = VideoCompileStepExecutor.MapRectThroughFit(face, fit, canvas)!;
+        VideoAnalysisRect onCanvas = RunTimelinePlanner.MapRectThroughFit(face, fit, canvas)!;
         (onCanvas.X * 1080).Should().BeApproximately(700 * 1920 / 720.0 - 1166.67, 1);
         (onCanvas.Y * 1920).Should().BeApproximately(400, 1);
         (onCanvas.W * 1080).Should().BeApproximately(213.3, 1);
@@ -75,7 +75,7 @@ public sealed class RegionMaskCropGeometryTests : IDisposable
 
         // The filter the picture gets and the one its mask gets are the same string (the mask is conformed with
         // the picture's own BuildCanvasFitFilter, never a re-derivation), and it is the centred cover crop.
-        string? picture = VideoCompileStepExecutor.BuildCanvasFitFilter(source, canvas, cover: true);
+        string? picture = RunTimelinePlanner.BuildCanvasFitFilter(source, canvas, cover: true);
         picture.Should().Be("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1");
     }
 
@@ -142,7 +142,7 @@ public sealed class RegionMaskCropGeometryTests : IDisposable
     private void AssertMaskMatchesPicture(bool cover)
     {
         const double windowStart = 0.5;
-        string? conform = VideoCompileStepExecutor.BuildCanvasFitFilter(Source, Canvas, cover);
+        string? conform = RunTimelinePlanner.BuildCanvasFitFilter(Source, Canvas, cover);
         conform.Should().NotBeNull();
 
         string box = BoxVideo();
@@ -155,7 +155,7 @@ public sealed class RegionMaskCropGeometryTests : IDisposable
         Mismatch(picture, mask, windowStart).Should().BeLessThan(0.10, "the mask must sit on the object, frame by frame, as it moves");
 
         // And the comparison does catch a mask warped by any other geometry (the other fit).
-        string other = VideoCompileStepExecutor.BuildCanvasFitFilter(Source, Canvas, !cover)!;
+        string other = RunTimelinePlanner.BuildCanvasFitFilter(Source, Canvas, !cover)!;
         byte[] misplaced = Render(box, RegionEffectFilterBuilder.BuildMaskStream(
             0, other, $"{Fps}/1", DurationSec, CanvasWidth, CanvasHeight,
             [new RegionMaskWindow(windowStart, DurationSec, windowStart, DurationSec)], "[out]"), "misplaced");

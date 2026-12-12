@@ -10,7 +10,7 @@ namespace ReelBolt.WorkflowEngine.Services.Video;
 /// </summary>
 /// <remarks>
 /// Every placement's <c>StartSec</c>/<c>EndSec</c> window is resolved HERE, not left for compile
-/// time to guess — <c>VideoCompileStepExecutor</c> only ever maps an already-resolved
+/// time to guess — <c>RunTimelinePlanner</c> only ever maps an already-resolved
 /// source-timeline window through the cut, it never invents one. Ids (<c>p{n}</c>) are a
 /// SEPARATE namespace from cut-anchor ids (<c>s{n}</c>/<c>g{n}</c>/<c>t{n}</c>) and are assigned
 /// sequentially, by a single counter across the whole artifact, only to the placements that

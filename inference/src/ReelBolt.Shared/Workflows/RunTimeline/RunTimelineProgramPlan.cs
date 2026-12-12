@@ -18,7 +18,7 @@ public static class RunTimelineProgramPlan
 
     /// <summary>The plain sentence of the refusal; it names the sound level, the fades and the transitions.</summary>
     public const string MissingMessage =
-        "The music volume, the start and end fades or the transitions between shots in this run were made before the timeline kept them, so the film was not rendered from it. Run the compile step again.";
+        "The music volume, the start and end fades or the transitions between shots in this run were made before the timeline kept them, so the film was not rendered from it. Run the video step again.";
 
     /// <summary>The longest seam duration, in seconds, a kept plan may hold (the compile's own longest transition is 1.2 s).</summary>
     public const double MaxSeamDurationSec = 10;

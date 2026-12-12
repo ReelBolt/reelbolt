@@ -30,7 +30,7 @@ public class FootageAnchorsPartVoiceMixTests
     private sealed class ArtifactPart(IServiceScopeFactory scopes) : FootageAnchorsPart(scopes, NullLogger<FootageAnchorsPart>.Instance)
     {
         protected override Task<VideoAnalysisArtifact?> ReadArtifactAsync(IServiceProvider services, Guid projectId, string storageKey, CancellationToken ct) =>
-            Task.FromResult<VideoAnalysisArtifact?>(ReelCompileFixture.SingleSourceArtifact(10.0));
+            Task.FromResult<VideoAnalysisArtifact?>(ReelFixtures.SingleSourceArtifact(10.0));
     }
 
     private static AnchorVoiceMix Mix(Guid file, double dipDb, double holdSec) => new(

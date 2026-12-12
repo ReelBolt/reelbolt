@@ -35,7 +35,7 @@ public class WorkflowReviewLoopNormalizationTests
         List<CreateWorkflowStepRequest> steps =
         [
             new(agent, 1, null, "Write the script", "Agent"),
-            new(agent, 2, null, "Compile the film", "VideoCompile", VideoCompileConfigJson: "{}"),
+            new(agent, 2, null, "Compile the film", "ResolveRunTimeline", PlanConfigJson: "{\"shadowOnly\":true,\"shadowTimeline\":true}"),
             new(agent, 3, null, "Final review", "ReviewLoop", LoopTargetStepOrder: 2)
         ];
 
@@ -54,7 +54,7 @@ public class WorkflowReviewLoopNormalizationTests
             new(agent, 1, null, "Analyze", "VideoAnalyze", VideoAnalyzeConfigJson: "{}"),
             new(agent, 2, null, "Final review", "ReviewLoop", LoopTargetStepOrder: 1),
             new(agent, 3, null, "Write the script", "Agent"),
-            new(agent, 4, null, "Compile", "VideoCompile", VideoCompileConfigJson: "{}",
+            new(agent, 4, null, "Compile", "ResolveRunTimeline", PlanConfigJson: "{\"shadowOnly\":true,\"shadowTimeline\":true}",
                 SelectedPriorStepOrdersJson: "[3]",
                 InputMappingJson: """{"decision":{"from":"Step","stepOrder":3}}""")
         ];
@@ -92,10 +92,10 @@ public class WorkflowReviewLoopNormalizationTests
         Guid agent = Guid.NewGuid();
         List<CreateWorkflowStepRequest> steps =
         [
-            new(agent, 1, null, "Compile the film", "VideoCompile", VideoCompileConfigJson: "{}"),
+            new(agent, 1, null, "Compile the film", "ResolveRunTimeline", PlanConfigJson: "{\"shadowOnly\":true,\"shadowTimeline\":true}"),
             new(agent, 2, null, "Final review", "ReviewLoop", LoopTargetStepOrder: 1),
             new(agent, 3, null, "Write the script", "Agent"),
-            new(agent, 4, null, "Render", "VideoCompile", VideoCompileConfigJson: "{}",
+            new(agent, 4, null, "Render", "ResolveRunTimeline", PlanConfigJson: "{\"shadowOnly\":true,\"shadowTimeline\":true}",
                 SelectedPriorStepOrdersJson: "[3]",
                 InputMappingJson: """{"decision":{"from":"Step","stepOrder":3}}""")
         ];
@@ -128,9 +128,9 @@ public class WorkflowReviewLoopNormalizationTests
         Guid agent = Guid.NewGuid();
         List<CreateWorkflowStepRequest> steps =
         [
-            new(agent, 1, null, "Compile the film", "VideoCompile", VideoCompileConfigJson: "{}"),
+            new(agent, 1, null, "Compile the film", "ResolveRunTimeline", PlanConfigJson: "{\"shadowOnly\":true,\"shadowTimeline\":true}"),
             new(agent, 3, null, "Final review", "ReviewLoop", LoopTargetStepOrder: 1),
-            new(agent, 5, null, "Render", "VideoCompile", VideoCompileConfigJson: "{}")
+            new(agent, 5, null, "Render", "ResolveRunTimeline", PlanConfigJson: "{\"shadowOnly\":true,\"shadowTimeline\":true}")
         ];
 
         WorkflowNormalizationResult result = WorkflowStepNormalizer.NormalizeWithChanges(steps);
@@ -146,7 +146,7 @@ public class WorkflowReviewLoopNormalizationTests
         Guid agent = Guid.NewGuid();
         List<CreateWorkflowStepRequest> steps =
         [
-            new(agent, 1, null, "Compile the film", "VideoCompile", VideoCompileConfigJson: "{}"),
+            new(agent, 1, null, "Compile the film", "ResolveRunTimeline", PlanConfigJson: "{\"shadowOnly\":true,\"shadowTimeline\":true}"),
             new(agent, 2, null, "Final review", "ReviewLoop", LoopTargetStepOrder: 1),
             new(agent, 2, null, "Write the script", "Agent")
         ];
@@ -165,7 +165,7 @@ public class WorkflowReviewLoopNormalizationTests
         List<CreateWorkflowStepRequest> steps =
         [
             new(agent, 1, null, "Write the script", "Agent"),
-            new(agent, 2, null, "Compile the film", "VideoCompile", VideoCompileConfigJson: "{}"),
+            new(agent, 2, null, "Compile the film", "ResolveRunTimeline", PlanConfigJson: "{\"shadowOnly\":true,\"shadowTimeline\":true}"),
             new(agent, 3, null, "Final review", "ReviewLoop", LoopTargetStepOrder: 2)
         ];
 
@@ -224,7 +224,7 @@ public class WorkflowReviewLoopNormalizationTests
         List<CreateWorkflowStepRequest> steps =
         [
             new(agent, 1, null, "Write the script", "Agent"),
-            new(agent, 2, null, "Compile the film", "VideoCompile", VideoCompileConfigJson: "{}"),
+            new(agent, 2, null, "Compile the film", "ResolveRunTimeline", PlanConfigJson: "{\"shadowOnly\":true,\"shadowTimeline\":true}"),
             new(agent, 3, null, "Final review", "ReviewLoop", LoopTargetStepOrder: 2)
         ];
 
@@ -249,7 +249,7 @@ public class WorkflowReviewLoopNormalizationTests
             var agent = new AgentDefinition { Id = Guid.NewGuid(), Name = "A", Description = "d", SystemPrompt = "p", AgentType = AgentType.AuthorAgent, IsBuiltIn = true, CreatedAt = DateTime.UtcNow };
             var workflow = new WorkflowDefinition { Id = Guid.NewGuid(), Name = "Product reel", ProjectId = project.Id, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
             workflow.Steps.Add(new WorkflowStep { Id = Guid.NewGuid(), WorkflowDefinitionId = workflow.Id, AgentDefinitionId = agent.Id, StepOrder = 1, Label = "Write the script", StepType = StepType.Agent });
-            workflow.Steps.Add(new WorkflowStep { Id = Guid.NewGuid(), WorkflowDefinitionId = workflow.Id, AgentDefinitionId = agent.Id, StepOrder = 2, Label = "Compile the film", StepType = StepType.VideoCompile, VideoCompileConfigJson = "{}" });
+            workflow.Steps.Add(new WorkflowStep { Id = Guid.NewGuid(), WorkflowDefinitionId = workflow.Id, AgentDefinitionId = agent.Id, StepOrder = 2, Label = "Compile the film", StepType = StepType.VideoCompile, PlanConfigJson = "{}" });
             db.Projects.Add(project);
             db.AgentDefinitions.Add(agent);
             db.WorkflowDefinitions.Add(workflow);
@@ -262,7 +262,7 @@ public class WorkflowReviewLoopNormalizationTests
             List<CreateWorkflowStepRequest> original =
             [
                 new(agent.Id, 1, null, "Write the script", "Agent"),
-                new(agent.Id, 2, null, "Compile the film", "VideoCompile", VideoCompileConfigJson: "{}"),
+                new(agent.Id, 2, null, "Compile the film", "ResolveRunTimeline", PlanConfigJson: "{\"shadowOnly\":true,\"shadowTimeline\":true}"),
                 new(agent.Id, 3, null, "Final review", "ReviewLoop", LoopTargetStepOrder: 2)
             ];
 

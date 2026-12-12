@@ -22,7 +22,7 @@ namespace ReelBolt.WorkflowEngine.Execution.StepExecutors;
 /// same bounded <c>VideoAnalyze</c> view (its <c>view.shots</c> ids and measured per-shot colour
 /// descriptors) a solo colorist would see, then the director emits ONE schema-validated
 /// <see cref="ColorGradePlanOutput"/> in a normal structured call OUTSIDE the chat loop.
-/// <see cref="VideoCompileStepExecutor"/>'s <c>ColorGradePlan</c> resolution consumes it exactly
+/// <see cref="RunTimelinePlanner"/>'s <c>ColorGradePlan</c> resolution consumes it exactly
 /// as it would a solo <see cref="AgentType.Colorist"/> Agent step's output — the additive
 /// <c>"room"</c> metadata key is skipped by deserialization, the same contract the edit and
 /// graphics rooms established. See docs/video-editing.md "The color grade room".
@@ -36,7 +36,7 @@ namespace ReelBolt.WorkflowEngine.Execution.StepExecutors;
 /// a structural no-op — the shot ids exist purely to anchor the deliberation and its convergence
 /// detection — and the words themselves are validated instead: an empty <c>Look</c> is rejected
 /// at synthesis (retry), an unrecognized one spends one retry with precise guidance and is
-/// otherwise left for <see cref="VideoCompileStepExecutor"/>'s own <c>unknown_look_word</c>
+/// otherwise left for <see cref="RunTimelinePlanner"/>'s own <c>unknown_look_word</c>
 /// degrade, and a <c>Look</c> of <c>"None"</c> is a fully valid outcome (like the graphics
 /// room's empty plan, unlike the edit room's never-empty Keep list). No tool restriction
 /// override is needed either: the backing agent types are minimal read-only by
@@ -114,8 +114,6 @@ public class ColorGradeRoomStepExecutor : RoomStepExecutorBase<ColorGradePlanOut
 
     public override StepType StepType => StepType.ColorGradeRoom;
 
-    protected override bool RunsAsDecisionSourceOnNewEngine => true;
-
     protected override string RoomKind => "ColorGradeRoom";
 
     protected override string RoomDisplayName => "Color grade room";
@@ -162,7 +160,7 @@ public class ColorGradeRoomStepExecutor : RoomStepExecutorBase<ColorGradePlanOut
     /// A view with zero shots offers nothing to grade — completing with an explicit "None" plan
     /// (rather than failing) keeps a grade-room workflow runnable on such input, the same
     /// graceful outcome the graphics room's empty plan models. "None" is itself the schema's
-    /// first-class no-grade word, so downstream <c>VideoCompileStepExecutor</c> consumption
+    /// first-class no-grade word, so downstream <c>RunTimelinePlanner</c> consumption
     /// needs no special case.
     /// </summary>
     protected override ColorGradePlanOutput BuildDecisionForEmptyView() => new()
@@ -206,7 +204,7 @@ public class ColorGradeRoomStepExecutor : RoomStepExecutorBase<ColorGradePlanOut
     /// behind the non-null string defaults) — the same hardening the graphics room applies to its
     /// Overlays list. Word VALIDATION deliberately does not happen here: unknown words are a
     /// retry concern (<see cref="CheckRetryableIssue"/>) and, terminally,
-    /// <see cref="VideoCompileStepExecutor"/>'s own <c>unknown_look_word</c>/normalize degrade.
+    /// <see cref="RunTimelinePlanner"/>'s own <c>unknown_look_word</c>/normalize degrade.
     /// </summary>
     protected override void NormalizeDecision(ColorGradePlanOutput decision)
     {
@@ -232,7 +230,7 @@ public class ColorGradeRoomStepExecutor : RoomStepExecutorBase<ColorGradePlanOut
 
     /// <summary>
     /// A non-empty but unrecognized Look word spends one retry with precise guidance; on the
-    /// final attempt it is accepted as-is and left to <see cref="VideoCompileStepExecutor"/>'s
+    /// final attempt it is accepted as-is and left to <see cref="RunTimelinePlanner"/>'s
     /// own deterministic <c>unknown_look_word</c> degrade — the base template's documented
     /// soft-reject contract.
     /// </summary>

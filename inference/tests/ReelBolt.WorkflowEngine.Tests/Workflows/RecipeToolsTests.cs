@@ -466,7 +466,7 @@ public class RecipeToolsTests : IDisposable
         saved.TemplateKey.Should().Be("edit-my-video");
         saved.ProjectId.Should().Be(_project.Id);
         saved.Steps.Should().HaveCount(stepCount);
-        saved.Steps.Where(s => s.StepType == StepType.VideoCompile).Select(s => s.VideoCompileConfigJson).Should().OnlyContain(c => c!.Contains("\"targetDurationSec\":45"));
+        saved.Steps.Where(s => s.StepType == StepType.VideoCompile).Select(s => s.PlanConfigJson).Should().OnlyContain(c => c!.Contains("\"targetDurationSec\":45"));
         _db.WorkflowExecutions.Count().Should().Be(0, "creating from a recipe never starts a run");
     }
 

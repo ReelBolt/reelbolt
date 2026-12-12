@@ -463,7 +463,7 @@ public class AgentStepExecutor : IStepExecutor, IChangeRequestAwareStepExecutor
         // Observed live producing a real promo: a VideoStoryEditor step returned 38KB of pure
         // reasoning prose containing not a single brace, was recorded Completed, and the workflow
         // then spent ~50 more minutes running MotionGraphicsPlanner, SoundDesigner and Colorist on
-        // top of a decision that did not exist -- before VideoCompile finally failed with
+        // top of a decision that did not exist -- before the render plan finally failed with
         // "Decision input did not contain a recognizable JSON object", a message that names the
         // compile step rather than the step that actually broke.
         //
@@ -1193,7 +1193,7 @@ public class AgentStepExecutor : IStepExecutor, IChangeRequestAwareStepExecutor
                     // question set excludes by construction, so there is no answer to synthesize it
                     // from — and picking the first offered candidate would be a real content bug, not
                     // a harmless default. The compile step's existing "no track" path handles a null
-                    // TrackId (VideoCompileStepExecutor guards with IsNullOrWhiteSpace).
+                    // TrackId (RunTimelinePlanner guards with IsNullOrWhiteSpace).
                     TrackId = null!,
                     Intensity = Choice(answers, MusicIntensityQuestion),
                     Ducking = Choice(answers, MusicDuckingQuestion),

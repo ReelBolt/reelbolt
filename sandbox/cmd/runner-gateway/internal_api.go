@@ -329,7 +329,7 @@ func (g *gateway) handleListRunners(w http.ResponseWriter, r *http.Request) {
 		out.Runners = append(out.Runners, runnerView{
 			RunnerID: snap.RunnerID, Kind: snap.Kind, OrgID: snap.OrgID, Name: snap.Name,
 			FreeSlots: snap.FreeSlots, Running: len(snap.Running), Draining: snap.Draining,
-			ConnectedAt: snap.Connected, JobTypes: snap.Caps.JobTypes,
+			ConnectedAt: snap.Connected, JobTypes: snap.Caps.ListedJobTypes(),
 			Container: snap.Caps.Container, AgentVersion: snap.Caps.AgentVersion,
 		})
 	}

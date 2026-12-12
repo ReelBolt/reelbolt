@@ -30,6 +30,10 @@ public static class ReceiptEditions
     public static readonly IReadOnlyList<string> Keys = [EditMyVideoKey, SoundEffectsKey, LeanContextPromoKey];
 
     /// <summary>The editions of the templates in <paramref name="served"/> (the catalog's served list so far).</summary>
+    /// <summary>The key of the template a receipt edition is made from, or null when <paramref name="key"/> is no receipt edition.</summary>
+    public static string? BaseKeyOf(string key) =>
+        Keys.Contains(key, StringComparer.OrdinalIgnoreCase) ? key[..^Suffix.Length] : null;
+
     internal static IReadOnlyList<WorkflowTemplateDefinition> Build(IReadOnlyList<WorkflowTemplateDefinition> served) =>
     [
         Footage(served.First(t => t.Key == VideoAppTemplates.EditMyVideoKey), EditMyVideoKey),

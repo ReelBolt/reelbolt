@@ -227,6 +227,8 @@ public class VideoAnalyzeStepExecutor : IStepExecutor
     private readonly IServiceScopeFactory? _scopeFactory;
 
     private readonly VideoSourceLimits _sourceLimits;
+    private readonly bool _timelineSourceEnabled;
+    private readonly Services.Video.TimelineRender.ITimelineRangeSourceRenderer? _timelineRangeRenderer;
     private readonly IScratchDiskGuard? _scratchGuard;
 
     public VideoAnalyzeStepExecutor(
@@ -258,11 +260,14 @@ public class VideoAnalyzeStepExecutor : IStepExecutor
         IScratchDiskGuard? scratchGuard = null,
         IVideoEventDetector? eventDetector = null,
         IEventDescriber? eventDescriber = null,
-        ISourcePassCache? sourcePassCache = null)
+        ISourcePassCache? sourcePassCache = null,
+        Services.Video.TimelineRender.ITimelineRangeSourceRenderer? timelineRangeRenderer = null)
     {
+        _timelineRangeRenderer = timelineRangeRenderer;
         _eventDetector = eventDetector;
         _eventDescriber = eventDescriber;
         _sourceLimits = configuration is null ? VideoSourceLimits.Default : VideoSourceLimits.From(configuration);
+        _timelineSourceEnabled = configuration is not null && ReelBolt.Shared.Workflows.Apps.AppsOnTimeline.IsEnabled(configuration);
         _scratchGuard = scratchGuard;
         _scopeFactory = scopeFactory;
         _mediaWorkspaces = mediaWorkspaces;
@@ -322,7 +327,7 @@ public class VideoAnalyzeStepExecutor : IStepExecutor
 
     /// <summary>
     /// D11: open this step attempt's media workspace through the compute decision - the same factory
-    /// VideoCompile already runs through.
+    /// the render plan already runs through.
     /// <para>
     /// <b>Both halves of this step now address media through the workspace.</b> The extraction phase
     /// names every file it stages, writes, reads and publishes by a session-relative virtual path and
@@ -421,7 +426,7 @@ public class VideoAnalyzeStepExecutor : IStepExecutor
             IReadOnlyList<VideoSourceRef> sources = config.Sources is { Count: > 0 } ? config.Sources : [config.Source];
 
             // D11: this step attempt's media workspace comes from the compute decision - the same
-            // factory VideoCompile already runs through - rather than being built here, so "where
+            // factory the render plan already runs through - rather than being built here, so "where
             // does this media step run" is answered by the selector and nowhere else. See
             // OpenMediaWorkspaceAsync for the one configuration that still answers Local.
             // An open ProjectFile slot takes the brief's video files when the run chose some (docs/run-brief.md).
@@ -470,8 +475,19 @@ public class VideoAnalyzeStepExecutor : IStepExecutor
                 sourcePresetKeys = new string?[sources.Count];
             }
 
+            IReadOnlyList<ReelBolt.Shared.Editing.TimelineTimeMap?>? sourceTimeMaps = null;
+            if (sources.Any(s => s.Kind == VideoSourceKind.TimelineRange))
+            {
+                TimelineRangeSourceExpansion timelineExpansion = await ExpandTimelineRangeSourcesAsync(context, sources, sourcePresetKeys);
+                if (timelineExpansion.Code is not null)
+                    return Failure(context, sw, timelineExpansion.Code, timelineExpansion.Message!);
+
+                sourcePresetKeys = timelineExpansion.StorageKeys;
+                sourceTimeMaps = timelineExpansion.TimeMaps;
+            }
+
             // Clamped here, at the point config is consumed — same convention as
-            // VideoCompileStepExecutor's Crf/MaxSegments clamps — so a workflow-author-supplied
+            // RunTimelinePlanner's Crf/MaxSegments clamps — so a workflow-author-supplied
             // config (e.g. 2048x2048) can't allocate an enormous grid.rgb scratch file. Computed
             // once (identical for every source, since it's a single config), reused per source.
             (int gridWidth, int gridHeight) = CachedSourcePasses.VisualGridSize(config);
@@ -588,7 +604,7 @@ public class VideoAnalyzeStepExecutor : IStepExecutor
 
             // The subjects the takes show join their sources here, after extraction or its resume (the persisted
             // extract never carries them: the manifest, read again above on every attempt, is their source).
-            VideoAnalysisExtract extract = WithSourceSubjects(extraction.Extract, sourceSubjects);
+            VideoAnalysisExtract extract = WithSourceTimeMaps(WithSourceSubjects(extraction.Extract, sourceSubjects), sourceTimeMaps);
 
             context.RecordResolvedInput(BuildResolvedInputDescriptor(config, sources, extract.Sources));
 
@@ -1083,12 +1099,13 @@ public class VideoAnalyzeStepExecutor : IStepExecutor
         // InferAsync).
         int shotOffset = 0, silenceOffset = 0, placementOffset = 0, duplicateGroupOffset = 0, insertRegionOffset = 0;
 
+        Guid?[] mediaFeedResults = await MediaFeedStepResultsAsync(_scopeFactory, context.Execution.Id, context.AllSteps, context.StepOutputHistory, sources, ct);
         for (int sourceIndex = 0; sourceIndex < sourceResults.Count; sourceIndex++)
         {
             VideoAnalysisExtractSource r = sourceResults[sourceIndex];
             sourceInfos.Add(new VideoAnalysisSourceInfo(sourceIndex, r.StorageKey, r.Media, r.IsComposition, r.TrimInSec, r.TrimOutSec, r.ClipId,
                 ProjectFileId: sources[sourceIndex].Kind == VideoSourceKind.ProjectFile ? sources[sourceIndex].ProjectFileId : null,
-                StepResultId: sources[sourceIndex].Kind == VideoSourceKind.StepResult ? sources[sourceIndex].StepResultId : null,
+                StepResultId: sources[sourceIndex].Kind == VideoSourceKind.StepResult ? sources[sourceIndex].StepResultId : mediaFeedResults[sourceIndex],
                 DecodeGeometry: VideoAnalysisSourceInfo.UprightGeometry));
 
             // Local shot id -> global shot id, needed to remap every back-reference below
@@ -2159,7 +2176,7 @@ public class VideoAnalyzeStepExecutor : IStepExecutor
 
             // Top-level Media mirrors source 0 — the only source in the single-source case, or the
             // first/"primary" clip in the multi-source case. Every per-clip computation downstream
-            // (VideoCompileStepExecutor's frame quantization, padding clamps, graphics geometry)
+            // (RunTimelinePlanner's frame quantization, padding clamps, graphics geometry)
             // must read Sources[i].Media instead of this field once more than one source exists.
             VideoAnalysisMedia primaryMedia = sourceInfos[0].Media;
 
@@ -2570,7 +2587,7 @@ public class VideoAnalyzeStepExecutor : IStepExecutor
             ];
 
             // The persisted artifact's OfferedIds must be exactly the ids that survived view
-            // truncation — VideoCompileStepExecutor validates the model's Keep spans against this
+            // truncation — RunTimelinePlanner validates the model's Keep spans against this
             // list, so persisting the full pre-truncation id set here would let it accept ids the
             // model was never actually shown, defeating the id-anchored contract entirely (found
             // by Copilot review). OfferedPlacementIds/OfferedMusicIds get the exact same
@@ -3152,7 +3169,7 @@ public class VideoAnalyzeStepExecutor : IStepExecutor
         // typing/keyboard close-ups). ffmpeg's silencedetect filter operates on an audio stream
         // that doesn't exist here, and fails outright ("Output file does not contain any
         // stream") rather than degrading — the same failure mode
-        // VideoCompileStepExecutor.EncodeReencodeAsync already guards against for its own no-
+        // RunTimelinePlanner.EncodeReencodeAsync already guards against for its own no-
         // audio sources (see "Source_with_no_audio_stream_..." there). Probe already ran above,
         // so this is a free check, not an extra ffmpeg invocation.
         if (CachedSourcePasses.RunsSilence(config, probe))
@@ -3649,51 +3666,32 @@ public class VideoAnalyzeStepExecutor : IStepExecutor
             {
                 await ReportAsync(context, progress, VideoAnalyzeProgressPlan.Stage.TrackInsertRegions, progressPrefix + "Tracking insert regions", sourceIndex);
 
-                // Grid dimensions preserve the SOURCE's aspect ratio unless the workflow author
-                // pinned an explicit pair — see ChromaQuadTracker.DeriveGridSize. A fixed 320x180
-                // grid squashes a portrait source ~10.7x vertically, which both halves vertical
-                // corner precision and makes every grid-space physical distance wrong. Clamping
-                // still happens inside DeriveGridSize, same convention as the Phase 1 grid clamps
-                // in ExecuteAsync — an author-supplied 4096x4096 must not allocate a huge raw grid.
-                (int insertGridWidth, int insertGridHeight) = ChromaQuadTracker.DeriveGridSize(
-                    probe.Width, probe.Height, config.InsertGridWidth, config.InsertGridHeight);
-
-                // Sampled at the source's own frame rate (or an exact divisor of it) unless the
-                // author pinned a rate — see ChromaQuadTracker.ResolveSampleFps for why a
-                // non-divisor rate reads as corner jitter — within a fixed memory budget.
-                int insertFrameCap = ChromaQuadTracker.SampleFrameCap(
-                    insertGridWidth, insertGridHeight, Math.Clamp(config.MaxInsertSampleFrames, 10, 20_000));
-                double sourceFps = probe.FpsDen > 0 ? probe.FpsNum / (double)probe.FpsDen : 0;
-                double insertFps = ChromaQuadTracker.ResolveSampleFps(
-                    config.InsertSampleFps, sourceFps, probe.DurationSec, insertGridWidth, insertGridHeight, insertFrameCap);
+                var insertOptions = new ChromaInsertRegionOptions(
+                    ColorName: config.InsertRegionColor,
+                    MinAreaRatio: config.MinInsertRegionAreaRatio,
+                    MinTrackSeconds: config.MinInsertRegionSeconds,
+                    MaxRegions: config.MaxInsertRegions,
+                    MaxPlatesPerFrame: config.MaxInsertPlatesPerFrame,
+                    MeasureCurvature: config.MeasureInsertCurvature,
+                    SolveChromaKey: config.SolveInsertChromaKey,
+                    GridWidth: config.InsertGridWidth,
+                    GridHeight: config.InsertGridHeight,
+                    SampleFps: config.InsertSampleFps,
+                    MaxSampleFrames: Math.Clamp(config.MaxInsertSampleFrames, 10, 20_000));
 
                 // The one grid decoded with full chroma (F1): the tracker finds the plate by its
                 // chroma edge, which the default 4:2:0 decode smears across two source pixels.
-                FrameGridResult insertGrid = await _passes.GridAsync(
-                    passSource, workspace, sourcePixels, insertFps,
-                    insertGridWidth, insertGridHeight, probe.DurationSec,
-                    insertFrameCap, GridChroma.FullChroma, ct);
+                IReadOnlyList<VideoInsertRegionTrack> tracks = await ChromaInsertRegions.RunAsync(
+                    probe,
+                    insertOptions,
+                    plan => _passes.GridAsync(
+                        passSource, workspace, sourcePixels, plan.SampleFps,
+                        plan.GridWidth, plan.GridHeight, probe.DurationSec,
+                        plan.MaxSampleFrames, GridChroma.FullChroma, ct),
+                    ct);
 
-                if (insertGrid.FrameCount > 0)
+                if (tracks.Count > 0)
                 {
-                    IReadOnlyList<VideoInsertRegionTrack> tracks = ChromaQuadTracker.Track(
-                        insertGrid.PixelData, insertGrid.FrameCount, insertGrid.GridWidth, insertGrid.GridHeight,
-                        insertGrid.EffectiveFps,
-                        new ChromaQuadTracker.Options(
-                            ColorName: config.InsertRegionColor,
-                            MinAreaRatio: Math.Clamp(config.MinInsertRegionAreaRatio, 0.0001, 0.9),
-                            MinTrackSeconds: Math.Max(0.1, config.MinInsertRegionSeconds),
-                            MaxRegions: Math.Clamp(config.MaxInsertRegions, 0, 32),
-                            MaxPlatesPerFrame: Math.Clamp(config.MaxInsertPlatesPerFrame, 1, 16),
-                            MeasureCurvature: config.MeasureInsertCurvature,
-                            SolveChromaKey: config.SolveInsertChromaKey),
-                        // The source's REAL dimensions, for physical-distance measurements
-                        // (MeanAspectRatio) — distinct from the grid dimensions above, which only
-                        // index the sampled buffer. Defense in depth: keeps the aspect reported to
-                        // the motion-graphics agent correct even under a manual mismatched grid.
-                        sourceWidth: probe.Width,
-                        sourceHeight: probe.Height);
-
                     // ShotId is view-legibility only (mirrors SilenceSpan.AfterShot) — the track's
                     // midpoint decides which shot "owns" it.
                     insertRegions = tracks
@@ -4211,9 +4209,51 @@ public class VideoAnalyzeStepExecutor : IStepExecutor
                 // per-source work; a reference reaching this switch unexpanded is a programming error.
                 return (null, "Source=GeneratedClips must be expanded into per-clip sources before analysis.");
 
+            case VideoSourceKind.TimelineRange:
+                return (null, ReelBolt.Shared.Workflows.Apps.AppsOnTimeline.SourceRefusalCode(_timelineSourceEnabled)
+                    + ": a timeline range cannot be analysed yet.");
+
             default:
                 return (null, $"Unknown VideoSourceKind '{source.Kind}'.");
         }
+    }
+
+    /// <summary>
+    /// The step result of each source that is the output of a <see cref="StepType.VideoEnhance"/> or <see cref="StepType.AudioCleanup"/> step of this run
+    /// (a <see cref="VideoSourceKind.StepOutput"/> or <see cref="VideoSourceKind.PreviousStepOutput"/> source), null for every other source. The artifact then
+    /// records the enhanced or cleaned media as a step-result source, so the render of the run timeline reads it through that result with the quarantine check.
+    /// </summary>
+    internal static async Task<Guid?[]> MediaFeedStepResultsAsync(
+        IServiceScopeFactory? scopeFactory, Guid executionId, IReadOnlyList<WorkflowStep> allSteps,
+        IReadOnlyList<StepOutputHistoryEntry> history, IReadOnlyList<VideoSourceRef> sources, CancellationToken ct)
+    {
+        Guid?[] results = new Guid?[sources.Count];
+        if (scopeFactory is null)
+            return results;
+
+        for (int i = 0; i < sources.Count; i++)
+        {
+            int? producedBy = sources[i].Kind switch
+            {
+                VideoSourceKind.StepOutput => sources[i].StepOrder,
+                VideoSourceKind.PreviousStepOutput => history.LastOrDefault(h => !string.IsNullOrWhiteSpace(h.OutputStorageKey))?.StepOrder,
+                _ => null
+            };
+            WorkflowStep? producer = producedBy is { } order ? allSteps.FirstOrDefault(s => s.StepOrder == order) : null;
+            if (producer is null || producer.StepType is not (StepType.VideoEnhance or StepType.AudioCleanup))
+                continue;
+
+            using IServiceScope scope = scopeFactory.CreateScope();
+            WorkflowEngineDbContext db = scope.ServiceProvider.GetRequiredService<WorkflowEngineDbContext>();
+            results[i] = await db.WorkflowStepResults.AsNoTracking()
+                .Where(r => r.WorkflowExecutionId == executionId && r.WorkflowStepId == producer.Id
+                    && r.Status == StepStatus.Completed && r.SupersededAt == null && r.OutputStorageKey != null)
+                .OrderByDescending(r => r.ExecutedAt)
+                .Select(r => (Guid?)r.Id)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        return results;
     }
 
     /// <summary>The ONE message a refused <see cref="VideoSourceKind.StepResult"/> source carries: foreign, missing, pruned and out-of-prefix are indistinguishable to the caller.</summary>
@@ -4221,7 +4261,7 @@ public class VideoAnalyzeStepExecutor : IStepExecutor
 
     /// <summary>
     /// T-010/T-023: resolves a <see cref="VideoSourceKind.StepResult"/> source through the resolver shared with
-    /// <see cref="VideoCompileStepExecutor"/> (see <see cref="StepResultSourceResolver"/> for the boundary). The
+    /// <see cref="RunTimelinePlanner"/> (see <see cref="StepResultSourceResolver"/> for the boundary). The
     /// analyze step takes stills too, so an image output is a usable source here.
     /// </summary>
     private async Task<(string? Key, string? Error)> ResolveStepResultSourceAsync(
@@ -4251,6 +4291,86 @@ public class VideoAnalyzeStepExecutor : IStepExecutor
             SubjectsPerSource ?? new IReadOnlyList<VideoAnalysisSourceSubject>?[Sources.Count];
     }
 
+
+    private sealed record TimelineRangeSourceExpansion(
+        IReadOnlyList<string?> StorageKeys,
+        IReadOnlyList<ReelBolt.Shared.Editing.TimelineTimeMap?> TimeMaps,
+        string? Code,
+        string? Message)
+    {
+        public static TimelineRangeSourceExpansion Fail(string code, string message) => new([], [], code, message);
+    }
+
+    /// <summary>
+    /// Expands every <see cref="VideoSourceKind.TimelineRange"/> source into the stored mezzanine of its range, through
+    /// <see cref="Services.Video.TimelineRender.ITimelineRangeSourceRenderer"/>, keeping its time map. Off, the source is refused by
+    /// its named code; every other source passes through with its own key and no map.
+    /// </summary>
+    internal static bool IsUnpinnedTimelineRange(VideoSourceRef source) =>
+        source.Kind == VideoSourceKind.TimelineRange && source.TimelineRevision is null;
+
+    private async Task<TimelineRangeSourceExpansion> ExpandTimelineRangeSourcesAsync(
+        StepExecutionContext context, IReadOnlyList<VideoSourceRef> sources, IReadOnlyList<string?> presetKeys)
+    {
+        List<string?> keys = [.. presetKeys];
+        List<ReelBolt.Shared.Editing.TimelineTimeMap?> maps = [.. sources.Select(_ => (ReelBolt.Shared.Editing.TimelineTimeMap?)null)];
+        for (int i = 0; i < sources.Count; i++)
+        {
+            VideoSourceRef source = sources[i];
+            if (source.Kind != VideoSourceKind.TimelineRange)
+                continue;
+
+            if (!_timelineSourceEnabled || _timelineRangeRenderer is null || source.TimelineId is not { } timelineId)
+                return TimelineRangeSourceExpansion.Fail(
+                    ReelBolt.Shared.Workflows.Apps.AppsOnTimeline.SourceRefusalCode(_timelineSourceEnabled && _timelineRangeRenderer is not null),
+                    ReelBolt.Shared.Workflows.Apps.AppsOnTimeline.SourceRefusalCode(_timelineSourceEnabled && _timelineRangeRenderer is not null)
+                        + ": a timeline range cannot be analysed yet.");
+
+            if (IsUnpinnedTimelineRange(source))
+                return TimelineRangeSourceExpansion.Fail(
+                    ReelBolt.Shared.Workflows.Apps.AppsOnTimeline.SourceUnpinnedCode,
+                    ReelBolt.Shared.Workflows.Apps.AppsOnTimeline.SourceUnpinnedCode + ": a timeline range must be pinned to a revision when the run starts.");
+
+            Services.Video.TimelineRender.TimelineRangeRenderResult rendered = await _timelineRangeRenderer.RenderAsync(
+                new Services.Video.TimelineRender.TimelineRangeRenderRequest(
+                    context.Execution.ProjectId,
+                    timelineId,
+                    source.TimelineRevision,
+                    source.TimelineInFrame,
+                    source.TimelineOutFrame,
+                    context.Execution.Id,
+                    context.Step.Id,
+                    context.Execution.OrganizationId,
+                    context.Execution.InitiatedByUserId,
+                    context.StepResultId,
+                    (stage, percent) => context.ReportProgressAsync(stage, percent)),
+                context.CancellationToken);
+            if (!rendered.Succeeded)
+                return TimelineRangeSourceExpansion.Fail(rendered.Code ?? "SOURCE_UNRESOLVED", rendered.Message ?? "The timeline range could not be rendered.");
+
+            keys[i] = rendered.StorageKey;
+            maps[i] = rendered.TimeMap;
+        }
+
+        return new TimelineRangeSourceExpansion(keys, maps, null, null);
+    }
+
+    /// <summary>
+    /// <paramref name="extract"/> with each source info carrying the time map of its timeline range; the same instance when no
+    /// source is one.
+    /// </summary>
+    internal static VideoAnalysisExtract WithSourceTimeMaps(
+        VideoAnalysisExtract extract, IReadOnlyList<ReelBolt.Shared.Editing.TimelineTimeMap?>? timeMaps)
+    {
+        if (timeMaps is null)
+            return extract;
+
+        List<VideoAnalysisSourceInfo> infos = [.. extract.Deterministic.SourceInfos.Select(info =>
+            info.SourceIndex >= 0 && info.SourceIndex < timeMaps.Count && timeMaps[info.SourceIndex] is { } map
+                ? info with { TimeMap = map }
+                : info)];
+        return extract with { Deterministic = extract.Deterministic with { SourceInfos = infos } };
+    }
 
     /// <summary>
     /// <paramref name="extract"/> with each source info carrying the subjects its generated take shows; the same
@@ -4920,16 +5040,6 @@ public class VideoAnalyzeStepExecutor : IStepExecutor
     // detail-degrades-before-items-drop discipline)
     // ---------------------------------------------------------------------
 
-    /// <summary>
-    /// One entry of the combined, priority-ordered offered list (shots, then silence gaps, then
-    /// transcript segments — see <see cref="BuildOfferedItems"/>). <c>internal</c> rather than
-    /// <c>private</c> only so <see cref="IndexOfNextDrop"/> can be <c>internal static</c> and
-    /// asserted directly (T-205 §"Tests", the cheaper second layer beside the end-to-end ones):
-    /// its own signature is otherwise forced to stay at least as restrictive as its parameter type.
-    /// </summary>
-    internal sealed record OfferedItem(
-        string Kind, string Id, VideoAnalysisShot? Shot, VideoAnalysisSilenceSpan? Silence, VideoAnalysisSegment? Segment);
-
     private static List<OfferedItem> BuildOfferedItems(VideoAnalysisArtifact artifact, List<VideoAnalysisSegment> viewSegments)
     {
         var list = new List<OfferedItem>();
@@ -5320,6 +5430,15 @@ public class VideoAnalyzeStepExecutor : IStepExecutor
                 ["regions"] = artifact.Provenance.InsertRegionCount
             };
             meta["offeredInsertRegionIdCount"] = offeredInsertRegionIds.Count;
+        }
+
+        if (artifact.Sources?.Where(x => x.TimeMap is not null).ToList() is { Count: > 0 } mapped)
+        {
+            meta["timelineRanges"] = new JsonArray(mapped.Select(x => (JsonNode)new JsonObject
+            {
+                ["src"] = x.SourceIndex,
+                ["timeMap"] = JsonSerializer.SerializeToNode(x.TimeMap, ReelBolt.Shared.Editing.EditTimelineJson.Options)
+            }).ToArray());
         }
 
         // Subject location — present only when LocateSubjects was configured (byte-identical otherwise).
@@ -7256,7 +7375,7 @@ public class VideoAnalyzeStepExecutor : IStepExecutor
     /// <summary>
     /// True when every source is the rendered output of an earlier <c>Agent</c> (or <c>Revise</c>) step — a
     /// composition the pipeline itself authored (only an agent with render tools produces a step
-    /// output video; <c>VideoCompile</c>/<c>VideoGenerate</c> outputs are edited or generated
+    /// output video; the render plan/<c>VideoGenerate</c> outputs are edited or generated
     /// footage, and a project file is the user's own).
     /// </summary>
     private static bool IsAuthoredComposition(StepExecutionContext context, IReadOnlyList<VideoSourceRef> sources)

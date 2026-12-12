@@ -1,0 +1,40 @@
+{
+  "OTIO_SCHEMA": "ReelBoltChangeSet.1",
+  "name": "Reorder the tracks",
+  "metadata": {},
+  "id": "cs-0004",
+  "base": {
+    "digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "revision": 40
+  },
+  "author": {
+    "kind": "human",
+    "name": "Dana"
+  },
+  "created_at": "2026-03-04T14:30:00Z",
+  "rationale": "Put dialogue above music.",
+  "ops": [
+    {
+      "op": "move_track",
+      "id": "o1",
+      "target": {
+        "id": "trk-a2"
+      },
+      "to_index": 1
+    },
+    {
+      "op": "set_property",
+      "id": "o2",
+      "target": {
+        "id": "trk-a2"
+      },
+      "key": "mute",
+      "value": false
+    }
+  ],
+  "status": "refused",
+  "refusal": {
+    "code": "BASE_MISMATCH",
+    "message": "The timeline is at revision 43; this set was made against revision 40."
+  }
+}

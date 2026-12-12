@@ -156,7 +156,7 @@ public record WorkflowStepCompleted
 
 /// <summary>
 /// Published as a lightweight, ephemeral progress signal while a long-running step (initially
-/// <c>VideoAnalyze</c>/<c>VideoCompile</c>, but any step executor may opt in) is still executing —
+/// <c>VideoAnalyze</c>/render plan, but any step executor may opt in) is still executing —
 /// e.g. "Downloading source", "Transcribing audio (chunk 2/5)", "Encoding" with a percent. This is
 /// transient UI signal, not execution history: unlike <see cref="WorkflowStepStarted"/>/
 /// <see cref="WorkflowStepCompleted"/> it is never persisted to <c>WorkflowStepResult</c> and

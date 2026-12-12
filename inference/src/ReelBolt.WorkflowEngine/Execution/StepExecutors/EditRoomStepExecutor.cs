@@ -22,7 +22,7 @@ namespace ReelBolt.WorkflowEngine.Execution.StepExecutors;
 /// role seats plus an <see cref="AgentType.VideoEditDirector"/> moderator converse in a live
 /// <c>Microsoft.Agents.AI.Workflows</c> group chat over a bounded <c>VideoAnalyze</c> view, then the
 /// director emits ONE schema-validated <see cref="VideoEditDecisionOutput"/> in a normal structured
-/// call OUTSIDE the chat loop. <see cref="VideoCompileStepExecutor"/> needs ZERO
+/// call OUTSIDE the chat loop. <see cref="RunTimelinePlanner"/> needs ZERO
 /// changes — it already consumes <see cref="VideoEditDecisionOutput"/> from whichever step a
 /// workflow's <c>Decision.StepOrder</c> points at. See docs/video-editing.md "The edit room".
 ///
@@ -134,8 +134,6 @@ public class EditRoomStepExecutor : RoomStepExecutorBase<VideoEditDecisionOutput
     }
 
     public override StepType StepType => StepType.EditRoom;
-
-    protected override bool RunsAsDecisionSourceOnNewEngine => true;
 
     protected override string RoomKind => "EditRoom";
 
@@ -255,14 +253,14 @@ public class EditRoomStepExecutor : RoomStepExecutorBase<VideoEditDecisionOutput
     }
 
     // -----------------------------------------------------------------
-    // Deterministic validation — never trust the model, same discipline VideoCompileStepExecutor
+    // Deterministic validation — never trust the model, same discipline RunTimelinePlanner
     // already applies to VideoStoryEditor's output.
     // -----------------------------------------------------------------
 
     /// <summary>
     /// Drops any Keep span whose FromId/ToId isn't an offered id, or whose FromId/ToId come from
     /// two DIFFERENT source clips (different <c>"src"</c> — the same rule
-    /// <c>VideoCompileStepExecutor</c> enforces as a hard <c>MIXED_SOURCE_SPAN</c> failure; dropping
+    /// <c>RunTimelinePlanner</c> enforces as a hard <c>MIXED_SOURCE_SPAN</c> failure; dropping
     /// it here instead keeps the step's degrade-not-fail discipline and lets the remaining
     /// single-clip spans still compile). For a single-source view every id maps to source 0, so the
     /// mixed-source check can never fire there — behavior is identical to a plain offered-ids-only

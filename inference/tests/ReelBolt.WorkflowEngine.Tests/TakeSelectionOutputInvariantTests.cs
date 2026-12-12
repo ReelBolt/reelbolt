@@ -12,7 +12,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// <c>VideoEditDecisionOutputInvariantTests</c> and its siblings): the take-selector / dailies
 /// director's structured output must be structurally incapable of expressing a score, a frame
 /// count, a timestamp, a duration or a storage key. The model contributes only opaque offered take
-/// ids (<c>v{n}</c>/<c>v{n}t{k}</c>) plus prose; <c>VideoCompileStepExecutor</c>'s
+/// ids (<c>v{n}</c>/<c>v{n}t{k}</c>) plus prose; <c>RunTimelinePlanner</c>'s
 /// <c>TakeSelection</c> resolution alone turns them into "which manifest clip is placed". If a
 /// future change adds e.g. a numeric <c>Score</c> or <c>Rank</c> property here, this test must fail.
 /// </summary>

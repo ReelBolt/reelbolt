@@ -114,7 +114,7 @@ Typical mistakes: Using it for a calm explainer. Starting a run before a voice p
 
 Goals in the person's words: "cut my interview down to the best 2 minutes"; "remove the dead air and the false starts"; "monte mes rushs sans les temps morts"; "Schneide mein Interview auf die besten Stellen".
 
-Steps in order: Analyze source video (with picture offers), the story editor decides which spans to keep, the picture planner chooses pictures and moments, a motion director that plans moves on the detected events, Compile edited video (plan), review loop (step 6 targets step 2), Render the final video.
+Steps in order: Analyze source video (with picture offers), the story editor decides which spans to keep, the picture planner chooses pictures and moments, a motion director that plans moves on the detected events, the run timeline is resolved and the edit planned and rendered, review loop (step 8 targets step 2), then the final edit is planned and rendered.
 
 Needs: Video clips in the project. Nothing else.
 
@@ -134,7 +134,7 @@ Typical mistakes: Treating it as a reformat tool (it cuts, it does not resize a 
 
 Goals in the person's words: "show this testimonial screenshot while they talk"; "put my review on screen for a few seconds"; "a customer quote over the interview"; "montre l'avis client pendant la vidéo".
 
-Steps in order: Analyze source video (with picture offers), the story editor decides which spans to keep, the picture planner chooses which picture and moment, a motion director that plans moves on the detected events, Compile edited video (plan), review loop (step 6 targets step 2), Render the final video.
+Steps in order: Analyze source video (with picture offers), the story editor decides which spans to keep, the picture planner chooses which picture and moment, a motion director that plans moves on the detected events, Compile edited video (plan), review loop (step 8 targets step 2), Render the final video.
 
 Needs: A talking-head clip and at least one picture or video in the project. The picture slot is optional: with none, the planner chooses from the project's pictures and videos.
 
@@ -154,7 +154,7 @@ Typical mistakes: Putting a picture in the slot and expecting it at an exact sec
 
 Goals in the person's words: "add name tags and the key points on screen"; "testimonial with the customer's name on screen"; "Aus den Interview-Clips ein Testimonial mit Namenseinblendung"; "ajoute des titres et des légendes".
 
-Steps in order: Analyze source video (with overlay placements), story editor, motion graphics planner, a motion director that plans moves on the detected events, Compile with graphics, review loop (step 6 targets step 2).
+Steps in order: Analyze source video (with overlay placements), story editor, motion graphics planner, a motion director that plans moves on the detected events, Compile with graphics, review loop (step 8 targets step 2).
 
 Needs: Video clips in the project.
 
@@ -174,7 +174,7 @@ Typical mistakes: Leaving the names out of the notes so the planner invents none
 
 Goals in the person's words: "highlight edit with the music track I uploaded under it"; "make the edit more upbeat, add some music"; "slideshow of my photos with calm music"; "pon música de fondo a mi montaje".
 
-Steps in order: Analyze source video, story editor, music supervisor, a motion director that plans moves on the detected events, Compile with music, review loop (step 6 targets step 2).
+Steps in order: Analyze source video, story editor, music supervisor, a motion director that plans moves on the detected events, Compile with music, review loop (step 8 targets step 2).
 
 Needs: Video clips and an uploaded music track. There is no built-in music library.
 
@@ -194,7 +194,7 @@ Typical mistakes: Running with no track uploaded: ask for the file first. Expect
 
 Goals in the person's words: "make the best possible film out of my wedding footage, take your time"; "a more considered cut of long footage"; "le meilleur montage possible".
 
-Steps in order: Analyze source video, an Edit room where several editors and a director settle one decision, a motion director that plans moves on the detected events, Compile, review loop (step 5 targets step 2).
+Steps in order: Analyze source video, an Edit room where several editors and a director settle one decision, a motion director that plans moves on the detected events, Compile, review loop (step 7 targets step 2).
 
 Needs: Video clips and a plan that includes editing rooms.
 
@@ -214,7 +214,7 @@ Typical mistakes: Choosing it for a quick social cut (the plain highlight edit i
 
 Goals in the person's words: "titles and callouts designed with care"; "graphics team for my panel recording".
 
-Steps in order: Analyze source video, story editor, a Graphics room (several planners and a director), a motion director that plans moves on the detected events, Compile with graphics, review loop (step 6 targets step 2).
+Steps in order: Analyze source video, story editor, a Graphics room (several planners and a director), a motion director that plans moves on the detected events, Compile with graphics, review loop (step 8 targets step 2).
 
 Needs: Video clips and a plan that includes rooms.
 
@@ -234,7 +234,7 @@ Typical mistakes: Choosing it when the plain graphics recipe is enough. Leaving 
 
 Goals in the person's words: "all my clips should look like a film, warm and consistent"; "Alle Clips sollen aussehen wie aus einem Film"; "dale un color uniforme a mi grabación".
 
-Steps in order: Analyze source video, story editor, a Colour grade room (several colourists and a director), a motion director that plans moves on the detected events, Compile with grade, review loop (step 6 targets step 2).
+Steps in order: Analyze source video, story editor, a Colour grade room (several colourists and a director), a motion director that plans moves on the detected events, Compile with grade, review loop (step 8 targets step 2).
 
 Needs: Video clips and a plan that includes rooms.
 
@@ -254,7 +254,7 @@ Typical mistakes: Expecting narration (it has none, and the linter flags a silen
 
 Goals in the person's words: "put my whooshes and clicks on the cuts"; "add sound effects to the key moments"; "Subí mis whooshes y clics, ponlos en los cortes".
 
-Steps in order: Analyze source video, story editor, sound designer, a motion director that plans moves on the detected events, Compile with sound effects, review loop (step 6 targets step 2).
+Steps in order: Analyze source video, story editor, sound designer, a motion director that plans moves on the detected events, Compile with sound effects, review loop (step 8 targets step 2).
 
 Needs: Video clips and sound effect files in the project: the person's own uploads, or sounds from the built-in sound effects library (find one with SearchSoundEffects and add it with ProposeAddSoundEffect/ApplyAddSoundEffect, or add the starter set; free, no credits).
 
@@ -274,7 +274,7 @@ Typical mistakes: No effect files uploaded: ask for them. Expecting generated ef
 
 Goals in the person's words: "a short AI-made opening shot and a closing card"; "an AI generated shot of a city at night for my intro"; "Voglio inquadrature create con l'AI"; "ajoute des plans générés par IA".
 
-Steps in order: Analyze source video, story editor, shot director, Generate planned b-roll clips, a motion director that plans moves on the detected events, a dynamics planner that sees the generated clip ids and plans beat-aligned moves (a static shot against a generated one on the beat), Compile with generated clips, review loop (step 8 targets step 2).
+Steps in order: Analyze source video, story editor, shot director, Generate planned b-roll clips, a motion director that plans moves on the detected events, a dynamics planner that sees the generated clip ids and plans beat-aligned moves (a static shot against a generated one on the beat), Compile with generated clips, review loop (step 10 targets step 2).
 
 Needs: Video clips, a video-generation provider and a plan that includes video generation.
 
@@ -294,7 +294,7 @@ Typical mistakes: Not disclosing paid generation. Running on a plan without gene
 
 Goals in the person's words: "cut my clips, then add a voice-over and subtitles, 90 seconds"; "demo of three screen recordings with captions explaining it"; "Coupe mes rushs puis ajoute une voix off et des sous-titres"; "Corta mi grabación y añade voz en off".
 
-Steps in order: Analyze source video, story editor, narration writer, Voiceover (reads the narration, step 4), a motion director that plans moves on the detected events, Compile with narration and Karaoke-style captions, review loop (step 7 targets step 2).
+Steps in order: Analyze source video, story editor, narration writer, Voiceover (reads the narration, step 4), a motion director that plans moves on the detected events, Compile with narration and Karaoke-style captions, review loop (step 9 targets step 2).
 
 Needs: Video clips and a voice provider with a voice the project can use.
 
@@ -314,7 +314,7 @@ Typical mistakes: Picking it for footage with speech in another language to tran
 
 Goals in the person's words: "fix the bits where I stumble using my own voice"; "re-record my mistakes in my own voice"; "corrige mis tropiezos con mi propia voz".
 
-Steps in order: Analyze source video, story editor, pickup planner, Voiceover that re-records the pickups, a motion director that plans moves on the detected events, Compile with the pickups spliced in, review loop (step 7 targets step 2).
+Steps in order: Analyze source video, story editor, pickup planner, Voiceover that re-records the pickups, a motion director that plans moves on the detected events, Compile with the pickups spliced in, review loop (step 9 targets step 2).
 
 Needs: Talking-head footage with clear speech, a transcription provider, a voice provider and a project voice with consent on record (set up in the project's Voices tab).
 
@@ -334,7 +334,7 @@ Typical mistakes: No consented voice yet: send the person to the Voices tab firs
 
 Goals in the person's words: "dub my product walkthrough into Spanish with subtitles"; "Quero dublar o meu vídeo para japonês"; "doppiare il mio video in inglese"; "synchronise mon film en allemand".
 
-Steps in order: Analyze source video, story editor, narration writer, narration translator (into the brief language), Voiceover of the translation, a motion director that plans moves on the detected events, Compile the dubbed video (replaces the original dialogue and burns subtitles), review loop (step 8 targets step 2).
+Steps in order: Analyze source video, story editor, narration writer, narration translator (into the brief language), Voiceover of the translation, a motion director that plans moves on the detected events, Compile the dubbed video (replaces the original dialogue and burns subtitles), review loop (step 10 targets step 2).
 
 Needs: Footage with speech, a voice provider, and a voice that speaks the target language.
 
@@ -354,7 +354,7 @@ Typical mistakes: Mixing up language and sourceLanguage. Not checking that the v
 
 Goals in the person's words: "tell a 45 second story about our product using these clips, vertical, with narration"; "story first, then the clips"; "Raconte l'histoire de notre produit avec ces clips".
 
-Steps in order: Analyze your clips, narration writer writes the story (step 2), story editor chooses and orders clips for it, Voiceover (step 4), a motion director that plans moves on the detected events, Compile with narration and captions, review loop (step 7 targets step 2).
+Steps in order: Analyze your clips, narration writer writes the story (step 2), story editor chooses and orders clips for it, Voiceover (step 4), a motion director that plans moves on the detected events, Compile with narration and captions, review loop (step 9 targets step 2).
 
 Needs: Video clips and a voice provider.
 
@@ -374,7 +374,7 @@ Typical mistakes: Choosing it when the footage already has the talk to keep (cut
 
 Goals in the person's words: "generate the extra shots twice and keep the better one"; "AI b-roll with a quality check".
 
-Steps in order: Analyze source video, story editor, shot director, Generate two takes per shot, Measure every generated take (analysis), Dailies room picks one take per shot, a motion director that plans moves on the detected events, a dynamics planner that sees the chosen takes and plans beat-aligned moves, Compile with the chosen takes, review loop (step 10 targets step 2).
+Steps in order: Analyze source video, story editor, shot director, Generate two takes per shot, Measure every generated take (analysis), Dailies room picks one take per shot, a motion director that plans moves on the detected events, a dynamics planner that sees the chosen takes and plans beat-aligned moves, Compile with the chosen takes, review loop (step 12 targets step 2).
 
 Needs: Video clips, a video-generation provider and a plan with generation and rooms.
 

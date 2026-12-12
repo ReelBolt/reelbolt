@@ -76,7 +76,7 @@ public class GeneratedClipParityRealFfmpegTests : IDisposable
         suggestedTitle = "Parity"
     });
 
-    private static VideoCompileStepConfig Config() => new VideoCompileStepConfig(
+    private static RunTimelineStepConfig Config() => new RunTimelineStepConfig(
         Version: 1,
         Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2),
         AnalysisStepOrder: 1,
@@ -213,7 +213,7 @@ public class GeneratedClipParityRealFfmpegTests : IDisposable
             [new AssetRef(AssetRefKind.ProjectFile, CutawayFile)] = new LocalAsset(Clip("cutaway", "0x00ffff", null, 2), "cut|1", new MediaProbeResult(2, 30, 1, 320, 180, "h264", null, null)),
             [new AssetRef(AssetRefKind.ProjectFile, EndCardFile)] = new LocalAsset(Clip("endcard", "0xffffff", null), "end|1", new MediaProbeResult(1, 30, 1, 320, 180, "h264", null, null))
         };
-        FfmpegVideoToolRunner runner = new(Options.Create(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }),
+        FfmpegVideoToolRunner runner = new(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 },
             NullLogger<FfmpegVideoToolRunner>.Instance);
         string scratch = Path.Combine(_work, "scratch-" + Guid.NewGuid().ToString("N"));
         string output = Path.Combine(_work, "out-" + Guid.NewGuid().ToString("N") + ".mp4");
@@ -222,11 +222,9 @@ public class GeneratedClipParityRealFfmpegTests : IDisposable
         return output;
     }
 
-    [Fact]
+    [X264Fact]
     public async Task The_run_timeline_of_a_run_with_a_cutaway_a_cold_open_and_an_end_card_matches_the_compiles_film()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
-
         EditTimeline document = await FoldDocumentAsync();
         string compileFilm = CompileFilm();
         string timelineFilm = await TimelineFilm(document);
@@ -261,7 +259,7 @@ public class GeneratedClipParityRealFfmpegTests : IDisposable
             new InsertQuadFrame(30, 80, 40, 240, 40, 80, 140, 240, 140)
         ], 30, 1);
 
-    private static VideoCompileStepConfig InsertConfig() => Config() with
+    private static RunTimelineStepConfig InsertConfig() => Config() with
     {
         EnableInserts = true,
         MaxInsertExprKeyframes = 64,
@@ -298,7 +296,7 @@ public class GeneratedClipParityRealFfmpegTests : IDisposable
         probe.Setup(p => p.ProbeAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns((string _, CancellationToken _) => Task.FromResult(new MediaProbeResult(2, 30, 1, 320, 180, "h264", "aac", 48000)));
 
-        VideoCompileStepConfig config = InsertConfig();
+        RunTimelineStepConfig config = InsertConfig();
         RunTimelineCutResolution cut = RunTimelineCutResolver.Resolve(Context(), Artifact(), JsonSerializer.Deserialize<VideoEditDecisionOutput>(Decision(), Web)!, config);
         RunTimelineGeneratedClipsResult generated = await new RunTimelineGeneratedClips(files.Object, probe.Object)
             .ResolveAsync(ProjectId, config, Artifact(), cut.Kept, ScreenRunManifest(), CancellationToken.None);
@@ -311,8 +309,8 @@ public class GeneratedClipParityRealFfmpegTests : IDisposable
         {
             ["appliedInserts"] = new JsonArray(new JsonObject { ["regionId"] = "r0", ["contentFileId"] = ScreenContentFile.ToString() })
         };
-        AnchorInsert keptInsert = VideoCompileStepExecutor.BuildKeptInserts(config, [resolvedInsert], applied, 320, 180).Single();
-        keptInsert.Unsupported.Should().BeNull("the generated screen clip is a project file the insert can name");
+        AnchorInsert keptInsert = RunTimelinePlanner.BuildKeptInserts(config, [resolvedInsert], applied, 320, 180).Single();
+        keptInsert.ContentFileId.Should().Be(ScreenContentFile, "the generated screen clip is a project file the insert can name");
 
         AnchorResolvedSpan[] spans = [.. cut.Kept, .. generated.Spans];
         FootageAnchors anchors = new(Artifact());
@@ -349,11 +347,9 @@ public class GeneratedClipParityRealFfmpegTests : IDisposable
         return output;
     }
 
-    [Fact]
+    [X264Fact]
     public async Task A_generated_screen_insert_and_a_keep_audio_cutaway_match_the_compiles_film()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
-
         string screen = Clip("screen", "0xff00ff", null);
         string cutaway = Clip("cutaway", "0x00ffff", "1500", 2);
         EditTimeline document = await FoldScreenRunAsync(ScreenInsert(screen));
@@ -364,7 +360,7 @@ public class GeneratedClipParityRealFfmpegTests : IDisposable
             [new AssetRef(AssetRefKind.ProjectFile, ScreenContentFile)] = new LocalAsset(screen, "screen|1", new MediaProbeResult(2, 30, 1, 320, 180, "h264", null, null)),
             [new AssetRef(AssetRefKind.ProjectFile, CutawayFile)] = new LocalAsset(cutaway, "cut|1", new MediaProbeResult(2, 30, 1, 320, 180, "h264", "aac", 48000))
         };
-        FfmpegVideoToolRunner runner = new(Options.Create(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }),
+        FfmpegVideoToolRunner runner = new(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 },
             NullLogger<FfmpegVideoToolRunner>.Instance);
         string scratch = Path.Combine(_work, "scratch-" + Guid.NewGuid().ToString("N"));
         string timelineFilm = Path.Combine(_work, "out-screen-" + Guid.NewGuid().ToString("N") + ".mp4");

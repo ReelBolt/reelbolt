@@ -56,7 +56,7 @@ public sealed class OutputResolutionReportTests
         var source = new VideoAnalysisMedia(5, 24, 1, 1344, 768);
         var canvas = source with { Width = 3780, Height = 2160 };
 
-        VideoCompileStepExecutor.BuildCanvasFitFilter(source, canvas, cover: false).Should().Be(
+        RunTimelinePlanner.BuildCanvasFitFilter(source, canvas, cover: false).Should().Be(
             "scale=3780:2160:force_original_aspect_ratio=decrease,pad=3780:2160:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1");
     }
 

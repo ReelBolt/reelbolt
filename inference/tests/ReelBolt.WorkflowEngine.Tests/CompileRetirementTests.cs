@@ -22,20 +22,16 @@ using ReelBolt.Shared.Workflows.Apps;
 using ReelBolt.WorkflowEngine.Data;
 using ReelBolt.WorkflowEngine.Execution.Snapshots;
 using Xunit;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
-/// S37: the compile is hidden from new work behind <c>Engine:Compile:Retired</c>, saved and copied compile-bearing workflows convert
+/// S37: the compile is hidden from new work, saved and copied compile-bearing workflows convert
 /// through the one <see cref="SavedWorkflowConverter"/>, and old runs keep their frozen compile with the renderer field recording a fallback.
 /// </summary>
 public class CompileRetirementTests
 {
-    private static IConfiguration Switch(bool retired) =>
-        new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { [StepCatalog.CompileRetiredKey] = retired ? "true" : "false" })
-            .Build();
-
     private static InferenceApiDbContext CreateContext(string dbName) =>
         new(new DbContextOptionsBuilder<InferenceApiDbContext>().UseInMemoryDatabase(dbName).Options);
 
@@ -49,7 +45,7 @@ public class CompileRetirementTests
         public OrganizationRole? OrgRole => OrganizationRole.Member;
     }
 
-    private static WorkflowsController CreateController(InferenceApiDbContext db, Guid ownerId, bool retired)
+    private static WorkflowsController CreateController(InferenceApiDbContext db, Guid ownerId)
     {
         WorkflowTemplateProvisioningService templateService = new(
             db, NullLogger<WorkflowTemplateProvisioningService>.Instance, new ConfigurationBuilder().Build());
@@ -63,8 +59,7 @@ public class CompileRetirementTests
             Mock.Of<IPublishEndpoint>(),
             templateService,
             executionService,
-            NullLogger<WorkflowsController>.Instance,
-            configuration: Switch(retired));
+            NullLogger<WorkflowsController>.Instance);
     }
 
     private static async Task<(Project Project, Guid RenderAgentId)> SeedAsync(InferenceApiDbContext db, Guid ownerId, string dbName)
@@ -97,29 +92,20 @@ public class CompileRetirementTests
     private static CreateWorkflowRequest CompileWorkflow(Guid agentId, params int[] orders) =>
         new("wf", [.. orders.Select(order => new CreateWorkflowStepRequest(
             agentId, StepOrder: order, EdgeConditionJson: null, Label: $"Compile {order}",
-            StepType: nameof(StepType.VideoCompile), VideoCompileConfigJson: "{}"))]);
+            StepType: nameof(StepType.VideoCompile), PlanConfigJson: "{}"))]);
 
     private static WorkflowDefinitionResponse Created(ActionResult<WorkflowDefinitionResponse> result) =>
         ((ObjectResult)result.Result!).Value.Should().BeOfType<WorkflowDefinitionResponse>().Subject;
 
     [Fact]
-    public void The_catalog_offers_the_compile_exactly_when_the_switch_is_off()
+    public void The_catalog_never_lists_the_compile()
     {
-        if (StepCatalog.CompileRetired)
-        {
-            StepCatalog.GetAll().Should().NotContain(c => c.StepType == nameof(StepType.VideoCompile));
-            StepCatalog.Get(StepType.VideoCompile).Should().BeNull();
-        }
-        else
-        {
-            StepCatalog.GetAll().Select(c => c.StepType)
-                .Should().Equal(Enum.GetValues<StepType>().Select(t => t.ToString()));
-            StepCatalog.Get(StepType.VideoCompile)!.StepType.Should().Be(nameof(StepType.VideoCompile));
-        }
+        StepCatalog.GetAll().Should().NotContain(c => c.StepType == nameof(StepType.VideoCompile));
+        StepCatalog.Get(StepType.VideoCompile).Should().BeNull();
     }
 
     [Fact]
-    public async Task With_the_switch_off_a_saved_compile_bearing_workflow_is_kept_verbatim()
+    public async Task A_saved_compile_bearing_workflow_converts_through_the_saved_workflow_converter()
     {
         string dbName = Guid.NewGuid().ToString();
         using InferenceApiDbContext db = CreateContext(dbName);
@@ -127,24 +113,7 @@ public class CompileRetirementTests
         (Project project, Guid renderAgentId) = await SeedAsync(db, ownerId, dbName);
 
         WorkflowDefinitionResponse created = Created(
-            await CreateController(db, ownerId, retired: false).Create(project.Id, CompileWorkflow(renderAgentId, 1), CancellationToken.None));
-
-        List<WorkflowStep> steps = await db.WorkflowSteps.AsNoTracking()
-            .Where(s => s.WorkflowDefinitionId == created.Id).OrderBy(s => s.StepOrder).ToListAsync();
-        steps.Should().ContainSingle().Which.StepType.Should().Be(StepType.VideoCompile);
-        NewEngine.IsConverted(steps).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task With_the_switch_on_a_saved_compile_bearing_workflow_converts_through_the_saved_workflow_converter()
-    {
-        string dbName = Guid.NewGuid().ToString();
-        using InferenceApiDbContext db = CreateContext(dbName);
-        Guid ownerId = Guid.NewGuid();
-        (Project project, Guid renderAgentId) = await SeedAsync(db, ownerId, dbName);
-
-        WorkflowDefinitionResponse created = Created(
-            await CreateController(db, ownerId, retired: true).Create(project.Id, CompileWorkflow(renderAgentId, 1), CancellationToken.None));
+            await CreateController(db, ownerId).Create(project.Id, CompileWorkflow(renderAgentId, 1), CancellationToken.None));
 
         List<WorkflowStep> steps = await db.WorkflowSteps.AsNoTracking()
             .Where(s => s.WorkflowDefinitionId == created.Id).OrderBy(s => s.StepOrder).ToListAsync();
@@ -154,7 +123,7 @@ public class CompileRetirementTests
     }
 
     [Fact]
-    public async Task With_the_switch_on_a_guard_shape_save_succeeds_and_its_run_records_the_compile_fallback()
+    public async Task Two_compiles_on_one_path_save_converted_and_the_run_films_each_through_its_own_scoped_render()
     {
         string dbName = Guid.NewGuid().ToString();
         using InferenceApiDbContext db = CreateContext(dbName);
@@ -162,12 +131,13 @@ public class CompileRetirementTests
         (Project project, Guid renderAgentId) = await SeedAsync(db, ownerId, dbName);
 
         WorkflowDefinitionResponse created = Created(
-            await CreateController(db, ownerId, retired: true).Create(project.Id, CompileWorkflow(renderAgentId, 1, 2), CancellationToken.None));
+            await CreateController(db, ownerId).Create(project.Id, CompileWorkflow(renderAgentId, 1, 2), CancellationToken.None));
 
         List<WorkflowStep> saved = await db.WorkflowSteps.AsNoTracking()
             .Where(s => s.WorkflowDefinitionId == created.Id).ToListAsync();
-        saved.Should().HaveCount(2, "two compiles on one path are a guard shape one render per compile cannot host");
-        NewEngine.IsConverted(saved).Should().BeFalse();
+        saved.Should().HaveCount(6, "two cut-only resolves, two plan steps and a render after each");
+        NewEngine.IsConverted(saved).Should().BeTrue();
+        saved.Where(s => s.StepType == StepType.TimelineRender).Should().OnlyContain(s => s.TimelineRenderConfigJson!.Contains("scopeStepIds"));
 
         await using WorkflowEngineDbContext engineDb = new(
             new DbContextOptionsBuilder<WorkflowEngineDbContext>()
@@ -183,8 +153,8 @@ public class CompileRetirementTests
             UpdatedAt = DateTime.UtcNow,
             Steps =
             [
-                new WorkflowStep { Id = Guid.NewGuid(), WorkflowDefinitionId = runWorkflowId, StepOrder = 1, StepType = StepType.VideoCompile, AgentDefinitionId = renderAgentId, VideoCompileConfigJson = "{}" },
-                new WorkflowStep { Id = Guid.NewGuid(), WorkflowDefinitionId = runWorkflowId, StepOrder = 2, StepType = StepType.VideoCompile, AgentDefinitionId = renderAgentId, VideoCompileConfigJson = "{}" }
+                new WorkflowStep { Id = Guid.NewGuid(), WorkflowDefinitionId = runWorkflowId, StepOrder = 1, StepType = StepType.VideoCompile, AgentDefinitionId = renderAgentId, PlanConfigJson = "{}" },
+                new WorkflowStep { Id = Guid.NewGuid(), WorkflowDefinitionId = runWorkflowId, StepOrder = 2, StepType = StepType.VideoCompile, AgentDefinitionId = renderAgentId, PlanConfigJson = "{}" }
             ]
         });
         engineDb.AgentDefinitions.Add(new AgentDefinition
@@ -210,16 +180,77 @@ public class CompileRetirementTests
         WorkflowExecution run = await engineDb.WorkflowExecutions
             .Include(e => e.WorkflowDefinition).ThenInclude(w => w.Steps)
             .SingleAsync(e => e.Id == executionId);
-        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(engineDb, run, CancellationToken.None, newEngine: true);
+        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(engineDb, run, CancellationToken.None);
 
-        run.Renderer.Should().Be(NewEngine.PreviousRenderer);
-        run.RendererReason.Should().Be(NewEngine.PreviousRendererReasons.BranchShape);
-        plan.Steps.Where(s => s.StepType == StepType.VideoCompile).Should().HaveCount(2);
-        plan.Steps.Should().NotContain(s => s.StepType == StepType.TimelineRender);
+        run.Renderer.Should().Be(NewEngine.RunTimelineRenderer);
+        run.RendererReason.Should().BeNull();
+        plan.Steps.Where(s => s.StepType == StepType.VideoCompile).Should().BeEmpty();
+        plan.Steps.Where(RenderPlanStep.Is).Should().HaveCount(2);
+        plan.Steps.Where(s => s.StepType == StepType.TimelineRender).Should().HaveCount(2)
+            .And.OnlyContain(s => s.TimelineRenderConfigJson!.Contains("scopeStepIds"));
     }
 
     [Fact]
-    public async Task An_old_run_keeps_its_frozen_compile_and_its_renderer_field_says_compile()
+    public async Task A_compile_workflow_saved_through_the_controller_is_converted_and_its_run_dispatches_the_render()
+    {
+        string dbName = Guid.NewGuid().ToString();
+        using InferenceApiDbContext db = CreateContext(dbName);
+        Guid ownerId = Guid.NewGuid();
+        (Project project, Guid renderAgentId) = await SeedAsync(db, ownerId, dbName);
+        Guid workflowId = Created(
+            await CreateController(db, ownerId).Create(project.Id, CompileWorkflow(renderAgentId, 1), CancellationToken.None)).Id;
+
+        List<WorkflowStep> saved = await db.WorkflowSteps.AsNoTracking()
+            .Where(s => s.WorkflowDefinitionId == workflowId).OrderBy(s => s.StepOrder).ToListAsync();
+        saved.Should().NotContain(s => s.StepType == StepType.VideoCompile);
+        NewEngine.IsConverted(saved).Should().BeTrue();
+
+        await using WorkflowEngineDbContext engineDb = new(
+            new DbContextOptionsBuilder<WorkflowEngineDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        Guid executionId = Guid.NewGuid();
+        engineDb.WorkflowDefinitions.Add(new WorkflowDefinition
+        {
+            Id = workflowId,
+            ProjectId = project.Id,
+            Name = "old",
+            Kind = WorkflowDefinitionKind.Standard,
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow,
+            Steps = saved
+        });
+        engineDb.AgentDefinitions.Add(new AgentDefinition
+        {
+            Id = renderAgentId,
+            Name = "VideoTransform",
+            Description = "d",
+            SystemPrompt = "p",
+            AgentType = AgentType.VideoTransform,
+            IsBuiltIn = true,
+            CreatedAt = DateTime.UtcNow
+        });
+        engineDb.WorkflowExecutions.Add(new WorkflowExecution
+        {
+            Id = executionId,
+            ProjectId = project.Id,
+            OrganizationId = Guid.NewGuid(),
+            WorkflowDefinitionId = workflowId,
+            Status = ExecutionStatus.Running
+        });
+        await engineDb.SaveChangesAsync();
+
+        WorkflowExecution run = await engineDb.WorkflowExecutions
+            .Include(e => e.WorkflowDefinition).ThenInclude(w => w.Steps)
+            .SingleAsync(e => e.Id == executionId);
+        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(engineDb, run, CancellationToken.None);
+
+        run.Renderer.Should().Be(NewEngine.RunTimelineRenderer);
+        plan.Steps.Should().NotContain(s => s.StepType == StepType.VideoCompile);
+        plan.Steps.Where(RenderPlanStep.Is).Should().ContainSingle();
+        plan.Steps.Where(s => s.StepType == StepType.TimelineRender).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_run_of_a_lone_compile_holds_its_plan_step_and_gains_the_run_timeline_render()
     {
         string dbName = Guid.NewGuid().ToString();
         await using WorkflowEngineDbContext db = new(
@@ -233,8 +264,18 @@ public class CompileRetirementTests
             WorkflowDefinitionId = workflowId,
             StepOrder = 1,
             StepType = StepType.VideoCompile,
-            VideoCompileConfigJson = configJson
+            PlanConfigJson = configJson
         };
+        db.AgentDefinitions.Add(new AgentDefinition
+        {
+            Id = Guid.NewGuid(),
+            Name = "VideoTransform",
+            Description = "d",
+            SystemPrompt = "p",
+            AgentType = AgentType.VideoTransform,
+            IsBuiltIn = true,
+            CreatedAt = DateTime.UtcNow
+        });
         db.WorkflowDefinitions.Add(new WorkflowDefinition
         {
             Id = workflowId,
@@ -258,11 +299,12 @@ public class CompileRetirementTests
         WorkflowExecution run = await db.WorkflowExecutions
             .Include(e => e.WorkflowDefinition).ThenInclude(w => w.Steps)
             .SingleAsync(e => e.Id == executionId);
-        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, run, CancellationToken.None, newEngine: false);
+        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, run, CancellationToken.None);
 
-        plan.Steps.Should().ContainSingle().Which.VideoCompileConfigJson.Should().Be(configJson);
-        plan.Steps.Should().NotContain(s => s.StepType == StepType.TimelineRender);
-        run.Renderer.Should().Be(NewEngine.PreviousRenderer);
+        plan.Steps.Should().NotContain(s => s.StepType == StepType.VideoCompile);
+        plan.Steps.Should().ContainSingle(s => RenderPlanStep.Is(s));
+        plan.Steps.Should().Contain(s => s.StepType == StepType.TimelineRender);
+        run.Renderer.Should().Be(NewEngine.RunTimelineRenderer);
         run.RendererReason.Should().BeNull();
     }
 }

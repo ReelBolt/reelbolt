@@ -5,6 +5,7 @@ using ReelBolt.Shared.Briefs;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.Workflows.Apps;
 
 namespace ReelBolt.Shared.Metering;
 
@@ -169,6 +170,52 @@ public static class SourceFootageCredits
         {
             return 0;
         }
+    }
+
+    /// <summary>
+    /// The frame rate a timeline range is priced at: the lowest rate a timeline normally runs at, so the seconds of a pinned
+    /// range (and the hold) are never under-counted. The settle meters the real render; the hold only grows.
+    /// </summary>
+    public const int TimelineRangePricedFps = 24;
+
+    /// <summary>
+    /// The compute millicredits of rendering the <see cref="VideoSourceKind.TimelineRange"/> sources of a VideoAnalyze step,
+    /// priced like a timeline render (<see cref="UsageKind.EncodeOutputSeconds"/> at the compute rate) for the range's length.
+    /// The run-start gate pins the frames before anything is priced; a source that still has no frames, or a config that names a
+    /// range but cannot be read, is priced at <see cref="VideoSourceLimits.DefaultMaxSeconds"/> (never 0), so a hold cannot be
+    /// under-counted. Unlike a project file, a range has no bytes to gate on.
+    /// </summary>
+    public static long TimelineRenderMillis(WorkflowStep step, IProfileQuantityPricer pricer)
+    {
+        if (step.StepType != StepType.VideoAnalyze || string.IsNullOrWhiteSpace(step.VideoAnalyzeConfigJson))
+        {
+            return 0;
+        }
+
+        if (TimelineSourceConfig.IsUnreadable(step) && !TimelineSourceConfig.NamesTimelineRange(step))
+        {
+            return 0;
+        }
+
+        decimal seconds;
+        try
+        {
+            VideoAnalyzeStepConfig? config = Parse(step.VideoAnalyzeConfigJson);
+            IReadOnlyList<VideoSourceRef> refs = config is null ? [] : config.Sources is { Count: > 0 } list ? list : [config.Source];
+            seconds = config is null || TimelineSourceConfig.IsUnreadable(step)
+                ? VideoSourceLimits.DefaultMaxSeconds
+                : refs
+                    .Where(r => r is { Kind: VideoSourceKind.TimelineRange })
+                    .Sum(r => r.TimelineInFrame is { } from && r.TimelineOutFrame is { } to
+                        ? Math.Ceiling((decimal)Math.Max(0, to - from) / TimelineRangePricedFps)
+                        : VideoSourceLimits.DefaultMaxSeconds);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            seconds = VideoSourceLimits.DefaultMaxSeconds;
+        }
+
+        return seconds > 0 ? Quote(pricer, UsageKind.EncodeOutputSeconds, ProfilePriceTarget.Compute, seconds) : 0;
     }
 
     /// <summary>

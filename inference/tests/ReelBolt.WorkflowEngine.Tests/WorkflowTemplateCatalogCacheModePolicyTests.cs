@@ -15,7 +15,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// score a video or composition) must re-run fresh every execution — reusing a stale decision
 /// from a prior run would silently overwrite what should be a new judgment call. Deterministic
 /// steps that only extract facts from code or media (the five *Analyzer agents, Extract,
-/// VideoAnalyze, VideoCompile) are left at the built-in StepCachePolicy default, which already
+/// VideoAnalyze, the render plan) are left at the built-in StepCachePolicy default, which already
 /// treats them as cacheable.
 /// </summary>
 public class WorkflowTemplateCatalogCacheModePolicyTests

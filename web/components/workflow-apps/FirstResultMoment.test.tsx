@@ -48,7 +48,7 @@ const FOOTAGE_RUN = {
   status: 'Passed',
   stepResults: [
     step('VideoAnalyze', 1, { view: { media: { durationSec: 60 }, sources: [{ src: 0, durationSec: 150 }, { src: 1, durationSec: 60 }, { src: 2, durationSec: 42 }] }, meta: {} }),
-    step('VideoCompile', 3, { status: 'completed', segments: 9, outputDurationSec: 58.4, retainedRatio: 0.23 }),
+    step('TimelineRender', 3, { status: 'completed', segments: 9, outputDurationSec: 58.4, retainedRatio: 0.23 }),
   ],
 };
 
@@ -115,7 +115,7 @@ describe('FirstResultMoment', () => {
       id: 'e1',
       stepResults: [
         step('VideoAnalyze', 1, { view: { media: { durationSec: 95 } }, meta: {} }),
-        step('VideoCompile', 2, { status: 'completed', outputDurationSec: 30 }),
+        step('TimelineRender', 2, { status: 'completed', outputDurationSec: 30 }),
       ],
     };
     mount();

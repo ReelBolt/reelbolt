@@ -12,7 +12,7 @@ namespace ReelBolt.WorkflowEngine.Agents.Production;
 /// generated clip ids (<c>DynamicsPlannerViewBuilder</c>), so it can plan a <c>BeatAlternate</c> of a static source shot against a
 /// generated night shot. It emits only the <c>dynamics</c> list, the same string-only <see cref="DynamicsEntryOutput"/> the story
 /// editor emits: words and offered ids, never a number or a time (guarded by <c>DynamicsPlanOutputInvariantTests</c>).
-/// <c>VideoCompileStepExecutor</c> merges the entries with the editor's own list and the compile alone computes every number.
+/// <c>RunTimelinePlanner</c> merges the entries with the editor's own list and the compile alone computes every number.
 ///
 /// Tool access is <see cref="ToolGroup.ProjectRead"/> and <see cref="ToolGroup.WorkflowControl"/> only: it decides, it renders
 /// nothing and writes nothing.

@@ -1,7 +1,7 @@
 /**
  * TypeScript mirror of the committed EditTimeline **v2** contract.
  *
- * Source of truth: `inference/src/ReelBolt.Shared/Editing/EditTimeline.schema.json` plus the
+ * Source of truth: `inference/src/ReelBolt.Engine.Core/Editing/EditTimeline.schema.json` plus the
  * C# records beside it (`EditTimeline.cs`, `Item.cs`, `Keyframed.cs`, `Provenance.cs`). This
  * module is hand-written, so `__tests__/schema-drift.test.ts` asserts it against the schema —
  * never edit one side without the other.
@@ -297,7 +297,9 @@ export const OVERLAY_FORMS = ['card', 'pictureInPicture'] as const;
 export const OVERLAY_AUDIO_WORDS = ['keep', 'mute', 'duck'] as const;
 export const MAX_INSERT_PLATES = 8;
 /** C2: a media clip shown as an overlay: form, pad anchor, size (fraction of the canvas width, (0, 1]), opacity and an audio word. `safeMargin` (0..0.15, absent = 0.04) is the fraction of the canvas kept clear around an inset; set, the inset is placed as the compile places one (box fitted, border outside the picture). */
-export type MediaOverlay = { form: (typeof OVERLAY_FORMS)[number]; anchor?: string; size?: number; opacity?: number; audio?: (typeof OVERLAY_AUDIO_WORDS)[number]; safeMargin?: number | null };
+export type MediaOverlay = { form: (typeof OVERLAY_FORMS)[number]; anchor?: string; size?: number; opacity?: number; audio?: (typeof OVERLAY_AUDIO_WORDS)[number]; safeMargin?: number | null; box?: OverlayBox | null };
+/** The exact rectangle an overlay's content is scaled into, as fractions of the canvas (x, y: top-left in [0, 1]; width, height in (0, 1]; the rectangle stays inside the canvas). Set, it replaces anchor, size and safeMargin. */
+export type OverlayBox = { x: number; y: number; width: number; height: number };
 /** C2: one extra plate on an insert. */
 export type InsertPlate = { assetRef?: AssetRef | null; quad?: Keyframed<QuadCorners> | null };
 /** C2: the per-kind exception to the 256-key cap: an insert quad and a track's duck keys. */
@@ -636,6 +638,8 @@ export type InsertClip = ItemBase & {
   contentFit?: InsertContentFitShape | null;
   /** The compile's treatment of near-black stretches in this insert's video content; absent leaves it as it is. */
   contentDips?: 'Freeze' | 'Cut' | null;
+  /** A solid `#RRGGBB` colour the insert shows instead of a file (a plate guard's dark screen); never with `assetRef`. */
+  contentFill?: string | null;
   /** C2: extra plates composited with the main one, at most `MAX_INSERT_PLATES`. */
   plates?: InsertPlate[] | null;
   /** N41: the insert as intent (analysed screen plus content), resolved to geometry at render time; an alternative to explicit geometry, never both. */

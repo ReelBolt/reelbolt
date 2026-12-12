@@ -57,12 +57,6 @@ public partial class WorkflowsController : ControllerBase
     // fallback reads no configuration, so app inputs stay off (lane L1's behaviour).
     private readonly AppInputValueValidator _appInputs;
 
-    /// <summary>The new engine switch (<c>Engine:TimelineRender:Enabled</c>); it only decides whether a run starting now is refused or not.</summary>
-    private readonly bool _newEngine;
-
-    /// <summary>The compile-retirement switch (<c>Engine:Compile:Retired</c>): on, a saved workflow's compile converts to the run timeline.</summary>
-    private readonly bool _compileRetired;
-
     public WorkflowsController(
         InferenceApiDbContext db,
         ICurrentUser currentUser,
@@ -86,8 +80,7 @@ public partial class WorkflowsController : ControllerBase
         AppInputValueValidator? appInputs = null,
         IConfiguration? configuration = null)
     {
-        _newEngine = configuration is not null && ReelBolt.Shared.Workflows.Apps.NewEngine.IsEnabled(configuration);
-        _compileRetired = configuration is not null && StepCatalog.IsCompileRetired(configuration);
+        _configuration = configuration;
         _appInputs = appInputs ?? new AppInputValueValidator(db);
         _sourceGate = sourceGate;
         _productEvents = productEvents;
@@ -203,7 +196,7 @@ public partial class WorkflowsController : ControllerBase
                         s.AgentInputContextMode.HasValue ? s.AgentInputContextMode.Value.ToString() : null,
                         s.SelectedPriorStepOrdersJson,
                         s.TrueBranchStepOrder, s.FalseBranchStepOrder, s.ParallelAgentIdsJson,
-                        s.ExtractConfigJson, s.VideoAnalyzeConfigJson, s.VideoCompileConfigJson, s.EditRoomConfigJson, s.GraphicsRoomConfigJson,
+                        s.ExtractConfigJson, s.VideoAnalyzeConfigJson, s.PlanConfigJson, s.EditRoomConfigJson, s.GraphicsRoomConfigJson,
                         s.ColorGradeRoomConfigJson, s.ConditionalConfigJson, s.ReviewLoopConfigJson,
                         s.CacheMode.HasValue ? s.CacheMode.Value.ToString() : null,
                         s.VideoGenerateConfigJson, s.VoiceoverConfigJson, s.ThumbnailGenerateConfigJson, s.DailiesRoomConfigJson, s.TimelineRenderConfigJson, s.DesignSystemConfigJson,
@@ -238,6 +231,7 @@ public partial class WorkflowsController : ControllerBase
         if (access.Failure is { } denied) return denied;
         Project project = access.Project!;
 
+        request = request with { Steps = await ConvertStoredCompilesAsync(null, request.Steps, ct) };
         if (await InvalidStepConfigsAsync(project, request.Steps, ct) is { } invalid) return invalid;
         if (await InvalidStepAgentsAsync(project, request.Steps, ct) is { } badAgent) return badAgent;
         if (await PlanRefusesStepsAsync(project.OrganizationId, request.Steps, ct) is { } refused) return refused;
@@ -261,7 +255,6 @@ public partial class WorkflowsController : ControllerBase
         };
 
         List<WorkflowStep> steps = [.. request.Steps.Select(stepReq => CreateStep(workflow.Id, stepReq))];
-        await ConvertCompilesAsync(workflow.TemplateKey, steps, ct);
         foreach (WorkflowStep step in steps)
         {
             workflow.Steps.Add(step);
@@ -285,6 +278,7 @@ public partial class WorkflowsController : ControllerBase
         if (workflow == null) return NotFound();
 
         // Before the delete below: a rejected update must leave the stored workflow untouched.
+        request = request with { Steps = await ConvertStoredCompilesAsync(workflow.TemplateKey, request.Steps, ct) };
         if (await InvalidStepConfigsAsync(project, request.Steps, ct) is { } invalid) return invalid;
         if (await InvalidStepAgentsAsync(project, request.Steps, ct) is { } badAgent) return badAgent;
         if (await PlanRefusesStepsAsync(project.OrganizationId, request.Steps, ct) is { } refused) return refused;
@@ -318,7 +312,6 @@ public partial class WorkflowsController : ControllerBase
             // Replace the steps in one transaction; steps a past run's results still reference are
             // archived first, so the replacement cannot cascade-delete that run's results.
             List<WorkflowStep> steps = [.. request.Steps.Select(stepReq => CreateStep(workflow.Id, stepReq))];
-            await ConvertCompilesAsync(workflow.TemplateKey, steps, ct);
             await new WorkflowStepReplacer(_db).ReplaceStepsAsync(workflow, steps, ct);
         }
         catch (DbUpdateConcurrencyException)
@@ -410,7 +403,7 @@ public partial class WorkflowsController : ControllerBase
                 ExecutionInitiator.Human,
                 ct,
                 request?.RegenerateVideoClips ?? false,
-                choices.Choices);
+                RunChoices.WithTimelinePins(choices.Choices, runStartDecision.TimelinePins));
 
             return StatusCode(201, response);
         }
@@ -438,7 +431,7 @@ public partial class WorkflowsController : ControllerBase
         if (workflow is null)
             return null;
         ReelBolt.Shared.Workflows.Apps.NewEngine.StartRefusal? refusal = await Services.Workflows.NewEngineStartCheck.CheckAsync(
-            _db, _currentUser.OrganizationId, _newEngine, hasSnapshot, workflow, settings, ct);
+            _db, _currentUser.OrganizationId, hasSnapshot, workflow, settings, ct);
         return refusal is not null
             ? BadRequest(new { code = refusal.Code, message = refusal.Message })
             : null;
@@ -593,7 +586,7 @@ public partial class WorkflowsController : ControllerBase
     private static int DistinctReferences(IEnumerable<CreateWorkflowStepRequest> steps) =>
         steps.SelectMany(step => new[]
             {
-                step.ExtractConfigJson, step.VideoAnalyzeConfigJson, step.VideoCompileConfigJson, step.VideoGenerateConfigJson,
+                step.ExtractConfigJson, step.VideoAnalyzeConfigJson, step.PlanConfigJson, step.VideoGenerateConfigJson,
                 step.VoiceoverConfigJson, step.DesignSystemConfigJson, step.PinInsertConfigJson, step.ExtractFrameConfigJson,
                 step.ThumbnailGenerateConfigJson, step.AudioGenerateConfigJson, step.AudioCleanupConfigJson, step.VideoEnhanceConfigJson, step.ImageGenerateConfigJson
             })
@@ -749,6 +742,8 @@ public partial class WorkflowsController : ControllerBase
         });
     }
 
+    private readonly IConfiguration? _configuration;
+
     private RunStartGate? _runStartGate;
 
     /// <summary>
@@ -757,7 +752,7 @@ public partial class WorkflowsController : ControllerBase
     /// </summary>
     private RunStartGate RunStartGate =>
         _runStartGate ??= new RunStartGate(_db, _currentUser, _planGate!, _costEstimator!, _designBuildGate,
-            _sourceGate ?? new VideoSourceGate(_db, VideoSourceLimits.Default), lintGate: _lintGate);
+            _sourceGate ?? new VideoSourceGate(_db, VideoSourceLimits.Default), lintGate: _lintGate, configuration: _configuration);
 
     /// <summary>Millicredits to the whole-credit unit the billing endpoints report.</summary>
     internal static double ToCredits(long millis) => millis / 1000.0;
@@ -897,8 +892,16 @@ public partial class WorkflowsController : ControllerBase
         List<WorkflowStep> retrySteps = await _db.WorkflowSteps.AsNoTracking()
             .Where(s => s.WorkflowDefinitionId == pricedDefinitionId)
             .ToListAsync(ct);
-        (IReadOnlyList<WorkflowStep> pricedRetrySteps, IReadOnlyCollection<int> retryCharged) =
-            await NewEngineStartCheck.RetryPricingAsync(_db, execution, retrySteps, _newEngine, ct);
+        IReadOnlyList<WorkflowStep> pricedRetrySteps;
+        IReadOnlyCollection<int> retryCharged;
+        try
+        {
+            (pricedRetrySteps, retryCharged) = await NewEngineStartCheck.RetryPricingAsync(_db, execution, retrySteps, ct);
+        }
+        catch (ReelBolt.Shared.Workflows.Apps.NewEngineNotSupportedException refused)
+        {
+            return BadRequest(new { code = refused.Code, message = refused.Message });
+        }
         // docs/design/app-inputs.md 6.2: the run's stored app-input values, re-checked against the steps that will run
         // (a 400 that costs nothing, before the plan and credit gates). Off, or an app with no inputs: nothing is read.
         (ActionResult? badInputs, AppInputGateResult? inputs) =
@@ -909,7 +912,7 @@ public partial class WorkflowsController : ControllerBase
         if (await RefuseRevokedKeyRestartAsync(execution, ct) is { } revoked) return revoked;
         Guid? restartKeyId = await RestartApiKeyAsync(execution, ct);
         RunStartDecision retryDecision = await RunStartGate.RefuseAsync(project, id, execution.OutputResolution, RunStartPricing.Charged(pricedRetrySteps, retryCharged) with { AgentModels = inputs?.AgentModels, StepModels = inputs?.StepModels }, request?.AcceptEstimateCredits, ct,
-                new RunStartRun(execution.Id, execution.SnapshotDefinitionId), WorkflowLintGate.BriefFromStored(execution.RunBriefJson),
+                new RunStartRun(execution.Id, execution.SnapshotDefinitionId, ReelBolt.Shared.Briefs.RunBriefJson.TryParse(execution.RunBriefJson)?.TimelinePins), WorkflowLintGate.BriefFromStored(execution.RunBriefJson),
                 // A run started by an API key keeps spending against that key's caps when anyone retries or resumes it (null for a dashboard run).
                 apiKeyId: restartKeyId, runHasPace: DynamicsPlannerPricing.HasPaceStored(execution.RunBriefJson, execution.StyleConfigJson));
         if (retryDecision.Outcome.IsRefused)
@@ -1102,8 +1105,15 @@ public partial class WorkflowsController : ControllerBase
         List<WorkflowStep> snapshotSteps = await _db.WorkflowSteps.AsNoTracking()
             .Where(s => s.WorkflowDefinitionId == snapshotId)
             .ToListAsync(ct);
-        NewEngineStartCheck.EngineConversionPreview? enginePreview =
-            await NewEngineStartCheck.PreviewResumeConversionAsync(_db, execution, snapshotSteps, _newEngine, ct);
+        NewEngineStartCheck.EngineConversionPreview? enginePreview;
+        try
+        {
+            enginePreview = await NewEngineStartCheck.PreviewResumeConversionAsync(_db, execution, snapshotSteps, ct);
+        }
+        catch (ReelBolt.Shared.Workflows.Apps.NewEngineNotSupportedException refused)
+        {
+            return BadRequest(new { code = refused.Code, message = refused.Message });
+        }
         IReadOnlyList<WorkflowStep> pricedSteps = enginePreview?.ConvertedSteps ?? snapshotSteps;
         IReadOnlyCollection<int> charged = ResumeEstimateFrontier.ChargedStepOrders(pricedSteps, execution.StepResults, enginePreview?.ReRanFromStepOrder);
         // docs/design/app-inputs.md 6.2, as Retry: the stored values against the run's own snapshot.
@@ -1115,7 +1125,7 @@ public partial class WorkflowsController : ControllerBase
         if (await RefuseRevokedKeyRestartAsync(execution, ct) is { } revoked) return revoked;
         Guid? restartKeyId = await RestartApiKeyAsync(execution, ct);
         RunStartDecision resumeDecision = await RunStartGate.RefuseAsync(project, id, execution.OutputResolution, RunStartPricing.Charged(pricedSteps, charged) with { AgentModels = inputs?.AgentModels, StepModels = inputs?.StepModels }, request?.AcceptEstimateCredits, ct,
-                new RunStartRun(execution.Id, execution.SnapshotDefinitionId), WorkflowLintGate.BriefFromStored(execution.RunBriefJson),
+                new RunStartRun(execution.Id, execution.SnapshotDefinitionId, ReelBolt.Shared.Briefs.RunBriefJson.TryParse(execution.RunBriefJson)?.TimelinePins), WorkflowLintGate.BriefFromStored(execution.RunBriefJson),
                 // A run started by an API key keeps spending against that key's caps when anyone retries or resumes it (null for a dashboard run).
                 apiKeyId: restartKeyId, runHasPace: DynamicsPlannerPricing.HasPaceStored(execution.RunBriefJson, execution.StyleConfigJson));
         if (resumeDecision.Outcome.IsRefused)
@@ -1584,21 +1594,24 @@ public partial class WorkflowsController : ControllerBase
     }
 
     /// <summary>
-    /// With compile retirement on, a saved compile-bearing workflow is converted through <see cref="SavedWorkflowConverter"/> (the same
-    /// <see cref="ReelBolt.Shared.Workflows.Apps.NewEngine.Assess"/>/<see cref="ReelBolt.Shared.Workflows.Apps.NewEngine.Apply"/> a run's snapshot uses). A shape the
-    /// converter cannot serve keeps its compile: the save succeeds and the run records the fallback.
+    /// A saved workflow that still holds a stored compile step is converted (the rewrite a run's snapshot applies, through
+    /// <see cref="SavedWorkflowConverter"/>) into the render plan step and its render before it is validated and saved. A
+    /// workflow whose compile settings cannot be read is returned unchanged and refused by the save validators.
     /// </summary>
-    private async Task ConvertCompilesAsync(string? templateKey, IList<WorkflowStep> steps, CancellationToken ct)
+    private async Task<List<CreateWorkflowStepRequest>> ConvertStoredCompilesAsync(string? templateKey, List<CreateWorkflowStepRequest> requests, CancellationToken ct)
     {
-        if (!_compileRetired || !steps.Any(s => s.StepType == StepType.VideoCompile))
-            return;
+        List<CreateWorkflowStepRequest> compiles = [.. requests.Where(r => Enum.TryParse(r.StepType, out StepType type) && type == StepType.VideoCompile)];
+        if (compiles.Count == 0 || compiles.Any(r => string.IsNullOrWhiteSpace(r.PlanConfigJson)))
+            return requests;
+        List<WorkflowStep> steps = [.. requests.Select(r => CreateStep(Guid.Empty, r))];
         Guid renderAgentId = await _db.AgentDefinitions.AsNoTracking()
             .Where(a => a.IsBuiltIn && a.AgentType == AgentType.VideoTransform)
             .Select(a => a.Id).FirstOrDefaultAsync(ct);
         if (renderAgentId == Guid.Empty)
-            return;
+            return requests;
         IReadOnlyDictionary<Guid, AgentType> agentTypes = await NewEngineStartCheck.AgentTypesAsync(_db, steps, ct);
         SavedWorkflowConverter.Convert(templateKey, steps, renderAgentId, agentTypes);
+        return [.. steps.OrderBy(s => s.StepOrder).Select(AssistantStepShapes.FromStep)];
     }
 
     private static WorkflowStep CreateStep(Guid workflowId, CreateWorkflowStepRequest req)
@@ -1622,7 +1635,7 @@ public partial class WorkflowsController : ControllerBase
             ParallelAgentIdsJson = req.ParallelAgentIdsJson,
             ExtractConfigJson = req.ExtractConfigJson,
             VideoAnalyzeConfigJson = req.VideoAnalyzeConfigJson,
-            VideoCompileConfigJson = req.VideoCompileConfigJson,
+            PlanConfigJson = req.PlanConfigJson,
             EditRoomConfigJson = req.EditRoomConfigJson,
             GraphicsRoomConfigJson = req.GraphicsRoomConfigJson,
             ColorGradeRoomConfigJson = req.ColorGradeRoomConfigJson,
@@ -1669,7 +1682,7 @@ public partial class WorkflowsController : ControllerBase
                     s.LoopTargetStepOrder, s.MaxIterations, s.MinScore, s.InputMappingJson,
                     s.AgentInputContextMode?.ToString(), s.SelectedPriorStepOrdersJson,
                     s.TrueBranchStepOrder, s.FalseBranchStepOrder, s.ParallelAgentIdsJson,
-                    s.ExtractConfigJson, s.VideoAnalyzeConfigJson, s.VideoCompileConfigJson, s.EditRoomConfigJson, s.GraphicsRoomConfigJson,
+                    s.ExtractConfigJson, s.VideoAnalyzeConfigJson, s.PlanConfigJson, s.EditRoomConfigJson, s.GraphicsRoomConfigJson,
                         s.ColorGradeRoomConfigJson, s.ConditionalConfigJson, s.ReviewLoopConfigJson,
                         s.CacheMode?.ToString(), s.VideoGenerateConfigJson, s.VoiceoverConfigJson,
                         s.ThumbnailGenerateConfigJson, s.DailiesRoomConfigJson, s.TimelineRenderConfigJson, s.DesignSystemConfigJson,

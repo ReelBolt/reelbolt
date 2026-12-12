@@ -462,7 +462,7 @@ public class EditRoomStepExecutorTests
             .ThrowsAsync(new InvalidOperationException("no chat-capable provider configured"));
 
         // s0/s1 belong to clip 0, s2/s3 to clip 1. "s1 → s2" bridges the two physical files — the
-        // exact shape VideoCompileStepExecutor rejects hard as MIXED_SOURCE_SPAN. The room-level
+        // exact shape RunTimelinePlanner rejects hard as MIXED_SOURCE_SPAN. The room-level
         // validation must drop it (degrade, not fail) while keeping the two valid single-clip spans.
         string decisionJson = JsonSerializer.Serialize(new
         {

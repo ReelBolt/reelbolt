@@ -6,20 +6,27 @@ description: Check that a ReelBolt Runner download is the file ReelBolt publishe
 
 # Verify a download
 
-Each runner release on [GitHub](https://github.com/ReelBolt/reelbolt/releases) (tag `runner-vX.Y.Z`) has a `SHA256SUMS` file, and [reelbolt.ai/download](https://reelbolt.ai/download) shows the same checksums. Compare the checksum of your file with the one listed. If they differ, delete the file and download it again.
+Each runner release on [GitHub](https://github.com/ReelBolt/reelbolt/releases) (tag `runner/vX.Y.Z`) has a `SHA256SUMS` file, and [reelbolt.ai/download](https://reelbolt.ai/download) shows the same checksums. Compare the checksum of your file with the one listed. If they differ, delete the file and download it again.
 
-The list is signed with ReelBolt's release key (`SHA256SUMS.sig`). Check the signature first, so you know the list is ReelBolt's, then check your file against the list. The Windows files themselves are not code-signed.
+The list is signed by ReelBolt's public build (`SHA256SUMS.sigstore.bundle`). Check the signature first, so you know the list is ReelBolt's, then check your file against the list. The Windows files themselves are not code-signed.
 
 ## Check the signature of the list
 
-Download `SHA256SUMS` and `SHA256SUMS.sig` from the release, and `release-signing.pub` from the `cli` folder of the source repository. Then run:
+Download `SHA256SUMS` and `SHA256SUMS.sigstore.bundle` from the release. Then run:
+
+Replace `X.Y.Z` with the version number of the release you downloaded.
 
 ```sh
-ssh-keygen -Y verify -f release-signing.pub -I release@reelbolt.ai -n reelbolt-release \
-  -s SHA256SUMS.sig < SHA256SUMS
+cosign verify-blob \
+  --bundle SHA256SUMS.sigstore.bundle \
+  --certificate-identity 'https://github.com/ReelBolt/reelbolt/.github/workflows/runner-github-release.yml@refs/tags/runner/vX.Y.Z' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-repository ReelBolt/reelbolt \
+  --certificate-github-workflow-trigger push \
+  SHA256SUMS
 ```
 
-It prints "Good signature" when the list is genuine. If it does not, delete the files and download them again.
+It prints `Verified OK` when the list is genuine. If it does not, delete the files and download them again. `cosign` is a free program: [install it from Sigstore](https://docs.sigstore.dev/cosign/system_config/installation/).
 
 ## Windows (PowerShell)
 
@@ -27,7 +34,7 @@ It prints "Good signature" when the list is genuine. If it does not, delete the 
 Get-FileHash .\reelbolt-runner-<version>-windows-amd64.msi -Algorithm SHA256
 ```
 
-Use the exact file name you downloaded (`.msi` or `.zip`).
+Use the exact file name you downloaded (`.msi` or `.zip`). Unsigned Windows releases have `-unsigned` in the file name, for example `reelbolt-runner-<version>-windows-amd64-unsigned.msi`.
 
 ## Linux
 
