@@ -36,6 +36,48 @@ public sealed class PrivateDirectoryTests : IDisposable
     }
 
     [WindowsOnlyFact]
+    public void A_missing_folder_is_created_private_and_a_pre_existing_private_folder_is_adopted()
+    {
+        var folder = Path.Combine(_directory, "fresh");
+        PrivateDirectory.CreateOwnerOnly(folder);
+        var before = new DirectoryInfo(folder).GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access | AccessControlSections.Owner);
+
+        PrivateDirectory.CreateOwnerOnly(folder);
+
+        var (user, tokenOwner) = Principals();
+        PrivateDirectory.IsPrivate(new DirectoryInfo(folder).GetAccessControl(), user, tokenOwner).Should().BeTrue();
+        new DirectoryInfo(folder).GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access | AccessControlSections.Owner).Should().Be(before);
+    }
+
+    [WindowsOnlyFact]
+    public void A_pre_existing_folder_that_is_not_private_is_refused_and_its_access_list_is_left_unchanged()
+    {
+        var folder = Path.Combine(_directory, "foreign");
+        var open = new DirectorySecurity();
+        open.AddAccessRule(new FileSystemAccessRule(Users, FileSystemRights.ReadAndExecute, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        new DirectoryInfo(folder).Create(open);
+        var before = new DirectoryInfo(folder).GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+
+        var create = () => PrivateDirectory.CreateOwnerOnly(folder);
+
+        create.Should().Throw<IOException>().WithMessage("*not owned by the current user and restricted to them*");
+        new DirectoryInfo(folder).GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access).Should().Be(before);
+    }
+
+    [WindowsOnlyFact]
+    public void A_junction_at_the_path_is_refused()
+    {
+        var target = Path.Combine(_directory, "target");
+        PrivateDirectory.CreateOwnerOnly(target);
+        var junction = Path.Combine(_directory, "junction");
+        FixturePaths.RunTool("cmd.exe", $"/c mklink /J \"{junction}\" \"{target}\"").Should().Be(0);
+
+        var create = () => PrivateDirectory.CreateOwnerOnly(junction);
+
+        create.Should().Throw<IOException>();
+    }
+
+    [WindowsOnlyFact]
     public void A_non_elevated_user_owning_the_folder_is_accepted()
     {
         var (user, _) = Principals();

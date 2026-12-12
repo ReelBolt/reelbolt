@@ -238,6 +238,25 @@ public sealed class WindowsAclRulesTests
     }
 
     [Fact]
+    public void An_owner_rights_entry_with_read_control_and_synchronize_is_accepted_because_windows_adds_synchronize_to_every_allow_entry()
+    {
+        var root = new AclSnapshot(User, [Allow(User, Full), Allow("S-1-3-4", 0x20000 | 0x100000)], Protected: true);
+
+        WindowsAclRules.PrivateRefusal(root, Me).Should().BeNull();
+    }
+
+    [Fact]
+    public void A_refusal_names_the_owner_the_token_owner_the_user_the_protected_flag_and_every_entry()
+    {
+        var root = new AclSnapshot(Stranger, [Allow(User, Full), Allow(Users, ReadExecute, inheritOnly: true)], Protected: false);
+
+        var reason = WindowsAclRules.RootRefusal(root, Me, created: false)!;
+
+        reason.Should().Contain($"owner={Stranger}").And.Contain($"tokenOwner={User}").And.Contain($"user={User}").And.Contain("protected=False");
+        WindowsAclRules.RootRefusal(new AclSnapshot(User, root.Entries, true), Me, created: false)!.Should().Contain($"{Users} allow 0x{ReadExecute:X} inherited=False inheritOnly=True");
+    }
+
+    [Fact]
     public void An_elevated_administrator_whose_token_owner_is_administrators_gets_an_accepted_root()
     {
         var ownedByAdministrators = new AclSnapshot(Administrators, [Allow(User, Full)], Protected: true);

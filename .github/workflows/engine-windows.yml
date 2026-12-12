@@ -67,6 +67,31 @@ jobs:
         shell: pwsh
         run: ./infra/scripts/windows/smoke-doctor.ps1 -Engine $env:ENGINE_EXE -Ffmpeg $env:ENGINE_FFMPEG -Ffprobe $env:ENGINE_FFPROBE
 
+      - name: Windows permission diagnostics
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          whoami /all
+          $probe = Join-Path $env:RUNNER_TEMP ('acl-probe-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $probe | Out-Null
+          Write-Output "--- powershell-created folder $probe"
+          icacls $probe
+          (Get-Acl $probe).Sddl
+          Write-Output "--- runner temp $env:RUNNER_TEMP"
+          icacls $env:RUNNER_TEMP
+          (Get-Acl $env:RUNNER_TEMP).Sddl
+          $engineRoot = Join-Path $env:RUNNER_TEMP ('acl-engine-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $engineRoot | Out-Null
+          $serve = Start-Process -FilePath $env:ENGINE_EXE -ArgumentList @('serve', '--root', $engineRoot, '--port', '0') -RedirectStandardOutput (Join-Path $engineRoot 'out.txt') -RedirectStandardError (Join-Path $engineRoot 'err.txt') -PassThru
+          Start-Sleep -Seconds 8
+          if (-not $serve.HasExited) { Stop-Process -Id $serve.Id -Force }
+          Write-Output "--- engine-created state folder"
+          $state = Join-Path $engineRoot '.reelbolt'
+          if (Test-Path $state) { icacls $state; (Get-Acl $state).Sddl } else { Write-Output 'no state folder was created' }
+          Get-Content (Join-Path $engineRoot 'err.txt') -ErrorAction SilentlyContinue
+
       - name: Engine serve handshake and bearer GET
         shell: pwsh
         run: ./infra/scripts/windows/smoke-serve.ps1 -Engine $env:ENGINE_EXE -Root (Join-Path $env:RUNNER_TEMP 'serve-root')

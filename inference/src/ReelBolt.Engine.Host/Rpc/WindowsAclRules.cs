@@ -15,6 +15,7 @@ internal static class WindowsAclRules
     public const uint WriteAttributes = 0x100;
     public const uint Delete = 0x10000;
     public const uint ReadControl = 0x20000;
+    public const uint Synchronize = 0x100000;
     public const uint WriteDac = 0x40000;
     public const uint WriteOwner = 0x80000;
     public const uint GenericAll = 0x10000000;
@@ -97,28 +98,36 @@ internal static class WindowsAclRules
         return null;
     }
 
+    public static string Describe(AclSnapshot snapshot, WindowsPrincipals principals)
+    {
+        var entries = snapshot.Entries is null
+            ? "none"
+            : string.Join("; ", snapshot.Entries.Select(e => $"{e.Sid} {(e.Allow ? "allow" : "deny")} 0x{e.Mask:X} inherited={e.Inherited} inheritOnly={e.InheritOnly}"));
+        return $"owner={snapshot.OwnerSid ?? "none"} tokenOwner={principals.TokenOwnerSid} user={principals.UserSid} protected={snapshot.Protected} entries=[{entries}]";
+    }
+
     private static bool IsPrivatePrincipal(AclEntry entry, WindowsPrincipals principals) =>
         IsUser(entry.Sid, principals)
         || string.Equals(entry.Sid, SystemSid, StringComparison.OrdinalIgnoreCase)
         || string.Equals(entry.Sid, AdministratorsSid, StringComparison.OrdinalIgnoreCase)
         || (string.Equals(entry.Sid, CreatorOwnerSid, StringComparison.OrdinalIgnoreCase) && entry.InheritOnly)
-        || (string.Equals(entry.Sid, OwnerRightsSid, StringComparison.OrdinalIgnoreCase) && (entry.Mask & ~ReadControl) == 0);
+        || (string.Equals(entry.Sid, OwnerRightsSid, StringComparison.OrdinalIgnoreCase) && (entry.Mask & ~(ReadControl | Synchronize)) == 0);
 
     public static string? RootRefusal(AclSnapshot snapshot, WindowsPrincipals principals, bool created)
     {
         if (!IsUser(snapshot.OwnerSid, principals))
         {
-            return "must be owned by the user running the engine";
+            return $"must be owned by the user running the engine ({Describe(snapshot, principals)})";
         }
 
         if (created)
         {
-            return IsOwnerOnly(snapshot, principals) ? null : "was created with unexpected permissions";
+            return IsOwnerOnly(snapshot, principals) ? null : $"was created with unexpected permissions ({Describe(snapshot, principals)})";
         }
 
-        return PrivateRefusal(snapshot, principals) is null
-            ? null
-            : "must be private to the user running the engine";
+        return PrivateRefusal(snapshot, principals) is { } why
+            ? $"must be private to the user running the engine ({why}; {Describe(snapshot, principals)})"
+            : null;
     }
 
     public static bool IsOwnerOnly(AclSnapshot snapshot, WindowsPrincipals principals) =>

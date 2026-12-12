@@ -376,6 +376,22 @@ public sealed class ScratchRootTests
         }
     }
 
+    [WindowsOnlyFact]
+    public async Task A_junction_two_levels_above_the_scratch_root_is_refused_as_an_untrusted_parent()
+    {
+        var real = RpcFixtures.NewScratchRoot();
+        Directory.CreateDirectory(Path.Combine(real, "inner"));
+        var links = RpcFixtures.NewScratchRoot();
+        var junction = Path.Combine(links, "junction");
+        PlatformFiles.CreateDirectoryLink(junction, real);
+        await using var harness = new RpcHarness();
+
+        var response = await harness.CallAsync(1, "initialize", ParamsWith(Path.Combine(junction, "inner", "scratch")));
+
+        ErrorCode(response).Should().Be("ENGINE_SCRATCH_PARENT_UNTRUSTED");
+        Directory.Exists(Path.Combine(real, "inner", "scratch")).Should().BeFalse();
+    }
+
     [Fact]
     public async Task A_missing_parent_is_refused_and_no_parent_folder_is_created()
     {

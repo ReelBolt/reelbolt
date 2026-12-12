@@ -230,14 +230,15 @@ internal static partial class HostPathRules
     {
         var snapshot = WindowsSnapshot(field, path, string.Empty, out _);
         var principals = WindowsNative.CurrentPrincipals();
+        var details = WindowsAclRules.Describe(snapshot, principals);
         if (!WindowsAclRules.IsUser(snapshot.OwnerSid, principals))
         {
-            throw Refuse(field, "must be owned by the user running the engine");
+            throw Refuse(field, $"must be owned by the user running the engine ({details})");
         }
 
-        if (WindowsAclRules.PrivateRefusal(snapshot, principals) is not null)
+        if (WindowsAclRules.PrivateRefusal(snapshot, principals) is { } why)
         {
-            throw Refuse(field, "must be private to the user running the engine");
+            throw Refuse(field, $"must be private to the user running the engine ({why}; {details})");
         }
     }
 

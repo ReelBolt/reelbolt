@@ -30,12 +30,15 @@ internal static class RpcFixtures
 
     public static string NewScratchRoot()
     {
-        var path = NewDirectory();
-        if (!OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows())
         {
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var created = Path.Combine(Root.Value, Guid.NewGuid().ToString("N"));
+            ReelBolt.Engine.Local.PrivateDirectory.CreateOwnerOnly(created);
+            return created;
         }
 
+        var path = NewDirectory();
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return path;
     }
 
