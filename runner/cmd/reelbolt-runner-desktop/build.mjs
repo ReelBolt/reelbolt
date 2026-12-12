@@ -35,6 +35,13 @@ function npmCommand(args) {
   return { file: process.execPath, args: [cli, ...args] };
 }
 
+// The build runs tsc and vite from the frontend's own node_modules. Say so by
+// name when they are not installed instead of letting the shell fail.
+if (!existsSync(join(frontend, "node_modules", "typescript")) || !existsSync(join(frontend, "node_modules", "vite"))) {
+  console.error("BUILD_DEPS_MISSING: run `npm ci --ignore-scripts` in " + frontend + " first");
+  process.exit(1);
+}
+
 const npm = npmCommand(["run", "build"]);
 execFileSync(npm.file, npm.args, { cwd: frontend, stdio: "inherit" });
 
