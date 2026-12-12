@@ -7,7 +7,7 @@ namespace ReelBolt.Engine.Local;
 /// <summary>
 /// Creates folders that only the current Windows user, SYSTEM and Administrators can use. The folder is created with a protected DACL
 /// granting those three, owned by the user or, for an elevated administrator, by the Administrators group Windows assigns. An existing
-/// folder is accepted only when that owner holds it, its access list is protected and no other principal has any access; it is never re-ACLed. Creation is atomic, so a folder or junction that appears first is refused, not adopted.
+/// folder is accepted only when that owner holds it, its access list is protected and no other principal has any access; it is never re-ACLed. Missing parent folders are created the same way, so none inherits its access list. Creation is atomic, so a folder or junction that appears first is refused, not adopted.
 /// </summary>
 public static class PrivateDirectory
 {
@@ -23,9 +23,9 @@ public static class PrivateDirectory
         var user = identity.User ?? throw new IOException("the current user has no security identifier");
         var tokenOwner = identity.Owner ?? user;
         var full = Path.GetFullPath(path);
-        if (Path.GetDirectoryName(full) is { } parent)
+        if (Path.GetDirectoryName(full) is { } parent && !Directory.Exists(parent))
         {
-            Directory.CreateDirectory(parent);
+            CreateOwnerOnly(parent);
         }
 
         var info = new DirectoryInfo(full);

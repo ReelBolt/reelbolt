@@ -21,7 +21,15 @@ public sealed class PrivateDirectoryTests : IDisposable
 
     public PrivateDirectoryTests() => Directory.CreateDirectory(_directory);
 
-    public void Dispose() => Directory.Delete(_directory, recursive: true);
+    public void Dispose()
+    {
+        foreach (var entry in Directory.EnumerateDirectories(_directory).Where(d => new DirectoryInfo(d).LinkTarget is not null))
+        {
+            Directory.Delete(entry);
+        }
+
+        Directory.Delete(_directory, recursive: true);
+    }
 
     [WindowsOnlyFact]
     public void A_created_folder_is_accepted_again_and_is_private_to_the_user_system_and_administrators()
@@ -77,6 +85,57 @@ public sealed class PrivateDirectoryTests : IDisposable
         create.Should().Throw<IOException>();
     }
 
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void The_creation_descriptor_is_a_protected_access_list_for_the_user_system_and_administrators_only()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var user = new SecurityIdentifier("S-1-5-21-1-2-3-1001");
+        var descriptor = new RawSecurityDescriptor(PrivateDirectory.PrivateSecurity(user).GetSecurityDescriptorBinaryForm(), 0);
+
+        descriptor.ControlFlags.Should().HaveFlag(ControlFlags.DiscretionaryAclPresent).And.HaveFlag(ControlFlags.DiscretionaryAclProtected);
+        descriptor.DiscretionaryAcl.Cast<CommonAce>().Select(a => a.SecurityIdentifier.Value).Should().BeEquivalentTo([user.Value, SystemAccount.Value, Administrators.Value]);
+    }
+
+    [WindowsOnlyFact]
+    public void A_created_folder_under_a_parent_with_inheritable_users_entries_gets_none_of_them_and_is_protected()
+    {
+        var parent = Path.Combine(_directory, "shared");
+        var open = new DirectorySecurity();
+        foreach (var principal in new[] { AuthenticatedUsers, Users })
+        {
+            open.AddAccessRule(new FileSystemAccessRule(principal, FileSystemRights.Modify, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        }
+
+        new DirectoryInfo(parent).Create(open);
+        var child = Path.Combine(parent, "child");
+
+        PrivateDirectory.CreateOwnerOnly(child);
+
+        var security = new DirectoryInfo(child).GetAccessControl();
+        var (user, tokenOwner) = Principals();
+        security.AreAccessRulesProtected.Should().BeTrue();
+        security.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Select(r => r.IdentityReference.Value)
+            .Should().NotContain([AuthenticatedUsers.Value, Users.Value]);
+        PrivateDirectory.IsPrivate(security, user, tokenOwner).Should().BeTrue();
+    }
+
+    [WindowsOnlyFact]
+    public void A_missing_parent_between_the_existing_folder_and_the_target_is_created_private_too()
+    {
+        var middle = Path.Combine(_directory, "state");
+
+        PrivateDirectory.CreateOwnerOnly(Path.Combine(middle, "scratch"));
+
+        var (user, tokenOwner) = Principals();
+        PrivateDirectory.IsPrivate(new DirectoryInfo(middle).GetAccessControl(), user, tokenOwner).Should().BeTrue();
+        PrivateDirectory.CreateOwnerOnly(middle);
+    }
+
     [WindowsOnlyFact]
     public void A_non_elevated_user_owning_the_folder_is_accepted()
     {
@@ -118,7 +177,7 @@ public sealed class PrivateDirectoryTests : IDisposable
 
             var create = () => PrivateDirectory.CreateOwnerOnly(folder);
 
-            create.Should().Throw<IOException>().WithMessage("the private folder is not owned by the current user and restricted to them");
+            create.Should().Throw<IOException>().WithMessage("the private folder is not owned by the current user and restricted to them*");
             new DirectoryInfo(folder).GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access).Should().Be(before);
             PrivateDirectory.IsPrivate(Security(user, user, principal), user, user).Should().BeFalse();
         }

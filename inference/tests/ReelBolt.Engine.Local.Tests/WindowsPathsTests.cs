@@ -252,6 +252,20 @@ public sealed class CaseInsensitiveScanTests : IDisposable
         exact.Refused.Should().BeEmpty();
     }
 
+    [WindowsOnlyFact]
+    public void A_case_duplicate_is_refused_on_windows_in_a_folder_that_was_made_case_sensitive()
+    {
+        FixturePaths.RunTool("fsutil.exe", $"file setCaseSensitiveInfo \"{_directory}\" enable").Should().Be(0);
+        File.WriteAllText(Path.Combine(_directory, "Clip.mp4"), "one");
+        File.WriteAllText(Path.Combine(_directory, "clip.mp4"), "two");
+        File.WriteAllText(Path.Combine(_directory, "other.mp4"), "three");
+
+        var folded = Scan(caseInsensitive: true);
+
+        folded.Discovered.Should().BeEquivalentTo(["other.mp4"]);
+        folded.Refused.Should().BeEquivalentTo([new RefusedPath("Clip.mp4", LocalErrorCodes.PathCaseDuplicate), new RefusedPath("clip.mp4", LocalErrorCodes.PathCaseDuplicate)]);
+    }
+
     private (List<string> Discovered, List<RefusedPath> Refused) Scan(bool caseInsensitive)
     {
         var refused = new List<RefusedPath>();
