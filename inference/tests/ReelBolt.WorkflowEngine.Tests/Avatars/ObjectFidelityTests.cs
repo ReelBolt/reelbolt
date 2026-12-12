@@ -534,7 +534,7 @@ public class ObjectFidelityTests
     public void The_cut_never_takes_a_mismatched_take_of_a_shot_that_has_a_better_one()
     {
         JsonArray clips = [Clip("v1t1", 0, "mismatch"), Clip("v1t2", 0, "match"), Clip("v2t1", 1, "mismatch"), Clip("v2t2", 1, "mismatch"), Clip("v3t1", 2, null, status: "failed"), Clip("v3t2", 2, "mismatch")];
-        var filter = new VideoCompileStepExecutor.TakeSelectionFilter([]);
+        var filter = new RunTimelinePlanner.TakeSelectionFilter([]);
         filter.Prime(clips);
 
         // v1: the mismatched first take does not claim the shot; the good second take does.
@@ -553,7 +553,7 @@ public class ObjectFidelityTests
     public void A_mismatched_take_is_not_admitted_even_when_the_room_selected_it_while_the_shot_has_a_clean_one()
     {
         JsonArray clips = [Clip("v1t1", 0, "mismatch"), Clip("v1t2", 0, "unsure")];
-        var filter = new VideoCompileStepExecutor.TakeSelectionFilter(["v1t1"]);
+        var filter = new RunTimelinePlanner.TakeSelectionFilter(["v1t1"]);
         filter.Prime(clips);
 
         filter.Admits((JsonObject)clips[0]!, "v1t1", out string reason).Should().BeFalse();
@@ -563,7 +563,7 @@ public class ObjectFidelityTests
     [Fact]
     public void A_filter_that_was_never_primed_behaves_exactly_as_before()
     {
-        var filter = new VideoCompileStepExecutor.TakeSelectionFilter(["v1t2"]);
+        var filter = new RunTimelinePlanner.TakeSelectionFilter(["v1t2"]);
         filter.Admits(Clip("v1t1", 0, "mismatch"), "v1t1", out string reason).Should().BeFalse();
         reason.Should().Be("take_not_selected");
         filter.Admits(Clip("v1t2", 0, "mismatch"), "v1t2", out _).Should().BeTrue();

@@ -2000,8 +2000,8 @@ Two facts about where the words come from are load-bearing:
   `no_word_alignment` when there are none. A deployment with no Transcription provider therefore gets
   Subtitle captions and no Karaoke, and the node says so.
 
-The cues are cut by `CaptionCueBuilder` (`WorkflowEngine/Services/Video/CaptionFilterBuilder.cs`)
-and burned through **libass**: `AssSubtitleBuilder` (`WorkflowEngine/Services/Video/AssSubtitleBuilder.cs`)
+The cues are cut by `CaptionCueBuilder` (`ReelBolt.Engine.Core/Services/Video/CaptionFilterBuilder.cs`)
+and burned through **libass**: `AssSubtitleBuilder` (`ReelBolt.Engine.Core/Services/Video/AssSubtitleBuilder.cs`)
 writes one ASS script, `captions.ass`, into the step's scratch space at encode time — laid out for the
 canvas actually being encoded, `PlayResX`/`PlayResY` equal to its size — and the picture stage is a
 single `ass=filename='…':fontsdir='…'` filter. Captions are the **last picture stage** of all — after

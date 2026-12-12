@@ -6,6 +6,8 @@ using ReelBolt.Shared.Briefs;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Styles;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.Workflows.Apps;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.WorkflowEngine.Services.Styles;
 
@@ -138,9 +140,9 @@ public static class RunStyleOverrides
     }
 
     /// <summary>
-    /// Applies the run's choices to one <c>VideoCompile</c> step's config:
+    /// Applies the run's choices to one render plan step's config:
     /// <list type="bullet">
-    /// <item>a format override replaces <see cref="VideoCompileStepConfig.OutputFormat"/> (and, since a
+    /// <item>a format override replaces <see cref="RunTimelineStepConfig.OutputFormat"/> (and, since a
     /// fixed canvas needs a re-encode, switches a stream-copy step to <c>Reencode</c>); for a
     /// vertical, square or 4:5 target it also turns the default centre crop into
     /// <see cref="VideoOutputFit.Subject"/> — a step that chose its fit (<c>Crop</c>, <c>Pad</c> or <c>Subject</c>,
@@ -156,8 +158,8 @@ public static class RunStyleOverrides
     /// The step's stored config names <c>outputFit</c> itself (<see cref="OutputFitSetByStep"/>). <c>Crop</c> is the
     /// enum default, so without this an explicit <c>Crop</c> cannot be told from an unset fit.
     /// </param>
-    public static VideoCompileStepConfig ApplyToCompile(
-        VideoCompileStepConfig config, WorkflowExecution execution, out IReadOnlyList<string> applied, bool outputFitSetByStep = false)
+    public static RunTimelineStepConfig ApplyToCompile(
+        RunTimelineStepConfig config, WorkflowExecution execution, out IReadOnlyList<string> applied, bool outputFitSetByStep = false)
     {
         var changes = new List<string>();
         applied = changes;
@@ -171,9 +173,9 @@ public static class RunStyleOverrides
 
         if (ToCompileFormat(format) is { } fixedFormat)
         {
-            if (config.Mode == VideoCompileMode.StreamCopy)
+            if (config.Mode == RunTimelineMode.StreamCopy)
             {
-                config = config with { Mode = VideoCompileMode.Reencode };
+                config = config with { Mode = RunTimelineMode.Reencode };
                 changes.Add("mode=Reencode");
             }
 
@@ -187,14 +189,14 @@ public static class RunStyleOverrides
 
         // A chosen output resolution sizes the canvas (or caps a source-sized one), which only a
         // re-encode can do: a stream copy keeps the source's pixels.
-        if (OutputResolutionOf(execution) is not null && config.Mode == VideoCompileMode.StreamCopy)
+        if (OutputResolutionOf(execution) is not null && config.Mode == RunTimelineMode.StreamCopy)
         {
-            config = config with { Mode = VideoCompileMode.Reencode };
+            config = config with { Mode = RunTimelineMode.Reencode };
             changes.Add("mode=Reencode");
         }
 
         // The run's dynamics (brief pace over style) turn the dynamic edit on for a compile that did not set it itself.
-        if (EffectiveDynamics(execution) is { } dynamics && config.Dynamics is null && config.Mode == VideoCompileMode.Reencode)
+        if (EffectiveDynamics(execution) is { } dynamics && config.Dynamics is null && config.Mode == RunTimelineMode.Reencode)
         {
             config = config with
             {
@@ -213,7 +215,7 @@ public static class RunStyleOverrides
         {
             if (style.Editing == StyleEditing.SmoothTransitions
                 && config.TransitionPolicy == VideoTransitionPolicy.Off
-                && config.Mode == VideoCompileMode.Reencode)
+                && config.Mode == RunTimelineMode.Reencode)
             {
                 config = config with { TransitionPolicy = VideoTransitionPolicy.Auto };
                 changes.Add("transitionPolicy=Auto");
@@ -240,10 +242,10 @@ public static class RunStyleOverrides
     }
 
     /// <summary>
-    /// Whether a stored <c>VideoCompile</c> config JSON sets <c>outputFit</c> itself (any casing, a non-null value).
+    /// Whether a stored the render plan config JSON sets <c>outputFit</c> itself (any casing, a non-null value).
     /// False for absent, null, unreadable or non-object JSON — the same as an unset fit.
     /// </summary>
-    public static bool OutputFitSetByStep(string? configJson) => NamesMember(configJson, nameof(VideoCompileStepConfig.OutputFit));
+    public static bool OutputFitSetByStep(string? configJson) => NamesMember(configJson, nameof(RunTimelineStepConfig.OutputFit));
 
     private static bool NamesMember(string? configJson, string member)
     {
@@ -270,7 +272,7 @@ public static class RunStyleOverrides
 
     /// <summary>
     /// The output shape this run is being cut for: the run's override when it has one, else the first
-    /// <c>VideoCompile</c> step of the workflow configured with a fixed format, else null (the
+    /// the render plan step of the workflow configured with a fixed format, else null (the
     /// program keeps its sources' own shape).
     /// </summary>
     public static RunOutputFormat? ResolveTargetFormat(WorkflowExecution execution, IEnumerable<WorkflowStep> allSteps)
@@ -278,13 +280,13 @@ public static class RunStyleOverrides
         if (FormatOverride(execution) is { } format)
             return format;
 
-        foreach (WorkflowStep step in allSteps.Where(s => s.StepType == StepType.VideoCompile).OrderBy(s => s.StepOrder))
+        foreach (WorkflowStep step in allSteps.Where(NewEngine.IsStoredCompile).OrderBy(s => s.StepOrder))
         {
-            if (string.IsNullOrWhiteSpace(step.VideoCompileConfigJson))
+            if (string.IsNullOrWhiteSpace(step.PlanConfigJson))
                 continue;
             try
             {
-                VideoCompileStepConfig? config = JsonSerializer.Deserialize<VideoCompileStepConfig>(step.VideoCompileConfigJson, ConfigJsonOptions);
+                RunTimelineStepConfig? config = JsonSerializer.Deserialize<RunTimelineStepConfig>(step.PlanConfigJson, ConfigJsonOptions);
                 if (config is not null && FromCompileFormat(config.OutputFormat) is { } fixedFormat)
                     return fixedFormat;
             }
@@ -392,7 +394,7 @@ public static class RunStyleOverrides
         RunOutputFormat? format = FormatOverride(execution);
         RunOutputFormat? target = ResolveTargetFormat(execution, allSteps);
         int? resolution = OutputResolutionOf(execution);
-        // QA-DYN-61: the run's dynamics are NOT in this shared component (every step type hashes it); a VideoCompile keys them
+        // QA-DYN-61: the run's dynamics are NOT in this shared component (every step type hashes it); a render plan step keys them
         // separately through DynamicsCacheKeyComponent.
         if (style is null && format is null && target is null && resolution is null)
             return null;
@@ -408,7 +410,7 @@ public static class RunStyleOverrides
     }
 
     /// <summary>
-    /// QA-DYN-61: the dynamics the run asks for (brief pace over style) as a step-cache key component for a VideoCompile ONLY
+    /// QA-DYN-61: the dynamics the run asks for (brief pace over style) as a step-cache key component for a render plan step ONLY
     /// (<c>StepCacheKeyInputs.RunDynamics</c>): they turn the dynamic edit on at run time (QA-DYN-53) and a brief's pace is in no
     /// other part of a compile's key. Null when the run asks for none. Other step types never hash it, so a pace-only change
     /// leaves their keys (VideoAnalyze, Voiceover, paid VideoGenerate) alone.

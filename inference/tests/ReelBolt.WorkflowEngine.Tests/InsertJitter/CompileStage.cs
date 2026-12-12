@@ -196,13 +196,13 @@ internal static class CompileStage
             : SourceCanvasFit.Identity(canvas);
 
         long totalFrames = (long)Math.Round(duration * fps);
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan> { new(0, duration, 0, duration, 0, totalFrames) };
-        OutputTimeline timeline = OutputTimeline.Build(spans, VideoCompileStepExecutor.BuildHardCutSeamsForFallback(spans.Count));
+        var spans = new List<ResolvedSpan> { new(0, duration, 0, duration, 0, totalFrames) };
+        OutputTimeline timeline = OutputTimeline.Build(spans, RunTimelinePlanner.BuildHardCutSeamsForFallback(spans.Count));
         (double Start, double End) window = timeline.MapWindowToOutput(track.StartSec, track.EndSec, track.SourceIndex)
             ?? throw new InvalidOperationException("Track window does not map through the timeline.");
 
         IReadOnlyList<InsertQuadFrame> keyframes = ScreenInsertResolver.BuildInsertKeyframes(
-            track, timeline, canvas, window, new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1).MaxInsertExprKeyframes,
+            track, timeline, canvas, window, new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1).MaxInsertExprKeyframes,
             overscan, fit);
         string perspective = ScreenInsertFilterBuilder.BuildPerspectiveFilter(keyframes);
 

@@ -7,6 +7,8 @@ import { AgentPicker } from './AgentPicker';
 import { StepTypeSelector } from './StepTypeSelector';
 import { StepTypeBadge } from './StepTypeBadge';
 import { StepConfigSheet } from './StepConfigSheet';
+import { RetiredStepNotice } from './RetiredStepNotice';
+import { ResolveRunTimelineNotice } from './ResolveRunTimelineNotice';
 import { createDefaultExtractFrameStepConfig, EXTRACT_FRAME_FIRST_STEP_SOURCE } from './ExtractFrameStepConfig';
 import { createDefaultAudioGenerateStepConfig } from './AudioGenerateStepConfig';
 import { createDefaultImageGenerateStepConfig } from './ImageGenerateStepConfig';
@@ -20,7 +22,7 @@ import {
   defaultRoomConfigPatch,
 } from './RoomStepConfigEditor';
 import type { StepData } from './WorkflowStepList';
-import { isEditorialAgentType, type CacheMode, type StepType } from '@/lib/types/workflow';
+import { isEditorialAgentType, isResolveRunTimelineStepType, isRetiredStepType, type CacheMode, type StepType } from '@/lib/types/workflow';
 import { useT } from '@/i18n';
 import { useStepTypeText } from './step-type-i18n';
 import { useAgents } from '@/lib/hooks/use-agents';
@@ -74,13 +76,13 @@ export function StepCard({
 
   // Which step types have a type-specific configuration form below. Agent steps have none — the
   // agent picker beside the type select is their whole configuration.
+  const retired = isRetiredStepType(step.stepType) || isResolveRunTimelineStepType(step.stepType);
   const hasTypeConfig = step.stepType !== 'Agent';
 
   const showAgentPicker =
     step.stepType !== 'Conditional' &&
     step.stepType !== 'Extract' &&
     step.stepType !== 'VideoAnalyze' &&
-    step.stepType !== 'VideoCompile' &&
     step.stepType !== 'VideoGenerate' &&
     step.stepType !== 'Voiceover' &&
     step.stepType !== 'ThumbnailGenerate' &&
@@ -100,7 +102,7 @@ export function StepCard({
   // these configs are carried as raw strings that would otherwise stay null until the user opened
   // the editor.
   //
-  // Switching to Conditional/Extract/VideoAnalyze/VideoCompile/VideoGenerate must also assign the appropriate
+  // Switching to Conditional/Extract/VideoAnalyze/VideoGenerate must also assign the appropriate
   // placeholder agent id if currently empty, matching the pattern from handleAddStep.
   const handleStepTypeChange = (stepType: StepType) => {
     const updates: Partial<StepData> = { stepType };
@@ -114,7 +116,7 @@ export function StepCard({
         if (extractTransformAgentId) {
           updates.agentDefinitionId = extractTransformAgentId;
         }
-      } else if (stepType === 'VideoAnalyze' || stepType === 'VideoCompile' || stepType === 'VideoGenerate' || stepType === 'Voiceover' || stepType === 'ThumbnailGenerate' || stepType === 'TimelineRender' || stepType === 'ExtractFrame' || stepType === 'AudioGenerate' || stepType === 'ImageGenerate' || stepType === 'AudioCleanup' || stepType === 'VideoEnhance' || stepType === 'PinInsert') {
+      } else if (stepType === 'VideoAnalyze' || stepType === 'VideoGenerate' || stepType === 'Voiceover' || stepType === 'ThumbnailGenerate' || stepType === 'TimelineRender' || stepType === 'ExtractFrame' || stepType === 'AudioGenerate' || stepType === 'ImageGenerate' || stepType === 'AudioCleanup' || stepType === 'VideoEnhance' || stepType === 'PinInsert') {
         if (videoTransformAgentId) {
           updates.agentDefinitionId = videoTransformAgentId;
         }
@@ -189,46 +191,55 @@ export function StepCard({
           </ActionIcon>
         </Group>
 
-        {/* Own row rather than inline with the badge: a long step-type badge ("Color Grade Room")
-            plus four controls leaves no usable width for a text input at phone widths. */}
-        <TextInput
-          aria-label={t('stepLabel')}
-          placeholder={t('stepLabel')}
-          value={step.label}
-          onChange={(e) => onChange({ label: e.target.value })}
-          size="sm"
-        />
-
-        {/* Two side-by-side selects are unusable at phone widths — stack them below `xs`. */}
-        <SimpleGrid cols={{ base: 1, xs: showAgentPicker ? 2 : 1 }} spacing="sm">
-          <StepTypeSelector value={step.stepType} onChange={handleStepTypeChange} />
-          {showAgentPicker && (
-            <AgentPicker value={step.agentDefinitionId} onChange={(agentDefinitionId) => onChange({ agentDefinitionId })} />
-          )}
-        </SimpleGrid>
-
-        {hasTypeConfig && (
+        {retired && (
           <>
-            <Button
-              variant="light"
-              size="compact-sm"
-              leftSection={<IconAdjustments size={14} />}
-              onClick={() => setConfigSheetOpen(true)}
-              aria-label={t('configureAria', { number: stepNumber, type: stepText.label(step.stepType), label: step.label || t('untitled') })}
-              fullWidth
-            >
-              {t('configure', { type: stepText.label(step.stepType) })}
-            </Button>
-            <StepConfigSheet
-              step={step}
-              opened={configSheetOpen}
-              onClose={() => setConfigSheetOpen(false)}
-              onChange={onChange}
-              previousSteps={allSteps}
-              allSteps={allSteps}
-              currentStepIndex={currentStepIndex}
-              projectId={projectId}
+            {step.label && <Text size="sm" fw={600}>{step.label}</Text>}
+            {isResolveRunTimelineStepType(step.stepType) ? <ResolveRunTimelineNotice /> : <RetiredStepNotice />}
+          </>
+        )}
+
+        {!retired && (
+          <>
+            {/* Own row rather than inline with the badge: a long step-type badge ("Color Grade Room")
+                plus four controls leaves no usable width for a text input at phone widths. */}
+            <TextInput
+              aria-label={t('stepLabel')}
+              placeholder={t('stepLabel')}
+              value={step.label}
+              onChange={(e) => onChange({ label: e.target.value })}
+              size="sm"
             />
+
+            {/* Two side-by-side selects are unusable at phone widths — stack them below `xs`. */}
+            <SimpleGrid cols={{ base: 1, xs: showAgentPicker ? 2 : 1 }} spacing="sm">
+              <StepTypeSelector value={step.stepType} onChange={handleStepTypeChange} />
+              {showAgentPicker && (
+                <AgentPicker value={step.agentDefinitionId} onChange={(agentDefinitionId) => onChange({ agentDefinitionId })} />
+              )}
+            </SimpleGrid>
+
+            {hasTypeConfig && (
+              <>
+                <Button
+                  variant="light"
+                  size="compact-sm"
+                  leftSection={<IconAdjustments size={14} />}
+                  onClick={() => setConfigSheetOpen(true)}
+                  aria-label={t('configureAria', { number: stepNumber, type: stepText.label(step.stepType), label: step.label || t('untitled') })}
+                  fullWidth
+                >
+                  {t('configure', { type: stepText.label(step.stepType) })}
+                </Button>
+                <StepConfigSheet
+                  step={step}
+                  opened={configSheetOpen}
+                  onClose={() => setConfigSheetOpen(false)}
+                  onChange={onChange}
+                  previousSteps={allSteps}
+                  allSteps={allSteps}
+                  currentStepIndex={currentStepIndex}
+                  projectId={projectId}
+                />
           </>
         )}
 
@@ -274,6 +285,8 @@ export function StepCard({
             />
           </Stack>
         </Collapse>
+          </>
+        )}
       </Stack>
     </Card>
   );

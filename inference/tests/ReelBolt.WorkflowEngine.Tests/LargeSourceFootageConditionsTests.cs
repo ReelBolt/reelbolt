@@ -22,9 +22,9 @@ public sealed class LargeSourceFootageConditionsTests
     [InlineData(1800, 2160)]
     public void The_compile_timeout_never_exceeds_the_six_hour_ceiling_after_the_pixel_factor(int configured, int resolution)
     {
-        VideoCompileStepExecutor.CompileTimeout(configured, resolution).TotalSeconds
+        RunTimelinePlanner.CompileTimeout(configured, resolution).TotalSeconds
             .Should().BeLessThanOrEqualTo(SourceTimeoutPolicy.MaxSeconds);
-        VideoCompileStepExecutor.CompileTimeout(1800, 2160).TotalSeconds.Should().BeGreaterThan(1800, "the factor still applies below the ceiling");
+        RunTimelinePlanner.CompileTimeout(1800, 2160).TotalSeconds.Should().BeGreaterThan(1800, "the factor still applies below the ceiling");
     }
 
     [Fact]

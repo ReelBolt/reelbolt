@@ -288,7 +288,7 @@ func TestSessionOpProxiesAcrossReplicas(t *testing.T) {
 	replicaB := secondReplica(t, qg)
 
 	r := qg.newQueueRunner(t, testOrgA)
-	session := claimSession(t, qg, r, protocol.JobVideoCompile)
+	session := claimSession(t, qg, r, protocol.JobMediaProcess)
 
 	// A's address is what the routing seam holds.
 	stored, err := qg.jobs.SessionByID(context.Background(), session.sessionID)
@@ -358,7 +358,7 @@ func TestSessionOpIsServedLocallyAndRefusedWhenNobodyHoldsIt(t *testing.T) {
 	replicaB := secondReplica(t, qg)
 
 	r := qg.newQueueRunner(t, testOrgA)
-	session := claimSession(t, qg, r, protocol.JobVideoCompile)
+	session := claimSession(t, qg, r, protocol.JobMediaProcess)
 	startFakeRunner(t, session.ws, session.token, session.epoch, opEcho(`{"bytes":1}`))
 
 	status, body, header := postOp(t, qg, session.sessionID, `{"op":"status"}`)
@@ -398,7 +398,7 @@ func TestSessionOpIsServedLocallyAndRefusedWhenNobodyHoldsIt(t *testing.T) {
 func TestSessionOpInFlightIsRefused(t *testing.T) {
 	qg := newQueueGateway(t, nil)
 	r := qg.newQueueRunner(t, testOrgA)
-	session := claimSession(t, qg, r, protocol.JobVideoCompile)
+	session := claimSession(t, qg, r, protocol.JobMediaProcess)
 
 	// One op that never finishes. Its deadline is short so that tearing the
 	// harness down does not have to wait out a render-sized timeout.
@@ -432,7 +432,7 @@ func TestSessionOpInFlightIsRefused(t *testing.T) {
 func TestSessionOpTimesOutWhenTheRunnerDoesNotAnswer(t *testing.T) {
 	qg := newQueueGateway(t, nil)
 	r := qg.newQueueRunner(t, testOrgA)
-	session := claimSession(t, qg, r, protocol.JobVideoCompile)
+	session := claimSession(t, qg, r, protocol.JobMediaProcess)
 	startFakeRunner(t, session.ws, session.token, session.epoch, opHangs)
 
 	started := time.Now()
@@ -466,7 +466,7 @@ func TestSessionOpTimesOutWhenTheRunnerDoesNotAnswer(t *testing.T) {
 func TestCancelReleasesAnInFlightOpWithinTheGraceWindow(t *testing.T) {
 	qg := newQueueGateway(t, nil)
 	r := qg.newQueueRunner(t, testOrgA)
-	session := claimSession(t, qg, r, protocol.JobVideoCompile)
+	session := claimSession(t, qg, r, protocol.JobMediaProcess)
 	runner := startFakeRunner(t, session.ws, session.token, session.epoch, opHangs)
 
 	type answer struct {
@@ -530,7 +530,7 @@ func TestCancelReleasesAnInFlightOpWithinTheGraceWindow(t *testing.T) {
 func TestResumeReSendsTheOpThatNeverCameBack(t *testing.T) {
 	qg := newQueueGateway(t, nil)
 	r := qg.newQueueRunner(t, testOrgA)
-	session := claimSession(t, qg, r, protocol.JobVideoCompile)
+	session := claimSession(t, qg, r, protocol.JobMediaProcess)
 	startFakeRunner(t, session.ws, session.token, session.epoch, opHangs)
 
 	go func() {
@@ -583,7 +583,7 @@ func TestScalingSignalCountsWorkAndRefusesToCountUselessRunners(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		qg.createJob(t, map[string]any{
 			"orgId": testOrgA, "executionId": testExecA, "stepId": testStepID,
-			"jobType": protocol.JobVideoCompile, "target": targetCloudPool,
+			"jobType": protocol.JobMediaProcess, "target": targetCloudPool,
 			"purpose": fmt.Sprintf("pool-%d", i),
 		})
 	}
@@ -680,7 +680,7 @@ func TestQueueDepthMetricIsPublished(t *testing.T) {
 	replicaAddress(t, qg)
 	qg.createJob(t, map[string]any{
 		"orgId": testOrgA, "executionId": testExecA, "stepId": testStepID,
-		"jobType": protocol.JobVideoCompile, "target": targetCloudPool, "purpose": "depth",
+		"jobType": protocol.JobMediaProcess, "target": targetCloudPool, "purpose": "depth",
 	})
 	if _, err := qg.jobs.QueueDepth(context.Background()); err != nil {
 		t.Fatalf("QueueDepth: %v", err)
@@ -689,8 +689,8 @@ func TestQueueDepthMetricIsPublished(t *testing.T) {
 	// The reaper is off in tests, so the gauge is refreshed directly here; in a
 	// deployment it is republished on every reaper pass.
 	if got := qg.metricValue(t,
-		`reelbolt_runner_queue_depth{job_type="video.compile",target="CloudPool"}`); got != 1 {
-		t.Errorf("reelbolt_runner_queue_depth{video.compile,CloudPool} = %v, want 1", got)
+		`reelbolt_runner_queue_depth{job_type="media.process",target="CloudPool"}`); got != 1 {
+		t.Errorf("reelbolt_runner_queue_depth{media.process,CloudPool} = %v, want 1", got)
 	}
 }
 
@@ -710,11 +710,11 @@ func TestSecondSessionForOneExecutionIsToleratedNotFixed(t *testing.T) {
 	otherStep := "9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b12"
 	first := qg.createJob(t, map[string]any{
 		"orgId": testOrgA, "executionId": testExecA, "stepId": testStepID,
-		"jobType": protocol.JobVideoCompile, "target": targetOrgRunner, "purpose": "first",
+		"jobType": protocol.JobMediaProcess, "target": targetOrgRunner, "purpose": "first",
 	})
 	second := qg.createJob(t, map[string]any{
 		"orgId": testOrgA, "executionId": testExecA, "stepId": otherStep,
-		"jobType": protocol.JobVideoCompile, "target": targetOrgRunner, "purpose": "second",
+		"jobType": protocol.JobMediaProcess, "target": targetOrgRunner, "purpose": "second",
 	})
 
 	runners := []*runner{qg.newQueueRunner(t, testOrgA), qg.newQueueRunner(t, testOrgA)}
@@ -820,7 +820,7 @@ func TestScalingSignalCountsAJobWhoseWorkerIsGoneAsDemand(t *testing.T) {
 	mk := func(purpose string) string {
 		return qg.createJob(t, map[string]any{
 			"orgId": testOrgA, "executionId": testExecA, "stepId": testStepID,
-			"jobType": protocol.JobVideoCompile, "target": targetCloudPool, "purpose": purpose,
+			"jobType": protocol.JobMediaProcess, "target": targetCloudPool, "purpose": purpose,
 		}).JobID
 	}
 	lease := func(id, status, owner string, expiresIn time.Duration, attempt int) {

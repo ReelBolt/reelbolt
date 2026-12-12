@@ -36,19 +36,19 @@ public class RealClipMomentsLocalTests(ITestOutputHelper output)
             return;
 
         IOptions<VideoEditingOptions> options = Options.Create(new VideoEditingOptions());
-        FfmpegVideoToolRunner runner = new(options, NullLogger<FfmpegVideoToolRunner>.Instance);
+        FfmpegVideoToolRunner runner = new(options.Value, NullLogger<FfmpegVideoToolRunner>.Instance);
         LocalMediaWorkspace workspace = LocalMediaWorkspace.CreateAt(dir, runner);
-        MediaProbeResult probed = await new FfprobeMediaProbe(runner, options, NullLogger<FfprobeMediaProbe>.Instance)
+        MediaProbeResult probed = await new FfprobeMediaProbe(runner, options.Value, NullLogger<FfprobeMediaProbe>.Instance)
             .ProbeAsync(workspace, "clip.mp4", CancellationToken.None);
         VideoEventDetector detector = new(
-            new FrameSignalSampler(options, NullLogger<FrameSignalSampler>.Instance),
-            new FfmpegSilenceDetector(runner, options, NullLogger<FfmpegSilenceDetector>.Instance),
-            options, NullLogger<VideoEventDetector>.Instance);
+            new FrameSignalSampler(options.Value, NullLogger<FrameSignalSampler>.Instance),
+            new FfmpegSilenceDetector(runner, options.Value, NullLogger<FfmpegSilenceDetector>.Instance),
+            options.Value, NullLogger<VideoEventDetector>.Instance);
         VideoEventSet set = await detector.DetectAsync(workspace, "clip.mp4", probed, new VideoEventOptions { MaxEvents = 5000, DetectBeats = false, DetectSpeech = false });
 
         // the edit moments on their own, for comparison with the prototype
         EditMomentAnalyzer only = new(FrameSignalSampler.PlanRate(SourceTimeoutPolicy.FpsOf(probed.FpsNum, probed.FpsDen)).Fps, probed.Width, probed.Height);
-        await new FrameSignalSampler(options, NullLogger<FrameSignalSampler>.Instance).SampleAsync(workspace, "clip.mp4", probed.FpsNum, probed.FpsDen, probed.DurationSec, only, CancellationToken.None);
+        await new FrameSignalSampler(options.Value, NullLogger<FrameSignalSampler>.Instance).SampleAsync(workspace, "clip.mp4", probed.FpsNum, probed.FpsDen, probed.DurationSec, only, CancellationToken.None);
         File.WriteAllLines(Path.Combine(dir, "events-moments.tsv"), only.Complete().Select(Line));
 
         double fps = set.Fps;

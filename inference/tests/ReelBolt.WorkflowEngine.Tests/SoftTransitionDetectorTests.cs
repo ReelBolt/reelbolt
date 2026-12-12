@@ -212,7 +212,7 @@ public class SoftTransitionDetectorTests
             MaxConcurrentJobs = 1,
             AnalyzeTimeoutSeconds = 120
         });
-        IVideoToolRunner real = new FfmpegVideoToolRunner(options, NullLogger<FfmpegVideoToolRunner>.Instance);
+        IVideoToolRunner real = new FfmpegVideoToolRunner(options.Value, NullLogger<FfmpegVideoToolRunner>.Instance);
         string path = Path.Combine(root, "clip.mp4");
         VideoToolResult made = await real.RunFfmpegAsync(
             ["-nostdin", "-hide_banner", "-y", "-loglevel", "error", "-f", "lavfi", "-i",
@@ -299,7 +299,7 @@ public class SoftTransitionDetectorTests
                 MaxConcurrentJobs = 1,
                 AnalyzeTimeoutSeconds = 120
             });
-            IVideoToolRunner real = new FfmpegVideoToolRunner(options, NullLogger<FfmpegVideoToolRunner>.Instance);
+            IVideoToolRunner real = new FfmpegVideoToolRunner(options.Value, NullLogger<FfmpegVideoToolRunner>.Instance);
             string outPath = Path.Combine(root, "out.rgb");
             // 4 s of a 1000 fps request: the argv clamps it to 120, so at most 480 + slack frames are written.
             string input = Path.Combine(root, "in.mp4");
@@ -363,7 +363,7 @@ public class SoftTransitionDetectorTests
                 MaxConcurrentJobs = 1,
                 AnalyzeTimeoutSeconds = 120
             });
-            IVideoToolRunner runner = new FfmpegVideoToolRunner(options, NullLogger<FfmpegVideoToolRunner>.Instance);
+            IVideoToolRunner runner = new FfmpegVideoToolRunner(options.Value, NullLogger<FfmpegVideoToolRunner>.Instance);
 
             // A test pattern and its negative joined by a 0.5 s xfade dissolve centred at about 3.25 s: 8 s total.
             string path = Path.Combine(root, "dissolve.mp4");
@@ -378,7 +378,7 @@ public class SoftTransitionDetectorTests
                 TimeSpan.FromMinutes(2), CancellationToken.None);
             made.Succeeded.Should().BeTrue(made.StdErr);
 
-            IShotDetector standard = new FfmpegShotDetector(runner, options, NullLogger<FfmpegShotDetector>.Instance);
+            IShotDetector standard = new FfmpegShotDetector(runner, options.Value, NullLogger<FfmpegShotDetector>.Instance);
             IMediaWorkspace workspace = LocalMediaWorkspace.ForLocalFile(path, runner, NullLogger.Instance);
 
             SceneDetectionResult soft = await SceneCutFinder.DetectWithMethodsAsync(
@@ -411,8 +411,8 @@ public class SoftTransitionDetectorTests
                 MaxConcurrentJobs = 1,
                 AnalyzeTimeoutSeconds = 300
             });
-            IVideoToolRunner runner = new FfmpegVideoToolRunner(options, NullLogger<FfmpegVideoToolRunner>.Instance);
-            IShotDetector standard = new FfmpegShotDetector(runner, options, NullLogger<FfmpegShotDetector>.Instance);
+            IVideoToolRunner runner = new FfmpegVideoToolRunner(options.Value, NullLogger<FfmpegVideoToolRunner>.Instance);
+            IShotDetector standard = new FfmpegShotDetector(runner, options.Value, NullLogger<FfmpegShotDetector>.Instance);
             IMediaWorkspace workspace = LocalMediaWorkspace.ForLocalFile(source, runner, NullLogger.Instance);
 
             SceneDetectionResult soft = await SceneCutFinder.DetectWithMethodsAsync(

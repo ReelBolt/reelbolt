@@ -17,7 +17,7 @@ using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests.Agents;
 
-/// <summary>ProposePatchWorkflow / ProposeCloneWorkflow lint the result like ProposeWorkflow: new structural errors (WL021) are refused.</summary>
+/// <summary>ProposePatchWorkflow / ProposeCloneWorkflow lint the result like ProposeWorkflow: new structural errors (WL001) are refused.</summary>
 public class AssistantWorkflowPatchLintTests
 {
     private const string LintCode = "WORKFLOW_LINT_ERRORS";
@@ -59,9 +59,10 @@ public class AssistantWorkflowPatchLintTests
                 linter: withLinter ? new WorkflowLinter(new LintKit.FixedFactsSource(UnknownLintFacts.Instance)) : null);
         }
 
-        private static string Compile(bool mute) =>
-            "{\"version\":1,\"keepWholeSources\":true,\"enableVoiceover\":true,\"voiceoverStepOrder\":7,\"voiceoverMode\":\"OverMusic\",\"analysisStepOrder\":8"
-            + (mute ? ",\"muteSourceAudio\":true" : string.Empty) + "}";
+        private static string Voice(bool clean) =>
+            clean
+                ? "{\"source\":{\"kind\":\"Inline\",\"lines\":[{\"text\":\"hi\",\"startSec\":0}]}}"
+                : "{\"source\":{\"kind\":\"ScriptScenes\",\"scriptwriterStepOrder\":1}}";
 
         private static List<CreateWorkflowStepRequest> CeoShape(Dictionary<AgentType, AgentDefinition> agents, bool mute)
         {
@@ -71,11 +72,9 @@ public class AssistantWorkflowPatchLintTests
                 new(author, 1, null, "A1"),
                 new(author, 2, null, "A2"), new(author, 3, null, "A3"), new(author, 4, null, "A4"), new(author, 5, null, "A5"),
                 new(agents[AgentType.CompositionReviser].Id, 6, null, "Revise", StepType: "Revise"),
-                new(agents[AgentType.VideoTransform].Id, 7, null, "Voice", StepType: "Voiceover",
-                    VoiceoverConfigJson: "{\"source\":{\"kind\":\"Inline\",\"lines\":[{\"text\":\"hi\",\"startSec\":0}]}}"),
+                new(agents[AgentType.VideoTransform].Id, 7, null, "Voice", StepType: "Voiceover", VoiceoverConfigJson: Voice(mute)),
                 new(agents[AgentType.VideoTransform].Id, 8, null, "Analyze", StepType: "VideoAnalyze",
                     VideoAnalyzeConfigJson: "{\"version\":1,\"source\":{\"kind\":\"StepOutput\",\"stepOrder\":6}}"),
-                new(agents[AgentType.VideoTransform].Id, 9, null, "Compile", StepType: "VideoCompile", VideoCompileConfigJson: Compile(mute)),
             ];
         }
 
@@ -105,14 +104,14 @@ public class AssistantWorkflowPatchLintTests
         }
     }
 
-    private const string Unmute = """[{"op":"setStepConfig","stepOrder":9,"patch":{"muteSourceAudio":false}}]""";
-    private const string Mute = """[{"op":"setStepConfig","stepOrder":9,"patch":{"muteSourceAudio":true}}]""";
+    private const string Unmute = """[{"op":"setStepConfig","stepOrder":7,"patch":{"source":{"kind":"ScriptScenes","scriptwriterStepOrder":1}}}]""";
+    private const string Mute = """[{"op":"setStepConfig","stepOrder":7,"patch":{"source":{"kind":"Inline"}}}]""";
     private const string Rename = """[{"op":"renameStep","stepOrder":2,"label":"Hook"}]""";
 
-    private static void AssertRefusedWithWl021(JsonElement result)
+    private static void AssertRefusedWithWl001(JsonElement result)
     {
         result.GetProperty("code").GetString().Should().Be(LintCode);
-        result.GetProperty("findings").EnumerateArray().Select(f => f.GetProperty("ruleId").GetString()).Should().Contain("WL021");
+        result.GetProperty("findings").EnumerateArray().Select(f => f.GetProperty("ruleId").GetString()).Should().Contain("WL001");
         result.TryGetProperty("confirmationToken", out _).Should().BeFalse();
     }
 
@@ -120,7 +119,7 @@ public class AssistantWorkflowPatchLintTests
     public async Task A_patch_that_introduces_the_doubled_voiceover_is_refused()
     {
         using var s = new Scenario(mute: true);
-        AssertRefusedWithWl021(await s.ProposePatchAsync(Unmute));
+        AssertRefusedWithWl001(await s.ProposePatchAsync(Unmute));
     }
 
     [Fact]
@@ -151,7 +150,7 @@ public class AssistantWorkflowPatchLintTests
         JsonElement applied = await s.InvokeAsync("ApplyPatchWorkflow", ("workflowId", s.Workflow.Id),
             ("operations", JsonSerializer.Deserialize<List<WorkflowPatchOperation>>(Unmute, new JsonSerializerOptions(JsonSerializerDefaults.Web))), ("confirmationToken", token));
         applied.GetProperty("code").GetString().Should().Be(LintCode);
-        s.Db.WorkflowSteps.Single(x => x.WorkflowDefinitionId == s.Workflow.Id && x.StepOrder == 9).VideoCompileConfigJson.Should().Contain("\"muteSourceAudio\":true");
+        s.Db.WorkflowSteps.Single(x => x.WorkflowDefinitionId == s.Workflow.Id && x.StepOrder == 7).VoiceoverConfigJson.Should().NotContain("ScriptScenes");
     }
 
     [Fact]

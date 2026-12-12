@@ -1,0 +1,26 @@
+{
+  "engine": "reelbolt-engine/0.1.0",
+  "features": {
+    "ai-helpers": {
+      "available": true
+    },
+    "billing": {
+      "available": true
+    },
+    "avatars": {
+      "available": true
+    },
+    "object-effects": {
+      "available": true
+    },
+    "objects": {
+      "available": true
+    },
+    "anchors": {
+      "available": true
+    },
+    "hub-links": {
+      "available": true
+    }
+  }
+}

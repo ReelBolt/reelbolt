@@ -291,6 +291,23 @@ On `pull_request`, GitHub runs the PR's own copy of `secret-scan.yml` and `.gith
 
 The scan reads attributes from git's empty tree (`GIT_ATTR_SOURCE`, git 2.40 or newer), because a PR-supplied `.gitattributes` with `* -diff` would otherwise hide a leak from `git log -p`; the trust test covers that case.
 
+## Engine on Windows
+
+Workflow `engine-windows` (`.github/workflows/engine-windows.yml`) runs on `windows-latest` for a manual dispatch and for a PR that touches `inference/**`, `cli/**`, `infra/scripts/windows/**` or the workflow. It needs no secrets and reads with `contents: read`. Each step is named for the result it proves:
+
+| Step | What it proves |
+|------|----------------|
+| Install pinned ffmpeg and ffprobe | `infra/scripts/windows/install-ffmpeg.ps1` downloads the `eugeneware/ffmpeg-static` win32-x64 archives and checks their SHA-256; the absolute paths reach later steps as `ENGINE_FFMPEG` and `ENGINE_FFPROBE` |
+| Publish win-x64 | `dotnet publish -r win-x64` of `ReelBolt.Engine.Host` (SDK from `inference/global.json`) |
+| Engine version | `reelbolt-engine.exe version` prints a version |
+| Engine doctor | `smoke-doctor.ps1`: `doctor --ffmpeg --ffprobe` exits 0 and reports both tools |
+| Engine serve handshake and bearer GET | `smoke-serve.ps1`: `serve --root <tmp> --port 0` prints a loopback handshake whose pid is the process, a GET with the token answers 200, one without answers 401, then the process is stopped |
+| Engine mcp initialize and tools/list | `smoke-mcp.ps1`: `mcp` over stdio answers `initialize` and `tools/list`, and exits when stdin closes |
+| Tests Engine.Core, Engine.Host, Engine.Local | `dotnet test` per project, trx files uploaded as `engine-windows-test-results` |
+| Go cli engine package | `go test ./internal/engine/...` on Windows |
+
+Every step is blocking: a red Windows test turns the job red. The Engine.Host, Engine.Local and Go test steps run even when an earlier step failed (`if: ${{ !cancelled() }}`), so one failure never hides the others, and the job is still red when any of them failed. The serve smoke stops the engine with `Stop-Process`; a Ctrl+C shutdown is not exercised on Windows. The three smoke scripts take the engine path as a parameter so the release workflow can reuse them. The workflow is not part of the `ci` aggregate.
+
 ## Editor E2E is advisory
 
 The editor E2E (`E2E · editor v2 (1/4..4/4)`, job `editor-e2e`) still runs and reports on every push and on every PR that touches the editor, and its HTML report and diagnostics are still uploaded. It is not in the `needs` list of the `ci` aggregate, so a red shard does not fail `CI` and does not block a merge. Reason: about 3,000 tests on shared hosted runners produce one or two different flaky failures on almost every run, which made the required check unreliable. A real regression is still visible as a red check on the PR; read it before merging editor changes.

@@ -71,7 +71,8 @@ public class ProfileTemplatesTests
         FalseBranchStepOrder: s.FalseBranchStepOrder,
         ExtractConfigJson: s.ExtractConfigJson,
         VideoAnalyzeConfigJson: s.VideoAnalyzeConfigJson,
-        VideoCompileConfigJson: s.VideoCompileConfigJson,
+        PlanConfigJson: s.PlanConfigJson,
+        TimelineRenderConfigJson: s.TimelineRenderConfigJson,
         EditRoomConfigJson: s.EditRoomConfigJson,
         GraphicsRoomConfigJson: s.GraphicsRoomConfigJson,
         ColorGradeRoomConfigJson: s.ColorGradeRoomConfigJson,
@@ -167,10 +168,10 @@ public class ProfileTemplatesTests
         WorkflowTemplateDefinition template = Template(WorkflowTemplateCatalog.QuickWinPromoDsTemplateKey);
 
         template.Name.Should().Be("Promo video from your profile");
-        template.Version.Should().Be(1);
+        template.Version.Should().Be(2);
         template.AutoCreateOnProject.Should().BeFalse();
         template.RequiresUserInput.Should().BeTrue();
-        template.Steps.Should().HaveCount(7);
+        template.Steps.Should().HaveCount(8);
 
         template.Steps[0].StepType.Should().Be(StepTypeEnum.DesignSystem);
         DsConfig(template.Steps[0]).Op.Should().Be(DesignSystemOp.Require);
@@ -193,10 +194,10 @@ public class ProfileTemplatesTests
         WorkflowTemplateDefinition template = Template(WorkflowTemplateCatalog.QuickWinPromoPlatesDsTemplateKey);
 
         template.Name.Should().Be("Promo video from your profile with AI backgrounds");
-        template.Version.Should().Be(1);
+        template.Version.Should().Be(2);
         template.AutoCreateOnProject.Should().BeFalse();
         template.RequiresUserInput.Should().BeTrue();
-        template.Steps.Should().HaveCount(8);
+        template.Steps.Should().HaveCount(9);
 
         template.Steps[0].StepType.Should().Be(StepTypeEnum.DesignSystem);
         DsConfig(template.Steps[0]).Op.Should().Be(DesignSystemOp.Require);

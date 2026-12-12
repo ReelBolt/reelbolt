@@ -564,7 +564,7 @@ public sealed class SilenceTrimService
         GeneratorClip generator => new GeneratorClip(id, generator.Name, recordIn, recordOut, generator.GeneratorType, generator.GeneratorConfig,
             generator.Enabled, generator.Provenance),
         InsertClip insert => new InsertClip(id, insert.Name, recordIn, recordOut, insert.AssetRef, insert.Quad, insert.Enabled, insert.Provenance,
-            insert.Matte, InsertIntent: insert.InsertIntent),
+            insert.Matte, InsertIntent: insert.InsertIntent, ContentFill: insert.ContentFill),
         Caption caption => new Caption(id, caption.Name, recordIn, recordOut, caption.Text, caption.Language, caption.Enabled, caption.Provenance,
             caption.Look, caption.Position),
         Transition transition => new Transition(id, transition.Name, recordIn, recordOut, transition.TransitionType, transition.Easing,

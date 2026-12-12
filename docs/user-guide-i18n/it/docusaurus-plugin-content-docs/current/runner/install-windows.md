@@ -2,7 +2,7 @@
 title: Installare su Windows
 sidebar_position: 2
 description: Installa il ReelBolt Runner su Windows 10 o 11 e cosa aspettarti dall'avviso di Windows SmartScreen.
-i18n_source_sha: a112224e5e5011706274eeba2cb7827ea6d82dc3
+i18n_source_sha: 148fcbf663de1983c7453d4367060b303de0f93d
 ---
 
 # Installare su Windows {#install-on-windows}
@@ -16,7 +16,7 @@ i18n_source_sha: a112224e5e5011706274eeba2cb7827ea6d82dc3
 
 I file per Windows **non sono ancora firmati**. Windows SmartScreen avvisa per i programmi senza firma dell'editore, quindi probabilmente vedrai **"Windows ha protetto il PC"**. È normale per queste build e di per sé non significa che qualcosa non vada.
 
-Poiché non c'è una firma da controllare, il [checksum](verify-download.md) è il modo per confermare che il file sia quello pubblicato da ReelBolt. Confrontalo prima di installare.
+I file hanno `-unsigned` nel nome, così lo vedi prima ancora di aprirli. Poiché non c'è una firma da controllare, il [checksum](verify-download.md) è il modo per confermare che il file sia quello pubblicato da ReelBolt. Confrontalo prima di installare.
 
 Se il checksum coincide e vuoi andare avanti:
 

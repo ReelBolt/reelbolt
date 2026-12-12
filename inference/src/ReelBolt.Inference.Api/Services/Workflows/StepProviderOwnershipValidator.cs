@@ -63,7 +63,7 @@ public sealed class StepProviderOwnershipValidator
     internal static readonly IReadOnlyDictionary<string, string> ConfigColumnsWithoutProviderReference = new Dictionary<string, string>
     {
         ["ExtractConfigJson"] = "extracts fields from earlier output; no provider",
-        ["VideoCompileConfigJson"] = "a deterministic local render; carries no provider id",
+        ["PlanConfigJson"] = "a deterministic local render; carries no provider id",
         ["ThumbnailGenerateConfigJson"] = "a local frame grab and composition; no provider",
         ["TimelineRenderConfigJson"] = "a local render of an edit timeline; no provider",
         ["DesignSystemConfigJson"] = "a design-system token set; no provider",
@@ -106,6 +106,7 @@ public sealed class StepProviderOwnershipValidator
             .. await StepOptionsSaveValidator.ValidateReferencesAsync(_db, organizationId, projectId, steps, ct),
             .. await StepConfigSaveValidator.ValidateStepResultSourcesAsync(
                 steps, (id, token) => StepConfigSaveValidator.StepResultSourceVerdictOfAsync(_db, projectId, id, token), ct),
+            .. await TimelineSourceSaveValidator.ValidateAsync(_db, projectId, steps, ct),
             .. await VoiceoverVoiceConsentSaveValidator.ValidateAsync(_db, projectId, steps, ct),
             .. await VideoGenerateAvatarSaveValidator.ValidateAsync(_db, projectId, steps, ct)
         ];
@@ -130,6 +131,7 @@ public sealed class StepProviderOwnershipValidator
             .. CheckAgents(steps, visibleAgents),
             .. StepOptionsSaveValidator.ValidateReferences(_db, organizationId, projectId, steps),
             .. StepConfigSaveValidator.ValidateStepResultSources(steps, id => StepConfigSaveValidator.StepResultSourceVerdictOf(_db, projectId, id)),
+            .. TimelineSourceSaveValidator.Validate(_db, projectId, steps),
             .. VoiceoverVoiceConsentSaveValidator.Validate(_db, projectId, steps),
             .. VideoGenerateAvatarSaveValidator.Validate(_db, projectId, steps)
         ];

@@ -6,6 +6,10 @@
 # --dist holds build-binaries.sh's output. Outputs, in --out:
 #   reelbolt-runner-<v>-windows-amd64.msi   the per-user installer
 #   reelbolt-runner-<v>-windows-amd64.exe   the bare signed daemon (manifest "exe")
+# With --signing none the names carry "-unsigned" (reelbolt-runner-<v>-windows-amd64-unsigned.msi/.exe)
+# and no signer pin is involved. Pair it with build-binaries.sh RUNNER_UNSIGNED_UPDATE=1 so the
+# shipped runner can update itself from unsigned artifacts; the manifest signature and SHA-256
+# stay mandatory there. RUNNER_UNSIGNED_UPDATE=1 is refused with a signing backend here too.
 #
 # ORDER MATTERS (same reason as package.ps1): the exes are signed FIRST, then the
 # MSI is built embedding the signed files, then the MSI is signed. The runner's
@@ -64,7 +68,14 @@ for f in reelbolt-runner.exe reelbolt-runner-desktop.exe ffmpeg.exe ffprobe.exe 
 done
 for t in wixl msibuild msiinfo osslsigncode; do command -v "$t" >/dev/null 2>&1 || { echo "package.sh: $t is not on PATH (use the toolchain container)" >&2; exit 1; }; done
 
+if [ "${RUNNER_UNSIGNED_UPDATE:-}" = 1 ] && [ "$signing" != none ]; then
+	echo "package.sh: RUNNER_UNSIGNED_UPDATE=1 cannot be combined with --signing $signing" >&2
+	exit 2
+fi
 name="reelbolt-runner-$version-windows-amd64"
+if [ "$signing" = none ]; then
+	name="$name-unsigned"
+fi
 upgrade_code=${UPGRADE_CODE:-6C1E4E4B-4B2E-4C31-9E4B-1E0C9C2F0C21}
 tmp=$(mktemp -d)
 chmod 0700 "$tmp"
@@ -179,7 +190,7 @@ cp "$dist/reelbolt-runner.exe" "$out/$name.exe"
 echo "package.sh: $out/$name.exe (raw daemon: the manifest exe payload)"
 
 if [ "$signing" = none ]; then
-	echo "package.sh: NOT SIGNED - no signing backend was selected. This output must not be published to a channel."
+	echo "package.sh: NOT SIGNED - no signing backend was selected; $name.msi and $name.exe carry no Authenticode signature (SmartScreen will warn). Publish them only as an explicitly unsigned release."
 	[ -z "${GITHUB_OUTPUT:-}" ] || echo "signed=false" >>"$GITHUB_OUTPUT"
 else
 	[ -z "${GITHUB_OUTPUT:-}" ] || echo "signed=true" >>"$GITHUB_OUTPUT"

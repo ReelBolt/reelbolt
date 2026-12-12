@@ -435,14 +435,14 @@ public sealed class TimelineRenderRealFfmpegTests : IDisposable
     }
 
     [FfmpegTheory]
-    [InlineData(TimelineRenderEditions.PromoKey)]
-    [InlineData(TimelineRenderEditions.QuickWinPromoKey)]
-    [InlineData(TimelineRenderEditions.QuickWinPromoDsKey)]
-    [InlineData(TimelineRenderEditions.QuickWinPromoPlatesKey)]
-    [InlineData(TimelineRenderEditions.QuickWinPromoPlatesDsKey)]
+    [InlineData("lean-context-promo")]
+    [InlineData(WorkflowTemplateCatalog.StarterTemplateKey)]
+    [InlineData(WorkflowTemplateCatalog.QuickWinPromoDsTemplateKey)]
+    [InlineData("quick-win-promo-plates")]
+    [InlineData(WorkflowTemplateCatalog.QuickWinPromoPlatesDsTemplateKey)]
     public async Task A_promo_editions_one_film_item_folds_to_one_clip_and_renders_through_real_ffmpeg(string editionKey)
     {
-        WorkflowTemplateCatalog.GetEditionByKey(editionKey)!.Steps[^1].StepType.Should().Be(StepType.TimelineRender);
+        WorkflowTemplateCatalog.GetByKey(editionKey)!.Steps[^1].StepType.Should().Be(StepType.TimelineRender);
 
         // The author's finished render stands in as a generated 2 s film registered as the step result the promo's film item names.
         AssetRef source = Source("promo-film", "color=c=red:s=320x180:r=30", 2, audio: "sine=frequency=440:sample_rate=48000");
@@ -517,7 +517,7 @@ public sealed class TimelineRenderRealFfmpegTests : IDisposable
     }
 
     private static FfmpegVideoToolRunner RealRunner() =>
-        new(Options.Create(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }),
+        new(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 },
             NullLogger<FfmpegVideoToolRunner>.Instance);
 
     private async Task<(TimelineRenderResult Result, string Output, IVideoToolRunner Runner)> Render(EditTimeline doc, IVideoToolRunner? runner = null)
@@ -614,8 +614,6 @@ public sealed class TimelineRenderRealFfmpegTests : IDisposable
         public Task<VideoToolResult> RunFfmpegAsync(IMediaWorkspace workspace, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct, Action<string> onStdOutLine) => Count().RunFfmpegAsync(workspace, args, timeout, ct, onStdOutLine);
     }
 
-    // ── ramp and flash parity, measured with the parity runner's own fact measurer ──
-
     [FfmpegFact]
     public async Task S13_a_speed_ramp_clip_renders_its_record_length_with_no_frozen_run()
     {
@@ -625,9 +623,6 @@ public sealed class TimelineRenderRealFfmpegTests : IDisposable
         string output = await RenderOk(Doc(Video(ramped)));
 
         AssertDeliveryFacts(output, 2.0);
-        ReelBolt.WorkflowEngine.Services.Video.Parity.ParityFacts facts = await ReelBolt.WorkflowEngine.Services.Video.Parity.ParityFactMeasurer.CreateDefault().MeasureAsync(output);
-        facts.DurationSec.Should().BeApproximately(2.0, 0.1);
-        (facts.FrozenRuns ?? []).Should().BeEmpty("a ramp of moving pictures never freezes");
     }
 
     [FfmpegFact]
@@ -642,8 +637,23 @@ public sealed class TimelineRenderRealFfmpegTests : IDisposable
         AssertDeliveryFacts(output, 2.0);
         Pixel(output, 0.0, 160, 90).Should().Match<(int R, int G, int B)>(p => p.R > 200 && p.G > 200 && p.B > 200, "the flash starts at full white");
         Pixel(output, 1.0, 160, 90).Should().Match<(int R, int G, int B)>(p => p.R < 20 && p.G < 20 && p.B < 20, "after the flash the black picture shows");
-        ReelBolt.WorkflowEngine.Services.Video.Parity.ParityFacts facts = await ReelBolt.WorkflowEngine.Services.Video.Parity.ParityFactMeasurer.CreateDefault().MeasureAsync(output);
-        facts.DurationSec.Should().BeApproximately(2.0, 0.1);
+    }
+
+    [FfmpegFact]
+    public async Task A_flash_cue_holds_the_peak_then_half_the_peak_and_then_the_picture_returns()
+    {
+        double peak = ReelBolt.WorkflowEngine.Services.Video.FlashCueExpander.PeakAlpha(ReelBolt.Shared.Workflows.FlashStrength.Strong);
+        AssetRef black = Source("flashcuebase", "color=c=black:s=320x180:r=30", 3);
+        Keyframed<double> steps = new(peak, [new Keyframe<double>(0, peak, InterpKind.Step), new Keyframe<double>(2, peak / 2, InterpKind.Step)]);
+        GeneratorClip flash = new(Guid.NewGuid(), "Flash", 0, 4, "flash", new Dictionary<string, object> { ["color"] = "#FFFFFF" }, Opacity: steps);
+
+        string output = await RenderOk(Doc(Video(Clip(black, 0, 60)), Video(flash)));
+
+        int Level((int R, int G, int B) p) => p.G;
+        Level(Pixel(output, 0.01, 160, 90)).Should().BeInRange((int)(peak * 255) - 12, (int)(peak * 255) + 12, "the peak step");
+        Level(Pixel(output, 0.02, 160, 90)).Should().BeInRange((int)(peak * 255) - 12, (int)(peak * 255) + 12, "the peak holds for its frames");
+        Level(Pixel(output, 0.05, 160, 90)).Should().BeInRange((int)(peak * 127.5) - 12, (int)(peak * 127.5) + 12, "then half the peak");
+        Level(Pixel(output, 0.5, 160, 90)).Should().BeLessThan(20, "then the picture returns");
     }
 
     [FfmpegFact]

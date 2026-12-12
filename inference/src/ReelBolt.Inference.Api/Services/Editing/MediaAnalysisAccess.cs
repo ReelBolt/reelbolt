@@ -314,13 +314,15 @@ public static class MediaAnalysisAccess
         ILogger? logger,
         CancellationToken ct,
         int? heldCalls = null,
-        ShotCaptionPricing? captionPricing = null)
+        ShotCaptionPricing? captionPricing = null,
+        TimeProvider? time = null)
     {
         if (fresh.Count == 0) return true;
+        DateTime now = (time ?? TimeProvider.System).GetUtcNow().UtcDateTime;
 
         if (OpenBetaQuota.ConfiguredComputeSecondsPerDay > 0
             && OpenBetaQuota.CheckCompute(
-                await OpenBetaQuota.ComputeSecondsTodayAsync(db.UsageEvents.AsNoTracking(), organizationId, DateTime.UtcNow, ct),
+                await OpenBetaQuota.ComputeSecondsTodayAsync(db.UsageEvents.AsNoTracking(), organizationId, now, ct),
                 OpenBetaQuota.ConfiguredComputeSecondsPerDay) is not null)
         {
             logger?.LogInformation("Media analysis not queued: organization {OrganizationId} used its daily compute allowance", organizationId);
@@ -344,7 +346,7 @@ public static class MediaAnalysisAccess
             {
                 row.State = MediaAnalysisStates.Failed;
                 row.Reason = QueueFailedMessage;
-                row.UpdatedAt = DateTime.UtcNow;
+                row.UpdatedAt = now;
                 row.HoldSettled = true;
                 states[row.Kind] = new MediaAnalysisKindState(row.State, row.Reason, requestId, row.UpdatedAt, null);
             }

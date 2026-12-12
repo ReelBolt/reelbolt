@@ -29,7 +29,7 @@ namespace ReelBolt.WorkflowEngine.Tests.Billing;
 
 /// <summary>
 /// SEC-RR-01: a run's chosen output resolution scales the credit hold of every step that renders
-/// the output — VideoCompile, Revise, and an Agent granted <c>SandboxRender</c> (the Author) — by
+/// the output — the render plan, Revise, and an Agent granted <c>SandboxRender</c> (the Author) — by
 /// <c>OutputResolution.PixelFactor</c> when above 1, never shrinking it. The API's execute preflight
 /// (<see cref="WorkflowCostEstimator"/>) and the engine's per-step hold
 /// (<see cref="WorkflowExecutorService.ResolveStepReserveMillisAsync"/>) must agree on the same run,
@@ -63,7 +63,7 @@ public sealed class ResolutionHoldParityTests
     [
         new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.Agent, AgentDefinitionId = Author.Id, AgentDefinition = Author },
         new() { Id = Guid.NewGuid(), StepOrder = 2, StepType = StepType.Revise, AgentDefinitionId = Reviser.Id, AgentDefinition = Reviser },
-        new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.VideoCompile, AgentDefinitionId = Director.Id, AgentDefinition = Director },
+        new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.TimelineRender, AgentDefinitionId = Director.Id, AgentDefinition = Director },
         new() { Id = Guid.NewGuid(), StepOrder = 4, StepType = StepType.Agent, AgentDefinitionId = Director.Id, AgentDefinition = Director }
     ];
 
@@ -147,7 +147,7 @@ public sealed class ResolutionHoldParityTests
         WorkflowStep[] steps =
         [
             new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.Agent, AgentDefinitionId = Author.Id, AgentDefinition = Author },
-            new() { Id = Guid.NewGuid(), StepOrder = 2, StepType = StepType.VideoCompile, AgentDefinitionId = Director.Id, AgentDefinition = Director }
+            new() { Id = Guid.NewGuid(), StepOrder = 2, StepType = StepType.TimelineRender, AgentDefinitionId = Director.Id, AgentDefinition = Director }
         ];
         RunHoldPlan plan = Plan(steps);
         plan.UsedFallback.Should().BeFalse();
@@ -200,7 +200,7 @@ public sealed class ResolutionHoldParityTests
     [Fact]
     public async Task A_4k_compile_shows_its_whole_range_four_times_higher_and_a_720p_one_lower_but_holds_no_less()
     {
-        WorkflowStep[] steps = [new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.VideoCompile, AgentDefinitionId = Director.Id, AgentDefinition = Director }];
+        WorkflowStep[] steps = [new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.TimelineRender, AgentDefinitionId = Director.Id, AgentDefinition = Director }];
         using InferenceApiDbContext db = NewDb();
         WorkflowCostEstimator api = ApiEstimator(db);
 
@@ -266,7 +266,7 @@ public sealed class ResolutionHoldParityTests
     [
         (StepType.Agent, Author.Id, 50_000, 300_000),
         (StepType.Revise, Reviser.Id, 30_000, 50_000),
-        (StepType.VideoCompile, Director.Id, 10_000, 60_000),
+        (StepType.TimelineRender, Director.Id, 10_000, 60_000),
         (StepType.Agent, Director.Id, 8_000, 20_000),
         (StepType.TimelineRender, Guid.Empty, 10_000, 30_000)
     ];
@@ -473,7 +473,7 @@ public sealed class ResolutionHoldParityTests
         (StepType Type, Guid Agent, int? Resolution, long Credits)[] directorAuto =
             [.. Enumerable.Repeat((StepType.Agent, Director.Id, (int?)null, 8_000L), 5)];
         (StepType Type, Guid Agent, int? Resolution, long Credits)[] compile4K =
-            [.. uhd.Select(c => (StepType.VideoCompile, Director.Id, (int?)2160, c))];
+            [.. uhd.Select(c => (StepType.TimelineRender, Director.Id, (int?)2160, c))];
         (StepType Type, Guid Agent, int? Resolution, long Credits)[] samples = [.. directorAuto, .. compile4K];
 
         Guid seed = Guid.NewGuid();
@@ -483,7 +483,7 @@ public sealed class ResolutionHoldParityTests
         WorkflowStep[] steps =
         [
             new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.Agent, AgentDefinitionId = Author.Id, AgentDefinition = Author },
-            new() { Id = Guid.NewGuid(), StepOrder = 2, StepType = StepType.VideoCompile, AgentDefinitionId = Director.Id, AgentDefinition = Director },
+            new() { Id = Guid.NewGuid(), StepOrder = 2, StepType = StepType.TimelineRender, AgentDefinitionId = Director.Id, AgentDefinition = Director },
             new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.Agent, AgentDefinitionId = Director.Id, AgentDefinition = Director },
             new() { Id = Guid.NewGuid(), StepOrder = 4, StepType = StepType.TimelineRender }
         ];

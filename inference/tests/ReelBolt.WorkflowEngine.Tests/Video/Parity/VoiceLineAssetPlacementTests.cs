@@ -128,24 +128,24 @@ public class VoiceLineAssetPlacementTests
     {
         ShadowTimelineOutcome shadow = new(0, [new TimelineActionDrop("a", TimelineDropReason.VoiceLineUnregistered), new TimelineActionDrop("b", TimelineDropReason.VoiceLineUnregistered)], 0, []);
 
-        string message = VideoCompileStepExecutor.ShadowFailureMessage(shadow);
+        string message = RunTimelinePlanner.ShadowFailureMessage(shadow);
 
         message.Should().Contain("2 narration lines of this edit could not be placed");
         message.Should().NotContain("part(s)", "a narration gap is not a part of the customer's edit");
         message.Should().NotContain("Remove or change", "the line's recording is our gap, not the customer's edit");
         message.Should().Contain("our side");
-        VideoCompileStepExecutor.ShadowFailureCode(shadow).Should().Be("NARRATION_LINE_NOT_PLACED");
+        RunTimelinePlanner.ShadowFailureCode(shadow).Should().Be("NARRATION_LINE_NOT_PLACED");
     }
 
     [Fact]
     public void A_narration_gap_beside_another_drop_is_not_counted_and_never_asks_for_an_edit()
     {
-        ShadowTimelineOutcome shadow = new(0, [new TimelineActionDrop("a", TimelineDropReason.VoiceLineUnregistered), new TimelineActionDrop("b", TimelineDropReason.SeamNotPlaced)], 0, []);
+        ShadowTimelineOutcome shadow = new(0, [new TimelineActionDrop("a", TimelineDropReason.VoiceLineUnregistered), new TimelineActionDrop("b", TimelineDropReason.TransitionUnplaceable)], 0, []);
 
-        string message = VideoCompileStepExecutor.ShadowFailureMessage(shadow);
+        string message = RunTimelinePlanner.ShadowFailureMessage(shadow);
 
         message.Should().StartWith("1 part(s) of this edit", "the narration line is not counted among the customer's parts");
-        message.Should().Contain("a transition between two clips that cannot be made yet");
+        message.Should().Contain("a transition that does not fit between its two clips");
         message.Should().Contain("1 narration line of this edit could not be placed");
         message.Should().Contain("is a gap on our side");
         message.Should().NotContain("Remove or change", "the narration gap must never be read as the customer's edit to fix");
@@ -211,8 +211,8 @@ public class VoiceLineAssetPlacementTests
         Run run = await CompileAsync(registrar, execution, db);
 
         run.Result.Status.Should().Be(StepStatus.Completed, because: run.Result.ErrorDetails ?? run.Result.Output);
-        run.Folded!.Tracks.SelectMany(t => t.Items).OfType<MediaClip>().Should()
-            .Contain(c => c.AssetRef.ProjectFileId == published, "the line plays the project file the Voiceover step published");
+        RunTimelineVoiceMix.Read(run.Result.Output)!.Lines.Single(l => l.LineId == "vo0").FileId
+            .Should().Be(published, "the line plays the project file the Voiceover step published");
         registrar.Lines.Should().BeEquivalentTo(["vo1"], "only a line with no published file is registered again");
     }
 
@@ -251,7 +251,7 @@ public class VoiceLineAssetPlacementTests
         mix.Lines.Single(l => l.LineId == "vo1").Voice.Should().Be(RunTimelineVoiceMix.LibraryVoice);
     }
 
-    private sealed record Run(StepExecutionResult Result, EditTimeline? Folded);
+    private sealed record Run(StepExecutionResult Result);
 
     private static async Task<Run> CompileAsync(IVoiceLineFiles registrar, Guid? executionId = null, WorkflowEngineDbContext? db = null, string? voiceover = null)
     {
@@ -262,18 +262,18 @@ public class VoiceLineAssetPlacementTests
         workspace.Setup(w => w.DownloadStorageKeyToFileAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns<Guid, string, string, CancellationToken>((_, key, destination, _) =>
             {
-                if (key == VideoCompileReelFeatureTests.AnalysisKey) File.WriteAllText(destination, artifactJson);
+                if (key == RunTimelineReelFeatureTests.AnalysisKey) File.WriteAllText(destination, artifactJson);
                 else File.WriteAllBytes(destination, [0x00, 0x01]);
                 return Task.CompletedTask;
             });
         workspace.Setup(w => w.UploadArtifactAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string>()))
             .ReturnsAsync("projects/p/agentFiles/video-analysis/e/step-2-analysis.json");
 
-        VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
-        VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
+        RunTimelinePlanner.ResetDrawtextAvailabilityCacheForTests();
+        RunTimelinePlanner.ResetAmixNormalizeCacheForTests();
         ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
-        VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
-        VideoCompileStepExecutor.ResetXfadeAvailabilityCacheForTests();
+        RunTimelinePlanner.ResetColorGradeFiltersCacheForTests();
+        RunTimelinePlanner.ResetXfadeAvailabilityCacheForTests();
 
         Mock<IVideoToolRunner> toolRunner = new();
         toolRunner.Setup(t => t.RunFfmpegAsync(It.Is<IReadOnlyList<string>>(a => a.Contains("-filters")), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
@@ -289,11 +289,9 @@ public class VoiceLineAssetPlacementTests
         mediaProbe.Setup(p => p.ProbeAsync(It.IsAny<IMediaWorkspace>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new MediaProbeResult(2, 0, 1, 0, 0, null, "pcm_s16le", 48000));
 
-        ShadowAnchorsRegistry registry = new();
-        FoldingWriter writer = new(registry);
+        CommittingWriter writer = new();
         Mock<IServiceProvider> provider = new();
         provider.Setup(p => p.GetService(typeof(IRunTimelineWriter))).Returns(writer);
-        provider.Setup(p => p.GetService(typeof(ShadowAnchorsRegistry))).Returns(registry);
         provider.Setup(p => p.GetService(typeof(IVoiceLineFiles))).Returns(registrar);
         if (db is not null) provider.Setup(p => p.GetService(typeof(WorkflowEngineDbContext))).Returns(db);
         Mock<IServiceScope> scope = new();
@@ -308,10 +306,10 @@ public class VoiceLineAssetPlacementTests
             AnalyzeTimeoutSeconds = 60,
             CompileTimeoutSeconds = 120
         });
-        VideoCompileStepExecutor executor = new(toolRunner.Object, mediaProbe.Object, workspace.Object, scopeFactory.Object, editingOptions,
-            NullLogger<VideoCompileStepExecutor>.Instance);
+        RunTimelinePlanner executor = new(toolRunner.Object, mediaProbe.Object, workspace.Object, scopeFactory.Object, editingOptions,
+            NullLogger<RunTimelinePlanner>.Instance);
 
-        VideoCompileStepConfig config = new VideoCompileStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2), AnalysisStepOrder: 2) with
+        RunTimelineStepConfig config = new RunTimelineStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2), AnalysisStepOrder: 2) with
         {
             KeepWholeSources = true,
             EnableVoiceover = true,
@@ -323,7 +321,7 @@ public class VoiceLineAssetPlacementTests
             ShadowTimeline = true,
             ShadowOnly = true
         };
-        WorkflowStep step = new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.VideoCompile, VideoCompileConfigJson = JsonSerializer.Serialize(config, ConfigOptions) };
+        WorkflowStep step = new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.VideoCompile, PlanConfigJson = JsonSerializer.Serialize(config, ConfigOptions) };
         WorkflowStep analyze = new() { Id = Guid.NewGuid(), StepOrder = 2, StepType = StepType.VideoAnalyze };
         WorkflowStep render = new() { Id = Guid.NewGuid(), StepOrder = 9, StepType = StepType.TimelineRender, TimelineRenderConfigJson = $"{{\"{RunTimelineConfigKeys.UseRunTimeline}\":true}}" };
         StepExecutionContext context = new()
@@ -335,7 +333,7 @@ public class VoiceLineAssetPlacementTests
             StepOutputHistory =
             [
                 new(1, "Voiceover", voiceover ?? VoiceoverJson()),
-                new(2, "Analyze", "{}", OutputStorageKey: null, ArtifactStorageKey: VideoCompileReelFeatureTests.AnalysisKey)
+                new(2, "Analyze", "{}", OutputStorageKey: null, ArtifactStorageKey: RunTimelineReelFeatureTests.AnalysisKey)
             ],
             CurrentStepIndex = 2,
             IterationCount = 0,
@@ -343,30 +341,16 @@ public class VoiceLineAssetPlacementTests
             CancellationToken = CancellationToken.None
         };
         context.ProgressReporter = (_, _, _, _, _, _) => Task.CompletedTask;
-        return new Run(await executor.ExecuteAsync(context), writer.Folded);
+        return new Run(await executor.PlanAsync(context));
     }
 
-    private sealed class FoldingWriter(ShadowAnchorsRegistry registry) : IRunTimelineWriter
+    private sealed class CommittingWriter : IRunTimelineWriter
     {
-        public string? Seed { get; private set; }
-        public EditTimeline? Folded { get; private set; }
+        public Task<RunTimelineHead> EnsureAsync(Guid executionId, string seedDocumentJson, CancellationToken ct) =>
+            Task.FromResult(new RunTimelineHead(executionId, ProjectId, 0, 1, seedDocumentJson));
 
-        public Task<RunTimelineHead> EnsureAsync(Guid executionId, string seedDocumentJson, CancellationToken ct)
-        {
-            Seed = seedDocumentJson;
-            return Task.FromResult(new RunTimelineHead(executionId, ProjectId, 0, 1, seedDocumentJson));
-        }
-
-        public Task<TimelineCommitResult> CommitAsync(TimelineCommitRequest request, CancellationToken ct)
-        {
-            EditTimeline seed = JsonSerializer.Deserialize<EditTimeline>(Seed!, EditTimelineJson.Options)!;
-            ITimelineAnchors anchors = registry.Get(request.ExecutionId) ?? new NoTimelineAnchors();
-            TimelineBatch batch = new(Guid.NewGuid(), request.ExecutionId, request.StepResultId, null, null, null, null, null,
-                TimelineBatchMode.Replace, 0, 1, 1, 0, request.Actions);
-            TimelineFoldResult folded = new TimelineFold(new TimelinePrimitives(), anchors).Fold(seed, [batch]);
-            Folded = folded.Document;
-            return Task.FromResult(new TimelineCommitResult(true, TimelineItemKeys.KeysFor(request.Actions), folded.Dropped, 1));
-        }
+        public Task<TimelineCommitResult> CommitAsync(TimelineCommitRequest request, CancellationToken ct) =>
+            Task.FromResult(new TimelineCommitResult(true, TimelineItemKeys.KeysFor(request.Actions), [], 1));
 
         public Task<TimelineSupersedeResult> SupersedeAsync(Guid executionId, Guid stepResultId, CancellationToken ct) =>
             Task.FromResult(new TimelineSupersedeResult(TimelineSupersedeOutcome.NothingToSupersede, 0, 0));

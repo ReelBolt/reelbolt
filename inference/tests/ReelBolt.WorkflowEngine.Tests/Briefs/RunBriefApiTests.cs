@@ -729,7 +729,7 @@ public class RunBriefApiTests
     private static WorkflowCostEstimateResponse Value(ActionResult<WorkflowCostEstimateResponse> result)
         => (WorkflowCostEstimateResponse)((OkObjectResult)result.Result!).Value!;
 
-    /// <summary>A project with an Author agent step and a VideoCompile step, a funded account, and the plan's gate.</summary>
+    /// <summary>A project with an Author agent step and a render plan step, a funded account, and the plan's gate.</summary>
     private static async Task<Harness> HarnessAsync(InferenceApiDbContext db, OrganizationEntitlementSet plan, long balanceMillis = 100_000_000)
     {
         Guid owner = Guid.NewGuid();

@@ -22,7 +22,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// </summary>
 public class VfrSyncTests(Xunit.Abstractions.ITestOutputHelper output)
 {
-    private static VideoCompileStepExecutor.ResolvedSpan Span(double s, double e) => new(s, e, s, e, 0, 0);
+    private static ResolvedSpan Span(double s, double e) => new(s, e, s, e, 0, 0);
 
     [Theory]
     [InlineData(30000, 1001, "30000/1001")]
@@ -39,7 +39,7 @@ public class VfrSyncTests(Xunit.Abstractions.ITestOutputHelper output)
     [Fact]
     public void Select_cut_normalizes_before_the_cut_and_bounds_the_hold()
     {
-        VideoCompileStepExecutor.BuildSelectCutFilter([Span(1, 3), Span(20, 23)], "30000/1001")
+        RunTimelinePlanner.BuildSelectCutFilter([Span(1, 3), Span(20, 23)], "30000/1001")
             .Should().Be("fps=30000/1001:start_time=0,tpad=stop=-1:stop_mode=clone,trim=end=23.066733," +
                          "select='gte(t,1)*lt(t,3)+gte(t,20)*lt(t,23)',setpts=N/FRAME_RATE/TB");
     }
@@ -47,9 +47,9 @@ public class VfrSyncTests(Xunit.Abstractions.ITestOutputHelper output)
     [Fact]
     public void Select_cut_without_a_usable_rate_is_todays_filter_and_tone_map_still_follows()
     {
-        VideoCompileStepExecutor.BuildSelectCutFilter([Span(1, 3)], null)
+        RunTimelinePlanner.BuildSelectCutFilter([Span(1, 3)], null)
             .Should().Be("select='gte(t,1)*lt(t,3)',setpts=N/FRAME_RATE/TB");
-        string hdr = VideoCompileStepExecutor.BuildSelectCutFilter([Span(1, 3)], "60/1") + "," + HdrToneMap.Filter("HLG");
+        string hdr = RunTimelinePlanner.BuildSelectCutFilter([Span(1, 3)], "60/1") + "," + HdrToneMap.Filter("HLG");
         hdr.Should().StartWith("fps=60/1:start_time=0,tpad=stop=-1:stop_mode=clone,trim=end=3.033333,select=").And.Contain("setpts=N/FRAME_RATE/TB,");
     }
 
@@ -119,9 +119,9 @@ public class VfrSyncTests(Xunit.Abstractions.ITestOutputHelper output)
 
                     foreach ((string name, (double S, double E)[] plan) in spanSets)
                     {
-                        List<VideoCompileStepExecutor.ResolvedSpan> spans = plan.Select(p => Span(p.S, p.E)).ToList();
-                        string plain = $"select='{VideoCompileStepExecutor.BetweenTermsOf(spans)}',setpts=N/FRAME_RATE/TB";
-                        string normalized = VideoCompileStepExecutor.BuildSelectCutFilter(spans, rate);
+                        List<ResolvedSpan> spans = plan.Select(p => Span(p.S, p.E)).ToList();
+                        string plain = $"select='{RunTimelinePlanner.BetweenTermsOf(spans)}',setpts=N/FRAME_RATE/TB";
+                        string normalized = RunTimelinePlanner.BuildSelectCutFilter(spans, rate);
                         string[] digests = new string[2];
                         foreach ((string label, string filter) in new[] { ("plain", plain), ("normalized", normalized) })
                         {
@@ -176,7 +176,7 @@ public class VfrSyncTests(Xunit.Abstractions.ITestOutputHelper output)
             string audioSrc = Path.Combine(dir, "a.wav");
             Run($"-f lavfi -i \"aevalsrc='sin(2*PI*1000*t)*({m})':s=48000:d=30\" \"{audioSrc}\"");
             var spans = Plan.Select(p => Span(p.S, p.E)).ToList();
-            string terms = VideoCompileStepExecutor.BetweenTermsOf(spans);
+            string terms = RunTimelinePlanner.BetweenTermsOf(spans);
             var report = new List<string>();
             bool oldFilterWasWrong = false;
             foreach ((string name, string sel, bool gap) in variants)
@@ -189,7 +189,7 @@ public class VfrSyncTests(Xunit.Abstractions.ITestOutputHelper output)
 
                 foreach (bool fixedFilter in new[] { false, true })
                 {
-                    string vf = VideoCompileStepExecutor.BuildSelectCutFilter(spans, fixedFilter ? "30/1" : null);
+                    string vf = RunTimelinePlanner.BuildSelectCutFilter(spans, fixedFilter ? "30/1" : null);
                     string output = Path.Combine(dir, $"{name}-{(fixedFilter ? "new" : "old")}.mp4");
                     Run($"-i \"{src}\" -filter_complex \"[0:v]{vf}[v];[0:a]aselect='{terms}',asetpts=N/SR/TB[a]\" -map [v] -map [a] " +
                         $"-c:v libx264 -preset ultrafast -c:a aac \"{output}\"", allowFailure: !fixedFilter);

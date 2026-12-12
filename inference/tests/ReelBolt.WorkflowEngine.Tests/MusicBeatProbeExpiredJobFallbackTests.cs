@@ -68,7 +68,7 @@ public class MusicBeatProbeExpiredJobFallbackTests
                 computeOptions: Options.Create(compute), time: time);
 
             MediaWorkspaceOpenResult opened = await factory.OpenAsync(new MediaWorkspaceRequest(
-                Execution, Org, Project, Step, 3, RunnerJobType.VideoCompile, "video.compile:3"));
+                Execution, Org, Project, Step, 3, RunnerJobType.MediaProcess, "video.compile:3"));
             opened.Refused.Should().BeFalse();
             await using MediaWorkspaceLease lease = opened.Lease!;
             lease.Workspace.Should().BeOfType<LocalMediaWorkspace>("the expired job falls back to a Local workspace, not a dead remote one");

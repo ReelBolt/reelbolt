@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using ReelBolt.Shared.Workflows;
 
 namespace ReelBolt.WorkflowEngine.Services.Video;
 
@@ -9,6 +10,24 @@ namespace ReelBolt.WorkflowEngine.Services.Video;
 /// </summary>
 public static class LoudnessExplanation
 {
+    public const string SetAtRenderReason = "set_at_render";
+
+    /// <summary>The loudness node of a plan that does not encode: the target and its levels, with the sentence saying the render sets it.</summary>
+    public static JsonObject PlannedNode(ProgramLoudness loudness, bool implicitTarget)
+    {
+        var node = new JsonObject { ["target"] = loudness.ToString(), ["applied"] = false, ["reason"] = SetAtRenderReason };
+        if (LoudnessNormalizer.Target(loudness) is { } target)
+        {
+            node["targetLufs"] = target.Lufs;
+            node["targetTruePeak"] = target.TruePeak;
+        }
+
+        if (implicitTarget)
+            node["implicit"] = true;
+        Annotate(node);
+        return node;
+    }
+
     public static void Annotate(JsonObject node)
     {
         if (Build(node) is { } text)
@@ -40,6 +59,9 @@ public static class LoudnessExplanation
                 : "";
             return $"Measured {Fmt(measured, "0.0")} LUFS, {change}{peak}.";
         }
+
+        if (Str(node, "reason") == SetAtRenderReason)
+            return $"The {target} target of {Fmt(targetLufs, "0.#")} LUFS is set when the film is rendered.";
 
         string why = Str(node, "reason") switch
         {

@@ -313,7 +313,7 @@ public class AppInputRunGateTests
             StepOrder = 3,
             StepType = StepType.VideoCompile,
             AgentDefinitionId = Guid.NewGuid(),
-            VideoCompileConfigJson = """{"mode":"Reencode"}"""
+            PlanConfigJson = """{"mode":"Reencode"}"""
         };
         WorkflowStep[] steps = [Branch(1, "input.track", "2", "3"), analyze, compile];
 

@@ -113,7 +113,7 @@ const replayHistory = () => history({
     steps: [
       { stepOrder: 5, label: 'Analyze the film', stepType: 'VideoAnalyze', keepCut: 'Run', reEdit: 'Run' },
       { stepOrder: 6, label: 'Edit room deliberation', stepType: 'EditRoom', keepCut: 'KeepIfCompatible', reEdit: 'Run' },
-      { stepOrder: 7, label: 'Compile the final cut', stepType: 'VideoCompile', keepCut: 'Run', reEdit: 'Run' },
+      { stepOrder: 7, label: 'Compile the final cut', stepType: 'TimelineRender', keepCut: 'Run', reEdit: 'Run' },
     ],
     keepCutEstimate: { billingEnabled: true, lowCredits: 5, highCredits: 12, requiredCredits: 12, balanceCredits: 100, affordable: true },
     reEditEstimate: { billingEnabled: true, lowCredits: 9, highCredits: 12, requiredCredits: 12, balanceCredits: 100, affordable: true },

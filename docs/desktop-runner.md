@@ -38,7 +38,7 @@ The packages, and what each owns:
 | `internal/daemon` | the daemon: build executors from the capability probe, the governor, the auto-update loop, the SIGTERM/SIGINT drain sequence, the control channel that turns a gateway `drain` into a local pause/resume. |
 | `internal/governor` | when this machine does **not** work: the `[schedule]` policy, an explicit pause, and the `[limits]` a job runs under. `status` names the reason; see below. |
 | `internal/runtime` + `internal/runtimeimage` | the container runtime probe (Docker 24+, Podman 5+, a live-probed `--internal` no-egress network) and the pinned runtime image. The image reference is a digest when the release pipeline has published one; otherwise `--runtime-image`, `runner.json`, then `REELBOLT_RUNTIME_IMAGE`. Only a pinned digest is advertised in `capabilities.runtimeImageDigest`, and the gateway refuses a job whose `requires.runtimeImageDigest` differs. |
-| `internal/caps` | the capability document the gateway routes on: container kind/mode, job types, ffmpeg version, fontset, max output bytes. A machine with no container runtime advertises `video.compile` and `video.analyze.extract` only; `remotion.workspace-session` needs a verified runtime. |
+| `internal/caps` | the capability document the gateway routes on: container kind/mode, job types, ffmpeg version, fontset, max output bytes. A machine with no container runtime advertises `media.process` and `video.analyze.extract` only; `remotion.workspace-session` needs a verified runtime. |
 | `internal/update` | the signed auto-update: manifest format, the Ed25519 verification, the rollout rule, the install/rollback. Its own README is the contract. |
 | `internal/ui` | everything the tray and the window say: the view, the menu, the actions, the first-run pairing wizard, the local API routes (`/view`, `/menu`, `/do`, `/settings`, `/pairing`), autostart, the single-instance lock. Plain Go, unit-tested, so a tray whose contents were decided in the Wails host could not disagree with the window. |
 | `internal/foldersync` | computer folder sync: the link list, the fsnotify watcher, the local hash index, the manifest reconciliation and the status document. Explained in [local-folder-sync.md](local-folder-sync.md). |
@@ -224,7 +224,12 @@ Nothing is installed that was not verified first, in this order: the compiled-in
 Ed25519 release key over the manifest (two slots, `current` and `next`, staged
 by `ldflags` at release-build time), the SHA-256 and exact byte length of the
 artifact, the operating system's own signature on Windows, and a re-hash of the
-staged file at the moment of the swap. A download is written to a `.part` file
+staged file at the moment of the swap. A Windows release published without a
+code-signing certificate is built with a link-time option that skips only the
+operating-system signature step; the manifest signature and the SHA-256 stay
+mandatory, the option cannot be switched on at run time, and `version` and
+`status` print `authenticode: skipped (unsigned release build)` when it is on
+(`runner/build/README.md`, "Windows code signing"). A download is written to a `.part` file
 and renamed into place only when complete and correct.
 
 **This tree holds no release key.** Both slots are empty in every build made

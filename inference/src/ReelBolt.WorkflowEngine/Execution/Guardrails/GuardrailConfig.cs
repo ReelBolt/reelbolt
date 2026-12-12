@@ -45,6 +45,20 @@ public sealed record GuardrailHardRule
 }
 
 /// <summary>
+/// Limits on the screeners' own model calls. A cap of zero or less (the default) counts nothing and
+/// changes nothing.
+/// </summary>
+public sealed class GuardrailScreenerLimits
+{
+    /// <summary>
+    /// Model calls the screeners may make per organization per UTC day (env
+    /// <c>GUARDRAIL_SCREENER_MAX_CALLS_PER_ORG_PER_DAY</c>). Past it the model check is skipped and the
+    /// call is allowed; hard rules still run first. Zero or less turns the cap off.
+    /// </summary>
+    public int MaxModelCallsPerOrganizationPerDay { get; set; }
+}
+
+/// <summary>
 /// Options bound from configuration section <see cref="SectionName"/> (<c>WorkflowEngine:Guardrails</c>).
 /// Deliberately small: two knobs and the optional hard-rule denylist.
 /// </summary>
@@ -72,6 +86,9 @@ public sealed class GuardrailConfig
     /// turn every screen into a question about nothing.
     /// </summary>
     public int StateMaxChars { get; set; } = DefaultStateMaxChars;
+
+    /// <summary>Daily limits on the screeners' model calls; off by default.</summary>
+    public GuardrailScreenerLimits Screener { get; set; } = new();
 
     /// <summary>Deterministic denylist entries. Empty (the default) ⇒ no hard rules.</summary>
     public List<GuardrailHardRule> HardRules { get; set; } = [];

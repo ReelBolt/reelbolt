@@ -31,16 +31,16 @@ public class WorkflowLintCatalogTests(ITestOutputHelper output)
         // Effects on a clip: the object-finding analyses (blur at step 3, follow at step 6) ship with the same switch OFF.
         ("effects-on-a-clip", "WL015", 3),
         ("effects-on-a-clip", "WL015", 6),
-        (VideoAppTemplates.EffectsOnAClipTimelineKey, "WL015", 3),
-        (VideoAppTemplates.EffectsOnAClipTimelineKey, "WL015", 7)
+        (VideoAppTemplates.EffectsOnAClipKey, "WL015", 3),
+        (VideoAppTemplates.EffectsOnAClipKey, "WL015", 8)
     ];
 
     public static IEnumerable<object[]> Templates() =>
-        WorkflowTemplateCatalog.GetAll().Select(t => t.Key).Concat(TimelineRenderEditions.Keys).Select(k => new object[] { k });
+        WorkflowTemplateCatalog.GetAll().Select(t => t.Key).Select(k => new object[] { k });
 
     /// <summary>A shipped template, or one of the new engine's internal steps lists (linted too, though never listed).</summary>
     private static WorkflowTemplateDefinition Find(string key) =>
-        WorkflowTemplateCatalog.GetAll().SingleOrDefault(t => t.Key == key) ?? WorkflowTemplateCatalog.GetEditionByKey(key)!;
+        WorkflowTemplateCatalog.GetAll().SingleOrDefault(t => t.Key == key) ?? WorkflowTemplateCatalog.GetByKey(key)!;
 
     [Fact]
     public void The_catalog_has_twenty_six_templates_with_the_two_subtitle_ones_and_the_testimonial_recipe()

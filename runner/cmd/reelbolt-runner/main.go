@@ -13,6 +13,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/ReelBolt/reelbolt/runner/internal/update"
 	"log"
 	"os"
 	"path/filepath"
@@ -93,7 +94,7 @@ func main() {
 	case "config":
 		err = cmdConfig(os.Args[2:])
 	case "version", "-version", "--version":
-		fmt.Printf("reelbolt-runner %s\n", Version)
+		fmt.Printf("reelbolt-runner %s\n%s\n", Version, update.AuthenticodeStatus())
 	case "help", "-h", "-help", "--help":
 		fmt.Print(usage)
 	default:

@@ -6,9 +6,10 @@ import { ReactFlowProvider } from '@xyflow/react';
 import type { StepData } from '../WorkflowStepList';
 import { AgentNode } from './AgentNode';
 import { VideoAnalyzeNode } from './VideoAnalyzeNode';
-import { VideoCompileNode } from './VideoCompileNode';
+import { RetiredStepNode } from './RetiredStepNode';
+import { ResolveRunTimelineNode } from './ResolveRunTimelineNode';
+import { RETIRED_COMPILE_STEP_TYPE } from '@/lib/types/workflow';
 import { createDefaultVideoAnalyzeStepConfig } from '../VideoAnalyzeStepConfig';
-import { createDefaultVideoCompileStepConfig } from '../VideoCompileStepConfig';
 import { ThumbnailGenerateNode } from './ThumbnailGenerateNode';
 import { createDefaultThumbnailGenerateStepConfig } from '../ThumbnailGenerateStepConfig';
 import { TimelineRenderNode } from './TimelineRenderNode';
@@ -61,7 +62,7 @@ function makeStep(overrides: Partial<StepData>): StepData {
     conditionExpression: null, loopSourceExpression: null, loopTargetStepOrder: null, maxIterations: 3, minScore: null,
     inputMappingJson: null, agentInputContextMode: null, cacheMode: null, selectedPriorStepOrders: [],
     trueBranchStepOrder: null, falseBranchStepOrder: null, parallelAgentIds: [],
-    extractConfig: null, videoAnalyzeConfig: null, videoCompileConfig: null, videoGenerateConfig: null, voiceoverConfig: null,
+    extractConfig: null, videoAnalyzeConfig: null, videoGenerateConfig: null, voiceoverConfig: null,
     thumbnailGenerateConfig: null,
     ...overrides,
   } as StepData;
@@ -109,7 +110,7 @@ describe('AgentNode', () => {
   });
 });
 
-describe('VideoAnalyzeNode / VideoCompileNode', () => {
+describe('VideoAnalyzeNode', () => {
   it('summarises the analyze step in plain words, without engineer jargon', () => {
     renderNode(VideoAnalyzeNode, makeStep({
       stepType: 'VideoAnalyze',
@@ -132,15 +133,22 @@ describe('VideoAnalyzeNode / VideoCompileNode', () => {
     expect(screen.getByText('No video chosen')).toBeTruthy();
     expect(screen.getByText(/Choose which video to use/)).toBeTruthy();
   });
+});
 
-  it('shows the chosen output format and target length instead of codec settings', () => {
-    renderNode(VideoCompileNode, makeStep({
-      stepType: 'VideoCompile',
-      videoCompileConfig: { ...createDefaultVideoCompileStepConfig(), outputFormat: 'Vertical', targetDurationSec: 15 },
-    }));
-    expect(screen.getByText('Vertical 9:16')).toBeTruthy();
-    expect(screen.getByText('About 15 s')).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/crf|Reencode/i);
+describe('RetiredStepNode', () => {
+  it('shows a stored retired step as one read-only card', () => {
+    renderNode(RetiredStepNode, makeStep({ stepType: RETIRED_COMPILE_STEP_TYPE }));
+    expect(screen.getAllByText('Retired step').length).toBeGreaterThan(0);
+    expect(screen.getByText(/Runs as usual/)).toBeTruthy();
+  });
+});
+
+describe('ResolveRunTimelineNode', () => {
+  it('shows a converted timeline step as one read-only card', () => {
+    renderNode(ResolveRunTimelineNode, makeStep({ stepType: 'ResolveRunTimeline' }));
+    expect(screen.getByText('Timeline step')).toBeTruthy();
+    expect(screen.getByTestId('step-role').textContent).toBe('Builds a timeline from a run');
+    expect(screen.getByText(/Runs as usual/)).toBeTruthy();
   });
 });
 

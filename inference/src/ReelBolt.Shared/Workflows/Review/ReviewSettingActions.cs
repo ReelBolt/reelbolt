@@ -21,17 +21,17 @@ public static class ReviewSettingActions
 {
     private static readonly IReadOnlyDictionary<string, ReviewSettingTarget> Map = new Dictionary<string, ReviewSettingTarget>(StringComparer.Ordinal)
     {
-        [Key(StepType.VideoCompile, "overlayFontSizePct")] = new(TimelineActionKind.AddTitle, null),
-        [Key(StepType.VideoCompile, "minOverlayCapHeightPct")] = new(TimelineActionKind.AddTitle, null),
-        [Key(StepType.VideoCompile, "overlayBoxHeightPct")] = new(TimelineActionKind.AddTitle, null),
-        [Key(StepType.VideoCompile, "maxSfxCueSeconds")] = new(TimelineActionKind.PlaceSound, null),
-        [Key(StepType.VideoCompile, "targetDurationSec")] = new(TimelineActionKind.FitToLength, null),
-        [Key(StepType.VideoCompile, "minSegmentMs")] = new(TimelineActionKind.KeepSpans, null),
-        [Key(StepType.VideoCompile, "outputFit")] = new(null, "preset"),
-        [Key(StepType.VideoCompile, "subjectSafeArea")] = new(TimelineActionKind.FollowSubject, null),
-        [Key(StepType.VideoCompile, "captionFontSizePct")] = new(TimelineActionKind.AddTitle, null),
-        [Key(StepType.VideoCompile, "musicGainDb")] = new(TimelineActionKind.PlaceMusic, null),
-        [Key(StepType.VideoCompile, "transitionPolicy")] = new(TimelineActionKind.KeepSpans, null),
+        [Key(StepType.ResolveRunTimeline, "overlayFontSizePct")] = new(TimelineActionKind.AddTitle, null),
+        [Key(StepType.ResolveRunTimeline, "minOverlayCapHeightPct")] = new(TimelineActionKind.AddTitle, null),
+        [Key(StepType.ResolveRunTimeline, "overlayBoxHeightPct")] = new(TimelineActionKind.AddTitle, null),
+        [Key(StepType.ResolveRunTimeline, "maxSfxCueSeconds")] = new(TimelineActionKind.PlaceSound, null),
+        [Key(StepType.ResolveRunTimeline, "targetDurationSec")] = new(TimelineActionKind.FitToLength, null),
+        [Key(StepType.ResolveRunTimeline, "minSegmentMs")] = new(TimelineActionKind.KeepSpans, null),
+        [Key(StepType.ResolveRunTimeline, "outputFit")] = new(null, "preset"),
+        [Key(StepType.ResolveRunTimeline, "subjectSafeArea")] = new(TimelineActionKind.FollowSubject, null),
+        [Key(StepType.ResolveRunTimeline, "captionFontSizePct")] = new(TimelineActionKind.AddTitle, null),
+        [Key(StepType.ResolveRunTimeline, "musicGainDb")] = new(TimelineActionKind.PlaceMusic, null),
+        [Key(StepType.ResolveRunTimeline, "transitionPolicy")] = new(TimelineActionKind.KeepSpans, null),
         // The analysis is read by the editors before anything is written: no action and no render setting, so nothing to map on the timeline.
         [Key(StepType.VideoAnalyze, "maxOutputChars")] = new(null, null),
         [Key(StepType.VideoAnalyze, "maxSubShotsPerShot")] = new(null, null),

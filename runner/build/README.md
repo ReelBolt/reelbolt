@@ -54,10 +54,28 @@ is ever stranded.
 
 ### 2. Windows code signing (E10b depends on it)
 
-A Windows artifact with no Authenticode signature is not "unsigned but usable":
-`runner/internal/update` calls `WinVerifyTrust` before it installs one, so an
-unsigned `.exe` or `.msi` is refused by the runner itself. Options, in the plan's
-order of preference:
+By default a Windows artifact with no Authenticode signature is not "unsigned
+but usable": `runner/internal/update` calls `WinVerifyTrust` before it installs
+one, so an unsigned `.exe` or `.msi` is refused by the runner itself.
+
+**Unsigned release builds.** A release published without a certificate is built
+with `RUNNER_UNSIGNED_UPDATE=1` in the environment of `windows/build-binaries.sh`
+(together with `TAGS=release`). That appends
+`-X github.com/ReelBolt/reelbolt/runner/internal/update.authenticodePolicy=unsigned-release`
+to the linker flags of both binaries, and only that linker flag turns the skip
+on: no environment variable, configuration file or manifest field read at run
+time can. The runner still refuses any artifact whose manifest signature or
+SHA-256 does not verify; only the `WinVerifyTrust` step is skipped. The skip is
+honoured only when the `release` build tag is also set, so a development build
+(which trusts an extra key from the environment) can never be an unsigned-update
+build. `reelbolt-runner version` and `status` print
+`authenticode: skipped (unsigned release build)`, and an applied update reports
+the same line. `build-binaries.sh` and `package.sh` refuse the option together
+with a signing backend. `package.sh --signing none` names its outputs
+`reelbolt-runner-<v>-windows-amd64-unsigned.msi` and `.exe` and needs no signer
+pin. Users verify those files with `SHA256SUMS` and the cosign bundles (see
+`docs/user-guide/runner/verify-download.md`). The options for signing, in the
+plan's order of preference:
 
 Signing happens on Linux with [jsign](https://ebourg.github.io/jsign/) (pinned by
 SHA-256 in `windows/Dockerfile.toolchain`) from `windows/package.sh`; there is no
@@ -416,7 +434,8 @@ folder sync needs none.
 | `windows/package.ps1` | The Windows-host packager (signtool). Superseded by `package.sh` for releases. |
 | `windows/Dockerfile.toolchain`, `run-in-container.sh` | The pinned Linux toolchain (mingw-w64, Go, Node, wixl, jsign, osslsigncode) and its wrapper. |
 | `windows/build-binaries.sh` | Cross-builds daemon, tray, ffmpeg, ffprobe on Linux. |
-| `windows/package.sh` | Signs the exes, builds the MSI, signs it. Signing happens **before** the MSI is built so it embeds signed files. |
+| `windows/package.sh` | Signs the exes, builds the MSI, signs it. Signing happens **before** the MSI is built so it embeds signed files. With `--signing none` it writes `-unsigned` file names. |
+| `windows/build-binaries.test.sh` | Checks that `RUNNER_UNSIGNED_UPDATE=1` is refused with a signing backend, without the `release` tag, or with a value other than `1`. |
 
 
 The manifest tool lives with the code it depends on, not here:

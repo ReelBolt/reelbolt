@@ -89,7 +89,7 @@ public class WorkflowStepResult
 
     /// <summary>
     /// S3/MinIO storage key for a timeline manifest produced by this step (e.g.
-    /// a VideoCompile step's timeline document).
+    /// a render plan step's timeline document).
     /// Null when the step produces no timeline artifact.
     /// Key format: projects/{projectId}/agentFiles/video-analysis/{executionId}/...
     /// </summary>

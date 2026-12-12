@@ -78,6 +78,8 @@ reelbolt auth status
 
 `reelbolt auth logout` signs you out.
 
+If you also run the local engine, a local target needs no sign-in: the engine's own token is the only credential. See [Run ReelBolt on your own machine](../local-engine.md).
+
 ## First commands to try
 
 ```sh

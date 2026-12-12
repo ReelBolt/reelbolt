@@ -1,81 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Workflows.Apps;
 using ReelBolt.Shared.Editing;
 
 namespace ReelBolt.Shared.Workflows.RunTimeline;
-
-/// <summary>One stretch of program time, in seconds, in which the picture of a run timeline must be blank (a censored stretch, widened outward).</summary>
-public sealed record CensorWindow(int SourceIndex, double StartSec, double EndSec);
-
-/// <summary>One picture placement a censoring compile produced: which source (and the file it is, the compile's own source map), which source stretch, where it played in the program, at what rate.</summary>
-public sealed record CensorPlacement(int SourceIndex, double SourceStartSec, double SourceEndSec, double StartSec, double EndSec, double Rate, AssetRef? Asset = null);
-
-/// <summary>One tracked censor box in program time and canvas pixels, as the compile drew it.</summary>
-public sealed record CensorBox(double TimeSec, double X0, double Y0, double X1, double Y1, double X2, double Y2, double X3, double Y3);
-
-/// <summary>One labelled censor region carried to the run timeline: the style, the margin and hold the compile resolved, and its tracked boxes in program time on the render canvas.</summary>
-public sealed record CensorRegion(int SourceIndex, double StartSec, double EndSec, string Style, double Padding, int FpsNum, int FpsDen, IReadOnlyList<CensorBox> Boxes);
-
-/// <summary>
-/// The only proof a renderer accepts that censoring was settled for a render, BOUND to the document it cleared (id) and the revision of it. Its
-/// constructor is internal to <c>ReelBolt.Shared</c>, so only <see cref="RunTimelineCensorGuard"/> can make one from a run (its regions, its windows,
-/// or none after it checked there are none); a render of a stored editor timeline asks <see cref="ForStoredTimeline"/>, which refuses a run-timeline
-/// document. The renderer refuses a document the clearance was not made for.
-/// </summary>
-public sealed class CensorClearance
-{
-    internal CensorClearance(
-        Guid documentId, long revision, IReadOnlyList<CensorWindow> windows,
-        IReadOnlyList<CensorRegion>? regions = null, int canvasWidth = 0, int canvasHeight = 0)
-    {
-        DocumentId = documentId;
-        Revision = revision;
-        Windows = windows;
-        Regions = regions ?? [];
-        CanvasWidth = canvasWidth;
-        CanvasHeight = canvasHeight;
-    }
-
-    /// <summary>The document this clearance was made for.</summary>
-    public Guid DocumentId { get; }
-
-    /// <summary>The revision of the run timeline it cleared (0 for a stored editor timeline).</summary>
-    public long Revision { get; }
-
-    /// <summary>The stretches of program time to blank as the last picture stage, where the carried regions do not cover the picture; empty when none.</summary>
-    public IReadOnlyList<CensorWindow> Windows { get; }
-
-    /// <summary>The carried labelled regions the render obscures through the compile's own censor builder; empty when none was carried.</summary>
-    public IReadOnlyList<CensorRegion> Regions { get; }
-
-    /// <summary>The canvas the carried boxes are measured on (0 when nothing was carried).</summary>
-    public int CanvasWidth { get; }
-
-    /// <summary>The canvas the carried boxes are measured on (0 when nothing was carried).</summary>
-    public int CanvasHeight { get; }
-
-    /// <summary>True when the film hides anything at all (a carried region or a blank window): the render keeps its hard cuts and writes no manifest.</summary>
-    public bool Censored => Windows.Count > 0 || Regions.Count > 0;
-
-    /// <summary>
-    /// For a render of a STORED editor timeline. It takes the <c>edit_timelines</c> ROW the document was loaded from and throws unless (a) the row's id is
-    /// the document's id and (b) the document does not carry the run-timeline marker (<see cref="RunTimelineCensorGuard.RunTimelineDocumentName"/>, the
-    /// name the run store writes on every run head): a run head wrapped in a hand-built row is refused. This is a structural check, not proof of origin:
-    /// the executor passes only a row it loaded from the store. Seeding from a censored run stays censor-aware through the editor's seeders (the lineage
-    /// seeder's masked blur, <c>PlainSeedCensorGuard</c>, <c>WithholdCensoredPicture</c>), which is why the row's seed is not judged here.
-    /// </summary>
-    public static CensorClearance ForStoredTimeline(EditTimelineEntity row, EditTimeline document)
-    {
-        ArgumentNullException.ThrowIfNull(row);
-        ArgumentNullException.ThrowIfNull(document);
-        if (row.Id != document.Id)
-            throw new InvalidOperationException("The stored timeline row is not the row of this document.");
-        if (string.Equals(document.Name, RunTimelineCensorGuard.RunTimelineDocumentName, StringComparison.Ordinal))
-            throw new InvalidOperationException("A run timeline document cannot be cleared as a stored timeline.");
-        return new CensorClearance(document.Id, 0, []);
-    }
-}
 
 /// <summary>What is known about the run a stored timeline was seeded from.</summary>
 public enum SeedRunVerdict
@@ -110,7 +39,7 @@ public sealed record CensorResolution(
 }
 
 /// <summary>
-/// Privacy, enforced at render time from durable windows (docs/design/shared-project-engine.md). A <c>VideoCompile</c> with censor labels
+/// Privacy, enforced at render time from durable windows (docs/design/shared-project-engine.md). A render plan step with censor labels
 /// writes the windows it censored into ITS OWN step output (<see cref="WindowsMember"/>: program time, widened outward to whole frames, so the
 /// last frame its inclusive <c>between(t,s,e)</c> touches is covered). Every render of a run timeline reads those windows from every censoring
 /// compile of the run and blanks the picture in them as the LAST picture stage, whatever the head document says, so a later batch, a replay, a
@@ -121,6 +50,8 @@ public sealed record CensorResolution(
 /// </summary>
 public static class RunTimelineCensorGuard
 {
+    public static string BlankFilter(IReadOnlyList<CensorWindow>? windows) => CensorBlankFilter.BlankFilter(windows);
+
     /// <summary>The typed refusal code.</summary>
     public const string RefusalCode = "CENSOR_NOT_CARRIED";
 
@@ -128,7 +59,7 @@ public static class RunTimelineCensorGuard
     public const string RevisionMovedCode = "CENSOR_REVISION_MOVED";
 
     /// <summary>The name every run-timeline document carries (the engine writes it; the document's id is the run's id).</summary>
-    public const string RunTimelineDocumentName = "Shadow timeline";
+    public const string RunTimelineDocumentName = RunTimelineDocumentNames.Shadow;
 
     /// <summary>The compile output member that lists the widened windows.</summary>
     public const string WindowsMember = "censorWindows";
@@ -209,7 +140,7 @@ public static class RunTimelineCensorGuard
     {
         List<CensorWindow> windows = [];
         List<CensorCompile> compiles = [];
-        foreach (WorkflowStep step in steps.Where(s => s.StepType == StepType.VideoCompile))
+        foreach (WorkflowStep step in steps.Where(NewEngine.IsStoredCompile))
         {
             string? output = outputOf(step);
             JsonElement root = default;
@@ -225,14 +156,14 @@ public static class RunTimelineCensorGuard
                     }
                     catch (JsonException)
                     {
-                        if (UsesCensor(step.VideoCompileConfigJson))
+                        if (UsesCensor(step.PlanConfigJson))
                             return Refuse();
                         continue;
                     }
                 }
 
                 bool hasMember = doc is not null && root.ValueKind == JsonValueKind.Object && TryMember(root, WindowsMember, out _);
-                if (!UsesCensor(step.VideoCompileConfigJson) && !hasMember)
+                if (!UsesCensor(step.PlanConfigJson) && !hasMember)
                     continue;
                 if (doc is null || root.ValueKind != JsonValueKind.Object)
                     return Refuse(); // a censoring compile with no readable output: its windows are unknown
@@ -287,7 +218,7 @@ public static class RunTimelineCensorGuard
                         return Refuse(); // the stored placements were changed after the compile wrote them
                     compiles.Add(new CensorCompile(step.Id, mine, placements, fps, TrustedRegionPlan(output, mine.Count)));
                 }
-                else if (UsesCensor(step.VideoCompileConfigJson))
+                else if (UsesCensor(step.PlanConfigJson))
                 {
                     // A compile with censor labels that found nothing to hide is still a censoring compile: the foreign-cut and
                     // picture checks apply to it, and only the blanking has nothing to do.
@@ -449,7 +380,7 @@ public static class RunTimelineCensorGuard
     public static IReadOnlySet<Guid> RanCompiles(IEnumerable<WorkflowStep> steps, IEnumerable<StepResultFact> rows, IReadOnlyCollection<int> historyOrders)
     {
         HashSet<Guid> current = [.. rows.Where(r => r.SupersededAt is null && r.Status is StepStatus.Running or StepStatus.Completed).Select(r => r.StepId)];
-        return new HashSet<Guid>(steps.Where(s => s.StepType == StepType.VideoCompile && (current.Contains(s.Id) || historyOrders.Contains(s.StepOrder))).Select(s => s.Id));
+        return new HashSet<Guid>(steps.Where(s => NewEngine.IsStoredCompile(s) && (current.Contains(s.Id) || historyOrders.Contains(s.StepOrder))).Select(s => s.Id));
     }
 
     /// <summary>
@@ -471,7 +402,7 @@ public static class RunTimelineCensorGuard
         IReadOnlySet<Guid>? ranCompileIds = null)
     {
         CensorResolution resolution = Resolve(
-            ranCompileIds is null ? steps : steps.Where(x => x.StepType != StepType.VideoCompile || ranCompileIds.Contains(x.Id)), outputOf);
+            ranCompileIds is null ? steps : steps.Where(x => !NewEngine.IsStoredCompile(x) || ranCompileIds.Contains(x.Id)), outputOf);
         if (resolution.Refused)
             return new CensorDecision(null, resolution.Refusal, resolution.Code);
 
@@ -482,12 +413,12 @@ public static class RunTimelineCensorGuard
             // A withhold, or anything a compile wrote, must come from a compile this run holds and that states its windows.
             if (action.Kind == TimelineActionKind.WithholdPicture && !censoring.Contains(action.AuthorStep))
                 return Refused();
-            if (string.Equals(action.AuthorAgent, "VideoCompile", StringComparison.Ordinal) && !stepIds.Contains(action.AuthorStep))
+            if (string.Equals(action.AuthorAgent, nameof(StepType.VideoCompile), StringComparison.Ordinal) && !stepIds.Contains(action.AuthorStep))
                 return Refused();
         }
 
         if (censoring.Count == 0)
-            return new CensorDecision(new CensorClearance(head.Id, headRevision, []), null, RefusalCode);
+            return new CensorDecision(CensorClearance.Issue.For(head.Id, headRevision, []), null, RefusalCode);
 
         if (HasForeignCut(liveBatches, censoring) || resolution.CompilesOrEmpty.Count != 1)
             return Refused();
@@ -508,7 +439,7 @@ public static class RunTimelineCensorGuard
             return Refused();
 
         if (compile.Windows.Count == 0)
-            return new CensorDecision(new CensorClearance(head.Id, headRevision, []), null, RefusalCode);
+            return new CensorDecision(CensorClearance.Issue.For(head.Id, headRevision, []), null, RefusalCode);
 
         // The blank is computed FROM THE HEAD, in source time: the head equals the committed fold, but its record times are a running sum of per-span
         // roundings, so the compile's program seconds are not where the footage plays. See BlankFromHead.
@@ -519,11 +450,11 @@ public static class RunTimelineCensorGuard
             return new CensorDecision(null, $"This film hides more than {MaxWindows} stretches of the picture, which is more than the timeline render can blank, so it was not rendered from the timeline.", TooManyCode);
         IReadOnlyList<CensorRegion>? regions = compile.RegionPlan is { Regions.Count: > 0 } plan ? RegionsFromHead(head, compile, plan) : null;
         if (regions is null)
-            return new CensorDecision(new CensorClearance(head.Id, headRevision, blank), null, RefusalCode);
+            return new CensorDecision(CensorClearance.Issue.For(head.Id, headRevision, blank), null, RefusalCode);
         double fps = head.Settings.Rate.Num / (double)head.Settings.Rate.Den;
         IReadOnlyList<CensorWindow> uncovered = [.. blank.Where(w => !CoveredBy(regions, w, fps))];
         return new CensorDecision(
-            new CensorClearance(head.Id, headRevision, uncovered, regions, compile.RegionPlan!.CanvasWidth, compile.RegionPlan.CanvasHeight), null, RefusalCode);
+            CensorClearance.Issue.For(head.Id, headRevision, uncovered, regions, compile.RegionPlan!.CanvasWidth, compile.RegionPlan.CanvasHeight), null, RefusalCode);
     }
 
     /// <summary>True when a carried region spans every frame of a blank window, so the window's blank may be dropped without leaving footage visible.</summary>
@@ -725,13 +656,4 @@ public static class RunTimelineCensorGuard
         }
     }
 
-    /// <summary>
-    /// The ffmpeg filter chain that blanks the whole frame in each window (a black <c>drawbox</c> enabled over [start, end]); empty for none.
-    /// The ONE function every render path applies as the last picture stage (see <c>TimelineRenderer</c>). Numbers come from the stored windows.
-    /// </summary>
-    public static string BlankFilter(IReadOnlyList<CensorWindow>? windows) =>
-        windows is not { Count: > 0 }
-            ? string.Empty
-            : string.Join(',', windows.Select(w => string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"drawbox=x=0:y=0:w=iw:h=ih:color=black@1:t=fill:enable='between(t,{w.StartSec:R},{w.EndSec:R})'")));
 }

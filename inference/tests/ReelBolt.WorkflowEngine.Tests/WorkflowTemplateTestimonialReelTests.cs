@@ -19,7 +19,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 public class WorkflowTemplateTestimonialReelTests
 {
     private static WorkflowTemplateDefinition Template() =>
-        WorkflowTemplateCatalog.BaseByKey(WorkflowTemplateCatalog.TestimonialReelTemplateKey)!;
+        RecipeSteps.LegacyByKey(WorkflowTemplateCatalog.TestimonialReelTemplateKey)!;
 
     private static JsonElement Json(string? raw) => JsonDocument.Parse(raw!).RootElement;
 
@@ -31,7 +31,7 @@ public class WorkflowTemplateTestimonialReelTests
         template.Name.Should().Be("Testimonial reel from a talking-head clip and a screenshot");
         template.Description.Should().Be(
             "Upload a talking-head clip and a screenshot — a review, a message, a result. We cut the clip and show the screenshot as a full-screen card or a corner inset at the moment the agent chooses.");
-        template.Version.Should().Be(2);
+        template.Version.Should().Be(4);
         template.AutoCreateOnProject.Should().BeFalse();
         template.RequiresUserInput.Should().BeTrue();
         template.AppManifest.Should().NotBeNull();
@@ -59,7 +59,7 @@ public class WorkflowTemplateTestimonialReelTests
         template.Steps[2].AgentInputContextMode.Should().Be(AgentInputContextMode.FullWorkflow);
         template.Steps[2].CacheMode.Should().Be(StepCacheMode.Never);
 
-        JsonElement plan = Json(template.Steps[4].VideoCompileConfigJson);
+        JsonElement plan = Json(template.Steps[4].PlanConfigJson);
         plan.GetProperty("decision").GetProperty("from").GetString().Should().Be("Step");
         plan.GetProperty("decision").GetProperty("stepOrder").GetInt32().Should().Be(2);
         plan.GetProperty("analysisStepOrder").GetInt32().Should().Be(1);
@@ -74,7 +74,7 @@ public class WorkflowTemplateTestimonialReelTests
         review.AgentInputContextMode.Should().Be(AgentInputContextMode.FullWorkflow);
         review.CacheMode.Should().Be(StepCacheMode.Never);
 
-        JsonElement final = Json(template.Steps[6].VideoCompileConfigJson);
+        JsonElement final = Json(template.Steps[6].PlanConfigJson);
         final.GetProperty("decision").GetProperty("stepOrder").GetInt32().Should().Be(2);
         final.GetProperty("analysisStepOrder").GetInt32().Should().Be(1);
         final.GetProperty("mediaOverlayPlan").GetProperty("stepOrder").GetInt32().Should().Be(3);

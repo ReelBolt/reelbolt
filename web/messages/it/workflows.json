@@ -163,18 +163,6 @@
       "fromPrevious": "Video dal passaggio precedente",
       "chooseVideo": "Scegli quale video usare. Apri le impostazioni."
     },
-    "compile": {
-      "about": "Circa {seconds} s",
-      "narration": "Narrazione",
-      "captions": "Sottotitoli",
-      "music": "Musica",
-      "sfx": "Effetti sonori",
-      "titles": "Titoli",
-      "colour": "Look colore",
-      "aiClips": "Nuove clip AI",
-      "kind": "Video finale",
-      "namePlaceholder": "Dai un nome al passaggio (es. Monta il video finale)"
-    },
     "generate": {
       "fromPrompt": "Dal tuo prompt",
       "fromPlan": "Da un piano di inquadrature",
@@ -225,6 +213,16 @@
       "needsPermission": "Consenti l'invio dell'audio all'esterno, oppure scegli una correzione gratuita.",
       "free": "Gratis",
       "credits": "Usa crediti"
+    },
+    "retired": {
+      "kind": "Passaggio ritirato",
+      "namePlaceholder": "Dai un nome a questo passaggio",
+      "warning": "Viene eseguito come sempre con le impostazioni salvate. Per cambiarle aggiungi un passaggio Render Timeline."
+    },
+    "resolveRunTimeline": {
+      "kind": "Passaggio timeline",
+      "namePlaceholder": "Dai un nome a questo passaggio",
+      "warning": "Viene eseguito come sempre con le impostazioni salvate, gestite per te. Per cambiare il risultato aggiungi un passaggio Render Timeline."
     }
   },
   "stepTypeSelector": {
@@ -323,10 +321,6 @@
       "label": "Analizza video",
       "description": "Guarda il tuo girato: trova inquadrature, pause e cosa viene detto"
     },
-    "VideoCompile": {
-      "label": "Monta video",
-      "description": "Monta il video finale a partire dalle clip scelte"
-    },
     "VideoGenerate": {
       "label": "Genera video",
       "description": "Genera nuove clip video da una descrizione (a pagamento, con un limite di spesa)"
@@ -394,6 +388,14 @@
     "AudioCleanup": {
       "label": "Pulisci l'audio",
       "description": "Elimina ronzio, vento, fruscio ed eco, migliora una voce, oppure tieni solo la voce o rimuovi la musica"
+    },
+    "retiredStep": {
+      "label": "Passaggio ritirato",
+      "description": "Questo passaggio ora viene eseguito come passaggio di render. Le impostazioni salvate restano invariate."
+    },
+    "ResolveRunTimeline": {
+      "label": "Timeline da un'esecuzione",
+      "description": "Costruisce la timeline da un'esecuzione conclusa, così può essere renderizzata. Le sue impostazioni sono gestite per te."
     }
   },
   "outputSchema": {
@@ -418,5 +420,13 @@
     "loadingFull": "Caricamento della trascrizione completa…",
     "fullError": "Impossibile caricare la trascrizione completa: {error}",
     "fullLabel": "Trascrizione completa della stanza"
+  },
+  "retiredStep": {
+    "title": "Passaggio ritirato",
+    "notice": "Questo passaggio viene eseguito come sempre dal motore di render e mantiene le impostazioni salvate. Qui non si possono modificare; per cambiarle aggiungi un passaggio Render Timeline."
+  },
+  "resolveRunTimelineStep": {
+    "title": "Timeline da un'esecuzione",
+    "notice": "Questo passaggio viene eseguito come sempre e le sue impostazioni sono gestite per te, quindi qui non si possono modificare. Per cambiare il risultato aggiungi un passaggio Render Timeline."
   }
 }

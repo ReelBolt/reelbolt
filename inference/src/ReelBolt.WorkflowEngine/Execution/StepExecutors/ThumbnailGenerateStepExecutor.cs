@@ -37,7 +37,7 @@ namespace ReelBolt.WorkflowEngine.Execution.StepExecutors;
 /// optional text band, and the writer.
 /// </para>
 /// <para>
-/// <b>It never throws.</b> Same contract as <c>VideoCompileStepExecutor</c>/<c>VideoGenerateStepExecutor</c>:
+/// <b>It never throws.</b> Same contract as <c>RunTimelinePlanner</c>/<c>VideoGenerateStepExecutor</c>:
 /// every failure path returns a <see cref="StepExecutionResult"/> with a coded
 /// <see cref="StepStatus.Failed"/> and valid JSON in <see cref="StepExecutionResult.Output"/>,
 /// because <c>workflow_step_results.output_json</c> is <c>jsonb</c> and a thrown exception would be
@@ -107,7 +107,7 @@ public sealed class ThumbnailGenerateStepExecutor : IStepExecutor, IChangeReques
     private readonly ILogger<ThumbnailGenerateStepExecutor> _logger;
 
     /// <summary>
-    /// D11's factory. <b>Optional on purpose</b>, exactly as on <c>VideoCompileStepExecutor</c>: every
+    /// D11's factory. <b>Optional on purpose</b>, exactly as on <c>RunTimelinePlanner</c>: every
     /// test that builds this executor directly passes its established collaborators and nothing else,
     /// and a null factory reproduces precisely the local workspace this code would otherwise build
     /// inline. The real composition always supplies it.
@@ -620,7 +620,7 @@ public sealed class ThumbnailGenerateStepExecutor : IStepExecutor, IChangeReques
 
     /// <summary>
     /// Resolves the analysis artifact's object key — the cross-execution override first, then this
-    /// execution's own step history. Mirrors <c>VideoCompileStepExecutor.ResolveAnalysisArtifactKeyAsync</c>
+    /// execution's own step history. Mirrors <c>RunTimelinePlanner.ResolveAnalysisArtifactKeyAsync</c>
     /// including its project-scope check, which is an authorization boundary rather than a lookup: a
     /// cross-execution reference must never read another project's artifact.
     /// </summary>
@@ -700,7 +700,7 @@ public sealed class ThumbnailGenerateStepExecutor : IStepExecutor, IChangeReques
                 ProjectId: context.Execution.ProjectId,
                 StepId: step.Id,
                 StepOrder: step.StepOrder,
-                JobType: RunnerJobType.VideoCompile,
+                JobType: RunnerJobType.MediaProcess,
                 Purpose: $"thumbnail.generate:{step.StepOrder}",
                 RunnerEligible: false),
             ct).ConfigureAwait(false);

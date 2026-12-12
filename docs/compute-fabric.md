@@ -230,9 +230,9 @@ for minutes: one job for the execution, the Author's `remotion.workspace-session
 with its `runner_sessions` row open, while the analyze step waited for a slot whose owner had
 finished its step long before (and would have failed `RUNNER_SESSION_BUSY` after 900 s). Killing the
 runner did not help, because nothing watches that job and the lease is in-process. Any workflow with
-a sandbox step before a runner-backed `VideoAnalyze`/`VideoCompile` hit it — the promo templates put
+a sandbox step before a runner-backed `VideoAnalyze`/`MediaProcess` hit it — the promo templates put
 the Author last, which is why it went unseen; `MotionGraphicsPlanner`/`MotionGraphicsDirector` with
-render tools followed by `VideoCompile` would hit it too.
+render tools followed by `MediaProcess` would hit it too.
 
 So on its runner path, right before `OpenJobAsync`, `MediaWorkspaceFactory` asks
 `ISandboxSessionRegistry.ParkExecutionAsync` to **park** the execution's workspace session

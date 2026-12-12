@@ -494,8 +494,8 @@ func assignPayload(jobType string, epoch int64, sessionID string) protocol.Assig
 		ExecutionID: "9f8e7d6c-5b4a-4392-8170-a1b2c3d4e5f6",
 		Template:    protocol.RemotionTemplate{Name: "remotion-default", Version: "1"},
 	})
-	if jobType == protocol.JobVideoCompile {
-		spec, _ = json.Marshal(protocol.VideoCompileSpec{ExecutionID: "9f8e7d6c-5b4a-4392-8170-a1b2c3d4e5f6", StepID: "2c4e6a80-1b3d-4f57-9a79-8b6c4d2e0f13", Mode: protocol.CompileModeReencode})
+	if jobType == protocol.JobMediaProcess {
+		spec, _ = json.Marshal(protocol.MediaProcessSpec{ExecutionID: "9f8e7d6c-5b4a-4392-8170-a1b2c3d4e5f6", StepID: "2c4e6a80-1b3d-4f57-9a79-8b6c4d2e0f13", Mode: protocol.ProcessModeReencode})
 	}
 	return protocol.AssignPayload{
 		JobType:    jobType,

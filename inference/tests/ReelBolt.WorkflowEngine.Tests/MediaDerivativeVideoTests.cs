@@ -1221,10 +1221,10 @@ internal static class MediaDerivativeFfmpegFixture
         };
 
     public static FfmpegVideoToolRunner BuildRunner(VideoEditingOptions options) =>
-        new(Microsoft.Extensions.Options.Options.Create(options), NullLogger<FfmpegVideoToolRunner>.Instance);
+        new(Microsoft.Extensions.Options.Options.Create(options).Value, NullLogger<FfmpegVideoToolRunner>.Instance);
 
     public static FfprobeMediaProbe BuildProbe(FfmpegVideoToolRunner runner, VideoEditingOptions options) =>
-        new(runner, Microsoft.Extensions.Options.Options.Create(options), NullLogger<FfprobeMediaProbe>.Instance);
+        new(runner, Microsoft.Extensions.Options.Options.Create(options).Value, NullLogger<FfprobeMediaProbe>.Instance);
 
     public static MediaDerivativeService BuildService(
         FfmpegVideoToolRunner runner, IMediaProbe probe, VideoEditingOptions options) =>

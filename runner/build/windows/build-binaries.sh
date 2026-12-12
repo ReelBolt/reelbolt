@@ -6,6 +6,10 @@
 #
 # env: LDFLAGS  extra -ldflags for BOTH binaries (the workflow stamps main.Version)
 #      TAGS     the bare tag list from `reelbolt-manifest ldflags` ("release" or empty); passed as -tags
+#      RUNNER_UNSIGNED_UPDATE  "1" links the unsigned-release policy into both binaries (the runner then
+#                    skips ONLY the Windows Authenticode check on updates; manifest signature and SHA-256
+#                    stay mandatory). Needs TAGS=release and is refused when any signing backend is configured
+#                    (SIGNING other than none, WINDOWS_SIGNING_PFX_BASE64, AZURE_TRUSTED_SIGNING_TOKEN).
 #      FFMPEG_GPG_KEYRING, SOURCES_OUT  forwarded to ../ffmpeg/build.sh
 #
 # Produces <dir>/{reelbolt-runner.exe,reelbolt-runner-desktop.exe,ffmpeg.exe,
@@ -37,6 +41,20 @@ mkdir -p "$out"
 out=$(CDPATH='' cd -- "$out" && pwd)
 
 ldflags=${LDFLAGS:-}
+unsigned_policy_flag="-X github.com/ReelBolt/reelbolt/runner/internal/update.authenticodePolicy=unsigned-release"
+case "${RUNNER_UNSIGNED_UPDATE:-}" in
+"") ;;
+1)
+	case "${SIGNING:-none}" in none) ;; *) echo "build-binaries.sh: RUNNER_UNSIGNED_UPDATE=1 cannot be combined with SIGNING=${SIGNING}" >&2; exit 2 ;; esac
+	if [ -n "${WINDOWS_SIGNING_PFX_BASE64:-}${AZURE_TRUSTED_SIGNING_TOKEN:-}" ]; then
+		echo "build-binaries.sh: RUNNER_UNSIGNED_UPDATE=1 cannot be combined with a signing backend (signing credentials are present)" >&2
+		exit 2
+	fi
+	case " ${TAGS:-} " in *release*) ;; *) echo "build-binaries.sh: RUNNER_UNSIGNED_UPDATE=1 needs TAGS=release; a development build never skips the signature check" >&2; exit 2 ;; esac
+	ldflags="$ldflags $unsigned_policy_flag"
+	;;
+*) echo "build-binaries.sh: RUNNER_UNSIGNED_UPDATE must be 1 or unset, not '${RUNNER_UNSIGNED_UPDATE}'" >&2; exit 2 ;;
+esac
 # TAGS is the bare list from `reelbolt-manifest ldflags` ("release" or empty): it goes behind -tags.
 tags=${TAGS:+-tags $TAGS}
 

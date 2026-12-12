@@ -1022,7 +1022,7 @@ public sealed class VideoEnhanceStepExecutor : IStepExecutor
                 ProjectId: context.Execution.ProjectId,
                 StepId: step.Id,
                 StepOrder: step.StepOrder,
-                JobType: RunnerJobType.VideoCompile,
+                JobType: RunnerJobType.MediaProcess,
                 Purpose: $"video.enhance:{step.StepOrder}",
                 RunnerEligible: false),
             ct).ConfigureAwait(false);

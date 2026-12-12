@@ -1,0 +1,496 @@
+//go:build windows
+
+package editorhost
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"runtime"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+
+	"github.com/ReelBolt/reelbolt/runner/cmd/reelbolt-runner-desktop/internal/webview2/com"
+	"github.com/ReelBolt/reelbolt/runner/cmd/reelbolt-runner-desktop/internal/webview2/loader"
+)
+
+const (
+	wmDestroy         = 0x0002
+	wmSize            = 0x0005
+	wmSetFocus        = 0x0007
+	wmClose           = 0x0010
+	wsOverlappedFrame = 0x00CF0000
+	swShow            = 5
+	idcArrow          = 32512
+	colorWindow       = 5
+	cwUseDefault      = 0x80000000
+	startupDeadline   = 60 * time.Second
+	hrNoInterface     = 0x80004002
+	hrInvalidPointer  = 0x80004003
+)
+
+var (
+	user32              = windows.NewLazySystemDLL("user32.dll")
+	ole32               = windows.NewLazySystemDLL("ole32.dll")
+	procRegisterClassEx = user32.NewProc("RegisterClassExW")
+	procCreateWindowEx  = user32.NewProc("CreateWindowExW")
+	procDefWindowProc   = user32.NewProc("DefWindowProcW")
+	procShowWindow      = user32.NewProc("ShowWindow")
+	procSetForeground   = user32.NewProc("SetForegroundWindow")
+	procGetMessage      = user32.NewProc("GetMessageW")
+	procTranslateMsg    = user32.NewProc("TranslateMessage")
+	procDispatchMsg     = user32.NewProc("DispatchMessageW")
+	procPostMessage     = user32.NewProc("PostMessageW")
+	procPostQuit        = user32.NewProc("PostQuitMessage")
+	procGetClientRect   = user32.NewProc("GetClientRect")
+	procLoadCursor      = user32.NewProc("LoadCursorW")
+	procCoInitializeEx  = ole32.NewProc("CoInitializeEx")
+)
+
+func call(proc *windows.LazyProc, args ...uintptr) uintptr {
+	result, _, _ := proc.Call(args...)
+	return result
+}
+
+var iidIUnknown = windows.GUID{Data4: [8]byte{0xC0, 0, 0, 0, 0, 0, 0, 0x46}}
+
+type wndClassEx struct {
+	size       uint32
+	style      uint32
+	wndProc    uintptr
+	clsExtra   int32
+	wndExtra   int32
+	instance   windows.Handle
+	icon       uintptr
+	cursor     uintptr
+	background uintptr
+	menuName   *uint16
+	className  *uint16
+	iconSmall  uintptr
+}
+
+type winMsg struct {
+	hwnd    uintptr
+	message uint32
+	wParam  uintptr
+	lParam  uintptr
+	time    uint32
+	pt      [2]int32
+}
+
+type winRect struct{ left, top, right, bottom int32 }
+
+var activeHost atomic.Pointer[nativeHost]
+
+type nativeHost struct {
+	target  string
+	dataDir string
+	hwnd    uintptr
+
+	env        *com.ICoreWebView2Environment
+	controller *com.ICoreWebView2Controller
+	webview    *com.ICoreWebView2
+	keep       []any
+
+	mu     sync.Mutex
+	runErr error
+	ready  atomic.Bool
+}
+
+func HostAvailable() bool {
+	_, err := loader.GetAvailableCoreWebView2BrowserVersionString("")
+	return err == nil
+}
+
+func RunNative(target string) error {
+	if _, err := newEditorPolicy(target); err != nil {
+		return err
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	dataDir, err := prepareUserDataDir()
+	if err != nil {
+		return fmt.Errorf("editor_window_data_dir_failed: %w", err)
+	}
+	if hr, _, _ := procCoInitializeEx.Call(0, windows.COINIT_APARTMENTTHREADED); int32(hr) < 0 {
+		return fmt.Errorf("editor_window_com_failed: HRESULT 0x%08x", uint32(hr))
+	}
+	host := &nativeHost{target: target, dataDir: dataDir}
+	activeHost.Store(host)
+	if err := host.createWindow(); err != nil {
+		return err
+	}
+	watchdog := time.AfterFunc(startupDeadline, func() {
+		if !host.ready.Load() {
+			host.fail(errors.New("editor_window_webview2_failed: startup timed out"))
+		}
+	})
+	defer watchdog.Stop()
+	if err := loader.CreateCoreWebView2EnvironmentWithOptions(&environmentCompleted{host: host}, loader.WithUserDataFolder(dataDir)); err != nil {
+		return fmt.Errorf("editor_window_webview2_failed: %w", err)
+	}
+	host.messageLoop()
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	return host.runErr
+}
+
+func prepareUserDataDir() (string, error) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	dir := editorWebViewDataDir(base)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	if err := restrictToOwner(dir); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+func restrictToOwner(dir string) error {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return err
+	}
+	acl, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
+		AccessPermissions: windows.GENERIC_ALL,
+		AccessMode:        windows.GRANT_ACCESS,
+		Inheritance:       windows.SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+		Trustee: windows.TRUSTEE{
+			TrusteeForm:  windows.TRUSTEE_IS_SID,
+			TrusteeType:  windows.TRUSTEE_IS_USER,
+			TrusteeValue: windows.TrusteeValueFromSID(user.User.Sid),
+		},
+	}}, nil)
+	if err != nil {
+		return err
+	}
+	return windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
+		nil, nil, acl, nil)
+}
+
+func (h *nativeHost) createWindow() error {
+	var instance windows.Handle
+	if err := windows.GetModuleHandleEx(0, nil, &instance); err != nil {
+		return fmt.Errorf("editor_window_create_failed: %w", err)
+	}
+	className, _ := windows.UTF16PtrFromString("ReelBoltEditorWindow")
+	title, _ := windows.UTF16PtrFromString("ReelBolt Editor")
+	cursor, _, _ := procLoadCursor.Call(0, idcArrow)
+	class := wndClassEx{
+		wndProc:    windows.NewCallback(windowProc),
+		instance:   instance,
+		cursor:     cursor,
+		background: colorWindow + 1,
+		className:  className,
+	}
+	class.size = uint32(unsafe.Sizeof(class))
+	if atom, _, callErr := procRegisterClassEx.Call(uintptr(unsafe.Pointer(&class))); atom == 0 {
+		return fmt.Errorf("editor_window_create_failed: %w", callErr)
+	}
+	hwnd, _, callErr := procCreateWindowEx.Call(0,
+		uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(title)),
+		wsOverlappedFrame, cwUseDefault, cwUseDefault, 1440, 900,
+		0, 0, uintptr(instance), 0)
+	if hwnd == 0 {
+		return fmt.Errorf("editor_window_create_failed: %w", callErr)
+	}
+	h.hwnd = hwnd
+	call(procShowWindow, hwnd, swShow)
+	call(procSetForeground, hwnd)
+	return nil
+}
+
+func (h *nativeHost) messageLoop() {
+	var msg winMsg
+	for {
+		got, _, _ := procGetMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
+		if int32(got) <= 0 {
+			return
+		}
+		call(procTranslateMsg, uintptr(unsafe.Pointer(&msg)))
+		call(procDispatchMsg, uintptr(unsafe.Pointer(&msg)))
+	}
+}
+
+func (h *nativeHost) fail(err error) {
+	h.mu.Lock()
+	if h.runErr == nil {
+		h.runErr = err
+	}
+	h.mu.Unlock()
+	call(procPostMessage, h.hwnd, wmClose, 0, 0)
+}
+
+func (h *nativeHost) resize() {
+	if h.controller == nil {
+		return
+	}
+	var r winRect
+	call(procGetClientRect, h.hwnd, uintptr(unsafe.Pointer(&r)))
+	if err := h.controller.PutBounds(com.RECT{Left: r.left, Top: r.top, Right: r.right, Bottom: r.bottom}); err != nil {
+		h.fail(fmt.Errorf("editor_window_resize_failed: %w", err))
+	}
+}
+
+func (h *nativeHost) shutdown() {
+	if h.controller != nil {
+		_ = h.controller.PutIsVisible(false)
+		_ = h.controller.Close()
+	}
+}
+
+func windowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
+	h := activeHost.Load()
+	switch msg {
+	case wmSize:
+		if h != nil {
+			h.resize()
+		}
+		return 0
+	case wmSetFocus:
+		if h != nil && h.controller != nil && h.ready.Load() {
+			_ = h.controller.MoveFocus(0)
+		}
+		return 0
+	case wmDestroy:
+		if h != nil {
+			h.shutdown()
+		}
+		call(procPostQuit, 0)
+		return 0
+	}
+	ret, _, _ := procDefWindowProc.Call(hwnd, msg, wparam, lparam)
+	return ret
+}
+
+func orMissing(err error, what string) error {
+	if err != nil {
+		return err
+	}
+	return errors.New(what)
+}
+
+func pointerFromAddress(address uintptr) unsafe.Pointer {
+	return *(*unsafe.Pointer)(unsafe.Pointer(&address))
+}
+
+type comObject struct {
+	refs atomic.Int32
+	self unsafe.Pointer
+}
+
+func (o *comObject) QueryInterface(refiid, object uintptr) uintptr {
+	if object == 0 {
+		return hrInvalidPointer
+	}
+	out := (*unsafe.Pointer)(pointerFromAddress(object))
+	if refiid != 0 && *(*windows.GUID)(pointerFromAddress(refiid)) == iidIUnknown {
+		*out = o.self
+		o.refs.Add(1)
+		return 0
+	}
+	*out = nil
+	return hrNoInterface
+}
+
+func (o *comObject) AddRef() uintptr { return uintptr(o.refs.Add(1)) }
+
+func (o *comObject) Release() uintptr {
+	n := o.refs.Add(-1)
+	if n < 0 {
+		o.refs.Store(0)
+		return 0
+	}
+	return uintptr(n)
+}
+
+type environmentCompleted struct{ host *nativeHost }
+
+func (e *environmentCompleted) EnvironmentCompleted(code loader.HRESULT, created *loader.ICoreWebView2Environment) loader.HRESULT {
+	h := e.host
+	if code < 0 || created == nil {
+		h.fail(fmt.Errorf("editor_window_webview2_failed: environment HRESULT 0x%08x", uint32(code)))
+		return 0
+	}
+	env := (*com.ICoreWebView2Environment)(unsafe.Pointer(created))
+	env.AddRef()
+	h.env = env
+	handler := &controllerCompleted{host: h}
+	object := com.NewICoreWebView2CreateCoreWebView2ControllerCompletedHandler(handler)
+	handler.self = unsafe.Pointer(object)
+	h.keep = append(h.keep, handler, object)
+	if err := env.CreateCoreWebView2Controller(com.HWND(h.hwnd), object); err != nil {
+		h.fail(fmt.Errorf("editor_window_webview2_failed: controller: %w", err))
+	}
+	return 0
+}
+
+type controllerCompleted struct {
+	comObject
+	host *nativeHost
+}
+
+func (c *controllerCompleted) CreateCoreWebView2ControllerCompleted(code uintptr, controller *com.ICoreWebView2Controller) uintptr {
+	h := c.host
+	if int32(code) < 0 || controller == nil {
+		h.fail(fmt.Errorf("editor_window_webview2_failed: controller HRESULT 0x%08x", uint32(code)))
+		return 0
+	}
+	controller.AddRef()
+	h.controller = controller
+	webview, err := controller.GetCoreWebView2()
+	if err != nil || webview == nil {
+		h.fail(fmt.Errorf("editor_window_webview2_failed: core webview: %w", orMissing(err, "no core webview")))
+		return 0
+	}
+	webview.AddRef()
+	h.webview = webview
+	if err := controller.PutIsVisible(false); err != nil {
+		h.fail(fmt.Errorf("editor_window_webview2_failed: hide: %w", err))
+		return 0
+	}
+	h.resize()
+	if err := lockDownAndNavigate(&webviewSurface{host: h}, h.target); err != nil {
+		h.fail(err)
+		return 0
+	}
+	if err := controller.PutIsVisible(true); err != nil {
+		h.fail(fmt.Errorf("editor_window_webview2_failed: show: %w", err))
+		return 0
+	}
+	h.ready.Store(true)
+	_ = controller.MoveFocus(0)
+	return 0
+}
+
+type webviewSurface struct {
+	host     *nativeHost
+	settings *com.ICoreWebView2Settings
+}
+
+var errSettingUnavailable = errors.New("the WebView2 runtime does not offer this setting")
+
+func (s *webviewSurface) loadSettings() (*com.ICoreWebView2Settings, error) {
+	if s.settings != nil {
+		return s.settings, nil
+	}
+	settings, err := s.host.webview.GetSettings()
+	if err != nil || settings == nil {
+		return nil, fmt.Errorf("settings unavailable: %w", orMissing(err, "no settings object"))
+	}
+	s.settings = settings
+	return settings, nil
+}
+
+func (s *webviewSurface) DisableSetting(name editorSetting) error {
+	settings, err := s.loadSettings()
+	if err != nil {
+		return err
+	}
+	switch name {
+	case settingHostObjects:
+		return settings.PutAreHostObjectsAllowed(false)
+	case settingWebMessages:
+		return settings.PutIsWebMessageEnabled(false)
+	case settingDevTools:
+		return settings.PutAreDevToolsEnabled(false)
+	case settingContextMenus:
+		return settings.PutAreDefaultContextMenusEnabled(false)
+	case settingStatusBar:
+		return settings.PutIsStatusBarEnabled(false)
+	case settingAutofill:
+		extended := settings.GetICoreWebView2Settings4()
+		if extended == nil {
+			return errSettingUnavailable
+		}
+		return extended.PutIsGeneralAutofillEnabled(false)
+	case settingPasswordSave:
+		extended := settings.GetICoreWebView2Settings4()
+		if extended == nil {
+			return errSettingUnavailable
+		}
+		return extended.PutIsPasswordAutosaveEnabled(false)
+	case settingAcceleratorKeys:
+		extended := settings.GetICoreWebView2Settings3()
+		if extended == nil {
+			return errSettingUnavailable
+		}
+		return extended.PutAreBrowserAcceleratorKeysEnabled(false)
+	}
+	return fmt.Errorf("unknown setting %q", name)
+}
+
+func (s *webviewSurface) Subscribe(kind navKind, decide func(navEvent) navVerdict) error {
+	h := s.host
+	switch kind {
+	case navTopLevel, navFrame:
+		handler := &navigationStartingHandler{host: h, kind: kind, decide: decide}
+		object := com.NewICoreWebView2NavigationStartingEventHandler(handler)
+		handler.self = unsafe.Pointer(object)
+		h.keep = append(h.keep, handler, object)
+		if kind == navTopLevel {
+			_, err := h.webview.AddNavigationStarting(object)
+			return err
+		}
+		_, err := h.webview.AddFrameNavigationStarting(object)
+		return err
+	case navNewWindow:
+		handler := &newWindowHandler{host: h, decide: decide}
+		object := com.NewICoreWebView2NewWindowRequestedEventHandler(handler)
+		handler.self = unsafe.Pointer(object)
+		h.keep = append(h.keep, handler, object)
+		_, err := h.webview.AddNewWindowRequested(object)
+		return err
+	}
+	return fmt.Errorf("unknown handler kind %d", int(kind))
+}
+
+func (s *webviewSurface) Navigate(uri string) error { return s.host.webview.Navigate(uri) }
+
+type navigationStartingHandler struct {
+	comObject
+	host   *nativeHost
+	kind   navKind
+	decide func(navEvent) navVerdict
+}
+
+func (n *navigationStartingHandler) NavigationStarting(_ *com.ICoreWebView2, args *com.ICoreWebView2NavigationStartingEventArgs) uintptr {
+	if args == nil {
+		n.host.fail(fmt.Errorf("editor_window_event_failed: %s without arguments", n.kind))
+		return 0
+	}
+	uri, uriErr := args.GetUri()
+	if n.decide(navEvent{Kind: n.kind, URI: uri, URIErr: uriErr}).Cancel {
+		if err := args.PutCancel(true); err != nil {
+			n.host.fail(fmt.Errorf("editor_window_event_failed: %s cancel: %w", n.kind, err))
+		}
+	}
+	return 0
+}
+
+type newWindowHandler struct {
+	comObject
+	host   *nativeHost
+	decide func(navEvent) navVerdict
+}
+
+func (n *newWindowHandler) NewWindowRequested(_ *com.ICoreWebView2, args *com.ICoreWebView2NewWindowRequestedEventArgs) uintptr {
+	if args == nil {
+		n.host.fail(errors.New("editor_window_event_failed: new_window_requested without arguments"))
+		return 0
+	}
+	verdict := n.decide(navEvent{Kind: navNewWindow})
+	if err := args.PutHandled(verdict.Handled); err != nil {
+		n.host.fail(fmt.Errorf("editor_window_event_failed: new_window_requested handled: %w", err))
+	}
+	return 0
+}

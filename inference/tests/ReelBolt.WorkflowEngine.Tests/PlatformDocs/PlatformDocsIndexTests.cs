@@ -286,7 +286,7 @@ public class PlatformDocsIndexTests
         store.DenseSearches.Should().ContainSingle().Which.VectorName.Should().BeNull("the old collection is unnamed");
 
         PlatformDocsSearchResult filtered = await index.SearchAsync(
-            "q", 3, new PlatformDocsSearchOptions { StepType = "VideoCompile" }, CancellationToken.None);
+            "q", 3, new PlatformDocsSearchOptions { StepType = nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile) }, CancellationToken.None);
         filtered.Status.Should().Be(PlatformDocsSearchStatus.NotIndexed);
         filtered.Message.Should().Contain("filtered search is not available");
         store.DenseSearches.Should().HaveCount(1, "no dense search was issued for the filtered call");

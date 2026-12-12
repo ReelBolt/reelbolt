@@ -18,6 +18,7 @@ using ReelBolt.Shared.Workflows.Apps;
 using ReelBolt.Shared.Workflows.Replay;
 using ReelBolt.WorkflowEngine.Services.Styles;
 using Xunit;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
@@ -43,7 +44,7 @@ public class StoredRunReplayConversionTests
             };
 
             (CompositionReplaySource? source, string? reason, string? code) = await CompositionReplaySources.ResolveAsync(
-                db, seeded.ProjectId, seeded.Execution, head, [head], null, CancellationToken.None, enabled: true);
+                db, seeded.ProjectId, seeded.Execution, head, [head], null, CancellationToken.None);
 
             code.Should().BeNull(reason);
             source.Should().NotBeNull();
@@ -66,7 +67,7 @@ public class StoredRunReplayConversionTests
             await using InferenceApiDbContext db = seeded.Db;
 
             StepChangeSourceResolution resolution = await StepChangeRequestSources.ResolveAsync(
-                db, seeded.ProjectId, seeded.ExecutionId, new StepChangeTarget(seeded.CompileOrder, null), CancellationToken.None, enabled: true);
+                db, seeded.ProjectId, seeded.ExecutionId, new StepChangeTarget(seeded.CompileOrder, null), CancellationToken.None);
 
             resolution.Found.Should().BeTrue(resolution.Message);
             StepChangeSource source = resolution.Source!;
@@ -84,11 +85,11 @@ public class StoredRunReplayConversionTests
     }
 
     [Fact]
-    public async Task A_not_convertible_old_shape_is_refused_by_name_at_the_replay_route()
+    public async Task An_old_shape_with_a_media_step_beside_its_film_converts_at_the_replay_route()
     {
         await RunAsync(async () =>
         {
-            Seeded seeded = await SeedAsync(extraCompile: true);
+            Seeded seeded = await SeedAsync(mediaStepBesideFilm: true);
             await using InferenceApiDbContext db = seeded.Db;
             CompositionWorkspaceVersion head = new()
             {
@@ -101,15 +102,16 @@ public class StoredRunReplayConversionTests
             };
 
             (CompositionReplaySource? source, _, string? code) = await CompositionReplaySources.ResolveAsync(
-                db, seeded.ProjectId, seeded.Execution, head, [head], null, CancellationToken.None, enabled: true);
-            source.Should().BeNull();
-            code.Should().Be(NewEngine.RefusalCode);
+                db, seeded.ProjectId, seeded.Execution, head, [head], null, CancellationToken.None);
+            code.Should().BeNull();
+            source.Should().NotBeNull();
+            NewEngine.IsConverted(source!.Steps).Should().BeTrue();
+            source.Steps.Any(x => x.StepType == StepType.VideoEnhance || x.StepType == StepType.AudioCleanup).Should().BeTrue();
 
             StepChangeSourceResolution step = await StepChangeRequestSources.ResolveAsync(
-                db, seeded.ProjectId, seeded.ExecutionId, new StepChangeTarget(seeded.CompileOrder, null), CancellationToken.None, enabled: true);
-            step.Found.Should().BeFalse();
-            step.StatusCode.Should().Be(409);
-            step.Code.Should().Be(NewEngine.RefusalCode);
+                db, seeded.ProjectId, seeded.ExecutionId, new StepChangeTarget(seeded.CompileOrder, null), CancellationToken.None);
+            step.Found.Should().BeTrue(step.Message);
+            NewEngine.IsConverted(step.Source!.Steps).Should().BeTrue();
         });
     }
 
@@ -125,14 +127,11 @@ public class StoredRunReplayConversionTests
                 .Where(s => s.WorkflowDefinitionId == seeded.SnapshotId).OrderBy(s => s.StepOrder).ToListAsync();
 
             NewEngineStartCheck.EngineConversionPreview? preview =
-                await NewEngineStartCheck.PreviewResumeConversionAsync(db, run, snapshotSteps, enabled: true, CancellationToken.None);
+                await NewEngineStartCheck.PreviewResumeConversionAsync(db, run, snapshotSteps, CancellationToken.None);
 
             preview.Should().NotBeNull();
             preview!.Converted.Should().BeTrue();
             preview.ReRanFromStepOrder.Should().Be(seeded.CompileOrder + 1);
-
-            (await NewEngineStartCheck.PreviewResumeConversionAsync(db, run, snapshotSteps, enabled: false, CancellationToken.None))
-                .Should().BeNull();
         });
     }
 
@@ -148,7 +147,7 @@ public class StoredRunReplayConversionTests
                 .Where(s => s.WorkflowDefinitionId == seeded.SnapshotId).OrderBy(s => s.StepOrder).ToListAsync();
 
             NewEngineStartCheck.EngineConversionPreview? preview =
-                await NewEngineStartCheck.PreviewResumeConversionAsync(db, run, snapshotSteps, enabled: true, CancellationToken.None);
+                await NewEngineStartCheck.PreviewResumeConversionAsync(db, run, snapshotSteps, CancellationToken.None);
 
             preview.Should().NotBeNull();
             preview!.ReRanFromStepOrder.Should().Be(seeded.CompileOrder + 1);
@@ -190,7 +189,7 @@ public class StoredRunReplayConversionTests
             List<WorkflowStep> snapshotSteps = await db.WorkflowSteps.AsNoTracking()
                 .Where(s => s.WorkflowDefinitionId == seeded.SnapshotId).OrderBy(s => s.StepOrder).ToListAsync();
             NewEngineStartCheck.EngineConversionPreview preview =
-                (await NewEngineStartCheck.PreviewResumeConversionAsync(db, run, snapshotSteps, enabled: true, CancellationToken.None))!;
+                (await NewEngineStartCheck.PreviewResumeConversionAsync(db, run, snapshotSteps, CancellationToken.None))!;
 
             IReadOnlyCollection<int> quotedBefore = ResumeEstimateFrontier.ChargedStepOrders(snapshotSteps, run.StepResults);
             IReadOnlyCollection<int> quotedAfter = ResumeEstimateFrontier.ChargedStepOrders(
@@ -230,19 +229,15 @@ public class StoredRunReplayConversionTests
                 .Where(s => s.WorkflowDefinitionId == seeded.SnapshotId).OrderBy(s => s.StepOrder).ToListAsync();
 
             (IReadOnlyList<WorkflowStep> priced, IReadOnlyCollection<int> charged) =
-                await NewEngineStartCheck.RetryPricingAsync(db, run, retrySteps, enabled: true, CancellationToken.None);
+                await NewEngineStartCheck.RetryPricingAsync(db, run, retrySteps, CancellationToken.None);
 
             priced.Should().Contain(s => s.StepType == StepType.ResolveRunTimeline);
             priced.Should().Contain(s => s.StepType == StepType.TimelineRender);
-            int filmOrder = priced.Single(s => s.StepType == StepType.VideoCompile).StepOrder;
+            int filmOrder = priced.Single(RenderPlanStep.Is).StepOrder;
             int renderOrder = priced.Single(s => s.StepType == StepType.TimelineRender).StepOrder;
             charged.Should().Contain(filmOrder);
             charged.Should().Contain(renderOrder);
             retrySteps.Select(s => s.StepOrder).Should().NotContain(renderOrder);
-
-            (IReadOnlyList<WorkflowStep> off, _) =
-                await NewEngineStartCheck.RetryPricingAsync(db, run, retrySteps, enabled: false, CancellationToken.None);
-            off.Should().NotContain(s => s.StepType == StepType.TimelineRender);
         });
     }
 
@@ -260,7 +255,7 @@ public class StoredRunReplayConversionTests
                 .Where(s => s.WorkflowDefinitionId == seeded.SnapshotId).OrderBy(s => s.StepOrder).ToListAsync();
 
             NewEngineStartCheck.EngineConversionPreview? preview =
-                await NewEngineStartCheck.PreviewResumeConversionAsync(db, run, snapshotSteps, enabled: true, CancellationToken.None);
+                await NewEngineStartCheck.PreviewResumeConversionAsync(db, run, snapshotSteps, CancellationToken.None);
             preview.Should().NotBeNull();
 
             IReadOnlyDictionary<Guid, AgentType> agentTypes = await db.AgentDefinitions.AsNoTracking()
@@ -302,11 +297,11 @@ public class StoredRunReplayConversionTests
         string FilmKey);
 
     private static async Task<Seeded> SeedAsync(
-        bool extraCompile = false, StepStatus filmStatus = StepStatus.Completed,
+        bool mediaStepBesideFilm = false, StepStatus filmStatus = StepStatus.Completed,
         string? styleConfigJson = null, RunOutputFormat? formatOverride = null)
     {
         const string key = WorkflowTemplateCatalog.SoundEffectsTemplateKey;
-        WorkflowTemplateDefinition template = WorkflowTemplateCatalog.GetByKey(key)!;
+        WorkflowTemplateDefinition template = RecipeSteps.Legacy(WorkflowTemplateCatalog.GetByKey(key)!);
         List<WorkflowStep> steps = RecipeSteps.Of(template);
         Guid projectId = Guid.NewGuid(), workflowId = Guid.NewGuid(), snapshotId = Guid.NewGuid(), executionId = Guid.NewGuid(), organizationId = Guid.NewGuid();
         string filmKey = $"projects/{projectId}/outputFiles/film.mp4";
@@ -318,7 +313,7 @@ public class StoredRunReplayConversionTests
         }
 
         agents.Add(new AgentDefinition { Id = Guid.NewGuid(), Name = "render", AgentType = AgentType.VideoTransform, IsBuiltIn = true });
-        if (extraCompile)
+        if (mediaStepBesideFilm)
         {
             WorkflowStep extra = new()
             {
@@ -326,7 +321,7 @@ public class StoredRunReplayConversionTests
                 WorkflowDefinitionId = snapshotId,
                 AgentDefinitionId = agents[0].Id,
                 StepOrder = steps.Max(s => s.StepOrder) + 1,
-                StepType = StepType.VideoCompile
+                StepType = StepType.VideoEnhance
             };
             steps.Add(extra);
         }

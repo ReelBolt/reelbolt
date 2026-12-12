@@ -15,7 +15,7 @@ description: Install the ReelBolt Runner on Windows 10 or 11, and what to expect
 
 The Windows files are **not code-signed** yet. Windows SmartScreen warns about programs that have no publisher signature, so you will probably see **"Windows protected your PC"**. That is expected for these builds and does not by itself mean something is wrong.
 
-Because there is no signature to check, the [checksum](verify-download.md) is how you confirm the file is the one ReelBolt published. Compare it before you install.
+The files are named with `-unsigned` so this is visible before you open them. Because there is no signature to check, the [checksum](verify-download.md) is how you confirm the file is the one ReelBolt published. Compare it before you install.
 
 If the checksum matches and you want to go on:
 

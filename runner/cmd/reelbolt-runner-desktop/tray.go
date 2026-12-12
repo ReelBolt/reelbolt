@@ -13,7 +13,7 @@ import (
 // a ui.MenuItem into a Wails MenuItem and a click into ui.App.Do. A tray whose
 // contents were decided here could disagree with the window, and that is the
 // one thing this design exists to prevent.
-func buildTray(app *application.App, shell *ui.Shell, uiApp *ui.App, showWindow func()) {
+func buildTray(app *application.App, shell *ui.Shell, uiApp *ui.App, showWindow func(), editor *editorHost, openFolder func()) func() {
 	tray := app.SystemTray.New()
 
 	// 24 px is the size docs/brand.md names for a tray; Wails scales it.
@@ -50,9 +50,21 @@ func buildTray(app *application.App, shell *ui.Shell, uiApp *ui.App, showWindow 
 				_ = res
 			})
 		}
+		menu.AddSeparator()
+		for _, item := range ui.EngineMenu(editor.engine) {
+			entry := menu.Add(item.Label)
+			entry.SetEnabled(item.Enabled)
+			switch item.ID {
+			case ui.ActionOpenEditor:
+				entry.OnClick(func(*application.Context) { editor.open() })
+			case ui.ActionOpenEngineFolder:
+				entry.OnClick(func(*application.Context) { openFolder() })
+			}
+		}
 		tray.SetMenu(menu)
 	}
 
 	redraw(shell.View())
 	shell.Subscribe(redraw)
+	return func() { application.InvokeAsync(func() { redraw(shell.View()) }) }
 }

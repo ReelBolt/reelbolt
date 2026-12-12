@@ -125,7 +125,7 @@ public class SentenceCutsTests
         VideoAnalysisMedia media = new(60, 30, 1, 1920, 1080, "h264", "aac");
         VideoAnalysisArtifact silent = new(
             2, media, [new VideoAnalysisShot("s1", 0, 10)], [], [], [], [], new VideoAnalysisProvenance(VideoTranscriptionMode.Off, false, false));
-        VideoCompileStepExecutor.BuildSentenceUnits(silent, [0], new HashSet<int>()).Should().BeEmpty();
+        RunTimelinePlanner.BuildSentenceUnits(silent, [0], new HashSet<int>()).Should().BeEmpty();
     }
 
     /// <summary>

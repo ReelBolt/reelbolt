@@ -188,7 +188,7 @@ public class SceneCutFinderTests
                 MaxConcurrentJobs = 1,
                 AnalyzeTimeoutSeconds = 300
             });
-            IVideoToolRunner runner = new FfmpegVideoToolRunner(options, NullLogger<FfmpegVideoToolRunner>.Instance);
+            IVideoToolRunner runner = new FfmpegVideoToolRunner(options.Value, NullLogger<FfmpegVideoToolRunner>.Instance);
 
             // 600 s at 10 fps = 6,000 frames. The old pass wrote ~400 characters of signalstats lines per
             // frame to stderr, and the runner keeps only the last 1,000,000 characters — the last ~2,400
@@ -205,7 +205,7 @@ public class SceneCutFinderTests
                 TimeSpan.FromMinutes(2), CancellationToken.None);
             made.Succeeded.Should().BeTrue(made.StdErr);
 
-            IShotDetector standard = new FfmpegShotDetector(runner, options, NullLogger<FfmpegShotDetector>.Instance);
+            IShotDetector standard = new FfmpegShotDetector(runner, options.Value, NullLogger<FfmpegShotDetector>.Instance);
             IMediaWorkspace workspace = LocalMediaWorkspace.ForLocalFile(path, runner, NullLogger.Instance);
 
             IReadOnlyList<(double StartSec, double EndSec)> sensitiveShots = await SceneCutFinder.DetectAsync(
@@ -234,7 +234,7 @@ public class SceneCutFinderTests
                 MaxConcurrentJobs = 1,
                 AnalyzeTimeoutSeconds = 120
             });
-            IVideoToolRunner runner = new FfmpegVideoToolRunner(options, NullLogger<FfmpegVideoToolRunner>.Instance);
+            IVideoToolRunner runner = new FfmpegVideoToolRunner(options.Value, NullLogger<FfmpegVideoToolRunner>.Instance);
 
             // Two dark shots of 2 s at different dark levels, each with temporal noise, joined by a hard cut at 2 s.
             string path = Path.Combine(root, "dark.mp4");
@@ -250,7 +250,7 @@ public class SceneCutFinderTests
                 TimeSpan.FromMinutes(2), CancellationToken.None);
             made.Succeeded.Should().BeTrue(made.StdErr);
 
-            IShotDetector standard = new FfmpegShotDetector(runner, options, NullLogger<FfmpegShotDetector>.Instance);
+            IShotDetector standard = new FfmpegShotDetector(runner, options.Value, NullLogger<FfmpegShotDetector>.Instance);
             IMediaWorkspace workspace = LocalMediaWorkspace.ForLocalFile(path, runner, NullLogger.Instance);
 
             IReadOnlyList<(double StartSec, double EndSec)> standardShots = await SceneCutFinder.DetectAsync(

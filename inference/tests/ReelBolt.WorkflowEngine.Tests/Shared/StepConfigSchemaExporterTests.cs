@@ -213,7 +213,7 @@ public class StepConfigSchemaExporterTests
         var exporter = new StepConfigSchemaExporter();
         var describedNodes = new List<string>();
 
-        foreach (StepType stepType in Enum.GetValues<StepType>())
+        foreach (StepType stepType in Enum.GetValues<StepType>().Where(t => t != StepType.ResolveRunTimeline))
         {
             StepConfigSchemaResult result = exporter.GetSchema(stepType);
             if (result.Schema is null)
@@ -225,7 +225,7 @@ public class StepConfigSchemaExporterTests
         }
 
         // The set is exhaustive, so it is also the record of WHICH properties are self-documenting.
-        // The six VideoAnalyze segmentation knobs and VideoCompile's regionEffects arrived with the
+        // The six VideoAnalyze segmentation knobs and the render plan's regionEffects arrived with the
         // prompted-region-effects contracts; they are listed here (not filtered out as noise) because
         // this assertion is the negative half of the hook's contract — anything NOT in the list must
         // emit no description — and the positive half per field is
@@ -284,26 +284,26 @@ public class StepConfigSchemaExporterTests
                 "VideoAnalyze:$.properties.segmentationDetectionThreshold.description",
                 "VideoAnalyze:$.properties.segmentationProviderId.description",
                 "VideoAnalyze:$.properties.segmentationTimeoutSeconds.description",
-                "VideoCompile:$.properties.allowEditorOrder.description",
-                "VideoCompile:$.properties.captionSource.description",
-                "VideoCompile:$.properties.captionTranslationStepOrder.description",
-                "VideoCompile:$.properties.cutOnEvents.description",
-                "VideoCompile:$.properties.dynamics.description",
-                "VideoCompile:$.properties.dynamicsPlan.description",
-                "VideoCompile:$.properties.enableMotion.description",
-                "VideoCompile:$.properties.eventMoves.description",
-                "VideoCompile:$.properties.flashCues.description",
+                nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile) + ":$.properties.allowEditorOrder.description",
+                nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile) + ":$.properties.captionSource.description",
+                nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile) + ":$.properties.captionTranslationStepOrder.description",
+                nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile) + ":$.properties.cutOnEvents.description",
+                nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile) + ":$.properties.dynamics.description",
+                nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile) + ":$.properties.dynamicsPlan.description",
+                nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile) + ":$.properties.enableMotion.description",
+                nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile) + ":$.properties.eventMoves.description",
+                nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile) + ":$.properties.flashCues.description",
 
-                "VideoCompile:$.properties.followSubject.description",
-                "VideoCompile:$.properties.maxMotionCues.description",
-                "VideoCompile:$.properties.minOverlayCapHeightPct.description",
-                "VideoCompile:$.properties.motionPlan.description",
-                "VideoCompile:$.properties.regionEffects.description",
-                "VideoCompile:$.properties.shadowOnly.description",
-                "VideoCompile:$.properties.shadowTimeline.description",
-                "VideoCompile:$.properties.silenceTrim.description",
-                "VideoCompile:$.properties.snapCutsToSpeech.description",
-                "VideoCompile:$.properties.speedRamps.description",
+                nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile) + ":$.properties.followSubject.description",
+                nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile) + ":$.properties.maxMotionCues.description",
+                nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile) + ":$.properties.minOverlayCapHeightPct.description",
+                nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile) + ":$.properties.motionPlan.description",
+                nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile) + ":$.properties.regionEffects.description",
+                nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile) + ":$.properties.shadowOnly.description",
+                nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile) + ":$.properties.shadowTimeline.description",
+                nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile) + ":$.properties.silenceTrim.description",
+                nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile) + ":$.properties.snapCutsToSpeech.description",
+                nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile) + ":$.properties.speedRamps.description",
                 // T-105: GENERATED (per-model resolution catalogue), not a [Description] attribute.
                 // video-enhance L3a: every VideoEnhance property documents itself for ListStepSchemas (the step has no builder UI yet).
                 "VideoEnhance:$.properties.allowSourceMediaEgress.description",
@@ -334,12 +334,12 @@ public class StepConfigSchemaExporterTests
     }
 
     // RE-BASELINED 2026-10-03 by the decision-engine-p2 integration pass. The previous values were
-    // 332bd7a4… (VideoCompile) and b6d89917… (VideoGenerate), captured at
+    // 332bd7a4… (render plan) and b6d89917… (VideoGenerate), captured at
     // 127633451f794c3a8f304ceeafe8d2be48bf9825. They went stale for a reason that has nothing to do
     // with the description hook this theory exists to guard: the two CONFIG TYPES changed after that
     // commit, by video-generation-complete's generated-clips work —
     //
-    //   git diff --stat 127633451f 80b417fe -- VideoCompileStepConfig.cs VideoGenerateStepConfig.cs
+    //   git diff --stat 127633451f 80b417fe -- RunTimelineStepConfig.cs VideoGenerateStepConfig.cs
     //     → 133 insertions(+), 7 deletions(-)   (GeneratedClips, EnableGeneratedClips, …)
     //
     // — so the pinned value was asserting against a config shape that no longer exists. This was
@@ -354,7 +354,7 @@ public class StepConfigSchemaExporterTests
     // still proven not to touch a config that has no [Description] anywhere. Only the frozen
     // "before vs after" snapshot moved, because the "before" no longer exists.
     //
-    // RE-BASELINED 2026-10-04 (5139007e… → bc18d175…): VideoCompileStepConfig gained
+    // RE-BASELINED 2026-10-04 (5139007e… → bc18d175…): RunTimelineStepConfig gained
     // InsertContentProjectFileId and InsertFit (docs/video-editing.md "Inserting an existing
     // video"). Narrowness was PROVEN, not argued: deleting exactly those two properties from the
     // live emission's "properties" object re-hashes to 5139007e… byte for byte, so nothing else in
@@ -377,25 +377,25 @@ public class StepConfigSchemaExporterTests
     // corners at the source's frame rate") now coexist with the thirteen voiceover members.
     //
     // RE-BASELINED once more on top of 698cf5b7…: seam bridges and pinned shot plans
-    // (VideoCompile MaxSeamBridgeMs, VideoGenerate PlanProjectFileId + the appended "ProjectFile"
-    // planSource member) and blurred canvas fill (VideoCompile CanvasFill). Proven the same way —
+    // (render plan MaxSeamBridgeMs, VideoGenerate PlanProjectFileId + the appended "ProjectFile"
+    // planSource member) and blurred canvas fill (render plan CanvasFill). Proven the same way —
     // deleting maxSeamBridgeMs and canvasFill re-hashes to 698cf5b7…, and deleting
     // planProjectFileId plus the "ProjectFile" enum member re-hashes to e647f343…, byte for byte.
     //
     // RE-BASELINED 2026-10-04 (8fa1f096… → f3df80bd…): the customer-facing output format —
-    // VideoCompile OutputFormat, OutputFit and TargetDurationSec (docs/video-editing.md "Output
+    // the render plan OutputFormat, OutputFit and TargetDurationSec (docs/video-editing.md "Output
     // format"), appended after CanvasFill. Proven the same way — deleting exactly outputFormat,
     // outputFit and targetDurationSec from the live emission's "properties" re-hashes to
     // 8fa1f096… byte for byte, so nothing else in the schema moved.
     //
     // RE-BASELINED 2026-10-04 (f3df80bd… → af820d8a…): caption typography for the libass caption
-    // renderer — VideoCompile CaptionFont and CaptionPosition (docs/voiceover.md "Captions"),
+    // renderer — the render plan CaptionFont and CaptionPosition (docs/voiceover.md "Captions"),
     // appended after TargetDurationSec. Proven the same way — deleting exactly captionFont and
     // captionPosition from the live emission's "properties" re-hashes to f3df80bd… byte for byte.
     // (CaptionFontSizePct's new "0 and 4 mean automatic" reading is behaviour, not schema: its
     // type and default are unchanged.)
     //
-    // RE-BASELINED (af820d8a… → c0d70e21…): VideoCompileStepConfig gained MuteSourceAudio (a
+    // RE-BASELINED (af820d8a… → c0d70e21…): RunTimelineStepConfig gained MuteSourceAudio (a
     // music-only program over clips whose own audio is noise). Proven the same way — deleting
     // muteSourceAudio re-hashes to af820d8a… byte for byte.
     //
@@ -411,7 +411,7 @@ public class StepConfigSchemaExporterTests
     // byte for byte. The run's style and format live on the execution row, not in this config, so
     // they move nothing here.
     //
-    // RE-BASELINED (34e53811… → 066744e9…): VideoCompileStepConfig gained KeepOrder (play the
+    // RE-BASELINED (34e53811… → 066744e9…): RunTimelineStepConfig gained KeepOrder (play the
     // editor's spans in the order listed, docs/video-editing.md "Playing spans in the editor's
     // order"), appended after MuteSourceAudio. Proven the same way — deleting exactly keepOrder from
     // the live emission's "properties" re-hashes to 34e53811… byte for byte.
@@ -448,7 +448,7 @@ public class StepConfigSchemaExporterTests
     //
     // RE-BASELINED 2026-10-10 by issue #93 phases 4-5 (video-generation-complete, rebased onto master),
     // BOTH pins, each by one named, additive config-surface change in the same commit:
-    //   - VideoCompile 872b1e1b… → c9a72431…: TakeSelection (an ExtractInputRef, the dailies room's
+    //   - the render plan 872b1e1b… → c9a72431…: TakeSelection (an ExtractInputRef, the dailies room's
     //     answer) appended LAST, after LoudnessTarget — one property, one transitively reachable
     //     type that already existed (ExtractInputRef).
     //   - VideoGenerate 2214f5ed… → 613a8fb8…: LookMatching, CameraContinuity (bool), MaxGpuMinutes
@@ -466,23 +466,23 @@ public class StepConfigSchemaExporterTests
     //     no other property, no transitively reachable type and no enum member moved. A rename moves
     //     this pin precisely because the schema emits property NAMES, which is why it is argued here
     //     rather than pasted.
-    //   - VideoCompile c9a72431… UNCHANGED, which is this re-baseline's control: the wave touched no
-    //     VideoCompile surface, and a value that had moved there would be a finding, not a pin.
-    // RE-BASELINED (c9a72431… → a9501d3c…): VideoCompileStepConfig gained MixInsertAudio and
+    //   - the render plan c9a72431… UNCHANGED, which is this re-baseline's control: the wave touched no
+    //     the render plan surface, and a value that had moved there would be a finding, not a pin.
+    // RE-BASELINED (c9a72431… → a9501d3c…): RunTimelineStepConfig gained MixInsertAudio and
     // InsertAudioGainDb (the sound of an inserted asset, docs/video-editing.md "Sound from an
     // inserted asset"), appended LAST after TakeSelection — two properties, neither of them a new
     // transitively reachable type (both are primitives) and no enum member touched. Proven the same
     // way as every entry above: deleting exactly mixInsertAudio and insertAudioGainDb from the LIVE
     // emission's "properties" re-hashes to c9a72431… byte for byte, so nothing else in the schema
     // moved (no property removed, retyped, reordered or re-defaulted).
-    // RE-BASELINED (a9501d3c… → 9a1d6d7d…): VideoCompileStepConfig gained DesignSystemColors and
+    // RE-BASELINED (a9501d3c… → 9a1d6d7d…): RunTimelineStepConfig gained DesignSystemColors and
     // DesignSystemFonts (brand-aware overlay colours and caption fonts, docs/design-system.md,
     // P3-07), appended LAST after InsertAudioGainDb — two bool properties, neither a new
     // transitively reachable type and no enum member touched. Proven the same way as every entry
     // above: deleting exactly designSystemColors and designSystemFonts from the LIVE emission's
     // "properties" re-hashes to a9501d3c… byte for byte, so nothing else in the schema moved (no
     // property removed, retyped, reordered or re-defaulted). VideoGenerate's pin is unchanged.
-    // VideoCompile LEFT this theory in the prompted-region-effects contracts: it now declares
+    // the render plan LEFT this theory in the prompted-region-effects contracts: it now declares
     // [property: Description] on RegionEffects, so "a config with no [Description] anywhere" is no
     // longer true of it and its LIVE half cannot pass by construction. The property being guarded —
     // that the hook mutates no node but its own — is still asserted by this theory over
@@ -496,7 +496,7 @@ public class StepConfigSchemaExporterTests
         StepType stepType, Type configType, string pinnedSha256)
     {
         // Two independent proofs that adding the hook changed nothing for a step config that has no
-        // [Description] anywhere (VideoCompile is the richest config in the repo, VideoGenerate the
+        // [Description] anywhere (render plan is the richest config in the repo, VideoGenerate the
         // most recently extended one):
         //
         //  1. LIVE — the emitted schema is byte-equal to the schema the PRE-HOOK code path produces,
@@ -517,8 +517,8 @@ public class StepConfigSchemaExporterTests
         //     baseline re-taken over the current export; the LIVE half is what keeps proving the hook
         //     itself changed nothing.
         //
-        //     RE-BASELINED for VideoCompile and VideoGenerate only, by the wave-A generated-clips
-        //     work — VideoCompile gained GeneratedClips/EnableGeneratedClips/MaxGeneratedClips and
+        //     RE-BASELINED for the render plan and VideoGenerate only, by the wave-A generated-clips
+        //     work — the render plan gained GeneratedClips/EnableGeneratedClips/MaxGeneratedClips and
         //     VideoGenerate gained the StepRef plan source with Plan/Analysis refs — so the pin was
         //     stale against a config surface that has since changed INTENTIONALLY and under review.
         //     Re-baselining is safe here precisely because it does not weaken the guard: proof 1
@@ -543,7 +543,7 @@ public class StepConfigSchemaExporterTests
         //         "Inline") to the planSource enum, plus the plan / analysis ExtractInputRef
         //         properties. That value is identical on both sides of the origin/master merge and
         //         sits outside this pair's dispute.
-        //       - VideoCompile 5139007e… — this branch: EnableVoiceover / VoiceoverStepOrder. The
+        //       - the render plan 5139007e… — this branch: EnableVoiceover / VoiceoverStepOrder. The
         //         other side of the merge carries 12420df7…, taken over a config that does not have
         //         them, so that value is the wrong one for a merged tree that does. The
         //         generated-clips fields upstream added are present in BOTH trees and are not what
@@ -594,7 +594,7 @@ public class StepConfigSchemaExporterTests
         }
         if (stepType == StepType.VideoCompile)
         {
-            // T-106 re-baseline, argued: VideoCompileStepConfig gained InsertContentRef (appended LAST), and
+            // T-106 re-baseline, argued: RunTimelineStepConfig gained InsertContentRef (appended LAST), and
             // VideoInsertContentAssignment (the items of insertContents) gained the same InsertContentRef. Deleting
             // exactly "insertContentRef" from the LIVE emission's top-level properties AND from the insertContents
             // item properties re-hashes to the previous pin (22e5f1da...) byte for byte, so nothing else moved.
@@ -602,12 +602,12 @@ public class StepConfigSchemaExporterTests
             var stripped = System.Text.Json.Nodes.JsonNode.Parse(emitted)!;
             stripped["properties"]!.AsObject().Remove("insertContentRef");
             stripped["properties"]!["insertContents"]!["items"]!["properties"]!.AsObject().Remove("insertContentRef");
-            // T-109 re-baseline, argued the same way: VideoCompileStepConfig gained MusicGainDb (a nullable number) and
+            // T-109 re-baseline, argued the same way: RunTimelineStepConfig gained MusicGainDb (a nullable number) and
             // GeneratedClipAudio (a nullable GeneratedAudioMode, inlined under that one property), appended LAST. Deleting
             // exactly "musicGainDb" and "generatedClipAudio" from the top-level properties as well re-hashes to the pin.
             stripped["properties"]!.AsObject().Remove("musicGainDb");
             stripped["properties"]!.AsObject().Remove("generatedClipAudio");
-            // T-203 re-baseline, argued the same way: VideoCompileStepConfig gained TargetDurationMode (a nullable
+            // T-203 re-baseline, argued the same way: RunTimelineStepConfig gained TargetDurationMode (a nullable
             // TargetDurationMode enum, inlined under that one property), appended LAST. Deleting exactly
             // "targetDurationMode" from the top-level properties as well re-hashes to the pin.
             stripped["properties"]!.AsObject().Remove("targetDurationMode");

@@ -3,7 +3,7 @@ namespace ReelBolt.WorkflowEngine.Services.Video;
 /// <summary>
 /// The pure geometry decisions behind compositing one tracked screen insert: how far its warp
 /// target is expanded past the tracked plate (overscan), and where that expanded target's corners
-/// go. Kept out of <c>VideoCompileStepExecutor</c> so the encode and the real-footage measurement
+/// go. Kept out of <c>RunTimelinePlanner</c> so the encode and the real-footage measurement
 /// harness (<c>InsertTrackingQualityHarness</c>) run the exact same arithmetic.
 /// See docs/video-editing.md "Silhouette matting" and "Tracking quality on the customer clips".
 /// </summary>

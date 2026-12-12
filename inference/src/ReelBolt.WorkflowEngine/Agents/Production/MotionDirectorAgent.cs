@@ -10,7 +10,7 @@ namespace ReelBolt.WorkflowEngine.Agents.Production;
 /// Plans zero or more motion cues on detected events (design <c>docs/design/video-events-analysis.md</c> section 5): an
 /// offered event id ("e{n}") plus enum words for a camera move, a speed ramp, a flash or a small graphic. The rushcut
 /// invariant holds: <see cref="MotionPlanOutput"/> is strings only - no time, no zoom factor, no coordinate - and
-/// <c>VideoCompileStepExecutor</c> alone resolves ids to frames and words to numbers. Guarded by
+/// <c>RunTimelinePlanner</c> alone resolves ids to frames and words to numbers. Guarded by
 /// <c>MotionPlanOutputInvariantTests</c>.
 ///
 /// Tool access is <see cref="ToolGroup.ProjectRead"/> and <see cref="ToolGroup.WorkflowControl"/> only: it decides, it
