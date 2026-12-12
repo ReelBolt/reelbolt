@@ -1,6 +1,7 @@
 package editorhost
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"path/filepath"
@@ -14,6 +15,7 @@ const (
 	navTopLevel navKind = iota
 	navFrame
 	navNewWindow
+	navResource
 )
 
 func (k navKind) String() string {
@@ -24,11 +26,15 @@ func (k navKind) String() string {
 		return "frame_navigation_starting"
 	case navNewWindow:
 		return "new_window_requested"
+	case navResource:
+		return "web_resource_requested"
 	}
 	return "unknown"
 }
 
-var navKinds = []navKind{navTopLevel, navFrame, navNewWindow}
+var navKinds = []navKind{navTopLevel, navFrame, navNewWindow, navResource}
+
+var errBadOrigin = errors.New("editor_window_bad_url")
 
 type navEvent struct {
 	Kind   navKind
@@ -92,6 +98,12 @@ func (p editorPolicy) explain(ev navEvent) (navVerdict, string) {
 	}
 	if ev.URIErr != nil {
 		return navVerdict{Cancel: true}, "unreadable_uri"
+	}
+	if ev.Kind == navResource {
+		if resourceAllowed(p.origin, ev.URI) {
+			return navVerdict{}, "same_origin"
+		}
+		return navVerdict{Cancel: true}, "foreign_origin"
 	}
 	if !ui.NavigationAllowed(p.origin, ev.URI) {
 		return navVerdict{Cancel: true}, "foreign_origin"

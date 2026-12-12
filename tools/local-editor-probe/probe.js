@@ -5,9 +5,12 @@
   window.__probeStarted = true;
 
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const attempt = async (fn) => {
+  const stageLimitMs = 30000;
+  const withLimit = (promise, ms) =>
+    Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timed out after ' + ms + 'ms')), ms))]);
+  const attempt = async (fn, ms = stageLimitMs) => {
     try {
-      return await fn();
+      return await withLimit(Promise.resolve().then(fn), ms);
     } catch (error) {
       return { error: String(error && error.message ? error.message : error) };
     }
@@ -117,9 +120,13 @@
 
   (async () => {
     const result = { startedAt: new Date().toISOString(), userAgent: navigator.userAgent };
+    await post('phase', { phase: 'boot' });
+    await post('phase', { phase: 'capabilities' });
     result.capabilities = await attempt(capabilities);
-    result.clip = await attempt(playClip);
-    result.editor = await attempt(editorPlayback);
+    await post('phase', { phase: 'clip' });
+    result.clip = await attempt(playClip, 60000);
+    await post('phase', { phase: 'editor' });
+    result.editor = await attempt(editorPlayback, 60000);
     result.finishedAt = new Date().toISOString();
     await post('result', result);
   })();

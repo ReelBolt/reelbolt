@@ -35,6 +35,7 @@ const (
 	startupDeadline   = 60 * time.Second
 	hrNoInterface     = 0x80004002
 	hrInvalidPointer  = 0x80004003
+	blockedStatus     = 403
 )
 
 var (
@@ -148,7 +149,11 @@ func RunNative(target string) error {
 		}
 	})
 	defer watchdog.Stop()
-	envErr := loader.CreateCoreWebView2EnvironmentWithOptions(&environmentCompleted{host: host}, loader.WithUserDataFolder(dataDir))
+	arguments, argumentsErr := browserArguments(policy.origin)
+	if argumentsErr != nil {
+		return argumentsErr
+	}
+	envErr := loader.CreateCoreWebView2EnvironmentWithOptions(&environmentCompleted{host: host}, loader.WithUserDataFolder(dataDir), loader.WithAdditionalBrowserArguments(arguments))
 	stage("environment_requested", "err=%v", envErr)
 	if envErr != nil {
 		return fmt.Errorf("editor_window_webview2_failed: %w", envErr)
@@ -505,6 +510,15 @@ func (s *webviewSurface) subscribe(kind navKind, decide func(navEvent) navVerdic
 		}
 		_, err := h.webview.AddFrameNavigationStarting(object)
 		return err
+	case navResource:
+		handler := &resourceHandler{host: h, decide: decide}
+		object := com.NewICoreWebView2WebResourceRequestedEventHandler(handler)
+		handler.self = unsafe.Pointer(object)
+		h.keep = append(h.keep, handler, object)
+		if _, err := h.webview.AddWebResourceRequested(object); err != nil {
+			return err
+		}
+		return h.webview.AddWebResourceRequestedFilter("*", com.COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
 	case navNewWindow:
 		handler := &newWindowHandler{host: h, decide: decide}
 		object := com.NewICoreWebView2NewWindowRequestedEventHandler(handler)
@@ -566,6 +580,39 @@ func (n *newWindowHandler) NewWindowRequested(_ *com.ICoreWebView2, args *com.IC
 	stage("new_window_requested", "handled=%t", verdict.Handled)
 	if err := args.PutHandled(verdict.Handled); err != nil {
 		n.host.fail(fmt.Errorf("editor_window_event_failed: new_window_requested handled: %w", err))
+	}
+	return 0
+}
+
+type resourceHandler struct {
+	comObject
+	host   *nativeHost
+	decide func(navEvent) navVerdict
+}
+
+func (r *resourceHandler) WebResourceRequested(_ *com.ICoreWebView2, args *com.ICoreWebView2WebResourceRequestedEventArgs) uintptr {
+	if args == nil {
+		r.host.fail(errors.New("editor_window_event_failed: web_resource_requested without arguments"))
+		return 0
+	}
+	request, requestErr := args.GetRequest()
+	uri := ""
+	uriErr := requestErr
+	if requestErr == nil && request != nil {
+		uri, uriErr = request.GetUri()
+	} else if requestErr == nil {
+		uriErr = errors.New("no request")
+	}
+	if !r.decide(navEvent{Kind: navResource, URI: uri, URIErr: uriErr}).Cancel {
+		return 0
+	}
+	response, err := r.host.env.CreateWebResourceResponse(nil, blockedStatus, "Blocked", "")
+	if err == nil {
+		err = args.PutResponse(response)
+	}
+	stage("web_resource_blocked", "origin=%s hresult=%s err=%v", originOf(uri), hexResult(err), err)
+	if err != nil {
+		r.host.fail(fmt.Errorf("editor_window_event_failed: web_resource_requested block: %w", err))
 	}
 	return 0
 }

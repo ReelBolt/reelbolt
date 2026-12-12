@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unicode/utf16"
 )
 
@@ -37,7 +38,7 @@ func (l *stageLog) Stage(stage, format string, args ...any) {
 	}
 	l.lines++
 	detail := oneLine(fmt.Sprintf(format, args...))
-	line := "editor-window stage=" + stage + " " + detail
+	line := fmt.Sprintf("editor-window at=%d stage=%s %s", time.Now().UnixMilli(), stage, detail)
 	if len(line) > stageLogMaxLine {
 		line = line[:stageLogMaxLine] + "..."
 	}

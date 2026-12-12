@@ -155,6 +155,7 @@ func collect(opts options, results <-chan map[string]any, phases <-chan string, 
 	ticker := time.NewTicker(opts.shotEvery)
 	defer ticker.Stop()
 	deadline := time.After(opts.timeout)
+	var seen []string
 	for {
 		select {
 		case result := <-results:
@@ -164,11 +165,13 @@ func collect(opts options, results <-chan map[string]any, phases <-chan string, 
 			}
 			return result, 0
 		case phase := <-phases:
+			seen = append(seen, phase)
+			fmt.Printf("probe phase: %s\n", phase)
 			takeShot(opts, shots, phase)
 		case <-ticker.C:
 			takeShot(opts, shots, "tick")
 		case <-deadline:
-			return map[string]any{"error": "timed out before the page reported a result"}, exitTimeout
+			return map[string]any{"error": "timed out before the page reported a result", "phasesSeen": seen}, exitTimeout
 		}
 	}
 }
@@ -189,6 +192,8 @@ func writeResult(opts options, result map[string]any, shots *shotLog, code int) 
 	if err != nil {
 		return err
 	}
+	fmt.Printf("probe exit code %d, missing %v\n", code, missingCapabilities(result, opts.required))
+	fmt.Printf("probe result:\n%s\n", encoded)
 	return os.WriteFile(filepath.Join(opts.outDir, "probe-result.json"), encoded, 0o644)
 }
 

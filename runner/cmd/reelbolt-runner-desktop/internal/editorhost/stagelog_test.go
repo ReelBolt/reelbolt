@@ -31,7 +31,7 @@ func TestStageLogIsBoundedAndSingleLine(t *testing.T) {
 	if len(lines) != stageLogMaxLines+1 {
 		t.Fatalf("got %d lines", len(lines))
 	}
-	if len(lines[0]) > stageLogMaxLine+3 || !strings.HasPrefix(lines[0], "editor-window stage=one first second") {
+	if len(lines[0]) > stageLogMaxLine+3 || !strings.HasPrefix(lines[0], "editor-window at=") || !strings.Contains(lines[0], " stage=one first second") {
 		t.Fatalf("first line %q", lines[0])
 	}
 	if !strings.Contains(lines[len(lines)-1], "truncated") {

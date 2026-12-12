@@ -143,6 +143,22 @@ omits "Open editor" and the window process refuses `-editor-window` with
 - Handlers registered: `NavigationStarting` and `FrameNavigationStarting` cancel any target for
   which `ui.NavigationAllowed(engineOrigin, uri)` is false (redirects arrive as further
   `NavigationStarting` events); `NewWindowRequested` sets `Handled` and opens nothing.
+- Network layer, in depth: event cancels act after the browser has decided to navigate, so the
+  host also denies the request itself.
+  - `add_WebResourceRequested` with the filter `*` for every resource context: a request whose
+    address is not the engine origin (same host and port; `data:`, `blob:` of the engine origin
+    and `ws:` to the engine host are allowed) gets a 403 response created by the host and never
+    leaves WebView2. A response that cannot be created or set is a failure (`editor_window_event_failed`).
+  - Browser arguments for the environment: `--proxy-server=http://127.0.0.1:1` with
+    `--proxy-bypass-list=<-loopback>;<engine host:port>`. Chromium evaluates bypass rules with the
+    last match winning, and `<-loopback>` removes the implicit bypass of loopback addresses, so
+    only the engine host and port connect directly; every other address, including other loopback
+    ports, goes to a closed local proxy port and fails to connect. `--dns-prefetch-disable`,
+    `--no-pings` and a list of prefetch and preconnect features are turned off.
+  - Both are part of the lockdown steps: if the handler or the filter cannot be registered, the
+    window never shows a page.
+  - Not chosen: a host-resolver rule (it does not apply to an IP address) and an environment
+    variable override (the loader ignores them on purpose).
 - Fail closed: if any setting or handler cannot be applied, or a cancel cannot be set, the window
   never shows a page and the process exits with `editor_window_lockdown_failed: <step>` (or
   `editor_window_event_failed` after startup). A startup that does not complete in 60 seconds
@@ -170,7 +186,9 @@ requests the canary itself to prove it records requests, then clears it.
 
 The check passes only if all of these hold:
 
-- the canary received zero requests;
+- the canary received zero requests (its log carries a timestamp, the `Sec-Fetch-*` headers and the
+  user agent of each hit, and the window log a millisecond timestamp `at=` per line, so a hit can
+  be placed against the host's cancel events);
 - the page loaded, rendered (a frame callback ran and the heading had layout), loaded a
   same-origin iframe, ran every attempt, and was still the current page at the end (the positive
   control: a host that blocks everything fails it);

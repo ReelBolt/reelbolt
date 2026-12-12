@@ -20,6 +20,7 @@ func TestHostVtableSlotsMatchTheWebView2Idl(t *testing.T) {
 		nwr ICoreWebView2NewWindowRequestedEventArgsVtbl
 		prf ICoreWebView2ProcessFailedEventArgsVtbl
 		set ICoreWebView2SettingsVtbl
+		wrq ICoreWebView2WebResourceRequestedEventArgsVtbl
 	)
 	cases := []struct {
 		name string
@@ -49,6 +50,9 @@ func TestHostVtableSlotsMatchTheWebView2Idl(t *testing.T) {
 		{"ICoreWebView2Controller.Close", unsafe.Offsetof(ctl.Close), 24},
 		{"ICoreWebView2Controller.get_CoreWebView2", unsafe.Offsetof(ctl.GetCoreWebView2), 25},
 		{"ICoreWebView2Environment.CreateCoreWebView2Controller", unsafe.Offsetof(env.CreateCoreWebView2Controller), 3},
+		{"ICoreWebView2Environment.CreateWebResourceResponse", unsafe.Offsetof(env.CreateWebResourceResponse), 4},
+		{"ICoreWebView2WebResourceRequestedEventArgs.get_Request", unsafe.Offsetof(wrq.GetRequest), 3},
+		{"ICoreWebView2WebResourceRequestedEventArgs.put_Response", unsafe.Offsetof(wrq.PutResponse), 5},
 		{"ICoreWebView2Environment.get_BrowserVersionString", unsafe.Offsetof(env.GetBrowserVersionString), 5},
 		{"ICoreWebView2NavigationStartingEventArgs.get_Uri", unsafe.Offsetof(nst.GetUri), 3},
 		{"ICoreWebView2NavigationStartingEventArgs.get_IsRedirected", unsafe.Offsetof(nst.GetIsRedirected), 5},

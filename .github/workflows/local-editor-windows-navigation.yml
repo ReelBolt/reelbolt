@@ -165,7 +165,8 @@ jobs:
             res.end(page);
           }).listen(pagePort, '127.0.0.1');
           http.createServer((req, res) => {
-            fs.appendFileSync(out + '/canary.log', req.method + ' ' + req.url + '\n');
+            const c = req.headers;
+            fs.appendFileSync(out + '/canary.log', `at=${Date.now()} ${req.method} ${req.url} site=${c['sec-fetch-site']} mode=${c['sec-fetch-mode']} dest=${c['sec-fetch-dest']} ua=${c['user-agent']}\n`);
             res.end('canary');
           }).listen(canaryPort, '127.0.0.1');
           JS
