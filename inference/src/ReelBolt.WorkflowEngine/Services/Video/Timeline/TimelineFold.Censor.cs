@@ -44,7 +44,7 @@ public sealed partial class TimelineFold
                     case MediaClip { SpeedRamp: not null } or MediaClip { Reverse: true } or MediaClip { Hold: true }:
                         // A ramp, a reversed or a held clip does not map program time to source time linearly, so it cannot be split here
                         // without guessing: it drops (reported) and the render-time blanking still hides the stretch.
-                        return Step.Fail(TimelineDropReason.ValidatorRefused);
+                        return Step.Fail(TimelineDropReason.SettingRejected);
                     case MediaClip clip:
                         if (clip.RecordIn < window.Start)
                             items.Add(Rebuilt(clip, clip.Id, clip.RecordIn, window.Start, clip.SourceIn, clip.FadeInFrames, 0, clip.LinkId));
@@ -64,7 +64,7 @@ public sealed partial class TimelineFold
                         break; // dropped: it would show, or join, the withheld picture
                     case CompoundClip:
                     case MulticamClip:
-                        return Step.Fail(TimelineDropReason.ValidatorRefused);
+                        return Step.Fail(TimelineDropReason.SettingRejected);
                     default:
                         items.Add(item); // titles, captions, generators, adjustments carry no original picture
                         break;

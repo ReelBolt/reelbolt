@@ -70,7 +70,7 @@ func (s sessions) New(ctx context.Context, job *agent.Job) (agent.Session, error
 			})
 		}
 		return s.count(s.remotion, ctx, job)
-	case protocol.JobVideoCompile, protocol.JobVideoAnalyzeEx:
+	case protocol.JobMediaProcess, protocol.JobVideoAnalyzeEx:
 		if s.media == nil {
 			return nil, s.fail(job, &agent.JobError{
 				Class:   protocol.FailRunner,

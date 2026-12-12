@@ -93,9 +93,9 @@ GitHub Actions on the private repository can be unavailable, so a release can be
    `install.sh` and `install.ps1` into `DIR` and into `SHA256SUMS`, signs `SHA256SUMS` into `SHA256SUMS.sig`,
    verifies that signature against `cli/release-signing.pub`, runs `sha256sum -c`, and lists the files.
    `--unsigned-dry-run` builds without signing for a test; never publish its output.
-3. The repository root has no `LICENSE` (the public repository adds it). The script copies one in for the build only when
-   it is missing, from `--license PATH` or from the public repository, and removes it again; GoReleaser reads it from
-   `cli/LICENSE`, which a build hook copies and git ignores.
+3. The repository root carries the `LICENSE` (a byte copy of the AGPL text the public repository ships). GoReleaser reads
+   it from `cli/LICENSE`, which a build hook copies and git ignores. `--license PATH` is only needed when the root file
+   is missing.
 4. Publish the files in `DIR` as a pre-release tagged `cli/vX.Y.Z` on `ReelBolt/reelbolt` with the GitHub CLI.
 
 Assets: `reelbolt_X_{linux,darwin}_{amd64,arm64}.tar.gz`, `reelbolt_X_windows_amd64.zip`, `.deb` and `.rpm` for

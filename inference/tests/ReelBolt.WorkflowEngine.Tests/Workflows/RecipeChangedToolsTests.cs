@@ -150,7 +150,7 @@ public class RecipeChangedToolsTests : IDisposable
         JsonElement promo = await CallAsync(Provider(), "GetWorkflowTemplate", ("templateKey", "quick-win-promo-ds"));
         promo.GetProperty("availablePatches").EnumerateArray().Single(p => p.GetProperty("id").GetString() == "addVoiceover")
             .GetProperty("fits").GetBoolean().Should().BeTrue();
-        promo.GetProperty("steps").GetArrayLength().Should().Be(7);
+        promo.GetProperty("steps").GetArrayLength().Should().Be(8);
     }
 
     // ------------------------------------------------------------------ ValidateWorkflow
@@ -283,7 +283,7 @@ public class RecipeChangedToolsTests : IDisposable
     [Fact]
     public async Task The_run_card_lists_each_set_field_and_says_which_the_workflow_does_not_read()
     {
-        Guid cutOnly = SeedWorkflow(StepType.VideoAnalyze, StepType.VideoCompile);
+        Guid cutOnly = SeedWorkflow(StepType.VideoAnalyze, StepType.ResolveRunTimeline);
 
         ApprovalCard card = await RunCardAsync(cutOnly, new { language = "it", lengthSec = 45 });
 
@@ -296,7 +296,7 @@ public class RecipeChangedToolsTests : IDisposable
     [Fact]
     public async Task The_run_card_has_no_not_used_line_when_every_field_is_read()
     {
-        Guid narrated = SeedWorkflow(StepType.VideoAnalyze, StepType.Voiceover, StepType.VideoCompile);
+        Guid narrated = SeedWorkflow(StepType.VideoAnalyze, StepType.Voiceover, StepType.ResolveRunTimeline);
 
         ApprovalCard card = await RunCardAsync(narrated, new { language = "it", lengthSec = 45 });
 

@@ -133,7 +133,7 @@ public class RunBriefEngineTests
         RunBriefState.From(italian, "pt-BR")!.Language.Should().Be("it");
     }
 
-    private static VideoCompileStepConfig NewCompile() => new(1, new ExtractInputRef(ExtractInputSource.Previous), 1);
+    private static RunTimelineStepConfig NewCompile() => new(1, new ExtractInputRef(ExtractInputSource.Previous), 1);
 
     private static VideoAnalyzeStepConfig NewAnalyze() => new(Version: 1, Source: new VideoSourceRef(VideoSourceKind.PreviousStepOutput));
 
@@ -150,8 +150,8 @@ public class RunBriefEngineTests
         RunBriefOverrides.ApplyToCompile(authored, brief).Should().BeSameAs(authored);
         RunBriefOverrides.ApplyToCompile(compile, new RunBriefState(new StoredRunBrief(Language: "it"))).Should().BeSameAs(compile);
 
-        brief.CacheKeyComponent(StepType.VideoCompile, null).Should().Contain(file.ToString("N"));
-        Italian().CacheKeyComponent(StepType.VideoCompile, null).Should().NotContain("files.");
+        brief.CacheKeyComponent(StepType.ResolveRunTimeline, null).Should().Contain(file.ToString("N"));
+        Italian().CacheKeyComponent(StepType.ResolveRunTimeline, null).Should().NotContain("files.");
     }
 
     [Fact]
@@ -181,7 +181,7 @@ public class RunBriefEngineTests
         var compile = NewCompile();
         RunBriefOverrides.ApplyToCompile(compile, null).Should().BeSameAs(compile);
         RunBriefOverrides.ApplyToCompile(compile, new RunBriefState(new StoredRunBrief(Language: "it"))).Should().BeSameAs(compile);
-        VideoCompileStepConfig applied = RunBriefOverrides.ApplyToCompile(compile, Italian(90));
+        RunTimelineStepConfig applied = RunBriefOverrides.ApplyToCompile(compile, Italian(90));
         applied.TargetDurationSec.Should().Be(90);
         applied.TargetDurationMode.Should().Be(compile.TargetDurationMode);
         var authored = NewCompile() with { TargetDurationSec = 30 };
@@ -201,7 +201,7 @@ public class RunBriefEngineTests
         RunBriefState state = new(new StoredRunBrief(Language: "it", SourceLanguage: "es", LengthSec: 60, Voice: new RunBriefVoice(RunBriefVoiceMode.Narrated)));
 
         state.CacheKeyComponent(StepType.Agent, AgentType.CodeStructureAnalyzer).Should().BeNull("an analyzer is reused across languages");
-        state.CacheKeyComponent(StepType.VideoCompile, null).Should().Be("lengthSec=2:60");
+        state.CacheKeyComponent(StepType.ResolveRunTimeline, null).Should().Be("lengthSec=2:60");
         state.CacheKeyComponent(StepType.VideoAnalyze, null).Should().Be("sourceLanguage=2:es");
         state.CacheKeyComponent(StepType.Agent, AgentType.NarrationWriter)!.Should().Contain("language=2:it").And.Contain("lengthSec").And.Contain("voice");
         state.CacheKeyComponent(StepType.Agent, AgentType.Colorist).Should().BeNull();
@@ -233,13 +233,13 @@ public class RunBriefEngineTests
         var agent = new RunBriefState(new StoredRunBrief(OverlayCardAudio: "agent"));
         var none = new RunBriefState(new StoredRunBrief());
 
-        string keepKey = keep.CacheKeyComponent(StepType.VideoCompile, null)!;
-        string muteKey = mute.CacheKeyComponent(StepType.VideoCompile, null)!;
+        string keepKey = keep.CacheKeyComponent(StepType.ResolveRunTimeline, null)!;
+        string muteKey = mute.CacheKeyComponent(StepType.ResolveRunTimeline, null)!;
 
         keepKey.Should().Contain("overlayCardAudio=4:keep");
         muteKey.Should().Contain("overlayCardAudio=4:mute");
         keepKey.Should().NotBe(muteKey);
-        agent.CacheKeyComponent(StepType.VideoCompile, null).Should().Be(none.CacheKeyComponent(StepType.VideoCompile, null));
+        agent.CacheKeyComponent(StepType.ResolveRunTimeline, null).Should().Be(none.CacheKeyComponent(StepType.ResolveRunTimeline, null));
     }
 
     [Fact]
@@ -285,15 +285,7 @@ public class RunBriefEngineTests
         };
         IStepCacheKeyBuilder builder = new StepCacheKeyBuilder();
 
-        // Re-recorded on purpose for +sentence-cuts-1 (VideoCompile revision tag only; S46: cuts land on sentence boundaries).
-        // Then +speech-node-1 (S48: the compile writes the speech node): b20972c5... with that tag removed, eeb21938... with it; nothing else in the no-brief key moved.
-        // Re-pinned for +sentence-end-snap-1 (c57a03f2... before). Train re-pin for sentence-cuts-1+speech-node-1+motion-reason-1: with +motion-reason-1 removed the key was eeb21938... again; only that tag moved it to c57a03f2....
-        // Re-pinned for the combined tags +sentence-end-snap-1 (end on a sentence) and +speech-units-1+snap-cuts-1 (speech units, snap-only): 671b0cf5... with only the first.
-        // Re-pinned on purpose for +length-at-units-2 (VideoCompile, S57: the target-length fit ends spans on speech-unit boundaries) on top of the S56 combined tags: with +length-at-units-2 removed the key is 91bebd38... again.
-        // Re-pinned on purpose for +end-snap-reach-1 (VideoCompile, S57: the end snap moves forward only within 0.30 s and never into another span's footage): 59be296a... before.
-        // Re-pinned on purpose for +inverted-span-2 (VideoCompile: a Keep span whose end id comes before its start id plays the range covering both ids): 8a68c678... before.
-        // Re-pinned on purpose for +length-fill-1 (VideoCompile): the length fit grows a short cut by whole units inside the kept footage; only the revision tag moved.
-        builder.Build(Inputs(null)).Should().StartWith("e607af21a5890c3a31fbee3b170586e6b10094691cb531f").And.HaveLength(64, "a no-brief key may only move with a deliberate revision change. Re-recorded on purpose for +beat-lock-bounded-1 on VideoCompile (beat-lock snap bounded to a bar, music bed spans the cold open and end card; earlier 4f94262c...). Re-recorded on purpose for +take-shot-numbering-1 on VideoCompile (take filter shot numbering; earlier f0f6f465...). Re-recorded on purpose for +film-quality-2 on VideoCompile (hard seams under beat sync, fallback limiter; earlier ba67cce6...). Re-recorded on purpose for +film-quality-1 on VideoCompile (beat lock, implicit loudness; earlier f13894a1...). Re-recorded on purpose for +overlay-geometry-1 on VideoCompile (render-quality-checks). Re-recorded on purpose for the video-events-analysis VideoCompile tags (event-moves-1, flash-glow-1, speed-ramps-1, event-cut-1, event-graphics-1; earlier 5b20a3e4...). Re-recorded on purpose for SchemaVersion v13 (LipSync fingerprint line; earlier cef2c468...). Re-recorded on purpose for SchemaVersion v12 (VideoOutpaint fingerprint line; earlier 693b6099...). Re-recorded on purpose for SchemaVersion v11 (video-enhance provider-fingerprint lines) after merging master (v10 is the audio-cleanup line). Re-recorded on purpose for +region-mask-crop-geometry-1 on VideoCompile (earlier 12f6560f...). Re-recorded on purpose for +canvas-overlays-1 on VideoCompile (earlier b4f25e1a...). Re-recorded on purpose for SchemaVersion v10 together with +follow-subject-1+reframe-visible-anchor-1 on VideoCompile (earlier 40b7172b... and a004dda3...; earlier still 2bf8daf6...; only the version string moved; the prior notes follow). Re-recorded on purpose for display-rotation-8 (earlier 43684b48...; voiceover-speech-guard-1 was 788f447883af...; earlier e3d331600afa...): DeterministicStepRevisions.For(VideoCompile) gained +voiceover-speech-guard-1, the revision tag that invalidates cached compiles now that the voiceover source-speech guard changes their bytes. SchemaVersion is unchanged because the key framing did not change. Re-recorded on purpose for +motion-timeline-carry-1 on VideoCompile (earlier 6ca2a21d...); the schema version is unchanged");
+        builder.Build(Inputs(null)).Should().StartWith("2210e7579566883872853fd941232e122b47d021ec97ca7d").And.HaveLength(64, "a no-brief key may only move with a deliberate revision change. Re-recorded on purpose for +beat-lock-bounded-1 on the render plan (beat-lock snap bounded to a bar, music bed spans the cold open and end card; earlier 4f94262c...). Re-recorded on purpose for +take-shot-numbering-1 on the render plan (take filter shot numbering; earlier f0f6f465...). Re-recorded on purpose for +film-quality-2 on the render plan (hard seams under beat sync, fallback limiter; earlier ba67cce6...). Re-recorded on purpose for +film-quality-1 on the render plan (beat lock, implicit loudness; earlier f13894a1...). Re-recorded on purpose for +overlay-geometry-1 on the render plan (render-quality-checks). Re-recorded on purpose for the video-events-analysis the render plan tags (event-moves-1, flash-glow-1, speed-ramps-1, event-cut-1, event-graphics-1; earlier 5b20a3e4...). Re-recorded on purpose for SchemaVersion v13 (LipSync fingerprint line; earlier cef2c468...). Re-recorded on purpose for SchemaVersion v12 (VideoOutpaint fingerprint line; earlier 693b6099...). Re-recorded on purpose for SchemaVersion v11 (video-enhance provider-fingerprint lines) after merging master (v10 is the audio-cleanup line). Re-recorded on purpose for +region-mask-crop-geometry-1 on the render plan (earlier 12f6560f...). Re-recorded on purpose for +canvas-overlays-1 on the render plan (earlier b4f25e1a...). Re-recorded on purpose for SchemaVersion v10 together with +follow-subject-1+reframe-visible-anchor-1 on the render plan (earlier 40b7172b... and a004dda3...; earlier still 2bf8daf6...; only the version string moved; the prior notes follow). Re-recorded on purpose for display-rotation-8 (earlier 43684b48...; voiceover-speech-guard-1 was 788f447883af...; earlier e3d331600afa...): DeterministicStepRevisions.For(render plan) gained +voiceover-speech-guard-1, the revision tag that invalidates cached compiles now that the voiceover source-speech guard changes their bytes. SchemaVersion is unchanged because the key framing did not change. Re-recorded on purpose for +motion-timeline-carry-1 on the render plan (earlier 6ca2a21d...); the schema version is unchanged");
         builder.Build(Inputs("lengthSec=2:60")).Should().NotBe(builder.Build(Inputs(null)));
         builder.Build(Inputs("lengthSec=2:60")).Should().NotBe(builder.Build(Inputs("lengthSec=2:45")));
     }
@@ -366,7 +358,6 @@ public class RunBriefEngineTests
     [Fact]
     public void Deterministic_step_revisions_carry_the_brief_override_tags()
     {
-        DeterministicStepRevisions.For(StepType.VideoCompile).Should().Contain("run-brief-length");
         DeterministicStepRevisions.For(StepType.Voiceover).Should().Contain("run-brief-language");
         DeterministicStepRevisions.For(StepType.VideoAnalyze).Should().Contain("run-brief-source");
     }

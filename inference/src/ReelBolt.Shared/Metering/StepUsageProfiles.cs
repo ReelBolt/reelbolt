@@ -196,12 +196,8 @@ public static class StepUsageProfiles
         [new(UsageKind.AnalyzeMediaSeconds, ProfilePriceTarget.Compute, 138.7m)],
         .12, 1.06, null, true, "staging p50, n=12; compute part only (the step calls no model)"));
 
-    private static readonly StepUsageProfile VideoCompile = Floored(new(
-        [new(UsageKind.EncodeOutputSeconds, ProfilePriceTarget.Compute, 96.7m)], .31, 1.24, null, true, "staging p50, n=9"));
-
     private static readonly StepUsageProfile TimelineRender = Floored(new(
-        [new(UsageKind.EncodeOutputSeconds, ProfilePriceTarget.Compute, 60m)],
-        GenericLowFactor, GenericHighFactor, null, false, "analogue: a 60 s delivery encode (unmeasured)"));
+        [new(UsageKind.EncodeOutputSeconds, ProfilePriceTarget.Compute, 96.7m)], .31, 1.24, null, true, "the film's one encode: the staging p50 of the encode it replaced, n=9"));
 
     private static readonly StepUsageProfile ThumbnailGenerate = Floored(new(
         [new(UsageKind.EncodeOutputSeconds, ProfilePriceTarget.Compute, 3m)],
@@ -286,9 +282,9 @@ public static class StepUsageProfiles
     /// </summary>
     public static StepUsageProfile For(StepType stepType, AgentType? agentType) => stepType switch
     {
-        StepType.Conditional or StepType.Extract or StepType.ExtractFrame or StepType.PinInsert or StepType.VideoEnhance => Empty,
+        StepType.Conditional or StepType.Extract or StepType.ExtractFrame or StepType.PinInsert or StepType.VideoEnhance
+            or StepType.VideoCompile => Empty,
         StepType.VideoAnalyze => VideoAnalyze,
-        StepType.VideoCompile => VideoCompile,
         StepType.TimelineRender => TimelineRender,
         StepType.ThumbnailGenerate => ThumbnailGenerate,
         StepType.Voiceover => Voiceover,

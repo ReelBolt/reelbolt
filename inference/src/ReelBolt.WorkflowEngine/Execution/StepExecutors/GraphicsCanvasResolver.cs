@@ -5,6 +5,8 @@ using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.WorkflowEngine.Services.Styles;
 using ReelBolt.WorkflowEngine.Services.Video;
+using ReelBolt.Shared.Workflows.Apps;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.WorkflowEngine.Execution.StepExecutors;
 
@@ -42,12 +44,12 @@ public static class GraphicsCanvasResolver
     /// <summary>The canvas for the motion-graphics step running in <paramref name="context"/>; null when no size can be known.</summary>
     public static GraphicsCanvas? Resolve(StepExecutionContext context, VideoAnalysisArtifact artifact)
     {
-        (VideoCompileStepConfig? config, int? compileOrder) = FindConsumingCompile(context);
+        (RunTimelineStepConfig? config, int? compileOrder) = FindConsumingCompile(context);
         if (config is not null)
             config = RunStyleOverrides.ApplyToCompile(config, context.Execution, out _);
 
         VideoOutputFormat format = config?.OutputFormat ?? VideoOutputFormat.Source;
-        (int Width, int Height)? size = VideoCompileStepExecutor.FixedCanvasSize(format, RunStyleOverrides.OutputResolutionOf(context.Execution));
+        (int Width, int Height)? size = RunTimelinePlanner.FixedCanvasSize(format, RunStyleOverrides.OutputResolutionOf(context.Execution));
         if (size is null)
         {
             VideoAnalysisMedia? largest = LargestSource(artifact);
@@ -66,17 +68,17 @@ public static class GraphicsCanvasResolver
     }
 
     /// <summary>The first later compile with graphics (a <c>GraphicsPlan</c> or <c>EnableGraphics</c>), with its order.</summary>
-    internal static (VideoCompileStepConfig? Config, int? StepOrder) FindConsumingCompile(StepExecutionContext context)
+    internal static (RunTimelineStepConfig? Config, int? StepOrder) FindConsumingCompile(StepExecutionContext context)
     {
         foreach (Shared.Data.Models.WorkflowStep step in context.AllSteps
-            .Where(s => s.StepType == StepType.VideoCompile && s.StepOrder > context.Step.StepOrder)
+            .Where(s => NewEngine.IsStoredCompile(s) && s.StepOrder > context.Step.StepOrder)
             .OrderBy(s => s.StepOrder))
         {
-            if (string.IsNullOrWhiteSpace(step.VideoCompileConfigJson))
+            if (string.IsNullOrWhiteSpace(step.PlanConfigJson))
                 continue;
             try
             {
-                VideoCompileStepConfig? config = JsonSerializer.Deserialize<VideoCompileStepConfig>(step.VideoCompileConfigJson, ConfigJsonOptions);
+                RunTimelineStepConfig? config = JsonSerializer.Deserialize<RunTimelineStepConfig>(step.PlanConfigJson, ConfigJsonOptions);
                 if (config is not null && (config.EnableGraphics || config.GraphicsPlan is not null))
                     return (config, step.StepOrder);
             }
@@ -117,7 +119,7 @@ public static class GraphicsCanvasResolver
             return placement.Rect;
 
         SourceCanvasFit fit = SourceCanvasFit.For(source, canvasMedia, canvas.Cover);
-        return VideoCompileStepExecutor.MapRectThroughFit(placement.Rect, fit, canvasMedia);
+        return RunTimelinePlanner.MapRectThroughFit(placement.Rect, fit, canvasMedia);
     }
 
     /// <summary>

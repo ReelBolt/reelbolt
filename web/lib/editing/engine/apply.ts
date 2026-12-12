@@ -41,6 +41,7 @@ import {
   legibilityFloorProblem,
   audioRampProblem,
   contentDipsProblem,
+  contentFillProblem,
   overlayProblem,
   platesProblem,
   purposeProblem,
@@ -964,7 +965,7 @@ function assertItemShape(item: Item, path: string, segmentationTracks?: Segmenta
       (item.type === 'titleClip' ? titleBoxProblem(fields.box, `${path}.box`) ?? sizePolicyProblem(fields.sizePolicy, `${path}.sizePolicy`) ?? legibilityFloorProblem(fields.legibilityFloor, `${path}.legibilityFloor`) ?? titleBandProblem(fields, path) : undefined) ??
       (item.type === 'generatorClip' ? generatorOpacityProblem(fields.opacity, `${path}.opacity`) ?? purposeProblem(fields.purpose, `${path}.purpose`) : undefined) ??
       (item.type === 'transition' ? audioRampProblem(fields.audioRamp, `${path}.audioRamp`) : undefined) ??
-      (item.type === 'insertClip' ? insertIntentProblem(fields.insertIntent, fields, `${path}.insertIntent`) ?? surfaceProblem(fields.surface, `${path}.surface`) ?? reflectionsProblem(fields.reflections, `${path}.reflections`) ?? contentDipsProblem(fields.contentDips, `${path}.contentDips`) ?? platesProblem(fields.plates, `${path}.plates`) : undefined);
+      (item.type === 'insertClip' ? insertIntentProblem(fields.insertIntent, fields, `${path}.insertIntent`) ?? surfaceProblem(fields.surface, `${path}.surface`) ?? reflectionsProblem(fields.reflections, `${path}.reflections`) ?? contentDipsProblem(fields.contentDips, `${path}.contentDips`) ?? contentFillProblem(fields.contentFill, fields, `${path}.contentFill`) ?? platesProblem(fields.plates, `${path}.plates`) : undefined);
     if (problem !== undefined) throw new EditEngineError(problem);
   }
   if (item.type === 'insertClip' && isPlainObject(fields.quad) && Array.isArray(fields.quad.keys) && fields.quad.keys.length > MAX_KEYFRAMES) {

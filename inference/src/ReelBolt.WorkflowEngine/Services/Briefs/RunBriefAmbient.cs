@@ -118,7 +118,7 @@ public sealed class RunBriefState
                 AddField(RunBriefField.Language, Add);
                 Add("voice", VoiceKey());
                 break;
-            case StepType.VideoCompile:
+            case StepType.ResolveRunTimeline:
                 AddField(RunBriefField.Length, Add);
                 // A binding card-sound preference changes what the compile renders; "agent" leaves
                 // the planner's per-card choice alone, so it is not keyed (a run without the field

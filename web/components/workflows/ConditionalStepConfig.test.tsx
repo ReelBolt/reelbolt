@@ -70,7 +70,6 @@ function createTestStep(id: string, stepType: string = 'Agent'): StepData {
     parallelAgentIds: [],
     extractConfig: null,
     videoAnalyzeConfig: null,
-    videoCompileConfig: null,
     thumbnailGenerateConfig: null,
     voiceoverConfig: null,
     videoGenerateConfig: null,
@@ -95,7 +94,7 @@ describe('ConditionalStepConfig', () => {
         previousSteps={[
           { ...createTestStep('step-1'), label: 'First', stepType: 'Extract' as StepType },
           { ...createTestStep('step-2'), label: 'Second', stepType: 'VideoAnalyze' as StepType },
-          { ...createTestStep('step-3'), label: 'Third', stepType: 'VideoCompile' as StepType },
+          { ...createTestStep('step-3'), label: 'Third', stepType: 'TimelineRender' as StepType },
         ]}
       />,
     );
@@ -125,7 +124,7 @@ describe('ConditionalStepConfig', () => {
         previousSteps={[
           { ...createTestStep('step-1'), label: 'Initial', stepType: 'Extract' as StepType },
           { ...createTestStep('step-2'), label: 'Success Path', stepType: 'VideoAnalyze' as StepType },
-          { ...createTestStep('step-3'), label: 'Fallback Path', stepType: 'VideoCompile' as StepType },
+          { ...createTestStep('step-3'), label: 'Fallback Path', stepType: 'TimelineRender' as StepType },
         ]}
       />,
     );

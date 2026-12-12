@@ -112,6 +112,5 @@
   "components/workflows/StepTypeBadge.tsx": 1,
   "components/workflows/TemplatePicker.tsx": 1,
   "components/workflows/VideoAnalyzeStepConfig.tsx": 1,
-  "components/workflows/VideoCompileReframeFields.tsx": 1,
   "lib/telemetry/ConsentSurface.tsx": 2
 }

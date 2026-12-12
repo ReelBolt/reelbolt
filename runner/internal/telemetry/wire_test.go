@@ -24,9 +24,9 @@ func TestEveryEventTheRunnerBuildsPassesTheCollectorsCheck(t *testing.T) {
 			errors.New("C:\\Users\\sam\\clip.mp4: boom"), debug.Stack()),
 		"crash with no stack":        NewCrash(testEnv(), "0123456789abcdef", at, "probe", "string panic", nil),
 		"crash with a hostile stage": NewCrash(testEnv(), "0123456789abcdef", at, "Not A Stage", nil, nil),
-		"job failure":                NewJobFailure(testEnv(), "0123456789abcdef", at, "video.compile", "runner", "container_unavailable"),
+		"job failure":                NewJobFailure(testEnv(), "0123456789abcdef", at, "media.process", "runner", "container_unavailable"),
 		"job failure with junk":      NewJobFailure(Env{Version: "dev build!", OS: "linux"}, "0123456789abcdef", at, "My Project", "Runner", "/tmp/x"),
-		"no runtime":                 NewJobFailure(Env{Version: "1.0.0", RuntimeMode: "rootless"}, "0123456789abcdef", at, "video.compile", "runner", "x"),
+		"no runtime":                 NewJobFailure(Env{Version: "1.0.0", RuntimeMode: "rootless"}, "0123456789abcdef", at, "media.process", "runner", "x"),
 	}
 	for name, ev := range events {
 		body, err := ev.Payload()

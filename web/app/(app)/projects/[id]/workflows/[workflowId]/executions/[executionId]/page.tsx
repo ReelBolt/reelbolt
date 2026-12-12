@@ -111,14 +111,6 @@ const RUN_STATUS_COLOR: Record<WorkflowExecution['status'], string> = {
   Queued: 'gray', Running: 'blue', Passed: 'green', Failed: 'red', Cancelled: 'orange', Stopped: 'orange',
 };
 
-const PREVIOUS_RENDERER_REASONS: Record<string, string> = {
-  branch_shape: 'previousRendererReasons.branch_shape',
-  promo_missing_agents: 'previousRendererReasons.promo_missing_agents',
-  room_without_compile: 'previousRendererReasons.room_without_compile',
-  media_beside_film: 'previousRendererReasons.media_beside_film',
-  uncovered: 'previousRendererReasons.uncovered',
-};
-
 /** The activity kit's state for a run status, so the run page badge reads like the tray. */
 const RUN_JOB_STATE: Record<WorkflowExecution['status'], ActivityJobState> = {
   Queued: 'waiting', Running: 'running', Passed: 'done', Failed: 'failed', Cancelled: 'cancelled', Stopped: 'cancelled',
@@ -526,7 +518,7 @@ function ExecutionDetailPageInner({ params }: { params: Promise<{ id: string; wo
     initializeFlow({ ...workflow, steps: runSteps }, execution, latestProgressByStepId, detailsOpen);
   }, [workflow, runSteps, execution, latestProgressByStepId, initializeFlow, detailsOpen]);
 
-  // Fetch the step's large artifact (e.g. a VideoAnalyze analysis JSON or VideoCompile EDL) whenever
+  // Fetch the step's large artifact (e.g. a VideoAnalyze analysis JSON or a legacy compile EDL) whenever
   // the selected step result carries one. Separate from `output`/`outputJson` — this is the
   // "Edit decision list" style panel backed by `artifactStorageKey`.
   // Keyed on the stable id + artifact key rather than the whole `selectedStepResult` object: the
@@ -864,11 +856,9 @@ function ExecutionDetailPageInner({ params }: { params: Promise<{ id: string; wo
           </Alert>
         )}
         {warnings.length > 0 && execution.status !== 'Failed' && <RunWarningsAlert warnings={warnings} />}
-        {execution.renderer === 'video_compile' && (
+        {!!execution.renderer && execution.renderer !== 'run_timeline' && (
           <Text size="sm" c="dimmed" data-testid="run-previous-renderer">
-            {t('previousRenderer', {
-              reason: t(execution.rendererReason ? PREVIOUS_RENDERER_REASONS[execution.rendererReason] ?? 'previousRendererReasons.uncovered' : 'previousRendererReasons.off'),
-            })}
+            {t('previousRenderer')}
           </Text>
         )}
 

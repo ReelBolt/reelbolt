@@ -9,11 +9,11 @@ namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
 /// Tests for <see cref="VideoGenerateStepConfig"/> serialization and validation.
-/// Mirrors the round-trip and validation pattern established by VideoAnalyze/VideoCompile config tests.
+/// Mirrors the round-trip and validation pattern established by VideoAnalyze/render plan config tests.
 /// </summary>
 public class VideoGenerateStepConfigTests
 {
-    // Mirrors VideoAnalyzeStepExecutor.ConfigJsonOptions / VideoCompileStepExecutor.ConfigJsonOptions
+    // Mirrors VideoAnalyzeStepExecutor.ConfigJsonOptions / RunTimelinePlanner.ConfigJsonOptions
     // / ExtractStepExecutor.ConfigJsonOptions exactly: JsonSerializerDefaults.Web (camelCase
     // properties) + JsonStringEnumConverter (PascalCase enum member names).
     private static readonly JsonSerializerOptions ConfigJsonOptions = new(JsonSerializerDefaults.Web)

@@ -49,7 +49,13 @@ test('with the switch on no legal page names a payment provider, a subscription,
   assert.match(pages.refunds, /Payments & Cancellation/);
   assert.match(pages.refunds, /nothing to refund/i);
   assert.match(pages.terms, /free open beta/i);
-  assert.match(pages.privacy, /OPERATOR TO DECIDE/);
+  assert.doesNotMatch(pages.privacy, /two values/);
+  assert.match(pages.privacy, /remembers that page so that you arrive there/);
+  assert.doesNotMatch(pages.privacy, /plan=|sign-up button on the pricing page|pricing page/);
+  for (const text of Object.values(pages)) {
+    assert.doesNotMatch(text, /OPERATOR TO DECIDE|IT0\d{10}|P\.IVA|Via Fratelli|invoice records|accounting obligations|paid before/i);
+  }
+  assert.match(pages.terms, /operated by Tommaso Celano\. Contact: hello@reelbolt\.ai/);
 });
 
 test('with the switch off the legal pages keep the paid-product text', () => {
@@ -62,4 +68,8 @@ test('with the switch off the legal pages keep the paid-product text', () => {
   assert.match(pages.acceptableUse, /first video/i);
   assert.match(pages.dpa, /Abbonamento/);
   assert.doesNotMatch(pages.terms, /OPERATOR TO DECIDE/);
+  assert.match(pages.terms, /individual trader, at .*P\.IVA IT\d{11}/);
+  assert.match(pages.privacy, /plan=creator/);
+  assert.match(pages.privacy, /remembers those two values so that/);
+  assert.match(pages.privacy, /accounting obligations/);
 });

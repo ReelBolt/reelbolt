@@ -26,7 +26,7 @@ public class TakeSelectionFilterTests
     public void A_writer_manifest_with_one_based_shotIndex_drops_the_unselected_take_of_the_last_shot()
     {
         // VideoGenerate writes shotIndex one-based (v4t1 -> 4); the room selected v4t2 only.
-        var filter = new VideoCompileStepExecutor.TakeSelectionFilter(["v1t1", "v2t1", "v3t1", "v4t2"]);
+        var filter = new RunTimelinePlanner.TakeSelectionFilter(["v1t1", "v2t1", "v3t1", "v4t2"]);
 
         filter.Admits(Row("v4t1", 4), "v4t1", out string reason).Should().BeFalse();
         reason.Should().Be("take_not_selected");
@@ -36,7 +36,7 @@ public class TakeSelectionFilterTests
     [Fact]
     public void A_selected_take_is_admitted_and_its_siblings_are_dropped()
     {
-        var filter = new VideoCompileStepExecutor.TakeSelectionFilter(["v1t2"]);
+        var filter = new RunTimelinePlanner.TakeSelectionFilter(["v1t2"]);
 
         filter.Admits(Row("v1t1", 1), "v1t1", out string r1).Should().BeFalse();
         r1.Should().Be("take_not_selected");
@@ -48,7 +48,7 @@ public class TakeSelectionFilterTests
     [Fact]
     public void An_unselected_shot_keeps_only_its_first_delivered_take()
     {
-        var filter = new VideoCompileStepExecutor.TakeSelectionFilter(["v1t2"]);
+        var filter = new RunTimelinePlanner.TakeSelectionFilter(["v1t2"]);
 
         // A failed take does not claim the slot; the first SUCCEEDED one does.
         filter.Admits(Row("v2t1", 2, status: "failed"), "v2t1", out _).Should().BeTrue("a failed row keeps its own, more specific reason downstream");
@@ -60,7 +60,7 @@ public class TakeSelectionFilterTests
     [Fact]
     public void A_single_take_shot_without_a_selection_is_admitted_as_before()
     {
-        var filter = new VideoCompileStepExecutor.TakeSelectionFilter(["v1t2"]);
+        var filter = new RunTimelinePlanner.TakeSelectionFilter(["v1t2"]);
 
         filter.Admits(Row("v3", 3), "v3", out _).Should().BeTrue();
     }
@@ -68,7 +68,7 @@ public class TakeSelectionFilterTests
     [Fact]
     public void An_id_without_a_v_number_falls_back_to_the_one_based_shotIndex()
     {
-        var filter = new VideoCompileStepExecutor.TakeSelectionFilter(["v2t1"]);
+        var filter = new RunTimelinePlanner.TakeSelectionFilter(["v2t1"]);
 
         // shotIndex 2 is shot 2 (one-based): it has a selection, so the unselected take drops.
         filter.Admits(Row("take-b", 2), "take-b", out string reason).Should().BeFalse();
@@ -80,7 +80,7 @@ public class TakeSelectionFilterTests
     [Fact]
     public void The_shot_number_falls_back_to_the_id_when_the_row_has_no_shotIndex()
     {
-        var filter = new VideoCompileStepExecutor.TakeSelectionFilter(["v1t2"]);
+        var filter = new RunTimelinePlanner.TakeSelectionFilter(["v1t2"]);
 
         filter.Admits(Row("v1t1", null), "v1t1", out string reason).Should().BeFalse();
         reason.Should().Be("take_not_selected");
@@ -92,7 +92,7 @@ public class TakeSelectionFilterTests
     {
         // The real manifest of run 35b5ac16: v5t1 and v5t2 both carry shotIndex 5. Only v5t2 was selected; v5t1 used to leak through
         // because shotIndex was read as zero-based (shot 6, which had no selection).
-        var filter = new VideoCompileStepExecutor.TakeSelectionFilter(["v1t1", "v2t1", "v5t2"]);
+        var filter = new RunTimelinePlanner.TakeSelectionFilter(["v1t1", "v2t1", "v5t2"]);
 
         filter.Admits(Row("v5t1", 5), "v5t1", out string reason).Should().BeFalse();
         reason.Should().Be("take_not_selected");
@@ -106,7 +106,7 @@ public class TakeSelectionFilterTests
     [Fact]
     public void Selected_ids_are_trimmed_and_blanks_ignored()
     {
-        var filter = new VideoCompileStepExecutor.TakeSelectionFilter([" v1t2 ", "", "  "]);
+        var filter = new RunTimelinePlanner.TakeSelectionFilter([" v1t2 ", "", "  "]);
 
         filter.SelectedTakeIds.Should().BeEquivalentTo(["v1t2"]);
     }

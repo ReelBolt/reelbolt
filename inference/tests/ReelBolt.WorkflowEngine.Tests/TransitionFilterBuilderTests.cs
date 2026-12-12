@@ -8,7 +8,7 @@ using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
-using ResolvedSpan = VideoCompileStepExecutor.ResolvedSpan;
+using ResolvedSpan = ResolvedSpan;
 
 /// <summary>
 /// Exact-string tests for <see cref="TransitionFilterBuilder"/> — mirrors

@@ -33,7 +33,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// call and no spend. Skipped unless <c>DYN_PROOF_DIR</c> names the directory holding the ten generated clips
 /// (<c>clip-step-4-v1..v10.mp4</c>, manifest <c>man.json</c>), <c>music.mp3</c> and the saved <c>out-*.json</c> of run 35b5ac16;
 /// <c>DYN_C3_SOURCE</c> (or <c>../c3src.mp4</c> beside it) is the static source. VideoAnalyze runs with SceneDetection Soft, then
-/// VideoCompile with run 35b5ac16's compile settings minus its 12 explicit reframes, plus Dynamics (Fast, boundaries kept) and
+/// the render plan with run 35b5ac16's compile settings minus its 12 explicit reframes, plus Dynamics (Fast, boundaries kept) and
 /// TransitionPolicy Editor. Two variants: hand-written agent words (words and offered ids only), and auto cadence only.
 /// Films, reports, measurements and contact sheets go to <c>DYN_PROOF_DIR/out/</c>; nothing is committed.
 /// </summary>
@@ -48,220 +48,6 @@ public class DynamicsProofTests(ITestOutputHelper output)
 
     private static JsonSerializerOptions JsonOptions() => new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
-    [FfmpegToolsFact]
-    public async Task The_dynamic_edit_preset_makes_the_proof_films_from_the_real_material()
-    {
-        string? dir = Environment.GetEnvironmentVariable("DYN_PROOF_DIR");
-        if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
-            return; // skipped: no real material on this machine
-
-        string source = Environment.GetEnvironmentVariable("DYN_C3_SOURCE") is { Length: > 0 } s && File.Exists(s)
-            ? s
-            : Path.GetFullPath(Path.Combine(dir, "..", "c3src.mp4"));
-        File.Exists(source).Should().BeTrue("the static source is needed: " + source);
-        string outDir = Path.Combine(dir, "out");
-        Directory.CreateDirectory(outDir);
-        string scratch = Path.Combine(Path.GetTempPath(), "dyn-proof-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(scratch);
-        try
-        {
-            var options = Options.Create(new VideoEditingOptions { ScratchPath = Path.Combine(scratch, "scratch"), MaxConcurrentJobs = 1, AnalyzeTimeoutSeconds = 600, CompileTimeoutSeconds = 900 });
-            var real = new FfmpegVideoToolRunner(options, NullLogger<FfmpegVideoToolRunner>.Instance);
-            string analysisCopy = Path.Combine(scratch, "analysis.json");
-            string analysisKey = $"projects/{ProjectId:D}/agentFiles/video-analysis/{AnalyzeExecutionId:D}/step-1-analysis.json";
-            string sourceKey = $"projects/{ProjectId:D}/userFiles/{SourceFileId:D}.mp4";
-            string musicKey = $"projects/{ProjectId:D}/userFiles/{MusicFileId:D}.mp3";
-
-            // ---- 1. VideoAnalyze, SceneDetection Soft, on the static source (real engine code). ----
-            JsonNode view = await AnalyzeAsync(options, real, source, sourceKey, analysisKey, analysisCopy);
-            var shots = view["shots"]!.AsArray().Select(n => (Id: n!["id"]!.GetValue<string>(), Start: n["startSec"]!.GetValue<double>(), End: n["endSec"]!.GetValue<double>())).ToList();
-            output.WriteLine("analysed shots: " + string.Join(" ", shots.Select(x => $"{x.Id}[{x.Start:F2}-{x.End:F2}]")));
-            shots.Count.Should().BeGreaterThanOrEqualTo(7, "the soft pass finds the 7 angle changes of C3");
-
-            // ---- 2. The manifest of the ten generated clips, anchored on the new shot ids by time. ----
-            JsonObject manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(dir, "man.json")))!.AsObject();
-            double[] oldStart = [0, 6.17, 9.24, 16.02, 17.32]; // s0 s3 s5 s8 s9 of the Standard artifact the clips were made for
-            string[] oldAnchor = ["s0", "s3", "s5", "s8", "s9"];
-            string NewAnchor(string old)
-            {
-                double t = oldStart[Array.IndexOf(oldAnchor, old)];
-                return shots.OrderBy(x => Math.Abs(x.Start - t)).First().Id;
-            }
-
-            var clipPathByKey = new Dictionary<string, string>(StringComparer.Ordinal) { [sourceKey] = source, [musicKey] = Path.Combine(dir, "music.mp3") };
-            foreach (JsonNode? clip in manifest["clips"]!.AsArray())
-            {
-                string original = clip!["storageKey"]!.GetValue<string>();
-                // The saved manifest names the production project; the compile only takes generated clips from its own project's
-                // generate-step prefix, so the keys are rewritten onto this run's project.
-                string key = $"projects/{ProjectId:D}/agentFiles/generated/proof/{Path.GetFileName(original)}";
-                clip["storageKey"] = key;
-                clipPathByKey[key] = Path.Combine(dir, "clip-step-4-" + Path.GetFileNameWithoutExtension(original).Split('-').Last() + ".mp4");
-                clip["anchor"] = NewAnchor(clip["anchor"]!.GetValue<string>());
-            }
-
-            string manifestKey = $"projects/{ProjectId:D}/agentFiles/generated/{Guid.NewGuid():D}/step-4-manifest.json";
-            string manifestPath = Path.Combine(scratch, "step-4-manifest.json");
-            File.WriteAllText(manifestPath, manifest.ToJsonString());
-            clipPathByKey[manifestKey] = manifestPath;
-
-            string takeSelection = File.ReadAllText(Directory.GetFiles(dir, "out-*.json").Single(f => File.ReadAllText(f).Contains("\"selected\"")));
-
-            var summary = new JsonObject();
-            IReadOnlyList<double>? programStarts = null;
-            string llmDecisionPath = Path.Combine(dir, "llm", "decision.json");
-            var variants = new List<(string, bool)> { ("auto-cadence", false), ("agent-words", true) };
-            if (File.Exists(llmDecisionPath)) variants.Add(("llm-words", false));
-            // llm2-words: the DynamicsPlanner agent's verbatim answer (a different model) through the production DynamicsPlan compile field, with
-            // the plain keep decision a story editor gives when no dynamics are asked of it. Nothing here edits the plan.
-            string llm2PlanPath = Path.Combine(dir, "llm2", "decision.json");
-            if (File.Exists(llm2PlanPath)) variants.Add(("llm2-words", false));
-            // dynamics-off: a b-roll compile with cutaways and no Dynamics (every film before the dynamic edit); only the film and its graph are kept.
-            if (Environment.GetEnvironmentVariable("DYN_PROOF_DYNAMICS_OFF") == "1") variants.Insert(0, ("dynamics-off", false));
-            foreach ((string variant, bool agentWords) in variants)
-            {
-                bool llm = variant is "llm-words" or "llm2-words";
-                bool llm2 = variant == "llm2-words";
-                // llm-words: the verbatim answer of a real (different) model, parsed by the production compile; nothing here edits it.
-                string decision = llm2 ? DecisionJson(shots, null, false) : llm ? File.ReadAllText(llmDecisionPath) : DecisionJson(shots, agentWords ? programStarts : null, agentWords);
-                output.WriteLine($"{variant} decision: {decision}");
-                (JsonObject res, string film, string graphs) = await CompileAsync(options, real, variant, decision, manifestKey, takeSelection, sourceKey, musicKey,
-                    analysisKey, analysisCopy, clipPathByKey, llm2 ? File.ReadAllText(llm2PlanPath) : null);
-                File.WriteAllText(Path.Combine(outDir, $"graph-{variant}.txt"), graphs);
-                string filmCopy = Path.Combine(outDir, $"film-{variant}.mp4");
-                File.Copy(film, filmCopy, overwrite: true);
-                if (variant == "dynamics-off")
-                {
-                    File.WriteAllText(Path.Combine(outDir, "summary-dynamics-off.json"), res.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-                    continue;
-                }
-                JsonObject dyn = res["dynamics"]!.AsObject();
-                if (variant == "auto-cadence")
-                {
-                    // Where each kept shot starts in the program body (beat-synced cuts): what an editor reading the music facts would know.
-                    var cuts = res["beatSync"]!["cuts"]!.AsArray().Select(c => c!["snappedEndSec"]!.GetValue<double>()).ToList();
-                    programStarts = [0, .. cuts.Take(shots.Count - 1)];
-                }
-
-                File.WriteAllText(Path.Combine(outDir, $"dynamics-{variant}.json"), dyn.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-                File.WriteAllText(Path.Combine(outDir, $"summary-{variant}.json"), res.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-                string sheet = Path.Combine(outDir, $"sheet-{variant}.jpg");
-                double duration = ContactSheet(filmCopy, sheet);
-                JsonObject m = Measure(filmCopy, res, dyn, duration);
-                summary[variant] = m;
-                output.WriteLine($"== {variant}\n" + m.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-                File.Exists(sheet).Should().BeTrue();
-                if (!llm) m["momentsTotal"]!.GetValue<int>().Should().BeGreaterThanOrEqualTo(12, variant + " reaches the bar of the hand-built re-edit");
-                if (agentWords)
-                {
-                    // QA-DYN-54: the drop plays inside the 9.44 s cold open, so the OnDrop move of the words has no drop in the body to land on (reported
-                    // drop_in_cold_open): one effect type fewer than when the body was wrongly laid on the track's own clock.
-                    int minEffects = res["beatSync"]?["dropReason"]?.GetValue<string>() == "drop_in_cold_open" ? 4 : 5;
-                    m["momentsByEffect"]!.AsObject().Count.Should().BeGreaterThanOrEqualTo(minEffects, $"the agent-words film uses at least {minEffects} effect types");
-                    dyn["applied"]!.AsArray().Should().Contain(a => a!["effect"]!.GetValue<string>() == "BeatAlternate", "static against a generated night shot");
-                }
-                m["firstFrameLuma"]!.GetValue<double>().Should().BeGreaterThan(16, "frame 0 is picture, never black");
-
-                // The film is whole: the picture is as long as the report says, the sound as long as the picture, the frames as many as the length.
-                double reported = res["outputDurationSec"]!.GetValue<double>();
-                double videoSec = m["videoStreamSec"]!.GetValue<double>(), audioSec = m["audioStreamSec"]!.GetValue<double>();
-                bool videoMatches = Math.Abs(videoSec - reported) <= 1.0 / 29.97 + 1e-3;
-                bool audioMatches = Math.Abs(audioSec - videoSec) <= 0.1;
-                bool framesMatch = Math.Abs(m["frameCount"]!.GetValue<int>() - reported * 29.97) <= 1.5;
-                m["checks"] = new JsonObject { ["videoWithinOneFrameOfReport"] = videoMatches, ["audioWithin100msOfVideo"] = audioMatches, ["frameCountMatchesReport"] = framesMatch };
-                File.WriteAllText(Path.Combine(outDir, "measure.json"), summary.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-
-                // The fileCuts are read from the RENDERED FILE (scene detection on the mp4), not from a planner counter: every one must sit on the
-                // 140 bpm grid within a frame plus the cold open's own remainder (the music starts with the program).
-                double coldOffsetMs = res["beatSync"]?["coldOpenOffsetMs"]?.GetValue<double>() ?? 0;
-                List<double> fileCuts = DetectCuts(filmCopy);
-                double beat = 60.0 / 140.0;
-                // The bed's grid in the file (QA-DYN-54): the bed starts with the film and is not shifted, the report's cuts are in BODY time, so a
-                // beat line of the film is a body beat line plus the cold open. The phase is read from the report's own beat-grid cut.
-                double coldOpenSec = res["beatSync"]?["coldOpenSec"]?.GetValue<double>() ?? 0;
-                double firstBeatCut = res["beatSync"]!["cuts"]!.AsArray().First(c => c!["grid"]!.GetValue<string>() == "beat")!["snappedEndSec"]!.GetValue<double>();
-                double phase = (firstBeatCut + coldOpenSec) % (60.0 / 140.0);
-                double frameSec = 1.0 / 29.97;
-                // Cuts inside an alternation window (StrobeCut/BeatAlternate at HalfBeat cells, up to 8 beats from its first line) are
-                // checked against the half-beat grid; every other cut against the whole-beat grid, strictly.
-                double bodyStartSec = fileCuts.Count > 0 ? fileCuts[0] : 0;
-                // QA-DYN-57/58: a whip blurs the last frames before its seam, so the scene detector reports the blur's first frame (whipFrames
-                // before the seam), not the frame where the source changes. The source switch is the seam: move such a cut forward by the
-                // whip's own length (round(beat / 8) in frames, at least 1), found by the planned seam's program frame, so it is measured as the switch.
-                int whipFrames = (int)Math.Max(1, Math.Round(beat / 8.0 * 29.97));
-                foreach (var whip in dyn["applied"]!.AsArray().Where(a => a!["effect"]!.GetValue<string>() == "WhipOnBar"))
-                {
-                    double seam = bodyStartSec + whip!["programFrame"]!.GetValue<double>() / 29.97;
-                    int onset = fileCuts.FindIndex(c => Math.Abs(c - (seam - whipFrames * frameSec)) <= 1.5 * frameSec);
-                    if (onset > 0)
-                        fileCuts[onset] += whipFrames * frameSec;
-                }
-                var windows = dyn["applied"]!.AsArray()
-                    .Where(a => a!["effect"]!.GetValue<string>() is "StrobeCut" or "BeatAlternate")
-                    .Select(a => bodyStartSec + a!["programFrame"]!.GetValue<double>() / 29.97).ToList();
-                var offsetsMs = fileCuts.Select(c =>
-                {
-                    double grid = windows.Any(w => c >= w - 0.05 && c <= w + 8 * beat) ? beat / 2 : beat;
-                    return Math.Abs(c - phase - Math.Round((c - phase) / grid) * grid) * 1000.0;
-                }).ToList();
-                double maxFileOffsetMs = offsetsMs.Count == 0 ? 0 : offsetsMs.Max();
-                m["fileCutsSec"] = new JsonArray(fileCuts.Select(c => (JsonNode)JsonValue.Create(Math.Round(c, 3))).ToArray());
-                m["fileMaxCutOffsetMs"] = Math.Round(maxFileOffsetMs, 1);
-                m["beatSyncMaxOffsetMs"] = res["beatSync"]?["maxOffsetMs"]?.DeepClone();
-                m["coldOpenOffsetMs"] = coldOffsetMs;
-                // Within one frame plus the cold-open remainder, plus the frame the scene detector reports a cut on (the first new frame).
-                // QA-DYN-16: one frame plus the cold open's remainder (0 once the bed is anchored to the body), no wider.
-                bool cutsOnGrid = maxFileOffsetMs <= frameSec * 1000.0 + coldOffsetMs + 4.0; // +4 ms: showinfo prints pts to a millisecond and the grid phase is the report's rounded one (measured worst case 36.2 ms)
-                var wholeBeatMs = offsetsMs.Where((_, i) => !windows.Any(w => fileCuts[i] >= w - 0.05 && fileCuts[i] <= w + 8 * beat)).ToList();
-                var halfBeatMs = offsetsMs.Where((_, i) => windows.Any(w => fileCuts[i] >= w - 0.05 && fileCuts[i] <= w + 8 * beat)).ToList();
-                m["fileMaxCutOffsetWholeBeatGridMs"] = Math.Round(wholeBeatMs.DefaultIfEmpty(0).Max(), 1);
-                m["fileMaxCutOffsetHalfBeatGridMs"] = Math.Round(halfBeatMs.DefaultIfEmpty(0).Max(), 1);
-                m["halfBeatCutsChecked"] = halfBeatMs.Count;
-                m["beatSyncFileMaxOffsetMs"] = res["beatSync"]?["fileMaxOffsetMs"]?.DeepClone();
-                bool whipSeen = true;
-                if (dyn["applied"]!.AsArray().Any(a => a!["effect"]!.GetValue<string>() == "WhipOnBar"))
-                {
-                    // The whip is on screen: horizontal blur on the frames around one of the fileCuts (blurdetect reads sharpness per frame).
-                    double[] blur = FrameBlur(filmCopy);
-                    double median = blur.OrderBy(x => x).ElementAt(blur.Length / 2);
-                    int worst = Array.IndexOf(blur, blur.Max());
-                    whipSeen = blur.Max() > 1.5 * median && fileCuts.Any(c => Math.Abs(c - worst * frameSec) <= 4 * frameSec);
-                    m["whipBlurPeakOverMedian"] = Math.Round(blur.Max() / Math.Max(1e-9, median), 2);
-                }
-
-                // QA-DYN-54, measured from the FILE against the track itself (not against the report): the music's lag in the film audio, the
-                // body cuts against the music's beat lines, the bar-aligned moves against its bar lines, the drop where it plays.
-                JsonObject gridInFile = MeasureMusicGrid(filmCopy, Path.Combine(dir, "music.mp3"), res, dyn, fileCuts);
-                m["musicGridInFile"] = gridInFile;
-                File.WriteAllText(Path.Combine(outDir, $"music-grid-{variant}.json"), gridInFile.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-                if (!llm2) AssertMusicGrid(gridInFile, variant);
-                m["checks"]!["cutsOnGridInTheFile"] = cutsOnGrid;
-                m["checks"]!["whipVisibleInTheFile"] = whipSeen;
-                m["checks"]!["whipsRealisedCount"] = dyn["whipsRealised"]?.DeepClone();
-                File.WriteAllText(Path.Combine(outDir, "measure.json"), summary.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-                // llm2-words is measured and reported (checks.cutsOnGridInTheFile), not gated: it is another model's choice and one cut sits a frame further off.
-                // QA-DYN-67: llm-words is gated again, strictly, for every cut but ONE named edge: the last front cell of its 4-beat HalfBeat StrobeCut shows a framing jump two
-                // frames into the cell (film 21.755 s, 85.9 ms off the half-beat grid, two frames after the cell edge at 21.688 s). That is an open picture defect (the strobe is
-                // placed on a span of about 3 beats), not a measurement artefact: see the defect ticket for the strobe edge. Only cuts within 1.5 frames of it are exempt.
-                const double KnownStrobeEdgeFilmSec = 21.755;
-                var gatedOffsetsMs = offsetsMs.Where((_, i) => !(variant == "llm-words" && Math.Abs(fileCuts[i] - KnownStrobeEdgeFilmSec) <= 1.5 * frameSec)).ToList();
-                double gatedMaxMs = gatedOffsetsMs.Count == 0 ? 0 : gatedOffsetsMs.Max();
-                m["fileMaxCutOffsetGatedMs"] = Math.Round(gatedMaxMs, 1);
-                bool gatedOnGrid = gatedMaxMs <= frameSec * 1000.0 + coldOffsetMs + 4.0;
-                if (!llm2) gatedOnGrid.Should().BeTrue($"{variant}: file fileCuts {string.Join(", ", fileCuts.Select(c => c.ToString("F2", CultureInfo.InvariantCulture)))} max {gatedMaxMs:F1} ms off the grid, known strobe edge excepted (cold open {coldOffsetMs} ms)");
-                whipSeen.Should().BeTrue($"{variant}: the whip is on screen");
-                videoMatches.Should().BeTrue($"{variant}: video {videoSec:F3} s vs report {reported:F3} s");
-                audioMatches.Should().BeTrue($"{variant}: audio {audioSec:F3} s vs video {videoSec:F3} s");
-                framesMatch.Should().BeTrue($"{variant}: {m["frameCount"]} frames vs report {reported:F3} s");
-            }
-
-            File.WriteAllText(Path.Combine(outDir, "measure.json"), summary.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-        }
-        finally
-        {
-            try { Directory.Delete(scratch, recursive: true); } catch (IOException) { }
-        }
-    }
 
     // ---- QA-DYN-54: the music's grid measured in the film file (cross-correlation of the film audio with the track, real frame pts) ----
 
@@ -526,7 +312,7 @@ public class DynamicsProofTests(ITestOutputHelper output)
         try
         {
             var options = Options.Create(new VideoEditingOptions { ScratchPath = Path.Combine(scratch, "scratch"), MaxConcurrentJobs = 1, AnalyzeTimeoutSeconds = 600, CompileTimeoutSeconds = 900 });
-            var real = new FfmpegVideoToolRunner(options, NullLogger<FfmpegVideoToolRunner>.Instance);
+            var real = new FfmpegVideoToolRunner(options.Value, NullLogger<FfmpegVideoToolRunner>.Instance);
             string analysisKey = $"projects/{ProjectId:D}/agentFiles/video-analysis/{AnalyzeExecutionId:D}/step-1-analysis.json";
             string sourceKey = $"projects/{ProjectId:D}/userFiles/{SourceFileId:D}.mp4";
             string analyzeOutput = "";
@@ -606,7 +392,7 @@ public class DynamicsProofTests(ITestOutputHelper output)
         try
         {
             var options = Options.Create(new VideoEditingOptions { ScratchPath = Path.Combine(scratch, "scratch"), MaxConcurrentJobs = 1, AnalyzeTimeoutSeconds = 600, CompileTimeoutSeconds = 900 });
-            var real = new FfmpegVideoToolRunner(options, NullLogger<FfmpegVideoToolRunner>.Instance);
+            var real = new FfmpegVideoToolRunner(options.Value, NullLogger<FfmpegVideoToolRunner>.Instance);
             string analysisKey = $"projects/{ProjectId:D}/agentFiles/video-analysis/{AnalyzeExecutionId:D}/step-1-analysis.json";
             string sourceKey = $"projects/{ProjectId:D}/userFiles/{SourceFileId:D}.mp4";
             string analysisCopy = Path.Combine(scratch, "analysis.json");
@@ -688,11 +474,11 @@ public class DynamicsProofTests(ITestOutputHelper output)
                 return analysisKey;
             });
         var executor = new VideoAnalyzeStepExecutor(
-            new FfprobeMediaProbe(real, options, NullLogger<FfprobeMediaProbe>.Instance),
-            new FfmpegSilenceDetector(real, options, NullLogger<FfmpegSilenceDetector>.Instance),
-            new FfmpegShotDetector(real, options, NullLogger<FfmpegShotDetector>.Instance),
+            new FfprobeMediaProbe(real, options.Value, NullLogger<FfprobeMediaProbe>.Instance),
+            new FfmpegSilenceDetector(real, options.Value, NullLogger<FfmpegSilenceDetector>.Instance),
+            new FfmpegShotDetector(real, options.Value, NullLogger<FfmpegShotDetector>.Instance),
             new Mock<IAudioExtractor>().Object,
-            new FfmpegFrameGridSampler(real, options, NullLogger<FfmpegFrameGridSampler>.Instance),
+            new FfmpegFrameGridSampler(real, options.Value, NullLogger<FfmpegFrameGridSampler>.Instance),
             new Mock<IKeyframeExtractor>().Object, new Mock<ISharpnessSampler>().Object, new Mock<IShotCaptioner>().Object,
             workspace.Object, new Mock<ITranscriptionClientFactory>().Object, new Mock<IInferenceProviderResolver>().Object,
             options, NullLogger<VideoAnalyzeStepExecutor>.Instance, videoToolRunner: real);
@@ -721,89 +507,6 @@ public class DynamicsProofTests(ITestOutputHelper output)
         return JsonNode.Parse(result.Output)!["view"]!;
     }
 
-    private static async Task<(JsonObject Output, string Film, string Graphs)> CompileAsync(
-        IOptions<VideoEditingOptions> options, FfmpegVideoToolRunner real, string variant, string decisionJson, string manifestKey, string takeSelectionJson,
-        string sourceKey, string musicKey, string analysisKey, string analysisCopy, Dictionary<string, string> pathByKey, string? dynamicsPlanJson = null)
-    {
-        bool dynamicsOn = variant != "dynamics-off";
-        VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
-        VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-        ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
-        VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
-        VideoCompileStepExecutor.ResetXfadeAvailabilityCacheForTests();
-
-        var files = new Mock<IProjectFileWorkspace>();
-        files.Setup(w => w.ListFilesAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => new List<ProjectWorkspaceFile>
-            {
-                new(SourceFileId, ProjectId, "c3.mp4", null, "userFiles", sourceKey, "video/mp4", 3, DateTime.UnixEpoch, null),
-                new(MusicFileId, ProjectId, "music.mp3", null, "userFiles", musicKey, "audio/mpeg", 3, DateTime.UnixEpoch, null)
-            });
-        files.Setup(w => w.DownloadStorageKeyToFileAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns<Guid, string, string, CancellationToken>((_, key, dest, _) =>
-            {
-                File.Copy(key == analysisKey ? analysisCopy : pathByKey[key], dest, overwrite: true);
-                return Task.CompletedTask;
-            });
-        files.Setup(w => w.UploadArtifactAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string>()))
-            .ReturnsAsync((Guid pid, string _, string fileName, string _, CancellationToken _, string category) => $"projects/{pid:D}/{category}/{fileName}");
-
-        // Run 35b5ac16's compile, its 12 explicit reframes removed, Dynamics and Editor transitions as the dynamic-edit preset sets them.
-        var config = new VideoCompileStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2), AnalysisStepOrder: 1)
-        {
-            Mode = VideoCompileMode.Reencode,
-            RegisterProjectFile = false,
-            BeatSync = VideoBeatSync.Beat,
-            MuteSourceAudio = true,
-            EnableMusic = true,
-            MusicTrackProjectFileId = MusicFileId,
-            EnableGeneratedClips = true,
-            GeneratedClips = new ExtractInputRef(ExtractInputSource.Step, StepOrder: 4),
-            TakeSelection = new ExtractInputRef(ExtractInputSource.Step, StepOrder: 6),
-            MaxGeneratedClips = 10,
-            TargetDurationSec = 30,
-            ProgramFadeOutMs = 800,
-            ProgramAudioFadeInMs = 300,
-            ProgramAudioFadeOutMs = 900,
-            GeneratedClipAudio = GeneratedAudioMode.Mute,
-            MinSegmentMs = 800,
-            LoudnessTarget = ProgramLoudness.Web, // run 35b5ac16 reported target Web (implicit)
-            OutputFormat = VideoOutputFormat.Vertical,
-            OutputFit = VideoOutputFit.Subject,
-            TransitionPolicy = VideoTransitionPolicy.Editor,
-            Dynamics = dynamicsOn ? new VideoDynamicsConfig(Enabled: true, Pace: DynamicPace.Fast, KeepSceneBoundaries: true) : null,
-            DynamicsPlan = dynamicsPlanJson is null ? null : new ExtractInputRef(ExtractInputSource.Step, StepOrder: 3)
-        };
-        string preserved = Path.Combine(Path.GetTempPath(), "dyn-proof-film-" + variant + "-" + Guid.NewGuid().ToString("N"));
-        var runner = new PreservingRunner(real, preserved);
-        var step = new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 7, StepType = StepType.VideoCompile, VideoCompileConfigJson = JsonSerializer.Serialize(config, JsonOptions()) };
-        var analyzeStep = new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.VideoAnalyze, VideoAnalyzeConfigJson = JsonSerializer.Serialize(new VideoAnalyzeStepConfig(Version: 1, Source: new VideoSourceRef(VideoSourceKind.PreviousStepOutput)), JsonOptions()) };
-        var executor = new VideoCompileStepExecutor(runner, new FfprobeMediaProbe(real, options, NullLogger<FfprobeMediaProbe>.Instance), files.Object,
-            new Mock<IServiceScopeFactory>().Object, options, NullLogger<VideoCompileStepExecutor>.Instance);
-        StepExecutionResult result = await executor.ExecuteAsync(new StepExecutionContext
-        {
-            Execution = new WorkflowExecution { Id = Guid.NewGuid(), ProjectId = ProjectId },
-            Step = step,
-            AllSteps = [analyzeStep, step],
-            AccumulatedOutput = decisionJson,
-            StepOutputHistory =
-            [
-                new StepOutputHistoryEntry(1, "Analyze", "{}", OutputStorageKey: null, ArtifactStorageKey: analysisKey),
-                new StepOutputHistoryEntry(2, "StoryEditor", decisionJson, OutputStorageKey: null, ArtifactStorageKey: null),
-                .. (dynamicsPlanJson is null ? Array.Empty<StepOutputHistoryEntry>() : [new StepOutputHistoryEntry(3, "DynamicsPlanner", dynamicsPlanJson, OutputStorageKey: null, ArtifactStorageKey: null)]),
-                new StepOutputHistoryEntry(4, "GenerateClips", "{}", OutputStorageKey: null, ArtifactStorageKey: manifestKey),
-                new StepOutputHistoryEntry(6, "DailiesRoom", takeSelectionJson, OutputStorageKey: null, ArtifactStorageKey: null)
-            ],
-            CurrentStepIndex = 3,
-            IterationCount = 0,
-            CorrelationId = "dyn-proof",
-            CancellationToken = CancellationToken.None
-        });
-        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
-        string film = runner.Last ?? string.Empty;
-        File.Exists(film).Should().BeTrue();
-        return (JsonNode.Parse(result.Output)!.AsObject(), film, string.Join("\n\n", runner.Graphs) + "\n\n" + string.Join("\n", runner.Commands));
-    }
 
     private static double ContactSheet(string film, string sheet)
     {
@@ -991,5 +694,304 @@ public class DynamicsProofTests(ITestOutputHelper output)
 
             return result;
         }
+    }
+
+    [FfmpegToolsFact]
+    public async Task The_dynamic_edit_preset_makes_the_proof_films_from_the_real_material()
+    {
+        string? dir = Environment.GetEnvironmentVariable("DYN_PROOF_DIR");
+        if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
+            return; // skipped: no real material on this machine
+
+        string source = Environment.GetEnvironmentVariable("DYN_C3_SOURCE") is { Length: > 0 } s && File.Exists(s)
+            ? s
+            : Path.GetFullPath(Path.Combine(dir, "..", "c3src.mp4"));
+        File.Exists(source).Should().BeTrue("the static source is needed: " + source);
+        string outDir = Path.Combine(dir, "out");
+        Directory.CreateDirectory(outDir);
+        string scratch = Path.Combine(Path.GetTempPath(), "dyn-proof-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(scratch);
+        try
+        {
+            var options = Options.Create(new VideoEditingOptions { ScratchPath = Path.Combine(scratch, "scratch"), MaxConcurrentJobs = 1, AnalyzeTimeoutSeconds = 600, CompileTimeoutSeconds = 900 });
+            var real = new FfmpegVideoToolRunner(options.Value, NullLogger<FfmpegVideoToolRunner>.Instance);
+            string analysisCopy = Path.Combine(scratch, "analysis.json");
+            string analysisKey = $"projects/{ProjectId:D}/agentFiles/video-analysis/{AnalyzeExecutionId:D}/step-1-analysis.json";
+            string sourceKey = $"projects/{ProjectId:D}/userFiles/{SourceFileId:D}.mp4";
+            string musicKey = $"projects/{ProjectId:D}/userFiles/{MusicFileId:D}.mp3";
+
+            // ---- 1. VideoAnalyze, SceneDetection Soft, on the static source (real engine code). ----
+            JsonNode view = await AnalyzeAsync(options, real, source, sourceKey, analysisKey, analysisCopy);
+            var shots = view["shots"]!.AsArray().Select(n => (Id: n!["id"]!.GetValue<string>(), Start: n["startSec"]!.GetValue<double>(), End: n["endSec"]!.GetValue<double>())).ToList();
+            output.WriteLine("analysed shots: " + string.Join(" ", shots.Select(x => $"{x.Id}[{x.Start:F2}-{x.End:F2}]")));
+            shots.Count.Should().BeGreaterThanOrEqualTo(7, "the soft pass finds the 7 angle changes of C3");
+
+            // ---- 2. The manifest of the ten generated clips, anchored on the new shot ids by time. ----
+            JsonObject manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(dir, "man.json")))!.AsObject();
+            double[] oldStart = [0, 6.17, 9.24, 16.02, 17.32]; // s0 s3 s5 s8 s9 of the Standard artifact the clips were made for
+            string[] oldAnchor = ["s0", "s3", "s5", "s8", "s9"];
+            string NewAnchor(string old)
+            {
+                double t = oldStart[Array.IndexOf(oldAnchor, old)];
+                return shots.OrderBy(x => Math.Abs(x.Start - t)).First().Id;
+            }
+
+            var clipPathByKey = new Dictionary<string, string>(StringComparer.Ordinal) { [sourceKey] = source, [musicKey] = Path.Combine(dir, "music.mp3") };
+            foreach (JsonNode? clip in manifest["clips"]!.AsArray())
+            {
+                string original = clip!["storageKey"]!.GetValue<string>();
+                // The saved manifest names the production project; the compile only takes generated clips from its own project's
+                // generate-step prefix, so the keys are rewritten onto this run's project.
+                string key = $"projects/{ProjectId:D}/agentFiles/generated/proof/{Path.GetFileName(original)}";
+                clip["storageKey"] = key;
+                clipPathByKey[key] = Path.Combine(dir, "clip-step-4-" + Path.GetFileNameWithoutExtension(original).Split('-').Last() + ".mp4");
+                clip["anchor"] = NewAnchor(clip["anchor"]!.GetValue<string>());
+            }
+
+            string manifestKey = $"projects/{ProjectId:D}/agentFiles/generated/{Guid.NewGuid():D}/step-4-manifest.json";
+            string manifestPath = Path.Combine(scratch, "step-4-manifest.json");
+            File.WriteAllText(manifestPath, manifest.ToJsonString());
+            clipPathByKey[manifestKey] = manifestPath;
+
+            string takeSelection = File.ReadAllText(Directory.GetFiles(dir, "out-*.json").Single(f => File.ReadAllText(f).Contains("\"selected\"")));
+
+            var summary = new JsonObject();
+            IReadOnlyList<double>? programStarts = null;
+            string llmDecisionPath = Path.Combine(dir, "llm", "decision.json");
+            var variants = new List<(string, bool)> { ("auto-cadence", false), ("agent-words", true) };
+            if (File.Exists(llmDecisionPath)) variants.Add(("llm-words", false));
+            // llm2-words: the DynamicsPlanner agent's verbatim answer (a different model) through the production DynamicsPlan compile field, with
+            // the plain keep decision a story editor gives when no dynamics are asked of it. Nothing here edits the plan.
+            string llm2PlanPath = Path.Combine(dir, "llm2", "decision.json");
+            if (File.Exists(llm2PlanPath)) variants.Add(("llm2-words", false));
+            // dynamics-off: a b-roll compile with cutaways and no Dynamics (every film before the dynamic edit); only the film and its graph are kept.
+            if (Environment.GetEnvironmentVariable("DYN_PROOF_DYNAMICS_OFF") == "1") variants.Insert(0, ("dynamics-off", false));
+            foreach ((string variant, bool agentWords) in variants)
+            {
+                bool llm = variant is "llm-words" or "llm2-words";
+                bool llm2 = variant == "llm2-words";
+                // llm-words: the verbatim answer of a real (different) model, parsed by the production compile; nothing here edits it.
+                string decision = llm2 ? DecisionJson(shots, null, false) : llm ? File.ReadAllText(llmDecisionPath) : DecisionJson(shots, agentWords ? programStarts : null, agentWords);
+                output.WriteLine($"{variant} decision: {decision}");
+                (JsonObject res, string film, string graphs) = await CompileAsync(options, real, variant, decision, manifestKey, takeSelection, sourceKey, musicKey,
+                    analysisKey, analysisCopy, clipPathByKey, llm2 ? File.ReadAllText(llm2PlanPath) : null);
+                File.WriteAllText(Path.Combine(outDir, $"graph-{variant}.txt"), graphs);
+                string filmCopy = Path.Combine(outDir, $"film-{variant}.mp4");
+                File.Copy(film, filmCopy, overwrite: true);
+                if (variant == "dynamics-off")
+                {
+                    File.WriteAllText(Path.Combine(outDir, "summary-dynamics-off.json"), res.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                    continue;
+                }
+                JsonObject dyn = res["dynamics"]!.AsObject();
+                if (variant == "auto-cadence")
+                {
+                    // Where each kept shot starts in the program body (beat-synced cuts): what an editor reading the music facts would know.
+                    var cuts = res["beatSync"]!["cuts"]!.AsArray().Select(c => c!["snappedEndSec"]!.GetValue<double>()).ToList();
+                    programStarts = [0, .. cuts.Take(shots.Count - 1)];
+                }
+
+                File.WriteAllText(Path.Combine(outDir, $"dynamics-{variant}.json"), dyn.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                File.WriteAllText(Path.Combine(outDir, $"summary-{variant}.json"), res.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                string sheet = Path.Combine(outDir, $"sheet-{variant}.jpg");
+                double duration = ContactSheet(filmCopy, sheet);
+                JsonObject m = Measure(filmCopy, res, dyn, duration);
+                summary[variant] = m;
+                output.WriteLine($"== {variant}\n" + m.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                File.Exists(sheet).Should().BeTrue();
+                if (!llm) m["momentsTotal"]!.GetValue<int>().Should().BeGreaterThanOrEqualTo(12, variant + " reaches the bar of the hand-built re-edit");
+                if (agentWords)
+                {
+                    // QA-DYN-54: the drop plays inside the 9.44 s cold open, so the OnDrop move of the words has no drop in the body to land on (reported
+                    // drop_in_cold_open): one effect type fewer than when the body was wrongly laid on the track's own clock.
+                    int minEffects = res["beatSync"]?["dropReason"]?.GetValue<string>() == "drop_in_cold_open" ? 4 : 5;
+                    m["momentsByEffect"]!.AsObject().Count.Should().BeGreaterThanOrEqualTo(minEffects, $"the agent-words film uses at least {minEffects} effect types");
+                    dyn["applied"]!.AsArray().Should().Contain(a => a!["effect"]!.GetValue<string>() == "BeatAlternate", "static against a generated night shot");
+                }
+                m["firstFrameLuma"]!.GetValue<double>().Should().BeGreaterThan(16, "frame 0 is picture, never black");
+
+                // The film is whole: the picture is as long as the report says, the sound as long as the picture, the frames as many as the length.
+                double reported = res["outputDurationSec"]!.GetValue<double>();
+                double videoSec = m["videoStreamSec"]!.GetValue<double>(), audioSec = m["audioStreamSec"]!.GetValue<double>();
+                bool videoMatches = Math.Abs(videoSec - reported) <= 1.0 / 29.97 + 1e-3;
+                bool audioMatches = Math.Abs(audioSec - videoSec) <= 0.1;
+                bool framesMatch = Math.Abs(m["frameCount"]!.GetValue<int>() - reported * 29.97) <= 1.5;
+                m["checks"] = new JsonObject { ["videoWithinOneFrameOfReport"] = videoMatches, ["audioWithin100msOfVideo"] = audioMatches, ["frameCountMatchesReport"] = framesMatch };
+                File.WriteAllText(Path.Combine(outDir, "measure.json"), summary.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+
+                // The fileCuts are read from the RENDERED FILE (scene detection on the mp4), not from a planner counter: every one must sit on the
+                // 140 bpm grid within a frame plus the cold open's own remainder (the music starts with the program).
+                double coldOffsetMs = res["beatSync"]?["coldOpenOffsetMs"]?.GetValue<double>() ?? 0;
+                List<double> fileCuts = DetectCuts(filmCopy);
+                double beat = 60.0 / 140.0;
+                // The bed's grid in the file (QA-DYN-54): the bed starts with the film and is not shifted, the report's cuts are in BODY time, so a
+                // beat line of the film is a body beat line plus the cold open. The phase is read from the report's own beat-grid cut.
+                double coldOpenSec = res["beatSync"]?["coldOpenSec"]?.GetValue<double>() ?? 0;
+                double firstBeatCut = res["beatSync"]!["cuts"]!.AsArray().First(c => c!["grid"]!.GetValue<string>() == "beat")!["snappedEndSec"]!.GetValue<double>();
+                double phase = (firstBeatCut + coldOpenSec) % (60.0 / 140.0);
+                double frameSec = 1.0 / 29.97;
+                // Cuts inside an alternation window (StrobeCut/BeatAlternate at HalfBeat cells, up to 8 beats from its first line) are
+                // checked against the half-beat grid; every other cut against the whole-beat grid, strictly.
+                double bodyStartSec = fileCuts.Count > 0 ? fileCuts[0] : 0;
+                // QA-DYN-57/58: a whip blurs the last frames before its seam, so the scene detector reports the blur's first frame (whipFrames
+                // before the seam), not the frame where the source changes. The source switch is the seam: move such a cut forward by the
+                // whip's own length (round(beat / 8) in frames, at least 1), found by the planned seam's program frame, so it is measured as the switch.
+                int whipFrames = (int)Math.Max(1, Math.Round(beat / 8.0 * 29.97));
+                foreach (var whip in dyn["applied"]!.AsArray().Where(a => a!["effect"]!.GetValue<string>() == "WhipOnBar"))
+                {
+                    double seam = bodyStartSec + whip!["programFrame"]!.GetValue<double>() / 29.97;
+                    int onset = fileCuts.FindIndex(c => Math.Abs(c - (seam - whipFrames * frameSec)) <= 1.5 * frameSec);
+                    if (onset > 0)
+                        fileCuts[onset] += whipFrames * frameSec;
+                }
+                var windows = dyn["applied"]!.AsArray()
+                    .Where(a => a!["effect"]!.GetValue<string>() is "StrobeCut" or "BeatAlternate")
+                    .Select(a => bodyStartSec + a!["programFrame"]!.GetValue<double>() / 29.97).ToList();
+                var offsetsMs = fileCuts.Select(c =>
+                {
+                    double grid = windows.Any(w => c >= w - 0.05 && c <= w + 8 * beat) ? beat / 2 : beat;
+                    return Math.Abs(c - phase - Math.Round((c - phase) / grid) * grid) * 1000.0;
+                }).ToList();
+                double maxFileOffsetMs = offsetsMs.Count == 0 ? 0 : offsetsMs.Max();
+                m["fileCutsSec"] = new JsonArray(fileCuts.Select(c => (JsonNode)JsonValue.Create(Math.Round(c, 3))).ToArray());
+                m["fileMaxCutOffsetMs"] = Math.Round(maxFileOffsetMs, 1);
+                m["beatSyncMaxOffsetMs"] = res["beatSync"]?["maxOffsetMs"]?.DeepClone();
+                m["coldOpenOffsetMs"] = coldOffsetMs;
+                // Within one frame plus the cold-open remainder, plus the frame the scene detector reports a cut on (the first new frame).
+                // QA-DYN-16: one frame plus the cold open's remainder (0 once the bed is anchored to the body), no wider.
+                bool cutsOnGrid = maxFileOffsetMs <= frameSec * 1000.0 + coldOffsetMs + 4.0; // +4 ms: showinfo prints pts to a millisecond and the grid phase is the report's rounded one (measured worst case 36.2 ms)
+                var wholeBeatMs = offsetsMs.Where((_, i) => !windows.Any(w => fileCuts[i] >= w - 0.05 && fileCuts[i] <= w + 8 * beat)).ToList();
+                var halfBeatMs = offsetsMs.Where((_, i) => windows.Any(w => fileCuts[i] >= w - 0.05 && fileCuts[i] <= w + 8 * beat)).ToList();
+                m["fileMaxCutOffsetWholeBeatGridMs"] = Math.Round(wholeBeatMs.DefaultIfEmpty(0).Max(), 1);
+                m["fileMaxCutOffsetHalfBeatGridMs"] = Math.Round(halfBeatMs.DefaultIfEmpty(0).Max(), 1);
+                m["halfBeatCutsChecked"] = halfBeatMs.Count;
+                m["beatSyncFileMaxOffsetMs"] = res["beatSync"]?["fileMaxOffsetMs"]?.DeepClone();
+                bool whipSeen = true;
+                if (dyn["applied"]!.AsArray().Any(a => a!["effect"]!.GetValue<string>() == "WhipOnBar"))
+                {
+                    // The whip is on screen: horizontal blur on the frames around one of the fileCuts (blurdetect reads sharpness per frame).
+                    double[] blur = FrameBlur(filmCopy);
+                    double median = blur.OrderBy(x => x).ElementAt(blur.Length / 2);
+                    int worst = Array.IndexOf(blur, blur.Max());
+                    whipSeen = blur.Max() > 1.5 * median && fileCuts.Any(c => Math.Abs(c - worst * frameSec) <= 4 * frameSec);
+                    m["whipBlurPeakOverMedian"] = Math.Round(blur.Max() / Math.Max(1e-9, median), 2);
+                }
+
+                // QA-DYN-54, measured from the FILE against the track itself (not against the report): the music's lag in the film audio, the
+                // body cuts against the music's beat lines, the bar-aligned moves against its bar lines, the drop where it plays.
+                JsonObject gridInFile = MeasureMusicGrid(filmCopy, Path.Combine(dir, "music.mp3"), res, dyn, fileCuts);
+                m["musicGridInFile"] = gridInFile;
+                File.WriteAllText(Path.Combine(outDir, $"music-grid-{variant}.json"), gridInFile.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                if (!llm2) AssertMusicGrid(gridInFile, variant);
+                m["checks"]!["cutsOnGridInTheFile"] = cutsOnGrid;
+                m["checks"]!["whipVisibleInTheFile"] = whipSeen;
+                m["checks"]!["whipsRealisedCount"] = dyn["whipsRealised"]?.DeepClone();
+                File.WriteAllText(Path.Combine(outDir, "measure.json"), summary.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                // llm2-words is measured and reported (checks.cutsOnGridInTheFile), not gated: it is another model's choice and one cut sits a frame further off.
+                // QA-DYN-67: llm-words is gated again, strictly, for every cut but ONE named edge: the last front cell of its 4-beat HalfBeat StrobeCut shows a framing jump two
+                // frames into the cell (film 21.755 s, 85.9 ms off the half-beat grid, two frames after the cell edge at 21.688 s). That is an open picture defect (the strobe is
+                // placed on a span of about 3 beats), not a measurement artefact: see the defect ticket for the strobe edge. Only cuts within 1.5 frames of it are exempt.
+                const double KnownStrobeEdgeFilmSec = 21.755;
+                var gatedOffsetsMs = offsetsMs.Where((_, i) => !(variant == "llm-words" && Math.Abs(fileCuts[i] - KnownStrobeEdgeFilmSec) <= 1.5 * frameSec)).ToList();
+                double gatedMaxMs = gatedOffsetsMs.Count == 0 ? 0 : gatedOffsetsMs.Max();
+                m["fileMaxCutOffsetGatedMs"] = Math.Round(gatedMaxMs, 1);
+                bool gatedOnGrid = gatedMaxMs <= frameSec * 1000.0 + coldOffsetMs + 4.0;
+                if (!llm2) gatedOnGrid.Should().BeTrue($"{variant}: file fileCuts {string.Join(", ", fileCuts.Select(c => c.ToString("F2", CultureInfo.InvariantCulture)))} max {gatedMaxMs:F1} ms off the grid, known strobe edge excepted (cold open {coldOffsetMs} ms)");
+                whipSeen.Should().BeTrue($"{variant}: the whip is on screen");
+                videoMatches.Should().BeTrue($"{variant}: video {videoSec:F3} s vs report {reported:F3} s");
+                audioMatches.Should().BeTrue($"{variant}: audio {audioSec:F3} s vs video {videoSec:F3} s");
+                framesMatch.Should().BeTrue($"{variant}: {m["frameCount"]} frames vs report {reported:F3} s");
+            }
+
+            File.WriteAllText(Path.Combine(outDir, "measure.json"), summary.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        }
+        finally
+        {
+            try { Directory.Delete(scratch, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    private static async Task<(JsonObject Output, string Film, string Graphs)> CompileAsync(
+        IOptions<VideoEditingOptions> options, FfmpegVideoToolRunner real, string variant, string decisionJson, string manifestKey, string takeSelectionJson,
+        string sourceKey, string musicKey, string analysisKey, string analysisCopy, Dictionary<string, string> pathByKey, string? dynamicsPlanJson = null)
+    {
+        bool dynamicsOn = variant != "dynamics-off";
+        RunTimelinePlanner.ResetDrawtextAvailabilityCacheForTests();
+        RunTimelinePlanner.ResetAmixNormalizeCacheForTests();
+        ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
+        RunTimelinePlanner.ResetColorGradeFiltersCacheForTests();
+        RunTimelinePlanner.ResetXfadeAvailabilityCacheForTests();
+
+        var files = new Mock<IProjectFileWorkspace>();
+        files.Setup(w => w.ListFilesAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new List<ProjectWorkspaceFile>
+            {
+                new(SourceFileId, ProjectId, "c3.mp4", null, "userFiles", sourceKey, "video/mp4", 3, DateTime.UnixEpoch, null),
+                new(MusicFileId, ProjectId, "music.mp3", null, "userFiles", musicKey, "audio/mpeg", 3, DateTime.UnixEpoch, null)
+            });
+        files.Setup(w => w.DownloadStorageKeyToFileAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns<Guid, string, string, CancellationToken>((_, key, dest, _) =>
+            {
+                File.Copy(key == analysisKey ? analysisCopy : pathByKey[key], dest, overwrite: true);
+                return Task.CompletedTask;
+            });
+        files.Setup(w => w.UploadArtifactAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string>()))
+            .ReturnsAsync((Guid pid, string _, string fileName, string _, CancellationToken _, string category) => $"projects/{pid:D}/{category}/{fileName}");
+
+        // Run 35b5ac16's compile, its 12 explicit reframes removed, Dynamics and Editor transitions as the dynamic-edit preset sets them.
+        var config = new RunTimelineStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2), AnalysisStepOrder: 1)
+        {
+            Mode = RunTimelineMode.Reencode,
+            RegisterProjectFile = false,
+            BeatSync = VideoBeatSync.Beat,
+            MuteSourceAudio = true,
+            EnableMusic = true,
+            MusicTrackProjectFileId = MusicFileId,
+            EnableGeneratedClips = true,
+            GeneratedClips = new ExtractInputRef(ExtractInputSource.Step, StepOrder: 4),
+            TakeSelection = new ExtractInputRef(ExtractInputSource.Step, StepOrder: 6),
+            MaxGeneratedClips = 10,
+            TargetDurationSec = 30,
+            ProgramFadeOutMs = 800,
+            ProgramAudioFadeInMs = 300,
+            ProgramAudioFadeOutMs = 900,
+            GeneratedClipAudio = GeneratedAudioMode.Mute,
+            MinSegmentMs = 800,
+            LoudnessTarget = ProgramLoudness.Web, // run 35b5ac16 reported target Web (implicit)
+            OutputFormat = VideoOutputFormat.Vertical,
+            OutputFit = VideoOutputFit.Subject,
+            TransitionPolicy = VideoTransitionPolicy.Editor,
+            Dynamics = dynamicsOn ? new VideoDynamicsConfig(Enabled: true, Pace: DynamicPace.Fast, KeepSceneBoundaries: true) : null,
+            DynamicsPlan = dynamicsPlanJson is null ? null : new ExtractInputRef(ExtractInputSource.Step, StepOrder: 3)
+        };
+        string preserved = Path.Combine(Path.GetTempPath(), "dyn-proof-film-" + variant + "-" + Guid.NewGuid().ToString("N"));
+        var runner = new PreservingRunner(real, preserved);
+        var step = new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 7, StepType = StepType.VideoCompile, PlanConfigJson = JsonSerializer.Serialize(config, JsonOptions()) };
+        var analyzeStep = new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.VideoAnalyze, VideoAnalyzeConfigJson = JsonSerializer.Serialize(new VideoAnalyzeStepConfig(Version: 1, Source: new VideoSourceRef(VideoSourceKind.PreviousStepOutput)), JsonOptions()) };
+        var executor = new RunTimelinePlanner(runner, new FfprobeMediaProbe(real, options.Value, NullLogger<FfprobeMediaProbe>.Instance), files.Object,
+            new Mock<IServiceScopeFactory>().Object, options, NullLogger<RunTimelinePlanner>.Instance);
+        StepExecutionResult result = await executor.PlanAsync(new StepExecutionContext
+        {
+            Execution = new WorkflowExecution { Id = Guid.NewGuid(), ProjectId = ProjectId },
+            Step = step,
+            AllSteps = [analyzeStep, step],
+            AccumulatedOutput = decisionJson,
+            StepOutputHistory =
+            [
+                new StepOutputHistoryEntry(1, "Analyze", "{}", OutputStorageKey: null, ArtifactStorageKey: analysisKey),
+                new StepOutputHistoryEntry(2, "StoryEditor", decisionJson, OutputStorageKey: null, ArtifactStorageKey: null),
+                .. (dynamicsPlanJson is null ? Array.Empty<StepOutputHistoryEntry>() : [new StepOutputHistoryEntry(3, "DynamicsPlanner", dynamicsPlanJson, OutputStorageKey: null, ArtifactStorageKey: null)]),
+                new StepOutputHistoryEntry(4, "GenerateClips", "{}", OutputStorageKey: null, ArtifactStorageKey: manifestKey),
+                new StepOutputHistoryEntry(6, "DailiesRoom", takeSelectionJson, OutputStorageKey: null, ArtifactStorageKey: null)
+            ],
+            CurrentStepIndex = 3,
+            IterationCount = 0,
+            CorrelationId = "dyn-proof",
+            CancellationToken = CancellationToken.None
+        });
+        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
+        string film = runner.Last ?? string.Empty;
+        File.Exists(film).Should().BeTrue();
+        return (JsonNode.Parse(result.Output)!.AsObject(), film, string.Join("\n\n", runner.Graphs) + "\n\n" + string.Join("\n", runner.Commands));
     }
 }

@@ -16,7 +16,7 @@ public class SceneAndTargetModeConfigTests
     public void Both_new_modes_default_to_null_and_old_payloads_still_deserialize()
     {
         VideoAnalyzeStepConfig analyze = JsonSerializer.Deserialize<VideoAnalyzeStepConfig>("{\"version\":1}", Web)!;
-        VideoCompileStepConfig compile = JsonSerializer.Deserialize<VideoCompileStepConfig>("{\"version\":1}", Web)!;
+        RunTimelineStepConfig compile = JsonSerializer.Deserialize<RunTimelineStepConfig>("{\"version\":1}", Web)!;
 
         analyze.SceneDetection.Should().BeNull();
         compile.TargetDurationMode.Should().BeNull();
@@ -27,7 +27,7 @@ public class SceneAndTargetModeConfigTests
     {
         JsonSerializer.Deserialize<VideoAnalyzeStepConfig>("{\"version\":1,\"sceneDetection\":\"Sensitive\"}", Web)!
             .SceneDetection.Should().Be(SceneDetectionMode.Sensitive);
-        JsonSerializer.Deserialize<VideoCompileStepConfig>("{\"version\":1,\"targetDurationSec\":30,\"targetDurationMode\":\"WholeShots\"}", Web)!
+        JsonSerializer.Deserialize<RunTimelineStepConfig>("{\"version\":1,\"targetDurationSec\":30,\"targetDurationMode\":\"WholeShots\"}", Web)!
             .TargetDurationMode.Should().Be(TargetDurationMode.WholeShots);
     }
 }

@@ -1,0 +1,50 @@
+[
+  {
+    "mediaRef": "file:7d3c2b1a-0f9e-4d8c-b7a6-5f4e3d2c1b01",
+    "kind": "video",
+    "fileName": "clip1.mp4",
+    "mimeType": "video/mp4",
+    "sizeBytes": 26883,
+    "category": "userFiles",
+    "bins": [],
+    "filmstripUrl": "/api/v1/projects/5b0f6c1e-2a3d-4c8e-9f10-1a2b3c4d5e60/media/file:7d3c2b1a-0f9e-4d8c-b7a6-5f4e3d2c1b01/filmstrip",
+    "probe": {
+      "durationSec": 2,
+      "fpsNum": 30,
+      "fpsDen": 1,
+      "width": 320,
+      "height": 180,
+      "videoCodec": "h264",
+      "audioCodec": "aac",
+      "container": "mov,mp4,m4a,3gp,3g2,mj2",
+      "audioChannels": 1,
+      "audioSampleRateHz": 44100,
+      "bitrateBps": 120000,
+      "hasAudio": true
+    }
+  },
+  {
+    "mediaRef": "file:7d3c2b1a-0f9e-4d8c-b7a6-5f4e3d2c1b02",
+    "kind": "video",
+    "fileName": "clip2.mp4",
+    "mimeType": "video/mp4",
+    "sizeBytes": 6985,
+    "category": "userFiles",
+    "bins": [],
+    "filmstripUrl": "/api/v1/projects/5b0f6c1e-2a3d-4c8e-9f10-1a2b3c4d5e60/media/file:7d3c2b1a-0f9e-4d8c-b7a6-5f4e3d2c1b02/filmstrip",
+    "probe": {
+      "durationSec": 2,
+      "fpsNum": 30,
+      "fpsDen": 1,
+      "width": 320,
+      "height": 180,
+      "videoCodec": "h264",
+      "audioCodec": null,
+      "container": "mov,mp4,m4a,3gp,3g2,mj2",
+      "audioChannels": null,
+      "audioSampleRateHz": null,
+      "bitrateBps": 120000,
+      "hasAudio": false
+    }
+  }
+]

@@ -143,7 +143,7 @@ rendered" — the primary use case.
 
 **The rushcut invariant: the story-editor agent can never emit a timestamp.** This is not a prompt
 instruction the model could drift away from — it is structural. `VideoEditDecisionOutput`
-(`ReelBolt.Shared/Data/OutputSchemas.cs`) has no numeric, `TimeSpan`, or `DateTime` property
+(`ReelBolt.Engine.Core/Data/OutputSchemas.cs`) has no numeric, `TimeSpan`, or `DateTime` property
 anywhere in it:
 
 ```csharp
@@ -670,19 +670,15 @@ opt-in editions `edit-my-video-receipt` and `video-sound-effects-receipt` are th
 in Receipt mode and nothing else changed; they are not listed and are created by key, for measurement. The context-mode
 counterpart for the code analyzers is `SelectedPriorStepsReceipts` (`docs/workflow-execution-optimization.md`).
 
-### The new engine switch
+### The new engine
 
-`Engine:TimelineRender:Enabled` (env `ENGINE_TIMELINE_RENDER_ENABLED`, wired in `docker-compose.yml` for the API and the engine, default
-`false`). Off, every run is exactly what it was. On, a run that starts has its film made by a TimelineRender of the run timeline
+The new engine is always on: it has no setting. A run that starts has its film made by a TimelineRender of the run timeline
 instead of the compile's own render, under the same recipe keys, names, gallery entries and pages. The engine of a run is recorded in
-its snapshot, so Retry, Resume and change requests keep it when the switch flips. A recipe the new engine cannot make yet
-(today every recipe except `video-sound-effects`, `video-subtitles`, `lean-context-promo`, `quick-win-promo`, `quick-win-promo-ds`, `quick-win-promo-plates`, `quick-win-promo-plates-ds` and `languages` that has a video edit, edit room,
-graphics room, colour grade room, dailies room or video enhance step) is refused at run start with `RENDER_NOT_SUPPORTED_YET`,
-after the authority checks and before any credit check or hold. On the new engine the run timeline is written by the compile or the
-promo review, and a failure to write it fails the step: `RENDER_NOT_WRITTEN` (a write that failed, retried, refunded) or `RENDER_PART_UNSUPPORTED` (a part of the edit it cannot hold, which trying again does not change; refunded, never charged). The internal steps that make the new
+its snapshot, so Retry, Resume and change requests keep it. Every recipe runs on it. On the new engine the run timeline is written by the compile or the
+promo review, and a failure to write it fails the step: `RENDER_NOT_WRITTEN` (a write that failed, retried, refunded) or `RENDER_PART_UNPLACEABLE` (a part of the edit that names something the run does not hold or a setting the film cannot take as written, which trying again does not change; refunded, never charged). The internal steps that make the new
 film are never listed as recipes.
 
-While the switch is off, the new engine's own settings cannot be saved or started: a render of the run timeline (`useRunTimeline`) and a compile that only plans (`shadowOnly`) are refused with `RENDER_SETTING_UNAVAILABLE` when a step is saved, and a stored recipe that holds one is refused at run start. A recipe is judged on its actual steps, so an edited covered recipe is judged as the recipe it now is. On the new engine the film renders from the run timeline, so a shadow that is missing, refused or has any action dropped fails the step with `RENDER_NOT_WRITTEN`.
+A recipe is judged on its actual steps, so an edited covered recipe is judged as the recipe it now is. On the new engine the film renders from the run timeline, so a shadow that is missing, refused or has any action dropped fails the step with `RENDER_NOT_WRITTEN`.
 
 Known gap: an insert or a plate that shows a censored file is not blanked by the censor window, which covers the picture of the censoring compile only.
 
@@ -1034,7 +1030,7 @@ The step-cache revision of a VideoAnalyze step carries a `soft-scenes-1` suffix 
 
 With `KeepSceneBoundaries` the offered shot and sub-shot boundaries stay cut points: adjacent spans are not coalesced across them. `DynamicsPlanner.Plan` runs after span normalisation and beat sync and before encode. It is pure: from the spans, the beat grid, the boundaries, the agent's `dynamics[]` entries and the pace it returns segments, reframes, one-frame flashes, retimes, whip seams and a report. Each product maps to an existing stage (spans, `Reframes`, an overlay, a video-only retime, the seam planner). The agent's entries are words and offered ids only; `SpeedRamp` is dropped and reported on spans whose source audio is not muted. The whip is a duration-neutral slide and horizontal blur on the frames around a bar-line cut, not an xfade, so it also works under beat sync; the report counts it only when it is in the graph (`whipsRealised`). Pieces cut from a generated clip are laid on whole frames of the program's own rate, so a 24 fps clip does not drift later cuts off their beat. The segment cap (`MaxSegments`) applies again after the planner, and the agent's list is read to 32 entries. `beatSync.coldOpenOffsetMs` says how far a cold open that is not a whole number of beats moves every body cut off its beat. Event moves, flash cues and speed ramps of the same config own the source events they name: a Dynamics move within its min gap of one is dropped (`event_move_owns_moment`); see [Relation to event moves](design/dynamic-edit.md#relation-to-event-moves-flash-cues-speed-ramps-and-motion). Pair it with `SceneDetection: "Soft"` on the `VideoAnalyze` step so the dissolves and whips of a source are real boundaries (see [Soft transitions](#soft-transitions-scenedetection-soft)).
 
-The report is `outputSummary.dynamics`: the moves applied (effect, anchor id, moment, program frame, whether the planner added it itself), the entries dropped with a reason (`dynamics_entry_dropped`; for example `pace_budget`, `min_gap`, `reframe_cap`), counts, and `maxBeatOffsetMs`. `counts.autoAdded` is the number of punches the planner's auto fill added. The fill runs after the agent's entries (and when it lists none): Fast every 2 beats, Medium every 4 beats on bar and drop lines, Calm none; it skips any slot inside the min gap of another move and stops at the pace budget, which counts per 10 s of the film (the compile's `TargetDurationSec` when it is longer than the body). A generated clip named by its clip id (after `TakeSelection`) can be the `OtherId` of a `BeatAlternate`/`StrobeCut`: it is resolved like a seam bridge and offered to the planner as pool footage. The planner never emits overlapping reframes: a punch is bounded by the start of the next reframe on its span (the earlier one is cut short), anything else that would overlap is a `min_gap` drop, so the compile's reframe validation never fails on a plan. If the merged list is nevertheless invalid, the compile drops every dynamics reframe, takes the applied `PunchIn`/`PunchOut` entries out of `applied`, lists them as dropped with `dynamics_reframes_dropped` and carries the count in `reframesDropped` and `counts.reframesDropped`. An applied `BeatAlternate`/`StrobeCut` entry also carries its `division`, `beats` and `cellsEndFrame` (the end of its last whole cell; the winner's hold follows). A cutaway anchored on an alternating shot is never laid over the alternation's cells (QA-DYN-33): it takes the first piece of the shot outside the cells (before the first cell, or the winner's hold) or is skipped as `anchor_hosts_alternation`. `beatSync.fileMaxOffsetMs`, `fileMedianOffsetMs`, `fileP90OffsetMs` and `fileCuts[]` (type, time, offset) measure EVERY cut of the finished program against the grid as the bed plays it, with the cuts inside a half-beat alternation against the half-beat grid: body cuts, split pieces, alternation cell edges, both cutaway edges, the cold open join and the end card join (report only; also present on a run without Dynamics that has generated clips). `dynamics.maxBeatOffsetMs` covers only the moves the planner placed; `dynamics.fileMaxOffsetMs` repeats the file's maximum. On a dynamic edit a cutaway's return edge is snapped down to the nearest grid line (`beatSync.cutawayEdgesSnapped`). See docs/design/dynamic-edit.md, "Why the file's cuts are off the grid when the report said they are not". A music bed trimmed at its start (negative `beatSync.musicShiftMs`) keeps its end `|shift|` later in the track, so it still lasts the whole play window and its fade-out is whole. The step-cache revision of a VideoCompile step carries `+dynamics-1` only when Dynamics is on.
+The report is `outputSummary.dynamics`: the moves applied (effect, anchor id, moment, program frame, whether the planner added it itself), the entries dropped with a reason (`dynamics_entry_dropped`; for example `pace_budget`, `min_gap`, `reframe_cap`), counts, and `maxBeatOffsetMs`. `counts.autoAdded` is the number of punches the planner's auto fill added. The fill runs after the agent's entries (and when it lists none): Fast every 2 beats, Medium every 4 beats on bar and drop lines, Calm none; it skips any slot inside the min gap of another move and stops at the pace budget, which counts per 10 s of the film (the compile's `TargetDurationSec` when it is longer than the body). A generated clip named by its clip id (after `TakeSelection`) can be the `OtherId` of a `BeatAlternate`/`StrobeCut`: it is resolved like a seam bridge and offered to the planner as pool footage. The run-timeline resolver does the same: it resolves the clip through the compile's gates, gives it the next source index, registers it as a project file and marks every span cut from it (`purpose: "alternation"`, `fileId` the clip), so the fold lays those cells from the clip, picture only and cover-fit, and leaves the clip out of the canvas choice. The planner never emits overlapping reframes: a punch is bounded by the start of the next reframe on its span (the earlier one is cut short), anything else that would overlap is a `min_gap` drop, so the compile's reframe validation never fails on a plan. If the merged list is nevertheless invalid, the compile drops every dynamics reframe, takes the applied `PunchIn`/`PunchOut` entries out of `applied`, lists them as dropped with `dynamics_reframes_dropped` and carries the count in `reframesDropped` and `counts.reframesDropped`. An applied `BeatAlternate`/`StrobeCut` entry also carries its `division`, `beats` and `cellsEndFrame` (the end of its last whole cell; the winner's hold follows). A cutaway anchored on an alternating shot is never laid over the alternation's cells (QA-DYN-33): it takes the first piece of the shot outside the cells (before the first cell, or the winner's hold) or is skipped as `anchor_hosts_alternation`. `beatSync.fileMaxOffsetMs`, `fileMedianOffsetMs`, `fileP90OffsetMs` and `fileCuts[]` (type, time, offset) measure EVERY cut of the finished program against the grid as the bed plays it, with the cuts inside a half-beat alternation against the half-beat grid: body cuts, split pieces, alternation cell edges, both cutaway edges, the cold open join and the end card join (report only; also present on a run without Dynamics that has generated clips). `dynamics.maxBeatOffsetMs` covers only the moves the planner placed; `dynamics.fileMaxOffsetMs` repeats the file's maximum. On a dynamic edit a cutaway's return edge is snapped down to the nearest grid line (`beatSync.cutawayEdgesSnapped`). See docs/design/dynamic-edit.md, "Why the file's cuts are off the grid when the report said they are not". A music bed trimmed at its start (negative `beatSync.musicShiftMs`) keeps its end `|shift|` later in the track, so it still lasts the whole play window and its fade-out is whole. The step-cache revision of a VideoCompile step carries `+dynamics-1` only when Dynamics is on.
 
 ### The dynamics planner (`AgentType.DynamicsPlanner`)
 
@@ -2090,7 +2086,7 @@ Sample time of raw frame `i` is exactly `i / effectiveFps` (the `fps` filter emi
 so no timestamp parsing is needed anywhere downstream — just byte-offset math
 (`frameSizeBytes = gridWidth * gridHeight * 3`).
 
-`FrameGridAnalyzer` (`WorkflowEngine/Services/Video/FrameGridAnalyzer.cs`) is a pure,
+`FrameGridAnalyzer` (`ReelBolt.Engine.Core/Services/Video/FrameGridAnalyzer.cs`) is a pure,
 unit-testable static class that derives everything below from this one grid buffer — no ffmpeg
 stderr scraping for any of it:
 
@@ -2130,7 +2126,7 @@ stderr scraping for any of it:
 - **Ken-Burns candidate** — `KenBurnsCandidate = true` when the shot is `Static`, `MotionMean <
   0.02`, duration `>= 2.5s`, and at least one named band has decent `Suitability`; identifies
   candidates only — no zoompan is ever applied (out of scope, as always).
-- **Audio levels** — `WavRmsSampler` (pure, `WorkflowEngine/Services/Video/WavRmsSampler.cs`)
+- **Audio levels** — `WavRmsSampler` (pure, `ReelBolt.Engine.Core/Services/Video/WavRmsSampler.cs`)
   windows the canonical 16kHz mono s16 WAV `FfmpegAudioExtractor` already produces into 250ms
   RMS/peak windows (`20*log10(rms/32768)`, floored at -96 dBFS instead of `-Infinity`); reuses the
   WAV already extracted for transcription, or extracts it fresh if transcription is off/degraded.
@@ -2324,7 +2320,7 @@ cost/latency unchanged unless its author explicitly opts in by setting `Vision` 
 
 ### Keyframe selection
 
-`KeyframeSelector` (`WorkflowEngine/Services/Video/KeyframeSelector.cs`) is pure — no ffmpeg, no
+`KeyframeSelector` (`ReelBolt.Engine.Core/Services/Video/KeyframeSelector.cs`) is pure — no ffmpeg, no
 I/O:
 
 - **`ChooseKeyframeSec(shot)`** — the midpoint of the shot's longest `StillWindow` (Phase 1) when
@@ -3569,7 +3565,7 @@ that possible without the editor ever naming a time.
 
 ### Measuring the music (`MusicBeatAnalyzer`)
 
-Pure C#, no model, no new dependency (`Services/Video/MusicBeatAnalyzer.cs`). The track is decoded
+Pure C#, no model, no new dependency (`ReelBolt.Engine.Core/Services/Video/MusicBeatAnalyzer.cs`). The track is decoded
 once through the existing `IAudioExtractor` (16 kHz mono 16-bit WAV, read by
 `WavRmsSampler.ReadMonoSamples`), then:
 
@@ -4001,7 +3997,7 @@ also pins the exact property set so even a new *string* property is a visible, r
 
 ### The tracking decision: chroma-plate quads, not general feature tracking
 
-`ChromaQuadTracker` (`WorkflowEngine/Services/Video/ChromaQuadTracker.cs`) is a pure, unit-tested
+`ChromaQuadTracker` (`ReelBolt.Engine.Core/Services/Video/ChromaQuadTracker.cs`) is a pure, unit-tested
 static class. It runs over a dedicated, medium-resolution raw-RGB grid pass (the same
 `IFrameGridSampler` machinery Phase 1 uses, at ~`320`px on the long axis / `10fps` instead of
 `32x18`/`2fps`) and, per frame: builds a chroma mask by relative channel dominance
@@ -5521,6 +5517,15 @@ A guard never overlaps the insert it accompanies. Each window is reported in the
 customer-facing C1 warning, `insert_untracked_plate_visible`. A track with no solved key, or far
 under the confidence floor (below half of `MinInsertConfidence` — it may not be a plate at all), is
 reported but not darkened.
+
+On the run timeline a plate guard is an insert clip with `contentFill: "#101010"` and no `assetRef`
+(the document refuses a fill that is not `#RRGGBB`, or one beside an asset). The compile keeps each
+guard under its own id, `{regionId}.guard{n}`, so it never takes its region's insert's place, and the
+render lays the fill with the compile's own source (`-f lavfi -i color=c=0x101010:s=16x16`), pinned,
+matted and reflected as any insert. Insert content the plan named by storage key (a render of this
+run, a pinned key, a generated clip) is registered as a project file once it is staged and probed,
+so the kept insert names a file like every other insert; a key that cannot be registered drops the
+insert as `content_not_in_project`.
 
 To fill the reel's fourth phone rather than darken it, raise `MaxInserts` to 4.
 
@@ -7645,7 +7650,7 @@ value is that every applied number traces to a recognized word.
 
 ### `ColorGradeFilterBuilder`: the deterministic mapping
 
-Pure static C# (`Services/Video/ColorGradeFilterBuilder.cs`), exact-string-tested
+Pure static C# (`ReelBolt.Engine.Core/Services/Video/ColorGradeFilterBuilder.cs`), exact-string-tested
 (`ColorGradeFilterBuilderTests`). Only four battle-tested core filters are ever emitted —
 `colorbalance` (colour cast), `eq` (contrast/saturation/gamma), `hue=s=0` (Mono), `colorlevels`
 (black/white-point shaping, both tone words folded into ONE instance) — composed in that fixed

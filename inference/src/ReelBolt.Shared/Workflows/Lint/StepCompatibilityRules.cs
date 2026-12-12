@@ -86,7 +86,7 @@ public sealed record LintMessage(string Text, IReadOnlyDictionary<string, string
 
     /// <summary>
     /// A plain string is a whole English sentence with no tokens. This is what keeps a rule that only calls
-    /// <see cref="StepCompatibilityRule.Format"/> (for example a future <c>WL022</c>) compiling and localisable: its
+    /// <see cref="StepCompatibilityRule.Format"/> (for example a future rule) compiling and localisable: its
     /// args come from the format pairs and its key falls back to the rule id.
     /// </summary>
     public static implicit operator LintMessage(string text) => new(text, NoArgs);
@@ -307,7 +307,7 @@ public static class StepCompatibilityRules
             "The {step} speaks lines from {source}, which {problem}. The voiceover would fail when it runs.",
             LintFixKind.RetargetReference),
         new("WL002", "compile-voiceover-unwired", LintSeverity.Error,
-            "VideoCompile turns on voiceover (or pickups) but no earlier Voiceover step sits at the order it names.",
+            "The render plan step turns on voiceover (or pickups) but no earlier Voiceover step sits at the order it names.",
             ["an earlier Voiceover step at the named order"], None,
             "The {step} is set to mix in the narration, but {problem}. The film would come out silent.",
             LintFixKind.RetargetReference),
@@ -317,12 +317,12 @@ public static class StepCompatibilityRules
             "The review at {step} goes back to {target}, which {problem}. The loop would never improve anything.",
             LintFixKind.RetargetReference),
         new("WL004", "compile-ref-invalid", LintSeverity.Error,
-            "VideoCompile reads a decision, analysis, plan or take selection from a step that is missing, later, or of the wrong kind.",
+            "The render plan step reads a decision, analysis, plan or take selection from a step that is missing, later, or of the wrong kind.",
             ["earlier steps of the right kind for each input"], None,
             "The {step} reads its {input} from {target}, which {problem}. The cut would be wrong or the step would stop.",
             LintFixKind.RetargetReference),
         new("WL005", "compile-mode-conflict", LintSeverity.Error,
-            "VideoCompile is set to copy streams without re-encoding while also asking for music, voice, graphics, sound effects, colour, effects or captions.",
+            "The render plan step is set to copy streams without re-encoding while also asking for music, voice, graphics, sound effects, colour, effects or captions.",
             ["Mode = Reencode when adding picture or sound"], None,
             "The {step} copies the footage without re-encoding, which cannot also add {features}. The step would stop.",
             LintFixKind.ChangeSetting),
@@ -392,27 +392,27 @@ public static class StepCompatibilityRules
             "The app control {input} points at {target}, which this workflow no longer has.",
             LintFixKind.RemoveReference),
         new("WL019", "captions-without-text-source", LintSeverity.Error,
-            "VideoCompile burns captions but neither an applied Voiceover step nor a transcript caption source (an analysis step that transcribes the speech) gives it text to burn.",
+            "The render plan step burns captions but neither an applied Voiceover step nor a transcript caption source (an analysis step that transcribes the speech) gives it text to burn.",
             ["EnableVoiceover with a Voiceover step, or transcribed speech"], None,
             "The {step} burns captions, but no narration and no transcribed speech gives it any text. Nothing would appear.",
             LintFixKind.ChangeSetting),
         new("WL020", "review-before-final-cut", LintSeverity.Warning,
-            "A ReviewLoop sits before a Voiceover or VideoCompile step that runs later in the workflow, so it judges a film without its final voice and mix.",
-            ["a ReviewLoop that runs after every Voiceover, AudioGenerate and VideoCompile step"], None,
+            "A ReviewLoop sits before a Voiceover or the final render that runs later in the workflow, so it judges a film without its final voice and mix.",
+            ["a ReviewLoop that runs after every Voiceover, AudioGenerate and render plan step"], None,
             "The review at step {review} runs before {later}, so it checks a silent picture. Move the review after step {last}.",
             LintFixKind.RetargetReference),
         new("WL021", "voiceover-over-narrated-film", LintSeverity.Error,
-            "A VideoCompile lays a voiceover over a film that already carries narration (a revision, a continued composition, a render made after a Voiceover step, or a compile with its own voiceover) and keeps the source sound.",
+            "A render plan step lays a voiceover over a film that already carries narration (a revision, a continued composition, a render made after a Voiceover step, or a compile with its own voiceover) and keeps the source sound.",
             ["source sound muted when the film already speaks"], None,
-            "The {step} lays a voiceover over {source}, a film that already has its own narration, so the narration would be heard twice. Turn on muteSourceAudio so only the new voiceover, music and sound effects play, or switch this compile's voiceover off to keep the film's own narration.",
+            "The {step} lays a voiceover over {source}, a film that already has its own narration, so the narration would be heard twice. Turn on muteSourceAudio so only the new voiceover, music and sound effects play, or switch this plan step's voiceover off to keep the film's own narration.",
             LintFixKind.ChangeSetting),
         new("WL022", "censor-needs-feature-track", LintSeverity.Warning,
-            "A VideoCompile censors a label that its analysis step tracks only with method Segmentation. The censor reads feature tracks only, so it silently matches nothing.",
+            "A render plan step censors a label that its analysis step tracks only with method Segmentation. The censor reads feature tracks only, so it silently matches nothing.",
             ["censor labels on feature tracks"], None,
             "The censor won't apply to {label}: censoring needs a feature track, and this label is tracked with segmentation only. Use a region effect on that track instead.",
             LintFixKind.ChangeSetting),
         new("WL023", "media-overlay-source-missing", LintSeverity.Error,
-            "A picture or video the compile is set to show is missing, is not an image or video, is quarantined, or names an earlier step that cannot produce one.",
+            "A picture or video the render plan step is set to show is missing, is not an image or video, is quarantined, or names an earlier step that cannot produce one.",
             ["the picture or video the overlay names, usable"], None,
             "The {step} is set to show a picture or video, but it cannot be used. The step would stop.",
             LintFixKind.RetargetReference),
@@ -520,25 +520,25 @@ public static class StepCompatibilityRules
     private static readonly Dictionary<string, IReadOnlySet<StepType>> Applies = new(StringComparer.Ordinal)
     {
         ["WL001"] = Of(StepType.Voiceover),
-        ["WL002"] = Of(StepType.VideoCompile),
+        ["WL002"] = Of(StepType.ResolveRunTimeline),
         ["WL003"] = Of(StepType.ReviewLoop),
-        ["WL004"] = Of(StepType.VideoCompile),
-        ["WL005"] = Of(StepType.VideoCompile),
+        ["WL004"] = Of(StepType.ResolveRunTimeline),
+        ["WL005"] = Of(StepType.ResolveRunTimeline),
         ["WL006"] = Of(StepType.Voiceover, StepType.VideoGenerate, StepType.AudioGenerate, StepType.VideoAnalyze, StepType.AudioCleanup, StepType.ImageGenerate),
         ["WL007"] = new HashSet<StepType>(Enum.GetValues<StepType>().Where(t => ReelBolt.Shared.Billing.PlanGate.FeatureFor(t) is not null)),
         ["WL008"] = Of(StepType.Voiceover),
         ["WL009"] = Of(StepType.Voiceover),
-        ["WL010"] = Of(StepType.Agent, StepType.VideoAnalyze, StepType.VideoCompile),
+        ["WL010"] = Of(StepType.Agent, StepType.VideoAnalyze, StepType.ResolveRunTimeline),
         ["WL012"] = Of(StepType.DesignSystem),
         ["WL013"] = Of(StepType.VideoGenerate, StepType.Voiceover),
         ["WL015"] = Of(StepType.VideoAnalyze, StepType.VideoGenerate, StepType.AudioCleanup, StepType.VideoEnhance, StepType.ImageGenerate),
-        ["WL019"] = Of(StepType.VideoCompile),
+        ["WL019"] = Of(StepType.ResolveRunTimeline),
         ["WL020"] = Of(StepType.ReviewLoop),
-        ["WL021"] = Of(StepType.VideoCompile),
-        ["WL022"] = Of(StepType.VideoCompile),
-        ["WL023"] = Of(StepType.VideoCompile),
-        ["WL024"] = Of(StepType.VideoCompile),
-        ["WL025"] = Of(StepType.VideoCompile),
+        ["WL021"] = Of(StepType.ResolveRunTimeline),
+        ["WL022"] = Of(StepType.ResolveRunTimeline),
+        ["WL023"] = Of(StepType.ResolveRunTimeline),
+        ["WL024"] = Of(StepType.ResolveRunTimeline),
+        ["WL025"] = Of(StepType.ResolveRunTimeline),
         ["WL026"] = Of(StepType.Voiceover),
         ["WL027"] = Of(StepType.VideoGenerate),
         ["WL034"] = Of(StepType.VideoGenerate),
@@ -574,7 +574,7 @@ public static class StepCompatibilityRules
         if (step.StepType is StepType.Agent or StepType.Parallel or StepType.ForEach && (agent is null || agent == AgentType.Custom))
             return true;
 
-        AppStepFacts facts = AppStepFacts.From(step.StepType, agent, step.VideoAnalyzeConfigJson, step.VideoGenerateConfigJson, step.VideoCompileConfigJson, step.ImageGenerateConfigJson);
+        AppStepFacts facts = AppStepFacts.From(step.StepType, agent, step.VideoAnalyzeConfigJson, step.VideoGenerateConfigJson, step.PlanConfigJson, step.ImageGenerateConfigJson);
         IReadOnlySet<string> read = BriefFieldConsumers.FieldsReadBy(facts);
         return field switch
         {

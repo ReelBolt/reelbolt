@@ -380,6 +380,71 @@ public abstract class WorkflowStepReplacerTestsBase : IAsyncLifetime
             .Should().Equal(["Launch reel"]);
     }
 
+    private static string CompileConfig(string style) =>
+        "{\"mode\":\"Reencode\",\"censorLabels\":[\"face\",\"plate\"],\"censorStyle\":\"" + style + "\",\"censorPadding\":0.3,\"censorHoldSec\":0.5}";
+
+    private async Task<(Seeded Seed, string Config)> SeedStoredCompileAsync(string style)
+    {
+        Seeded s = await SeedAsync();
+        Db.AgentDefinitions.Add(new AgentDefinition { Id = Guid.NewGuid(), Name = "Render", Description = "d", SystemPrompt = "p", AgentType = AgentType.VideoTransform, IsBuiltIn = true, CreatedAt = DateTime.UtcNow });
+        string config = CompileConfig(style);
+        Db.WorkflowSteps.Add(new WorkflowStep { Id = Guid.NewGuid(), WorkflowDefinitionId = s.Workflow.Id, AgentDefinitionId = s.Agent.Id, StepOrder = 3, StepType = StepType.VideoCompile, Label = "Compile", PlanConfigJson = config });
+        await Db.SaveChangesAsync();
+        Db.ChangeTracker.Clear();
+        return (s, config);
+    }
+
+    private async Task<List<string?>> StoredCompileConfigsAsync(Guid workflowId)
+    {
+        Db.ChangeTracker.Clear();
+        return await Db.WorkflowSteps.AsNoTracking()
+            .Where(st => st.WorkflowDefinitionId == workflowId && st.PlanConfigJson != null)
+            .OrderBy(st => st.StepOrder)
+            .Select(st => st.StepType + "|" + st.PlanConfigJson)
+            .ToListAsync();
+    }
+
+    [DatabaseFact]
+    public Task Put_carrying_a_stored_blur_compile_config_unchanged_keeps_it_byte_identical() => AssertUnchangedRoundTripAsync("Blur");
+
+    [DatabaseFact]
+    public Task Put_carrying_a_stored_pixelate_compile_config_unchanged_keeps_it_byte_identical() => AssertUnchangedRoundTripAsync("Pixelate");
+
+    [DatabaseFact]
+    public Task Put_carrying_a_stored_censor_fill_compile_config_unchanged_keeps_it_byte_identical() => AssertUnchangedRoundTripAsync("Fill");
+
+    private async Task AssertUnchangedRoundTripAsync(string style)
+    {
+        (Seeded s, string config) = await SeedStoredCompileAsync(style);
+        List<CreateWorkflowStepRequest> steps =
+        [
+            new(s.Agent.Id, StepOrder: 1, EdgeConditionJson: null, Label: "Write", StepType: "Agent"),
+            new(s.Agent.Id, StepOrder: 3, EdgeConditionJson: null, Label: "Compile", StepType: "VideoCompile", PlanConfigJson: config)
+        ];
+
+        ActionResult<WorkflowDefinitionResponse> put = await Controller(s.OwnerId).Update(s.Project.Id, s.Workflow.Id, new UpdateWorkflowRequest(null, steps), CancellationToken.None);
+
+        put.Result.Should().BeOfType<OkObjectResult>();
+        string shadowed = config[..^1] + ",\"shadowTimeline\":true,\"shadowOnly\":true}";
+        (await StoredCompileConfigsAsync(s.Workflow.Id)).Should().Equal(["ResolveRunTimeline|" + config, "ResolveRunTimeline|" + shadowed]);
+    }
+
+    [DatabaseFact]
+    public async Task Put_omitting_a_stored_compile_step_config_is_refused_and_leaves_it_stored()
+    {
+        (Seeded s, string config) = await SeedStoredCompileAsync("Pixelate");
+        List<CreateWorkflowStepRequest> steps =
+        [
+            new(s.Agent.Id, StepOrder: 1, EdgeConditionJson: null, Label: "Write", StepType: "Agent"),
+            new(s.Agent.Id, StepOrder: 3, EdgeConditionJson: null, Label: "Compile", StepType: "VideoCompile")
+        ];
+
+        ActionResult<WorkflowDefinitionResponse> put = await Controller(s.OwnerId).Update(s.Project.Id, s.Workflow.Id, new UpdateWorkflowRequest(null, steps), CancellationToken.None);
+
+        put.Result.Should().BeOfType<BadRequestObjectResult>();
+        (await StoredCompileConfigsAsync(s.Workflow.Id)).Should().Equal(["VideoCompile|" + config]);
+    }
+
     [DatabaseFact]
     public async Task Assistant_ApplyDeleteWorkflow_refuses_while_a_run_is_active_then_deletes_keeping_the_runs()
     {

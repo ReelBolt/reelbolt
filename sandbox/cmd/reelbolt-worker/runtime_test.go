@@ -48,9 +48,12 @@ func TestContainerCLIsNeverFallsBack(t *testing.T) {
 
 // TestHasJobType covers the helper the capability decision rests on.
 func TestHasJobType(t *testing.T) {
-	caps := protocol.Capabilities{JobTypes: []string{protocol.JobVideoCompile}}
-	if !hasJobType(caps, protocol.JobVideoCompile) {
+	caps := protocol.Capabilities{JobTypes: []string{protocol.JobMediaProcess}}
+	if !hasJobType(caps, protocol.JobMediaProcess) {
 		t.Fatal("hasJobType missed an advertised type")
+	}
+	if !hasJobType(protocol.Capabilities{JobTypes: []string{"video.compile"}}, protocol.JobMediaProcess) {
+		t.Fatal("hasJobType missed a runner that still advertises the legacy name")
 	}
 	if hasJobType(caps, protocol.JobRemotionWorkspace) {
 		t.Fatal("hasJobType invented a type that was not advertised")

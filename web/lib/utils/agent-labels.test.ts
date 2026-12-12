@@ -3,6 +3,7 @@ import {
   AGENT_DESCRIPTIONS, agentDisplayDescription, agentDisplayName, agentProgressPhrase, agentRoleDescription, agentRoleLabel,
   canonicalAgentType, humanizeIdentifier, stepProgressPhrase, stepRoleLabel,
 } from './agent-labels';
+import { RETIRED_COMPILE_STEP_TYPE } from '../types/workflow';
 import { agentRoleLabel as sharedRoleLabel, stepRoleLabel as sharedStepRoleLabel } from './agent-roles';
 
 describe('agent labels', () => {
@@ -12,7 +13,7 @@ describe('agent labels', () => {
     expect(canonicalAgentType('NoSuchAgent')).toBeNull();
     expect(agentRoleLabel('NARRATIONWRITER')).toBe(sharedRoleLabel('NarrationWriter'));
     expect(agentRoleLabel('VIDEOTRANSFORM')).toBe(sharedRoleLabel('VideoTransform'));
-    expect(stepRoleLabel('VideoCompile', 'VIDEOTRANSFORM')).toBe(sharedStepRoleLabel('VideoCompile', 'VideoTransform'));
+    expect(stepRoleLabel('TimelineRender', 'VIDEOTRANSFORM')).toBe(sharedStepRoleLabel('TimelineRender', 'VideoTransform'));
   });
 
   it('keeps custom names and humanizes unknown identifiers instead of shouting them', () => {
@@ -24,7 +25,7 @@ describe('agent labels', () => {
   it('gives plain-language progress phrases', () => {
     expect(agentProgressPhrase('NARRATIONWRITER')).toBe('Writing the narration…');
     expect(stepProgressPhrase('VideoAnalyze', 'VideoTransform')).toBe('Watching your footage…');
-    expect(stepProgressPhrase('VideoCompile', 'VideoTransform')).toBe('Putting the video together…');
+    expect(stepProgressPhrase(RETIRED_COMPILE_STEP_TYPE, 'VideoTransform')).toBe('A retired step');
   });
 
   it('describes every built-in agent without jargon', () => {

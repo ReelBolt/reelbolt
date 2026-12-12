@@ -3,6 +3,7 @@ using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.VideoEvents;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Shared.Metering;
 
@@ -182,7 +183,7 @@ public static class RunCreditHolds
     {
         // A Plan-stage compile (encode-once) renders nothing: it holds nothing, so the resolution scaling and the
         // compile's own history must not raise it either.
-        bool[] renders = [.. steps.Select(step => !CompileEncodeStages.IsPlanStage(step) && ResolutionHoldScaling.RendersOutput(
+        bool[] renders = [.. steps.Select(step => !CompileEncodeStages.EncodesNothing(step) && ResolutionHoldScaling.RendersOutput(
             step.StepType, ColdStartStepPricing.AgentTypeOf(step.AgentDefinitionId, step, agentTypes)))];
 
         // docs/design/app-inputs.md 28: an agent step whose model the run's app chose moves its history to that model. Null for
@@ -228,7 +229,7 @@ public static class RunCreditHolds
             // Encode-once: a Plan-stage compile is neither held nor part of the cold plan. It records no usage, so it
             // leaves no sample either (history is built from usage rows): the Final-stage compile's p90 stays the
             // p90 of an encode, and the run still holds exactly one encode.
-            if (CompileEncodeStages.IsPlanStage(step))
+            if (CompileEncodeStages.EncodesNothing(step))
             {
                 holds[i] = 0;
                 continue;
@@ -282,6 +283,8 @@ public static class RunCreditHolds
                 {
                     sourceAddOns[i] = SourceFootageCredits.AddOnMillis(step, footage, pricer);
                 }
+
+                sourceAddOns[i] += SourceFootageCredits.TimelineRenderMillis(step, pricer);
             }
 
             // Web search (initiative agent-web-search): an Agent step whose agent type is granted ToolGroup.WebSearch

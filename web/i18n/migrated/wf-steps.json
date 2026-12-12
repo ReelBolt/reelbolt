@@ -16,14 +16,11 @@
     "components/workflows/TimelineRenderStepConfig.tsx",
     "components/workflows/ThumbnailGenerateStepConfig.tsx",
     "components/workflows/VoiceoverStepConfig.tsx",
-    "components/workflows/CaptionStyleFields.tsx",
-    "components/workflows/VideoCompileReframeFields.tsx",
     "components/workflows/VideoGenerateStepConfig.tsx",
     "components/workflows/VideoGenerateAvatarSection.tsx",
     "components/workflows/RoomStepConfigEditor.tsx",
     "components/workflows/StepConfigPanel.tsx",
     "components/workflows/StepConfigSheet.tsx",
-    "components/workflows/VideoAnalyzeStepConfig.tsx",
-    "components/workflows/VideoCompileStepConfig.tsx"
+    "components/workflows/VideoAnalyzeStepConfig.tsx"
   ]
 }

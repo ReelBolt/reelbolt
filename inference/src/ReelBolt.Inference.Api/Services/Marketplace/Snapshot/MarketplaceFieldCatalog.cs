@@ -52,6 +52,11 @@ internal static class MarketplaceFieldCatalog
     {
         Dictionary<string, FieldRule> r = [];
 
+        r["TimelineRenderStepConfig.EditTimelineId"] = FieldRule.RunBound;
+        r["TimelineRenderStepConfig.ScopeStepIds"] = FieldRule.Strip;
+        r["TimelineRenderStepConfig.OutputFileName"] = FieldRule.Keep;
+        r["TimelineRenderStepConfig.AudioJobKind"] = FieldRule.Keep;
+
         // ---- provider ids: an open provider slot (null runs the organization's default provider) ----
         foreach (string key in new[]
         {
@@ -74,16 +79,16 @@ internal static class MarketplaceFieldCatalog
         {
             "VideoSourceRef.ProjectFileId", "VideoGenerateStepConfig.PlanProjectFileId", "VideoGenerateStepConfig.FirstFrameProjectFileId",
             "VideoGenerateStepConfig.LastFrameProjectFileId", "VideoAnalyzeStepConfig.MusicBeatTrackProjectFileId",
-            "ThumbnailGenerateStepConfig.FontProjectFileId", "VideoCompileStepConfig.MusicTrackProjectFileId",
-            "VideoCompileStepConfig.InsertContentProjectFileId", "VideoGenerateStepConfig.AvatarAudioProjectFileId", "VideoInsertContentAssignment.ProjectFileId", "InsertContentRef.ProjectFileId"
+            "ThumbnailGenerateStepConfig.FontProjectFileId", "RunTimelineStepConfig.MusicTrackProjectFileId",
+            "RunTimelineStepConfig.InsertContentProjectFileId", "VideoGenerateStepConfig.AvatarAudioProjectFileId", "VideoInsertContentAssignment.ProjectFileId", "InsertContentRef.ProjectFileId"
         })
             r[key] = FieldRule.Slot(PortableSlotKinds.File);
 
         // ---- run-bound sources: stripped and the recipe refused ----
         foreach (string key in new[]
         {
-            "VideoSourceRef.StepResultId", "InsertContentRef.StepResultId", "ThumbnailGenerateStepConfig.AnalysisStepResultId",
-            "VideoCompileStepConfig.AnalysisStepResultId"
+            "VideoSourceRef.StepResultId", "VideoSourceRef.TimelineId", "InsertContentRef.StepResultId", "ThumbnailGenerateStepConfig.AnalysisStepResultId",
+            "RunTimelineStepConfig.AnalysisStepResultId"
         })
             r[key] = FieldRule.RunBound;
 
@@ -120,12 +125,12 @@ internal static class MarketplaceFieldCatalog
             "VoiceoverLine.AnchorId", "VideoGenerateStepConfig.Model",
             "VideoGenerateStepConfig.Resolution", "VideoGenerateStepConfig.Ratio",
             "ColorGradeRoomStepConfig.ReasoningEffort", "GraphicsRoomStepConfig.ReasoningEffort",
-            "EditRoomStepConfig.ReasoningEffort", "VideoCompileStepConfig.OutputFileName",
-            "VideoCompileStepConfig.VideoCodec", "VideoCompileStepConfig.AudioCodec",
-            "VideoCompileStepConfig.Preset", "VideoCompileStepConfig.OverlayFontColor",
-            "VideoCompileStepConfig.OverlayBoxColor", "VideoCompileStepConfig.ProgramFadeColor",
-            "VideoCompileStepConfig.CaptionFontColor", "VideoCompileStepConfig.CaptionBoxColor",
-            "VideoCompileStepConfig.CaptionHighlightColor", "VideoInsertContentAssignment.RegionId",
+            "EditRoomStepConfig.ReasoningEffort", "RunTimelineStepConfig.OutputFileName",
+            "RunTimelineStepConfig.VideoCodec", "RunTimelineStepConfig.AudioCodec",
+            "RunTimelineStepConfig.Preset", "RunTimelineStepConfig.OverlayFontColor",
+            "RunTimelineStepConfig.OverlayBoxColor", "RunTimelineStepConfig.ProgramFadeColor",
+            "RunTimelineStepConfig.CaptionFontColor", "RunTimelineStepConfig.CaptionBoxColor",
+            "RunTimelineStepConfig.CaptionHighlightColor", "VideoInsertContentAssignment.RegionId",
             "VideoAnalyzeStepConfig.Language", "VideoAnalyzeStepConfig.InsertRegionColor",
             "ExtractStepConfig.Path", "ExtractStepConfig.Fields",
             "ExtractStepConfig.IdField", "ExtractStepConfig.IdPrefix",
@@ -142,7 +147,7 @@ internal static class MarketplaceFieldCatalog
             "ConditionalStepConfig.DecisionQuestion", "VideoGenerateStepConfig.InlinePrompt", "EditRoomSeat.Name", "EditRoomSeat.Persona",
             "ObjectTrackTarget.Label", "VoiceoverLine.Text", "PronunciationOverride.Term", "PronunciationOverride.Ipa",
             "ThumbnailGenerateStepConfig.OverlayText", "AudioGenerateStepConfig.Prompt", "AudioGenerateStepConfig.CompositionPlanJson",
-            "VideoAnalyzeStepConfig.SubjectLabel", "VideoCompileStepConfig.CensorLabels", "VideoRegionEffect.Target",
+            "VideoAnalyzeStepConfig.SubjectLabel", "RunTimelineStepConfig.CensorLabels", "VideoRegionEffect.Target",
             "VideoEnhanceStepConfig.Prompt", "ImageGenerateStepConfig.Prompt", "ImageGenerateStepConfig.Instruction", "ImageGenerateStepConfig.ItemList"
         })
             r[key] = FieldRule.Text;
@@ -173,7 +178,7 @@ internal static class MarketplaceFieldCatalog
         r["SpeedRampRequest.EventId"] = FieldRule.Keep;
 
         // ---- camera log profile per source index: a closed vocabulary (see ConfigWalker.KeepSourceInputProfiles) ----
-        r["VideoCompileStepConfig.SourceInputProfiles"] = FieldRule.Keep;
+        r["RunTimelineStepConfig.SourceInputProfiles"] = FieldRule.Keep;
         r["VideoAnalyzeStepConfig.SourceInputProfiles"] = FieldRule.Keep;
 
         return r;

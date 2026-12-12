@@ -21,7 +21,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// </summary>
 public class WorkflowTemplateCatalogConfigDeserializationTests
 {
-    // Mirrors VideoAnalyzeStepExecutor.ConfigJsonOptions / VideoCompileStepExecutor.ConfigJsonOptions
+    // Mirrors VideoAnalyzeStepExecutor.ConfigJsonOptions / RunTimelinePlanner.ConfigJsonOptions
     // / ExtractStepExecutor.ConfigJsonOptions exactly: JsonSerializerDefaults.Web (camelCase
     // properties) + JsonStringEnumConverter (PascalCase enum member names, per R7).
     private static readonly JsonSerializerOptions ConfigJsonOptions = new(JsonSerializerDefaults.Web)
@@ -31,7 +31,7 @@ public class WorkflowTemplateCatalogConfigDeserializationTests
 
     private static WorkflowTemplateStepDefinition GetStep(string templateKey, int index)
     {
-        WorkflowTemplateDefinition? template = WorkflowTemplateCatalog.GetByKey(templateKey);
+        WorkflowTemplateDefinition? template = RecipeSteps.LegacyByKey(templateKey);
         template.Should().NotBeNull($"template '{templateKey}' must be registered in WorkflowTemplateCatalog");
         template!.Steps.Should().HaveCountGreaterThan(index);
         return template.Steps[index];
@@ -91,14 +91,14 @@ public class WorkflowTemplateCatalogConfigDeserializationTests
     }
 
     [Fact]
-    public void VideoCompile_step_literal_deserializes_against_the_real_config_type()
+    public void RenderPlan_step_literal_deserializes_against_the_real_config_type()
     {
         WorkflowTemplateStepDefinition step = GetStep("video-derush-edit", 4);
         step.StepType.Should().Be(StepType.VideoCompile);
-        step.VideoCompileConfigJson.Should().NotBeNullOrWhiteSpace();
+        step.PlanConfigJson.Should().NotBeNullOrWhiteSpace();
 
-        VideoCompileStepConfig? config = JsonSerializer.Deserialize<VideoCompileStepConfig>(
-            step.VideoCompileConfigJson!, ConfigJsonOptions);
+        RunTimelineStepConfig? config = JsonSerializer.Deserialize<RunTimelineStepConfig>(
+            step.PlanConfigJson!, ConfigJsonOptions);
 
         config.Should().NotBeNull();
         config!.Version.Should().Be(1);
@@ -113,7 +113,7 @@ public class WorkflowTemplateCatalogConfigDeserializationTests
 
         // Defaults again: confirm the frame-accuracy-protecting default (Reencode) and the
         // allowlisted codec/preset defaults actually round-trip.
-        config.Mode.Should().Be(VideoCompileMode.Reencode);
+        config.Mode.Should().Be(RunTimelineMode.Reencode);
         config.VideoCodec.Should().Be("libx264");
         config.AudioCodec.Should().Be("aac");
         config.Preset.Should().Be("veryfast");
@@ -121,10 +121,10 @@ public class WorkflowTemplateCatalogConfigDeserializationTests
         config.RegisterProjectFile.Should().BeTrue();
 
         // Seam-transition / program-envelope config (see docs/video-editing.md "Seam transitions
-        // and the program envelope"). Only MinSegmentMs exists on VideoCompileStepConfig as of
+        // and the program envelope"). Only MinSegmentMs exists on RunTimelineStepConfig as of
         // this template edit — TransitionPolicy/ProgramFadeInMs/ProgramFadeOutMs/
         // ProgramAudioFadeInMs/ProgramAudioFadeOutMs are seeded in the literal for the sibling
-        // transition-system effort to pick up once its VideoCompileStepConfig fields land; System.Text.Json
+        // transition-system effort to pick up once its RunTimelineStepConfig fields land; System.Text.Json
         // ignores unmapped JSON properties by default, so the extra keys are harmless today.
         config.MinSegmentMs.Should().Be(800);
     }
@@ -136,7 +136,7 @@ public class WorkflowTemplateCatalogConfigDeserializationTests
         step.AgentType.Should().Be(AgentType.VideoStoryEditor);
         step.StepType.Should().Be(StepType.Agent);
         step.VideoAnalyzeConfigJson.Should().BeNull();
-        step.VideoCompileConfigJson.Should().BeNull();
+        step.PlanConfigJson.Should().BeNull();
         step.ExtractConfigJson.Should().BeNull();
     }
 
@@ -176,19 +176,19 @@ public class WorkflowTemplateCatalogConfigDeserializationTests
         step.AgentType.Should().Be(AgentType.MotionGraphicsPlanner);
         step.StepType.Should().Be(StepType.Agent);
         step.VideoAnalyzeConfigJson.Should().BeNull();
-        step.VideoCompileConfigJson.Should().BeNull();
+        step.PlanConfigJson.Should().BeNull();
         step.ExtractConfigJson.Should().BeNull();
     }
 
     [Fact]
-    public void VideoCompile_graphics_step_literal_deserializes_against_the_real_config_type()
+    public void RenderPlan_graphics_step_literal_deserializes_against_the_real_config_type()
     {
         WorkflowTemplateStepDefinition step = GetStep("video-derush-edit-graphics", 4);
         step.StepType.Should().Be(StepType.VideoCompile);
-        step.VideoCompileConfigJson.Should().NotBeNullOrWhiteSpace();
+        step.PlanConfigJson.Should().NotBeNullOrWhiteSpace();
 
-        VideoCompileStepConfig? config = JsonSerializer.Deserialize<VideoCompileStepConfig>(
-            step.VideoCompileConfigJson!, ConfigJsonOptions);
+        RunTimelineStepConfig? config = JsonSerializer.Deserialize<RunTimelineStepConfig>(
+            step.PlanConfigJson!, ConfigJsonOptions);
 
         config.Should().NotBeNull();
         config!.Version.Should().Be(1);
@@ -209,7 +209,7 @@ public class WorkflowTemplateCatalogConfigDeserializationTests
         config.OverlayBoxColor.Should().Be("black@0.45");
 
         // See the seam-transition/program-envelope comment on
-        // VideoCompile_step_literal_deserializes_against_the_real_config_type above — only
+        // RenderPlan_step_literal_deserializes_against_the_real_config_type above — only
         // MinSegmentMs round-trips today.
         config.MinSegmentMs.Should().Be(800);
     }
@@ -223,7 +223,7 @@ public class WorkflowTemplateCatalogConfigDeserializationTests
         step.AgentInputContextMode.Should().Be(AgentInputContextMode.FullWorkflow);
         step.CacheMode.Should().Be(StepCacheMode.Never);
         step.VideoAnalyzeConfigJson.Should().BeNull();
-        step.VideoCompileConfigJson.Should().BeNull();
+        step.PlanConfigJson.Should().BeNull();
     }
 
     [Fact]
@@ -241,13 +241,13 @@ public class WorkflowTemplateCatalogConfigDeserializationTests
     [Fact]
     public void The_final_video_derush_edit_step_is_the_one_encode_pointing_at_the_story_editor_and_the_planner()
     {
-        WorkflowTemplateDefinition template = WorkflowTemplateCatalog.GetByKey("video-derush-edit")!;
+        WorkflowTemplateDefinition template = RecipeSteps.LegacyByKey("video-derush-edit")!;
         template.Steps.Should().HaveCount(7);
 
         WorkflowTemplateStepDefinition step = template.Steps[6];
         step.StepType.Should().Be(StepType.VideoCompile);
-        VideoCompileStepConfig? config = JsonSerializer.Deserialize<VideoCompileStepConfig>(
-            step.VideoCompileConfigJson!, ConfigJsonOptions);
+        RunTimelineStepConfig? config = JsonSerializer.Deserialize<RunTimelineStepConfig>(
+            step.PlanConfigJson!, ConfigJsonOptions);
 
         config!.Decision.From.Should().Be(ExtractInputSource.Step);
         config.Decision.StepOrder.Should().Be(2);
@@ -302,20 +302,20 @@ public class WorkflowTemplateCatalogConfigDeserializationTests
         step.AgentType.Should().Be(AgentType.MusicSupervisor);
         step.StepType.Should().Be(StepType.Agent);
         step.VideoAnalyzeConfigJson.Should().BeNull();
-        step.VideoCompileConfigJson.Should().BeNull();
+        step.PlanConfigJson.Should().BeNull();
         step.ExtractConfigJson.Should().BeNull();
         step.AgentInputContextMode.Should().Be(AgentInputContextMode.FullWorkflow);
     }
 
     [Fact]
-    public void VideoCompile_music_step_literal_deserializes_against_the_real_config_type()
+    public void RenderPlan_music_step_literal_deserializes_against_the_real_config_type()
     {
         WorkflowTemplateStepDefinition step = GetStep("video-derush-edit-music", 4);
         step.StepType.Should().Be(StepType.VideoCompile);
-        step.VideoCompileConfigJson.Should().NotBeNullOrWhiteSpace();
+        step.PlanConfigJson.Should().NotBeNullOrWhiteSpace();
 
-        VideoCompileStepConfig? config = JsonSerializer.Deserialize<VideoCompileStepConfig>(
-            step.VideoCompileConfigJson!, ConfigJsonOptions);
+        RunTimelineStepConfig? config = JsonSerializer.Deserialize<RunTimelineStepConfig>(
+            step.PlanConfigJson!, ConfigJsonOptions);
 
         config.Should().NotBeNull();
         config!.Version.Should().Be(1);
@@ -341,7 +341,7 @@ public class WorkflowTemplateCatalogConfigDeserializationTests
         config.MusicDuckHeavyDb.Should().Be(-18);
 
         // See the seam-transition/program-envelope comment on
-        // VideoCompile_step_literal_deserializes_against_the_real_config_type above — only
+        // RenderPlan_step_literal_deserializes_against_the_real_config_type above — only
         // MinSegmentMs round-trips today.
         config.MinSegmentMs.Should().Be(800);
     }
@@ -404,14 +404,14 @@ public class WorkflowTemplateCatalogConfigDeserializationTests
     }
 
     [Fact]
-    public void VideoCompile_edit_room_step_literal_deserializes_against_the_real_config_type()
+    public void RenderPlan_edit_room_step_literal_deserializes_against_the_real_config_type()
     {
         WorkflowTemplateStepDefinition step = GetStep("video-derush-edit-room", 3);
         step.StepType.Should().Be(StepType.VideoCompile);
-        step.VideoCompileConfigJson.Should().NotBeNullOrWhiteSpace();
+        step.PlanConfigJson.Should().NotBeNullOrWhiteSpace();
 
-        VideoCompileStepConfig? config = JsonSerializer.Deserialize<VideoCompileStepConfig>(
-            step.VideoCompileConfigJson!, ConfigJsonOptions);
+        RunTimelineStepConfig? config = JsonSerializer.Deserialize<RunTimelineStepConfig>(
+            step.PlanConfigJson!, ConfigJsonOptions);
 
         config.Should().NotBeNull();
         config!.Version.Should().Be(1);
@@ -487,14 +487,14 @@ public class WorkflowTemplateCatalogConfigDeserializationTests
     }
 
     [Fact]
-    public void VideoCompile_graphics_room_step_literal_deserializes_against_the_real_config_type()
+    public void RenderPlan_graphics_room_step_literal_deserializes_against_the_real_config_type()
     {
         WorkflowTemplateStepDefinition step = GetStep("video-derush-edit-graphics-room", 4);
         step.StepType.Should().Be(StepType.VideoCompile);
-        step.VideoCompileConfigJson.Should().NotBeNullOrWhiteSpace();
+        step.PlanConfigJson.Should().NotBeNullOrWhiteSpace();
 
-        VideoCompileStepConfig? config = JsonSerializer.Deserialize<VideoCompileStepConfig>(
-            step.VideoCompileConfigJson!, ConfigJsonOptions);
+        RunTimelineStepConfig? config = JsonSerializer.Deserialize<RunTimelineStepConfig>(
+            step.PlanConfigJson!, ConfigJsonOptions);
 
         config.Should().NotBeNull();
         config!.Version.Should().Be(1);
@@ -554,14 +554,14 @@ public class WorkflowTemplateCatalogConfigDeserializationTests
     }
 
     [Fact]
-    public void VideoCompile_grade_room_step_literal_deserializes_against_the_real_config_type()
+    public void RenderPlan_grade_room_step_literal_deserializes_against_the_real_config_type()
     {
         WorkflowTemplateStepDefinition step = GetStep("video-derush-edit-grade-room", 4);
         step.StepType.Should().Be(StepType.VideoCompile);
-        step.VideoCompileConfigJson.Should().NotBeNullOrWhiteSpace();
+        step.PlanConfigJson.Should().NotBeNullOrWhiteSpace();
 
-        VideoCompileStepConfig? config = JsonSerializer.Deserialize<VideoCompileStepConfig>(
-            step.VideoCompileConfigJson!, ConfigJsonOptions);
+        RunTimelineStepConfig? config = JsonSerializer.Deserialize<RunTimelineStepConfig>(
+            step.PlanConfigJson!, ConfigJsonOptions);
 
         config.Should().NotBeNull();
         config!.Version.Should().Be(1);
@@ -650,20 +650,20 @@ public class WorkflowTemplateCatalogConfigDeserializationTests
         step.AgentType.Should().Be(AgentType.SoundDesigner);
         step.StepType.Should().Be(StepType.Agent);
         step.VideoAnalyzeConfigJson.Should().BeNull();
-        step.VideoCompileConfigJson.Should().BeNull();
+        step.PlanConfigJson.Should().BeNull();
         step.ExtractConfigJson.Should().BeNull();
         step.AgentInputContextMode.Should().Be(AgentInputContextMode.FullWorkflow);
     }
 
     [Fact]
-    public void VideoCompile_sfx_step_literal_deserializes_against_the_real_config_type()
+    public void RenderPlan_sfx_step_literal_deserializes_against_the_real_config_type()
     {
         WorkflowTemplateStepDefinition step = GetStep("video-derush-edit-sfx", 4);
         step.StepType.Should().Be(StepType.VideoCompile);
-        step.VideoCompileConfigJson.Should().NotBeNullOrWhiteSpace();
+        step.PlanConfigJson.Should().NotBeNullOrWhiteSpace();
 
-        VideoCompileStepConfig? config = JsonSerializer.Deserialize<VideoCompileStepConfig>(
-            step.VideoCompileConfigJson!, ConfigJsonOptions);
+        RunTimelineStepConfig? config = JsonSerializer.Deserialize<RunTimelineStepConfig>(
+            step.PlanConfigJson!, ConfigJsonOptions);
 
         config.Should().NotBeNull();
         config!.Version.Should().Be(1);
@@ -719,7 +719,7 @@ public class WorkflowTemplateCatalogConfigDeserializationTests
     [InlineData("video-derush-edit-dub")]
     public void Derush_template_analyze_step_splits_long_shots_by_content(string templateKey)
     {
-        WorkflowTemplateDefinition? template = WorkflowTemplateCatalog.GetByKey(templateKey);
+        WorkflowTemplateDefinition? template = RecipeSteps.LegacyByKey(templateKey);
         template.Should().NotBeNull($"template '{templateKey}' must be registered in WorkflowTemplateCatalog");
 
         WorkflowTemplateStepDefinition analyze = template!.Steps.First(s => s.StepType == StepType.VideoAnalyze);

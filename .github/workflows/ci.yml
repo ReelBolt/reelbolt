@@ -423,6 +423,32 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Local editor overlays follow the hosted files
+        if: matrix.app == 'web'
+        run: npm run check:local-overlays
+
+      - name: Local editor build
+        if: matrix.app == 'web'
+        run: |
+          npm run build:local-editor
+          test -f .local-editor-out/editor/local/index.html
+          test -z "$(git status --porcelain -- .)"
+
+      - name: Set up Go for the editor bundle check
+        if: matrix.app == 'web'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: runner/go.mod
+          cache: false
+
+      - name: Local editor bundle has no foreign origins
+        if: matrix.app == 'web'
+        working-directory: runner
+        env:
+          REELBOLT_EDITOR_BUNDLE: ${{ github.workspace }}/web/.local-editor-out
+          REELBOLT_EDITOR_BUNDLE_REQUIRED: "1"
+        run: go test ./internal/ui -run '^TestEditorBundleHasNoForeignOrigins$' -count=1 -v
+
       # hreflang, canonical, <html lang> and the sitemap alternates of the built site (site only).
       - name: Site i18n build checks
         if: matrix.app == 'site'

@@ -64,7 +64,7 @@ public enum ThumbnailAtTimeBasis
 /// <remarks>
 /// <para>
 /// <b>This step calls no model.</b> It is a deterministic, non-LLM step in the same family as
-/// <c>VideoCompile</c>/<c>VideoAnalyze</c>: it selects a moment from the analyze step's measured
+/// the render plan/<c>VideoAnalyze</c>: it selects a moment from the analyze step's measured
 /// facts, extracts that frame with ffmpeg, optionally burns first-party text over it, and writes the
 /// result. There is deliberately no provider id on this record — adding one is the <c>I2</c>
 /// work package's job (a <c>Generated</c> source mode), not this one's.
@@ -83,7 +83,7 @@ public enum ThumbnailAtTimeBasis
 /// </param>
 /// <param name="AnalysisStepResultId">
 /// Cross-execution override: resolve a prior run's analysis artifact instead of this execution's,
-/// exactly as <c>VideoCompileStepConfig.AnalysisStepResultId</c> does. The same project-scope
+/// exactly as <c>RunTimelineStepConfig.AnalysisStepResultId</c> does. The same project-scope
 /// authorization boundary applies — an id from another project is refused, never resolved.
 /// </param>
 [StepCard(
@@ -135,9 +135,9 @@ public sealed record ThumbnailGenerateStepConfig(
     ThumbnailOverlayPosition OverlayPosition = ThumbnailOverlayPosition.None,
     /// <summary>Overlay font size as a percentage of the image height. Clamped 2..25 at execution time.</summary>
     int OverlayFontSizePct = 9,
-    /// <summary>drawtext font colour — allowlisted at execution time exactly like <c>VideoCompileStepConfig.OverlayFontColor</c>, because it reaches ffmpeg's filter string.</summary>
+    /// <summary>drawtext font colour — allowlisted at execution time exactly like <c>RunTimelineStepConfig.OverlayFontColor</c>, because it reaches ffmpeg's filter string.</summary>
     string OverlayFontColor = "white",
-    /// <summary>drawbox colour behind the text, or <c>"none"</c> for no box — allowlisted exactly like <c>VideoCompileStepConfig.OverlayBoxColor</c>.</summary>
+    /// <summary>drawbox colour behind the text, or <c>"none"</c> for no box — allowlisted exactly like <c>RunTimelineStepConfig.OverlayBoxColor</c>.</summary>
     string OverlayBoxColor = "black@0.45",
     /// <summary>Longest overlay text accepted, in characters. Clamped 1..400 at execution time.</summary>
     int MaxOverlayChars = 90,

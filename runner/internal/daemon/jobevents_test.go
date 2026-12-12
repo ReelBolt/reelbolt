@@ -71,7 +71,7 @@ func (s *echoSession) Close(context.Context) { s.closed = true }
 func testJob(id string) *agent.Job {
 	return &agent.Job{
 		JobID:   id,
-		JobType: protocol.JobVideoCompile,
+		JobType: protocol.JobMediaProcess,
 		OrgID:   "org-1",
 		Sink:    noopSink{},
 	}
@@ -113,7 +113,7 @@ func TestTheObserverSeesAJobFromStartToFinish(t *testing.T) {
 	if len(evs) != 3 {
 		t.Fatalf("events = %d, want 3 (%+v)", len(evs), evs)
 	}
-	if evs[0].Kind != JobStarted || evs[0].JobID != "job-1" || evs[0].JobType != protocol.JobVideoCompile {
+	if evs[0].Kind != JobStarted || evs[0].JobID != "job-1" || evs[0].JobType != protocol.JobMediaProcess {
 		t.Errorf("started event = %+v", evs[0])
 	}
 	if evs[0].At.IsZero() {

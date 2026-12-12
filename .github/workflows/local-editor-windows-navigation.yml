@@ -1,0 +1,184 @@
+name: local-editor-windows-navigation
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'runner/**'
+      - '.github/workflows/local-editor-windows-navigation.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  navigation-block:
+    if: github.event_name == 'workflow_dispatch' || github.repository != 'ReelBolt/reelbolt'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: '0'
+      PAGE_PORT: '8771'
+      CANARY_PORT: '8772'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: runner/cmd/reelbolt-runner-desktop/go.mod
+          cache-dependency-path: runner/cmd/reelbolt-runner-desktop/go.sum
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+      - name: Build the desktop app
+        shell: bash
+        run: |
+          node runner/cmd/reelbolt-runner-desktop/build.mjs
+          cd runner/cmd/reelbolt-runner-desktop
+          go build -o "$RUNNER_TEMP/desktop.exe" .
+      - name: Write the page and the canary
+        shell: bash
+        run: |
+          mkdir -p nav-out
+          cat > "$RUNNER_TEMP/servers.mjs" <<'JS'
+          import http from 'node:http';
+          import fs from 'node:fs';
+          const out = process.argv[2];
+          const pagePort = Number(process.env.PAGE_PORT);
+          const canaryPort = Number(process.env.CANARY_PORT);
+          const canary = `http://127.0.0.1:${canaryPort}/hit`;
+          const page = `<!doctype html><html><head><title>editor</title></head><body>
+          <h1 id="visible">ReelBolt editor window check</h1>
+          <iframe id="control-frame" src="/frame"></iframe>
+          <script>
+          const canary = ${JSON.stringify(canary)};
+          const log = (m) => fetch('/log?m=' + encodeURIComponent(m)).catch(() => {});
+          const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+          const attempt = async (name, fn) => {
+            try { await fn(); log('attempted:' + name); } catch (e) { log('attempted:' + name + ':threw'); }
+            await pause(1200);
+          };
+          const rendered = new Promise((resolve) => requestAnimationFrame(() => resolve(
+            document.getElementById('visible').getBoundingClientRect().height > 0)));
+          (async () => {
+            log('loaded');
+            log('rendered:' + (await rendered));
+            await attempt('popup', () => { const w = window.open(canary + '?via=popup'); log('popup:' + (w ? 'opened' : 'blocked')); });
+            await attempt('popup-noopener', () => { window.open(canary + '?via=popup-noopener', '_blank', 'noopener'); });
+            await attempt('foreign-iframe', () => {
+              const frame = document.createElement('iframe');
+              frame.src = canary + '?via=iframe';
+              document.body.appendChild(frame);
+            });
+            await attempt('link-click', () => {
+              const a = document.createElement('a');
+              a.href = canary + '?via=link';
+              document.body.appendChild(a);
+              a.click();
+            });
+            await attempt('link-click-blank', () => {
+              const a = document.createElement('a');
+              a.href = canary + '?via=link-blank';
+              a.target = '_blank';
+              document.body.appendChild(a);
+              a.click();
+            });
+            await attempt('form-post', () => {
+              const f = document.createElement('form');
+              f.method = 'POST';
+              f.action = canary + '?via=form';
+              document.body.appendChild(f);
+              f.submit();
+            });
+            await attempt('form-post-blank', () => {
+              const f = document.createElement('form');
+              f.method = 'POST';
+              f.target = '_blank';
+              f.action = canary + '?via=form-blank';
+              document.body.appendChild(f);
+              f.submit();
+            });
+            await attempt('top-level-navigation', () => { location.assign(canary + '?via=navigation'); });
+            await attempt('server-redirect', () => { location.assign('/redirect'); });
+            log('still-here:' + (document.getElementById('visible') !== null));
+            log('done');
+          })();
+          </script></body></html>`;
+          http.createServer((req, res) => {
+            const url = new URL(req.url, 'http://x');
+            const h = req.headers;
+            if (url.pathname === '/app/bootstrap') {
+              fs.appendFileSync(out + '/bootstrap.log',
+                `site=${h['sec-fetch-site']} mode=${h['sec-fetch-mode']} dest=${h['sec-fetch-dest']} user=${h['sec-fetch-user']}\n`);
+              res.writeHead(302, { Location: '/app/editor/local/' });
+              return res.end();
+            }
+            if (url.pathname === '/redirect') {
+              res.writeHead(302, { Location: canary + '?via=redirect' });
+              return res.end();
+            }
+            if (url.pathname === '/log') {
+              fs.appendFileSync(out + '/page.log', url.searchParams.get('m') + '\n');
+              return res.end('ok');
+            }
+            if (url.pathname === '/frame') {
+              res.writeHead(200, { 'Content-Type': 'text/html' });
+              return res.end('<!doctype html><title>frame</title><script>fetch("/log?m=same-origin-frame-loaded")</script>frame');
+            }
+            res.writeHead(200, { 'Content-Type': 'text/html' });
+            res.end(page);
+          }).listen(pagePort, '127.0.0.1');
+          http.createServer((req, res) => {
+            fs.appendFileSync(out + '/canary.log', req.method + ' ' + req.url + '\n');
+            res.end('canary');
+          }).listen(canaryPort, '127.0.0.1');
+          JS
+      - name: Run the editor window against the page
+        shell: bash
+        run: |
+          : > nav-out/canary.log
+          : > nav-out/page.log
+          : > nav-out/bootstrap.log
+          node "$RUNNER_TEMP/servers.mjs" "$PWD/nav-out" > nav-out/servers.log 2>&1 &
+          SERVERS_PID=$!
+          node -e "setTimeout(() => {}, 2000)"
+          curl -fs -o /dev/null "http://127.0.0.1:$CANARY_PORT/selftest"
+          if ! grep -q '/selftest' nav-out/canary.log; then echo "the canary does not record requests"; exit 3; fi
+          : > nav-out/canary.log
+          LAUNCH="http://127.0.0.1:$PAGE_PORT/app/bootstrap?code=code-1&next=%2Fapp%2Feditor%2Flocal%2F"
+          (echo "$LAUNCH"; node -e "setTimeout(() => {}, 120000)") | "$RUNNER_TEMP/desktop.exe" -editor-window > nav-out/window.log 2>&1 &
+          WINDOW_PID=$!
+          for _ in $(seq 1 60); do
+            if grep -q '^done$' nav-out/page.log; then break; fi
+            node -e "setTimeout(() => {}, 1000)"
+          done
+          node -e "setTimeout(() => {}, 2000)"
+          alive=1
+          tasklist //FI "IMAGENAME eq desktop.exe" | grep -qi desktop.exe || alive=0
+          taskkill //F //T //IM desktop.exe || true
+          taskkill //F //T //PID "$WINDOW_PID" || true
+          taskkill //F //T //PID "$SERVERS_PID" || true
+          taskkill //F //IM node.exe || true
+          echo "window log:"; cat nav-out/window.log
+          echo "page log:"; cat nav-out/page.log
+          echo "bootstrap request:"; cat nav-out/bootstrap.log
+          echo "canary log:"; cat nav-out/canary.log
+          status=0
+          if grep -q 'editor_window_' nav-out/window.log; then echo "FAIL: the editor window process reported an error"; status=1; fi
+          if ! grep -q '^loaded$' nav-out/page.log; then echo "FAIL: the page never loaded"; status=1; fi
+          if ! grep -q '^rendered:true$' nav-out/page.log; then echo "FAIL: the page did not render"; status=1; fi
+          if ! grep -q '^same-origin-frame-loaded$' nav-out/page.log; then echo "FAIL: the same-origin iframe did not load"; status=1; fi
+          if ! grep -q '^done$' nav-out/page.log; then echo "FAIL: the page did not run all its attempts"; status=1; fi
+          if ! grep -q '^still-here:true$' nav-out/page.log; then echo "FAIL: the page was replaced"; status=1; fi
+          if ! grep -q 'site=none' nav-out/bootstrap.log; then echo "FAIL: the bootstrap request was not a host-started top-level navigation (Sec-Fetch-Site none)"; status=1; fi
+          if [ "$alive" -ne 1 ]; then echo "FAIL: the editor window process was not running at the end"; status=1; fi
+          if [ -s nav-out/canary.log ]; then echo "FAIL: a request reached another origin"; status=1; fi
+          exit "$status"
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: local-editor-windows-navigation
+          path: nav-out/
+          if-no-files-found: warn
+          retention-days: 14

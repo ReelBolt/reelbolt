@@ -33,6 +33,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/ReelBolt/reelbolt/runner/cmd/reelbolt-runner-desktop/internal/editorhost"
 	"github.com/ReelBolt/reelbolt/runner/internal/config"
 	"github.com/ReelBolt/reelbolt/runner/internal/identity"
 	"github.com/ReelBolt/reelbolt/runner/internal/telemetry"
@@ -128,6 +129,19 @@ func (h *host) showWindow() {
 	h.window.Focus()
 }
 
+var refreshTray func()
+
+func (h *host) editorErr(err error) {
+	code, message := ui.DescribeError(err)
+	fmt.Fprintf(os.Stderr, "reelbolt-runner-desktop: editor: %s\n", code)
+	if h.app == nil {
+		return
+	}
+	application.InvokeAsync(func() {
+		h.app.Dialog.Error().SetTitle("ReelBolt Editor").SetMessage(message + "\n\nCode: " + code).Show()
+	})
+}
+
 func (h *host) quit() {
 	if h.app != nil {
 		h.app.Quit()
@@ -154,7 +168,11 @@ func main() {
 	background := flag.Bool("background", false, "start in the tray only (this is what a login item runs)")
 	showWindow := flag.Bool("window", false, "open the window at startup")
 	assetsDir := flag.String("assets", "", "serve the window from this directory instead of the embedded copy (development)")
+	editorWin := flag.Bool(editorWindowFlag, false, "run only the editor window (started by the tray app; reads its address from standard input)")
 	flag.Parse()
+	if *editorWin {
+		os.Exit(runEditorWindow())
+	}
 
 	// D26: Windows x64 and Linux x64/arm64, no macOS. Refusing here rather than
 	// building a shell that fails at launch is the honest half of "no macOS
@@ -220,6 +238,15 @@ func main() {
 	defer shell.Release()
 
 	h := &host{shell: shell}
+	engineRoot := ui.DefaultEngineRoot()
+	engineCfg := ui.EngineConfigFromEnv(engineRoot)
+	engineCfg.WindowsEditorHost = editorhost.HostAvailable()
+	engineCfg.OnState = func(ui.EngineState) {
+		if refreshTray != nil {
+			refreshTray()
+		}
+	}
+	engine := ui.NewEngine(engineCfg)
 	uiApp := ui.NewApp(shell, ui.AppOptions{
 		ShowWindow: func() { h.showWindow() },
 		Quit:       func() { h.quit() },
@@ -227,6 +254,7 @@ func main() {
 		Ask:        &folderAsk{},
 	})
 
+	var editor *editorHost
 	app := application.New(application.Options{
 		Name:        "ReelBolt Runner",
 		Description: "Lets ReelBolt make your videos on this computer.",
@@ -243,6 +271,8 @@ func main() {
 		},
 		Assets: application.AssetOptions{Handler: assetHandler(*assetsDir)},
 		OnShutdown: func() {
+			editor.close()
+			engine.Stop()
 			shell.StopRunner()
 			shell.Release()
 		},
@@ -259,8 +289,14 @@ func main() {
 		URL:       "/",
 	})
 
-	// The tray follows the shell: every published view redraws it.
-	buildTray(app, shell, uiApp, h.showWindow)
+	editor = newEditorHost(engine, func(err error) {
+		h.editorErr(err)
+	})
+	refreshTray = buildTray(app, shell, uiApp, h.showWindow, editor, func() {
+		if err := ui.OpenInSystem(engine.Root()); err != nil {
+			h.editorErr(err)
+		}
+	})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

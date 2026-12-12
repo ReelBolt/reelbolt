@@ -10,7 +10,7 @@ namespace ReelBolt.Shared.Workflows;
 /// over the SAME offered <c>view.placements</c> candidates (<c>p{n}</c> ids) the solo
 /// <c>AgentType.MotionGraphicsPlanner</c> consumes, then the director synthesizes ONE
 /// schema-validated <c>MotionGraphicsPlanOutput</c> — the exact schema the solo planner already
-/// produces, so <c>VideoCompileStepExecutor</c>'s <c>GraphicsPlan</c> resolution needs zero
+/// produces, so <c>RunTimelinePlanner</c>'s <c>GraphicsPlan</c> resolution needs zero
 /// changes to consume it. Deserialized from <c>WorkflowStep.GraphicsRoomConfigJson</c>.
 /// Versioned, every field defaulted so old/partial JSON still deserializes — same discipline as
 /// <see cref="EditRoomStepConfig"/>. See docs/video-editing.md "The graphics room".
@@ -25,8 +25,8 @@ namespace ReelBolt.Shared.Workflows;
     ["A footage analysis from an earlier VideoAnalyze step"],
     "One graphics plan the compile can place",
     ReelBolt.Shared.Workflows.Apps.AppCostClass.UsesCredits,
-    ReadableBy = ["VideoCompile"],
-    PairsWith = ["VideoCompile: reads the plan as its graphics"],
+    ReadableBy = ["ResolveRunTimeline"],
+    PairsWith = ["ResolveRunTimeline: reads the plan as its graphics"],
     OutputContract = "MotionGraphicsPlanOutput")]
 public sealed record GraphicsRoomStepConfig(
     int Version = 1,

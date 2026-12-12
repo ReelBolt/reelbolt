@@ -37,12 +37,7 @@ public sealed class StepCacheKeyBuilder : IStepCacheKeyBuilder
         AppendField(sb, "SchemaVersion", StepCacheKeyInputs.SchemaVersion);
         AppendField(sb, "ProjectId", inputs.ProjectId.ToString());
         AppendField(sb, "StepType", inputs.StepType.ToString());
-        // The revision may carry a config-conditional suffix (VideoAnalyze and VideoCompile only); each
-        // step type's own config is what decides it.
-        AppendField(sb, "AlgorithmRevision", DeterministicStepRevisions.For(
-            inputs.StepType,
-            inputs.StepType == StepType.VideoCompile ? inputs.VideoCompileConfigJson : inputs.VideoAnalyzeConfigJson,
-            inputs.RunDynamics));
+        AppendField(sb, "AlgorithmRevision", DeterministicStepRevisions.For(inputs.StepType, inputs.VideoAnalyzeConfigJson));
         AppendField(sb, "AgentType", inputs.AgentType.ToString());
         AppendField(sb, "AgentDefinitionId", inputs.AgentDefinitionId.ToString());
         AppendField(sb, "AgentSystemPrompt", inputs.AgentSystemPrompt);
@@ -54,7 +49,7 @@ public sealed class StepCacheKeyBuilder : IStepCacheKeyBuilder
         AppendField(sb, "InputMappingJson", inputs.InputMappingJson);
         AppendField(sb, "ExtractConfigJson", inputs.ExtractConfigJson);
         AppendField(sb, "VideoAnalyzeConfigJson", inputs.VideoAnalyzeConfigJson);
-        AppendField(sb, "VideoCompileConfigJson", inputs.VideoCompileConfigJson);
+        AppendField(sb, ReelBolt.Shared.Editing.StoredCompileConfigReader.LegacyPropertyName, inputs.PlanConfigJson);
         AppendField(sb, "VideoGenerateConfigJson", inputs.VideoGenerateConfigJson);
         AppendField(sb, "VoiceoverConfigJson", inputs.VoiceoverConfigJson);
         AppendField(sb, "TimelineRenderConfigJson", inputs.TimelineRenderConfigJson);
@@ -73,7 +68,7 @@ public sealed class StepCacheKeyBuilder : IStepCacheKeyBuilder
         // length-prefixed framing keeps "field absent" distinct from any present value.
         if (inputs.RunStyle is not null)
             AppendField(sb, "RunStyle", inputs.RunStyle);
-        // QA-DYN-61: the run's dynamics, set for a VideoCompile only and appended only when present.
+        // QA-DYN-61: the run's dynamics, set for a render plan step only and appended only when present.
         if (inputs.RunDynamics is not null)
             AppendField(sb, "RunDynamics", inputs.RunDynamics);
         AppendField(sb, "ProjectFileFingerprint", inputs.ProjectFileFingerprint);
@@ -147,6 +142,9 @@ public sealed class StepCacheKeyBuilder : IStepCacheKeyBuilder
         // The lane digest, analysis digest and compiler revision of a timeline step, the same way: keyed only when set.
         if (inputs.TimelineState is not null)
             AppendField(sb, "TimelineState", inputs.TimelineState);
+
+        if (inputs.TimelineRangeSources is not null)
+            AppendField(sb, "TimelineRangeSources", inputs.TimelineRangeSources);
 
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
         return Convert.ToHexString(hash).ToLowerInvariant();

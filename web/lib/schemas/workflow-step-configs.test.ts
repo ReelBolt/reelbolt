@@ -18,9 +18,8 @@ import { createDefaultPinInsertStepConfig } from '@/components/workflows/PinInse
 import { createDefaultAudioGenerateStepConfig } from '@/components/workflows/AudioGenerateStepConfig';
 import { createDefaultImageGenerateStepConfig } from '@/components/workflows/ImageGenerateStepConfig';
 import { createDefaultVisualCheckConfig } from '@/components/workflows/ReviewLoopStepConfig';
-import { createDefaultVideoCompileStepConfig } from '@/components/workflows/VideoCompileStepConfig';
 import { ROOM_DECISION_MODES, VIDEO_DERUSH_PRE_PASS_MODES } from '@/lib/types/workflow';
-import type { StepType } from '@/lib/types/workflow';
+import { RETIRED_COMPILE_STEP_TYPE, type StepType } from '@/lib/types/workflow';
 
 const ALL_STEP_TYPES: StepType[] = [
   'Agent',
@@ -30,7 +29,7 @@ const ALL_STEP_TYPES: StepType[] = [
   'Parallel',
   'Extract',
   'VideoAnalyze',
-  'VideoCompile',
+  RETIRED_COMPILE_STEP_TYPE,
   'VideoGenerate',
   'EditRoom',
   'GraphicsRoom',
@@ -160,136 +159,6 @@ describe('STEP_CONFIG_SCHEMAS', () => {
       const defs = schema.definitions as Record<string, unknown>;
       expect(defs).toHaveProperty('VideoSourceRef');
       expect(defs).toHaveProperty('VideoAnalyzeExpectation');
-    });
-  });
-
-  describe('VideoCompile schema', () => {
-    const schema = STEP_CONFIG_SCHEMAS.VideoCompile;
-
-    it('should require version and core compile fields', () => {
-      expect(schema.required).toContain('version');
-      expect(schema.required).toContain('decision');
-      expect(schema.required).toContain('analysisStepOrder');
-      expect(schema.required).toContain('mode');
-      expect(schema.required).toContain('outputFileName');
-      expect(schema.required).toContain('videoCodec');
-      expect(schema.required).toContain('audioCodec');
-    });
-
-    it('should have properties for video compile configuration', () => {
-      const props = schema.properties as Record<string, unknown>;
-      const expectedFields = [
-        'version',
-        'decision',
-        'analysisStepOrder',
-        'mode',
-        'prePaddingMs',
-        'postPaddingMs',
-        'maxSegments',
-        'allowKeyframeSnapping',
-        'outputFileName',
-        'videoCodec',
-        'audioCodec',
-        'crf',
-        'preset',
-        'enableGraphics',
-        'enableMusic',
-        'enableColorGrade',
-      ];
-      for (const field of expectedFields) {
-        expect(props).toHaveProperty(field);
-      }
-    });
-
-    it('should have definitions for ExtractInputRef and VideoCompileExpectation', () => {
-      const defs = schema.definitions as Record<string, unknown>;
-      expect(defs).toHaveProperty('ExtractInputRef');
-      expect(defs).toHaveProperty('VideoCompileExpectation');
-    });
-
-    it('mirrors the generated-clips fields appended after maxSfxCueSeconds', () => {
-      const props = schema.properties as Record<string, Record<string, unknown>>;
-
-      expect(props).toHaveProperty('generatedClips');
-      expect(props).toHaveProperty('enableGeneratedClips');
-      expect(props).toHaveProperty('maxGeneratedClips');
-
-      // Same shapes as their siblings: a step ref, a tri-state switch, a positive-integer cap.
-      expect(props.generatedClips).toEqual({ $ref: '#/definitions/ExtractInputRef' });
-      expect(props.enableGeneratedClips.type).toEqual(['boolean', 'null']);
-      expect(props.maxGeneratedClips.type).toEqual(['integer', 'null']);
-      expect(props.maxGeneratedClips.minimum).toBe(1);
-
-      // Not required — an existing config without them must still validate.
-      expect(schema.required).not.toContain('generatedClips');
-      expect(schema.required).not.toContain('enableGeneratedClips');
-      expect(schema.required).not.toContain('maxGeneratedClips');
-
-      // C# appends them AFTER maxSfxCueSeconds and BEFORE expect; the mirror keeps that order.
-      const keys = Object.keys(props);
-      expect(keys.indexOf('maxSfxCueSeconds')).toBeLessThan(keys.indexOf('generatedClips'));
-      expect(keys.indexOf('generatedClips')).toBeLessThan(keys.indexOf('enableGeneratedClips'));
-      expect(keys.indexOf('enableGeneratedClips')).toBeLessThan(keys.indexOf('maxGeneratedClips'));
-      expect(keys.indexOf('maxGeneratedClips')).toBeLessThan(keys.indexOf('expect'));
-    });
-
-    it('mirrors takeSelection (the dailies room\'s answer) as an optional ExtractInputRef, appended last', () => {
-      const props = schema.properties as Record<string, Record<string, unknown>>;
-      expect(props).toHaveProperty('takeSelection');
-      expect(props.takeSelection).toEqual({ $ref: '#/definitions/ExtractInputRef' });
-      // Not required — a config written before the dailies room existed must still validate.
-      expect(schema.required).not.toContain('takeSelection');
-      // The C# record appends it after LoudnessTarget, the last member master had; so does the mirror.
-      const keys = Object.keys(props);
-      expect(keys.indexOf('loudnessTarget')).toBeLessThan(keys.indexOf('takeSelection'));
-    });
-  });
-
-  describe('VideoCompile voiceover / caption / pickup mirror', () => {
-    const schema = STEP_CONFIG_SCHEMAS.VideoCompile;
-
-    it('mirrors every voiceover, caption, dialogue-mode and pickup member the C# record appends', () => {
-      const props = schema.properties as Record<string, Record<string, unknown>>;
-      const fields = [
-        'enableVoiceover', 'voiceoverStepOrder',
-        'enableCaptions', 'captionStyle', 'captionFontSizePct', 'captionFontColor', 'captionBoxColor',
-        'captionHighlightColor', 'captionMaxCharsPerCue', 'maxCaptionCues',
-        'voiceoverMode', 'voiceoverDuckDb', 'voiceoverDuckRampMs',
-        'enablePickups', 'pickupVoiceoverStepOrder',
-        'captionFont', 'captionPosition', 'muteSourceAudio', 'loudnessTarget',
-      ];
-      for (const field of fields) {
-        expect(props).toHaveProperty(field);
-        // Not required — a config saved before these existed must still validate.
-        expect(schema.required).not.toContain(field);
-      }
-      expect(props.captionStyle.enum).toEqual(['Subtitle', 'Karaoke', 'Punch', 'Bold', null]);
-      expect(props.captionFont.enum).toEqual(['Auto', 'Inter', 'Montserrat', 'Poppins', 'BebasNeue', 'Anton', 'DejaVuSans', null]);
-      expect(props.captionPosition.enum).toEqual(['Auto', 'Bottom', 'Center', 'Top', null]);
-      // 0 = the automatic size, so the floor is 0, not the explicit-size minimum of 2.
-      expect(props.captionFontSizePct.minimum).toBe(0);
-      expect(props.voiceoverMode.enum).toEqual(['OverMusic', 'DuckDialogue', 'ReplaceDialogue', null]);
-      expect(props.enableCaptions.type).toEqual(['boolean', 'null']);
-      expect(props.voiceoverStepOrder.minimum).toBe(1);
-    });
-  });
-
-  describe('VideoCompile reel members (story order, beat sync, insert contents and dips)', () => {
-    const schema = STEP_CONFIG_SCHEMAS.VideoCompile;
-    const props = schema.properties as Record<string, Record<string, unknown>>;
-
-    it('mirrors keepOrder as an optional closed enum', () => {
-      expect(props.keepOrder.enum).toEqual(['SourceOrder', 'AsListed', null]);
-      expect(schema.required).not.toContain('keepOrder');
-    });
-
-    it('mirrors insertContents and insertContentDips', () => {
-      const items = (props.insertContents.items as { required: string[]; properties: Record<string, unknown> });
-      expect(items.required).toEqual(['projectFileId']);
-      expect(Object.keys(items.properties)).toEqual(['projectFileId', 'sourceIndex', 'regionId', 'fit', 'insertContentRef']);
-      expect(props.insertContentDips.enum).toEqual(['Freeze', 'Cut', 'Keep', null]);
-      expect(schema.required).not.toContain('insertContents');
-      expect(schema.required).not.toContain('insertContentDips');
     });
   });
 
@@ -1150,113 +1019,6 @@ describe('decision-engine-p3 step-config fields', () => {
   });
 });
 
-/**
- * video-generation-complete (issue #93 phase 4) — the compile step's `takeSelection` reference,
- * validated through `validateStepConfig` rather than only asserted on the schema object.
- */
-describe('VideoCompile take-selection field (issue #93 phase 4)', () => {
-  /**
-   * A config written BEFORE the dailies room existed. Built from the factory and then stripped of
-   * the keys whose `$ref`s are non-nullable objects the factory emits as `null` (`expect`,
-   * `graphicsPlan`, `generatedClips`, `takeSelection`), plus the two music fades the schema lists as
-   * required and the factory omits — all pre-existing factory/schema mismatches, recorded so the
-   * test measures what it claims to.
-   */
-  const legacyCompileConfig = (): Record<string, unknown> => {
-    const config = {
-      ...createDefaultVideoCompileStepConfig(),
-      musicFadeInMs: 1500,
-      musicFadeOutMs: 2500,
-    } as unknown as Record<string, unknown>;
-    delete config.expect;
-    delete config.graphicsPlan;
-    delete config.generatedClips;
-    delete config.takeSelection;
-    return config;
-  };
-
-  it('still validates a config carrying no takeSelection, unchanged', () => {
-    const legacy = legacyCompileConfig();
-    expect(legacy).not.toHaveProperty('takeSelection');
-    expect(legacy.transitionPolicy).toBe('Off');
-
-    expect(validateStepConfig('VideoCompile', legacy)).toEqual({ valid: true, errors: [] });
-    // Same object, validated twice: no validation-time mutation.
-    expect(validateStepConfig('VideoCompile', legacy)).toEqual({ valid: true, errors: [] });
-  });
-
-  it('accepts a takeSelection step reference and rejects a malformed one', () => {
-    const base = legacyCompileConfig();
-    expect(
-      validateStepConfig('VideoCompile', { ...base, takeSelection: { from: 'Step', stepOrder: 6 } }),
-    ).toEqual({ valid: true, errors: [] });
-    expect(validateStepConfig('VideoCompile', { ...base, takeSelection: { from: 'Sideways' } }).valid).toBe(false);
-    // The transition policy stays a CLOSED enum — that is what makes the Select a fixed allowlist.
-    expect(validateStepConfig('VideoCompile', { ...base, transitionPolicy: 'Sideways' }).valid).toBe(false);
-  });
-});
-
-describe('VideoCompile insert-sound fields (the sound of an inserted clip)', () => {
-  /**
-   * A config written BEFORE the inserted clip's sound existed. Built exactly like the take-selection
-   * suite's legacy config: stripped of the keys whose `$ref`s are non-nullable objects the factory
-   * emits as `null`, plus the two music fades the schema lists as required and the factory omits.
-   */
-  const preInsertSoundConfig = (): Record<string, unknown> => {
-    const config = {
-      ...createDefaultVideoCompileStepConfig(),
-      musicFadeInMs: 1500,
-      musicFadeOutMs: 2500,
-    } as unknown as Record<string, unknown>;
-    delete config.expect;
-    delete config.graphicsPlan;
-    delete config.generatedClips;
-    delete config.takeSelection;
-    return config;
-  };
-
-  it('mirrors the pair as optional, appended after takeSelection in the C# record order', () => {
-    const schema = STEP_CONFIG_SCHEMAS.VideoCompile;
-    const props = schema.properties as Record<string, Record<string, unknown>>;
-
-    // Same shapes as their siblings: a tri-state switch and an integer knob.
-    expect(props.mixInsertAudio.type).toEqual(['boolean', 'null']);
-    expect(props.insertAudioGainDb.type).toEqual(['integer', 'null']);
-    // The engine's own range — outside it the step fails INSERT_AUDIO_GAIN_OUT_OF_RANGE.
-    expect(props.insertAudioGainDb.minimum).toBe(-24);
-    expect(props.insertAudioGainDb.maximum).toBe(12);
-
-    // Not required — a config saved before the feature existed must still validate.
-    expect(schema.required).not.toContain('mixInsertAudio');
-    expect(schema.required).not.toContain('insertAudioGainDb');
-
-    // The C# record appends them after TakeSelection, the last member master had; so does the mirror.
-    const keys = Object.keys(props);
-    expect(keys.indexOf('takeSelection')).toBeLessThan(keys.indexOf('mixInsertAudio'));
-    expect(keys.indexOf('mixInsertAudio')).toBeLessThan(keys.indexOf('insertAudioGainDb'));
-  });
-
-  it('still validates a config carrying neither field, unchanged', () => {
-    const config = preInsertSoundConfig();
-    expect(config).not.toHaveProperty('mixInsertAudio');
-    expect(config).not.toHaveProperty('insertAudioGainDb');
-
-    expect(validateStepConfig('VideoCompile', config)).toEqual({ valid: true, errors: [] });
-    // Same object, validated twice: no validation-time mutation.
-    expect(validateStepConfig('VideoCompile', config)).toEqual({ valid: true, errors: [] });
-  });
-
-  it('accepts the pair and rejects a gain outside -24..12', () => {
-    const config = preInsertSoundConfig();
-    expect(validateStepConfig('VideoCompile', { ...config, mixInsertAudio: true, insertAudioGainDb: -6 }))
-      .toEqual({ valid: true, errors: [] });
-    expect(validateStepConfig('VideoCompile', { ...config, insertAudioGainDb: -24 }).valid).toBe(true);
-    expect(validateStepConfig('VideoCompile', { ...config, insertAudioGainDb: 12 }).valid).toBe(true);
-    expect(validateStepConfig('VideoCompile', { ...config, insertAudioGainDb: -25 }).valid).toBe(false);
-    expect(validateStepConfig('VideoCompile', { ...config, insertAudioGainDb: 13 }).valid).toBe(false);
-  });
-});
-
 
 describe('ExtractFrame schema (ExtractFrameStepConfig.cs)', () => {
   const schema = STEP_CONFIG_SCHEMAS.ExtractFrame;
@@ -1371,37 +1133,10 @@ describe('new optional fields on existing step schemas (T-102, T-104, T-106)', (
     expect(base).not.toHaveProperty('visualCheck');
   });
 
-  // The compile and analyze factories carry nulls their schemas already refuse (`expect`, `graphicsPlan`...), so
+  // The analyze factory carries nulls their schemas already refuse (`expect`, `graphicsPlan`...), so
   // these assertions look only at the errors under the paths this change added.
   const errorsUnder = (stepType: StepType, config: unknown, ...prefixes: string[]) =>
     validateStepConfig(stepType, config).errors.filter((e) => prefixes.some((p) => e.path.startsWith(p)));
-  const NEW_COMPILE_PATHS = ['/reframes', '/sourceFits', '/subjectSafeArea', '/insertContentRef'];
-
-  it('VideoCompile accepts reframes, per-source fits, a safe area and an insert reference, and none are in the factory', () => {
-    const base = createDefaultVideoCompileStepConfig();
-    for (const key of ['reframes', 'sourceFits', 'subjectSafeArea', 'insertContentRef']) expect(base).not.toHaveProperty(key);
-    const full = {
-      ...base,
-      mode: 'Reencode',
-      reframes: [{ sourceIndex: 0, fromSec: 0, toSec: 6, keyframes: [{ atSec: 0, zoom: 1 }, { atSec: 6, zoom: 2, centerX: 0.4, easing: 'EaseInOut' }] }],
-      sourceFits: { '0': 'Pad', '2': 'Subject' },
-      subjectSafeArea: 0.1,
-      insertContentRef: { from: 'Step', stepOrder: 2 },
-    };
-    expect(errorsUnder('VideoCompile', full, ...NEW_COMPILE_PATHS)).toEqual([]);
-    expect(errorsUnder('VideoCompile', { ...full, subjectSafeArea: 0.5 }, '/subjectSafeArea')).not.toEqual([]);
-    expect(errorsUnder('VideoCompile', { ...full, sourceFits: { '0': 'Stretch' } }, '/sourceFits')).not.toEqual([]);
-    expect(errorsUnder('VideoCompile', { ...full, insertContentRef: { from: 'Url' } }, '/insertContentRef')).not.toEqual([]);
-    expect(errorsUnder('VideoCompile', { ...full, reframes: [{ sourceIndex: 0, keyframes: [{ atSec: 0, zoom: 9 }] }] }, '/reframes')).not.toEqual([]);
-    // null is the "not set" spelling for each, as for every other optional member.
-    expect(errorsUnder('VideoCompile', { ...base, reframes: null, sourceFits: null, subjectSafeArea: null, insertContentRef: null }, ...NEW_COMPILE_PATHS)).toEqual([]);
-  });
-
-  it('a per-entry insert reference is admissible in insertContents', () => {
-    const entry = { projectFileId: '', insertContentRef: { from: 'StepResult', stepResultId: 'abc' } };
-    expect(errorsUnder('VideoCompile', { ...createDefaultVideoCompileStepConfig(), insertContents: [entry] }, '/insertContents')).toEqual([]);
-  });
-
   it('a VideoSourceRef may now name a step result of an earlier run', () => {
     const analyze = { ...createDefaultVideoAnalyzeStepConfig(), source: { kind: 'StepResult', stepResultId: 'abc' } };
     expect(errorsUnder('VideoAnalyze', analyze, '/source')).toEqual([]);

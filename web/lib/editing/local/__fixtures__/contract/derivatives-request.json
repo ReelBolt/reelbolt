@@ -1,0 +1,13 @@
+{
+  "mediaRef": "file:7d3c2b1a-0f9e-4d8c-b7a6-5f4e3d2c1b01",
+  "kinds": [
+    "proxy",
+    "waveform",
+    "waveformPeaks",
+    "thumbnail",
+    "filmstrip",
+    "keyframeIndex",
+    "stills"
+  ],
+  "requestedBy": "timeline-open"
+}
