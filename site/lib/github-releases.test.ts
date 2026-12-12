@@ -154,3 +154,11 @@ test('the page switches follow the data, and the committed data is the empty sta
   assert.equal(downloadAvailable(), cliRelease !== null || runnerGithubRelease !== null);
   assert.equal(runnerDownloadAvailable(), runnerRelease !== null);
 });
+
+test('a runner/v* tag and a SHA256SUMS.sigstore.bundle signature are recognised', () => {
+  const files = [...RUNNER_FILES, 'SHA256SUMS', 'SHA256SUMS.sigstore.bundle'];
+  const found = parseGithubReleases([release('runner/v1.0.1', files), release('cli/v1.2.3', [...CLI_FILES, 'SHA256SUMS.sigstore.bundle'])]);
+  assert.equal(found.runner?.tag, 'runner/v1.0.1');
+  assert.equal(found.runner?.signatureUrl, `${DL}/runner/v1.0.1/SHA256SUMS.sigstore.bundle`);
+  assert.deepEqual(revalidateDownloads(found), found);
+});

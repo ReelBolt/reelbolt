@@ -36,6 +36,15 @@ jobs:
           go-version-file: cli/go.mod
           cache: false
 
+      - name: Restore and build tests
+        shell: bash
+        working-directory: inference
+        run: |
+          for project in Core Host Local; do
+            dotnet restore "tests/ReelBolt.Engine.$project.Tests"
+            dotnet build "tests/ReelBolt.Engine.$project.Tests" -c Release --no-restore
+          done
+
       - name: Install pinned ffmpeg and ffprobe
         shell: pwsh
         run: ./infra/scripts/windows/install-ffmpeg.ps1
@@ -66,36 +75,23 @@ jobs:
         shell: pwsh
         run: ./infra/scripts/windows/smoke-mcp.ps1 -Engine $env:ENGINE_EXE -Root (Join-Path $env:RUNNER_TEMP 'mcp-root')
 
-      - name: Restore tests
-        shell: bash
-        working-directory: inference
-        run: |
-          dotnet restore tests/ReelBolt.Engine.Core.Tests
-          dotnet restore tests/ReelBolt.Engine.Host.Tests
-          dotnet restore tests/ReelBolt.Engine.Local.Tests
-
       - name: Tests · Engine.Core
-        shell: bash
+        if: ${{ !cancelled() }}
+        shell: pwsh
         working-directory: inference
-        run: >-
-          dotnet test tests/ReelBolt.Engine.Core.Tests -c Release --no-restore
-          --logger "trx;LogFileName=core.trx" --results-directory TestResults
+        run: ../infra/scripts/windows/run-dotnet-tests.ps1 -Project tests/ReelBolt.Engine.Core.Tests -Name core
 
       - name: Tests · Engine.Host
         if: ${{ !cancelled() }}
-        shell: bash
+        shell: pwsh
         working-directory: inference
-        run: >-
-          dotnet test tests/ReelBolt.Engine.Host.Tests -c Release --no-restore
-          --logger "trx;LogFileName=host.trx" --results-directory TestResults
+        run: ../infra/scripts/windows/run-dotnet-tests.ps1 -Project tests/ReelBolt.Engine.Host.Tests -Name host
 
       - name: Tests · Engine.Local
         if: ${{ !cancelled() }}
-        shell: bash
+        shell: pwsh
         working-directory: inference
-        run: >-
-          dotnet test tests/ReelBolt.Engine.Local.Tests -c Release --no-restore
-          --logger "trx;LogFileName=local.trx" --results-directory TestResults
+        run: ../infra/scripts/windows/run-dotnet-tests.ps1 -Project tests/ReelBolt.Engine.Local.Tests -Name local
 
       - name: Go · cli engine package
         if: ${{ !cancelled() }}

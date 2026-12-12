@@ -6,10 +6,12 @@ description: Install the ReelBolt Runner on Windows 10 or 11, and what to expect
 
 # Install on Windows
 
-1. Download the Windows file (named `reelbolt-runner-<version>-windows-amd64`, ending in `.msi` or `.zip`) from [reelbolt.ai/download](https://reelbolt.ai/download) or from the [ReelBolt releases on GitHub](https://github.com/ReelBolt/reelbolt/releases) (releases tagged `runner-vX.Y.Z`).
+1. Download the Windows file (named `reelbolt-runner-<version>-windows-amd64`, ending in `.msi` or `.zip`) from [reelbolt.ai/download](https://reelbolt.ai/download) or from the [ReelBolt releases on GitHub](https://github.com/ReelBolt/reelbolt/releases) (releases tagged `runner/vX.Y.Z`).
 2. Optional but recommended: [check the download](verify-download.md).
 3. Open the file and follow the prompts. The Runner installs for your user only, in `%LOCALAPPDATA%\ReelBolt\Runner`. It does not ask for administrator rights and does not install a background service.
 4. Start **ReelBolt Runner** from the Start menu, then [pair it](pairing.md).
+
+The Windows package is the compute runner only. It takes the media work of your hosted runs; it does not include the local engine or the local editor, which are Linux first.
 
 ## The SmartScreen warning
 
@@ -26,4 +28,4 @@ If the checksum does not match, delete the file and do not install it.
 
 ## Update
 
-These builds do not update themselves yet. To update, download the newer file, uninstall the old version if Windows asks you to, and install the new one. See [Updates](updates.md).
+The unsigned Windows release can fetch updates itself: it accepts only files listed in a manifest signed with ReelBolt's release key whose SHA-256 matches. To update by hand instead, download the newer file and install it over the old one. See [Updates](updates.md).

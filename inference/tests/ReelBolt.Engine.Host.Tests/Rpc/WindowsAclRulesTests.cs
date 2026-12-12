@@ -182,17 +182,102 @@ public sealed class WindowsAclRulesTests
     }
 
     [Fact]
-    public void An_adopted_root_may_be_readable_by_others_but_never_writable_not_even_create_only()
+    public void An_adopted_root_is_refused_when_it_is_readable_or_creatable_by_others_or_inherits_its_access_list()
     {
-        var readable = new AclSnapshot(User, [Allow(User, Full), Allow(Users, ReadExecute)], Protected: false);
-        var createOnly = new AclSnapshot(User, [Allow(User, Full), Allow(Everyone, AddFile)], Protected: false);
-        var writable = new AclSnapshot(User, [Allow(User, Full), Allow(Users, Modify)], Protected: false);
-        var notMine = new AclSnapshot(Stranger, [Allow(User, Full)], Protected: false);
+        var readable = new AclSnapshot(User, [Allow(User, Full), Allow(Users, ReadExecute)], Protected: true);
+        var createOnly = new AclSnapshot(User, [Allow(User, Full), Allow(Everyone, AddFile)], Protected: true);
+        var writable = new AclSnapshot(User, [Allow(User, Full), Allow(Users, Modify)], Protected: true);
+        var unprotected = new AclSnapshot(User, [Allow(User, Full)], Protected: false);
+        var notMine = new AclSnapshot(Stranger, [Allow(User, Full)], Protected: true);
 
-        WindowsAclRules.RootRefusal(readable, Me, created: false).Should().BeNull();
-        WindowsAclRules.RootRefusal(createOnly, Me, created: false).Should().Contain("group or others");
-        WindowsAclRules.RootRefusal(writable, Me, created: false).Should().Contain("group or others");
+        WindowsAclRules.RootRefusal(readable, Me, created: false).Should().Contain("private");
+        WindowsAclRules.RootRefusal(createOnly, Me, created: false).Should().Contain("private");
+        WindowsAclRules.RootRefusal(writable, Me, created: false).Should().Contain("private");
+        WindowsAclRules.RootRefusal(unprotected, Me, created: false).Should().Contain("private");
         WindowsAclRules.RootRefusal(notMine, Me, created: false).Should().Contain("owned by the user");
+    }
+
+    [Theory]
+    [InlineData(Everyone)]
+    [InlineData(Users)]
+    [InlineData(AuthenticatedUsers)]
+    [InlineData(Stranger)]
+    [InlineData(TrustedInstaller)]
+    public void A_private_root_refuses_a_read_only_grant_to_anyone_else(string principal)
+    {
+        var root = new AclSnapshot(User, [Allow(User, Full), Allow(principal, ReadExecute)], Protected: true);
+        var inheritOnly = new AclSnapshot(User, [Allow(User, Full), Allow(principal, ReadExecute, inheritOnly: true)], Protected: true);
+
+        WindowsAclRules.PrivateRefusal(root, Me).Should().Contain(principal);
+        WindowsAclRules.PrivateRefusal(inheritOnly, Me).Should().Contain(principal);
+        WindowsAclRules.RootRefusal(root, Me, created: false).Should().Contain("private");
+    }
+
+    [Fact]
+    public void A_private_root_needs_a_protected_access_list()
+    {
+        var unprotected = new AclSnapshot(User, [Allow(User, Full), Allow(System, Full)], Protected: false);
+        var missing = new AclSnapshot(User, null, Protected: true);
+
+        WindowsAclRules.PrivateRefusal(unprotected, Me).Should().Contain("protected");
+        WindowsAclRules.PrivateRefusal(missing, Me).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void A_private_root_accepts_only_the_user_the_token_owner_system_and_administrators()
+    {
+        var trusted = new AclSnapshot(User, [Allow(User, Full), Allow(TokenOwner, Full), Allow(System, Full), Allow(Administrators, Full)], Protected: true);
+        var ownerRightsRead = new AclSnapshot(User, [Allow(User, Full), Allow("S-1-3-4", 0x20000)], Protected: true);
+        var ownerRightsWrite = new AclSnapshot(User, [Allow(User, Full), Allow("S-1-3-4", Modify)], Protected: true);
+        var creatorOwnerApplying = new AclSnapshot(User, [Allow(User, Full), Allow("S-1-3-0", Full)], Protected: true);
+
+        WindowsAclRules.PrivateRefusal(trusted, ElevatedMe).Should().BeNull();
+        WindowsAclRules.PrivateRefusal(ownerRightsRead, Me).Should().BeNull();
+        WindowsAclRules.PrivateRefusal(ownerRightsWrite, Me).Should().NotBeNull();
+        WindowsAclRules.PrivateRefusal(creatorOwnerApplying, Me).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void An_elevated_administrator_whose_token_owner_is_administrators_gets_an_accepted_root()
+    {
+        var ownedByAdministrators = new AclSnapshot(Administrators, [Allow(User, Full)], Protected: true);
+        var ownedByUser = new AclSnapshot(User, [Allow(User, Full)], Protected: true);
+
+        WindowsAclRules.RootRefusal(ownedByAdministrators, ElevatedMe, created: true).Should().BeNull();
+        WindowsAclRules.RootRefusal(ownedByUser, ElevatedMe, created: true).Should().BeNull();
+        WindowsAclRules.RootRefusal(ownedByAdministrators, ElevatedMe, created: false).Should().BeNull();
+        WindowsAclRules.RootRefusal(ownedByAdministrators, Me, created: true).Should().Contain("owned by the user");
+    }
+
+    [Fact]
+    public void An_elevated_created_root_still_needs_exactly_one_protected_entry_for_the_user()
+    {
+        var extra = new AclSnapshot(Administrators, [Allow(User, Full), Allow(Administrators, Full)], Protected: true);
+        var unprotected = new AclSnapshot(Administrators, [Allow(User, Full)], Protected: false);
+
+        WindowsAclRules.RootRefusal(extra, ElevatedMe, created: true).Should().Contain("unexpected permissions");
+        WindowsAclRules.RootRefusal(unprotected, ElevatedMe, created: true).Should().Contain("unexpected permissions");
+    }
+
+    [Fact]
+    public void A_create_only_grant_is_accepted_on_a_parent_folder_and_refused_on_the_root()
+    {
+        var folder = new AclSnapshot(User, [Allow(User, Full), Allow(Users, AddFile | AddSubdirectory)], Protected: true);
+
+        WindowsAclRules.AncestorRefusal(folder, Me).Should().BeNull();
+        WindowsAclRules.RootRefusal(folder, Me, created: false).Should().Contain("private");
+        WindowsAclRules.PrivateRefusal(folder, Me).Should().NotBeNull();
+    }
+
+    [WindowsOnlyFact]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public void A_descriptor_that_lets_everyone_read_is_refused_as_a_private_root()
+    {
+        var descriptor = new System.Security.AccessControl.RawSecurityDescriptor("O:" + User + "D:P(A;OICI;FA;;;" + User + ")(A;OICI;FR;;;WD)");
+        var open = new System.Security.AccessControl.RawSecurityDescriptor("O:" + User + "D:(A;OICI;FA;;;" + User + ")");
+
+        WindowsAclRules.PrivateRefusal(WindowsAclSnapshots.From(descriptor.GetBinaryForm_()), Me).Should().Contain(Everyone);
+        WindowsAclRules.PrivateRefusal(WindowsAclSnapshots.From(open.GetBinaryForm_()), Me).Should().Contain("protected");
     }
 
     [Fact]
@@ -241,7 +326,7 @@ public sealed class WindowsAclRulesTests
     {
         var root = new AclSnapshot(User, [Allow(User, Full), Allow(principal, Modify, inheritOnly: true)], Protected: true);
 
-        WindowsAclRules.RootRefusal(root, Me, created: false).Should().Contain("group or others");
+        WindowsAclRules.RootRefusal(root, Me, created: false).Should().Contain("private");
         WindowsAclRules.TrustedObjectRefusal(new AclSnapshot(Administrators, root.Entries, true), Me, directory: true).Should().Contain("must not be writable");
     }
 
@@ -254,9 +339,9 @@ public sealed class WindowsAclRulesTests
     }
 
     [Fact]
-    public void An_inherit_only_entry_for_a_trusted_principal_or_with_read_rights_does_not_refuse_a_private_root()
+    public void An_inherit_only_creator_owner_entry_does_not_refuse_a_private_root()
     {
-        var root = new AclSnapshot(User, [Allow(User, Full), Allow("S-1-3-0", Full, inheritOnly: true), Allow(Users, ReadExecute, inheritOnly: true)], Protected: true);
+        var root = new AclSnapshot(User, [Allow(User, Full), Allow("S-1-3-0", Full, inheritOnly: true)], Protected: true);
 
         WindowsAclRules.RootRefusal(root, Me, created: false).Should().BeNull();
     }

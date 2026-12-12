@@ -18,7 +18,7 @@ async function load() {
   });
   if (!res.ok) throw new Error(`${url} answered ${res.status}`);
   const found = parseGithubReleases(await res.json());
-  if (!found.cli && !found.runner) throw new Error(`${url} lists no cli/v* or runner-v* release with downloads`);
+  if (!found.cli && !found.runner) throw new Error(`${url} lists no cli/v* or runner/v* release with downloads`);
   return found;
 }
 

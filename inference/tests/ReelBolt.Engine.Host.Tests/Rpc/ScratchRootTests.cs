@@ -465,7 +465,7 @@ public sealed class ScratchRootTests
         (await harness.CallAsync(1, "initialize", ParamsWith(root)))["result"].Should().NotBeNull();
 
         var user = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
-        ReelBolt.Engine.Local.PrivateDirectory.IsOwnerOnly(new DirectoryInfo(root).GetAccessControl(), user).Should().BeTrue();
+        ReelBolt.Engine.Local.PrivateDirectory.IsPrivate(new DirectoryInfo(root).GetAccessControl(), user, System.Security.Principal.WindowsIdentity.GetCurrent().Owner!).Should().BeTrue();
     }
 
     private static async Task A_claimed_root_cannot_be_renamed_deleted_or_swapped_while_the_engine_holds_it()
@@ -625,6 +625,6 @@ public sealed class ScratchRootTests
         var work = claim.PrepareWorkDirectory();
 
         var user = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
-        ReelBolt.Engine.Local.PrivateDirectory.IsOwnerOnly(new DirectoryInfo(work).GetAccessControl(), user).Should().BeTrue();
+        ReelBolt.Engine.Local.PrivateDirectory.IsPrivate(new DirectoryInfo(work).GetAccessControl(), user, System.Security.Principal.WindowsIdentity.GetCurrent().Owner!).Should().BeTrue();
     }
 }

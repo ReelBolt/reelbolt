@@ -14,11 +14,17 @@ internal static class WindowsAclRules
     public const uint DeleteChild = 0x40;
     public const uint WriteAttributes = 0x100;
     public const uint Delete = 0x10000;
+    public const uint ReadControl = 0x20000;
     public const uint WriteDac = 0x40000;
     public const uint WriteOwner = 0x80000;
     public const uint GenericAll = 0x10000000;
     public const uint GenericWrite = 0x40000000;
     public const uint FileAllAccess = 0x1F01FF;
+
+    private const string SystemSid = "S-1-5-18";
+    private const string AdministratorsSid = "S-1-5-32-544";
+    private const string CreatorOwnerSid = "S-1-3-0";
+    private const string OwnerRightsSid = "S-1-3-4";
 
     private const uint CommonWriteRights = AddFile | AddSubdirectory | WriteExtendedAttributes | WriteAttributes | Delete | WriteDac | WriteOwner | GenericAll | GenericWrite;
     private const uint CreateOnlyRights = AddFile | AddSubdirectory;
@@ -66,6 +72,38 @@ internal static class WindowsAclRules
             : null;
     }
 
+    public static string? PrivateRefusal(AclSnapshot snapshot, WindowsPrincipals principals)
+    {
+        if (!snapshot.Protected)
+        {
+            return "does not have a protected access list, so it inherits permissions from its parent";
+        }
+
+        if (snapshot.Entries is null)
+        {
+            return "has no access list, so anyone can use it";
+        }
+
+        foreach (var entry in snapshot.Entries)
+        {
+            if (!entry.Allow || IsPrivatePrincipal(entry, principals))
+            {
+                continue;
+            }
+
+            return $"{entry.Sid} is allowed access (0x{entry.Mask:X})";
+        }
+
+        return null;
+    }
+
+    private static bool IsPrivatePrincipal(AclEntry entry, WindowsPrincipals principals) =>
+        IsUser(entry.Sid, principals)
+        || string.Equals(entry.Sid, SystemSid, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(entry.Sid, AdministratorsSid, StringComparison.OrdinalIgnoreCase)
+        || (string.Equals(entry.Sid, CreatorOwnerSid, StringComparison.OrdinalIgnoreCase) && entry.InheritOnly)
+        || (string.Equals(entry.Sid, OwnerRightsSid, StringComparison.OrdinalIgnoreCase) && (entry.Mask & ~ReadControl) == 0);
+
     public static string? RootRefusal(AclSnapshot snapshot, WindowsPrincipals principals, bool created)
     {
         if (!IsUser(snapshot.OwnerSid, principals))
@@ -78,9 +116,9 @@ internal static class WindowsAclRules
             return IsOwnerOnly(snapshot, principals) ? null : "was created with unexpected permissions";
         }
 
-        return WriteRefusal(snapshot, principals, directory: true, allowCreateOnly: false, considerInheritOnly: true) is null
+        return PrivateRefusal(snapshot, principals) is null
             ? null
-            : "must not be writable by group or others";
+            : "must be private to the user running the engine";
     }
 
     public static bool IsOwnerOnly(AclSnapshot snapshot, WindowsPrincipals principals) =>

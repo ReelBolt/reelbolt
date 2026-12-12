@@ -45,6 +45,56 @@ nginx :80 -> Go API (auth) | Web dashboard | Inference API -> RabbitMQ -> Workfl
 - Enough free memory and disk for the full stack, which builds several images and includes local speech and embedding services. The compose file defines what runs; check it before you start on a small machine.
 - API keys for the model providers you want to use. These are configured after first login, not required to start the stack.
 
+## Install the command line, the local engine and the runner
+
+The first public release ships the command line for macOS, Linux and Windows; the local engine for Linux only (`linux-x64`, `linux-arm64`, `linux-musl-x64`); and the desktop runner for Linux and Windows. The Windows runner is the compute runner only, and it is unsigned. There is no macOS runner or engine, and the local engine and the local editor are Linux first.
+
+The `engine/v*` and `runner/v*` releases do not exist until they are published, so those lists are empty until then. The existing `cli/v0.6.0` and `runner-v0.6.0` releases carry only the older signature and no cosign bundle, so the installers cannot verify them. Install the next version (for example `cli/v0.6.1`); until it exists, the installers cannot verify a download.
+
+Each program has its own tag family on the [public releases](https://github.com/ReelBolt/reelbolt/releases), so there is no single "latest": open the list you need and take the newest entry.
+
+| Program | Tag | List |
+|---|---|---|
+| `reelbolt`, the command line | `cli/vX.Y.Z` | [cli releases](https://github.com/ReelBolt/reelbolt/releases?q=cli%2Fv) |
+| `reelbolt-engine`, the local engine | `engine/vX.Y.Z` | [engine releases](https://github.com/ReelBolt/reelbolt/releases?q=engine%2Fv) |
+| ReelBolt Runner, the desktop app | `runner/vX.Y.Z` | [runner releases](https://github.com/ReelBolt/reelbolt/releases?q=runner%2Fv) |
+
+Install the command line with one line (Linux), or in PowerShell (Windows):
+
+```sh
+curl -fsSL https://reelbolt.ai/install.sh | sh
+```
+
+```powershell
+irm https://reelbolt.ai/install.ps1 | iex
+```
+
+To work locally, download `reelbolt-engine` and the runner, start the engine with `reelbolt-engine serve --root ~/ReelBolt --ui <editor-folder>` and open the local editor it serves, or use **Open editor** in the runner's tray menu on Linux. The steps, the requirements (the runner bundles `ffmpeg`; renders in the runner need Docker or Podman) and what stays on your machine are in [Run the local engine, the runner and the local editor](docs/user-guide/local-editor.md).
+
+### Verify a download
+
+Each release has a `SHA256SUMS` list and `SHA256SUMS.sigstore.bundle`, a Sigstore signature made by this repository's public build. Put them next to your files and run:
+
+Replace `X.Y.Z` with the version number of the release you downloaded.
+
+```sh
+IDENTITY_CLI='https://github.com/ReelBolt/reelbolt/.github/workflows/cli-release.yml@refs/tags/cli/vX.Y.Z'
+IDENTITY_ENGINE='https://github.com/ReelBolt/reelbolt/.github/workflows/engine-release.yml@refs/tags/engine/vX.Y.Z'
+IDENTITY_RUNNER='https://github.com/ReelBolt/reelbolt/.github/workflows/runner-github-release.yml@refs/tags/runner/vX.Y.Z'
+cosign verify-blob \
+  --bundle SHA256SUMS.sigstore.bundle \
+  --certificate-identity "$IDENTITY_CLI" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-repository ReelBolt/reelbolt \
+  --certificate-github-workflow-trigger push \
+  SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+Use `$IDENTITY_CLI` for the command line, `$IDENTITY_ENGINE` for the engine and `$IDENTITY_RUNNER` for the runner.
+
+The Windows programs are **not code-signed**. Windows SmartScreen warns when you run one ("Windows protected your PC"); the checks above are how you confirm the file is the one that was published.
+
 ## Quickstart (Docker Compose)
 
 ```bash
@@ -99,7 +149,7 @@ ReelBolt can also run on your own computer, in two ways.
 What you need:
 
 - `reelbolt`, the command line: `curl -fsSL https://reelbolt.ai/install.sh | sh` on Linux or macOS (`install.ps1` on Windows). See [the CLI guide](docs/user-guide/cli/install.md).
-- `reelbolt-engine`, on your `PATH` or installed next to the desktop app. There is no engine download yet; build it from `inference/` with the .NET 10 SDK: `dotnet publish src/ReelBolt.Engine.Host -c Release -r linux-x64 --self-contained` (use `osx-arm64` or `win-x64` for another platform).
+- `reelbolt-engine`, on your `PATH`. Download it from the [engine releases](https://github.com/ReelBolt/reelbolt/releases?q=engine%2Fv) (tag `engine/vX.Y.Z`), or build it from `inference/` with the .NET 10 SDK: `dotnet publish src/ReelBolt.Engine.Host -c Release -r linux-x64 --self-contained` (use `linux-arm64` for Arm).
 - `ffmpeg` and `ffprobe` on your `PATH`, and the DejaVu Sans font at its usual Linux path for captions and titles.
 - A folder for the engine, for example `~/ReelBolt`.
 

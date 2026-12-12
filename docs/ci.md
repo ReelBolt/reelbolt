@@ -109,6 +109,42 @@ cosign verify \
 
 `infra/scripts/tests/image-release-matrix.test.sh` (part of `infra-lint`) fails when the image list or the publish steps of `image-release.yml` drift from `ci.yml`, so change both together.
 
+## Public releases
+
+Three workflows publish to the GitHub Releases of `ReelBolt/reelbolt`. They need no secret beyond `GITHUB_TOKEN`; integrity is `SHA256SUMS` plus a cosign keyless signature of it (`SHA256SUMS.sigstore.bundle`, GitHub OIDC).
+
+| Tag | Workflow | Assets |
+|---|---|---|
+| `cli/vX.Y.Z` | `cli-release.yml` | the CLI archives, `.deb`, `.rpm`, `install.sh`, `install.ps1` |
+| `engine/vX.Y.Z` | `engine-release.yml` | `reelbolt-engine_<version>_<rid>.tar.gz` for linux-x64, linux-arm64, linux-musl-x64 (no Windows or macOS engine: the Windows engine cannot serve a session) |
+| `runner/vX.Y.Z` | `runner-github-release.yml` | Linux amd64 desktop `.deb` and `.tar.gz` (with the engine and the editor UI), the daemon `.tar.gz`, the ffmpeg source tarballs, the unsigned Windows `.msi` and `.zip` |
+
+The `runner-v*` workflow (`runner-release.yml`, R2 and the signed update manifest) is separate and unchanged.
+
+Each workflow has the same jobs. The build jobs produce the assets with `contents: read`; `sign` is the only job with `id-token: write`: it refuses a tag whose commit is not reachable from `master` or `main`, writes `SHA256SUMS` over every asset, runs `cosign sign-blob --bundle`, then `cosign verify-blob` with the workflow identity regexp for the repository; `publish` has `contents: write`, creates the release with the GitHub CLI and `--verify-tag`, and marks it a pre-release for a `0.x` version or a version with a suffix. `publish` runs only on a tag push in `ReelBolt/reelbolt`. Running a workflow with `workflow_dispatch` (version input for the engine and runner) builds, signs and verifies without publishing; the signing identity in that run names the branch, and the verification uses it.
+
+Environments. The `sign` and `publish` jobs run in the environment `cli-release`, `engine-release` or `runner-release-github` on a tag push; a `workflow_dispatch` dry run uses `release-dry-run` (no reviewers, no secrets), so it needs no approval. The owner must create the three release environments with required reviewers, restrict them to the tag patterns `cli/v*`, `engine/v*` and `runner/v*`, and add tag rulesets for the same patterns so only maintainers can create them. None of them holds a secret.
+
+Signing identities. `infra/release-identities.txt` lists, per product, the workflow file and tag prefix. `release-tools.sh verify` pins `^https://github\.com/ReelBolt/reelbolt/\.github/workflows/<workflow>@refs/tags/<tag>$` (the tag must be the prefix plus a dotted version; a dry run pins its branch ref), the issuer `https://token.actions.githubusercontent.com`, the repository, and the trigger (`push` for a tag, `workflow_dispatch` for a dry run). `install.sh` and `install.ps1` pin the CLI identity the same way. `public-release.test.sh` fails when an installer, script, docs page or site string names a workflow and tag prefix that disagrees with that file.
+
+The shared steps live in `infra/scripts/release-tools.sh` (`sums`, `sign`, `verify`, `default-branch`, `notes`). The release notes state that the Windows binaries are unsigned (SmartScreen warns), what each release ships (the command line: macOS, Linux and Windows; the engine: linux-x64, linux-arm64, linux-musl-x64 only; the runner: Linux and Windows, the Windows one being the unsigned compute runner only, with no macOS runner or engine; the local engine and editor are Linux first), and how to verify with `sha256sum -c` and `cosign verify-blob`.
+
+The runner does not package the engine or the editor itself: it finds them through `REELBOLT_ENGINE_PATH` and `REELBOLT_EDITOR_UI_DIR`. `infra/scripts/assemble-runner-linux.sh` adds `reelbolt-engine` and the exported editor (`web/.local-editor-out`) to the runner `.deb`, replaces the `reelbolt-runner-desktop` wrapper by one that sets both variables, and writes the desktop `.tar.gz` (start it with `start-desktop.sh`). `infra/scripts/verify-runner-linux-artifact.sh <tar.gz|.deb|dir>` asserts an artifact holds the desktop binary, the editor UI and the engine; the workflow runs it on both desktop packages. The Windows package does not bundle the engine or the editor.
+
+`engine-release.yml` also runs `infra/scripts/check-engine-version.sh`: the published linux-x64 engine's `version` output must equal the version being released.
+
+Self-tests: `infra/scripts/tests/public-release.test.sh` (in `infra-lint`, fake `cosign`; like `publish-engine.test.sh` it needs `bash`, not `sh`) and the installer tests under `cli/test` (in `cli-ci.yml`).
+
+### First release checklist
+
+1. Create the environments `cli-release`, `engine-release`, `runner-release-github` (required reviewers) and `release-dry-run` (no reviewers); add tag rulesets for `cli/v*`, `engine/v*`, `runner/v*`.
+2. Make sure the release commit is on the default branch and `LICENSE` is at the repository root.
+3. Run each workflow once with `workflow_dispatch` (dry run): it must end green with a verified signature and nothing published.
+4. Tag in this order, waiting for each release to appear: `cli/vX.Y.Z`, then `engine/vX.Y.Z`, then `runner/vX.Y.Z` (the runner packages bundle an engine built from the same commit).
+5. Verify each release: download `SHA256SUMS` and `SHA256SUMS.sigstore.bundle`, run `cosign verify-blob` as printed in the release notes, then `sha256sum -c --ignore-missing SHA256SUMS`.
+6. No `engine/` or `runner/` release exists until these workflows publish one. The existing `cli/v0.6.0` and `runner-v0.6.0` releases carry only the old signature and are never re-signed: the next versions must be new ones (for example `cli/v0.6.1`, `engine/v0.6.1`, `runner/v0.6.1`).
+7. Do not publish the older `runner-release.yml` outputs, including the AppImage, for this release. That workflow stays the R2 and signed-manifest path and is not used here.
+
 ## Path filtering
 
 The `changes` job (`dorny/paths-filter`) decides which stacks a **pull request**
@@ -306,7 +342,7 @@ Workflow `engine-windows` (`.github/workflows/engine-windows.yml`) runs on `wind
 | Tests Engine.Core, Engine.Host, Engine.Local | `dotnet test` per project, trx files uploaded as `engine-windows-test-results` |
 | Go cli engine package | `go test ./internal/engine/...` on Windows |
 
-Every step is blocking: a red Windows test turns the job red. The Engine.Host, Engine.Local and Go test steps run even when an earlier step failed (`if: ${{ !cancelled() }}`), so one failure never hides the others, and the job is still red when any of them failed. The serve smoke stops the engine with `Stop-Process`; a Ctrl+C shutdown is not exercised on Windows. The three smoke scripts take the engine path as a parameter so the release workflow can reuse them. The workflow is not part of the `ci` aggregate.
+Every step is blocking: a red Windows test turns the job red. The Engine.Host, Engine.Local and Go test steps run even when an earlier step failed (`if: ${{ !cancelled() }}`), so one failure never hides the others, and the job is still red when any of them failed. The serve smoke stops the engine with `Stop-Process`; a Ctrl+C shutdown is not exercised on Windows. The three smoke scripts take the engine path as a parameter so the release workflow can reuse them. The workflow is not part of the `ci` aggregate. Restore and build of the three test projects is its own step before the smoke steps, so a smoke failure never skips them, and `run-dotnet-tests.ps1` fails a test step when the trx file is missing or reports zero tests, so a test step can no longer succeed without running anything.
 
 ## Editor E2E is advisory
 

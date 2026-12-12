@@ -66,12 +66,17 @@ out=$(CDPATH='' cd -- "$out" && pwd)
 for f in reelbolt-runner.exe reelbolt-runner-desktop.exe ffmpeg.exe ffprobe.exe THIRD_PARTY_NOTICES.md; do
 	[ -f "$dist/$f" ] || { echo "package.sh: $f is missing from $dist; run build-binaries.sh first" >&2; exit 1; }
 done
-for t in wixl msibuild msiinfo osslsigncode; do command -v "$t" >/dev/null 2>&1 || { echo "package.sh: $t is not on PATH (use the toolchain container)" >&2; exit 1; }; done
 
-if [ "${RUNNER_UNSIGNED_UPDATE:-}" = 1 ] && [ "$signing" != none ]; then
-	echo "package.sh: RUNNER_UNSIGNED_UPDATE=1 cannot be combined with --signing $signing" >&2
+dist_policy=$(sed -n 's/^authenticode-policy=//p' "$dist/.update-policy" 2>/dev/null || true)
+if [ "$signing" != none ] && [ "$dist_policy" != strict ]; then
+	echo "package.sh: refusing --signing $signing: $dist was built with update policy '${dist_policy:-unknown}' (needs strict, from build-binaries.sh without RUNNER_UNSIGNED_UPDATE)" >&2
 	exit 2
 fi
+if [ "${RUNNER_UNSIGNED_UPDATE:-}" = 1 ] && [ "$dist_policy" != unsigned-release ]; then
+	echo "package.sh: RUNNER_UNSIGNED_UPDATE=1 but $dist was built with update policy '${dist_policy:-unknown}'; rebuild with build-binaries.sh" >&2
+	exit 2
+fi
+for t in wixl msibuild msiinfo osslsigncode; do command -v "$t" >/dev/null 2>&1 || { echo "package.sh: $t is not on PATH (use the toolchain container)" >&2; exit 1; }; done
 name="reelbolt-runner-$version-windows-amd64"
 if [ "$signing" = none ]; then
 	name="$name-unsigned"

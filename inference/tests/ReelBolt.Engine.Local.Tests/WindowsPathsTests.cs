@@ -378,33 +378,6 @@ public sealed class WindowsRegularFileTests : IDisposable
     }
 
     [WindowsOnlyFact]
-    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    public void A_private_folder_is_owned_by_the_user_and_granted_to_the_user_alone()
-    {
-        var folder = Path.Combine(_directory, "private", "work");
-
-        PrivateDirectory.CreateOwnerOnly(folder);
-        PrivateDirectory.CreateOwnerOnly(folder);
-
-        var user = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
-        PrivateDirectory.IsOwnerOnly(new DirectoryInfo(folder).GetAccessControl(), user).Should().BeTrue();
-    }
-
-    [WindowsOnlyFact]
-    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    public void A_folder_that_already_exists_with_an_open_access_list_is_refused_and_left_untouched()
-    {
-        var folder = Path.Combine(_directory, "planted");
-        Directory.CreateDirectory(folder);
-        var before = new DirectoryInfo(folder).GetAccessControl().GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.Access);
-
-        var create = () => PrivateDirectory.CreateOwnerOnly(folder);
-
-        create.Should().Throw<IOException>();
-        new DirectoryInfo(folder).GetAccessControl().GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.Access).Should().Be(before);
-    }
-
-    [WindowsOnlyFact]
     public void A_scratch_source_never_replaces_or_deletes_a_file_already_at_the_destination()
     {
         var source = Path.Combine(_directory, "source.bin");
