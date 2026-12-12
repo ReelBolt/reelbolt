@@ -30,7 +30,7 @@ export interface ProductRelease {
   files: DownloadFile[];
   /** The release's SHA256SUMS asset, when it has one. */
   checksumsUrl: string | null;
-  /** The release's SHA256SUMS.sigstore.bundle (or legacy SHA256SUMS.sig) asset, a signature of SHA256SUMS, when it has one. */
+  /** The release's SHA256SUMS.sigstore.bundle asset, a signature of SHA256SUMS, when it has one. */
   signatureUrl: string | null;
 }
 
@@ -168,7 +168,7 @@ function releaseFrom(
       checksumsUrl = a.browser_download_url;
       continue;
     }
-    if (a.name === 'SHA256SUMS.sigstore.bundle' || (a.name === 'SHA256SUMS.sig' && signatureUrl === null)) {
+    if (a.name === 'SHA256SUMS.sigstore.bundle') {
       signatureUrl = a.browser_download_url;
       continue;
     }
@@ -253,7 +253,7 @@ function asApiRelease(r: ProductRelease): Record<string, unknown> {
         digest: f.sha256 ? `sha256:${f.sha256}` : null,
       })),
       ...(r.checksumsUrl ? [{ name: 'SHA256SUMS', browser_download_url: r.checksumsUrl, size: 1, digest: null }] : []),
-      ...(r.signatureUrl ? [{ name: r.signatureUrl.endsWith('/SHA256SUMS.sigstore.bundle') ? 'SHA256SUMS.sigstore.bundle' : 'SHA256SUMS.sig', browser_download_url: r.signatureUrl, size: 1, digest: null }] : []),
+      ...(r.signatureUrl ? [{ name: 'SHA256SUMS.sigstore.bundle', browser_download_url: r.signatureUrl, size: 1, digest: null }] : []),
     ],
   };
 }

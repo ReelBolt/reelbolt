@@ -26,7 +26,7 @@ expect_refused() {
   shift 2
   local output
   output="$("$scripts_dir/publish-engine.sh" "$@" 2>&1)" && status=0 || status=$?
-  if [ "$status" -eq 2 ] && printf '%s' "$output" | grep -q "$code"; then
+  if [ "$status" -eq 2 ] && grep -q "$code" <<<"$output"; then
     ok "$label"
   else
     ko "$label (got $status)" "$output"
@@ -93,7 +93,7 @@ mkdir "$work/shared"
 chmod 775 "$work/shared"
 expect_refused "a group-writable ancestor without the sticky bit is refused" OUT_ANCESTOR_NOT_TRUSTED --out "$work/shared/sub" linux-x64
 if [ ! -e "$work/shared/sub" ]; then ok "nothing is created under an untrusted ancestor"; else ko "nothing is created under an untrusted ancestor"; fi
-(cd "$work/shared" && output="$(PATH="$work/stub:$PATH" "$scripts_dir/publish-engine.sh" --out relative linux-x64 2>&1)" && status=0 || status=$?; [ "$status" -eq 2 ] && printf '%s' "$output" | grep -q OUT_ANCESTOR_NOT_TRUSTED) && ok "a relative --out under an untrusted working directory is refused" || ko "a relative --out under an untrusted working directory is refused"
+(cd "$work/shared" && output="$(PATH="$work/stub:$PATH" "$scripts_dir/publish-engine.sh" --out relative linux-x64 2>&1)" && status=0 || status=$?; [ "$status" -eq 2 ] && grep -q OUT_ANCESTOR_NOT_TRUSTED <<<"$output") && ok "a relative --out under an untrusted working directory is refused" || ko "a relative --out under an untrusted working directory is refused"
 chmod 1775 "$work/shared"
 PATH="$work/stub:$PATH" "$scripts_dir/publish-engine.sh" --out "$work/shared/sub" linux-x64 >/dev/null 2>&1 || true
 if [ -f "$work/shared/sub/linux-x64/reelbolt-engine" ]; then ok "a group-writable ancestor with the sticky bit is accepted"; else ko "a group-writable ancestor with the sticky bit is accepted"; fi
@@ -112,7 +112,7 @@ export FAKE_OWNED_PATH="$work/foreign"
 export FAKE_OWNER_UID=4242
 PATH="$work/statstub:$PATH" expect_refused "an ancestor owned by neither root nor the caller is refused (stubbed stat reports uid 4242)" OUT_ANCESTOR_NOT_TRUSTED --out "$work/foreign/sub" linux-x64
 output="$(PATH="$work/statstub:$PATH" "$scripts_dir/publish-engine.sh" --out "$work/foreign/sub" linux-x64 2>&1)" && status=0 || status=$?
-if [ "$status" -eq 2 ] && printf '%s' "$output" | grep -q OUT_ANCESTOR_NOT_TRUSTED && [ ! -e "$work/foreign/sub" ]; then ok "a foreign-owned ancestor is refused and nothing is created under it"; else ko "a foreign-owned ancestor is refused and nothing is created under it (got $status)" "$output"; fi
+if [ "$status" -eq 2 ] && grep -q OUT_ANCESTOR_NOT_TRUSTED <<<"$output" && [ ! -e "$work/foreign/sub" ]; then ok "a foreign-owned ancestor is refused and nothing is created under it"; else ko "a foreign-owned ancestor is refused and nothing is created under it (got $status)" "$output"; fi
 export FAKE_OWNER_UID=0
 PATH="$work/statstub:$work/stub:$PATH" "$scripts_dir/publish-engine.sh" --out "$work/foreign/sub" linux-x64 >/dev/null 2>&1 || true
 if [ -f "$work/foreign/sub/linux-x64/reelbolt-engine" ]; then ok "an ancestor owned by root is accepted (stubbed stat reports uid 0)"; else ko "an ancestor owned by root is accepted (stubbed stat reports uid 0)"; fi
@@ -152,7 +152,7 @@ if [ -z "$bin" ]; then
   bin="$work/artifacts/linux-x64/reelbolt-engine"
   used="$(sed -n 's/^publish-engine: sdk //p' "$work/publish.log")"
   pinned="$(cd "$inference_dir" && dotnet --version)"
-  if [[ "$used" =~ ^10\.0\.[4-9][0-9][0-9]$ ]] && [ "$used" = "$pinned" ] && (cd "$inference_dir" && dotnet --info) | grep -q "inference/global.json"; then
+  if [[ "$used" =~ ^10\.0\.[4-9][0-9][0-9]$ ]] && [ "$used" = "$pinned" ] && grep -q "inference/global.json" <<<"$(cd "$inference_dir" && dotnet --info)"; then
     ok "publish used SDK $used, selected by inference/global.json"
   else
     ko "publish used SDK $used, selected by inference/global.json" "$(cat "$work/publish.log")"

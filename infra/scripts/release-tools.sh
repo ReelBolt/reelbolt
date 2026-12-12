@@ -16,7 +16,7 @@ usage: release-tools.sh sums DIR
 sums            SHA256SUMS over every file in DIR, then checked
 sign            cosign keyless signature of SHA256SUMS (needs a GitHub OIDC token)
 verify          cosign verify-blob against that workflow and git ref (refs/tags/X, or refs/heads/X for a dry run), then sha256sum -c
-default-branch  refuse unless SHA is reachable from the default branch
+default-branch  refuse unless SHA is reachable from origin/$DEFAULT_BRANCH (env, required)
 notes           release notes (markdown) on stdout
 
 RELEASE_REPO (default ReelBolt/reelbolt) names the repository in the signing identity.
@@ -82,7 +82,7 @@ cmd_verify() {
   prefix="$(tag_prefix_of "$workflow")"
   case "$ref" in
     refs/tags/*)
-      printf '%s' "${ref#refs/tags/}" | grep -Eq "^$(regex_escape "$prefix")${version_pattern}\$" \
+      grep -Eq "^$(regex_escape "$prefix")${version_pattern}\$" <<<"${ref#refs/tags/}" \
         || fail "$ref is not a $prefix tag of a dotted version" 2
       trigger=push
       ;;
@@ -104,21 +104,19 @@ cmd_verify() {
 cmd_default_branch() {
   local sha="${1:-}"
   [ -n "$sha" ] || fail "default-branch needs a commit SHA" 2
-  local branch
-  for branch in master main; do
-    if git fetch --no-tags origin "$branch" 2>/dev/null && git merge-base --is-ancestor "$sha" "origin/$branch"; then
-      printf 'the tagged commit is reachable from %s\n' "$branch"
-      return 0
-    fi
-  done
-  fail "the tagged commit is not reachable from master or main; refusing to publish" 1
+  local branch="${DEFAULT_BRANCH:-}"
+  [ -n "$branch" ] || fail "DEFAULT_BRANCH is empty; refusing to publish" 1
+  git check-ref-format --branch "$branch" >/dev/null 2>&1 || fail "DEFAULT_BRANCH is not a valid branch name; refusing to publish" 1
+  git fetch --no-tags origin "$branch" 2>/dev/null || fail "cannot fetch origin/$branch; refusing to publish" 1
+  git merge-base --is-ancestor "$sha" "origin/$branch" \
+    || fail "the tagged commit is not reachable from the default branch $branch; refusing to publish" 1
+  printf 'the tagged commit is reachable from %s\n' "$branch"
 }
 
 cmd_notes() {
   local kind="${1:-}" tag="${2:-}" workflow="${3:-}"
   [ -n "$kind" ] && [ -n "$tag" ] && [ -n "$workflow" ] || fail "notes needs KIND TAG WORKFLOW_FILE" 2
-  local identity
-  identity="^https://github\\.com/$(regex_escape "$repo")/\\.github/workflows/$(regex_escape "$workflow")@refs/tags/$(regex_escape "$tag")\$"
+  local exact_identity="https://github.com/${repo}/.github/workflows/${workflow}@refs/tags/${tag}"
   local scope
   case "$kind" in
     engine) scope=$'- The engine ships only for linux-x64, linux-arm64 and linux-musl-x64. There is no Windows or macOS engine in this release.\n- The local engine and the local editor are Linux first.' ;;
@@ -145,8 +143,10 @@ SHA256SUMS is signed with cosign (keyless, GitHub OIDC), and the signature is pu
 
     cosign verify-blob \\
       --bundle ${bundle_name} \\
-      --certificate-identity-regexp '${identity}' \\
+      --certificate-identity '${exact_identity}' \\
       --certificate-oidc-issuer ${issuer} \\
+      --certificate-github-workflow-repository ${repo} \\
+      --certificate-github-workflow-trigger push \\
       SHA256SUMS
 
 Check SHA256SUMS first, then the files against it.

@@ -46,16 +46,16 @@ sh install.sh
 On Linux and macOS:
 
 ```sh
-curl -fsSL https://reelbolt.ai/install.sh | sh -s -- --version 0.6.0
+curl -fsSL https://reelbolt.ai/install.sh | sh -s -- --version X.Y.Z
 ```
 
 On Windows:
 
 ```powershell
-$env:REELBOLT_VERSION='0.6.0'; irm https://reelbolt.ai/install.ps1 | iex
+$env:REELBOLT_VERSION='X.Y.Z'; irm https://reelbolt.ai/install.ps1 | iex
 ```
 
-Replace `0.6.0` with the version you want. Each version is a release on the [releases page](https://github.com/ReelBolt/reelbolt/releases) with the tag `cli/vX.Y.Z`.
+Replace `X.Y.Z` with the version you want. Each version is a release on the [releases page](https://github.com/ReelBolt/reelbolt/releases) with the tag `cli/vX.Y.Z`.
 
 ## Check it works
 
