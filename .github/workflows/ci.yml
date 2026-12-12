@@ -903,6 +903,9 @@ jobs:
         # Throwaway git repos: released-at-HEAD, already released, raised, not raised, prerelease order.
         run: bash infra/scripts/tests/check-version-raised.test.sh
 
+      - name: Public release scripts self-test
+        run: bash infra/scripts/tests/public-release.test.sh
+
       - name: Image publication gate, source bundle and pin self-tests
         # Fake docker: the gate fails on each missing label, licence file, non-free ffmpeg, drifted pin and bundle.
         run: |

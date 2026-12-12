@@ -1,0 +1,95 @@
+---
+title: Esegui il motore locale, il runner e l'editor locale
+sidebar_position: 12.6
+description: Scarica il motore locale e il runner desktop dalle versioni pubbliche, controllali, avvia il motore, apri l'editor locale e scopri cosa resta sulla tua macchina.
+i18n_source_sha: 896ea345f5a712fe4445c412352045fe90ab5bef
+---
+
+# Esegui il motore locale, il runner e l'editor locale {#run-the-local-engine-the-runner-and-the-local-editor}
+
+Questa pagina è il percorso breve per lavorare sul tuo computer: scarica i file, controllali, avvia il motore locale, apri l'editor locale e scopri cosa resta in locale. [Esegui ReelBolt sulla tua macchina](local-engine.md) ha il riferimento completo.
+
+## Cosa scaricare {#what-you-download}
+
+Ogni file è nelle [versioni pubbliche di ReelBolt su GitHub](https://github.com/ReelBolt/reelbolt/releases). Ogni programma ha una sua famiglia di tag, quindi non esiste una sola "ultima" versione. Apri l'elenco filtrato del programma che ti serve e prendi la voce più recente.
+
+| Programma | Tag | File | Elenco |
+| --- | --- | --- | --- |
+| `reelbolt`, la riga di comando | `cli/vX.Y.Z` | `reelbolt_<versione>_<os>_<arch>.tar.gz` (`.zip` su Windows) | [versioni cli](https://github.com/ReelBolt/reelbolt/releases?q=cli%2Fv) |
+| `reelbolt-engine`, il motore locale | `engine/vX.Y.Z` | `reelbolt-engine_<versione>_<rid>.tar.gz` (`linux-x64`, `linux-arm64` o `linux-musl-x64`) | [versioni del motore](https://github.com/ReelBolt/reelbolt/releases?q=engine%2Fv) |
+| ReelBolt Runner, l'app desktop | `runner/vX.Y.Z` | `.msi` o `.zip` su Windows, `.deb` o `.tar.gz` su Linux | [versioni del runner](https://github.com/ReelBolt/reelbolt/releases?q=runner%2Fv) |
+
+La prima versione pubblica include la riga di comando per macOS, Linux e Windows; il motore locale solo per Linux (`linux-x64`, `linux-arm64`, `linux-musl-x64`); e il runner desktop per Linux e Windows. Il runner Windows è solo il runner di calcolo ed è non firmato. Non ci sono un runner o un motore per macOS, e il motore locale e l'editor locale sono prima di tutto per Linux.
+
+Le release `engine/v*` e `runner/v*` non esistono finché non sono pubblicate, quindi quegli elenchi restano vuoti fino ad allora. Le release esistenti `cli/v0.6.0` e `runner-v0.6.0` hanno solo la firma precedente e nessun bundle cosign, quindi gli installer non possono verificarle. Installa la versione successiva (per esempio `cli/v0.6.1`); finché non esiste, gli installer non possono verificare un download.
+
+## Controlla cosa hai scaricato {#check-what-you-downloaded}
+
+Ogni versione ha un elenco `SHA256SUMS` e la sua firma, `SHA256SUMS.sigstore.bundle`, fatta dalla build pubblica di ReelBolt. Scarica tutti e tre in una sola cartella, poi controlla l'elenco e i tuoi file:
+
+Sostituisci `X.Y.Z` con il numero di versione della release che hai scaricato.
+
+```sh
+IDENTITY_CLI='https://github.com/ReelBolt/reelbolt/.github/workflows/cli-release.yml@refs/tags/cli/vX.Y.Z'
+IDENTITY_ENGINE='https://github.com/ReelBolt/reelbolt/.github/workflows/engine-release.yml@refs/tags/engine/vX.Y.Z'
+IDENTITY_RUNNER='https://github.com/ReelBolt/reelbolt/.github/workflows/runner-github-release.yml@refs/tags/runner/vX.Y.Z'
+cosign verify-blob \
+  --bundle SHA256SUMS.sigstore.bundle \
+  --certificate-identity "$IDENTITY_CLI" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-repository ReelBolt/reelbolt \
+  --certificate-github-workflow-trigger push \
+  SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+Usa `$IDENTITY_CLI` per la riga di comando, `$IDENTITY_ENGINE` per il motore e `$IDENTITY_RUNNER` per il runner nel comando `cosign`.
+
+Il primo comando stampa `Verified OK` quando l'elenco arriva dalla build di ReelBolt. Il secondo stampa `OK` per ogni file che hai scaricato. `cosign` è un programma gratuito di [Sigstore](https://docs.sigstore.dev/cosign/system_config/installation/). Se un controllo fallisce, elimina i file e scaricali di nuovo.
+
+I programmi per Windows **non sono firmati**, quindi Windows SmartScreen mostra "Windows ha protetto il PC" quando ne avvii uno. È normale. I controlli qui sopra sono il modo per confermare che il file sia quello pubblicato da ReelBolt. Vedi [Installare su Windows](runner/install-windows.md).
+
+## Cosa serve sulla macchina {#what-you-need-on-the-machine}
+
+- **Il pacchetto del runner include `ffmpeg` e `ffprobe`.** Stanno accanto al programma del runner e sono le versioni con cui ReelBolt pubblica.
+- **I render video nel runner richiedono Docker (24 o successivo) o Podman (5 o successivo).** Il runner non ne include uno. Senza, il runner prende comunque il lavoro media più leggero e dice a ReelBolt che non può fare render.
+- **Il motore locale richiede `ffmpeg` e `ffprobe` nel tuo `PATH`.** Non li include. Esegui `reelbolt-engine doctor` per controllare.
+- **I pacchetti Linux del runner includono il motore e l'editor locale.** Il `.deb` e l'archivio desktop (`reelbolt-runner-desktop_<versione>_linux-amd64.tar.gz`, che si avvia con `start-desktop.sh`) contengono `reelbolt-engine` e i file dell'editor, e impostano per te le impostazioni qui sotto. Il pacchetto per Windows non li include.
+- **Altrimenti l'editor locale** è una cartella di file che il motore serve. La versione del motore non la contiene. È l'export statico che `npm run build:local-editor` scrive nella cartella `web/` del repository dei sorgenti (`web/.local-editor-out`).
+
+## Avvia il motore e apri l'editor {#start-the-engine-and-open-the-editor}
+
+Avvia il motore con una tua cartella come radice e la cartella dell'editor come `--ui`:
+
+```sh
+reelbolt-engine serve --root ~/ReelBolt --ui <cartella-editor>
+```
+
+Il motore ascolta solo su `127.0.0.1` e stampa una riga con il suo indirizzo. Apri `http://127.0.0.1:PORTA/app` da quella riga. Senza `--ui` il motore non serve nessun editor.
+
+Se usi il runner desktop su Linux, il suo menu nella barra ha una voce **Open editor**. Un clic avvia il motore se non è in esecuzione, poi apre l'editor in una finestra sua. Legge tre impostazioni, che i pacchetti Linux impostano per te:
+
+| Variabile | Significato |
+| --- | --- |
+| `REELBOLT_ENGINE_PATH` | Il programma `reelbolt-engine`. |
+| `REELBOLT_EDITOR_UI_DIR` | La cartella dell'editor locale. |
+| `REELBOLT_ROOT` | La tua cartella ReelBolt. Il valore predefinito è `~/ReelBolt`. |
+
+Se manca un'impostazione, la voce nella barra mostra il nome del problema, per esempio `engine_path_missing`. La voce **Open editor** non è offerta su Windows. Su Windows in questa versione non ci sono né il motore locale né l'editor locale.
+
+Il runner e il motore sono programmi separati. Collegare il runner a uno spazio di lavoro è un passaggio diverso dall'avvio del motore: vedi [Collegare il Runner](runner/pairing.md).
+
+## Dove stanno i tuoi file {#where-your-files-live}
+
+I tuoi media restano nelle cartelle dei progetti sotto la radice, per esempio `~/ReelBolt/<nome-progetto>/`. Il motore non li copia e non li modifica. Tiene database, handshake e log in `<radice>/.reelbolt/` e scrive i render finiti nella cartella `renders/` del progetto. L'elenco completo è in [Dove finiscono i tuoi file](local-engine.md#where-your-files-land).
+
+## Cosa resta sulla tua macchina e cosa viene inviato {#what-stays-on-your-machine-and-what-is-sent}
+
+- **Il motore locale** tiene progetti, analisi dei filmati, timeline e render sul tuo disco. Non viene inviato nulla a ReelBolt né a un provider di modelli. Non serve l'assistente, i flussi di lavoro degli agenti né le trascrizioni: rispondono `not_available_locally`.
+- **Un runner collegato** prende i passaggi media delle tue esecuzioni ospitate. Quei passaggi girano sulla tua macchina e i risultati tornano al servizio ospitato. Le chiamate ai modelli AI, la trascrizione e la fatturazione restano su ReelBolt. Dettagli: [Runner desktop](account/desktop-runner.md) e [Privacy del Runner](runner/privacy.md).
+
+## Avanti {#next}
+
+- [Esegui ReelBolt sulla tua macchina](local-engine.md) per target, server MCP e limiti.
+- [Installare la riga di comando](cli/install.md).
+- [ReelBolt Runner](runner/index.md).

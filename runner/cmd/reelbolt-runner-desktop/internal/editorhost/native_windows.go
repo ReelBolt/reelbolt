@@ -23,6 +23,10 @@ const (
 	wmSize            = 0x0005
 	wmSetFocus        = 0x0007
 	wmClose           = 0x0010
+	wmTimer           = 0x0113
+	probeTimerID      = 1
+	probeTimerMillis  = 5000
+	probeTimerTicks   = 2
 	wsOverlappedFrame = 0x00CF0000
 	swShow            = 5
 	idcArrow          = 32512
@@ -46,6 +50,8 @@ var (
 	procDispatchMsg     = user32.NewProc("DispatchMessageW")
 	procPostMessage     = user32.NewProc("PostMessageW")
 	procPostQuit        = user32.NewProc("PostQuitMessage")
+	procSetTimer        = user32.NewProc("SetTimer")
+	procKillTimer       = user32.NewProc("KillTimer")
 	procGetClientRect   = user32.NewProc("GetClientRect")
 	procLoadCursor      = user32.NewProc("LoadCursorW")
 	procCoInitializeEx  = ole32.NewProc("CoInitializeEx")
@@ -86,6 +92,10 @@ type winRect struct{ left, top, right, bottom int32 }
 
 var activeHost atomic.Pointer[nativeHost]
 
+var stages = newStageLog(os.Stderr)
+
+func stage(name, format string, args ...any) { stages.Stage(name, format, args...) }
+
 type nativeHost struct {
 	target  string
 	dataDir string
@@ -95,6 +105,8 @@ type nativeHost struct {
 	controller *com.ICoreWebView2Controller
 	webview    *com.ICoreWebView2
 	keep       []any
+	probes     int
+	ticks      int
 
 	mu     sync.Mutex
 	runErr error
@@ -107,16 +119,22 @@ func HostAvailable() bool {
 }
 
 func RunNative(target string) error {
-	if _, err := newEditorPolicy(target); err != nil {
+	policy, err := newEditorPolicy(target)
+	if err != nil {
 		return err
 	}
+	stage("start", "origin=%s", policy.origin)
+	version, versionErr := loader.GetAvailableCoreWebView2BrowserVersionString("")
+	stage("runtime", "version=%q err=%v", version, versionErr)
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	dataDir, err := prepareUserDataDir()
 	if err != nil {
 		return fmt.Errorf("editor_window_data_dir_failed: %w", err)
 	}
-	if hr, _, _ := procCoInitializeEx.Call(0, windows.COINIT_APARTMENTTHREADED); int32(hr) < 0 {
+	hr, _, _ := procCoInitializeEx.Call(0, windows.COINIT_APARTMENTTHREADED)
+	stage("com_init", "hresult=0x%08x", uint32(hr))
+	if int32(hr) < 0 {
 		return fmt.Errorf("editor_window_com_failed: HRESULT 0x%08x", uint32(hr))
 	}
 	host := &nativeHost{target: target, dataDir: dataDir}
@@ -130,10 +148,14 @@ func RunNative(target string) error {
 		}
 	})
 	defer watchdog.Stop()
-	if err := loader.CreateCoreWebView2EnvironmentWithOptions(&environmentCompleted{host: host}, loader.WithUserDataFolder(dataDir)); err != nil {
-		return fmt.Errorf("editor_window_webview2_failed: %w", err)
+	envErr := loader.CreateCoreWebView2EnvironmentWithOptions(&environmentCompleted{host: host}, loader.WithUserDataFolder(dataDir))
+	stage("environment_requested", "err=%v", envErr)
+	if envErr != nil {
+		return fmt.Errorf("editor_window_webview2_failed: %w", envErr)
 	}
+	stage("message_loop", "started")
 	host.messageLoop()
+	stage("message_loop", "ended")
 	host.mu.Lock()
 	defer host.mu.Unlock()
 	return host.runErr
@@ -146,11 +168,14 @@ func prepareUserDataDir() (string, error) {
 	}
 	dir := editorWebViewDataDir(base)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
+		stage("data_dir", "create failed: %v", err)
 		return "", err
 	}
 	if err := restrictToOwner(dir); err != nil {
+		stage("data_dir", "restrict failed: %v", err)
 		return "", err
 	}
+	stage("data_dir", "ready")
 	return dir, nil
 }
 
@@ -205,7 +230,10 @@ func (h *nativeHost) createWindow() error {
 	}
 	h.hwnd = hwnd
 	call(procShowWindow, hwnd, swShow)
-	call(procSetForeground, hwnd)
+	foreground := call(procSetForeground, hwnd)
+	var r winRect
+	call(procGetClientRect, hwnd, uintptr(unsafe.Pointer(&r)))
+	stage("window", "created hwnd=0x%x shown client=%dx%d foreground=%d", hwnd, r.right-r.left, r.bottom-r.top, foreground)
 	return nil
 }
 
@@ -222,6 +250,7 @@ func (h *nativeHost) messageLoop() {
 }
 
 func (h *nativeHost) fail(err error) {
+	stage("fail", "%v", err)
 	h.mu.Lock()
 	if h.runErr == nil {
 		h.runErr = err
@@ -236,7 +265,9 @@ func (h *nativeHost) resize() {
 	}
 	var r winRect
 	call(procGetClientRect, h.hwnd, uintptr(unsafe.Pointer(&r)))
-	if err := h.controller.PutBounds(com.RECT{Left: r.left, Top: r.top, Right: r.right, Bottom: r.bottom}); err != nil {
+	err := h.controller.PutBounds(com.RECT{Left: r.left, Top: r.top, Right: r.right, Bottom: r.bottom})
+	stage("bounds", "set %dx%d err=%v", r.right-r.left, r.bottom-r.top, err)
+	if err != nil {
 		h.fail(fmt.Errorf("editor_window_resize_failed: %w", err))
 	}
 }
@@ -252,6 +283,7 @@ func windowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 	h := activeHost.Load()
 	switch msg {
 	case wmSize:
+		stage("window_message", "size")
 		if h != nil {
 			h.resize()
 		}
@@ -261,7 +293,15 @@ func windowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 			_ = h.controller.MoveFocus(0)
 		}
 		return 0
+	case wmTimer:
+		if h != nil {
+			h.probeTick()
+		}
+		return 0
+	case wmClose:
+		stage("window_message", "close")
 	case wmDestroy:
+		stage("window_message", "destroy")
 		if h != nil {
 			h.shutdown()
 		}
@@ -317,6 +357,7 @@ type environmentCompleted struct{ host *nativeHost }
 
 func (e *environmentCompleted) EnvironmentCompleted(code loader.HRESULT, created *loader.ICoreWebView2Environment) loader.HRESULT {
 	h := e.host
+	stage("environment", "hresult=0x%08x created=%t", uint32(code), created != nil)
 	if code < 0 || created == nil {
 		h.fail(fmt.Errorf("editor_window_webview2_failed: environment HRESULT 0x%08x", uint32(code)))
 		return 0
@@ -341,6 +382,7 @@ type controllerCompleted struct {
 
 func (c *controllerCompleted) CreateCoreWebView2ControllerCompleted(code uintptr, controller *com.ICoreWebView2Controller) uintptr {
 	h := c.host
+	stage("controller", "hresult=0x%08x created=%t", uint32(code), controller != nil)
 	if int32(code) < 0 || controller == nil {
 		h.fail(fmt.Errorf("editor_window_webview2_failed: controller HRESULT 0x%08x", uint32(code)))
 		return 0
@@ -354,20 +396,26 @@ func (c *controllerCompleted) CreateCoreWebView2ControllerCompleted(code uintptr
 	}
 	webview.AddRef()
 	h.webview = webview
+	stage("webview", "obtained")
 	if err := controller.PutIsVisible(false); err != nil {
 		h.fail(fmt.Errorf("editor_window_webview2_failed: hide: %w", err))
 		return 0
 	}
 	h.resize()
+	h.registerDiagnostics()
 	if err := lockDownAndNavigate(&webviewSurface{host: h}, h.target); err != nil {
 		h.fail(err)
 		return 0
 	}
-	if err := controller.PutIsVisible(true); err != nil {
-		h.fail(fmt.Errorf("editor_window_webview2_failed: show: %w", err))
+	showErr := controller.PutIsVisible(true)
+	stage("visible", "put_IsVisible(true) err=%v", showErr)
+	if showErr != nil {
+		h.fail(fmt.Errorf("editor_window_webview2_failed: show: %w", showErr))
 		return 0
 	}
 	h.ready.Store(true)
+	call(procSetTimer, h.hwnd, probeTimerID, probeTimerMillis, 0)
+	stage("ready", "lockdown applied and navigation started")
 	_ = controller.MoveFocus(0)
 	return 0
 }
@@ -392,6 +440,12 @@ func (s *webviewSurface) loadSettings() (*com.ICoreWebView2Settings, error) {
 }
 
 func (s *webviewSurface) DisableSetting(name editorSetting) error {
+	err := s.disableSetting(name)
+	stage("setting", "%s disabled err=%v", name, err)
+	return err
+}
+
+func (s *webviewSurface) disableSetting(name editorSetting) error {
 	settings, err := s.loadSettings()
 	if err != nil {
 		return err
@@ -430,6 +484,12 @@ func (s *webviewSurface) DisableSetting(name editorSetting) error {
 }
 
 func (s *webviewSurface) Subscribe(kind navKind, decide func(navEvent) navVerdict) error {
+	err := s.subscribe(kind, decide)
+	stage("handler", "%s registered err=%v", kind, err)
+	return err
+}
+
+func (s *webviewSurface) subscribe(kind navKind, decide func(navEvent) navVerdict) error {
 	h := s.host
 	switch kind {
 	case navTopLevel, navFrame:
@@ -454,7 +514,11 @@ func (s *webviewSurface) Subscribe(kind navKind, decide func(navEvent) navVerdic
 	return fmt.Errorf("unknown handler kind %d", int(kind))
 }
 
-func (s *webviewSurface) Navigate(uri string) error { return s.host.webview.Navigate(uri) }
+func (s *webviewSurface) Navigate(uri string) error {
+	err := s.host.webview.Navigate(uri)
+	stage("navigate", "started origin=%s err=%v", originOf(uri), err)
+	return err
+}
 
 type navigationStartingHandler struct {
 	comObject
@@ -469,7 +533,10 @@ func (n *navigationStartingHandler) NavigationStarting(_ *com.ICoreWebView2, arg
 		return 0
 	}
 	uri, uriErr := args.GetUri()
-	if n.decide(navEvent{Kind: n.kind, URI: uri, URIErr: uriErr}).Cancel {
+	redirected, _ := args.GetIsRedirected()
+	verdict := n.decide(navEvent{Kind: n.kind, URI: uri, URIErr: uriErr})
+	stage("navigation_starting", "kind=%s origin=%s redirected=%t cancel=%t uri_err=%v", n.kind, originOf(uri), redirected, verdict.Cancel, uriErr)
+	if verdict.Cancel {
 		if err := args.PutCancel(true); err != nil {
 			n.host.fail(fmt.Errorf("editor_window_event_failed: %s cancel: %w", n.kind, err))
 		}
@@ -489,6 +556,7 @@ func (n *newWindowHandler) NewWindowRequested(_ *com.ICoreWebView2, args *com.IC
 		return 0
 	}
 	verdict := n.decide(navEvent{Kind: navNewWindow})
+	stage("new_window_requested", "handled=%t", verdict.Handled)
 	if err := args.PutHandled(verdict.Handled); err != nil {
 		n.host.fail(fmt.Errorf("editor_window_event_failed: new_window_requested handled: %w", err))
 	}

@@ -2,9 +2,7 @@
 set -eu
 
 REPO="ReelBolt/reelbolt"
-SIGNER="release@reelbolt.ai"
-NAMESPACE="reelbolt-release"
-PUBLIC_KEY='release@reelbolt.ai namespaces="reelbolt-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPm+Wac8Fj6ql5JxU6jqFuR1qJgh9X8HjU13UCo1Neci'
+OIDC_ISSUER="https://token.actions.githubusercontent.com"
 RELEASES_API="${REELBOLT_RELEASES_API:-https://api.github.com/repos/${REPO}/releases?per_page=100}"
 
 usage() {
@@ -19,10 +17,10 @@ Installs the reelbolt command line from the public GitHub releases of ${REPO}.
   --version X.Y.Z    install this release instead of the latest
   --install-dir DIR  install directory (default \$HOME/.local/bin)
   --insecure-skip-signature
-                     install without verifying the signature of SHA256SUMS (only the SHA-256 is checked)
+                     knowingly install without verifying the cosign signature (only the SHA-256 is checked)
 
-SHA256SUMS must carry a valid ssh-keygen signature (SHA256SUMS.sig) made with the pinned release key,
-then the SHA-256 of the download is checked against it. Any failure installs nothing.
+The sigstore bundle of SHA256SUMS is verified with cosign against the release workflow of ${REPO}, then the
+SHA-256 of the download is checked against SHA256SUMS. Any failure, or a missing cosign, installs nothing.
 
 Environment:
   REELBOLT_INSTALL_DIR    install directory
@@ -40,8 +38,8 @@ fail() {
 
 VERSION=""
 DEST="${REELBOLT_INSTALL_DIR:-}"
-SKIP_SIGNATURE=0
-[ "${REELBOLT_INSECURE_SKIP_SIGNATURE:-0}" = 1 ] && SKIP_SIGNATURE=1
+SKIP_COSIGN=0
+[ "${REELBOLT_INSECURE_SKIP_SIGNATURE:-0}" = 1 ] && SKIP_COSIGN=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --version)
@@ -55,7 +53,7 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     --insecure-skip-signature)
-      SKIP_SIGNATURE=1
+      SKIP_COSIGN=1
       shift
       ;;
     -h | --help) usage ;;
@@ -123,35 +121,30 @@ fetch() {
 
 printf 'reelbolt %s (%s/%s)\n' "$VERSION" "$OS" "$ARCH"
 printf 'This will:\n'
-printf '  1. download SHA256SUMS and SHA256SUMS.sig from %s\n' "$BASE"
-printf '  2. verify the signature of SHA256SUMS with ssh-keygen against the pinned release key\n'
+printf '  1. download SHA256SUMS from %s\n' "$BASE"
+printf '  2. verify its cosign signature (SHA256SUMS.sigstore.bundle)\n'
 printf '  3. download %s and check its SHA-256 against SHA256SUMS\n' "$ARCHIVE"
 printf '  4. install reelbolt into %s\n' "$DEST"
 
 fetch SHA256SUMS
 
-if [ "$SKIP_SIGNATURE" -eq 1 ]; then
-  printf 'WARNING: --insecure-skip-signature is set. The signature was NOT verified; only the SHA-256 was checked.\n' >&2
+if [ "$SKIP_COSIGN" -eq 1 ]; then
+  printf 'WARNING: --insecure-skip-signature is set. The cosign signature was NOT verified; only the SHA-256 was checked.\n' >&2
+elif ! command -v cosign >/dev/null 2>&1; then
+  fail "cosign is required to verify the release signature but is not installed; install it from https://docs.sigstore.dev/cosign/installation/ or, knowingly, pass --insecure-skip-signature to check only the SHA-256; nothing was installed" 3
 else
-  fetch SHA256SUMS.sig
-  ALLOWED="$WORK/allowed_signers"
-  case "$BASE" in
-    http://* | https://*) printf '%s\n' "$PUBLIC_KEY" > "$ALLOWED" ;;
-    *)
-      if [ -n "${REELBOLT_TEST_ALLOWED_SIGNERS:-}" ]; then
-        cp "$REELBOLT_TEST_ALLOWED_SIGNERS" "$ALLOWED"
-      else
-        printf '%s\n' "$PUBLIC_KEY" > "$ALLOWED"
-      fi
-      ;;
-  esac
-  if ! grep -q 'ssh-ed25519 ' "$ALLOWED" || grep -q 'PLACEHOLDER_REPLACE_WITH_RELEASE_PUBLIC_KEY' "$ALLOWED"; then
-    fail "this build of the installer has no signing key; nothing was installed" 3
-  fi
-  command -v ssh-keygen >/dev/null 2>&1 || fail "ssh-keygen is required to verify the release signature; nothing was installed" 3
-  ssh-keygen -Y verify -f "$ALLOWED" -I "$SIGNER" -n "$NAMESPACE" -s "$WORK/SHA256SUMS.sig" < "$WORK/SHA256SUMS" >/dev/null 2>&1 \
-    || fail "the signature of SHA256SUMS does not verify; nothing was installed" 4
-  printf 'Signature verified.\n'
+  fetch SHA256SUMS.sigstore.bundle
+  ESCAPED_TAG="$(printf '%s' "$TAG" | sed 's/[.+]/\\&/g')"
+  IDENTITY="^https://github\\.com/${REPO}/\\.github/workflows/cli-release\\.yml@refs/tags/${ESCAPED_TAG}\$"
+  cosign verify-blob \
+    --bundle "$WORK/SHA256SUMS.sigstore.bundle" \
+    --certificate-identity-regexp "$IDENTITY" \
+    --certificate-oidc-issuer "$OIDC_ISSUER" \
+    --certificate-github-workflow-repository "$REPO" \
+    --certificate-github-workflow-trigger push \
+    "$WORK/SHA256SUMS" >/dev/null 2>&1 \
+    || fail "the cosign signature of SHA256SUMS does not verify; nothing was installed" 4
+  printf 'Cosign signature verified.\n'
 fi
 
 fetch "$ARCHIVE"

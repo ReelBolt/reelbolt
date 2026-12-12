@@ -82,13 +82,21 @@ func newEditorPolicy(target string) (editorPolicy, error) {
 }
 
 func (p editorPolicy) decide(ev navEvent) navVerdict {
+	verdict, _ := p.explain(ev)
+	return verdict
+}
+
+func (p editorPolicy) explain(ev navEvent) (navVerdict, string) {
 	if ev.Kind == navNewWindow {
-		return navVerdict{Handled: true}
+		return navVerdict{Handled: true}, "new_window_blocked"
 	}
-	if ev.URIErr != nil || !ui.NavigationAllowed(p.origin, ev.URI) {
-		return navVerdict{Cancel: true}
+	if ev.URIErr != nil {
+		return navVerdict{Cancel: true}, "unreadable_uri"
 	}
-	return navVerdict{}
+	if !ui.NavigationAllowed(p.origin, ev.URI) {
+		return navVerdict{Cancel: true}, "foreign_origin"
+	}
+	return navVerdict{}, "same_origin"
 }
 
 type editorLockdownError struct {

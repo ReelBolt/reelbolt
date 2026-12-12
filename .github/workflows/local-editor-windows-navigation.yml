@@ -38,6 +38,14 @@ jobs:
         shell: bash
         working-directory: runner/cmd/reelbolt-runner-desktop
         run: go test ./...
+      - name: Report the WebView2 runtime on the runner
+        shell: pwsh
+        run: |
+          foreach ($root in 'HKLM:\SOFTWARE\WOW6432Node', 'HKLM:\SOFTWARE', 'HKCU:\SOFTWARE') {
+            $key = "$root\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+            $item = Get-ItemProperty -Path $key -ErrorAction SilentlyContinue
+            if ($item) { "$key pv=$($item.pv)" } else { "$key not present" }
+          }
       - name: Build the desktop app
         shell: bash
         run: |
@@ -60,7 +68,10 @@ jobs:
           <iframe id="control-frame" src="/frame"></iframe>
           <script>
           const canary = ${JSON.stringify(canary)};
-          const log = (m) => fetch('/log?m=' + encodeURIComponent(m)).catch(() => {});
+          const beacon = (m) => { new Image().src = '/log?m=' + encodeURIComponent('img:' + m); };
+          const log = (m) => { beacon(m); return fetch('/log?m=' + encodeURIComponent(m)).catch(() => { beacon('fetch-failed:' + m); }); };
+          beacon('script-start');
+          window.addEventListener('error', (e) => beacon('error:' + e.message));
           const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
           const attempt = async (name, fn) => {
             try { await fn(); log('attempted:' + name); } catch (e) { log('attempted:' + name + ':threw'); }
@@ -115,6 +126,7 @@ jobs:
           http.createServer((req, res) => {
             const url = new URL(req.url, 'http://x');
             const h = req.headers;
+            fs.appendFileSync(out + '/requests.log', `${req.method} ${url.pathname} site=${h['sec-fetch-site']} mode=${h['sec-fetch-mode']} dest=${h['sec-fetch-dest']}\n`);
             if (url.pathname === '/app/bootstrap') {
               fs.appendFileSync(out + '/bootstrap.log',
                 `site=${h['sec-fetch-site']} mode=${h['sec-fetch-mode']} dest=${h['sec-fetch-dest']} user=${h['sec-fetch-user']}\n`);
@@ -147,6 +159,41 @@ jobs:
           : > nav-out/canary.log
           : > nav-out/page.log
           : > nav-out/bootstrap.log
+          : > nav-out/requests.log
+          cat > "$RUNNER_TEMP/windows.ps1" <<'PS'
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          using System.Text;
+          public static class WindowList {
+            delegate bool EnumProc(IntPtr hwnd, IntPtr lparam);
+            [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr lparam);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+            [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
+            [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+            [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+            public static List<string> For(HashSet<uint> pids) {
+              var found = new List<string>();
+              EnumWindows((hwnd, l) => {
+                uint pid; GetWindowThreadProcessId(hwnd, out pid);
+                if (!pids.Contains(pid)) return true;
+                var text = new StringBuilder(256); GetWindowText(hwnd, text, 256);
+                RECT r; GetWindowRect(hwnd, out r);
+                found.Add(string.Format("pid={0} hwnd=0x{1:x} visible={2} title='{3}' rect={4},{5},{6},{7}", pid, hwnd.ToInt64(), IsWindowVisible(hwnd), text, r.Left, r.Top, r.Right, r.Bottom));
+                return true;
+              }, IntPtr.Zero);
+              return found;
+            }
+          }
+          "@
+          $procs = Get-Process | Where-Object { $_.ProcessName -match 'desktop|msedgewebview2' }
+          $procs | ForEach-Object { "process $($_.ProcessName) pid=$($_.Id)" }
+          $pids = New-Object 'System.Collections.Generic.HashSet[uint32]'
+          $procs | ForEach-Object { [void]$pids.Add([uint32]$_.Id) }
+          [WindowList]::For($pids) | ForEach-Object { "window $_" }
+          PS
           node "$RUNNER_TEMP/servers.mjs" "$PWD/nav-out" > nav-out/servers.log 2>&1 &
           SERVERS_PID=$!
           node -e "setTimeout(() => {}, 2000)"
@@ -161,6 +208,7 @@ jobs:
             node -e "setTimeout(() => {}, 1000)"
           done
           node -e "setTimeout(() => {}, 2000)"
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$RUNNER_TEMP/windows.ps1")" > nav-out/windows.log 2>&1 || true
           alive=1
           tasklist //FI "IMAGENAME eq desktop.exe" | grep -qi desktop.exe || alive=0
           taskkill //F //T //IM desktop.exe || true
@@ -168,6 +216,9 @@ jobs:
           taskkill //F //T //PID "$SERVERS_PID" || true
           taskkill //F //IM node.exe || true
           echo "window log:"; cat nav-out/window.log
+          echo "process and window list:"; cat nav-out/windows.log
+          echo "page server requests:"; cat nav-out/requests.log
+          echo "server log:"; cat nav-out/servers.log
           echo "page log:"; cat nav-out/page.log
           echo "bootstrap request:"; cat nav-out/bootstrap.log
           echo "canary log:"; cat nav-out/canary.log

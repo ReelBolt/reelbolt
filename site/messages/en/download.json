@@ -1,7 +1,7 @@
 {
   "page": {
     "title": "Download ReelBolt",
-    "introAvailable": "Get the command line and the desktop runner straight from the public ReelBolt releases on GitHub, for Windows and Linux. The command line also comes for macOS.",
+    "introAvailable": "Get the command line and the desktop runner straight from the public ReelBolt releases on GitHub. The first public release has the command line for macOS, Linux and Windows, the local engine for Linux only, and the runner for Linux and Windows. The Windows runner is the compute runner only. The engine and runner releases do not exist until they are published, and the existing 0.6.0 releases have no cosign signature, so install the next version.",
     "introSoon": "The command line and the desktop runner will be downloadable here. Nothing is published yet.",
     "cta": {
       "title": "Not sure which one you need?",
@@ -22,7 +22,9 @@
     "installLinux": "Linux and macOS",
     "installWindows": "Windows (PowerShell)",
     "docs": "Command line install guide",
-    "missing": "No command line release is published yet."
+    "missing": "No command line release is published yet.",
+    "releases": "All command line releases on GitHub",
+    "engine": "Local engine releases (reelbolt-engine, Linux only)"
   },
   "runner": {
     "title": "Desktop runner",
@@ -30,7 +32,8 @@
     "docsLinux": "Install on Linux",
     "docsWindows": "Install on Windows",
     "about": "About the runner",
-    "missing": "No runner release is published yet."
+    "missing": "No runner release is published yet.",
+    "releases": "All runner releases on GitHub"
   },
   "os": {
     "windows": "Windows",
@@ -57,7 +60,7 @@
   "fileMeta": "{arch} · {format} · {size}",
   "releasePage": "Release page on GitHub",
   "checksums": "Checksums (SHA256SUMS)",
-  "signature": "Signature (SHA256SUMS.sig)",
+  "signature": "Signature (SHA256SUMS.sigstore.bundle)",
   "copySha": "Copy SHA-256 for {name}",
   "copyCmd": "Copy install command: {label}",
   "sha": "SHA-256 {sha}",
@@ -65,8 +68,9 @@
   "notes": {
     "title": "Good to know",
     "alpha": "ReelBolt is in public alpha. Expect rough edges, and tell us what you hit.",
-    "unsigned": "The Windows files are not code-signed yet, so Windows SmartScreen will warn when you run one. Check the SHA-256 of the file against the one shown here before you continue.",
-    "noUpdate": "The runner does not update itself yet. To move to a newer version, download it here and install it over the old one.",
-    "verify": "Every file is published on GitHub by ReelBolt. Compare its SHA-256 with the one listed here after you download it."
+    "unsigned": "The Windows files are not code-signed, so Windows SmartScreen shows \"Windows protected your PC\" when you run one. Verify the download first (see below), then choose More info and Run anyway.",
+    "verify": "Verify a download: put SHA256SUMS and SHA256SUMS.sigstore.bundle from the release next to your file, then run the commands below. The signature is made by ReelBolt's public build on GitHub. cosign is a free program from Sigstore.",
+    "tags": "Each program has its own release tags (cli/v, engine/v and runner/v), so each has its own newest release. The links on each card open the filtered list for that program.",
+    "verifyShows": "Verified OK means the list is ReelBolt's. sha256sum then prints OK for each file you downloaded. Use IDENTITY_CLI for the command line, IDENTITY_ENGINE for the engine and IDENTITY_RUNNER for the runner. Replace X.Y.Z with the version you downloaded."
   }
 }

@@ -9,9 +9,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $Repo = 'ReelBolt/reelbolt'
-$Signer = 'release@reelbolt.ai'
-$Namespace = 'reelbolt-release'
-$PublicKey = 'release@reelbolt.ai namespaces="reelbolt-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPm+Wac8Fj6ql5JxU6jqFuR1qJgh9X8HjU13UCo1Neci'
+$OidcIssuer = 'https://token.actions.githubusercontent.com'
 $ReleasesApi = if ($env:REELBOLT_RELEASES_API) { $env:REELBOLT_RELEASES_API } else { "https://api.github.com/repos/$Repo/releases?per_page=100" }
 $ReleaseBase = $env:REELBOLT_RELEASE_BASE
 if ($env:REELBOLT_INSECURE_SKIP_SIGNATURE -eq '1') { $InsecureSkipSignature = [switch]::new($true) }
@@ -93,8 +91,8 @@ $archive = "reelbolt_${Version}_windows_amd64.zip"
 
 Write-Host "reelbolt $Version (windows/amd64)"
 Write-Host 'This will:'
-Write-Host "  1. download SHA256SUMS and SHA256SUMS.sig from $ReleaseBase"
-Write-Host '  2. verify the signature of SHA256SUMS with ssh-keygen against the pinned release key'
+Write-Host "  1. download SHA256SUMS from $ReleaseBase"
+Write-Host '  2. verify its cosign signature (SHA256SUMS.sigstore.bundle)'
 Write-Host "  3. download $archive and check its SHA-256 against SHA256SUMS"
 Write-Host "  4. install reelbolt.exe into $InstallDir and add it to your user PATH"
 
@@ -104,39 +102,22 @@ try {
   $sumsPath = Join-Path $work 'SHA256SUMS'
   Save-File (Join-Location $ReleaseBase 'SHA256SUMS') $sumsPath
 
-  $sigPath = Join-Path $work 'SHA256SUMS.sig'
-
+  $cosign = Get-Command cosign -ErrorAction SilentlyContinue
   if ($InsecureSkipSignature) {
-    Write-Warning 'InsecureSkipSignature is set. The signature was NOT verified; only the SHA-256 was checked.'
+    Write-Warning 'InsecureSkipSignature is set. The cosign signature was NOT verified; only the SHA-256 was checked.'
+  } elseif (-not $cosign) {
+    throw 'cosign is required to verify the release signature but is not installed; install it from https://docs.sigstore.dev/cosign/installation/ or, knowingly, pass -InsecureSkipSignature to check only the SHA-256; nothing was installed'
   } else {
-    Save-File (Join-Location $ReleaseBase 'SHA256SUMS.sig') $sigPath
-    $allowedPath = Join-Path $work 'allowed_signers'
-    $keyLine = $PublicKey
-    if ((-not (Test-Remote $ReleaseBase)) -and $env:REELBOLT_TEST_ALLOWED_SIGNERS) {
-      $keyLine = [System.IO.File]::ReadAllText($env:REELBOLT_TEST_ALLOWED_SIGNERS).Trim()
-    }
-    if (($keyLine -notmatch 'ssh-ed25519 ') -or ($keyLine -match 'PLACEHOLDER_REPLACE_WITH_RELEASE_PUBLIC_KEY')) {
-      throw 'this build of the installer has no signing key; nothing was installed'
-    }
-    $sshKeygen = Get-Command ssh-keygen -ErrorAction SilentlyContinue
-    if (-not $sshKeygen) { throw 'ssh-keygen is required to verify the release signature (Windows 10 and later: Settings, Optional features, OpenSSH Client); nothing was installed' }
-    [System.IO.File]::WriteAllText($allowedPath, $keyLine + "`n")
-    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-    $startInfo.FileName = $sshKeygen.Source
-    $startInfo.Arguments = "-Y verify -f `"$allowedPath`" -I $Signer -n $Namespace -s `"$sigPath`""
-    $startInfo.UseShellExecute = $false
-    $startInfo.RedirectStandardInput = $true
-    $startInfo.RedirectStandardOutput = $true
-    $startInfo.RedirectStandardError = $true
-    $verify = [System.Diagnostics.Process]::Start($startInfo)
-    $sumsBytes = [System.IO.File]::ReadAllBytes($sumsPath)
-    $verify.StandardInput.BaseStream.Write($sumsBytes, 0, $sumsBytes.Length)
-    $verify.StandardInput.Close()
-    $verify.StandardOutput.ReadToEnd() | Out-Null
-    $verify.StandardError.ReadToEnd() | Out-Null
-    $verify.WaitForExit()
-    if ($verify.ExitCode -ne 0) { throw 'the signature of SHA256SUMS does not verify; nothing was installed' }
-    Write-Host 'Signature verified.'
+    $bundlePath = Join-Path $work 'SHA256SUMS.sigstore.bundle'
+    Save-File (Join-Location $ReleaseBase 'SHA256SUMS.sigstore.bundle') $bundlePath
+    $identity = '^https://github\.com/' + $Repo + '/\.github/workflows/cli-release\.yml@refs/tags/' + [regex]::Escape($tag) + '$'
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    & $cosign.Source verify-blob --bundle $bundlePath --certificate-identity-regexp $identity --certificate-oidc-issuer $OidcIssuer --certificate-github-workflow-repository $Repo --certificate-github-workflow-trigger push $sumsPath *> $null
+    $cosignExit = $LASTEXITCODE
+    $ErrorActionPreference = $previousPreference
+    if ($cosignExit -ne 0) { throw 'the cosign signature of SHA256SUMS does not verify; nothing was installed' }
+    Write-Host 'Cosign signature verified.'
   }
 
   $zipPath = Join-Path $work $archive

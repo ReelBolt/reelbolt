@@ -170,3 +170,27 @@ func TestUserDataFolderIsPrivateToTheUserAndNotTemp(t *testing.T) {
 		t.Fatalf("%q is under the shared temp dir", dir)
 	}
 }
+
+func TestPolicyExplainsEveryVerdict(t *testing.T) {
+	policy, err := newEditorPolicy(testTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name   string
+		event  navEvent
+		cancel bool
+		reason string
+	}{
+		{"redirect target of the started navigation", navEvent{Kind: navTopLevel, URI: "http://127.0.0.1:4100/app/editor/local/"}, false, "same_origin"},
+		{"foreign redirect", navEvent{Kind: navTopLevel, URI: "http://127.0.0.1:4200/hit"}, true, "foreign_origin"},
+		{"unreadable", navEvent{Kind: navFrame, URIErr: errors.New("no uri")}, true, "unreadable_uri"},
+		{"new window", navEvent{Kind: navNewWindow}, false, "new_window_blocked"},
+	}
+	for _, c := range cases {
+		verdict, reason := policy.explain(c.event)
+		if verdict.Cancel != c.cancel || reason != c.reason {
+			t.Errorf("%s: got %+v %q", c.name, verdict, reason)
+		}
+	}
+}

@@ -1,7 +1,11 @@
 package update
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -79,5 +83,69 @@ func writeStaged(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func underUnsignedPolicy(t *testing.T) {
+	t.Helper()
+	old := authenticodePolicy
+	t.Cleanup(func() { authenticodePolicy = old })
+	authenticodePolicy = PolicyUnsignedRelease
+}
+
+func TestReleaseBuildWithUnsignedPolicyTakesTheSkipPath(t *testing.T) {
+	if !releaseBuild {
+		t.Skip("the skip only exists in a release build")
+	}
+	skipOnWindows(t)
+	underUnsignedPolicy(t)
+	dir := t.TempDir()
+	target := writeFakeBinary(t, dir, "reelbolt-runner", "v0.0.1")
+	rel := newTestRelease(t, releaseOptions{})
+	var logs []string
+	up := newUpdaterFor(t, rel, target, nil)
+	up.Platform.GOOS = OSWindows
+	up.Log = func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
+	d := decisionFor(rel)
+	d.Artifact.OS = OSWindows
+	d.Artifact.Format = FormatExe
+	staged := dir + "/staged.exe"
+	writeStaged(t, staged, string(rel.Artifact))
+	out, err := up.Apply(context.Background(), staged, d)
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if !out.AuthenticodeSkipped {
+		t.Fatal("the outcome does not report the Authenticode skip")
+	}
+	if !strings.Contains(strings.Join(logs, "\n"), AuthenticodeSkippedNotice) {
+		t.Fatalf("the skip was not logged: %q", logs)
+	}
+	if got, _ := os.ReadFile(target); string(got) != string(rel.Artifact) {
+		t.Fatalf("the verified artifact was not applied, binary is %q", got)
+	}
+}
+
+func TestUnsignedPolicyRefusesABadManifestSignature(t *testing.T) {
+	underUnsignedPolicy(t)
+	_, raw, sig, keys := signedFixture(t)
+	_, _, _, otherKeys := signedFixture(t)
+	if _, err := VerifyManifest(raw, sig, otherKeys); !errors.Is(err, ErrSignature) {
+		t.Fatalf("a manifest signed by a foreign key produced %v, want ErrSignature", err)
+	}
+	tampered := append([]byte(nil), raw...)
+	tampered[10] = '9'
+	if _, err := VerifyManifest(tampered, sig, keys); !errors.Is(err, ErrSignature) {
+		t.Fatalf("a tampered manifest produced %v, want ErrSignature", err)
+	}
+}
+
+func TestUnsignedPolicyRefusesABadSHA256(t *testing.T) {
+	underUnsignedPolicy(t)
+	rel := newTestRelease(t, releaseOptions{})
+	staged := t.TempDir() + "/staged.exe"
+	writeStaged(t, staged, "not the signed bytes")
+	if err := VerifyArtifactFile(staged, rel.Manifest.Artifacts[0]); !errors.Is(err, ErrDigest) {
+		t.Fatalf("an artifact with the wrong SHA-256 produced %v, want ErrDigest", err)
 	}
 }
