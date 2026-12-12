@@ -165,9 +165,11 @@ omits "Open editor" and the window process refuses `-editor-window` with
   `--webrtc-ip-handling-policy=disable_non_proxied_udp` and `--enforce-webrtc-ip-permission-check`.
   With the proxy being a closed port, no UDP route exists. This relies on Chromium honouring those
   switches in WebView2 and is checked only by the argument test, not on a runtime.
-- Permissions and downloads: `PermissionRequested` allows the microphone only when the requesting
-  address passes `ui.NavigationAllowed` for the engine origin (the voiceover recorder) and denies
-  every other kind and origin (camera, geolocation, notifications, clipboard, sensors).
+- Permissions and downloads: for a microphone request whose
+  requesting address passes `ui.NavigationAllowed` for the engine origin (the voiceover recorder),
+  `PermissionRequested` leaves the state at its default, so WebView2 asks the user; the host never
+  sets "allow". Every other kind and origin (camera, geolocation, notifications, clipboard,
+  sensors) is denied.
   `DownloadStarting` (on `ICoreWebView2_4`) reads the download address from the download operation
   and lets the download continue only if it is on the engine origin or is a `blob:` of the engine
   origin (film and output downloads); every other download, including `data:`, is cancelled and

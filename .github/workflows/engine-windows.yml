@@ -40,9 +40,9 @@ jobs:
         shell: bash
         working-directory: inference
         run: |
-          for project in Core Host Local; do
-            dotnet restore "tests/ReelBolt.Engine.$project.Tests"
-            dotnet build "tests/ReelBolt.Engine.$project.Tests" -c Release --no-restore
+          for project in Engine.Core Engine.Host Engine.Local WorkflowEngine; do
+            dotnet restore "tests/ReelBolt.$project.Tests"
+            dotnet build "tests/ReelBolt.$project.Tests" -c Release --no-restore
           done
 
       - name: Install pinned ffmpeg and ffprobe
@@ -54,7 +54,7 @@ jobs:
         working-directory: inference
         run: |
           dotnet publish src/ReelBolt.Engine.Host/ReelBolt.Engine.Host.csproj -c Release -r win-x64 -o "$RUNNER_TEMP/engine"
-          echo "ENGINE_EXE=$RUNNER_TEMP\\engine\\reelbolt-engine.exe" >> "$GITHUB_ENV"
+          printf '%s\n' "ENGINE_EXE=$RUNNER_TEMP\\engine\\reelbolt-engine.exe" >> "$GITHUB_ENV"
 
       - name: Engine version
         shell: pwsh
@@ -117,6 +117,20 @@ jobs:
         shell: pwsh
         working-directory: inference
         run: ../infra/scripts/windows/run-dotnet-tests.ps1 -Project tests/ReelBolt.Engine.Local.Tests -Name local
+
+      - name: Tests · Engine protocol conformance through the published binary
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: inference
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP 'ffmpeg-private'
+          New-Item -ItemType Directory -Force -Path $tools | Out-Null
+          icacls $tools /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
+          if ($LASTEXITCODE -ne 0) { throw "icacls exited $LASTEXITCODE" }
+          Copy-Item $env:ENGINE_FFMPEG, $env:ENGINE_FFPROBE -Destination $tools
+          $env:PATH = $tools + ';' + $env:PATH
+          $env:REELBOLT_ENGINE_EXE = $env:ENGINE_EXE
+          ../infra/scripts/windows/run-dotnet-tests.ps1 -Project tests/ReelBolt.WorkflowEngine.Tests -Name conformance -Filter 'FullyQualifiedName~EngineProtocolConformanceTests'
 
       - name: Go · cli engine package
         if: ${{ !cancelled() }}

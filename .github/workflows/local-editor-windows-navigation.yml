@@ -266,7 +266,7 @@ jobs:
           if ! grep -q '^loaded$\|^img:script-start$' nav-out/page.log; then
             pagefail "the page did not run: it reported nothing, so the blocked-attempt lockdown is unproven"
           else
-            for item in loaded rendered:true same-origin-frame-loaded done still-here:true; do
+            for item in loaded rendered:true same-origin-frame-loaded "done" still-here:true; do
               if ! grep -q "^$item\$" nav-out/page.log; then pagefail "the page did not report $item"; fi
             done
             for item in attempted:popup attempted:popup-noopener attempted:foreign-iframe attempted:foreign-image attempted:foreign-fetch attempted:link-click attempted:link-click-blank attempted:form-post attempted:form-post-blank attempted:top-level-navigation attempted:server-redirect; do

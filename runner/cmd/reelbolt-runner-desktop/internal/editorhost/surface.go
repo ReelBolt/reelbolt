@@ -107,7 +107,7 @@ func (p editorPolicy) explain(ev navEvent) (navVerdict, string) {
 	}
 	if ev.Kind == navPermission {
 		if ev.URIErr == nil && ev.Permission == permissionMicrophone && ui.NavigationAllowed(p.origin, ev.URI) {
-			return navVerdict{}, "microphone_engine_origin"
+			return navVerdict{}, "microphone_ask_user"
 		}
 		return navVerdict{Cancel: true}, "denied"
 	}

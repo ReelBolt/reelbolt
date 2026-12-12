@@ -187,7 +187,7 @@ func TestPolicyExplainsEveryVerdict(t *testing.T) {
 		{"unreadable", navEvent{Kind: navFrame, URIErr: errors.New("no uri")}, true, "unreadable_uri"},
 		{"new window", navEvent{Kind: navNewWindow}, false, "new_window_blocked"},
 		{"permission prompt", navEvent{Kind: navPermission, URI: "http://127.0.0.1:4100/"}, true, "denied"},
-		{"microphone for the engine origin", navEvent{Kind: navPermission, URI: "http://127.0.0.1:4100/app/editor/local/", Permission: permissionMicrophone}, false, "microphone_engine_origin"},
+		{"microphone for the engine origin", navEvent{Kind: navPermission, URI: "http://127.0.0.1:4100/app/editor/local/", Permission: permissionMicrophone}, false, "microphone_ask_user"},
 		{"microphone for another origin", navEvent{Kind: navPermission, URI: "http://127.0.0.1:4200/", Permission: permissionMicrophone}, true, "denied"},
 		{"camera for the engine origin", navEvent{Kind: navPermission, URI: "http://127.0.0.1:4100/", Permission: 2}, true, "denied"},
 		{"unreadable permission origin", navEvent{Kind: navPermission, URIErr: errors.New("no uri"), Permission: permissionMicrophone}, true, "denied"},

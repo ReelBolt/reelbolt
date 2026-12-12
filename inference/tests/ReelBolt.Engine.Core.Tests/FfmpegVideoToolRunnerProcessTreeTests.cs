@@ -19,6 +19,35 @@ public sealed class FfmpegVideoToolRunnerProcessTreeTests
         }
     }
 
+    private sealed class NotWindowsFactAttribute : FactAttribute
+    {
+        public NotWindowsFactAttribute()
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Skip = "A job object exists on Windows only.";
+            }
+        }
+    }
+
+    private static async Task<bool> SeenWhileAsync(Task run, string childName)
+    {
+        var seen = false;
+        while (!run.IsCompleted)
+        {
+            var running = Process.GetProcessesByName(childName);
+            seen |= running.Length > 0;
+            foreach (var process in running)
+            {
+                process.Dispose();
+            }
+
+            await Task.Delay(20);
+        }
+
+        return seen;
+    }
+
     private static (string Tool, string ChildName) FakeTool(Func<string, string> script)
     {
         var childName = $"hung-{Guid.NewGuid():N}";
@@ -77,14 +106,9 @@ public sealed class FfmpegVideoToolRunnerProcessTreeTests
         result.TimedOut.Should().BeTrue();
     }
 
-    [Fact]
+    [NotWindowsFact]
     public void A_job_is_not_made_off_windows()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         using var process = Process.Start("sleep", "1")!;
 
         ProcessTreeJob.Attach(process).Should().BeNull();
@@ -105,10 +129,13 @@ public sealed class FfmpegVideoToolRunnerProcessTreeTests
     [WindowsFact]
     public async Task A_grandchild_that_outlives_its_exited_parent_dies_with_the_run()
     {
-        var (tool, childName) = FakeTool(child => $"start \"\" /B \"{child}\" -n 120 127.0.0.1 >nul 2>&1");
+        var (tool, childName) = FakeTool(child => $"start \"\" /B \"{child}\" -n 120 127.0.0.1 >nul 2>&1\r\nping -n 3 127.0.0.1 >nul");
 
-        var result = await RunnerFor(tool).RunFfmpegAsync(["-version"], TimeSpan.FromSeconds(20), CancellationToken.None);
+        var run = RunnerFor(tool).RunFfmpegAsync(["-version"], TimeSpan.FromSeconds(20), CancellationToken.None);
+        var seen = await SeenWhileAsync(run, childName);
+        var result = await run;
 
+        seen.Should().BeTrue("the grandchild must have started before it is checked for being killed");
         result.TimedOut.Should().BeFalse();
         (await GoneAsync(childName)).Should().BeTrue();
     }

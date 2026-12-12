@@ -14,14 +14,17 @@ func browserArguments(origin string) (string, error) {
 	if err != nil || u.Host == "" {
 		return "", errBadOrigin
 	}
+	disabledFeatures := []string{
+		"NetworkPrediction", "PrefetchProxy", "SpeculationRulesPrefetch", "NoStatePrefetch",
+		"OptimizationHints", "Translate", "WebRtcHideLocalIpsWithMdns", "WebRtcUseGpuMemoryBufferVideoFrames",
+	}
 	return strings.Join([]string{
 		"--proxy-server=" + blackholeProxy,
 		"--proxy-bypass-list=<-loopback>;" + u.Host,
-		"--disable-features=NetworkPrediction,PrefetchProxy,SpeculationRulesPrefetch,NoStatePrefetch,OptimizationHints,Translate",
+		"--disable-features=" + strings.Join(disabledFeatures, ","),
 		"--no-pings",
 		"--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
 		"--webrtc-ip-handling-policy=disable_non_proxied_udp",
-		"--disable-features=WebRtcHideLocalIpsWithMdns,WebRtcUseGpuMemoryBufferVideoFrames",
 		"--enforce-webrtc-ip-permission-check",
 		"--dns-prefetch-disable",
 	}, " "), nil

@@ -15,6 +15,14 @@ func TestBrowserArgumentsBlackholeEverythingButTheEditorOrigin(t *testing.T) {
 			t.Errorf("missing %q in %q", want, args)
 		}
 	}
+	if n := strings.Count(args, "--disable-features="); n != 1 {
+		t.Errorf("--disable-features appears %d times in %q; Chromium keeps only one", n, args)
+	}
+	for _, feature := range []string{"NetworkPrediction", "SpeculationRulesPrefetch", "WebRtcHideLocalIpsWithMdns", "WebRtcUseGpuMemoryBufferVideoFrames"} {
+		if !strings.Contains(args, feature) {
+			t.Errorf("feature %q is not disabled in %q", feature, args)
+		}
+	}
 	if _, err := browserArguments("nothing"); err == nil {
 		t.Fatal("accepted an origin without a host")
 	}

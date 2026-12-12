@@ -664,16 +664,14 @@ func (p *permissionHandler) PermissionRequested(_ *com.ICoreWebView2, args *com.
 		uriErr = kindErr
 	}
 	verdict := p.decide(navEvent{Kind: navPermission, URI: uri, URIErr: uriErr, Permission: uint32(kind)})
-	state := com.COREWEBVIEW2_PERMISSION_STATE(com.COREWEBVIEW2_PERMISSION_STATE_ALLOW)
-	outcome := "permission_allowed"
-	if verdict.Cancel {
-		state = com.COREWEBVIEW2_PERMISSION_STATE(com.COREWEBVIEW2_PERMISSION_STATE_DENY)
-		outcome = "permission_denied"
+	if !verdict.Cancel {
+		stage("permission_left_to_user", "kind=%d origin=%s", kind, originOf(uri))
+		return 0
 	}
-	err := args.PutState(state)
-	stage(outcome, "kind=%d origin=%s hresult=%s err=%v", kind, originOf(uri), hexResult(err), err)
+	err := args.PutState(com.COREWEBVIEW2_PERMISSION_STATE(com.COREWEBVIEW2_PERMISSION_STATE_DENY))
+	stage("permission_denied", "kind=%d origin=%s hresult=%s err=%v", kind, originOf(uri), hexResult(err), err)
 	if err != nil {
-		p.host.abort(fmt.Errorf("editor_window_event_failed: permission_requested %s: %w", outcome, err))
+		p.host.abort(fmt.Errorf("editor_window_event_failed: permission_requested deny: %w", err))
 	}
 	return 0
 }

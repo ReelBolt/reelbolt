@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -21,6 +22,11 @@ internal abstract class ScratchRootClaim : IDisposable
     {
         if (OperatingSystem.IsWindows())
         {
+            if (!SupportsWindows(RuntimeInformation.OSArchitecture, RuntimeInformation.ProcessArchitecture))
+            {
+                throw ScratchErrors.Refuse(EngineErrorNames.PlatformNotSupported, "the engine supports Windows on x64 only");
+            }
+
             return WindowsScratchRootClaim.AcquireAt(root);
         }
 
@@ -32,6 +38,9 @@ internal abstract class ScratchRootClaim : IDisposable
         AncestorTrust.Check(root);
         return PathScratchRootClaim.AcquireAt(root);
     }
+
+    public static bool SupportsWindows(Architecture operatingSystem, Architecture process) =>
+        operatingSystem == Architecture.X64 && process == Architecture.X64;
 
     public abstract void EnsureIntact();
 
