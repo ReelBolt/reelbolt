@@ -8,6 +8,7 @@
 // committed: only its .gitkeep, so a checkout that has never run this still
 // compiles and says so in the window.
 import { cpSync, existsSync, rmSync } from "node:fs";
+import process from "node:process";
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +21,22 @@ if (!existsSync(join(frontend, "package.json"))) {
   process.exit(1);
 }
 
-execFileSync("npm", ["run", "build"], { cwd: frontend, stdio: "inherit" });
+// Node refuses to spawn npm.cmd without a shell, and a shell is not needed:
+// run npm's own entry script with this node. The arguments are fixed.
+function npmCommand(args) {
+  if (process.platform !== "win32") {
+    return { file: "npm", args };
+  }
+  const cli = join(dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
+  if (!existsSync(cli)) {
+    console.error("BUILD_NPM_NOT_FOUND: npm-cli.js is not next to node at " + cli);
+    process.exit(1);
+  }
+  return { file: process.execPath, args: [cli, ...args] };
+}
+
+const npm = npmCommand(["run", "build"]);
+execFileSync(npm.file, npm.args, { cwd: frontend, stdio: "inherit" });
 
 const from = join(frontend, "dist");
 const to = join(here, "dist");
