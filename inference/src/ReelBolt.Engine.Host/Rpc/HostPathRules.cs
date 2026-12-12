@@ -29,8 +29,8 @@ internal static partial class HostPathRules
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (!string.IsNullOrEmpty(home))
         {
-            var normalizedHome = Comparable(home).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            var comparableRoot = Comparable(trimmed).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var normalizedHome = Comparable(field, home).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var comparableRoot = Comparable(field, trimmed).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             if (WindowsPaths.IsSame(comparableRoot, normalizedHome, WindowsPaths.HostComparison)
                 || WindowsPaths.IsUnder(comparableRoot, normalizedHome, WindowsPaths.HostComparison))
             {
@@ -266,8 +266,8 @@ internal static partial class HostPathRules
         return OperatingSystem.IsWindows() ? WindowsPaths.StripExtendedPrefix(path) : path;
     }
 
-    private static string Comparable(string path) =>
-        OperatingSystem.IsWindows() ? ResolvedPath.TryOf(path) ?? path : path;
+    private static string Comparable(string field, string path) =>
+        !OperatingSystem.IsWindows() ? path : ResolvedPath.TryOf(path) ?? throw Refuse(field, "could not be resolved to its real path");
 
     private static bool IsRegularFile(string path)
     {

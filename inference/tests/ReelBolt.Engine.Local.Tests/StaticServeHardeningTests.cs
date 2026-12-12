@@ -234,15 +234,10 @@ public sealed class StaticServeHardeningTests : IAsyncLifetime
 
     [Theory]
     [InlineData("été", "/app/%C3%A9t%C3%A9/")]
-    [InlineData("a\u0001b", "/app/a%01b/")]
     [InlineData("sp ace", "/app/sp%20ace/")]
     public async Task The_redirect_location_is_percent_encoded_and_never_a_server_error(string folder, string expected)
     {
-        if (!FixturePaths.CanExist(folder))
-        {
-            return;
-        }
-
+        // Given a folder whose name is not plain ASCII
         Directory.CreateDirectory(Path.Combine(_ui, folder));
 
         // When asking for it without the trailing slash
@@ -253,6 +248,20 @@ public sealed class StaticServeHardeningTests : IAsyncLifetime
         var location = head.Split("\r\n").Single(line => line.StartsWith("Location:", StringComparison.OrdinalIgnoreCase))["Location:".Length..].Trim();
         location.Should().Be(expected);
         location.All(c => c is >= ' ' and < '\u007f').Should().BeTrue();
+    }
+
+    [LinuxOnlyFact]
+    public async Task A_control_character_in_a_folder_name_is_percent_encoded_in_the_redirect()
+    {
+        // Given a folder whose name holds a control character
+        Directory.CreateDirectory(Path.Combine(_ui, "a\u0001b"));
+
+        // When asking for it without the trailing slash
+        var (status, head) = await Raw($"GET /app/{Uri.EscapeDataString("a\u0001b")} HTTP/1.1\r\nHost: 127.0.0.1:{Port}\r\nCookie: {Cookie}\r\nConnection: close\r\n\r\n");
+
+        // Then the 308 carries an ASCII-only encoded Location
+        status.Should().Be(308);
+        head.Split("\r\n").Single(line => line.StartsWith("Location:", StringComparison.OrdinalIgnoreCase))["Location:".Length..].Trim().Should().Be("/app/a%01b/");
     }
 
     [Fact]

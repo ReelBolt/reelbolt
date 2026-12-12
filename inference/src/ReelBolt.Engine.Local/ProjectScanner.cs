@@ -176,19 +176,13 @@ public sealed class ProjectScanner
         return new FileRecord(id, projectId, rel, size, mtime, sha, kind, probeJson, state, DateTimeOffset.UtcNow);
     }
 
+    internal static bool IsOpaqueReparsePoint(string? linkTarget, FileAttributes attributes) =>
+        linkTarget is null && attributes.HasFlag(FileAttributes.ReparsePoint);
+
     internal static HashSet<string> CaseDuplicates(IEnumerable<string> orderedNames)
     {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var duplicates = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var name in orderedNames)
-        {
-            if (!seen.Add(name))
-            {
-                duplicates.Add(name);
-            }
-        }
-
-        return duplicates;
+        var groups = orderedNames.GroupBy(name => name, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1);
+        return new HashSet<string>(groups.SelectMany(group => group), StringComparer.Ordinal);
     }
 
     internal static void Enumerate(string projectFolder, string directory, List<RefusedPath> refused, List<string> discovered, bool caseInsensitive)
@@ -216,7 +210,7 @@ public sealed class ProjectScanner
                 refused.Add(new RefusedPath(rel, LocalErrorCodes.NotRegularFile));
                 continue;
             }
-            if (entry.LinkTarget is null && entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            if (IsOpaqueReparsePoint(entry.LinkTarget, entry.Attributes))
             {
                 refused.Add(new RefusedPath(rel, LocalErrorCodes.NotRegularFile));
                 continue;

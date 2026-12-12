@@ -23,22 +23,26 @@ public static class ScratchSource
         }
 
         using var input = RegularFile.OpenRead(source) ?? throw new IOException("the media file is not a regular file");
-        try
+        if (RegularFile.PathOf(input) is { } checkedPath)
         {
-            File.CreateSymbolicLink(destination, Path.GetFullPath(source));
-            return ScratchPlacement.Symlink;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
+            try
+            {
+                File.CreateSymbolicLink(destination, checkedPath);
+                return ScratchPlacement.Symlink;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
         }
 
+        using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         try
         {
-            using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             input.CopyTo(output);
         }
         catch
         {
+            output.Dispose();
             File.Delete(destination);
             throw;
         }

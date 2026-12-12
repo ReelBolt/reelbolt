@@ -28,6 +28,8 @@ public static class WindowsPaths
     public const string InvalidCharacter = "WINDOWS_INVALID_CHARACTER";
     public const string DotSegmentInExtendedPath = "WINDOWS_DOT_SEGMENT_IN_EXTENDED_PATH";
     public const string Invalid = "WINDOWS_PATH_INVALID";
+    public const string CaseVariantPath = "WINDOWS_CASE_VARIANT_PATH";
+    public const string LinkedRoot = "WINDOWS_LINKED_ROOT";
 
     private const string ExtendedPrefix = @"\\?\";
     private const string NtPrefix = @"\??\";

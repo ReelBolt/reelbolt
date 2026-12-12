@@ -64,6 +64,11 @@ internal sealed partial class OutputPathPolicy(string scratchRoot, string? outpu
         }
 
         var parent = Path.GetDirectoryName(path)!;
+        if (OperatingSystem.IsWindows())
+        {
+            RequireRealRootAndUnlinkedAncestors(root);
+        }
+
         var current = root;
         foreach (var part in Path.GetRelativePath(root, parent).Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries).Where(p => p != "."))
         {
@@ -75,6 +80,31 @@ internal sealed partial class OutputPathPolicy(string scratchRoot, string? outpu
             }
 
             RequireTrustedFolder(current);
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            RequireSameRealFolder(root, parent);
+        }
+    }
+
+    private static void RequireRealRootAndUnlinkedAncestors(string root)
+    {
+        for (var folder = new DirectoryInfo(root); folder is not null; folder = folder.Parent)
+        {
+            if (!folder.Exists || folder.LinkTarget is not null || folder.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                throw Refuse($"must be inside a root with no symbolic link or junction in it or above it ({WindowsPaths.LinkedRoot})");
+            }
+        }
+    }
+
+    private static void RequireSameRealFolder(string root, string parent)
+    {
+        if (ResolvedPath.TryOf(root) is not { } realRoot || ResolvedPath.TryOf(parent) is not { } realParent
+            || !WindowsPaths.IsUnderOrSame(realRoot, realParent, StringComparison.Ordinal))
+        {
+            throw Refuse($"must be inside the root by the folder's real name ({WindowsPaths.CaseVariantPath})");
         }
     }
 
@@ -127,7 +157,7 @@ internal sealed partial class OutputPathPolicy(string scratchRoot, string? outpu
 
     private static bool MoveWithoutReplacing(string temporaryPath, string finalPath)
     {
-        if (MoveFileEx(temporaryPath, finalPath, MoveWriteThrough))
+        if (MoveFileEx(WindowsPaths.ToExtendedForm(temporaryPath), WindowsPaths.ToExtendedForm(finalPath), MoveWriteThrough))
         {
             return true;
         }

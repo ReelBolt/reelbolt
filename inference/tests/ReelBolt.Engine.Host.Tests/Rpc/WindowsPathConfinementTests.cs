@@ -98,10 +98,94 @@ public sealed class WindowsPathConfinementTests : IDisposable
     [WindowsOnlyFact]
     public void Host_paths_refuse_unc_device_and_drive_relative_forms_with_a_named_code()
     {
-        foreach (var path in new[] { @"\\server\share\a.mp4", @"\\.\pipe\x", @"C:a.mp4", @"\\?\UNC\server\share\a.mp4" })
+        var expected = new Dictionary<string, string>
+        {
+            [@"\\server\share\a.mp4"] = "WINDOWS_UNC_PATH_UNSUPPORTED",
+            [@"\\?\UNC\server\share\a.mp4"] = "WINDOWS_UNC_PATH_UNSUPPORTED",
+            [@"\\.\pipe\x"] = "WINDOWS_DEVICE_PATH_UNSUPPORTED",
+            [@"C:a.mp4"] = "WINDOWS_DRIVE_RELATIVE_PATH_UNSUPPORTED",
+            [@"\a.mp4"] = "WINDOWS_ROOT_RELATIVE_PATH_UNSUPPORTED",
+            [@"C:\a\b.mp4:stream"] = "WINDOWS_ALTERNATE_STREAM_UNSUPPORTED",
+        };
+        foreach (var (path, code) in expected)
         {
             var open = () => HostPathRules.MediaInput("input", path);
-            open.Should().Throw<RpcException>().Which.Message.Should().Contain("WINDOWS_");
+            open.Should().Throw<RpcException>().Which.Message.Should().Contain($"({code})");
         }
+    }
+
+    [WindowsOnlyFact]
+    public void The_home_folder_rule_ignores_case()
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+        var refuse = () => HostPathRules.ScratchRoot("scratchRoot", home.ToUpperInvariant());
+
+        refuse.Should().Throw<RpcException>().Which.Message.Should().Contain("home folder");
+    }
+
+    [WindowsOnlyFact]
+    public void An_output_path_longer_than_260_characters_is_validated_and_committed_without_replacing()
+    {
+        var deep = Path.Combine(_root, string.Join('\\', Enumerable.Repeat(new string('d', 40), 7)));
+        Directory.CreateDirectory(@"\\?\" + deep);
+        var policy = new OutputPathPolicy(_root, null);
+        var final = Path.Combine(deep, "out.mp4");
+        policy.Validate(final, ".mp4").Should().Be(final);
+        var temporary = policy.TemporaryNameFor(final);
+        File.WriteAllText(@"\\?\" + temporary, "rendered");
+
+        policy.Commit(temporary, final);
+
+        File.ReadAllText(@"\\?\" + final).Should().Be("rendered");
+        final.Length.Should().BeGreaterThan(260);
+    }
+
+    [WindowsOnlyFact]
+    public void A_root_that_is_itself_a_junction_is_refused()
+    {
+        var real = Path.Combine(_root, "real");
+        Directory.CreateDirectory(real);
+        var junction = Path.Combine(_root, "junctionroot");
+        MakeJunction(junction, real);
+
+        var policy = new OutputPathPolicy(junction, null);
+        var validate = () => policy.Validate(Path.Combine(junction, "out.mp4"), ".mp4");
+
+        validate.Should().Throw<RpcException>().Which.Message.Should().Contain("WINDOWS_LINKED_ROOT");
+    }
+
+    [WindowsOnlyFact]
+    public void A_case_variant_sibling_of_the_root_in_a_case_sensitive_folder_is_refused()
+    {
+        var parent = Path.Combine(_root, "cs");
+        Directory.CreateDirectory(parent);
+        RunFsutil($"file setCaseSensitiveInfo \"{parent}\" enable");
+        var root = Path.Combine(parent, "Root");
+        var variant = Path.Combine(parent, "root");
+        Directory.CreateDirectory(root);
+        Directory.CreateDirectory(variant);
+
+        var policy = new OutputPathPolicy(root, null);
+        var validate = () => policy.Validate(Path.Combine(variant, "out.mp4"), ".mp4");
+
+        validate.Should().Throw<RpcException>().Which.Message.Should().Contain("WINDOWS_CASE_VARIANT_PATH");
+    }
+
+    private static void MakeJunction(string link, string target) =>
+        RunTool("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"");
+
+    private static void RunFsutil(string arguments) => RunTool("fsutil.exe", arguments);
+
+    private static void RunTool(string tool, string arguments)
+    {
+        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(tool, arguments)
+        {
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        })!;
+        process.WaitForExit();
+        process.ExitCode.Should().Be(0);
     }
 }

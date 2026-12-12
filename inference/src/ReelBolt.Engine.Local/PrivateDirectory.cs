@@ -18,26 +18,37 @@ public static class PrivateDirectory
         }
 
         var info = new DirectoryInfo(full);
-        if (info.Exists && (info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint)))
+        if (!info.Exists)
+        {
+            info.Create(OwnerOnlySecurity(user));
+        }
+
+        RequirePrivateAndOwned(info, user);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void RequirePrivateAndOwned(DirectoryInfo info, SecurityIdentifier user)
+    {
+        info.Refresh();
+        if (IsLink(info))
         {
             throw new IOException("the private folder is a link");
         }
 
-        var security = OwnerOnlySecurity(user);
-        if (info.Exists)
-        {
-            info.SetAccessControl(security);
-        }
-        else
-        {
-            info.Create(security);
-        }
-
         if (!IsOwnerOnly(info.GetAccessControl(), user))
         {
-            throw new IOException("the private folder is not restricted to the current user");
+            throw new IOException("the private folder is not owned by the current user and restricted to them");
+        }
+
+        info.Refresh();
+        if (IsLink(info))
+        {
+            throw new IOException("the private folder is a link");
         }
     }
+
+    private static bool IsLink(DirectoryInfo info) =>
+        !info.Exists || info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint);
 
     [SupportedOSPlatform("windows")]
     public static DirectorySecurity OwnerOnlySecurity(SecurityIdentifier user)

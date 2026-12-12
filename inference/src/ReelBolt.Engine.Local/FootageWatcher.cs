@@ -110,6 +110,17 @@ public sealed class FootageWatcher
         _log = log;
     }
 
+    internal int PendingFolderCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _pending.Count;
+            }
+        }
+    }
+
     public const int MaxPendingFolders = 256;
     public static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(30);
 
