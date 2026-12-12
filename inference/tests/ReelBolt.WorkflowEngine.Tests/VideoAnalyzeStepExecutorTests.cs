@@ -160,7 +160,7 @@ public partial class VideoAnalyzeStepExecutorTests
     {
         // Regression test (found by Copilot review): the persisted artifact's OfferedIds must be
         // exactly the ids that survived MaxOutputChars/MaxViewSegments truncation, since
-        // VideoCompileStepExecutor validates a Keep span's ids against this exact list. If the
+        // RunTimelinePlanner validates a Keep span's ids against this exact list. If the
         // full pre-truncation id set were persisted instead, the story-editor agent could
         // reference an id it was never actually shown, defeating the id-anchored contract.
         var shots = Enumerable.Range(0, 500)

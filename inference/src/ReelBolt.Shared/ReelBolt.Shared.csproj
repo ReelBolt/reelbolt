@@ -12,6 +12,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\ReelBolt.Engine.Core\ReelBolt.Engine.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.15" />
     <!-- Overrides the Npgsql 10.0.4 that Npgsql.EntityFrameworkCore.PostgreSQL 10.0.4 declares, so both hosts resolve 11.0.0. EF's own database-create path throws MissingMethodException on it; see Data/PostgresDatabaseBootstrap.cs and docs/database-connections.md "Npgsql 11 with EF provider 10.0.4". -->
     <PackageReference Include="Npgsql" Version="11.0.0" />

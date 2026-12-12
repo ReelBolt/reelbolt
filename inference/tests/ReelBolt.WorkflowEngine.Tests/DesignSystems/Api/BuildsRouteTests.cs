@@ -150,6 +150,71 @@ public sealed class BuildsRouteTests : IDisposable
         _db.WorkflowExecutions.Should().ContainSingle();
     }
 
+    private async Task<Guid> SeedTimelineSourceOnTheBuildWorkflowAsync(Project project)
+    {
+        await new WorkflowTemplateProvisioningService(
+                _db, NullLogger<WorkflowTemplateProvisioningService>.Instance, new ConfigurationBuilder().Build())
+            .CreateFromTemplateAsync(project.Id, WorkflowTemplateCatalog.ProductProfileFromCodeTemplateKey, true, CancellationToken.None);
+        Guid timeline = Guid.NewGuid();
+        ReelBolt.Shared.Editing.EditTimeline document = new(
+            id: timeline, projectId: project.Id, name: "Cut",
+            settings: new ReelBolt.Shared.Editing.EditTimelineSettings(1920, 1080, new ReelBolt.Shared.Editing.Rational(30, 1), 48000, new ReelBolt.Shared.Editing.Rational(1, 1), AspectPolicy.Fit, 0),
+            tracks: [new ReelBolt.Shared.Editing.Track(Guid.NewGuid(), TrackKind.Video, "V1", null, 64, false, true, false, false, null,
+                [new ReelBolt.Shared.Editing.MediaClip(Guid.NewGuid(), "C", 0, 300, new ReelBolt.Shared.Editing.AssetRef(AssetRefKind.ProjectFile, ProjectFileId: Guid.NewGuid()))])],
+            markers: []);
+        _db.EditTimelines.Add(new EditTimelineEntity
+        {
+            Id = timeline,
+            ProjectId = project.Id,
+            Name = "Cut",
+            Revision = 3,
+            DocumentJson = JsonSerializer.Serialize(document, ReelBolt.Shared.Editing.EditTimelineJson.Options)
+        });
+        WorkflowDefinition workflow = _db.WorkflowDefinitions.Single(w => w.ProjectId == project.Id);
+        _db.WorkflowSteps.Add(new WorkflowStep
+        {
+            Id = Guid.NewGuid(),
+            WorkflowDefinitionId = workflow.Id,
+            StepOrder = 90,
+            StepType = ReelBolt.Shared.Data.Models.StepType.VideoAnalyze,
+            VideoAnalyzeConfigJson = "{\"source\":{\"kind\":\"TimelineRange\",\"timelineId\":\"" + timeline + "\",\"timelineInFrame\":0,\"timelineOutFrame\":120}}"
+        });
+        _db.SaveChanges();
+        return timeline;
+    }
+
+    [Fact]
+    public async Task A_timeline_source_in_the_build_workflow_is_refused_while_the_switch_is_off()
+    {
+        Project project = SeedProject(HomeOrg, _ownerId);
+        SeedTemplateAgents();
+        await SeedTimelineSourceOnTheBuildWorkflowAsync(project);
+
+        ActionResult<BuildResponse> response = await Controller(Owner(), Cheapest())
+            .Builds(project.Id, new BuildRequest(AcceptEstimateCredits: 10), CancellationToken.None);
+
+        ObjectResult refused = response.Result.Should().BeAssignableTo<ObjectResult>().Subject;
+        JsonSerializer.Serialize(refused.Value).Should().Contain("TIMELINE_SOURCE_DISABLED");
+        _db.WorkflowExecutions.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_timeline_source_in_the_build_workflow_is_pinned_into_the_run_while_the_switch_is_on()
+    {
+        Project project = SeedProject(HomeOrg, _ownerId);
+        SeedTemplateAgents();
+        Guid timeline = await SeedTimelineSourceOnTheBuildWorkflowAsync(project);
+        IConfiguration on = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["AppsOnTimeline:Enabled"] = "true" }).Build();
+
+        ActionResult<BuildResponse> response = await Controller(Owner(), Cheapest(), on)
+            .Builds(project.Id, new BuildRequest(AcceptEstimateCredits: 10), CancellationToken.None);
+
+        response.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status202Accepted);
+        ReelBolt.Shared.Briefs.RunBriefJson.TryParse(_db.WorkflowExecutions.Single().RunBriefJson)!.TimelinePins
+            .Should().ContainSingle().Which.Should().Be(new ReelBolt.Shared.Briefs.TimelinePin(90, 0, timeline, 3, 0, 120));
+    }
+
     [Fact]
     public async Task Estimate_not_accepted_returns_409_with_the_estimate_and_cap()
     {

@@ -11,6 +11,7 @@ using ReelBolt.Inference.Api.Services.Workflows;
 using ReelBolt.Shared.Auth;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Inference.Api.Agents.Tools;
 
@@ -34,8 +35,8 @@ public sealed record MediaOverlayArg(
 
 /// <summary>
 /// "Show this picture on the video" as assistant and MCP tools: <c>ProposeSetMediaOverlay</c> checks the
-/// project Edit authority, the media file, the target workflow's VideoCompile step and every placement
-/// choice, and prices nothing (a compile is already priced). <c>ApplySetMediaOverlay</c> verifies the
+/// project Edit authority, the media file, the target workflow's render plan step and every placement
+/// choice, and prices nothing (the render is already priced). <c>ApplySetMediaOverlay</c> verifies the
 /// confirmation token against the step as it is stored now and appends the overlay to the step's
 /// <c>mediaOverlays</c> through <see cref="StepConfigSaveValidator"/> and
 /// <see cref="WorkflowStepReplacer"/>, the same path every other workflow save takes. Neither tool starts
@@ -90,7 +91,7 @@ public sealed class AssistantMediaOverlayTools
     {
         ArgumentNullException.ThrowIfNull(context);
         const string shape =
-            " mediaFileId is the project file id of the picture or video (image/* or video/*; find it with ListProjectFiles). workflowId and stepOrder name the VideoCompile step of a workflow in the same project (GetWorkflow shows both). form is \"FullScreen\" (a card filling the frame) or \"Inset\" (a picture-in-picture box, the default); anchor is one of TopLeft, Top, TopRight, Left, Center, Right, BottomLeft, Bottom or BottomRight (default BottomRight); size is Small, Medium or Large (default Medium); startSec and endSec are the moment on the finished film in seconds (both omitted = the whole film); opacity is 0 to 100 (default 100); cardAudio is Keep (the film's sound continues, the default) or Mute (silence under a card); audio is Muted (the default) or Mixed (a video's own sound); audioLevel is Quiet, Balanced (the default) or Prominent. The overlay is appended to the step's mediaOverlays; the compile must render (Mode=Reencode).";
+            " mediaFileId is the project file id of the picture or video (image/* or video/*; find it with ListProjectFiles). workflowId and stepOrder name the render plan step (the ResolveRunTimeline step planning the film) of a workflow in the same project (GetWorkflow shows both). form is \"FullScreen\" (a card filling the frame) or \"Inset\" (a picture-in-picture box, the default); anchor is one of TopLeft, Top, TopRight, Left, Center, Right, BottomLeft, Bottom or BottomRight (default BottomRight); size is Small, Medium or Large (default Medium); startSec and endSec are the moment on the finished film in seconds (both omitted = the whole film); opacity is 0 to 100 (default 100); cardAudio is Keep (the film's sound continues, the default) or Mute (silence under a card); audio is Muted (the default) or Mixed (a video's own sound); audioLevel is Quiet, Balanced (the default) or Prominent. The overlay is appended to the step's mediaOverlays; the compile must render (Mode=Reencode).";
         return new List<AIFunction>
         {
             AIFunctionFactory.Create(
@@ -100,7 +101,7 @@ public sealed class AssistantMediaOverlayTools
                     => ProposeAsync(context, new MediaOverlayArg(
                         mediaFileId, workflowId, stepOrder, form, anchor, size, startSec, endSec, opacity, cardAudio, audio, audioLevel), projectId),
                 name: "ProposeSetMediaOverlay",
-                description: "Proposes showing a project picture or video over the film at a chosen moment, as a full-screen card or a corner inset, at a chosen size and opacity and with a chosen sound. It checks the project Edit authority, the media file (an image or video of this project, not quarantined), the target workflow's VideoCompile step and every choice, prices nothing (a run is charged by the workflow credit gate) and returns a confirmationToken and a plain-language summary, WITHOUT writing anything or running anything." + shape + " " + AssistantProjectScope.ProjectIdNote + " A proposal's confirmationToken is accepted by ApplySetMediaOverlay."),
+                description: "Proposes showing a project picture or video over the film at a chosen moment, as a full-screen card or a corner inset, at a chosen size and opacity and with a chosen sound. It checks the project Edit authority, the media file (an image or video of this project, not quarantined), the target workflow's render plan step and every choice, prices nothing (a run is charged by the workflow credit gate) and returns a confirmationToken and a plain-language summary, WITHOUT writing anything or running anything." + shape + " " + AssistantProjectScope.ProjectIdNote + " A proposal's confirmationToken is accepted by ApplySetMediaOverlay."),
             AIFunctionFactory.Create(
                 (Guid mediaFileId, Guid workflowId, int stepOrder, string confirmationToken, string? form = null, string? anchor = null, string? size = null,
                     double? startSec = null, double? endSec = null, int? opacity = null, string? cardAudio = null,
@@ -108,7 +109,7 @@ public sealed class AssistantMediaOverlayTools
                     => ApplyAsync(context, new MediaOverlayArg(
                         mediaFileId, workflowId, stepOrder, form, anchor, size, startSec, endSec, opacity, cardAudio, audio, audioLevel), confirmationToken, projectId),
                 name: "ApplySetMediaOverlay",
-                description: "Appends the picture or video a prior ProposeSetMediaOverlay call proposed to the target VideoCompile step's mediaOverlays. confirmationToken is verified against the overlay and against the step as it is stored now; a fabricated or stale token, a changed argument, or a step edited after the proposal is refused and nothing is written. The save goes through the normal step validation. It does NOT run the workflow; ExecuteWorkflow runs it." + shape + " " + AssistantProjectScope.ProjectIdNote + " Returns {workflowId, workflowName, stepOrder, stepLabel, projectName, mediaFileName, hint}."),
+                description: "Appends the picture or video a prior ProposeSetMediaOverlay call proposed to the target render plan step's mediaOverlays. confirmationToken is verified against the overlay and against the step as it is stored now; a fabricated or stale token, a changed argument, or a step edited after the proposal is refused and nothing is written. The save goes through the normal step validation. It does NOT run the workflow; ExecuteWorkflow runs it." + shape + " " + AssistantProjectScope.ProjectIdNote + " Returns {workflowId, workflowName, stepOrder, stepLabel, projectName, mediaFileName, hint}."),
         };
     }
 
@@ -199,15 +200,15 @@ public sealed class AssistantMediaOverlayTools
 
         List<WorkflowStep> stored = [.. workflow.Steps.OrderBy(s => s.StepOrder)];
         if (stored.Select(s => s.StepOrder).Distinct().Count() != stored.Count)
-            return Prepared.Fail(Error("this workflow has two steps with the same stepOrder, so the compile step cannot be addressed; fix it with ProposeWorkflow.", "INVALID_REQUEST"));
+            return Prepared.Fail(Error("this workflow has two steps with the same stepOrder, so the render plan step cannot be addressed; fix it with ProposeWorkflow.", "INVALID_REQUEST"));
 
         WorkflowStep? target = stored.FirstOrDefault(s => s.StepOrder == request.StepOrder);
         if (target is null)
             return Prepared.Fail(Error($"no step at stepOrder {request.StepOrder} in this workflow (GetWorkflow shows the steps).", "NOT_FOUND"));
-        if (target.StepType != StepType.VideoCompile)
-            return Prepared.Fail(Error($"step {request.StepOrder} is not a VideoCompile step: a picture or video is placed by the step that renders the film.", "INVALID_REQUEST"));
-        if (string.IsNullOrWhiteSpace(target.VideoCompileConfigJson))
-            return Prepared.Fail(Error($"step {request.StepOrder} has no compile settings yet; set them before adding a picture.", "INVALID_REQUEST"));
+        if (!RenderPlanStep.Is(target))
+            return Prepared.Fail(Error($"step {request.StepOrder} is not the render plan step: a picture or video is placed by the step that plans the film.", "INVALID_REQUEST"));
+        if (string.IsNullOrWhiteSpace(target.PlanConfigJson))
+            return Prepared.Fail(Error($"step {request.StepOrder} has no plan settings yet; set them before adding a picture.", "INVALID_REQUEST"));
 
         if (!TryParseChoices(request, out Choices choices, out string? choiceError))
             return Prepared.Fail(Error(choiceError!, "INVALID_REQUEST"));
@@ -220,11 +221,11 @@ public sealed class AssistantMediaOverlayTools
         JsonObject config;
         try
         {
-            config = JsonNode.Parse(target.VideoCompileConfigJson)!.AsObject();
+            config = JsonNode.Parse(target.PlanConfigJson)!.AsObject();
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or NullReferenceException)
         {
-            return Prepared.Fail(Error($"step {request.StepOrder} has invalid compile settings; fix them first.", "INVALID_REQUEST"));
+            return Prepared.Fail(Error($"step {request.StepOrder} has invalid plan settings; fix them first.", "INVALID_REQUEST"));
         }
 
         JsonArray overlays = config["mediaOverlays"] is JsonArray existing
@@ -235,7 +236,7 @@ public sealed class AssistantMediaOverlayTools
 
         List<CreateWorkflowStepRequest> steps = [.. stored.Select(AssistantStepShapes.FromStep)];
         int index = steps.FindIndex(s => s.StepOrder == target.StepOrder);
-        steps[index] = steps[index] with { VideoCompileConfigJson = config.ToJsonString() };
+        steps[index] = steps[index] with { PlanConfigJson = config.ToJsonString() };
 
         List<string> errors = [.. StepConfigSaveValidator.Validate(steps)];
         errors.AddRange(await _providerOwnership.ValidateAsync(project.OrganizationId, project.Id, steps, CancellationToken.None));
@@ -245,7 +246,7 @@ public sealed class AssistantMediaOverlayTools
             return Prepared.Fail(JsonSerializer.Serialize(new { error = refused.Message, planGate = refused.ToBody() }));
 
         // The token binds the exact overlay AND the stored step it is appended to, recomputed from the live rows
-        // on apply: an edit to the compile step after the proposal makes the token stale.
+        // on apply: an edit to the plan step after the proposal makes the token stale.
         string payload = JsonSerializer.Serialize(new
         {
             projectId = project.Id,

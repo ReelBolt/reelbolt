@@ -1,0 +1,1378 @@
+[
+  {
+    "document": "annotation-text-newline-tab-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "file": "annotation-text-newline-tab-accepted.otio",
+    "notes": "Annotations are carried as written in Timeline metadata; the text keeps its newline and tab as JSON escapes. The clip carries blendMode screen.",
+    "sourceFixture": "annotation-text-newline-tab-accepted.json"
+  },
+  {
+    "document": "annotations-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "file": "annotations-accepted.otio",
+    "notes": "Annotation anchored to a source range only, so no Marker.2 is written. The clip carries blendMode screen.",
+    "sourceFixture": "annotations-accepted.json"
+  },
+  {
+    "document": "audio-mix-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "file": "audio-mix-accepted.otio",
+    "notes": "Speed 2 gives LinearTimeWarp with source duration 80 and 120; fade effects follow the time warp; audio mix is Clip metadata.",
+    "sourceFixture": "audio-mix-accepted.json"
+  },
+  {
+    "document": "audio-muted-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "file": "audio-muted-accepted.otio",
+    "notes": "Same edit as audio-mix-accepted with audio muted in Clip metadata.",
+    "sourceFixture": "audio-muted-accepted.json"
+  },
+  {
+    "document": "blade-on-2x-clip-with-fades",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "file": "blade-on-2x-clip-with-fades.otio",
+    "notes": "Two 2x clips back to back: source ranges 0+80 and 80+120; fades stay on the outer edges. Shared by the primitive-* fixtures that start from this document.",
+    "sourceFixture": "blade-on-2x-clip-with-fades.json"
+  },
+  {
+    "document": "blend-mode-add-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "5"
+    ],
+    "file": "blend-mode-add-accepted.otio",
+    "sourceFixture": "blend-mode-add-accepted.json"
+  },
+  {
+    "document": "blend-mode-darken-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "5"
+    ],
+    "file": "blend-mode-darken-accepted.otio",
+    "sourceFixture": "blend-mode-darken-accepted.json"
+  },
+  {
+    "document": "blend-mode-difference-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "5"
+    ],
+    "file": "blend-mode-difference-accepted.otio",
+    "sourceFixture": "blend-mode-difference-accepted.json"
+  },
+  {
+    "document": "blend-mode-hardLight-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "5"
+    ],
+    "file": "blend-mode-hardLight-accepted.otio",
+    "sourceFixture": "blend-mode-hardLight-accepted.json"
+  },
+  {
+    "document": "blend-mode-lighten-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "5"
+    ],
+    "file": "blend-mode-lighten-accepted.otio",
+    "sourceFixture": "blend-mode-lighten-accepted.json"
+  },
+  {
+    "document": "blend-mode-multiply-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "5"
+    ],
+    "file": "blend-mode-multiply-accepted.otio",
+    "sourceFixture": "blend-mode-multiply-accepted.json"
+  },
+  {
+    "document": "blend-mode-normal-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "5"
+    ],
+    "file": "blend-mode-normal-accepted.otio",
+    "notes": "normal writes no blend effect.",
+    "sourceFixture": "blend-mode-normal-accepted.json"
+  },
+  {
+    "document": "blend-mode-overlay-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "5"
+    ],
+    "file": "blend-mode-overlay-accepted.otio",
+    "sourceFixture": "blend-mode-overlay-accepted.json"
+  },
+  {
+    "document": "blend-mode-screen-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "5"
+    ],
+    "file": "blend-mode-screen-accepted.otio",
+    "sourceFixture": "blend-mode-screen-accepted.json"
+  },
+  {
+    "document": "blend-mode-softLight-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "5"
+    ],
+    "file": "blend-mode-softLight-accepted.otio",
+    "sourceFixture": "blend-mode-softLight-accepted.json"
+  },
+  {
+    "document": "border-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "5"
+    ],
+    "file": "border-accepted.otio",
+    "sourceFixture": "border-accepted.json"
+  },
+  {
+    "document": "caption-look-null-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.8",
+      "5"
+    ],
+    "file": "caption-look-null-accepted.otio",
+    "notes": "Null look and position are omitted from the caption parameters. The track holds only captions so it has role captions.",
+    "sourceFixture": "caption-look-null-accepted.json"
+  },
+  {
+    "document": "caption-look-position-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.8",
+      "5"
+    ],
+    "file": "caption-look-position-accepted.otio",
+    "notes": "The track holds only captions so it has role captions.",
+    "sourceFixture": "caption-look-position-accepted.json"
+  },
+  {
+    "document": "duck-keys-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.5",
+      "5"
+    ],
+    "file": "duck-keys-accepted.otio",
+    "notes": "Track duck keyframes (300 keys) are copied verbatim into Track metadata.",
+    "sourceFixture": "duck-keys-accepted.json"
+  },
+  {
+    "document": "effect-blur-amount-max-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "5"
+    ],
+    "file": "effect-blur-amount-max-accepted.otio",
+    "notes": "The enabled flag of an effect is written only when false.",
+    "sourceFixture": "effect-blur-amount-max-accepted.json"
+  },
+  {
+    "document": "flash-generator-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.5",
+      "4.8",
+      "5"
+    ],
+    "file": "flash-generator-accepted.otio",
+    "notes": "Generator opacity becomes a reelbolt.transform effect holding only opacity.",
+    "sourceFixture": "flash-generator-accepted.json"
+  },
+  {
+    "document": "flatten-audio-track-multicam",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.9",
+      "5"
+    ],
+    "file": "flatten-audio-track-multicam.otio",
+    "notes": "Multicam on an audio track: two program runs on the host track and two disabled Video angle tracks. Runs after the first carry no id.",
+    "sourceFixture": "flatten-audio-track-multicam.json"
+  },
+  {
+    "document": "flatten-caption-fields-in-compound",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.8",
+      "4.9",
+      "5"
+    ],
+    "file": "flatten-caption-fields-in-compound.otio",
+    "notes": "Compound with a nested Captions track split from a mixed track; the nested caption keeps its position through a gap. sequenceName is added to the compound metadata.",
+    "sourceFixture": "flatten-caption-fields-in-compound.json"
+  },
+  {
+    "document": "input-profile-known-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "5"
+    ],
+    "file": "input-profile-known-accepted.otio",
+    "notes": "Null or absent inputProfile is omitted from Clip metadata.",
+    "sourceFixture": "input-profile-known-accepted.json"
+  },
+  {
+    "document": "insert-content-dips-cut-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.8",
+      "5"
+    ],
+    "file": "insert-content-dips-cut-accepted.otio",
+    "notes": "Insert with an asset: ExternalReference clip over 0+1000 and a reelbolt.insert effect holding quad and contentDips. The quad has no keys.",
+    "sourceFixture": "insert-content-dips-cut-accepted.json"
+  },
+  {
+    "document": "insert-content-dips-freeze-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.8",
+      "5"
+    ],
+    "file": "insert-content-dips-freeze-accepted.otio",
+    "notes": "Same as the Cut variant with contentDips Freeze.",
+    "sourceFixture": "insert-content-dips-freeze-accepted.json"
+  },
+  {
+    "document": "insert-content-fill-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.8",
+      "5"
+    ],
+    "file": "insert-content-fill-accepted.otio",
+    "notes": "Insert showing a solid fill, no asset: the spec is silent on contentFill, so the nearest rule (insert without an asset) applies. GeneratorReference reelbolt.insert with empty parameters; the fill is carried as contentFill in the reelbolt.insert effect parameters.",
+    "sourceFixture": "insert-content-fill-accepted.json"
+  },
+  {
+    "document": "insert-intent-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.8",
+      "5"
+    ],
+    "file": "insert-intent-accepted.otio",
+    "notes": "Insert without an asset: GeneratorReference reelbolt.insert with empty parameters. insertIntent media references are rewritten to reelbolt:// URLs.",
+    "sourceFixture": "insert-intent-accepted.json"
+  },
+  {
+    "document": "insert-mesh-reflections-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.5",
+      "4.8",
+      "5"
+    ],
+    "file": "insert-mesh-reflections-accepted.otio",
+    "notes": "Mesh surface, reflections and a two-key quad are copied into the reelbolt.insert effect.",
+    "sourceFixture": "insert-mesh-reflections-accepted.json"
+  },
+  {
+    "document": "insert-plates-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.5",
+      "4.8",
+      "5"
+    ],
+    "file": "insert-plates-accepted.otio",
+    "notes": "Written as Clip.2 because the clip has two media references: DEFAULT_MEDIA and plate.0 with its 300-key quad in the reference metadata. The clip quad is null so the insert effect holds no quad.",
+    "sourceFixture": "insert-plates-accepted.json"
+  },
+  {
+    "document": "insert-quad-256-keys-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.5",
+      "4.8",
+      "5"
+    ],
+    "file": "insert-quad-256-keys-accepted.otio",
+    "notes": "A 256-key quad is copied verbatim into the reelbolt.insert effect.",
+    "sourceFixture": "insert-quad-256-keys-accepted.json"
+  },
+  {
+    "document": "intent-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "file": "intent-accepted.otio",
+    "notes": "The anchor e7 matches an event id, so the clip gets a CYAN event Marker.2 at source start 0 with duration 0.",
+    "sourceFixture": "intent-accepted.json"
+  },
+  {
+    "document": "intent-text-newline-tab-accepted",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "file": "intent-text-newline-tab-accepted.otio",
+    "notes": "No anchorId, so no marker is written; intent text keeps its newline and tab as JSON escapes.",
+    "sourceFixture": "intent-text-newline-tab-accepted.json"
+  },
+  {
+    "document": "keyframe-first-key-identity-value",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.5",
+      "5"
+    ],
+    "file": "keyframe-first-key-identity-value.otio",
+    "notes": "Keyframed clip gain and opacity and a keyframed track gain; the first key differs from the base value and is copied unchanged.",
+    "sourceFixture": "keyframe-first-key-identity-value.json"
+  },
+  {
+    "document": "link-group-of-one-accepted",
+    "file": "link-group-of-one-accepted.otio",
+    "sourceFixture": "link-group-of-one-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "notes": "linkId is copied to Clip.metadata.reelbolt.linkId even though no other clip shares it."
+  },
+  {
+    "document": "link-group-valid",
+    "file": "link-group-valid.otio",
+    "sourceFixture": "link-group-valid.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "notes": ""
+  },
+  {
+    "document": "link-id-null-accepted",
+    "file": "link-id-null-accepted.otio",
+    "sourceFixture": "link-id-null-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "notes": "A null linkId is omitted from the clip metadata."
+  },
+  {
+    "document": "media-overlay-accepted",
+    "file": "media-overlay-accepted.otio",
+    "sourceFixture": "media-overlay-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "5"
+    ],
+    "notes": ""
+  },
+  {
+    "document": "media-overlay-box-accepted",
+    "file": "media-overlay-box-accepted.otio",
+    "sourceFixture": "media-overlay-box-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "5"
+    ],
+    "notes": ""
+  },
+  {
+    "document": "media-overlay-box-null-accepted",
+    "file": "media-overlay-box-null-accepted.otio",
+    "sourceFixture": "media-overlay-box-null-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "5"
+    ],
+    "notes": "A null overlay box is omitted from the reelbolt.overlay parameters."
+  },
+  {
+    "document": "media-overlay-safe-margin-accepted",
+    "file": "media-overlay-safe-margin-accepted.otio",
+    "sourceFixture": "media-overlay-safe-margin-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "5"
+    ],
+    "notes": ""
+  },
+  {
+    "document": "media-overlay-safe-margin-null-accepted",
+    "file": "media-overlay-safe-margin-null-accepted.otio",
+    "sourceFixture": "media-overlay-safe-margin-null-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "5"
+    ],
+    "notes": "A null overlay safeMargin is omitted from the reelbolt.overlay parameters."
+  },
+  {
+    "document": "multicam-angle-input-profile-accepted",
+    "file": "multicam-angle-input-profile-accepted.otio",
+    "sourceFixture": "multicam-angle-input-profile-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.9",
+      "5"
+    ],
+    "notes": "One cut gives two program runs; the angle input profiles live only in the disabled angle tracks metadata. Angle tracks are placed right after the host track."
+  },
+  {
+    "document": "multicam-audio-source-absent-accepted",
+    "file": "multicam-audio-source-absent-accepted.otio",
+    "sourceFixture": "multicam-audio-source-absent-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.9",
+      "4.10",
+      "5"
+    ],
+    "notes": "No audioSource key in the multicam block. Angle tracks are placed right after the host track."
+  },
+  {
+    "document": "multicam-audio-source-angle-accepted",
+    "file": "multicam-audio-source-angle-accepted.otio",
+    "sourceFixture": "multicam-audio-source-angle-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.9",
+      "4.10",
+      "5"
+    ],
+    "notes": "audioSource carries the angle id. Angle tracks are placed right after the host track."
+  },
+  {
+    "document": "multicam-audio-source-none-accepted",
+    "file": "multicam-audio-source-none-accepted.otio",
+    "sourceFixture": "multicam-audio-source-none-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.9",
+      "4.10",
+      "5"
+    ],
+    "notes": "audioSource is the word none. Angle tracks are placed right after the host track."
+  },
+  {
+    "document": "multicam-audio-source-program-accepted",
+    "file": "multicam-audio-source-program-accepted.otio",
+    "sourceFixture": "multicam-audio-source-program-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.9",
+      "4.10",
+      "5"
+    ],
+    "notes": "audioSource is the word program. Angle tracks are placed right after the host track."
+  },
+  {
+    "document": "plate-quad-4096-keys-accepted",
+    "file": null,
+    "sourceFixture": "plate-quad-4096-keys-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.8",
+      "5"
+    ],
+    "notes": "No golden: this document exists to test the validator key limit (4096 keys), not the mapping."
+  },
+  {
+    "document": "primitive-add-keyframes-existing-channel",
+    "file": "primitive-add-keyframes-existing-channel.otio",
+    "sourceFixture": "primitive-add-keyframes-existing-channel.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "notes": "Speed 2 gives LinearTimeWarp and a doubled source duration; gain keys ride in reelbolt.gain."
+  },
+  {
+    "document": "primitive-add-keyframes-on-transition-refused",
+    "file": "primitive-add-keyframes-on-transition-refused.otio",
+    "sourceFixture": "primitive-add-keyframes-on-transition-refused.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.7",
+      "4.10",
+      "5"
+    ],
+    "notes": "Transition of span 20 gives in_offset 10 and out_offset 10; outgoing 2x clip source duration (50+10)*2, incoming start 40-10. Identical document also used by: primitive-add-transition-after-transition-refused, primitive-add-transition-before-transition-refused, primitive-insert-clip-after-transition, primitive-ripple-remove-keeps-transition-seated, primitive-set-property-transition-name."
+  },
+  {
+    "document": "primitive-add-transition-not-adjacent-refused",
+    "file": "primitive-add-transition-not-adjacent-refused.otio",
+    "sourceFixture": "primitive-add-transition-not-adjacent-refused.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "notes": "The 20 frame space between the two speed-2 clips is a Gap.1; no transition. Identical document also used by: primitive-insert-clip-into-gap, primitive-insert-partial-overlap-refused, primitive-insert-transition-off-cut-refused, primitive-ripple-remove-before-gap-does-not-ripple."
+  },
+  {
+    "document": "primitive-band-title-font-size",
+    "file": "primitive-band-title-font-size.otio",
+    "sourceFixture": "primitive-band-title-font-size.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.8",
+      "5"
+    ],
+    "notes": "Title clip with band; parameters copied as the document writes them. Identical document also used by: primitive-band-title-position-bottom-right-clamped, primitive-band-title-position-centre, primitive-band-title-position-top-left, primitive-band-title-position-unknown-refused, primitive-band-title-set-band-outside-canvas-refused, primitive-band-title-set-band, primitive-band-title-template-makes-plain, primitive-band-title-template-plain, primitive-band-title-transform-keyframes-make-plain, primitive-band-title-transform-move-clamped, primitive-band-title-transform-move, primitive-band-title-transform-opacity-makes-plain, primitive-band-title-transform-opacity-out-of-range-refused, primitive-band-title-transform-position-x-out-of-range-refused, primitive-band-title-transform-rotation-makes-plain, primitive-band-title-transform-rotation-out-of-range-refused, primitive-band-title-transform-scale-out-of-range-refused, primitive-band-title-transform-scale-y, primitive-band-title-transform-scale."
+  },
+  {
+    "document": "primitive-band-title-resize-bottom-band-top-edge",
+    "file": "primitive-band-title-resize-bottom-band-top-edge.otio",
+    "sourceFixture": "primitive-band-title-resize-bottom-band-top-edge.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.8",
+      "5"
+    ],
+    "notes": "Title clip with a bottom band."
+  },
+  {
+    "document": "primitive-band-title-resize-top-band-bottom-edge",
+    "file": "primitive-band-title-resize-top-band-bottom-edge.otio",
+    "sourceFixture": "primitive-band-title-resize-top-band-bottom-edge.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.8",
+      "5"
+    ],
+    "notes": "Title clip with a top band."
+  },
+  {
+    "document": "primitive-ripple-remove-lifts-unseated-transition",
+    "file": "primitive-ripple-remove-lifts-unseated-transition.otio",
+    "sourceFixture": "primitive-ripple-remove-lifts-unseated-transition.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.7",
+      "4.10",
+      "5"
+    ],
+    "notes": "A Gap.1 precedes the outgoing clip; the transition abuts both neighbours so it is written natively with in_offset 10 and out_offset 10."
+  },
+  {
+    "document": "primitive-ripple-remove-locked-track-refused",
+    "file": "primitive-ripple-remove-locked-track-refused.otio",
+    "sourceFixture": "primitive-ripple-remove-locked-track-refused.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "notes": "The audio track is locked: Track.metadata.reelbolt.locked true."
+  },
+  {
+    "document": "program-audio-layout-accepted",
+    "file": "program-audio-layout-accepted.otio",
+    "sourceFixture": "program-audio-layout-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "5"
+    ],
+    "notes": "settings.program copied to Timeline metadata; the clip carries a reelbolt.blend effect (screen)."
+  },
+  {
+    "document": "program-fades-accepted",
+    "file": "program-fades-accepted.otio",
+    "sourceFixture": "program-fades-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "5"
+    ],
+    "notes": "settings.program.fades copied verbatim (videoOutMs 800.5 stays fractional)."
+  },
+  {
+    "document": "program-grade-accepted",
+    "file": "program-grade-accepted.otio",
+    "sourceFixture": "program-grade-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "5"
+    ],
+    "notes": "settings.program.grade copied verbatim."
+  },
+  {
+    "document": "program-intent-accepted",
+    "file": "program-intent-accepted.otio",
+    "sourceFixture": "program-intent-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "5"
+    ],
+    "notes": "settings.program loudness and transition copied verbatim."
+  },
+  {
+    "document": "program-voice-over-accepted",
+    "file": "program-voice-over-accepted.otio",
+    "sourceFixture": "program-voice-over-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "5"
+    ],
+    "notes": "settings.program voice-over, duck, transition frames and seam audio copied verbatim."
+  },
+  {
+    "document": "region-effects-accepted",
+    "file": "region-effects-accepted.otio",
+    "sourceFixture": "region-effects-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "notes": "Identical document also used by: region-effects-word-blur-accepted."
+  },
+  {
+    "document": "region-effects-event-window-accepted",
+    "file": "region-effects-event-window-accepted.otio",
+    "sourceFixture": "region-effects-event-window-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "notes": "fromId and toId are copied into the region effect parameters."
+  },
+  {
+    "document": "region-effects-flash-accepted",
+    "file": "region-effects-flash-accepted.otio",
+    "sourceFixture": "region-effects-flash-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "notes": ""
+  },
+  {
+    "document": "region-effects-four-accepted",
+    "file": "region-effects-four-accepted.otio",
+    "sourceFixture": "region-effects-four-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "notes": "Four region effects in list order."
+  },
+  {
+    "document": "region-effects-glow-accepted",
+    "file": "region-effects-glow-accepted.otio",
+    "sourceFixture": "region-effects-glow-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "notes": ""
+  },
+  {
+    "document": "region-effects-inverted-mask-accepted",
+    "file": "region-effects-inverted-mask-accepted.otio",
+    "sourceFixture": "region-effects-inverted-mask-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "notes": ""
+  },
+  {
+    "document": "region-effects-sixteen-tracks-accepted",
+    "file": "region-effects-sixteen-tracks-accepted.otio",
+    "sourceFixture": "region-effects-sixteen-tracks-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "notes": "Segmentation mask keeps all sixteen track ids in order."
+  },
+  {
+    "document": "region-effects-strength-over-one-accepted",
+    "file": "region-effects-strength-over-one-accepted.otio",
+    "sourceFixture": "region-effects-strength-over-one-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.1",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "notes": "strength 1.5 and opacity 0.75 are copied unchanged."
+  },
+  {
+    "document": "region-effects-with-mask-and-effects-accepted",
+    "file": "region-effects-with-mask-and-effects-accepted.otio",
+    "sourceFixture": "region-effects-with-mask-and-effects-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "notes": "Effect order: reelbolt.mask, reelbolt.effect.grain, reelbolt.region.blur."
+  },
+  {
+    "document": "region-effects-word-colorpop-accepted",
+    "file": "region-effects-word-colorpop-accepted.otio",
+    "sourceFixture": "region-effects-word-colorpop-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.10",
+      "5"
+    ]
+  },
+  {
+    "document": "region-effects-word-highlight-accepted",
+    "file": "region-effects-word-highlight-accepted.otio",
+    "sourceFixture": "region-effects-word-highlight-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.10",
+      "5"
+    ]
+  },
+  {
+    "document": "region-effects-word-outline-accepted",
+    "file": "region-effects-word-outline-accepted.otio",
+    "sourceFixture": "region-effects-word-outline-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.10",
+      "5"
+    ]
+  },
+  {
+    "document": "region-effects-word-pixelate-accepted",
+    "file": "region-effects-word-pixelate-accepted.otio",
+    "sourceFixture": "region-effects-word-pixelate-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.10",
+      "5"
+    ]
+  },
+  {
+    "document": "region-effects-word-spotlight-accepted",
+    "file": "region-effects-word-spotlight-accepted.otio",
+    "sourceFixture": "region-effects-word-spotlight-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.10",
+      "5"
+    ]
+  },
+  {
+    "document": "schema-version-missing",
+    "file": "schema-version-missing.otio",
+    "sourceFixture": "schema-version-missing.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "notes": "The document has no schemaVersion; it reads as 2, so the written value is 2."
+  },
+  {
+    "document": "segmentation-mask-accepted",
+    "file": "segmentation-mask-accepted.otio",
+    "sourceFixture": "segmentation-mask-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "notes": "reelbolt.mask carries the mask object keys flat in metadata.reelbolt."
+  },
+  {
+    "document": "source-end-boundary-accepted",
+    "file": "source-end-boundary-accepted.otio",
+    "sourceFixture": "source-end-boundary-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.10",
+      "5"
+    ]
+  },
+  {
+    "document": "source-rotation-270-accepted",
+    "file": "source-rotation-270-accepted.otio",
+    "sourceFixture": "source-rotation-270-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "5"
+    ]
+  },
+  {
+    "document": "source-rotation-90-accepted",
+    "file": "source-rotation-90-accepted.otio",
+    "sourceFixture": "source-rotation-90-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "5"
+    ]
+  },
+  {
+    "document": "source-rotation-null-accepted",
+    "file": "source-rotation-null-accepted.otio",
+    "sourceFixture": "source-rotation-null-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "5"
+    ],
+    "notes": "A null sourceRotation writes no reelbolt.sourceRotation effect."
+  },
+  {
+    "document": "source-slow-motion-within-accepted",
+    "file": "source-slow-motion-within-accepted.otio",
+    "sourceFixture": "source-slow-motion-within-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "notes": "Rate 0.5: 100 record frames read 50 source frames from sourceIn 60; only the first file has a probed duration (120)."
+  },
+  {
+    "document": "source-unknown-duration-accepted",
+    "file": "source-unknown-duration-accepted.otio",
+    "sourceFixture": "source-unknown-duration-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "notes": "No probed durations, so no ExternalReference carries available_range."
+  },
+  {
+    "document": "source-unknown-duration-unchecked",
+    "file": "source-unknown-duration-unchecked.otio",
+    "sourceFixture": "source-unknown-duration-unchecked.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.10",
+      "5"
+    ],
+    "notes": "Only the first file has a probed duration (200); the others have no available_range."
+  },
+  {
+    "document": "speed-ramp-accepted",
+    "file": "speed-ramp-accepted.otio",
+    "sourceFixture": "speed-ramp-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "5"
+    ],
+    "notes": "Mean rate 0.625 over 100 frames consumes 62.5 source frames; rounded half away from zero to 63. reelbolt.speedRamp is written straight after the LinearTimeWarp."
+  },
+  {
+    "document": "speed-ramp-ease-in-accepted",
+    "file": "speed-ramp-ease-in-accepted.otio",
+    "sourceFixture": "speed-ramp-ease-in-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "5"
+    ],
+    "notes": "Mean rate 2 over 100 frames consumes exactly 200 source frames."
+  },
+  {
+    "document": "tint-generator-accepted",
+    "file": "tint-generator-accepted.otio",
+    "sourceFixture": "tint-generator-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.5",
+      "4.8"
+    ],
+    "notes": "The generator opacity becomes a reelbolt.transform effect with only opacity."
+  },
+  {
+    "document": "title-band-accepted",
+    "file": "title-band-accepted.otio",
+    "sourceFixture": "title-band-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.8"
+    ]
+  },
+  {
+    "document": "title-box-policy-accepted",
+    "file": "title-box-policy-accepted.otio",
+    "sourceFixture": "title-box-policy-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.8"
+    ]
+  },
+  {
+    "document": "title-on-video-track",
+    "file": "title-on-video-track.otio",
+    "sourceFixture": "title-on-video-track.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.8"
+    ]
+  },
+  {
+    "document": "title-position-accepted",
+    "file": "title-position-accepted.otio",
+    "sourceFixture": "title-position-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.8"
+    ]
+  },
+  {
+    "document": "title-position-in-compound-cut",
+    "file": "title-position-in-compound-cut.otio",
+    "sourceFixture": "title-position-in-compound-cut.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.5",
+      "4.8",
+      "4.9",
+      "4.10",
+      "5"
+    ],
+    "notes": "The compound is a Stack.1 whose source_range is {20, 100}; its child track holds the 200-frame title untrimmed."
+  },
+  {
+    "document": "title-transform-accepted",
+    "file": "title-transform-accepted.otio",
+    "sourceFixture": "title-transform-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.5",
+      "4.8"
+    ]
+  },
+  {
+    "document": "title-transform-lower-third-accepted",
+    "file": "title-transform-lower-third-accepted.otio",
+    "sourceFixture": "title-transform-lower-third-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.5",
+      "4.8"
+    ]
+  },
+  {
+    "document": "transform-scaleY-keyed-accepted",
+    "file": "transform-scaleY-keyed-accepted.otio",
+    "sourceFixture": "transform-scaleY-keyed-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.5",
+      "5"
+    ]
+  },
+  {
+    "document": "transform-scaleY-static-accepted",
+    "file": "transform-scaleY-static-accepted.otio",
+    "sourceFixture": "transform-scaleY-static-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.5",
+      "5"
+    ]
+  },
+  {
+    "document": "transform-scaleY-zero-accepted",
+    "file": "transform-scaleY-zero-accepted.otio",
+    "sourceFixture": "transform-scaleY-zero-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.5",
+      "5"
+    ],
+    "notes": "scaleY 0 is copied verbatim into reelbolt.transform; the reader treats 0 as no value."
+  },
+  {
+    "document": "valid-baseline",
+    "file": "valid-baseline.otio",
+    "sourceFixture": "valid-baseline.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "4.10",
+      "5"
+    ]
+  },
+  {
+    "document": "whip-accepted",
+    "file": "whip-accepted.otio",
+    "sourceFixture": "whip-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "5"
+    ]
+  },
+  {
+    "document": "whip-both-sides-accepted",
+    "file": "whip-both-sides-accepted.otio",
+    "sourceFixture": "whip-both-sides-accepted.json",
+    "features": [
+      "2",
+      "3.1",
+      "3.2",
+      "4.4",
+      "5"
+    ]
+  }
+]

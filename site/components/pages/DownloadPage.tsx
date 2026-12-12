@@ -34,6 +34,30 @@ export async function metadataFor(locale: string): Promise<Metadata> {
   });
 }
 
+const RELEASE_LIST_PREFIX = { cli: 'cli%2Fv', engine: 'engine%2Fv', runner: 'runner%2Fv' } as const;
+
+function releaseListUrl(product: keyof typeof RELEASE_LIST_PREFIX): string {
+  return `https://github.com/ReelBolt/reelbolt/releases?q=${RELEASE_LIST_PREFIX[product]}`;
+}
+
+function identityLine(variable: string, workflow: string, tagPrefix: string): string {
+  return `${variable}='https://github.com/ReelBolt/reelbolt/.github/workflows/${workflow}@refs/tags/${tagPrefix}X.Y.Z'`;
+}
+
+const VERIFY_COMMANDS = [
+  identityLine('IDENTITY_CLI', 'cli-release.yml', 'cli/v'),
+  identityLine('IDENTITY_ENGINE', 'engine-release.yml', 'engine/v'),
+  identityLine('IDENTITY_RUNNER', 'runner-github-release.yml', 'runner/v'),
+  'cosign verify-blob \\',
+  '  --bundle SHA256SUMS.sigstore.bundle \\',
+  '  --certificate-identity "$IDENTITY_CLI" \\',
+  '  --certificate-oidc-issuer https://token.actions.githubusercontent.com \\',
+  '  --certificate-github-workflow-repository ReelBolt/reelbolt \\',
+  '  --certificate-github-workflow-trigger push \\',
+  '  SHA256SUMS',
+  'sha256sum -c --ignore-missing SHA256SUMS',
+].join('\n');
+
 function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
@@ -111,6 +135,11 @@ function ProductCard({ release, productKey, children }: { release: ProductReleas
               </a>
             ) : null}
           </p>
+          <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            <a href={releaseListUrl(productKey)} className="text-ink underline underline-offset-2">
+              {t(`${productKey}.releases`)}
+            </a>
+          </p>
           {children}
         </>
       ) : (
@@ -141,7 +170,10 @@ function InstallCommands() {
           </li>
         ))}
       </ul>
-      <p className="mt-3 text-sm">
+      <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <a href={releaseListUrl('engine')} className="text-ink underline underline-offset-2">
+          {t('cli.engine')}
+        </a>
         <a href={docsHref(locale, 'cli/install/')} className="text-ink underline underline-offset-2">
           {t('cli.docs')}
         </a>
@@ -195,9 +227,11 @@ function Downloads() {
         <ul className="mt-2 list-disc space-y-2 pl-5">
           <li>{t('alpha')}</li>
           <li>{t('unsigned')}</li>
-          <li>{t('noUpdate')}</li>
+          <li>{t('tags')}</li>
           <li>{t('verify')}</li>
         </ul>
+        <pre className="mt-3 overflow-x-auto border border-line bg-paper-2 p-3 font-mono text-xs text-ink">{VERIFY_COMMANDS}</pre>
+        <p className="mt-2">{t('verifyShows')}</p>
       </div>
     </Section>
   );

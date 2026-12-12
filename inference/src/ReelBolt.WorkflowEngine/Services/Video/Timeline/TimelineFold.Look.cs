@@ -14,7 +14,7 @@ public sealed partial class TimelineFold
                 action,
                 ("look", ["none", "warm", "cool", "filmic", "vibrant", "muted", "mono"]), ("strength", StrengthWords),
                 ("shadows", ["neutral", "lifted", "deepened"]), ("highlights", ["neutral", "softened", "brightened"])))
-            return Step.Fail(TimelineDropReason.ValidatorRefused);
+            return Step.Fail(TimelineDropReason.SettingRejected);
 
         string look = Word(action, "look");
         if (string.IsNullOrWhiteSpace(look) || string.Equals(look, "none", StringComparison.OrdinalIgnoreCase))

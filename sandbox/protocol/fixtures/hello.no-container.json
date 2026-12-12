@@ -22,7 +22,7 @@
       "ffmpegVersion": "7.1",
       "fontsetVersion": "1",
       "jobTypes": [
-        "video.compile",
+        "media.process",
         "video.analyze.extract"
       ],
       "maxOutputBytes": 4294967296

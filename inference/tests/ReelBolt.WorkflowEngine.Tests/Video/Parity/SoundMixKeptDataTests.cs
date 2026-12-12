@@ -21,7 +21,7 @@ public class SoundMixKeptDataTests
     private static readonly TranslatorAuthor Author = new(Guid.Parse("11111111-1111-1111-1111-111111111111"));
     private static readonly Guid FilmFile = Guid.Parse("aaaaaaaa-0000-4000-8000-000000000001");
     private static readonly Guid SfxFile = Guid.Parse("cccccccc-0000-4000-8000-000000000003");
-    private static readonly VideoCompileStepConfig Defaults = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0);
+    private static readonly RunTimelineStepConfig Defaults = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0);
 
     private static ResolvedSfxCue Cue(double clipSec, double gainDb, double? at = null) =>
         new("x1", "e1", SfxFile, "hit", "p", at ?? 1.0, Math.Min(clipSec, Defaults.MaxSfxCueSeconds), Math.Round(Math.Pow(10, gainDb / 20.0), 5), Defaults.SfxFadeOutMs / 1000.0, "OnCut");
@@ -35,7 +35,7 @@ public class SoundMixKeptDataTests
             Events: [new VideoAnalysisRenderEvent("e1", "hit", "hit", 30, 1.0, SourceIndex: 0)]);
         FootageAnchors anchors = new(artifact);
         anchors.AddAsset("x1", new AnchorAsset(new AssetRef(AssetRefKind.ProjectFile, SfxFile, null), clipSec));
-        if (keep) anchors.SetSoundMix(VideoCompileStepExecutor.BuildSoundMix([cue])!);
+        if (keep) anchors.SetSoundMix(RunTimelinePlanner.BuildSoundMix([cue])!);
         ShadowTimelineTarget target = new(Guid.NewGuid(), Guid.NewGuid(), Author.Step, Guid.NewGuid());
         TimelineBatch batch = new(Guid.NewGuid(), target.ExecutionId, target.StepResultId, null, null, null, null, null,
             TimelineBatchMode.Replace, 0, 1, 1, 0, [.. AudioTranslator.Translate(Author, null, [cue]).Actions]);
@@ -86,11 +86,11 @@ public class SoundMixKeptDataTests
     [Fact]
     public void The_compile_keeps_its_cues_and_they_read_back_unchanged()
     {
-        AnchorSoundMix? mix = VideoCompileStepExecutor.BuildSoundMix([Cue(6, Defaults.SfxNormalDb)]);
+        AnchorSoundMix? mix = RunTimelinePlanner.BuildSoundMix([Cue(6, Defaults.SfxNormalDb)]);
         JsonObject output = [];
         RunTimelineSoundMix.Write(output, mix!);
         RunTimelineSoundMix.Read(output.ToJsonString())!.Sfx.Should().BeEquivalentTo(mix!.Sfx);
-        VideoCompileStepExecutor.BuildSoundMix([]).Should().BeNull();
+        RunTimelinePlanner.BuildSoundMix([]).Should().BeNull();
         JsonObject none = [];
         RunTimelineSoundMix.Write(none, new AnchorSoundMix([]));
         none.Should().BeEmpty();
@@ -163,7 +163,7 @@ public class SoundMixKeptDataTests
     public void The_compile_keeps_its_bed_and_it_reads_back_unchanged()
     {
         ResolvedMusic music = new("m", MusicFile, "m", "p", 5, 8, 8, true, 0.1, 0.0316, 0.25, 1.5, 2, [new MusicLiftWindow(2, 4)]);
-        AnchorSoundMix mix = VideoCompileStepExecutor.BuildSoundMix([], music)!;
+        AnchorSoundMix mix = RunTimelinePlanner.BuildSoundMix([], music)!;
         mix.Music!.BedGainDb.Should().BeApproximately(-20, 0.01);
         mix.Music.DuckGainDb.Should().BeApproximately(-30, 0.01);
         JsonObject output = [];

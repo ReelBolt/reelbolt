@@ -55,7 +55,6 @@ function createTestStep(id: string, stepType: string = 'Agent'): StepData {
     parallelAgentIds: [],
     extractConfig: null,
     videoAnalyzeConfig: null,
-    videoCompileConfig: null,
     thumbnailGenerateConfig: null,
     voiceoverConfig: null,
     videoGenerateConfig: null,

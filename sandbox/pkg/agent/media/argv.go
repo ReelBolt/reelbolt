@@ -370,7 +370,7 @@ func WithSafeConcat(argv []string) []string {
 var refusedOptions = []string{"allowed_extensions", "allowed_segment_extensions", "extension_picky", "hls_key_info_file"}
 
 // allowedFormats are the -f values the engine's argv builders send
-// (WorkflowEngine FfmpegArgvBuilder, VideoCompileStepExecutor, TimelineRenderer,
+// (WorkflowEngine FfmpegArgvBuilder, the compile step executor, TimelineRenderer,
 // StillsArgvBuilder, MarketplacePreviewArgvBuilder, AudioCleanupArgv,
 // GeneratedClipNormalizer, EnhanceBoundedCopy, MediaDerivativeService,
 // VideoEventDetector, SceneCutFinder and the rest; srt from
@@ -1300,7 +1300,7 @@ func inputFormat(argv []string, at int) string {
 }
 
 // allowedOutputExtensions are the output extensions the engine writes with no
-// -f in front (VideoCompileStepExecutor's .mp4/.mov/.webm/.mkv outputs,
+// -f in front (the compile step executor's .mp4/.mov/.webm/.mkv outputs,
 // AudioCleanupStepExecutor's .mp3/.wav/.aac/.flac/.ogg/.m4a, the still and
 // frame builders' .jpg/.jpeg/.png/.webp, caption sidecars .srt/.vtt/.ass, and
 // .gif, .opus, .m4v, .bmp, .tiff from the same media sets). Each maps to a

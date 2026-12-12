@@ -100,7 +100,7 @@ describe('RunWithInputsModal: silent video and speech notices', () => {
   });
 
   it('shows no silent-video note for a footage edit, which keeps its source audio', async () => {
-    renderRun([{ stepType: 'VideoAnalyze' }, { stepType: 'VideoCompile' }]);
+    renderRun([{ stepType: 'VideoAnalyze' }, { stepType: 'TimelineRender' }]);
     await settle();
     expect(screen.queryByText(SILENT_RUN_TITLE)).toBeNull();
   });

@@ -15,7 +15,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// output must be structurally incapable of expressing a timestamp, a duration, a frame number or
 /// a pixel coordinate. The model contributes only an opaque media id and an opaque overlay-window
 /// id drawn from sets it was actually offered, plus enum-word choices (form/anchor/size/border/
-/// sound) that <c>VideoCompileStepExecutor</c> alone resolves to concrete geometry, timing and
+/// sound) that <c>RunTimelinePlanner</c> alone resolves to concrete geometry, timing and
 /// filters.
 ///
 /// <see cref="MediaOverlayChoice.OpacityPercent"/> is the one documented exemption: a bounded

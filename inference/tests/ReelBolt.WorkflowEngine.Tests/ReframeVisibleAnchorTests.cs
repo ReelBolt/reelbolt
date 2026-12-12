@@ -135,8 +135,8 @@ public class ReframeVisibleAnchorTests
         ok.Normalized[0].Keyframes[0].CenterX.Should().Be(0.1);
         ok.Normalized[0].Anchor.Should().Be(ReframeAnchor.Visible);
 
-        VideoCompileStepConfig copy = new(1, new ExtractInputRef(ExtractInputSource.Previous), 1,
-            Mode: VideoCompileMode.StreamCopy, Reframes: [Visible(new ReframeKeyframe(0))]);
+        RunTimelineStepConfig copy = new(1, new ExtractInputRef(ExtractInputSource.Previous), 1,
+            Mode: RunTimelineMode.StreamCopy, Reframes: [Visible(new ReframeKeyframe(0))]);
         VideoReframe.CheckConfig(copy).ErrorCode.Should().Be(VideoReframeCodes.RequiresReencode);
     }
 

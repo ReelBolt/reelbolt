@@ -828,7 +828,7 @@ public class ChromaQuadTrackerTests
 
         // Either refused outright (the fill gate) or scored under the compile step's floor —
         // never offered as a usable region.
-        leaked.Should().OnlyContain(t => t.Confidence < 0.5, "VideoCompileStepConfig.MinInsertConfidence defaults to 0.5");
+        leaked.Should().OnlyContain(t => t.Confidence < 0.5, "RunTimelineStepConfig.MinInsertConfidence defaults to 0.5");
     }
 
     [Fact]

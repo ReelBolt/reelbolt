@@ -64,14 +64,11 @@ public class AvatarLibraryHardDeleteInventoryTests
     }
 
     [Fact]
-    public void The_engine_has_one_removal_and_it_skips_held_rows_by_the_shared_rule()
+    public void The_engine_has_no_hard_delete_of_files_references_avatars_or_projects()
     {
         string root = Root();
         var sites = Sources(root, "ReelBolt.WorkflowEngine", "ReelBolt.Shared").Where(f => Remove.IsMatch(File.ReadAllText(f))).ToList();
-        sites.Select(Path.GetFileName).Should().Equal("VideoCompileStepExecutor.cs");
-        string text = File.ReadAllText(sites[0]);
-        int remove = Remove.Match(text).Index;
-        text[..remove].Should().Contain("HeldFileRule.Reason(f, contentMarker) is null", "held rows are filtered out before the removal");
+        sites.Select(Path.GetFileName).Should().BeEmpty("a hard delete in the engine must be reviewed against the library hold marker");
     }
 
     [Fact]

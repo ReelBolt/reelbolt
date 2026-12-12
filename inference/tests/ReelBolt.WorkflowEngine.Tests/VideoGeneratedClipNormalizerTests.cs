@@ -14,7 +14,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
 /// Tests for <see cref="GeneratedClipNormalizer"/>: ensures downloaded MiniMax clips are
-/// validated via ffprobe and re-encoded to canonical format matching VideoCompileStepExecutor's
+/// validated via ffprobe and re-encoded to canonical format matching RunTimelinePlanner's
 /// EncodeReencodeAsync defaults (libx264, CRF=20, preset=veryfast, pix_fmt=yuv420p, CFR).
 /// </summary>
 public class VideoGeneratedClipNormalizerTests

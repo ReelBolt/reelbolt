@@ -92,10 +92,9 @@ public static class WorkflowTemplateAppInputs
         // The opt-in receipt editions (hidden, creatable by key), built on the served templates and kept before the presets
         // and the three apps, which stay last.
         edition.AddRange(ReceiptEditions.Build([.. edition, .. videoApps]));
-        edition.AddRange(TimelineRenderEditions.Build(edition));
         edition.AddRange(presets);
         edition.AddRange(videoApps);
-        return edition;
+        return [.. edition.Select(TemplateRenders.Expand)];
     }
 
     /// <summary>
@@ -189,7 +188,7 @@ public static class WorkflowTemplateAppInputs
         };
 
     private static WorkflowTemplateDefinition MusicVolume(WorkflowTemplateDefinition t) =>
-        PatchFirst(t, StepType.VideoCompile, config => config["appInputs"] = new JsonObject { ["musicGainDb"] = "musicVolume" }) with
+        PatchFirst(t, StepType.ResolveRunTimeline, config => config["appInputs"] = new JsonObject { ["musicGainDb"] = "musicVolume" }) with
         {
             // No default: left empty, the editor sets the level from the music plan, exactly as before.
             AppManifest = WithInputs(t, null,
@@ -235,7 +234,7 @@ public static class WorkflowTemplateAppInputs
     {
         // One text, written into both the object the analysis follows and the object the effect hides, so they always match.
         WorkflowTemplateDefinition patched = PatchFirst(t, StepType.VideoAnalyze, config => config["trackObjects"]![0]!["label"] = "{{input.whatToHide}}");
-        patched = PatchFirst(patched, StepType.VideoCompile, config =>
+        patched = PatchFirst(patched, StepType.ResolveRunTimeline, config =>
         {
             config["regionEffects"]![0]!["target"] = "{{input.whatToHide}}";
             // F1: the effect itself, a nested whole value (docs/design/app-inputs.md 27); only the two effects that hide.
@@ -263,7 +262,7 @@ public static class WorkflowTemplateAppInputs
     {
         WorkflowTemplateDefinition patched = PatchFirst(t, StepType.VideoAnalyze, config =>
             Map(config)["transcription"] = Mapped("footageCaptions", ("true", "Required")));
-        patched = PatchLast(patched, StepType.VideoCompile, config =>
+        patched = PatchLast(patched, StepType.ResolveRunTimeline, config =>
         {
             JsonObject map = Map(config);
             map["enableCaptions"] = "footageCaptions";
@@ -288,15 +287,15 @@ public static class WorkflowTemplateAppInputs
         bool any = false;
         for (int i = 0; i < steps.Count; i++)
         {
-            if (steps[i].StepType != StepType.VideoCompile
-                || JsonNode.Parse(steps[i].VideoCompileConfigJson ?? "{}") is not JsonObject config
+            if (steps[i].StepType != StepType.ResolveRunTimeline
+                || JsonNode.Parse(steps[i].PlanConfigJson ?? "{}") is not JsonObject config
                 || config["programFadeOutMs"]?.GetValue<int>() is not { } picture || picture <= 0)
                 continue;
             JsonObject map = Map(config);
             map["programFadeOutMs"] = Mapped("ending", ("true", picture), ("false", 0));
             if (config["programAudioFadeOutMs"]?.GetValue<int>() is { } sound && sound > 0)
                 map["programAudioFadeOutMs"] = Mapped("ending", ("true", sound), ("false", 0));
-            steps[i] = steps[i] with { VideoCompileConfigJson = config.ToJsonString() };
+            steps[i] = steps[i] with { PlanConfigJson = config.ToJsonString() };
             any = true;
         }
 
@@ -313,7 +312,7 @@ public static class WorkflowTemplateAppInputs
     }
 
     private static WorkflowTemplateDefinition CaptionLook(WorkflowTemplateDefinition t) =>
-        PatchFirst(t, StepType.VideoCompile, config => config["appInputs"] = new JsonObject { ["captionStyle"] = "captionLook" }) with
+        PatchFirst(t, StepType.ResolveRunTimeline, config => config["appInputs"] = new JsonObject { ["captionStyle"] = "captionLook" }) with
         {
             AppManifest = WithInputs(t, null,
             [
@@ -403,7 +402,7 @@ public static class WorkflowTemplateAppInputs
         Input("captions", "toggle", "Captions", def: "true", help: "Shows the spoken words on screen.");
 
     private static WorkflowTemplateDefinition BindCaptions(WorkflowTemplateDefinition t) =>
-        PatchFirst(t, StepType.VideoCompile, config => config["appInputs"] = new JsonObject { ["enableCaptions"] = "captions" });
+        PatchFirst(t, StepType.ResolveRunTimeline, config => config["appInputs"] = new JsonObject { ["enableCaptions"] = "captions" });
 
     /// <summary>A model choice under "More options"; the job is derived from the step it binds (8.1), the default is the recommended one.</summary>
     internal static AppManifestInput ModelInput(string id, string label, string capability, (string Input, string Value)? showWhen = null) =>
@@ -503,7 +502,7 @@ public static class WorkflowTemplateAppInputs
         WorkflowTemplateStepDefinition next = type switch
         {
             StepType.VideoGenerate => step with { VideoGenerateConfigJson = json },
-            StepType.VideoCompile => step with { VideoCompileConfigJson = json },
+            StepType.ResolveRunTimeline => step with { PlanConfigJson = json },
             StepType.VideoAnalyze => step with { VideoAnalyzeConfigJson = json },
             _ => throw new InvalidOperationException($"No binding is written into a {type} step here.")
         };

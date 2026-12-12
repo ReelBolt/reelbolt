@@ -16,7 +16,7 @@ internal sealed record StepResultSourceResolution(string? StorageKey, string? Co
 /// <summary>
 /// T-010/T-014/T-023: resolves a <see cref="VideoSourceKind.StepResult"/> source (a step output of an EARLIER run)
 /// to its storage key — the one implementation <see cref="VideoAnalyzeStepExecutor"/>,
-/// <see cref="VideoCompileStepExecutor"/> and the step cache share, so they can never disagree on what such a
+/// <see cref="RunTimelinePlanner"/> and the step cache share, so they can never disagree on what such a
 /// source may name.
 ///
 /// <para>

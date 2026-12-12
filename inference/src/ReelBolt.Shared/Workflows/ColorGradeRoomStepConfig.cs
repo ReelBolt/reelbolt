@@ -11,7 +11,7 @@ namespace ReelBolt.Shared.Workflows;
 /// <c>VideoAnalyze</c> view (its measured per-shot colour temperature/tone/saturation words and
 /// <c>s{n}</c> shot ids) a solo <c>AgentType.Colorist</c> consumes, then the director synthesizes
 /// ONE schema-validated <c>ColorGradePlanOutput</c> — the exact schema the solo colorist already
-/// produces, so <c>VideoCompileStepExecutor</c>'s <c>ColorGradePlan</c> resolution consumes both
+/// produces, so <c>RunTimelinePlanner</c>'s <c>ColorGradePlan</c> resolution consumes both
 /// identically. Deserialized from <c>WorkflowStep.ColorGradeRoomConfigJson</c>. Versioned, every
 /// field defaulted so old/partial JSON still deserializes — same discipline as
 /// <see cref="EditRoomStepConfig"/>. See docs/video-editing.md "The color grade room".
@@ -26,8 +26,8 @@ namespace ReelBolt.Shared.Workflows;
     ["A footage analysis from an earlier VideoAnalyze step"],
     "One colour grade plan the compile can apply",
     ReelBolt.Shared.Workflows.Apps.AppCostClass.UsesCredits,
-    ReadableBy = ["VideoCompile"],
-    PairsWith = ["VideoCompile: reads the plan as its colour grade"],
+    ReadableBy = ["ResolveRunTimeline"],
+    PairsWith = ["ResolveRunTimeline: reads the plan as its colour grade"],
     OutputContract = "ColorGradePlanOutput")]
 public sealed record ColorGradeRoomStepConfig(
     int Version = 1,

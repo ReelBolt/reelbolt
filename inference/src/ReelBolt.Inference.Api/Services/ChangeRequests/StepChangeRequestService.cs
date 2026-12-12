@@ -13,6 +13,7 @@ using ReelBolt.Shared.Metering;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.ChangeRequests;
 using ReelBolt.Shared.Workflows.Replay;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Inference.Api.Services.ChangeRequests;
 

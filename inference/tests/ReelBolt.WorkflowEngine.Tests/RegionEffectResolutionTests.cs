@@ -20,7 +20,7 @@ using Xunit;
 namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
-/// Fail-closed resolution of <see cref="VideoCompileStepConfig.RegionEffects"/> (plan §5): a target
+/// Fail-closed resolution of <see cref="RunTimelineStepConfig.RegionEffects"/> (plan §5): a target
 /// must name exactly one segmentation track the analyze step actually looked for, and the mask
 /// bytes must be the ones the artifact recorded. Every refusal is asserted by code AND by the
 /// specifics its message has to carry — "nothing matched" is never allowed to look like "we did not
@@ -53,7 +53,7 @@ public class RegionEffectResolutionTests : IDisposable
     [Fact]
     public async Task No_segmentation_tracks_refuses_and_says_what_to_change()
     {
-        VideoCompileStepExecutor.RegionEffectResolution resolution = await Resolve(
+        RunTimelinePlanner.RegionEffectResolution resolution = await Resolve(
             Config(Effect("speedometer")),
             Artifact(tracks: Array.Empty<VideoSegmentationTrack>()),
             Span(0, 10));
@@ -69,7 +69,7 @@ public class RegionEffectResolutionTests : IDisposable
     [Fact]
     public async Task A_target_that_matches_nothing_names_the_tracks_that_do_exist()
     {
-        VideoCompileStepExecutor.RegionEffectResolution resolution = await Resolve(
+        RunTimelinePlanner.RegionEffectResolution resolution = await Resolve(
             Config(Effect("speedometer")),
             Artifact(tracks: new[] { Track("g0", "cat") }, prompts: new[] { "cat" }),
             Span(0, 10));
@@ -90,7 +90,7 @@ public class RegionEffectResolutionTests : IDisposable
         // raised anywhere.)
         string firstMask = WriteMask(seed: 31);
         string secondMask = WriteMask(seed: 32);
-        VideoCompileStepExecutor.RegionEffectResolution resolution = await Resolve(
+        RunTimelinePlanner.RegionEffectResolution resolution = await Resolve(
             Config(Effect("cat")),
             Artifact(
                 tracks: new[]
@@ -118,7 +118,7 @@ public class RegionEffectResolutionTests : IDisposable
     [Fact]
     public async Task A_track_whose_prompt_the_analyze_step_never_looked_for_refuses()
     {
-        VideoCompileStepExecutor.RegionEffectResolution resolution = await Resolve(
+        RunTimelinePlanner.RegionEffectResolution resolution = await Resolve(
             Config(Effect("speedometer")),
             Artifact(tracks: new[] { Track("g0", "speedometer") }, prompts: new[] { "cat" }),
             Span(0, 10));
@@ -135,7 +135,7 @@ public class RegionEffectResolutionTests : IDisposable
     public async Task A_track_that_lies_entirely_in_a_cut_refuses()
     {
         // The track covers 1-2 s of its source, but only 5-10 s is kept.
-        VideoCompileStepExecutor.RegionEffectResolution resolution = await Resolve(
+        RunTimelinePlanner.RegionEffectResolution resolution = await Resolve(
             Config(Effect("speedometer")),
             Artifact(tracks: new[] { Track("g0", "speedometer") }, prompts: new[] { "speedometer" }),
             Span(5, 10));
@@ -153,7 +153,7 @@ public class RegionEffectResolutionTests : IDisposable
         // exactly when every frame is empty, so that is the refusal trigger — and it fires BEFORE the
         // download, so a compile that cannot render never pays for the bytes.
         Mock<IMediaWorkspace> workspace = new();
-        VideoCompileStepExecutor.RegionEffectResolution resolution = await Resolve(
+        RunTimelinePlanner.RegionEffectResolution resolution = await Resolve(
             Config(Effect("speedometer")),
             Artifact(
                 tracks: new[] { Track("g0", "speedometer", coverage: 0, frameCount: 24, emptyFrames: 24) },
@@ -179,7 +179,7 @@ public class RegionEffectResolutionTests : IDisposable
     public async Task A_resolved_masks_coverage_gap_entry_carries_the_first_and_last_found_frame()
     {
         string maskPath = WriteMask(seed: 21);
-        VideoCompileStepExecutor.RegionEffectResolution resolution = await Resolve(
+        RunTimelinePlanner.RegionEffectResolution resolution = await Resolve(
             Config(Effect("speedometer")),
             Artifact(
                 tracks: new[]
@@ -209,7 +209,7 @@ public class RegionEffectResolutionTests : IDisposable
     {
         // A leading gap: the sentence names the head. An INTERNAL gap (no leading gap at all) must not
         // claim the head — "missing from the first 0 s" is a sentence that means nothing.
-        List<JsonObject> leading = VideoCompileStepExecutor.BuildRegionEffectWarnings(
+        List<JsonObject> leading = RunTimelinePlanner.BuildRegionEffectWarnings(
         [
             Mask("g0", "speedometer", emptyFrames: 211, longestGapFrames: 211,
                 firstNonEmptyFrame: 211, lastNonEmptyFrame: 826, frameCount: 827, fps: 59.94)
@@ -219,7 +219,7 @@ public class RegionEffectResolutionTests : IDisposable
         leading[0]["message"]!.GetValue<string>().Should().Contain("the first is frame 211")
             .And.Contain("first 3.52 s");
 
-        List<JsonObject> internal_ = VideoCompileStepExecutor.BuildRegionEffectWarnings(
+        List<JsonObject> internal_ = RunTimelinePlanner.BuildRegionEffectWarnings(
         [
             Mask("g0", "speedometer", emptyFrames: 90, longestGapFrames: 90,
                 firstNonEmptyFrame: 0, lastNonEmptyFrame: 300, frameCount: 400, fps: 30)
@@ -229,14 +229,14 @@ public class RegionEffectResolutionTests : IDisposable
             .And.NotContain("from the first");
 
         // A clean mask contributes nothing at all, so a compile without a gap keeps its exact shape.
-        VideoCompileStepExecutor.BuildRegionEffectWarnings(
+        RunTimelinePlanner.BuildRegionEffectWarnings(
         [
             Mask("g0", "speedometer", emptyFrames: 2, longestGapFrames: 2,
                 firstNonEmptyFrame: 2, lastNonEmptyFrame: 140, frameCount: 141, fps: 59.94)
         ]).Should().BeEmpty();
     }
 
-    private static VideoCompileStepExecutor.ResolvedRegionMask Mask(
+    private static RunTimelinePlanner.ResolvedRegionMask Mask(
         string id, string prompt, int emptyFrames, int longestGapFrames,
         int? firstNonEmptyFrame, int? lastNonEmptyFrame, int frameCount, double fps) =>
         new(id, prompt, 0, null, [], "mask.mkv", "key", "hash", 0.05,
@@ -248,7 +248,7 @@ public class RegionEffectResolutionTests : IDisposable
         // D-23: a prompt names a SET of tracks. Three instances must paint through ONE union and the EDL
         // must name all three, not just the first.
         string m0 = WriteMask(seed: 41), m1 = WriteMask(seed: 42), m2 = WriteMask(seed: 43);
-        VideoCompileStepExecutor.RegionEffectResolution resolution = await Resolve(
+        RunTimelinePlanner.RegionEffectResolution resolution = await Resolve(
             Config(Effect("cat")),
             Artifact(
                 tracks: new[]
@@ -266,7 +266,7 @@ public class RegionEffectResolutionTests : IDisposable
         resolution.Effects.Should().ContainSingle();
         resolution.Effects[0].MaskIndexes.Should().Equal(0, 1, 2);
 
-        string filter = VideoCompileStepExecutor.BuildRegionEffectsFilter(
+        string filter = RunTimelinePlanner.BuildRegionEffectsFilter(
             resolution.Masks, resolution.Effects, 1, "[vfx0]", "[vfx1]", 640, 360, "24/1", 10.0);
         filter.Should().Contain(
             "[rmk0][rmk1]blend=all_mode=lighten[rmu0p1]",
@@ -289,18 +289,18 @@ public class RegionEffectResolutionTests : IDisposable
     {
         // The match set is vendor-driven, so it is bounded BEFORE a single mask is staged.
         List<VideoSegmentationTrack> tracks = [];
-        for (int i = 0; i < VideoCompileStepExecutor.MaxTracksPerEffect + 1; i++)
+        for (int i = 0; i < RunTimelinePlanner.MaxTracksPerEffect + 1; i++)
         {
             tracks.Add(Track($"g{i}", "cat", hash: "abc123"));
         }
 
         Mock<IMediaWorkspace> workspace = new();
-        VideoCompileStepExecutor.RegionEffectResolution resolution = await Resolve(
+        RunTimelinePlanner.RegionEffectResolution resolution = await Resolve(
             Config(Effect("cat")), Artifact(tracks: tracks, prompts: new[] { "cat" }), Span(0, 10),
             workspace: workspace);
 
         resolution.RefusalCode.Should().Be("EFFECT_TARGET_TOO_BROAD");
-        resolution.RefusalMessage.Should().Contain($"{VideoCompileStepExecutor.MaxTracksPerEffect}");
+        resolution.RefusalMessage.Should().Contain($"{RunTimelinePlanner.MaxTracksPerEffect}");
         resolution.RefusalLogMessage.Should().NotContain("cat");
         workspace.Verify(
             w => w.StageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
@@ -312,7 +312,7 @@ public class RegionEffectResolutionTests : IDisposable
     public async Task A_mask_whose_bytes_do_not_match_the_recorded_hash_refuses()
     {
         string maskPath = WriteMask(seed: 7);
-        VideoCompileStepExecutor.RegionEffectResolution resolution = await Resolve(
+        RunTimelinePlanner.RegionEffectResolution resolution = await Resolve(
             Config(Effect("speedometer")),
             Artifact(
                 tracks: new[] { Track("g0", "speedometer", hash: "deadbeef") },
@@ -331,7 +331,7 @@ public class RegionEffectResolutionTests : IDisposable
     public async Task A_mask_at_the_wrong_frame_size_refuses()
     {
         string maskPath = WriteMask(seed: 9);
-        VideoCompileStepExecutor.RegionEffectResolution resolution = await Resolve(
+        RunTimelinePlanner.RegionEffectResolution resolution = await Resolve(
             Config(Effect("speedometer")),
             Artifact(
                 tracks: new[] { Track("g0", "speedometer", hash: HashOf(maskPath)) },
@@ -354,7 +354,7 @@ public class RegionEffectResolutionTests : IDisposable
     public async Task A_verified_mask_resolves_with_its_output_windows_and_an_edl_node()
     {
         string maskPath = WriteMask(seed: 11);
-        VideoCompileStepExecutor.RegionEffectResolution resolution = await Resolve(
+        RunTimelinePlanner.RegionEffectResolution resolution = await Resolve(
             Config(Effect("g0", RegionEffect.Blur, invert: true, strength: 1.5, featherPx: 6, opacity: 0.75)),
             Artifact(
                 tracks: new[] { Track("g0", "speedometer", hash: HashOf(maskPath)) },
@@ -385,7 +385,7 @@ public class RegionEffectResolutionTests : IDisposable
         node.Should().Contain("\"emptyFrames\":0");
 
         // The prompt is DATA in the EDL; it must never reach a filter graph.
-        string filter = VideoCompileStepExecutor.BuildRegionEffectsFilter(
+        string filter = RunTimelinePlanner.BuildRegionEffectsFilter(
             resolution.Masks, resolution.Effects, 1, "[vfx0]", "[vfx1]", 640, 360, "24/1", 10.0);
         filter.Should().NotContain("speedometer", because: "the prompt never reaches an argv");
         filter.Should().Contain("[1:v]format=yuv420p");
@@ -403,7 +403,7 @@ public class RegionEffectResolutionTests : IDisposable
     public async Task A_one_mask_effect_graph_is_byte_identical_to_the_pre_union_graph()
     {
         string maskPath = WriteMask(seed: 11);
-        VideoCompileStepExecutor.RegionEffectResolution resolution = await Resolve(
+        RunTimelinePlanner.RegionEffectResolution resolution = await Resolve(
             Config(Effect("g0", RegionEffect.Blur, invert: true, strength: 1.5, featherPx: 6, opacity: 0.75)),
             Artifact(
                 tracks: new[] { Track("g0", "speedometer", hash: HashOf(maskPath)) },
@@ -411,7 +411,7 @@ public class RegionEffectResolutionTests : IDisposable
             Span(0, 10),
             workspace: WorkspaceFor(maskPath));
 
-        string filter = VideoCompileStepExecutor.BuildRegionEffectsFilter(
+        string filter = RunTimelinePlanner.BuildRegionEffectsFilter(
             resolution.Masks, resolution.Effects, 1, "[vfx0]", "[vfx1]", 640, 360, "24/1", 10.0);
 
         filter.Should().Be(
@@ -436,7 +436,7 @@ public class RegionEffectResolutionTests : IDisposable
     {
         string firstMask = WriteMask(seed: 41);
         string secondMask = WriteMask(seed: 42);
-        VideoCompileStepExecutor.RegionEffectResolution resolution = await Resolve(
+        RunTimelinePlanner.RegionEffectResolution resolution = await Resolve(
             Config(Effect("cat", RegionEffect.Spotlight)),
             Artifact(
                 tracks: new[]
@@ -449,7 +449,7 @@ public class RegionEffectResolutionTests : IDisposable
             workspace: WorkspaceFor(firstMask, secondMask));
 
         resolution.RefusalCode.Should().BeNull();
-        string filter = VideoCompileStepExecutor.BuildRegionEffectsFilter(
+        string filter = RunTimelinePlanner.BuildRegionEffectsFilter(
             resolution.Masks, resolution.Effects, 1, "[vfx0]", "[vfx1]", 640, 360, "24/1", 10.0);
 
         filter.Should().Contain("[rmk0]");
@@ -472,7 +472,7 @@ public class RegionEffectResolutionTests : IDisposable
     public async Task An_empty_instance_is_not_hidden_by_a_good_one()
     {
         string goodMask = WriteMask(seed: 51);
-        VideoCompileStepExecutor.RegionEffectResolution resolution = await Resolve(
+        RunTimelinePlanner.RegionEffectResolution resolution = await Resolve(
             Config(Effect("cat")),
             Artifact(
                 tracks: new[]
@@ -494,7 +494,7 @@ public class RegionEffectResolutionTests : IDisposable
     [Fact]
     public void One_track_surviving_two_kept_spans_produces_two_windows_in_output_time()
     {
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             new(0, 3, 0, 3, 0, 72, SourceIndex: 0),
             new(6, 9, 6, 9, 144, 216, SourceIndex: 0)
@@ -504,7 +504,7 @@ public class RegionEffectResolutionTests : IDisposable
         VideoSegmentationTrack track = Track("g0", "speedometer", startSec: 1, endSec: 7);
 
         IReadOnlyList<RegionMaskWindow> windows =
-            VideoCompileStepExecutor.MapTrackWindows(timeline, spans, track);
+            RunTimelinePlanner.MapTrackWindows(timeline, spans, track);
 
         windows.Should().HaveCount(2);
         windows[0].Should().Be(new RegionMaskWindow(1, 3, 1, 3));
@@ -520,7 +520,7 @@ public class RegionEffectResolutionTests : IDisposable
     public void Region_effects_on_a_stream_copy_compile_are_refused()
     {
         (string Code, string Message)? refusal =
-            VideoCompileStepExecutor.ValidateRegionEffects(Config(Effect("speedometer")) with { Mode = VideoCompileMode.StreamCopy });
+            RunTimelinePlanner.ValidateRegionEffects(Config(Effect("speedometer")) with { Mode = RunTimelineMode.StreamCopy });
 
         refusal.Should().NotBeNull();
         refusal!.Value.Code.Should().Be("EFFECT_REQUIRES_REENCODE");
@@ -535,7 +535,7 @@ public class RegionEffectResolutionTests : IDisposable
             .ToList();
 
         (string Code, string Message)? refusal =
-            VideoCompileStepExecutor.ValidateRegionEffects(Config(entries.ToArray()));
+            RunTimelinePlanner.ValidateRegionEffects(Config(entries.ToArray()));
 
         refusal.Should().NotBeNull();
         refusal!.Value.Code.Should().Be("EFFECT_LIMIT_EXCEEDED");
@@ -545,8 +545,8 @@ public class RegionEffectResolutionTests : IDisposable
     [Fact]
     public void Two_entries_on_a_reencode_compile_are_usable()
     {
-        VideoCompileStepExecutor.ValidateRegionEffects(Config(Effect("g0"), Effect("g1"))).Should().BeNull();
-        VideoCompileStepExecutor.ValidateRegionEffects(
+        RunTimelinePlanner.ValidateRegionEffects(Config(Effect("g0"), Effect("g1"))).Should().BeNull();
+        RunTimelinePlanner.ValidateRegionEffects(
             new(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1)).Should().BeNull();
     }
 
@@ -554,9 +554,9 @@ public class RegionEffectResolutionTests : IDisposable
     // Fixture
     // ---------------------------------------------------------------------------------------
 
-    private static VideoCompileStepConfig Config(params VideoRegionEffect[] effects) =>
+    private static RunTimelineStepConfig Config(params VideoRegionEffect[] effects) =>
         new(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1,
-            Mode: VideoCompileMode.Reencode, RegionEffects: effects);
+            Mode: RunTimelineMode.Reencode, RegionEffects: effects);
 
     private static VideoRegionEffect Effect(
         string target, RegionEffect effect = RegionEffect.Blur, bool invert = false,
@@ -588,8 +588,8 @@ public class RegionEffectResolutionTests : IDisposable
             Sources: new[] { new VideoAnalysisSourceInfo(0, "projects/p/agentFiles/source.mp4", SourceMedia) },
             SegmentationTracks: tracks);
 
-    private static List<VideoCompileStepExecutor.ResolvedSpan> Span(double start, double end) =>
-        new() { new VideoCompileStepExecutor.ResolvedSpan(start, end, start, end, 0, 240, SourceIndex: 0) };
+    private static List<ResolvedSpan> Span(double start, double end) =>
+        new() { new ResolvedSpan(start, end, start, end, 0, 240, SourceIndex: 0) };
 
     private string WriteMask(int seed)
     {
@@ -646,7 +646,7 @@ public class RegionEffectResolutionTests : IDisposable
         string hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         Mock<IMediaWorkspace> workspace = RemoteWorkspaceFor(bytes);
 
-        VideoCompileStepExecutor.RegionEffectResolution resolution = await Resolve(
+        RunTimelinePlanner.RegionEffectResolution resolution = await Resolve(
             Config(Effect("cat")),
             Artifact(tracks: new[] { Track("g0", "cat", hash: hash) }, prompts: new[] { "cat" }),
             Span(0, 10), workspace: workspace);
@@ -660,7 +660,7 @@ public class RegionEffectResolutionTests : IDisposable
     {
         byte[] bytes = File.ReadAllBytes(WriteMask(seed: 52));
 
-        VideoCompileStepExecutor.RegionEffectResolution resolution = await Resolve(
+        RunTimelinePlanner.RegionEffectResolution resolution = await Resolve(
             Config(Effect("cat")),
             Artifact(tracks: new[] { Track("g0", "cat", hash: "deadbeef") }, prompts: new[] { "cat" }),
             Span(0, 10), workspace: RemoteWorkspaceFor(bytes));
@@ -677,7 +677,7 @@ public class RegionEffectResolutionTests : IDisposable
             .Setup(w => w.ReadAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new MediaWorkspaceFileTooLargeException("segmentation-g0.mkv", long.MaxValue, 1));
 
-        VideoCompileStepExecutor.RegionEffectResolution resolution = await Resolve(
+        RunTimelinePlanner.RegionEffectResolution resolution = await Resolve(
             Config(Effect("cat")),
             Artifact(tracks: new[] { Track("g0", "cat", hash: "deadbeef") }, prompts: new[] { "cat" }),
             Span(0, 10), workspace: workspace);
@@ -695,10 +695,10 @@ public class RegionEffectResolutionTests : IDisposable
         return probe;
     }
 
-    private async Task<VideoCompileStepExecutor.RegionEffectResolution> Resolve(
-        VideoCompileStepConfig config,
+    private async Task<RunTimelinePlanner.RegionEffectResolution> Resolve(
+        RunTimelineStepConfig config,
         VideoAnalysisArtifact artifact,
-        List<VideoCompileStepExecutor.ResolvedSpan> spans,
+        List<ResolvedSpan> spans,
         Mock<IMediaWorkspace>? workspace = null,
         Mock<IMediaProbe>? probe = null,
         IReadOnlyDictionary<int, (int Width, int Height)>? decodedSizes = null)
@@ -710,13 +710,13 @@ public class RegionEffectResolutionTests : IDisposable
             AnalyzeTimeoutSeconds = 30,
             CompileTimeoutSeconds = 30
         });
-        var executor = new VideoCompileStepExecutor(
+        var executor = new RunTimelinePlanner(
             new Mock<IVideoToolRunner>().Object,
             (probe ?? ProbeFor(640, 360, 24, 1.0)).Object,
             new Mock<IProjectFileWorkspace>().Object,
             new Mock<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>().Object,
             options,
-            NullLogger<VideoCompileStepExecutor>.Instance);
+            NullLogger<RunTimelinePlanner>.Instance);
 
         OutputTimeline timeline = OutputTimeline.Build(spans, Array.Empty<SeamPlan>());
         return await executor.ResolveRegionEffectsAsync(
@@ -733,7 +733,7 @@ public class RegionEffectResolutionTests : IDisposable
         string mask = WriteMask(seed: 41);
         Mock<IMediaWorkspace> workspace = WorkspaceFor(mask);
 
-        VideoCompileStepExecutor.RegionEffectResolution resolution = await Resolve(
+        RunTimelinePlanner.RegionEffectResolution resolution = await Resolve(
             Config(Effect("cat")),
             Artifact(tracks: new[] { Track("g0", "cat", hash: HashOf(mask)) }, prompts: new[] { "cat" }),
             Span(0, 10), workspace: workspace,
@@ -750,7 +750,7 @@ public class RegionEffectResolutionTests : IDisposable
     {
         string mask = WriteMask(seed: 42);
 
-        VideoCompileStepExecutor.RegionEffectResolution resolution = await Resolve(
+        RunTimelinePlanner.RegionEffectResolution resolution = await Resolve(
             Config(Effect("cat")),
             Artifact(tracks: new[] { Track("g0", "cat", hash: HashOf(mask)) }, prompts: new[] { "cat" }),
             Span(0, 10), workspace: WorkspaceFor(mask),
@@ -764,9 +764,9 @@ public class RegionEffectResolutionTests : IDisposable
     {
         VideoAnalysisArtifact artifact = Artifact(Array.Empty<VideoSegmentationTrack>());
 
-        VideoCompileStepExecutor.StaleGeometryMessage(artifact, null).Should().BeNull();
-        VideoCompileStepExecutor.StaleGeometryMessage(artifact, new Dictionary<int, (int, int)> { [0] = (640, 360) }).Should().BeNull();
-        VideoCompileStepExecutor.StaleGeometryMessage(artifact, new Dictionary<int, (int, int)> { [0] = (360, 640) })
+        RunTimelinePlanner.StaleGeometryMessage(artifact, null).Should().BeNull();
+        RunTimelinePlanner.StaleGeometryMessage(artifact, new Dictionary<int, (int, int)> { [0] = (640, 360) }).Should().BeNull();
+        RunTimelinePlanner.StaleGeometryMessage(artifact, new Dictionary<int, (int, int)> { [0] = (360, 640) })
             .Should().Contain("Re-run the analyze step").And.NotContain("projects/p");
     }
 }

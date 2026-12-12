@@ -601,7 +601,7 @@ func TestExecutorRefusesAnotherJobType(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 	job := newJob(t)
-	job.JobType = protocol.JobVideoCompile
+	job.JobType = protocol.JobMediaProcess
 	if _, err := exec.New(context.Background(), job); err == nil {
 		t.Fatal("the remotion executor accepted a media job")
 	}

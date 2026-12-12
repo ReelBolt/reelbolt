@@ -1,0 +1,150 @@
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using AwesomeAssertions;
+using ReelBolt.Engine.Local;
+using Xunit;
+
+namespace ReelBolt.Engine.Local.Tests;
+
+[SupportedOSPlatform("windows")]
+public sealed class PrivateDirectoryTests : IDisposable
+{
+    private static readonly SecurityIdentifier Administrators = new("S-1-5-32-544");
+    private static readonly SecurityIdentifier SystemAccount = new("S-1-5-18");
+    private static readonly SecurityIdentifier Everyone = new("S-1-1-0");
+    private static readonly SecurityIdentifier Users = new("S-1-5-32-545");
+    private static readonly SecurityIdentifier AuthenticatedUsers = new("S-1-5-11");
+    private static readonly SecurityIdentifier Stranger = new("S-1-5-21-1-2-3-1001");
+
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "reelbolt-private-" + Guid.NewGuid().ToString("N"));
+
+    public PrivateDirectoryTests() => Directory.CreateDirectory(_directory);
+
+    public void Dispose() => Directory.Delete(_directory, recursive: true);
+
+    [WindowsOnlyFact]
+    public void A_created_folder_is_accepted_again_and_is_private_to_the_user_system_and_administrators()
+    {
+        var folder = Path.Combine(_directory, "private", "work");
+
+        PrivateDirectory.CreateOwnerOnly(folder);
+        PrivateDirectory.CreateOwnerOnly(folder);
+
+        var (user, tokenOwner) = Principals();
+        PrivateDirectory.IsPrivate(new DirectoryInfo(folder).GetAccessControl(), user, tokenOwner).Should().BeTrue();
+    }
+
+    [WindowsOnlyFact]
+    public void A_non_elevated_user_owning_the_folder_is_accepted()
+    {
+        var (user, _) = Principals();
+
+        PrivateDirectory.IsPrivate(Security(user, user, SystemAccount, Administrators), user, user).Should().BeTrue();
+    }
+
+    [WindowsOnlyFact]
+    public void An_elevated_administrator_owning_through_the_administrators_group_is_accepted()
+    {
+        var (user, _) = Principals();
+
+        PrivateDirectory.IsPrivate(Security(Administrators, user, SystemAccount, Administrators), user, Administrators).Should().BeTrue();
+        PrivateDirectory.IsPrivate(Security(Administrators, user, SystemAccount, Administrators), user, user).Should().BeFalse();
+    }
+
+    [WindowsOnlyFact]
+    public void A_folder_owned_by_another_user_is_refused()
+    {
+        var (user, tokenOwner) = Principals();
+
+        PrivateDirectory.IsPrivate(Security(Stranger, user, SystemAccount, Administrators), user, tokenOwner).Should().BeFalse();
+    }
+
+    [WindowsOnlyFact]
+    public void An_existing_folder_that_others_can_write_is_refused_and_its_access_list_is_left_untouched()
+    {
+        var (user, _) = Principals();
+        foreach (var principal in new[] { Everyone, Users, AuthenticatedUsers, Stranger })
+        {
+            var folder = Path.Combine(_directory, "open-" + principal.Value);
+            Directory.CreateDirectory(folder);
+            var info = new DirectoryInfo(folder);
+            var security = info.GetAccessControl();
+            security.AddAccessRule(new FileSystemAccessRule(principal, FileSystemRights.Modify, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            info.SetAccessControl(security);
+            var before = info.GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+
+            var create = () => PrivateDirectory.CreateOwnerOnly(folder);
+
+            create.Should().Throw<IOException>().WithMessage("the private folder is not owned by the current user and restricted to them");
+            new DirectoryInfo(folder).GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access).Should().Be(before);
+            PrivateDirectory.IsPrivate(Security(user, user, principal), user, user).Should().BeFalse();
+        }
+    }
+
+    [WindowsOnlyFact]
+    public void Read_only_access_for_another_principal_makes_a_folder_unprivate()
+    {
+        var (user, tokenOwner) = Principals();
+        foreach (var principal in new[] { Everyone, Users, AuthenticatedUsers })
+        {
+            var security = Security(user, user, SystemAccount, Administrators);
+            security.AddAccessRule(new FileSystemAccessRule(principal, FileSystemRights.ReadAndExecute, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+
+            PrivateDirectory.IsPrivate(security, user, tokenOwner).Should().BeFalse();
+        }
+    }
+
+    [WindowsOnlyFact]
+    public void An_unprotected_access_list_is_refused()
+    {
+        var (user, tokenOwner) = Principals();
+        var security = Security(user, user, SystemAccount, Administrators);
+        security.SetAccessRuleProtection(isProtected: false, preserveInheritance: true);
+
+        PrivateDirectory.IsPrivate(security, user, tokenOwner).Should().BeFalse();
+    }
+
+    [WindowsOnlyFact]
+    public void Creator_owner_counts_only_when_inherit_only_and_owner_rights_only_when_it_grants_read_control()
+    {
+        var (user, tokenOwner) = Principals();
+        var creator = new SecurityIdentifier("S-1-3-0");
+        var ownerRights = new SecurityIdentifier("S-1-3-4");
+        var inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+
+        var inheritOnly = Security(user, user, SystemAccount, Administrators);
+        inheritOnly.AddAccessRule(new FileSystemAccessRule(creator, FileSystemRights.FullControl, inherit, PropagationFlags.InheritOnly, AccessControlType.Allow));
+        var applying = Security(user, user, SystemAccount, Administrators);
+        applying.AddAccessRule(new FileSystemAccessRule(creator, FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
+        var readControl = Security(user, user, SystemAccount, Administrators);
+        readControl.AddAccessRule(new FileSystemAccessRule(ownerRights, FileSystemRights.ReadPermissions, inherit, PropagationFlags.None, AccessControlType.Allow));
+        var writeRights = Security(user, user, SystemAccount, Administrators);
+        writeRights.AddAccessRule(new FileSystemAccessRule(ownerRights, FileSystemRights.Modify, inherit, PropagationFlags.None, AccessControlType.Allow));
+
+        PrivateDirectory.IsPrivate(inheritOnly, user, tokenOwner).Should().BeTrue();
+        PrivateDirectory.IsPrivate(applying, user, tokenOwner).Should().BeFalse();
+        PrivateDirectory.IsPrivate(readControl, user, tokenOwner).Should().BeTrue();
+        PrivateDirectory.IsPrivate(writeRights, user, tokenOwner).Should().BeFalse();
+    }
+
+    private static (SecurityIdentifier User, SecurityIdentifier TokenOwner) Principals()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        var user = identity.User!;
+        return (user, identity.Owner ?? user);
+    }
+
+    private static DirectorySecurity Security(SecurityIdentifier owner, params SecurityIdentifier[] grantees)
+    {
+        var security = new DirectorySecurity();
+        security.SetOwner(owner);
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        foreach (var grantee in grantees)
+        {
+            security.AddAccessRule(new FileSystemAccessRule(grantee, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        }
+
+        return security;
+    }
+}

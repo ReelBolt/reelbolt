@@ -1,7 +1,7 @@
 {
   "page": {
     "title": "Scarica ReelBolt",
-    "introAvailable": "Scarica la riga di comando e il runner desktop direttamente dalle versioni pubbliche di ReelBolt su GitHub, per Windows e Linux. La riga di comando è disponibile anche per macOS.",
+    "introAvailable": "Scarica la riga di comando e il runner desktop direttamente dalle versioni pubbliche di ReelBolt su GitHub. La prima versione pubblica ha la riga di comando per macOS, Linux e Windows, il motore locale solo per Linux e il runner per Linux e Windows. Il runner Windows è solo il runner di calcolo. Le release del motore e del runner non esistono finché non sono pubblicate, e le release 0.6.0 esistenti non hanno firma cosign, quindi installa la versione successiva.",
     "introSoon": "La riga di comando e il runner desktop saranno scaricabili da qui. Per ora non è stato pubblicato nulla.",
     "cta": {
       "title": "Non sai quale ti serve?",
@@ -22,7 +22,9 @@
     "installLinux": "Linux e macOS",
     "installWindows": "Windows (PowerShell)",
     "docs": "Guida all’installazione della riga di comando",
-    "missing": "Non è ancora stata pubblicata nessuna versione della riga di comando."
+    "missing": "Non è ancora stata pubblicata nessuna versione della riga di comando.",
+    "releases": "Tutte le versioni della riga di comando su GitHub",
+    "engine": "Versioni del motore locale (reelbolt-engine, solo Linux)"
   },
   "runner": {
     "title": "Runner desktop",
@@ -30,7 +32,8 @@
     "docsLinux": "Installa su Linux",
     "docsWindows": "Installa su Windows",
     "about": "Il runner",
-    "missing": "Non è ancora stata pubblicata nessuna versione del runner."
+    "missing": "Non è ancora stata pubblicata nessuna versione del runner.",
+    "releases": "Tutte le versioni del runner su GitHub"
   },
   "os": {
     "windows": "Windows",
@@ -57,7 +60,7 @@
   "fileMeta": "{arch} · {format} · {size}",
   "releasePage": "Pagina della versione su GitHub",
   "checksums": "Checksum (SHA256SUMS)",
-  "signature": "Firma (SHA256SUMS.sig)",
+  "signature": "Firma (SHA256SUMS.sigstore.bundle)",
   "copySha": "Copia lo SHA-256 di {name}",
   "copyCmd": "Copia il comando di installazione: {label}",
   "sha": "SHA-256 {sha}",
@@ -65,8 +68,9 @@
   "notes": {
     "title": "Da sapere",
     "alpha": "ReelBolt è in alpha pubblica. Aspettati qualche asperità e segnalaci cosa incontri.",
-    "unsigned": "I file per Windows non sono ancora firmati digitalmente, quindi Windows SmartScreen mostrerà un avviso quando ne avvii uno. Prima di continuare confronta lo SHA-256 del file con quello mostrato qui.",
-    "noUpdate": "Il runner non si aggiorna ancora da solo. Per passare a una versione più recente, scaricala da qui e installala sopra la precedente.",
-    "verify": "Ogni file è pubblicato su GitHub da ReelBolt. Dopo averlo scaricato, confronta il suo SHA-256 con quello indicato qui."
+    "unsigned": "I file per Windows non sono firmati digitalmente, quindi Windows SmartScreen mostra \"Windows ha protetto il PC\" quando ne avvii uno. Prima verifica il download (vedi sotto), poi scegli Ulteriori informazioni ed Esegui comunque.",
+    "verify": "Verifica un download: metti SHA256SUMS e SHA256SUMS.sigstore.bundle della versione accanto al tuo file, poi esegui i comandi qui sotto. La firma è fatta dalla build pubblica di ReelBolt su GitHub. cosign è un programma gratuito di Sigstore.",
+    "tags": "Ogni programma ha i suoi tag di versione (cli/v, engine/v e runner/v), quindi ognuno ha la sua versione più recente. I link su ogni scheda aprono l'elenco filtrato di quel programma.",
+    "verifyShows": "Verified OK significa che l'elenco è di ReelBolt. Poi sha256sum stampa OK per ogni file che hai scaricato. Usa IDENTITY_CLI per la riga di comando, IDENTITY_ENGINE per il motore e IDENTITY_RUNNER per il runner. Sostituisci X.Y.Z con la versione che hai scaricato."
   }
 }

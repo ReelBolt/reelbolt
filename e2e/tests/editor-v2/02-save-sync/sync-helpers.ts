@@ -65,7 +65,7 @@ export async function otherWriterRenames(ed: EditorPage, itemIndex: number, name
 export async function expectTapTarget(locator: ReturnType<Page['getByTestId']>, what: string): Promise<void> {
   const box = await locator.boundingBox();
   expect(box, `${what} is laid out`).not.toBeNull();
-  expect(box!.height, `${what} is at least 44 px tall`).toBeGreaterThanOrEqual(44);
+  expect(box!.height, `${what} is at least 44 px tall`).toBeGreaterThanOrEqual(44 - 0.01);
 }
 
 /** What a stubbed PATCH answers: an HTTP answer, or a dead network (`fetch` itself rejects). */

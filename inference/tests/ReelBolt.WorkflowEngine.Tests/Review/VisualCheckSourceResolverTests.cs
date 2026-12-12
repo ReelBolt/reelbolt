@@ -11,7 +11,7 @@ namespace ReelBolt.WorkflowEngine.Tests.Review;
 
 /// <summary>
 /// <see cref="VisualCheckSourceResolver"/>: the output the loop reviews is the latest playable output in its
-/// window — an Agent's Remotion render or a VideoCompile's compile, whichever ran last.
+/// window — an Agent's Remotion render or a render plan step's compile, whichever ran last.
 /// </summary>
 public class VisualCheckSourceResolverTests
 {
@@ -38,7 +38,7 @@ public class VisualCheckSourceResolverTests
         StepExecutionContext context = Context(loopTarget: 2, reviewOrder: 4,
             new StepOutputHistoryEntry(1, "Analyze", "{}", null, $"projects/{ProjectId:D}/video-analysis/a.json"),
             new StepOutputHistoryEntry(2, "Planner", "{\"plan\":[]}"),
-            new StepOutputHistoryEntry(3, "VideoCompile", "{\"status\":\"completed\"}", Key("compile.mp4")));
+            new StepOutputHistoryEntry(3, nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), "{\"status\":\"completed\"}", Key("compile.mp4")));
 
         VisualCheckSource? source = VisualCheckSourceResolver.Resolve(context);
 

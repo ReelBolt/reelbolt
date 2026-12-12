@@ -38,8 +38,8 @@ namespace ReelBolt.Shared.Workflows;
     ["A music or sound-effects provider"],
     "Generated audio tracks saved as project files",
     ReelBolt.Shared.Workflows.Apps.AppCostClass.UsesCreditsAndAiShots,
-    ReadableBy = ["VideoCompile", "The project's files"],
-    PairsWith = ["VideoCompile: mixes the track in"])]
+    ReadableBy = ["ResolveRunTimeline", "The project's files"],
+    PairsWith = ["ResolveRunTimeline: mixes the track in"])]
 public sealed record AudioGenerateStepConfig(
     [property: Description("Music or SoundEffect.")]
     AudioGenerationKind Kind,

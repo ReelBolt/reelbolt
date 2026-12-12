@@ -23,18 +23,6 @@ public class LoudnessTargetParityRealFfmpegTests
 {
     private const string Mix = "aevalsrc='0.05*sin(2*PI*300*t)*(1+0.8*sin(2*PI*0.7*t))|0.05*sin(2*PI*300*t)*(1+0.8*sin(2*PI*0.7*t))':s=48000:d=12";
 
-    /// <summary>The word the fold's own translator writes for a target: the mapping under test, never a table of the test's own.</summary>
-    private static string WordFor(ProgramLoudness t) =>
-        AudioParityTranslator.Translate(
-                new TranslatorAuthor(Guid.NewGuid()),
-                System.Text.Json.JsonSerializer.Deserialize<VideoCompileStepConfig>($"{{\"loudnessTarget\":\"{t}\"}}", VideoCompileParityInventory.ConfigJson)!, null)
-            .Actions.Single(a => a.Kind == ReelBolt.Shared.Workflows.RunTimeline.TimelineActionKind.SetProgramLoudness).Words["word"];
-
-    private static double Integrated(string file)
-    {
-        string err = RunFfmpegStderr(AudioMixBuilder.BuildMeasureArgs(file, new TimelineRenderLoudness()));
-        return AudioMixBuilder.ParseLoudnorm(err)!.InputIntegratedLufs;
-    }
 
     /// <summary>The builders' own flags without the harness's (it adds -hide_banner, -nostdin and the log level itself).</summary>
     private static string[] Clean(IReadOnlyList<string> args)
@@ -60,6 +48,47 @@ public class LoudnessTargetParityRealFfmpegTests
         p.WaitForExit();
         p.ExitCode.Should().Be(0, err);
         return err;
+    }
+
+
+
+    [Fact]
+    public void The_render_applies_the_compile_limiter_after_loudnorm()
+    {
+        TimelineRenderLoudness t = new(TargetLufs: -16, TruePeakDbtp: -1.5, LoudnessRange: 11);
+        ReelBolt.WorkflowEngine.Services.Video.TimelineRender.LoudnessMeasurement m =
+            new(InputIntegratedLufs: -22.78, InputTruePeakDbtp: -3.76, InputLoudnessRange: 8.1, InputThreshold: -33.61, TargetOffset: 1.02);
+        string args = string.Join(" ", AudioMixBuilder.BuildNormalizeArgs("/m/mix.wav", "/m/out.wav", t, m, 48000));
+        string ceiling = LoudnessNormalizer.LimiterCeiling(t.TruePeakDbtp).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        args.Should().Contain("linear=true");
+        args.Should().Contain($",alimiter=limit={ceiling}:level=false:latency=true");
+    }
+
+
+
+    private static ResolvedMusic Bed() => new("t", Guid.NewGuid(), "t", "p", 10, 10, 10, false, 0.1, 0.05, 0.3, 0, 0, []);
+
+    [Fact]
+    public void A_music_bed_with_no_target_is_brought_to_the_web_level_and_nothing_else_is_touched()
+    {
+        RunTimelineStepConfig off = System.Text.Json.JsonSerializer.Deserialize<RunTimelineStepConfig>("{}", new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+        AudioParityTranslator.Translate(new TranslatorAuthor(Guid.NewGuid()), off, Bed()).Actions
+            .Single(a => a.Kind == ReelBolt.Shared.Workflows.RunTimeline.TimelineActionKind.SetProgramLoudness).Words["word"].Should().Be("streaming");
+        AudioParityTranslator.Translate(new TranslatorAuthor(Guid.NewGuid()), off, null).Actions
+            .Should().NotContain(a => a.Kind == ReelBolt.Shared.Workflows.RunTimeline.TimelineActionKind.SetProgramLoudness);
+    }
+
+    /// <summary>The word the fold's own translator writes for a target: the mapping under test, never a table of the test's own.</summary>
+    private static string WordFor(ProgramLoudness t) =>
+        AudioParityTranslator.Translate(
+                new TranslatorAuthor(Guid.NewGuid()),
+                System.Text.Json.JsonSerializer.Deserialize<RunTimelineStepConfig>($"{{\"loudnessTarget\":\"{t}\"}}", ReelBolt.Shared.Editing.StoredCompileConfigReader.ConfigJson)!, null)
+            .Actions.Single(a => a.Kind == ReelBolt.Shared.Workflows.RunTimeline.TimelineActionKind.SetProgramLoudness).Words["word"];
+
+    private static double Integrated(string file)
+    {
+        string err = RunFfmpegStderr(AudioMixBuilder.BuildMeasureArgs(file, new TimelineRenderLoudness()));
+        return AudioMixBuilder.ParseLoudnorm(err)!.InputIntegratedLufs;
     }
 
     private static (double Compile, double Timeline) Render(string dir, ProgramLoudness compileTarget, TimelineRenderLoudness timelineTarget)
@@ -93,25 +122,12 @@ public class LoudnessTargetParityRealFfmpegTests
         EditTimelineValidator.LoudnessWords.Should().Contain(WordFor(target));
     }
 
-    [Fact]
-    public void The_render_applies_the_compile_limiter_after_loudnorm()
-    {
-        TimelineRenderLoudness t = new(TargetLufs: -16, TruePeakDbtp: -1.5, LoudnessRange: 11);
-        ReelBolt.WorkflowEngine.Services.Video.TimelineRender.LoudnessMeasurement m =
-            new(InputIntegratedLufs: -22.78, InputTruePeakDbtp: -3.76, InputLoudnessRange: 8.1, InputThreshold: -33.61, TargetOffset: 1.02);
-        string args = string.Join(" ", AudioMixBuilder.BuildNormalizeArgs("/m/mix.wav", "/m/out.wav", t, m, 48000));
-        string ceiling = LoudnessNormalizer.LimiterCeiling(t.TruePeakDbtp).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        args.Should().Contain("linear=true");
-        args.Should().Contain($",alimiter=limit={ceiling}:level=false:latency=true");
-    }
-
-    [Theory]
+    [X264Theory]
     [InlineData(ProgramLoudness.Social)]
     [InlineData(ProgramLoudness.Web)]
     [InlineData(ProgramLoudness.Broadcast)]
     public void The_programs_land_at_the_same_loudness(ProgramLoudness target)
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         string dir = Directory.CreateTempSubdirectory("n3-loud-").FullName;
         try
         {
@@ -125,12 +141,11 @@ public class LoudnessTargetParityRealFfmpegTests
         }
     }
 
-    [Theory]
+    [X264Theory]
     [InlineData(-1.0)]
     [InlineData(1.0)]
     public void A_timeline_aimed_one_unit_away_is_seen_as_different(double offset)
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         string dir = Directory.CreateTempSubdirectory("n3-loud-").FullName;
         try
         {
@@ -142,17 +157,5 @@ public class LoudnessTargetParityRealFfmpegTests
         {
             Directory.Delete(dir, true);
         }
-    }
-
-    private static ResolvedMusic Bed() => new("t", Guid.NewGuid(), "t", "p", 10, 10, 10, false, 0.1, 0.05, 0.3, 0, 0, []);
-
-    [Fact]
-    public void A_music_bed_with_no_target_is_brought_to_the_web_level_and_nothing_else_is_touched()
-    {
-        VideoCompileStepConfig off = System.Text.Json.JsonSerializer.Deserialize<VideoCompileStepConfig>("{}", new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
-        AudioParityTranslator.Translate(new TranslatorAuthor(Guid.NewGuid()), off, Bed()).Actions
-            .Single(a => a.Kind == ReelBolt.Shared.Workflows.RunTimeline.TimelineActionKind.SetProgramLoudness).Words["word"].Should().Be("streaming");
-        AudioParityTranslator.Translate(new TranslatorAuthor(Guid.NewGuid()), off, null).Actions
-            .Should().NotContain(a => a.Kind == ReelBolt.Shared.Workflows.RunTimeline.TimelineActionKind.SetProgramLoudness);
     }
 }

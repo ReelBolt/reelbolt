@@ -30,7 +30,7 @@ export interface ProductRelease {
   files: DownloadFile[];
   /** The release's SHA256SUMS asset, when it has one. */
   checksumsUrl: string | null;
-  /** The release's SHA256SUMS.sig asset (a signature of SHA256SUMS), when it has one. */
+  /** The release's SHA256SUMS.sigstore.bundle (or legacy SHA256SUMS.sig) asset, a signature of SHA256SUMS, when it has one. */
   signatureUrl: string | null;
 }
 
@@ -46,7 +46,7 @@ export const RELEASE_DOWNLOAD_PREFIX = `https://github.com/${GITHUB_REPO}/releas
 export const RELEASE_PAGE_PREFIX = `https://github.com/${GITHUB_REPO}/releases/tag/`;
 
 const CLI_TAG = /^cli\/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)$/;
-const RUNNER_TAG = /^runner-v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)$/;
+const RUNNER_TAG = /^runner[-/]v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)$/;
 const FILE_NAME = /^[A-Za-z0-9._+-]+$/;
 const CLI_FILE = /^reelbolt_[^_]+_(linux|darwin|windows)_(amd64|arm64)\.(tar\.gz|zip|deb|rpm)$/;
 
@@ -168,7 +168,7 @@ function releaseFrom(
       checksumsUrl = a.browser_download_url;
       continue;
     }
-    if (a.name === 'SHA256SUMS.sig') {
+    if (a.name === 'SHA256SUMS.sigstore.bundle' || (a.name === 'SHA256SUMS.sig' && signatureUrl === null)) {
       signatureUrl = a.browser_download_url;
       continue;
     }
@@ -201,7 +201,7 @@ function newest(list: Array<{ r: Record<string, unknown>; tag: string; version: 
 }
 
 /**
- * The newest non-draft `cli/v*` release and the newest non-draft `runner-v*` release with at least
+ * The newest non-draft `cli/v*` release and the newest non-draft `runner/v*` (or legacy `runner-v*`) release with at least
  * one recognisable file. A malformed document yields nothing for either.
  */
 export function parseGithubReleases(doc: unknown): GithubDownloads {
@@ -253,7 +253,7 @@ function asApiRelease(r: ProductRelease): Record<string, unknown> {
         digest: f.sha256 ? `sha256:${f.sha256}` : null,
       })),
       ...(r.checksumsUrl ? [{ name: 'SHA256SUMS', browser_download_url: r.checksumsUrl, size: 1, digest: null }] : []),
-      ...(r.signatureUrl ? [{ name: 'SHA256SUMS.sig', browser_download_url: r.signatureUrl, size: 1, digest: null }] : []),
+      ...(r.signatureUrl ? [{ name: r.signatureUrl.endsWith('/SHA256SUMS.sigstore.bundle') ? 'SHA256SUMS.sigstore.bundle' : 'SHA256SUMS.sig', browser_download_url: r.signatureUrl, size: 1, digest: null }] : []),
     ],
   };
 }

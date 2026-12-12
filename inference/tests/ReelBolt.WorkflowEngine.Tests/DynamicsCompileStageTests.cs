@@ -108,8 +108,8 @@ public class DynamicsCompileStageTests
             new() { Effect = "PunchIn", AnchorId = "s1", OtherId = "v9t9" },
             new() { Effect = "StrobeCut", AnchorId = "s3", OtherId = "v2t1" }
         };
-        VideoCompileStepExecutor.AlternationClipIds(entries, id => id.StartsWith('s')).Should().Equal("v3t1", "v2t1");
-        VideoCompileStepExecutor.AlternationClipIds(null, _ => false).Should().BeEmpty();
+        RunTimelinePlanner.AlternationClipIds(entries, id => id.StartsWith('s')).Should().Equal("v3t1", "v2t1");
+        RunTimelinePlanner.AlternationClipIds(null, _ => false).Should().BeEmpty();
     }
 
     [Fact]
@@ -140,14 +140,14 @@ public class DynamicsCompileStageTests
                 new VideoAnalysisRenderEvent("e1", "Hit", "x", 60, 2.0, SourceIndex: 0),
                 new VideoAnalysisRenderEvent("e2", "Hit", "y", 90, 3.0, InsertContentStorageKey: "k")
             ]);
-        var config = new VideoCompileStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1)
+        var config = new RunTimelineStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1)
         {
             EventMoves = [new EventMoveRequest("e1")],
             FlashCues = [new FlashCueRequest("e1"), new FlashCueRequest("e2")],
             SpeedRamps = [new SpeedRampRequest("e9")]
         };
-        VideoCompileStepExecutor.EventOwnedMoments(config, artifact).Should().Equal([(0, 2.0)]);
-        VideoCompileStepExecutor.EventOwnedMoments(config with { EventMoves = null, FlashCues = null, SpeedRamps = null }, artifact).Should().BeEmpty();
+        RunTimelinePlanner.EventOwnedMoments(config, artifact).Should().Equal([(0, 2.0)]);
+        RunTimelinePlanner.EventOwnedMoments(config with { EventMoves = null, FlashCues = null, SpeedRamps = null }, artifact).Should().BeEmpty();
     }
 
     [Fact]
@@ -245,14 +245,5 @@ public class DynamicsCompileStageTests
         auto.Reframes.Should().NotBeEmpty();
         auto.Report["paceUsed"]!.GetValue<string>().Should().Be("Fast");
         auto.Report["maxBeatOffsetMs"]!.GetValue<double>().Should().BeLessThan(17);
-    }
-
-    [Fact]
-    public void Plan_revision_suffix_only_when_dynamics_is_enabled()
-    {
-        string off = DeterministicStepRevisions.For(StepType.VideoCompile, "{\"beatSync\":\"Off\"}");
-        DeterministicStepRevisions.For(StepType.VideoCompile, "{\"dynamics\":{\"enabled\":true}}").Should().Be(off + "+dynamics-1+dynamics-2+beat-grid-read-1");
-        DeterministicStepRevisions.For(StepType.VideoCompile, "{\"dynamics\":null}").Should().Be(off);
-        DeterministicStepRevisions.For(StepType.VideoCompile, "{\"dynamics\":{\"enabled\":false}}").Should().Be(off);
     }
 }

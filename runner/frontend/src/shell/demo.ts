@@ -60,7 +60,7 @@ export const demoView: View = {
     },
     {
       id: "job-8e04",
-      type: "video.compile",
+      type: "media.process",
       title: "Putting the video together",
       projectName: "Launch film",
       workflowName: "Derush and edit",
@@ -101,7 +101,7 @@ export const demoView: View = {
     imageOrigin: "pinned",
     containerCli: "docker",
     ffmpegVersion: "7.1",
-    jobTypes: ["remotion.workspace-session", "video.compile", "video.analyze.extract"],
+    jobTypes: ["remotion.workspace-session", "media.process", "video.analyze.extract"],
     remotionReady: true,
     slots: 1,
     known: true,
@@ -274,7 +274,7 @@ export const demoSetupView: View = {
   runtime: {
     ...demoView.runtime,
     remotionReady: false,
-    jobTypes: ["video.compile", "video.analyze.extract"],
+    jobTypes: ["media.process", "video.analyze.extract"],
     imagePresent: false,
     download: { active: true, percent: 38, layersDone: 5, layersTotal: 13, startedAt: "2026-10-11T09:40:00Z" },
   },

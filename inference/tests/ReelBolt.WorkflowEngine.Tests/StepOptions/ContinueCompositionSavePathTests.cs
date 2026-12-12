@@ -142,8 +142,8 @@ public sealed class ContinueCompositionSavePathTests : IDisposable
     public async Task Create_refuses_continue_composition_on_a_non_agent_step()
     {
         World w = await SeedAsync();
-        CreateWorkflowStepRequest compile = new(w.Author.Id, 1, null, "Compile", StepType: nameof(StepType.VideoCompile),
-            VideoCompileConfigJson: "{}", ContinueCompositionJson: Exec(w.OwnRun.Id));
+        CreateWorkflowStepRequest compile = new(w.Author.Id, 1, null, "Compile", StepType: nameof(StepType.ResolveRunTimeline),
+            PlanConfigJson: "{\"shadowOnly\":true,\"shadowTimeline\":true}", ContinueCompositionJson: Exec(w.OwnRun.Id));
 
         string refusal = await RefusalAsync(w, compile);
 
@@ -249,7 +249,6 @@ public sealed class ContinueCompositionSavePathTests : IDisposable
     [Theory]
     [InlineData(nameof(StepType.VideoGenerate))]
     [InlineData(nameof(StepType.TimelineRender))]
-    [InlineData(nameof(StepType.VideoCompile))]
     public void Register_output_is_accepted_by_the_static_rules_on_every_producing_step_type(string stepType)
     {
         CreateWorkflowStepRequest step = new(Guid.NewGuid(), 1, null, "Out", StepType: stepType, RegisterOutputAsProjectFile: true);

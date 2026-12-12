@@ -910,6 +910,83 @@ async function runAlphaProbe(base64: string, timestampSec: number, points: Array
   return { size: [width, height], pixels, error: null };
 }
 
+interface PlaySample {
+  t: number;
+  frame: number;
+  px: number[];
+}
+
+/**
+ * Plays two consecutive 3 s clips (A red, B blue) through the real session and the real decode path, sampling the
+ * viewer every ~16 ms. A pixel that is neither reddish nor bluish is a wrong frame.
+ */
+async function runPlayThrough(urlA: string, urlB: string, startFrame: number, seconds: number): Promise<{ samples: PlaySample[] }> {
+  const base = doc([track('v1', 'video', [media('a', 0, 90, 0), media('b', 90, 180, 0)])]);
+  const timeline = { ...base, settings: { ...base.settings, width: 192, height: 108 } };
+  const canvas = document.createElement('canvas');
+  canvas.width = 192;
+  canvas.height = 108;
+  document.body.appendChild(canvas);
+  const session = createLivePreviewSession({
+    canvas,
+    getDoc: () => timeline,
+    flags: (t) => ({ locked: t.locked, enabled: t.enabled, mute: t.mute, solo: t.solo }),
+    proxyUrlFor: (clip) => (clip.id === 'a' ? urlA : urlB),
+    audioContext: null,
+    playbackResolution: 'full',
+    adaptive: false,
+  });
+  if (!session) throw new Error('live session unavailable');
+  const gl = canvas.getContext('webgl2');
+  if (!gl) throw new Error('webgl2 context unavailable');
+  const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const sample = (): number[] => {
+    const px = new Uint8Array(4);
+    gl.readPixels(canvas.width - 20, canvas.height - 20, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return Array.from(px);
+  };
+  session.seek(startFrame);
+  await wait(800);
+  const samples: PlaySample[] = [{ t: -1, frame: session.currentFrame(), px: sample() }];
+  session.play(1);
+  const started = performance.now();
+  while (performance.now() - started < seconds * 1000) {
+    await wait(16);
+    samples.push({ t: Math.round(performance.now() - started), frame: session.currentFrame(), px: sample() });
+  }
+  session.pause();
+  await wait(300);
+  samples.push({ t: -2, frame: session.currentFrame(), px: sample() });
+  session.dispose();
+  canvas.remove();
+  return { samples };
+}
+
+/** Reads every frame of a clip in order through the real reader and reports each one's centre pixel. */
+async function runReadAll(url: string, frames: number): Promise<{ pixels: number[][]; missing: number[] }> {
+  const reader = await openMediabunnyReader(url);
+  if (!reader) throw new Error('reader unavailable');
+  const probe = document.createElement('canvas');
+  probe.width = 8;
+  probe.height = 8;
+  const ctx = probe.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('2d context unavailable');
+  const pixels: number[][] = [];
+  const missing: number[] = [];
+  for (let i = 0; i < frames; i += 1) {
+    const image = await reader.read((i + 0.5) / 30);
+    if (!image) {
+      missing.push(i);
+      continue;
+    }
+    ctx.drawImage(image as CanvasImageSource, 0, 0, 8, 8);
+    pixels.push(Array.from(ctx.getImageData(4, 4, 1, 1).data));
+    image.close();
+  }
+  reader.dispose();
+  return { pixels, missing };
+}
+
 (globalThis as { __glc?: unknown }).__glc = {
   runAdaptiveSession,
   runResizeRepaint,
@@ -921,4 +998,6 @@ async function runAlphaProbe(base64: string, timestampSec: number, points: Array
   profileProbe,
   runAlphaOverlay,
   runAlphaProbe,
+  runPlayThrough,
+  runReadAll,
 };

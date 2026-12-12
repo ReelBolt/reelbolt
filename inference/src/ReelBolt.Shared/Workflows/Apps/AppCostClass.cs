@@ -8,10 +8,10 @@ namespace ReelBolt.Shared.Workflows.Apps;
 /// </summary>
 public static class AppCostClass
 {
-    public const string NoCredits = "No credits";
-    public const string UsesCredits = "Uses credits";
-    public const string UsesCreditsAndVoice = "Uses credits and a voice";
-    public const string UsesCreditsAndAiShots = "Uses credits and AI shots";
+    public const string NoCredits = AppCostClassNames.NoCredits;
+    public const string UsesCredits = AppCostClassNames.UsesCredits;
+    public const string UsesCreditsAndVoice = AppCostClassNames.UsesCreditsAndVoice;
+    public const string UsesCreditsAndAiShots = AppCostClassNames.UsesCreditsAndAiShots;
 
     /// <summary>The open-beta words for <see cref="NoCredits"/>.</summary>
     public const string OpenBetaNoKeys = "Uses no AI keys";
