@@ -2,6 +2,9 @@ name: local-editor-windows-navigation
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - 'proof/windows-editor-window'
   pull_request:
     paths:
       - 'runner/**'
@@ -10,9 +13,16 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: local-editor-windows-navigation-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   navigation-block:
-    if: github.event_name == 'workflow_dispatch' || github.repository != 'ReelBolt/reelbolt'
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'push' && github.ref == 'refs/heads/proof/windows-editor-window' && github.repository == 'ReelBolt/reelbolt')
+      || (github.event_name == 'pull_request' && github.repository != 'ReelBolt/reelbolt')
     runs-on: windows-latest
     timeout-minutes: 30
     env:
