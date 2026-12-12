@@ -37,7 +37,10 @@ jobs:
       - name: Test the desktop module
         shell: bash
         working-directory: runner/cmd/reelbolt-runner-desktop
-        run: go test ./...
+        run: |
+          mkdir -p dist
+          [ -e dist/.gitkeep ] || : > dist/.gitkeep
+          go test ./...
       - name: Report the WebView2 runtime on the runner
         shell: pwsh
         run: |
