@@ -222,7 +222,52 @@ public sealed class WindowsAclRulesTests
         var file = Folder(User, Allow(User, Full), Allow(Everyone, AddFile));
 
         WindowsAclRules.TrustedObjectRefusal(file, Me, directory: false).Should().Contain("must not be writable");
-        WindowsAclRules.TrustedObjectRefusal(file, Me, directory: true).Should().BeNull();
+    }
+
+    [Fact]
+    public void A_folder_holding_a_tool_or_a_font_never_gets_the_create_only_exception()
+    {
+        var folder = Folder(User, Allow(User, Full), Allow(Everyone, AddFile | AddSubdirectory));
+
+        WindowsAclRules.TrustedObjectRefusal(folder, Me, directory: true).Should().Contain("must not be writable");
+        WindowsAclRules.AncestorRefusal(folder, Me).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(Everyone)]
+    [InlineData(Users)]
+    [InlineData(AuthenticatedUsers)]
+    public void A_private_root_refuses_an_inheritable_write_grant_to_others_even_when_it_is_inherit_only(string principal)
+    {
+        var root = new AclSnapshot(User, [Allow(User, Full), Allow(principal, Modify, inheritOnly: true)], Protected: true);
+
+        WindowsAclRules.RootRefusal(root, Me, created: false).Should().Contain("group or others");
+        WindowsAclRules.TrustedObjectRefusal(new AclSnapshot(Administrators, root.Entries, true), Me, directory: true).Should().Contain("must not be writable");
+    }
+
+    [Fact]
+    public void An_ancestor_still_ignores_entries_that_only_apply_to_children()
+    {
+        var ancestor = Folder(User, Allow(User, Full), Allow(Users, Modify, inheritOnly: true));
+
+        WindowsAclRules.AncestorRefusal(ancestor, Me).Should().BeNull();
+    }
+
+    [Fact]
+    public void An_inherit_only_entry_for_a_trusted_principal_or_with_read_rights_does_not_refuse_a_private_root()
+    {
+        var root = new AclSnapshot(User, [Allow(User, Full), Allow("S-1-3-0", Full, inheritOnly: true), Allow(Users, ReadExecute, inheritOnly: true)], Protected: true);
+
+        WindowsAclRules.RootRefusal(root, Me, created: false).Should().BeNull();
+    }
+
+    [Fact]
+    public void A_generic_write_or_all_grant_is_a_write_grant_without_mapping()
+    {
+        foreach (var mask in new[] { 0x40000000u, 0x10000000u })
+        {
+            WindowsAclRules.WriteRefusal(Folder(User, Allow(Users, mask)), Me, directory: false, allowCreateOnly: false).Should().NotBeNull();
+        }
     }
 
     [Fact]

@@ -155,4 +155,15 @@ public sealed class InitializeValidationTests
             ShouldRefuse(await InitializeWith(field, @"\\.\C:\x"), field);
         }
     }
+
+    [WindowsOnlyFact]
+    public async Task A_tool_in_a_folder_where_others_may_create_files_is_refused_on_windows()
+    {
+        var folder = RpcFixtures.NewDirectory();
+        PlatformFiles.AllowOthersToCreateOnly(folder, UnixFileMode.None);
+        var tool = Path.Combine(folder, "ffmpeg.exe");
+        File.WriteAllText(tool, "MZ");
+
+        ShouldRefuse(await InitializeWith("ffmpegPath", tool), "ffmpegPath");
+    }
 }

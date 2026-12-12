@@ -230,7 +230,7 @@ internal static partial class HostPathRules
             throw Refuse(field, "must be owned by the user running the engine");
         }
 
-        if (WindowsAclRules.WriteRefusal(snapshot, principals, directory: true, createOnlyAllowed: false) is not null)
+        if (WindowsAclRules.WriteRefusal(snapshot, principals, directory: true, allowCreateOnly: false, considerInheritOnly: true) is not null)
         {
             throw Refuse(field, "must not be writable by group or others");
         }

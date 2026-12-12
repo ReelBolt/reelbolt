@@ -51,7 +51,7 @@ internal static class WindowsAclRules
             return "is owned by neither the user running the engine, Administrators nor SYSTEM";
         }
 
-        return WriteRefusal(snapshot, principals, directory: true, createOnlyAllowed: true);
+        return WriteRefusal(snapshot, principals, directory: true, allowCreateOnly: true);
     }
 
     public static string? TrustedObjectRefusal(AclSnapshot snapshot, WindowsPrincipals principals, bool directory)
@@ -61,7 +61,7 @@ internal static class WindowsAclRules
             return "must be owned by Administrators, SYSTEM or the user running the engine";
         }
 
-        return WriteRefusal(snapshot, principals, directory, createOnlyAllowed: directory) is { } reason
+        return WriteRefusal(snapshot, principals, directory, allowCreateOnly: false, considerInheritOnly: directory) is { } reason
             ? $"must not be writable by other users ({reason})"
             : null;
     }
@@ -78,7 +78,7 @@ internal static class WindowsAclRules
             return IsOwnerOnly(snapshot, principals) ? null : "was created with unexpected permissions";
         }
 
-        return WriteRefusal(snapshot, principals, directory: true, createOnlyAllowed: false) is null
+        return WriteRefusal(snapshot, principals, directory: true, allowCreateOnly: false, considerInheritOnly: true) is null
             ? null
             : "must not be writable by group or others";
     }
@@ -90,7 +90,7 @@ internal static class WindowsAclRules
         && string.Equals(entry.Sid, principals.UserSid, StringComparison.OrdinalIgnoreCase)
         && (entry.Mask & FileAllAccess) == FileAllAccess;
 
-    public static string? WriteRefusal(AclSnapshot snapshot, WindowsPrincipals principals, bool directory, bool createOnlyAllowed)
+    public static string? WriteRefusal(AclSnapshot snapshot, WindowsPrincipals principals, bool directory, bool allowCreateOnly, bool considerInheritOnly = false)
     {
         if (snapshot.Entries is null)
         {
@@ -100,7 +100,7 @@ internal static class WindowsAclRules
         var writeRights = WriteRights(directory);
         foreach (var entry in snapshot.Entries)
         {
-            if (!entry.Allow || entry.InheritOnly || IsTrusted(entry.Sid, principals))
+            if (!entry.Allow || (entry.InheritOnly && !considerInheritOnly) || IsTrusted(entry.Sid, principals))
             {
                 continue;
             }
@@ -111,7 +111,7 @@ internal static class WindowsAclRules
                 continue;
             }
 
-            if (createOnlyAllowed && directory && (granted & ~CreateOnlyRights) == 0)
+            if (allowCreateOnly && directory && !entry.InheritOnly && (granted & ~CreateOnlyRights) == 0)
             {
                 continue;
             }

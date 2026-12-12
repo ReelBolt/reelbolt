@@ -570,4 +570,40 @@ public sealed class ScratchRootTests
             response["error"]!["data"]!["field"]!.GetValue<string>().Should().Be("scratchRoot");
         }
     }
+
+    [WindowsOnlyFact]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public async Task A_private_root_with_an_inheritable_write_grant_for_others_is_refused()
+    {
+        foreach (var sid in new[] { System.Security.Principal.WellKnownSidType.WorldSid, System.Security.Principal.WellKnownSidType.BuiltinUsersSid })
+        {
+            var root = RpcFixtures.NewScratchRoot();
+            var security = new DirectoryInfo(root).GetAccessControl();
+            security.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(
+                new System.Security.Principal.SecurityIdentifier(sid, null),
+                System.Security.AccessControl.FileSystemRights.Modify,
+                System.Security.AccessControl.InheritanceFlags.ContainerInherit | System.Security.AccessControl.InheritanceFlags.ObjectInherit,
+                System.Security.AccessControl.PropagationFlags.InheritOnly,
+                System.Security.AccessControl.AccessControlType.Allow));
+            new DirectoryInfo(root).SetAccessControl(security);
+            await using var harness = new RpcHarness();
+
+            var response = await harness.CallAsync(1, "initialize", ParamsWith(root));
+
+            ErrorCode(response).Should().Be("ENGINE_INVALID_PARAMS", sid.ToString());
+        }
+    }
+
+    [WindowsOnlyFact]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public void The_work_folder_is_created_with_an_owner_only_access_list_and_not_by_inheritance()
+    {
+        var root = RpcFixtures.NewScratchRoot();
+        using var claim = WindowsScratchRootClaim.AcquireAt(root);
+
+        var work = claim.PrepareWorkDirectory();
+
+        var user = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+        ReelBolt.Engine.Local.PrivateDirectory.IsOwnerOnly(new DirectoryInfo(work).GetAccessControl(), user).Should().BeTrue();
+    }
 }

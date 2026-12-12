@@ -205,7 +205,8 @@ internal sealed class WindowsScratchRootClaim : ScratchRootClaim
             }
         }
 
-        var created = WindowsNative.OpenRelative(rootHandle, WorkName, WindowsNative.ReadAttributes | WindowsNative.Synchronize, WindowsNative.ShareAll, WindowsNative.DispositionCreate, WindowsNative.DirectoryFile | WindowsNative.OpenReparsePoint | WindowsNative.SynchronousIo, null, out var fresh);
+        var descriptor = PrivateDirectory.OwnerOnlySecurity(new SecurityIdentifier(WindowsNative.CurrentPrincipals().UserSid)).GetSecurityDescriptorBinaryForm();
+        var created = WindowsNative.OpenRelative(rootHandle, WorkName, WindowsNative.ReadAttributes | WindowsNative.Synchronize, WindowsNative.ShareAll, WindowsNative.DispositionCreate, WindowsNative.DirectoryFile | WindowsNative.OpenReparsePoint | WindowsNative.SynchronousIo, descriptor, out var fresh);
         fresh.Dispose();
         if (created < 0)
         {
