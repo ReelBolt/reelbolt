@@ -42,6 +42,7 @@
          PdqHasherTests pins the computed hash to the documented one within Hamming distance 11. -->
     <None Update="TestData\PdqParity\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Update="TestData\analysis-passes.golden.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="TestData\engine-conformance.linux.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="TestData\sentence-cuts-corpus\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Update="TestData\CompileReference\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Update="TestData\PlanEquivalence\**\*" CopyToOutputDirectory="PreserveNewest" />
