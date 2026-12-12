@@ -10,7 +10,7 @@ namespace ReelBolt.WorkflowEngine.Services.Video;
 /// (see docs/video-editing.md "Motion graphics (Phase 3)"). Pure — no I/O, no ffmpeg. The caller
 /// has already downloaded and ffprobe-validated each asset to a local scratch file and added it as
 /// its own extra <c>-i</c> input BEFORE building this filter string (see
-/// <c>VideoCompileStepExecutor.ResolveGraphicsAsync</c>/<c>EncodeReencodeAsync</c>), and supplies
+/// <c>RunTimelinePlanner.ResolveGraphicsAsync</c>/<c>EncodeReencodeAsync</c>), and supplies
 /// the resulting ffmpeg input index for each overlay via <paramref name="inputIndexForIndex"/> —
 /// this builder never touches a file path or a storage key itself.
 /// </summary>
@@ -79,7 +79,7 @@ public static class OverlayAssetFilterBuilder
             // ffmpeg gotcha), which is exactly what turned a real transparent-background render
             // into a solid, opaque block over the edited video. Forcing rgba here pins the
             // format before any negotiation happens, regardless of the source's own alpha
-            // subsampling (yuva420p, yuva444p10le, argb, ...) — VideoCompileStepExecutor has
+            // subsampling (yuva420p, yuva444p10le, argb, ...) — RunTimelinePlanner has
             // already rejected any overlay asset lacking a real alpha plane at all (see
             // AlphaPixelFormats.HasAlpha in ResolveGraphicsAsync), so this is strictly a
             // format-pinning step, never a source of new transparency that wasn't already there.

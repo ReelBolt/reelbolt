@@ -95,7 +95,7 @@ public sealed class ComputeOptions
     public PoolWakerOptions PoolWaker { get; set; } = new();
 
     /// <summary>
-    /// The job types, comma separated wire names (<c>video.compile</c>, <c>video.analyze.extract</c>, <c>remotion.workspace-session</c>), that may be
+    /// The job types, comma separated wire names (<c>media.process</c>, <c>video.analyze.extract</c>, <c>remotion.workspace-session</c>), that may be
     /// sent to the <c>CloudPool</c>. Empty (the default) means every job type, which is how the selector has
     /// always behaved. When it names some, a <c>CloudPool</c> decision for any other job type runs
     /// <c>Local</c> instead (<c>pool_job_type_not_enabled</c>). Use it to open the pool to the media jobs
@@ -103,9 +103,12 @@ public sealed class ComputeOptions
     /// </summary>
     public string CloudPoolJobTypes { get; set; } = "";
 
-    /// <summary><see cref="CloudPoolJobTypes"/> split on commas, trimmed, empty entries dropped.</summary>
+    /// <summary><see cref="CloudPoolJobTypes"/> split on commas, trimmed, empty entries dropped, the old name <see cref="ComputeJobTypes.RenamedMediaProcess"/> read through <see cref="ComputeJobTypes.Canonical"/>.</summary>
     public string[] CloudPoolJobTypeList()
-        => (CloudPoolJobTypes ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        => (CloudPoolJobTypes ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(ComputeJobTypes.Canonical)
+            .ToArray();
 
     /// <summary>
     /// Whether a paired desktop runner can take work in <c>Fabric</c> mode. Default <c>true</c>. With

@@ -5,6 +5,8 @@ using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.WorkflowEngine.Execution;
 using ReelBolt.WorkflowEngine.Services.Storage;
+using ReelBolt.Shared.Workflows.Apps;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.WorkflowEngine.Services.Video;
 
@@ -15,7 +17,7 @@ namespace ReelBolt.WorkflowEngine.Services.Video;
 /// <item>every analysed source whose resolved object is a render output with a sidecar (its events on the
 /// analysed window, trim-adjusted) — a render COPY saved into <c>userFiles/</c> keeps its own sidecar
 /// (QA-P1-12), so it offers the same events as the render it came from;</item>
-/// <item>the insert content each downstream <c>VideoCompile</c> that consumes THIS analysis
+/// <item>the insert content each downstream render plan step that consumes THIS analysis
 /// (<c>AnalysisStepOrder</c>) with <c>EnableSfx</c> and <c>EnableInserts</c> pins on its deterministic path —
 /// <c>InsertContentRef</c>, <c>InsertContentProjectFileId</c>, every <c>InsertContents</c> entry — resolved
 /// exactly as the compile resolves it (<see cref="InsertContentRefResolver"/>, the project's own file list).</item>
@@ -101,14 +103,14 @@ internal static class RenderEventOfferLoader
         CancellationToken ct)
     {
         List<(InsertContentRef? Ref, Guid? FileId)> requests = [];
-        foreach (WorkflowStep step in allSteps.Where(s => s.StepType == StepType.VideoCompile && s.StepOrder > analyzeStepOrder))
+        foreach (WorkflowStep step in allSteps.Where(s => NewEngine.IsStoredCompile(s) && s.StepOrder > analyzeStepOrder))
         {
-            VideoCompileStepConfig? config;
+            RunTimelineStepConfig? config;
             try
             {
-                config = string.IsNullOrWhiteSpace(step.VideoCompileConfigJson)
+                config = string.IsNullOrWhiteSpace(step.PlanConfigJson)
                     ? null
-                    : JsonSerializer.Deserialize<VideoCompileStepConfig>(step.VideoCompileConfigJson, ConfigJsonOptions);
+                    : JsonSerializer.Deserialize<RunTimelineStepConfig>(step.PlanConfigJson, ConfigJsonOptions);
             }
             catch (JsonException)
             {

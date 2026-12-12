@@ -43,6 +43,7 @@ public class RunRateClassifierTests
         [StepType.AudioCleanup] = RunRateBucket.Paid, // no config: cannot prove a local target (the config decides, see the AudioCleanup tests below)
         [StepType.VideoEnhance] = RunRateBucket.Paid, // decided by the config: a LOCAL operation is Free (see VideoEnhance_run_rate below); no or unreadable config is Paid
         [StepType.ResolveRunTimeline] = RunRateBucket.Free,
+        [StepType.TimelineChangeSet] = RunRateBucket.Free,
     };
 
     private const string OfflineAnalyze =

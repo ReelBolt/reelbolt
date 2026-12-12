@@ -643,7 +643,7 @@ public class AccountExportServiceTests
             string[] missing = [.. typeof(WorkflowStep).GetProperties()
                 .Where(p => p.Name.EndsWith("ConfigJson", StringComparison.Ordinal) && p.PropertyType == typeof(string)).Select(p => p.Name)
                 .Where(c => !AccountExportService.StepConfigColumnsNotExported.ContainsKey(c))
-                .Where(c => !step.TryGetProperty(char.ToLowerInvariant(c[0]) + c[1..], out JsonElement v) || !(v.GetString() ?? "").Contains(c))];
+                .Where(c => !step.TryGetProperty(WireName(c), out JsonElement v) || !(v.GetString() ?? "").Contains(c))];
             missing.Should().BeEmpty("every step config column is exported (or listed in StepConfigColumnsNotExported with a reason)");
         }
 
@@ -960,4 +960,9 @@ public class AccountExportServiceTests
         status.Preparing.Should().BeFalse();
         status.NextRequestAt.Should().NotBeNull();
     }
+
+    private static string WireName(string property) =>
+        typeof(WorkflowStep).GetProperty(property)!.GetCustomAttributes(typeof(System.Text.Json.Serialization.JsonPropertyNameAttribute), false)
+            .Cast<System.Text.Json.Serialization.JsonPropertyNameAttribute>().FirstOrDefault()?.Name
+        ?? char.ToLowerInvariant(property[0]) + property[1..];
 }

@@ -262,7 +262,7 @@ public class LocalAudioCleanupTests
     {
         var opts = Options.Create(new VideoEditingOptions());
         return new LocalAudioCleaner(
-            new FfmpegVideoToolRunner(opts, NullLogger<FfmpegVideoToolRunner>.Instance),
+            new FfmpegVideoToolRunner(opts.Value, NullLogger<FfmpegVideoToolRunner>.Instance),
             Options.Create(new LocalCleanupOptions()));
     }
 

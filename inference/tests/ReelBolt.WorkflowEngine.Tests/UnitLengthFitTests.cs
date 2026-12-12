@@ -344,7 +344,7 @@ public class UnitLengthFitTests
         };
         var keeps = new List<VideoEditKeepSpan> { new() { FromId = "s1", ToId = "s3" }, new() { FromId = "s2", ToId = "x1" }, new() { FromId = "nope", ToId = "s2" } };
 
-        var ranges = ReelBolt.WorkflowEngine.Execution.StepExecutors.VideoCompileStepExecutor.BuildKeepRanges(keeps, idTimes);
+        var ranges = ReelBolt.WorkflowEngine.Execution.StepExecutors.RunTimelinePlanner.BuildKeepRanges(keeps, idTimes);
 
         ranges.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, (double, double, int)>("s1", (2, 9, 0)));
     }

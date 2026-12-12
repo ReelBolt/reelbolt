@@ -153,7 +153,7 @@ public class MediaOverlayRefoldFromOutputTests
     public void An_overlay_the_anchors_do_not_know_drops_with_a_named_reason()
     {
         TimelineFoldResult r = Fold(ArtifactOnly(), [Overlay(0)]);
-        r.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.NoParity);
+        r.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.PartMissing);
     }
 
     [Fact]

@@ -65,15 +65,15 @@ public class RenderEventOfferLoaderTests
         /// <summary>Puts a sidecar at an explicit key, so a test does not depend on the key mapping it exercises.</summary>
         public void PutSidecar(string sidecarKey, string sidecarJson) => _store[sidecarKey] = sidecarJson;
 
-        public void AddCompile(VideoCompileStepConfig config, int order = 5) =>
-            Steps.Add(new WorkflowStep { StepOrder = order, StepType = StepType.VideoCompile, VideoCompileConfigJson = JsonSerializer.Serialize(config, Options) });
+        public void AddCompile(RunTimelineStepConfig config, int order = 5) =>
+            Steps.Add(new WorkflowStep { StepOrder = order, StepType = StepType.VideoCompile, PlanConfigJson = JsonSerializer.Serialize(config, Options) });
 
         public Task<List<RenderEventAnchors.EventSource>> LoadAsync(params RenderEventOfferLoader.SourceWindow[] sources) =>
             RenderEventOfferLoader.LoadAsync(
                 sources, Steps, analyzeStepOrder: 1, ProjectId, History, Files.Object, scopes: null, Workspace.Object, CancellationToken.None);
     }
 
-    private static VideoCompileStepConfig Compile(int analysisStepOrder = 1, bool sfx = true, bool inserts = true) =>
+    private static RunTimelineStepConfig Compile(int analysisStepOrder = 1, bool sfx = true, bool inserts = true) =>
         new(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: analysisStepOrder)
         {
             EnableSfx = sfx,
@@ -167,7 +167,7 @@ public class RenderEventOfferLoaderTests
     {
         Harness h = new();
         h.Put(RenderA, "{ not json");
-        h.Steps.Add(new WorkflowStep { StepOrder = 6, StepType = StepType.VideoCompile, VideoCompileConfigJson = "{ nope" });
+        h.Steps.Add(new WorkflowStep { StepOrder = 6, StepType = StepType.VideoCompile, PlanConfigJson = "{ nope" });
 
         (await h.LoadAsync(new RenderEventOfferLoader.SourceWindow(0, RenderA, null, 5.0))).Should().BeEmpty();
     }

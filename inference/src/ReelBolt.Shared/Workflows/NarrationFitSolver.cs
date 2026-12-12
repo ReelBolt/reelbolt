@@ -15,7 +15,7 @@ namespace ReelBolt.Shared.Workflows;
 /// It lives in <c>ReelBolt.Shared/Workflows</c> rather than in the WorkflowEngine's own tree because
 /// both services may read a fit report and <c>Services/Video/**</c> is a different department's
 /// surface. It deliberately does NOT read, require or reimplement the compile-side picture window
-/// (<c>VideoCompileStepExecutor</c> measures a line against the containing output placement after
+/// (<c>RunTimelinePlanner</c> measures a line against the containing output placement after
 /// seams); the window here is the <b>declared narration window</b> — see
 /// <see cref="NarrationFitLine.WindowStartSec"/>.
 /// </para>

@@ -11,6 +11,7 @@ using ReelBolt.WorkflowEngine.Services.Compute;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Editing;
 using ReelBolt.Shared.Editing.Color;
+using ReelBolt.Shared.Metering;
 using ReelBolt.Shared.Tenancy;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.RunTimeline;
@@ -64,6 +65,7 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
 
     private static readonly JsonSerializerOptions DocumentJsonOptions = EditTimelineJson.Options;
     private static readonly JsonSerializerOptions OutputJsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<UsageScopeState, object> RecordedEncodes = new();
 
     private readonly IVideoToolRunner _runner;
     private readonly IMediaProbe _probe;
@@ -76,6 +78,14 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
     /// <summary>optional so existing tests/constructor calls compile; DI supplies the gate.</summary>
     private readonly ReelBolt.Shared.Moderation.IContentModerationGate? _moderation;
     private readonly int _moderationMaxChars;
+    private readonly IUsageRecorder? _usageRecorder;
+    private readonly ICensorGrantIssuer? _censorGrantIssuer;
+    private readonly IEngineHost _engineHost;
+
+    /// <summary>The selected host; tests pin that the switch off is the in-process renderer.</summary>
+    internal string EngineHostName => _engineHost.Name;
+    private readonly StepCacheOptions _stepCache;
+    private readonly TimeProvider _clock;
 
     public TimelineRenderStepExecutor(
         IVideoToolRunner runner,
@@ -87,8 +97,18 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
         ReelBolt.Shared.Moderation.IContentModerationGate? moderation = null,
         IOptions<ReelBolt.Shared.Moderation.ContentModerationOptions>? moderationOptions = null,
         IScratchDiskGuard? scratchGuard = null,
-        IMediaWorkspaceFactory? mediaWorkspaces = null)
+        IMediaWorkspaceFactory? mediaWorkspaces = null,
+        IUsageRecorder? usageRecorder = null,
+        IOptions<StepCacheOptions>? stepCache = null,
+        TimeProvider? clock = null,
+        ICensorGrantIssuer? censorGrantIssuer = null,
+        IEngineHost? engineHost = null)
     {
+        _censorGrantIssuer = censorGrantIssuer;
+        _engineHost = engineHost ?? new InProcessEngineHost(_logger);
+        _usageRecorder = usageRecorder;
+        _stepCache = stepCache?.Value ?? new StepCacheOptions();
+        _clock = clock ?? TimeProvider.System;
         _mediaWorkspaces = mediaWorkspaces;
         _scratchGuard = scratchGuard;
         _runner = runner;
@@ -102,6 +122,59 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
     }
 
     public StepType StepType => StepType.TimelineRender;
+
+    /// <summary>Whether the run's one stored compile is a StreamCopy compile; a run of several compiles is never one.</summary>
+    internal static bool IsStreamCopyRun(IEnumerable<WorkflowStep> compiles)
+    {
+        List<WorkflowStep> all = [.. compiles];
+        if (all.Count != 1 || string.IsNullOrWhiteSpace(all[0].PlanConfigJson)) return false;
+        try
+        {
+            using JsonDocument json = JsonDocument.Parse(all[0].PlanConfigJson!);
+            if (!json.RootElement.TryGetProperty("mode", out JsonElement mode)) return false;
+            return mode.ValueKind == JsonValueKind.Number
+                ? mode.GetInt32() == (int)RunTimelineMode.StreamCopy
+                : string.Equals(mode.GetString(), nameof(RunTimelineMode.StreamCopy), StringComparison.OrdinalIgnoreCase);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The VideoAnalyze result the run's planner step cut from (its own analysis step order or result id), or null when the
+    /// run has no planner step, names none, or that result has no artifact. Never a guess among several analyses.
+    /// </summary>
+    internal static async Task<(Guid ResultId, string ArtifactKey, int StepOrder)?> ResolveAnalysisPointerAsync(
+        WorkflowEngineDbContext db, Guid executionId, Guid projectId, IEnumerable<WorkflowStep> steps, int renderStepOrder, CancellationToken ct)
+    {
+        WorkflowStep? planner = steps.Where(s => s.StepType == StepType.ResolveRunTimeline && s.StepOrder < renderStepOrder && !string.IsNullOrWhiteSpace(s.PlanConfigJson))
+            .OrderByDescending(s => s.StepOrder).FirstOrDefault();
+        if (planner is null) return null;
+        int? order = null;
+        Guid? resultId = null;
+        try
+        {
+            using JsonDocument json = JsonDocument.Parse(planner.PlanConfigJson!);
+            if (json.RootElement.TryGetProperty("analysisStepOrder", out JsonElement o) && o.ValueKind == JsonValueKind.Number) order = o.GetInt32();
+            if (json.RootElement.TryGetProperty("analysisStepResultId", out JsonElement r) && r.ValueKind == JsonValueKind.String && Guid.TryParse(r.GetString(), out Guid g)) resultId = g;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        if (order is null && resultId is null) return null;
+        var row = await db.WorkflowStepResults.AsNoTracking()
+            .Where(r => r.WorkflowStep.StepType == StepType.VideoAnalyze && r.ArtifactStorageKey != null && r.SupersededAt == null
+                && r.WorkflowExecution.ProjectId == projectId
+                && (resultId != null ? r.Id == resultId : r.WorkflowExecutionId == executionId && r.WorkflowStep.StepOrder == order))
+            .OrderByDescending(r => r.ExecutedAt)
+            .Select(r => new { r.Id, r.ArtifactStorageKey, r.WorkflowStep.StepOrder })
+            .FirstOrDefaultAsync(ct);
+        return row is null ? null : (row.Id, row.ArtifactStorageKey!, row.StepOrder);
+    }
 
     public async Task<StepExecutionResult> ExecuteAsync(StepExecutionContext context)
     {
@@ -154,12 +227,13 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
             Func<WorkflowStep, string?> outputOf = _ => null;
             EditTimelineEntity? storedRow = null;
             List<AnchorVoiceLine> keptLines = [];
+            bool streamCopyRun = false;
             if (config.UseRunTimeline)
             {
                 // Privacy, fail closed: the windows every censoring compile of the run stored in ITS OWN output are blanked as the last
                 // picture stage of this render, whatever the head document holds. Outputs come from the run's history and, for a compile the
                 // history does not hold (a forked or linked run), from the stored step results of the run.
-                Guid[] compileIds = [.. context.AllSteps.Where(x => x.StepType == StepType.VideoCompile).Select(x => x.Id)];
+                Guid[] compileIds = [.. context.AllSteps.Where(x => NewEngine.IsStoredCompile(x)).Select(x => x.Id)];
                 Dictionary<Guid, string> stored = (await db.WorkflowStepResults.AsNoTracking()
                         .Where(r => r.WorkflowExecutionId == context.Execution.Id && compileIds.Contains(r.WorkflowStepId)
                             && r.Status == StepStatus.Completed && r.OutputJson != null)
@@ -173,52 +247,53 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
                 outputOf = OutputOf;
 
                 // A film that silently lacks what the timeline cannot do yet is not delivered as if it were the whole film.
-                string? dropCode = WinningDropCode(context.AllSteps.Where(x => x.StepType == StepType.VideoCompile).Select(x => ShadowDropCode(OutputOf(x))));
-                if (dropCode == "RENDER_PART_UNSUPPORTED")
-                    return Fail(context, sw, "RENDER_PART_UNSUPPORTED", "Part of this film uses something that cannot be rendered yet, so the film was not made. Remove or change that part and run it again.");
+                string? dropCode = WinningDropCode(context.AllSteps.Where(x => NewEngine.IsStoredCompile(x)).Select(x => ShadowDropCode(OutputOf(x))));
+                if (dropCode == "RENDER_PART_UNPLACEABLE")
+                    return Fail(context, sw, "RENDER_PART_UNPLACEABLE", "Part of this film uses something that cannot be rendered yet, so the film was not made. Remove or change that part and run it again.");
                 if (dropCode == "RENDER_NOT_WRITTEN")
                     return Fail(context, sw, "RENDER_NOT_WRITTEN", "The run timeline could not be written, and the film is rendered from it. Try the run again.");
 
                 // A timeline-edition compile that drew graphics before it kept their windows and looks: a fold of it would place them
                 // at the placement's own range and draw them plain, so its film is refused by name instead.
-                if (context.AllSteps.Where(x => x.StepType == StepType.VideoCompile && NewEngine.UsesNewEngineConfig(x.StepType, null, x.VideoCompileConfigJson))
+                if (context.AllSteps.Where(x => NewEngine.IsStoredCompile(x) && NewEngine.UsesNewEngineConfig(x.StepType, null, x.PlanConfigJson))
                     .Any(x => RunTimelineGraphics.IsMissing(OutputOf(x))))
                     return Fail(context, sw, RunTimelineGraphics.MissingCode, RunTimelineGraphics.MissingMessage);
 
                 // The same for pictures and videos shown over the film: a compile that placed them before it kept them cannot be folded.
-                if (context.AllSteps.Where(x => x.StepType == StepType.VideoCompile && NewEngine.UsesNewEngineConfig(x.StepType, null, x.VideoCompileConfigJson))
+                if (context.AllSteps.Where(x => NewEngine.IsStoredCompile(x) && NewEngine.UsesNewEngineConfig(x.StepType, null, x.PlanConfigJson))
                     .Any(x => RunTimelineMediaOverlays.IsMissing(OutputOf(x))))
                     return Fail(context, sw, RunTimelineGraphics.MissingCode, RunTimelineMediaOverlays.MissingMessage);
 
-                if (context.AllSteps.Where(x => x.StepType == StepType.VideoCompile && NewEngine.UsesNewEngineConfig(x.StepType, null, x.VideoCompileConfigJson))
+                if (context.AllSteps.Where(x => NewEngine.IsStoredCompile(x) && NewEngine.UsesNewEngineConfig(x.StepType, null, x.PlanConfigJson))
                     .Any(x => RunTimelineInserts.IsMissing(OutputOf(x))))
                     return Fail(context, sw, RunTimelineGraphics.MissingCode, RunTimelineInserts.MissingMessage);
 
                 // And for the music level, the start and end fades and the transitions between shots.
-                if (context.AllSteps.Where(x => x.StepType == StepType.VideoCompile && NewEngine.UsesNewEngineConfig(x.StepType, null, x.VideoCompileConfigJson))
+                if (context.AllSteps.Where(x => NewEngine.IsStoredCompile(x) && NewEngine.UsesNewEngineConfig(x.StepType, null, x.PlanConfigJson))
                     .Any(x => RunTimelineProgramPlan.IsMissing(OutputOf(x))))
                     return Fail(context, sw, RunTimelineGraphics.MissingCode, RunTimelineProgramPlan.MissingMessage);
 
-                if (context.AllSteps.Where(x => x.StepType == StepType.VideoCompile && NewEngine.UsesNewEngineConfig(x.StepType, null, x.VideoCompileConfigJson))
+                if (context.AllSteps.Where(x => NewEngine.IsStoredCompile(x) && NewEngine.UsesNewEngineConfig(x.StepType, null, x.PlanConfigJson))
                     .Any(x => RunTimelineProgramPlan.IsRefused(OutputOf(x))))
-                    return Fail(context, sw, "RENDER_PART_UNSUPPORTED", "Part of this film was saved in a form that cannot be read back, so the film was not made. Run the video step again.");
+                    return Fail(context, sw, RenderInputRefusals.SavedOutputUnreadable, RenderInputRefusals.Sentences[RenderInputRefusals.SavedOutputUnreadable]);
 
                 // And for the voice-over and pick-up lines and what was done to the film's own sound under them.
-                if (context.AllSteps.Where(x => x.StepType == StepType.VideoCompile && NewEngine.UsesNewEngineConfig(x.StepType, null, x.VideoCompileConfigJson))
+                if (context.AllSteps.Where(x => NewEngine.IsStoredCompile(x) && NewEngine.UsesNewEngineConfig(x.StepType, null, x.PlanConfigJson))
                     .Any(x => RunTimelineVoiceMix.IsMissing(OutputOf(x))))
                     return Fail(context, sw, RunTimelineGraphics.MissingCode, RunTimelineVoiceMix.MissingMessage);
 
                 if (context.AllSteps
-                    .Where(x => x.StepType == StepType.VideoCompile)
+                    .Where(x => NewEngine.IsStoredCompile(x))
                     .Select(x => (Compile: x, Output: OutputOf(x)))
                     .Where(x => x.Output is not null)
-                    .Select(x => RunTimelineSilenceMute.RefusalFor(x.Compile.VideoCompileConfigJson, x.Output))
+                    .Select(x => RunTimelineSilenceMute.RefusalFor(x.Compile.PlanConfigJson, x.Output))
                     .FirstOrDefault(r => r is not null) is { } silenceMuteRefusal)
                     return Fail(context, sw, silenceMuteRefusal.Code, silenceMuteRefusal.Message);
 
                 // A spoken line whose file is gone (never registered, or deleted from the project) is refused by name: the film is never made
                 // without the line, and a stored compile result is no reuse of a line that is no longer there.
-                keptLines = [.. context.AllSteps.Where(x => x.StepType == StepType.VideoCompile && NewEngine.UsesNewEngineConfig(x.StepType, null, x.VideoCompileConfigJson))
+                streamCopyRun = IsStreamCopyRun(context.AllSteps.Where(x => NewEngine.IsStoredCompile(x) && NewEngine.UsesNewEngineConfig(x.StepType, null, x.PlanConfigJson)));
+                keptLines = [.. context.AllSteps.Where(x => NewEngine.IsStoredCompile(x) && NewEngine.UsesNewEngineConfig(x.StepType, null, x.PlanConfigJson))
                     .SelectMany(x => RunTimelineVoiceMix.Read(OutputOf(x))?.Lines ?? [])];
                 Guid[] lineFileIds = [.. keptLines.Select(l => l.FileId).Distinct()];
                 if (lineFileIds.Length > 0)
@@ -241,7 +316,7 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
                             return Fail(context, sw, RunTimelineVoiceMix.ConsentCode, RunTimelineVoiceMix.LineGoneMessage);
                     }
                     if (RunTimelineVoiceMix.AnyLineGone(new AnchorVoiceMix([.. lineFileIds.Select(id => new AnchorVoiceLine("x", id, 0, 1))], null), present))
-                        return Fail(context, sw, RunTimelineVoiceMix.ConsentCode, RunTimelineVoiceMix.LineGoneMessage);
+                        return Fail(context, sw, RenderInputRefusals.VoiceLineFileGone, RenderInputRefusals.Sentences[RenderInputRefusals.VoiceLineFileGone]);
                 }
 
                 // The run timeline head (C1 store): the document this run's batches folded to. Absent (or quarantined) is the
@@ -254,11 +329,33 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
                 // ONE pinned revision: the head, the batches and the check all describe revision R. If a concurrent commit moved it while
                 // reading, that is its own transient code (retried), not a privacy refusal.
                 IReadOnlyList<TimelineBatch> liveBatches = runTimelines is null ? [] : await runTimelines.ListBatchesAsync(context.Execution.Id, false, ct);
+                RunTimelineScopedView? scoped = null;
+                IReadOnlyList<Guid>? renderScope = config.ResolveScope(context.AllSteps);
+                if (renderScope is not null)
+                {
+                    IReadOnlySet<Guid> leftOut = RunTimelineScope.LeftOut(context.AllSteps, renderScope);
+                    if (!context.AllSteps.Any(x => renderScope.Contains(x.Id)))
+                        return Fail(context, sw, "TIMELINE_NOT_FOUND", $"Run {context.Execution.Id} holds none of the steps this render is scoped to.");
+                    scoped = runTimelines is null ? null : await runTimelines.GetScopedAsync(context.Execution.Id, leftOut, ct);
+                    if (scoped is null)
+                        return Fail(context, sw, "TIMELINE_NOT_FOUND", $"Run {context.Execution.Id} has no run timeline to render.");
+                    if (scoped.Refusal is { } scopedRefusal)
+                        return Fail(context, sw, "DOCUMENT_INVALID", $"The run timeline of this film could not be folded ({scopedRefusal}).", (int)Math.Min(head.Revision, int.MaxValue));
+                    liveBatches = scoped.Batches;
+                }
+
                 // The run timeline as each compile of the run committed it (its own batch's revision): what the head must still play.
                 Dictionary<long, EditTimeline> snapshots = [];
                 foreach (long revisionOfCompile in liveBatches
                     .Where(b => b.Actions.Any(a => compileIds.Contains(a.AuthorStep))).Select(b => b.ResultRevision).Distinct())
                 {
+                    if (scoped is not null)
+                    {
+                        if (scoped.Committed.TryGetValue(revisionOfCompile, out EditTimeline? scopedCommitted))
+                            snapshots[revisionOfCompile] = scopedCommitted;
+                        continue;
+                    }
+
                     RunTimelineHead? committedHead = runTimelines is null ? null : await runTimelines.GetSnapshotAsync(context.Execution.Id, revisionOfCompile, ct);
                     EditTimeline? committed = ReadDocument(committedHead?.DocumentJson);
                     if (committed is not null)
@@ -268,7 +365,8 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
                 RunTimelineHead? headAgain = runTimelines is null ? null : await runTimelines.GetHeadAsync(context.Execution.Id, ct);
                 if (headAgain is null || headAgain.Revision != head.Revision)
                     return Fail(context, sw, RunTimelineCensorGuard.RevisionMovedCode, "The run timeline changed while it was being read, so nothing was rendered. Try again.");
-                EditTimeline? headDocument = ReadDocument(head.DocumentJson);
+                string headDocumentJson = scoped?.Head.DocumentJson ?? head.DocumentJson;
+                EditTimeline? headDocument = ReadDocument(headDocumentJson);
                 if (headDocument is null)
                     return Fail(context, sw, "DOCUMENT_UNREADABLE", "The run timeline is not readable.", (int)Math.Min(head.Revision, int.MaxValue));
 
@@ -280,15 +378,16 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
                         .Select(r => new { r.WorkflowStepId, r.Status, r.SupersededAt })
                         .ToListAsync(ct)).Select(r => new RunTimelineCensorGuard.StepResultFact(r.WorkflowStepId, r.Status, r.SupersededAt))];
                 IReadOnlySet<Guid> ranCompiles = RunTimelineCensorGuard.RanCompiles(context.AllSteps, resultRows, [.. context.StepOutputHistory.Select(h => h.StepOrder)]);
-                if (NewEngine.RenderTimeRefusal(context.AllSteps, compileIds.Length > 1 ? ranCompiles : null) is { } unavailable)
-                    return Fail(context, sw, NewEngine.OffCode, unavailable, userMessage: unavailable);
-                CensorDecision decision = RunTimelineCensorGuard.Decide([.. context.AllSteps], outputOf, headDocument, head.Revision, liveBatches, snapshots, compileIds.Length > 1 ? ranCompiles : null);
+                if (renderScope is not null)
+                    ranCompiles = ranCompiles.Where(renderScope.Contains).ToHashSet();
+                bool judgeRanOnly = compileIds.Length > 1 || config.IsScoped;
+                CensorDecision decision = RunTimelineCensorGuard.Decide([.. context.AllSteps], outputOf, headDocument, head.Revision, liveBatches, snapshots, judgeRanOnly ? ranCompiles : null);
                 if (decision.Refused)
                     return Fail(context, sw, decision.Code, decision.Refusal!);
                 clearance = decision.Clearance!;
                 timelineId = head.ExecutionId;
                 revision = (int)Math.Min(head.Revision, int.MaxValue);
-                documentJson = head.DocumentJson;
+                documentJson = headDocumentJson;
             }
             else
             {
@@ -323,24 +422,20 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
             if (document is null)
                 return Fail(context, sw, "DOCUMENT_UNREADABLE", "The stored document is null.", revision);
 
-            // A stored editor timeline: the document was loaded from an edit_timelines ROW, and only that gives a stored clearance (the factory takes the row).
-            // The document's name only ever REFUSES (the run-timeline marker, see CensorClearance.ForStoredTimeline); it never grants a clearance.
-            // Known gap: a user timeline named exactly "Shadow timeline" cannot render until it is renamed.
-            // The document's id is not consulted beyond matching its row. Seeding from a censored run stays censor-aware through the editor's seeders.
             if (clearance is null)
             {
-                try
+                if (storedRow is null || storedRow.Id != document.Id)
                 {
-                    clearance = CensorClearance.ForStoredTimeline(storedRow!, document);
+                    return Fail(context, sw, RunTimelineCensorGuard.RefusalCode, RunTimelineCensorGuard.RefusalMessage);
                 }
-                catch (InvalidOperationException)
+
+                if (string.Equals(document.Name, RunTimelineDocumentNames.Shadow, StringComparison.Ordinal))
                 {
-                    // A run timeline document under a stored row, or a row that is not the document's: never cleared as a stored timeline.
                     return Fail(context, sw, RunTimelineCensorGuard.RefusalCode, RunTimelineCensorGuard.RefusalMessage);
                 }
             }
 
-            EditTimelineValidationContext validationContext = await BuildValidationContextAsync(db, projectId, document, ct);
+            EditTimelineValidationContext validationContext = await BuildValidationContextAsync(_workspace, db, projectId, document, ct);
             ValidationResult validation = EditTimelineValidator.Validate(document, validationContext);
             if (!validation.IsValid)
             {
@@ -405,21 +500,8 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
 
             // A spoken-line file placed in the document by hand is held to the same consent: it must be one the compile kept (checked above by the voice
             // recorded on it), or sit in a voice's folder whose voice may be spoken now, or in the library folder; a moved line of unknown voice is refused.
-            Guid[] placedFiles = [.. references.Where(r => r.Kind == AssetRefKind.ProjectFile && r.ProjectFileId is not null).Select(r => r.ProjectFileId!.Value)];
-            if (placedFiles.Length > 0)
-            {
-                HashSet<Guid> kept = [.. keptLines.Select(l => l.FileId)];
-                List<(Guid Id, string Key)> byHand = [.. (await db.ProjectFiles.AsNoTracking()
-                    .Where(f => f.ProjectId == projectId && (f.SourceKind == VoiceLineStorage.SourceKind || f.SourceKind == VoiceLineStorage.PickupSourceKind) && placedFiles.Contains(f.Id))
-                    .Select(f => new { f.Id, f.StorageKey }).ToListAsync(ct)).Where(f => !kept.Contains(f.Id)).Select(f => (f.Id, f.StorageKey))];
-                if (byHand.Count > 0)
-                {
-                    Dictionary<Guid, ProjectVoice> handVoices = await db.ProjectVoices.AsNoTracking().Where(v => v.ProjectId == projectId).ToDictionaryAsync(v => v.Id, ct);
-                    bool refusedByHand = RunTimelineVoiceMix.AnyHandPlacedRefused(projectId, byHand.Select(f => f.Key), handVoices, DateTime.UtcNow);
-                    if (refusedByHand)
-                        return Fail(context, sw, RunTimelineVoiceMix.ConsentCode, RunTimelineVoiceMix.LineGoneMessage, revision);
-                }
-            }
+            if (await HandPlacedVoiceConsent.AnyRefusedAsync(db, projectId, references, keptLines, ct))
+                return Fail(context, sw, RunTimelineVoiceMix.ConsentCode, RunTimelineVoiceMix.LineGoneMessage, revision);
 
             string projectPrefix = $"projects/{projectId:D}/";
             int assetIndex = 0;
@@ -518,56 +600,25 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
             // (aspect-preserving) by rewriting the config's encode size HERE, before either Resolve
             // call (this one and the renderer's), so the region hashes and the encode agree. An
             // editor export caps at the plan; a step of an ordinary run at the run's own rule
-            // (OutputResolution.EffectiveMaxHeight, like VideoCompile and Remotion).
-            int? planMaxOutputHeight = await ResolveOutputCapAsync(context, db, ct);
+            // (OutputResolution.EffectiveMaxHeight, like the render plan and Remotion).
+            (int? planMaxOutputHeight, string? watermarkAssetPath) = await ResolveOutputPolicyAsync(context, db, ct);
             bool planCapApplied = false;
             if (planMaxOutputHeight is { } cap)
                 config = TimelineRenderPresets.CapToShortSide(config, document.Settings, cap, out planCapApplied);
 
             // 7. Render.
-            MediaWorkspaceLease? insertIntentLease = null;
-            ScreenInsertResolver? insertResolver = null;
-            InsertIntentRenderContext? insertIntentContext = null;
-            List<string> insertIntentMediaRefs = [.. document.Tracks.SelectMany(t => t.Items ?? [])
-                .OfType<InsertClip>().Select(i => i.InsertIntent?.MediaRef).OfType<string>().Distinct(StringComparer.Ordinal)];
-            if (insertIntentMediaRefs.Count > 0)
-            {
-                string intentScratch = scratch.GetPath("insert-intents");
-                Directory.CreateDirectory(intentScratch);
-                IReadOnlyDictionary<string, InsertIntentAnalysis> analyses = await InsertIntentAnalyses.LoadAsync(
-                    db, _workspace, projectId, insertIntentMediaRefs, intentScratch, ct);
-                IMediaWorkspace intentWorkspace;
-                if (_mediaWorkspaces is not null)
-                {
-                    MediaWorkspaceOpenResult opened = await _mediaWorkspaces.OpenAsync(new MediaWorkspaceRequest(
-                        ExecutionId: context.Execution.Id,
-                        OrganizationId: context.Execution.OrganizationId,
-                        ProjectId: projectId,
-                        StepId: step.Id,
-                        StepOrder: step.StepOrder,
-                        JobType: RunnerJobType.VideoCompile,
-                        Purpose: $"timeline.render.inserts:{step.StepOrder}",
-                        RunnerEligible: false), ct).ConfigureAwait(false);
-                    if (opened.Lease is null)
-                        return Fail(context, sw, opened.FailureCode ?? "RENDER_FAILED", opened.Message ?? "The render workspace could not be opened.", revision);
-                    insertIntentLease = opened.Lease;
-                    intentWorkspace = opened.Lease.Workspace;
-                }
-                else
-                {
-                    intentWorkspace = LocalMediaWorkspace.Create(scratch, _runner, _workspace, projectId, _logger);
-                }
-
-                insertResolver = new ScreenInsertResolver(
-                    _workspace, _scopeFactory, _probe, _runner, Options.Create(_options),
-                    NullLogger<ScreenInsertResolver>.Instance);
-                insertIntentContext = new InsertIntentRenderContext(
-                    analyses, intentWorkspace, projectId, context.Execution.Id, step.StepOrder, [], assets);
-            }
+            await using InsertIntentRenderSetup insertIntents = await InsertIntentRenderSetup.OpenAsync(
+                document, db, _workspace, _scopeFactory, _probe, _runner, _options, _mediaWorkspaces, scratch,
+                projectId, context.Execution.OrganizationId, context.Execution.Id, step.Id, step.StepOrder, assets, _logger, ct);
+            if (insertIntents.Failed)
+                return Fail(context, sw, insertIntents.FailureCode!, insertIntents.FailureMessage!, revision);
 
             ResolvedRenderTarget target = TimelineRenderPresets.Resolve(config, document.Settings);
             string outputFileName = Path.GetFileNameWithoutExtension(config.OutputFileName) + target.Extension;
             string outputPath = scratch.GetPath("delivery" + target.Extension);
+            CensorGrantIssued? engineGrant = clearance is not null && _censorGrantIssuer is { CanSign: true }
+                ? _censorGrantIssuer.Issue(document, revision, clearance, textScreened: false, assets, DateTimeOffset.UtcNow)
+                : null;
             TimelineRenderEnvironment env = new(
                 Runner: _runner,
                 ScratchDirectory: scratch.GetPath("render"),
@@ -590,15 +641,18 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
                 InsertContentDipCacheDirectory: Path.Combine(
                     Path.GetFullPath(_options.ScratchPath), "insert-content-dips", projectId.ToString("D")))
             {
-                Clearance = clearance!,
-                InsertResolver = insertResolver,
-                InsertIntents = insertIntentContext
+                Clearance = clearance,
+                EngineGrant = engineGrant,
+                InsertResolver = insertIntents.Resolver,
+                InsertIntents = insertIntents.Context,
+                WatermarkAssetPath = watermarkAssetPath,
+                StreamCopy = streamCopyRun
             };
 
             TimelineRenderResult result;
             try
             {
-                result = await new TimelineRenderer(_logger, _moderation, _moderationMaxChars).RenderAsync(document, config, assets, outputPath, env, ct);
+                result = await _engineHost.RenderAsync(document, config, assets, outputPath, env, _moderation, _moderationMaxChars, ct);
             }
             catch (TimelineContentBlockedException ex)
             {
@@ -607,6 +661,10 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
             catch (RenderLutException ex)
             {
                 return FailLut(context, sw, ex, revision);
+            }
+            catch (TimelineScreenUnavailableException ex)
+            {
+                return Fail(context, sw, "CONTENT_SCREEN_UNAVAILABLE", ex.Message, revision);
             }
             catch (TimelineRenderLimitException ex)
             {
@@ -623,11 +681,6 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
             catch (TimelineRenderException ex)
             {
                 return Fail(context, sw, "RENDER_FAILED", ex.Message, revision);
-            }
-            finally
-            {
-                if (insertIntentLease is not null)
-                    await insertIntentLease.DisposeAsync();
             }
 
             // 8. Upload the delivery, the manifest and the report.
@@ -646,12 +699,15 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
                     projectId, outputPath, $"{context.Execution.Id:D}/{outputFileName}", target.MimeType, ct, category: "outputFiles");
             }
 
+            if (await ResolveWorkflowKindAsync(context, db, ct) != WorkflowDefinitionKind.TimelineRender)
+                await RecordEncodeUsageAsync(outputPath, result.FilmFingerprint, context, db, ct);
+
             double fps = target.Fps;
             // Privacy: the v1 manifest of the film is built from the head document, which still holds the footage the windows blank. Opening it
             // in the viewer or seeding a new document from it would show that footage, so while windows exist NO manifest is written (the choice:
             // refuse to seed, rather than carry the windows into a document the editor and the render would both have to honour).
             string? timelineStorageKey = null;
-            if (!clearance!.Censored)
+            if (clearance is not { Censored: true })
             {
                 TimelineManifest manifest = BuildManifest(document, result, assets, storageKeys, outputStorageKey, projectId, context.Execution.Id, fps);
                 string manifestLocal = scratch.GetPath("timeline.json");
@@ -661,7 +717,7 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
             }
 
             JsonObject report = BuildOutput(config, timelineId, revision, target, result, outputStorageKey, timelineStorageKey, artifactStorageKey: null, fps);
-            if (clearance!.Censored)
+            if (clearance is { Censored: true })
                 report["seedWithheld"] = true; // no timeline manifest: it would carry the footage the windows blank
             if (config.WriteCaptionSidecars)
             {
@@ -694,6 +750,13 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
                 report["planCap"] = new JsonObject { ["maxOutputHeight"] = recordedCap, ["applied"] = planCapApplied };
             if (OutputResolutionReport.ForTimelineRender(RunStyleOverrides.OutputResolutionOf(context.Execution), target.Width, target.Height, planCapApplied) is { } resolutionNode)
                 report["outputResolution"] = resolutionNode;
+            if (await ResolveAnalysisPointerAsync(db, context.Execution.Id, projectId, context.AllSteps, step.StepOrder, ct) is { } analysisPointer)
+            {
+                report["analysisArtifactStorageKey"] = analysisPointer.ArtifactKey;
+                report["analysisStepOrder"] = analysisPointer.StepOrder;
+                report["analysisStepResultId"] = analysisPointer.ResultId.ToString();
+            }
+
             string reportLocal = scratch.GetPath("render-report.json");
             await File.WriteAllTextAsync(reportLocal, report.ToJsonString(OutputJsonOptions), ct);
             string artifactStorageKey = await _workspace.UploadArtifactAsync(
@@ -729,8 +792,93 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
     }
 
     /// <summary>
+    /// True when this project already paid for exactly this film: an encode row whose key carries the fingerprint, belonging to a step result of the
+    /// same project and organization that completed, was settled and charged (<see cref="WorkflowStepResult.CreditsChargedMillis"/> above zero, which a
+    /// refunded or released step does not keep, and no unsettled remainder), and finished within the step cache's lifetime. This is what a master
+    /// step-cache hit allowed: a completed step of this project, until <see cref="StepCacheOptions.TtlHours"/>. A disabled cache never exempts.
+    /// </summary>
+    private async Task<bool> FilmAlreadyBilledAsync(
+        WorkflowEngineDbContext db, Guid projectId, Guid organizationId, string filmFingerprint, CancellationToken ct)
+    {
+        if (!_stepCache.Enabled) return false;
+
+        string keySuffix = $":{filmFingerprint}:{nameof(UsageKind.EncodeOutputSeconds)}";
+        DateTime? notBefore = _stepCache.TtlHours > 0 ? _clock.GetUtcNow().UtcDateTime.AddHours(-_stepCache.TtlHours) : null;
+        return await db.UsageEvents.AsNoTracking()
+            .Where(u => u.OrganizationId == organizationId
+                && (notBefore == null || u.OccurredAt >= notBefore)
+                && u.ProjectId == projectId && u.Kind == UsageKind.EncodeOutputSeconds && u.IdempotencyKey.EndsWith(keySuffix))
+            .AnyAsync(u => db.WorkflowStepResults.Any(r =>
+                r.Id == u.StepResultId
+                && r.Status == StepStatus.Completed
+                && r.CreditsChargedMillis > 0
+                && r.CreditsUnsettledMillis == null
+                && r.WorkflowExecution.ProjectId == projectId
+                && r.WorkflowExecution.OrganizationId == organizationId
+                && (notBefore == null || r.CompletedAt >= notBefore)), ct);
+    }
+
+    /// <summary>
+    /// <see cref="FilmAlreadyBilledAsync"/> that fails closed: a lookup that throws answers false, so the film is charged rather than left unbilled.
+    /// </summary>
+    private async Task<bool> FilmAlreadyBilledOrChargeAsync(WorkflowEngineDbContext db, StepExecutionContext context, string filmFingerprint, CancellationToken ct)
+    {
+        try
+        {
+            return await FilmAlreadyBilledAsync(db, context.Execution.ProjectId, context.Execution.OrganizationId, filmFingerprint, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "TimelineRender could not check whether its film was already paid for; the encode is charged");
+            return false;
+        }
+    }
+
+    private static async Task<WorkflowDefinitionKind?> ResolveWorkflowKindAsync(StepExecutionContext context, WorkflowEngineDbContext db, CancellationToken ct)
+        => context.Execution.WorkflowDefinition?.Kind
+            ?? await db.WorkflowDefinitions.AsNoTracking()
+                .Where(w => w.Id == context.Execution.WorkflowDefinitionId)
+                .Select(w => (WorkflowDefinitionKind?)w.Kind)
+                .FirstOrDefaultAsync(ct);
+
+    /// <summary>
+    /// Meters the finished encode: <see cref="UsageKind.EncodeOutputSeconds"/>, the duration and frame size that
+    /// ffprobe reports for the FILE this step produced, priced by resolution tier. Never wall-clock time. Probed only
+    /// when metering is wired, and a probe failure is logged and leaves the render untouched (the row is simply
+    /// missing, loudly). Called as soon as the delivery is stored. The ledger row is keyed on the execution and the step result alone, and the scope that
+    /// every attempt of the step shares remembers that it recorded, so a retried step writes one row and adds the charge once.
+    /// A render that fails before delivery never reaches this call.
+    /// </summary>
+    private async Task RecordEncodeUsageAsync(
+        string encodedPath, string? filmFingerprint, StepExecutionContext context, WorkflowEngineDbContext db, CancellationToken ct)
+    {
+        if (_usageRecorder is null) return;
+        if (UsageScope.Current is { } scope && RecordedEncodes.TryGetValue(scope, out _)) return;
+
+        try
+        {
+            if (filmFingerprint is not null && await FilmAlreadyBilledOrChargeAsync(db, context, filmFingerprint, ct))
+            {
+                _logger.LogInformation("TimelineRender step {StepOrder} delivered a film this project already paid for; the encode is not metered again", context.Step.StepOrder);
+                if (UsageScope.Current is { } billedScope) RecordedEncodes.TryAdd(billedScope, new object());
+                return;
+            }
+
+            MediaProbeResult output = await _probe.ProbeAsync(encodedPath, ct);
+            await ComputeMetering.RecordSecondsAsync(
+                _usageRecorder, UsageKind.EncodeOutputSeconds, output.DurationSec, output.Width, output.Height, _logger, ct,
+                idempotencyKey: $"{context.Execution.Id:N}:{context.StepResultId:N}:{filmFingerprint ?? "unfingerprinted"}:{nameof(UsageKind.EncodeOutputSeconds)}");
+            if (UsageScope.Current is { } recordedScope) RecordedEncodes.TryAdd(recordedScope, new object());
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "TimelineRender could not probe its output for metering; the encode was not metered");
+        }
+    }
+
+    /// <summary>
     /// The tallest short side this step may render, read the way
-    /// <c>VideoCompileStepExecutor.ResolveOutputPolicyAsync</c> reads it.
+    /// <c>RunTimelinePlanner.ResolveOutputPolicyAsync</c> reads it.
     /// <list type="bullet">
     /// <item>An <b>editor export</b> — the hidden one-step workflow
     /// (<see cref="WorkflowDefinitionKind.TimelineRender"/>) <c>POST …/edit-timelines/{id}/render</c>
@@ -739,44 +887,40 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
     /// <item>A step of an <b>ordinary workflow run</b> is capped by
     /// <see cref="RunStyleOverrides.OutputCap"/> (<c>OutputResolution.EffectiveMaxHeight</c>): under
     /// Auto the plan but never above 1080, with a choice the choice clamped to the plan — the same rule
-    /// as VideoCompile and Remotion, so a 4K timeline in an Auto run does not out-render its run.</item>
+    /// as the render plan and Remotion, so a 4K timeline in an Auto run does not out-render its run.</item>
     /// </list>
     /// Null — no cap, render as asked — for a run with no organization (<see cref="Guid.Empty"/>,
     /// self-host), an unlimited cap, a scope without an entitlement service, or a lookup that throws.
     /// </summary>
-    private async Task<int?> ResolveOutputCapAsync(StepExecutionContext context, WorkflowEngineDbContext db, CancellationToken ct)
+    private async Task<(int? Cap, string? WatermarkAssetPath)> ResolveOutputPolicyAsync(StepExecutionContext context, WorkflowEngineDbContext db, CancellationToken ct)
     {
         try
         {
             Guid organizationId = context.Execution.OrganizationId;
-            if (organizationId == Guid.Empty) return null;
+            if (organizationId == Guid.Empty) return (null, null);
 
             IServiceScope? scope = _scopeFactory.CreateScope();
-            if (scope is null) return null;
+            if (scope is null) return (null, null);
 
             OrganizationEntitlementSet set;
             using (scope)
             {
                 IOrganizationEntitlements? entitlements = scope.ServiceProvider.GetService<IOrganizationEntitlements>();
-                if (entitlements is null) return null;
+                if (entitlements is null) return (null, null);
                 set = await entitlements.GetAsync(organizationId, ct);
             }
 
-            WorkflowDefinitionKind? kind = context.Execution.WorkflowDefinition?.Kind
-                ?? await db.WorkflowDefinitions.AsNoTracking()
-                    .Where(w => w.Id == context.Execution.WorkflowDefinitionId)
-                    .Select(w => (WorkflowDefinitionKind?)w.Kind)
-                    .FirstOrDefaultAsync(ct);
+            WorkflowDefinitionKind? kind = await ResolveWorkflowKindAsync(context, db, ct);
 
             int cap = kind == WorkflowDefinitionKind.TimelineRender
                 ? set.MaxOutputHeight
                 : RunStyleOverrides.OutputCap(set, context.Execution);
 
-            return cap == OrganizationEntitlementSet.UnlimitedInt ? null : cap;
+            return (cap == OrganizationEntitlementSet.UnlimitedInt ? null : cap, ResolveWatermarkAsset(set, context.Step.StepOrder));
         }
         catch (Exception ex)
         {
-            // Fail open, deliberately and consistently with the other output policies (VideoCompile's
+            // Fail open, deliberately and consistently with the other output policies (the render plan's
             // ResolveOutputPolicyAsync, the Remotion render): a lookup failure renders UNCAPPED rather
             // than failing the render. Nothing upstream bounds that size — Master and shape presets,
             // and the TimelineRender config of a workflow step, are not API-gated (only an explicit
@@ -786,14 +930,27 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
             _logger.LogWarning(
                 ex, "TimelineRender step {StepOrder}: the plan output cap could not be resolved; rendering without it",
                 context.Step.StepOrder);
-            return null;
+            return (null, null);
         }
+    }
+
+    private string? ResolveWatermarkAsset(OrganizationEntitlementSet set, int stepOrder)
+    {
+        if (!set.Watermark)
+            return null;
+        string configured = _options.WatermarkAssetPath;
+        if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured))
+            return configured;
+        _logger.LogWarning(
+            "TimelineRender step {StepOrder}: plan {Tier} entitles a ReelBolt watermark but it was skipped ({Reason}); configure VideoEditing:WatermarkAssetPath with a raster mark to embed it",
+            stepOrder, set.Tier, string.IsNullOrWhiteSpace(configured) ? ResolvedOutputPolicy.AssetNotConfiguredReason : ResolvedOutputPolicy.AssetMissingReason);
+        return null;
     }
 
     /// <summary>Codes that are the same on every retry (a bad request or document, not a flaky host): never retried.</summary>
     public static bool IsDeterministicUserCode(string code) =>
-        code is "INVALID_CONFIG" or "TIMELINE_NOT_FOUND" or "REVISION_NOT_RESTORABLE" or "DOCUMENT_INVALID" or "ASSET_UNRESOLVED"
-            or "ASSET_OUTSIDE_PROJECT" or "CONTENT_BLOCKED" or NewEngine.OffCode or RunTimelineCensorGuard.RefusalCode or RunTimelineCensorGuard.TooManyCode or "RENDER_PART_UNSUPPORTED" or "LUT_INVALID" or "LUT_UNSUPPORTED" or UserMediaInputFormats.RefusedCode or RunTimelineVoiceMix.ConsentCode
+        RenderInputRefusals.Contains(code) || code is "INVALID_CONFIG" or "TIMELINE_NOT_FOUND" or "REVISION_NOT_RESTORABLE" or "DOCUMENT_INVALID" or "ASSET_UNRESOLVED"
+            or "ASSET_OUTSIDE_PROJECT" or "CONTENT_BLOCKED" or RunTimelineCensorGuard.RefusalCode or RunTimelineCensorGuard.TooManyCode or "RENDER_PART_UNPLACEABLE" or RenderInputRefusals.VoiceLineFileGone or "LUT_INVALID" or "LUT_UNSUPPORTED" or UserMediaInputFormats.RefusedCode or RunTimelineVoiceMix.ConsentCode
             or ReelBolt.Shared.Workflows.VideoSourceLimits.TooLargeCode or ReelBolt.Shared.Workflows.VideoSourceLimits.TooLongCode;
 
     private static EditTimeline? ReadDocument(string? json)
@@ -812,13 +969,13 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
 
     /// <summary>The drop code a film is refused with when several compiles report drops: an unsupported part wins over a failed write, the first code of the rest otherwise.</summary>
     internal static string? WinningDropCode(IEnumerable<string?> codes) =>
-        codes.OrderBy(c => c == "RENDER_PART_UNSUPPORTED" ? 0 : 1).FirstOrDefault(c => c is not null);
+        codes.OrderBy(c => c == "RENDER_PART_UNPLACEABLE" ? 0 : 1).FirstOrDefault(c => c is not null);
 
     /// <summary>
     /// What a ShadowOnly compile's output says about something its shadow timeline was to carry and could not place (<c>timelineDrops</c>): null when
     /// nothing was dropped, otherwise the code the render refuses with. Every reason means the film would be missing a part, a reason this build does
     /// not know included (fail closed). A drop that is deterministic (a setting with no parity, a transition between two clips, the fades, an item that
-    /// could not be placed or whose footage was cut away, an overlap, a lane that cannot be written, a validator refusal) is <c>RENDER_PART_UNSUPPORTED</c>:
+    /// could not be placed or whose footage was cut away, an overlap, a lane that cannot be written, a validator refusal) is <c>RENDER_PART_UNPLACEABLE</c>:
     /// not retried. A report that carries the member but cannot be read, or whose list is empty or holds anything but readable drop objects, is
     /// refused the same way: the film is not passed on a report that cannot be understood. A promo voice line whose file was not registered (<see cref="TimelineDropReason.VoiceLineUnregistered"/>) is a failed write, as the
     /// promo path already treats it, so a compile whose only drops are those is <c>RENDER_NOT_WRITTEN</c>: retried.
@@ -831,21 +988,21 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
         {
             using JsonDocument doc = JsonDocument.Parse(compileOutput);
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
-                return "RENDER_PART_UNSUPPORTED";
+                return "RENDER_PART_UNPLACEABLE";
             if (!doc.RootElement.TryGetProperty("timelineDrops", out JsonElement drops))
                 return null;
             if (drops.ValueKind != JsonValueKind.Array)
-                return "RENDER_PART_UNSUPPORTED";
+                return "RENDER_PART_UNPLACEABLE";
             JsonElement[] items = [.. drops.EnumerateArray()];
             if (items.Length == 0 || items.Any(d => d.ValueKind != JsonValueKind.Object
                 || !d.TryGetProperty("reason", out JsonElement reason) || reason.ValueKind != JsonValueKind.String))
-                return "RENDER_PART_UNSUPPORTED";
+                return "RENDER_PART_UNPLACEABLE";
             return items.All(d => d.GetProperty("reason").GetString() == nameof(TimelineDropReason.VoiceLineUnregistered))
-                ? "RENDER_NOT_WRITTEN" : "RENDER_PART_UNSUPPORTED";
+                ? "RENDER_NOT_WRITTEN" : "RENDER_PART_UNPLACEABLE";
         }
         catch (JsonException)
         {
-            return "RENDER_PART_UNSUPPORTED";
+            return "RENDER_PART_UNPLACEABLE";
         }
     }
 
@@ -868,6 +1025,9 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
         return Fail(context, sw, code, $"The LUT file cannot be used ({detail}): {reason.Message}.", revision, lut);
     }
 
+    private static bool IsRefundedInputRefusal(string code) =>
+        RenderInputRefusals.Contains(code) && code != RenderInputRefusals.VoiceLineFileGone;
+
     private static StepExecutionResult Fail(StepExecutionContext context, Stopwatch sw, string code, string message, int? revision = null, JsonObject? lut = null, string? userMessage = null)
     {
         sw.Stop();
@@ -889,13 +1049,13 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
             DurationMs = sw.ElapsedMilliseconds,
             Retryable = !IsDeterministicUserCode(code),
             // A gap of ours on a recipe the standard render makes in full: refunded, never charged.
-            FailureClass = code is "RENDER_PART_UNSUPPORTED" or "RENDER_NOT_WRITTEN" ? FailureClass.PlatformInternal : FailureClass.None,
-            FailureCode = code is "RENDER_PART_UNSUPPORTED" or "RENDER_NOT_WRITTEN" ? code : null
+            FailureClass = code is "RENDER_PART_UNPLACEABLE" or "RENDER_NOT_WRITTEN" || IsRefundedInputRefusal(code) ? FailureClass.PlatformInternal : FailureClass.None,
+            FailureCode = code is "RENDER_PART_UNPLACEABLE" or "RENDER_NOT_WRITTEN" || IsRefundedInputRefusal(code) ? code : null
         };
     }
 
-    private async Task<EditTimelineValidationContext> BuildValidationContextAsync(
-        WorkflowEngineDbContext db, Guid projectId, EditTimeline document, CancellationToken ct)
+    internal static async Task<EditTimelineValidationContext> BuildValidationContextAsync(
+        IProjectFileWorkspace workspace, WorkflowEngineDbContext db, Guid projectId, EditTimeline document, CancellationToken ct)
     {
         HashSet<Guid> fileIds = [];
         HashSet<Guid> stepResultIds = [];
@@ -942,7 +1102,7 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
                 string local = Path.Combine(Path.GetTempPath(), $"seg-{Guid.NewGuid():N}.json");
                 try
                 {
-                    await _workspace.DownloadStorageKeyToFileAsync(projectId, key, local, SegmentationTrackIdLookup.MaxArtifactBytes, token);
+                    await workspace.DownloadStorageKeyToFileAsync(projectId, key, local, SegmentationTrackIdLookup.MaxArtifactBytes, token);
                     await using FileStream stream = File.OpenRead(local);
                     return await SegmentationTrackIdLookup.ParseAsync(stream, token);
                 }
@@ -1088,100 +1248,11 @@ public sealed class TimelineRenderStepExecutor : IStepExecutor
             Tracks: tracks);
     }
 
+
     internal static JsonObject BuildOutput(
         TimelineRenderStepConfig config, Guid timelineId, int revision, ResolvedRenderTarget target,
-        TimelineRenderResult result, string outputStorageKey, string? timelineStorageKey, string? artifactStorageKey, double fps)
-    {
-        JsonArray regions = [];
-        foreach (RenderedRegion region in result.Regions)
-        {
-            regions.Add(new JsonObject
-            {
-                ["startFrame"] = region.StartFrame,
-                ["endFrame"] = region.EndFrame,
-                ["cached"] = region.FromCache,
-                ["hash"] = region.RecipeHash,
-                ["layers"] = region.LayerCount
-            });
-        }
+        TimelineRenderResult result, string outputStorageKey, string? timelineStorageKey, string? artifactStorageKey, double fps) =>
+        TimelineRenderReport.Build(config, timelineId, revision, target, result, outputStorageKey, timelineStorageKey, artifactStorageKey, fps);
 
-        JsonArray skipped = [];
-        foreach (SkippedItem item in result.Plan.SkippedItems)
-            skipped.Add(new JsonObject { ["itemId"] = item.ItemId, ["type"] = item.Type, ["reason"] = item.Reason, ["message"] = item.Message });
-
-        // Notes that are NOT about one item. A skipped item is reported once, in skippedItems (with
-        // its plain message); copying it here showed every skipped sentence twice in Deliver (C-328-1).
-        JsonArray warnings = [];
-        // warnings[] stays an array of plain sentences (the Outputs surface reads strings); the stable codes sit beside it.
-        JsonArray warningCodes = [];
-        foreach (RenderWarning warning in result.Warnings ?? [])
-        {
-            warnings.Add(warning.Message);
-            warningCodes.Add(warning.Code);
-        }
-
-        // R10.7: sources converted from HDR to SDR before grading (clip names and kind only).
-        JsonArray hdrToneMapped = [];
-        foreach (HdrToneMapped mapped in result.HdrToneMapped ?? [])
-            hdrToneMapped.Add(new JsonObject { ["name"] = mapped.Name, ["kind"] = mapped.Kind });
-
-        return new JsonObject
-        {
-            ["status"] = "completed",
-            ["outputStorageKey"] = outputStorageKey,
-            ["timelineStorageKey"] = timelineStorageKey,
-            ["artifactStorageKey"] = artifactStorageKey,
-            ["timelineId"] = timelineId,
-            ["revision"] = revision,
-            ["preset"] = config.Preset.ToString(),
-            ["width"] = target.Width,
-            ["height"] = target.Height,
-            ["fps"] = fps,
-            ["videoEnabled"] = target.VideoEnabled,
-            ["rangeStartFrame"] = result.Plan.RangeStartFrame,
-            ["rangeEndFrame"] = result.Plan.RangeEndFrame,
-            ["durationFrames"] = result.Plan.DurationFrames,
-            ["durationSec"] = result.Plan.DurationFrames / fps,
-            ["regions"] = new JsonObject
-            {
-                ["total"] = result.Regions.Count,
-                ["cached"] = result.CachedRegionCount,
-                ["rendered"] = result.Regions.Count - result.CachedRegionCount,
-                ["list"] = regions
-            },
-            ["loudness"] = result.MeasuredLoudness is { } m
-                ? new JsonObject
-                {
-                    ["integratedLufs"] = m.InputIntegratedLufs,
-                    ["truePeakDbtp"] = m.InputTruePeakDbtp,
-                    ["loudnessRange"] = m.InputLoudnessRange,
-                    ["normalised"] = result.LoudnessNormalised,
-                    ["checks"] = LoudnessChecksNode(result.LoudnessChecks)
-                }
-                : null,
-            ["skippedItems"] = skipped,
-            ["warnings"] = warnings,
-            ["warningCodes"] = warningCodes,
-            ["hdrToneMapped"] = hdrToneMapped,
-            ["invocationCount"] = result.Invocations.Count
-        };
-    }
-
-    /// <summary>The additive <c>loudness.checks</c> array: one entry per finding, empty when clean.</summary>
-    internal static JsonArray LoudnessChecksNode(IReadOnlyList<QualityFinding>? findings)
-    {
-        JsonArray array = [];
-        foreach (QualityFinding f in findings ?? [])
-        {
-            JsonObject o = new() { ["kind"] = f.Kind, ["severity"] = f.Severity };
-            if (f.StartSec is { } a) o["startSec"] = a;
-            if (f.EndSec is { } b) o["endSec"] = b;
-            if (f.Measured is { } m) o["measured"] = m;
-            if (f.Limit is { } l) o["limit"] = l;
-            o["detail"] = f.Detail;
-            array.Add(o);
-        }
-
-        return array;
-    }
+    internal static JsonArray LoudnessChecksNode(IReadOnlyList<QualityFinding>? findings) => TimelineRenderReport.LoudnessChecksNode(findings);
 }

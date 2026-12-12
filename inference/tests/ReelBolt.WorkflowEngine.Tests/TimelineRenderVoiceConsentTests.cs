@@ -49,13 +49,27 @@ public class TimelineRenderVoiceConsentTests
 
         result.Status.Should().Be(StepStatus.Failed);
         JsonNode output = JsonNode.Parse(result.Output!)!;
-        output["error"]!.GetValue<string>().Should().Be("VOICE_CONSENT_MISSING");
+        output["error"]!.GetValue<string>().Should().Be(scenario == Scenario.FileRowRemoved ? "VOICE_LINE_FILE_GONE" : "VOICE_CONSENT_MISSING");
         FailureClassifier.ForCode(output["error"]!.GetValue<string>()).Should().Be(FailureClass.UserInput);
         // Observed: result.Retryable is true for this code (IsDeterministicUserCode does not list it); not asserted, reported.
         string message = output["message"]!.GetValue<string>();
         message.Should().NotContainEquivalentOf("charge").And.NotContainEquivalentOf("refund");
         runner.Invocations.Should().BeEmpty("no ffmpeg runs for a refused line");
         probe.Invocations.Should().BeEmpty("nothing is probed for a refused line");
+    }
+
+    [Theory]
+    [InlineData(StepType.VideoCompile, Scenario.Revoked)]
+    [InlineData(StepType.ResolveRunTimeline, Scenario.Revoked)]
+    [InlineData(StepType.VideoCompile, Scenario.LibraryLineOfRevokedVendorId)]
+    [InlineData(StepType.ResolveRunTimeline, Scenario.LibraryLineOfRevokedVendorId)]
+    public async Task A_revoked_voice_is_refused_whether_the_compile_is_a_stored_compile_or_a_plan_step(StepType compileType, Scenario scenario)
+    {
+        (StepExecutionResult result, Mock<IVideoToolRunner> runner, _) = await RunAsync(scenario, compileType);
+
+        result.Status.Should().Be(StepStatus.Failed);
+        JsonNode.Parse(result.Output!)!["error"]!.GetValue<string>().Should().Be("VOICE_CONSENT_MISSING");
+        runner.Invocations.Should().BeEmpty();
     }
 
     [Fact]
@@ -111,7 +125,7 @@ public class TimelineRenderVoiceConsentTests
             .Code.Should().Be("VOICE_CONSENT_MISSING");
     }
 
-    private static async Task<(StepExecutionResult Result, Mock<IVideoToolRunner> Runner, Mock<IMediaProbe> Probe)> RunAsync(Scenario? scenario)
+    private static async Task<(StepExecutionResult Result, Mock<IVideoToolRunner> Runner, Mock<IMediaProbe> Probe)> RunAsync(Scenario? scenario, StepType compileType = StepType.VideoCompile)
     {
         string dbName = Guid.NewGuid().ToString();
         WorkflowEngineDbContext NewDb() => new(new DbContextOptionsBuilder<WorkflowEngineDbContext>().UseInMemoryDatabase(dbName).Options);
@@ -165,7 +179,7 @@ public class TimelineRenderVoiceConsentTests
                 ["lines"] = new JsonArray(new JsonObject { ["lineId"] = "l1", ["fileId"] = fileId.ToString(), ["startSec"] = 0.0, ["durationSec"] = 2.0, ["voice"] = library ? "library" : voiceId.ToString("D"), ["remoteVoiceId"] = library ? "clone-x" : null })
             }
         }.ToJsonString();
-        WorkflowStep compile = new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.VideoCompile, VideoCompileConfigJson = """{"version":1,"shadowTimeline":true,"shadowOnly":true}""" };
+        WorkflowStep compile = new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.ResolveRunTimeline, PlanConfigJson = PlanConfig.With("""{"version":1,"shadowTimeline":true,"shadowOnly":true}""") };
         WorkflowStep render = new()
         {
             Id = Guid.NewGuid(),

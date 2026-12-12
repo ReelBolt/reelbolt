@@ -8,6 +8,7 @@ using ReelBolt.Inference.Api.Agents.Tools;
 using ReelBolt.Inference.Api.Controllers.Dto;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.Assistant;
+using ReelBolt.Engine.Agentic;
 using ReelBolt.Inference.Api.Services.Assistant.McpListings;
 using ReelBolt.Inference.Api.Services.History;
 using ReelBolt.Inference.Api.Services.Auth;

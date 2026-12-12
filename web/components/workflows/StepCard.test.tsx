@@ -6,6 +6,7 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { MantineProvider } from '@mantine/core';
 import { StepCard } from './StepCard';
 import type { StepData } from './WorkflowStepList';
+import { RETIRED_COMPILE_STEP_TYPE } from '@/lib/types/workflow';
 
 // Mock the child components to isolate StepCard's own behavior
 vi.mock('./StepTypeBadge', () => ({
@@ -64,10 +65,6 @@ vi.mock('./VideoAnalyzeStepConfig', () => ({
   VideoAnalyzeStepConfig: () => null,
   createDefaultVideoAnalyzeStepConfig: () => ({}),
 }));
-vi.mock('./VideoCompileStepConfig', () => ({
-  VideoCompileStepConfig: () => null,
-  createDefaultVideoCompileStepConfig: () => ({}),
-}));
 vi.mock('./VoiceoverStepConfig', () => ({
   VoiceoverStepConfig: () => null,
   createDefaultVoiceoverStepConfig: () => ({}),
@@ -122,7 +119,6 @@ const createMockStep = (overrides?: Partial<StepData>): StepData => ({
   parallelAgentIds: [],
   extractConfig: null,
   videoAnalyzeConfig: null,
-  videoCompileConfig: null,
   thumbnailGenerateConfig: null,
   voiceoverConfig: null,
   videoGenerateConfig: null,
@@ -421,7 +417,7 @@ describe('StepCard', () => {
     agentRender.unmount();
 
     // A Voiceover step's whole configuration lives in its config sheet — there is no agent to
-    // pick, exactly like Extract/VideoAnalyze/VideoCompile.
+    // pick, exactly like Extract/VideoAnalyze.
     const voiceoverStep = createMockStep({ stepType: 'Voiceover', label: 'My Voiceover Step' });
 
     renderWithProvider(
@@ -611,5 +607,22 @@ describe('StepCard — switching to ExtractFrame / AudioGenerate', () => {
       expect(screen.queryByTestId('agent-picker')).toBeNull();
       cleanup();
     }
+  });
+});
+
+describe('StepCard — a stored step of the retired type', () => {
+  const baseProps = { stepNumber: 1, onRemove: vi.fn(), onMoveUp: vi.fn(), onMoveDown: vi.fn(), canMoveUp: false, canMoveDown: false };
+  afterEach(() => cleanup());
+
+  it('shows one read-only card: the notice, no type or agent selector, no configure button', () => {
+    const step = createMockStep({ stepType: RETIRED_COMPILE_STEP_TYPE, label: 'Final cut' });
+    renderWithProvider(
+      <StepCard {...baseProps} step={step} allSteps={[step]} currentStepIndex={0} onChange={vi.fn()} />,
+    );
+    expect(screen.getByTestId('retired-step-notice')).toBeTruthy();
+    expect(screen.getByText('Final cut')).toBeTruthy();
+    expect(screen.queryByTestId('step-type-selector')).toBeNull();
+    expect(screen.queryByTestId('agent-picker')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Configure/ })).toBeNull();
   });
 });

@@ -9,7 +9,7 @@ namespace ReelBolt.WorkflowEngine.Execution.RunTimeline;
 
 /// <summary>
 /// What a Colorist that wrote its look onto the run timeline hands the rest of the workflow: the plan that look stands for, in the
-/// <see cref="ColorGradePlanOutput"/> form <c>VideoCompile</c> and the step cards already read, so a mixed chain (this step, then a
+/// <see cref="ColorGradePlanOutput"/> form the render plan and the step cards already read, so a mixed chain (this step, then a
 /// compile that reads the plan) keeps working. A run that wrote nothing keeps the agent's own output, so it behaves as it did.
 /// </summary>
 public static class ColoristDirectWrite

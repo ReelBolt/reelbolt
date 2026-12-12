@@ -27,7 +27,7 @@ public class ComputeTargetSelectorTests
     private static readonly Guid Org = Guid.Parse("0a000000-0000-4000-8000-000000000002");
 
     private static ComputeTargetRequest Request(
-        RunnerJobType jobType = RunnerJobType.VideoCompile,
+        RunnerJobType jobType = RunnerJobType.MediaProcess,
         bool runnerEligible = true)
         => new(Execution, Org, jobType, StepId: Guid.Parse("5e000000-0000-4000-8000-000000000003"), StepType: "VideoCompile", Iteration: 0, Purpose: "video.compile", RunnerEligible: runnerEligible);
 
@@ -265,8 +265,8 @@ public class ComputeTargetSelectorTests
     [Fact]
     public async Task ARunnerWithoutTheJobsCapability_IsNotEligible()
     {
-        // The capability document is what decides: a runner that cannot do video.compile is not an
-        // eligible runner for a video.compile step, however online it is.
+        // The capability document is what decides: a runner that cannot do media.process is not an
+        // eligible runner for a media.process step, however online it is.
         StubHttpMessageHandler handler = new(_ => Task.FromResult(ComputeTestFactory.Json(
             ComputeTestFactory.RunnersBody(("Desktop", Org, ["video.analyze.extract"]), ("CloudPool", null, ComputeTestFactory.AllJobTypes)))));
         ComputeOptions options = ComputeTestFactory.Options();
@@ -276,7 +276,7 @@ public class ComputeTargetSelectorTests
             client,
             options);
 
-        ComputeDecision decision = await selector.ResolveAsync(Request(RunnerJobType.VideoCompile));
+        ComputeDecision decision = await selector.ResolveAsync(Request(RunnerJobType.MediaProcess));
 
         decision.Target.Should().Be(ComputeTargetKind.CloudPool);
         decision.Reason.Should().Be(ComputeDecisionReasons.AutoWithoutRunner);
@@ -303,7 +303,7 @@ public class ComputeTargetSelectorTests
         time.Advance(TimeSpan.FromSeconds(2));
         await selector.ResolveAsync(Request());
         handler.Requests.Count.Should().Be(2, "past the window, so the gateway is asked again");
-        handler.Requests[0].RequestUri!.PathAndQuery.Should().Contain("org=").And.Contain("caps=video.compile");
+        handler.Requests[0].RequestUri!.PathAndQuery.Should().Contain("org=").And.Contain("caps=media.process");
     }
 
     [Fact]
@@ -416,7 +416,7 @@ public class ComputeTargetSelectorTests
             ComputeTestFactory.Gateway(handler, options),
             options);
 
-        ComputeDecision decision = await selector.ResolveAsync(Request(RunnerJobType.VideoCompile));
+        ComputeDecision decision = await selector.ResolveAsync(Request(RunnerJobType.MediaProcess));
 
         decision.Target.Should().Be(ComputeTargetKind.Local);
         decision.Reason.Should().Be(ComputeDecisionReasons.PoolEmptyLocalFallback);
@@ -448,7 +448,7 @@ public class ComputeTargetSelectorTests
     }
 
     [Theory]
-    [InlineData(RunnerJobType.VideoCompile, "video.compile")]
+    [InlineData(RunnerJobType.MediaProcess, "media.process")]
     [InlineData(RunnerJobType.VideoAnalyzeExtract, "video.analyze.extract")]
     [InlineData(RunnerJobType.RemotionWorkspaceSession, "remotion.workspace-session")]
     public void JobTypesMapToTheProtocolVocabulary(RunnerJobType jobType, string wire)
@@ -456,6 +456,21 @@ public class ComputeTargetSelectorTests
         ComputeJobTypes.ToWire(jobType).Should().Be(wire);
         ComputeJobTypes.TryParseWire(wire).Should().Be(jobType);
         ComputeJobTypes.TryParseWire("something.new").Should().BeNull("an unknown value is an unknown case, never a parse error");
+    }
+
+    [Fact]
+    public void A_missing_gateway_job_type_is_an_unknown_case_not_an_exception()
+    {
+        ComputeJobTypes.TryParseWire(null).Should().BeNull();
+    }
+
+    [Fact]
+    public void The_gateway_is_still_sent_the_deployed_media_name_and_reads_both_back()
+    {
+        ComputeJobTypes.ToDeployedWire(RunnerJobType.MediaProcess).Should().Be("video.compile");
+        ComputeJobTypes.ToDeployedWire(RunnerJobType.VideoAnalyzeExtract).Should().Be("video.analyze.extract");
+        ComputeJobTypes.TryParseWire("video.compile").Should().Be(RunnerJobType.MediaProcess);
+        ComputeJobTypes.TryParseWire("media.process").Should().Be(RunnerJobType.MediaProcess);
     }
 
     [Fact]

@@ -295,7 +295,7 @@ public class OutputPolicyFilterBuilderEndToEndTests
 
         /// <summary>
         /// Encodes <paramref name="inputPath"/> through the PRODUCTION filter chain, with the same
-        /// encoder settings the platform's own re-encode paths use (VideoCompileStepConfig's
+        /// encoder settings the platform's own re-encode paths use (RunTimelineStepConfig's
         /// defaults). <paramref name="extraInput"/> is the watermark raster, added as the second
         /// input — the index the chain's own callback resolved.
         /// </summary>
@@ -754,8 +754,8 @@ public class RemotionRenderOutputPolicyEndToEndTests
             FfprobePath = OutputPolicyFilterBuilderEndToEndTests.Ffmpeg.Prober,
             WatermarkAssetPath = watermarkAssetPath
         };
-        FfmpegVideoToolRunner runner = new(Options.Create(options), NullLogger<FfmpegVideoToolRunner>.Instance);
-        FfprobeMediaProbe probe = new(runner, Options.Create(options), NullLogger<FfprobeMediaProbe>.Instance);
+        FfmpegVideoToolRunner runner = new(options, NullLogger<FfmpegVideoToolRunner>.Instance);
+        FfprobeMediaProbe probe = new(runner, options, NullLogger<FfprobeMediaProbe>.Instance);
 
         ReactRemotionSandboxTools tool = new(
             http.Object,

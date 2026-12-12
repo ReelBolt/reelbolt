@@ -33,7 +33,7 @@ function device(overrides: Partial<RunnerDevice> = {}): RunnerDevice {
       slots: 2,
       container: 'docker',
       ffmpegVersion: '7.1',
-      jobTypes: ['remotion.workspace-session', 'video.compile', 'video.analyze.extract'],
+      jobTypes: ['remotion.workspace-session', 'media.process', 'video.analyze.extract'],
     },
     ...overrides,
   };
@@ -63,7 +63,7 @@ describe('RunnerTable', () => {
   it('labels a runner with no container runtime compile only, and never as a renderer', () => {
     renderTable([
       device({
-        capabilities: { container: 'none', jobTypes: ['video.compile', 'video.analyze.extract'] },
+        capabilities: { container: 'none', jobTypes: ['media.process', 'video.analyze.extract'] },
       }),
     ]);
     expect(screen.getByText('Compile only')).toBeTruthy();

@@ -32,13 +32,18 @@ public class ShadowWriterStoredTests
     private static readonly Guid VoiceFile = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000005");
     private static readonly Guid GraphicFile = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000004");
 
+    private sealed class FixedAnchorsPart(ITimelineAnchors anchors) : ITimelineAnchorsPart
+    {
+        public Task<ITimelineAnchors?> TryResolveAsync(Guid executionId, Guid projectId, CancellationToken ct) =>
+            Task.FromResult<ITimelineAnchors?>(anchors);
+    }
+
     private sealed class Env
     {
         public ServiceProvider Sp { get; init; } = null!;
         public RunTimelineService Svc { get; init; } = null!;
         public Guid Project { get; init; }
         public Guid Exec { get; init; }
-        public ShadowAnchorsRegistry Registry { get; init; } = null!;
         public FootageAnchors Anchors { get; init; } = null!;
     }
 
@@ -61,22 +66,21 @@ public class ShadowWriterStoredTests
             await db.SaveChangesAsync();
         }
 
-        // The hook's own anchors: the artifact plus the caption and voice spans it placed (as VideoCompile builds them).
+        // The hook's own anchors: the artifact plus the caption and voice spans it placed (as the render plan builds them).
         FootageAnchors anchors = ShadowTimelineTests.EditMyVideoAnchors();
+        anchors.AddSpan(CaptionsTranslator.CueAnchorId(new ResolvedCaptionCue("vo0", 0, "hello", 1, 3)), new AnchorSpan(AnchorDomain.Program, 1, 3));
         anchors.AddSpan(AudioTranslator.VoiceId("L1"), new AnchorSpan(AnchorDomain.Program, 4, 6));
         anchors.AddAsset(AudioTranslator.VoiceId("L1"), new AnchorAsset(new AssetRef(AssetRefKind.ProjectFile, VoiceFile), 2));
 
-        ShadowAnchorsRegistry registry = new();
-        registry.Set(exec, anchors);
         RunTimelineService svc = new(
             sp.GetRequiredService<IServiceScopeFactory>(), new TimelineFold(new TimelinePrimitives(), new NoTimelineAnchors()), lease,
-            new TimelineAnchorsResolver([new RegisteredAnchorsPart(registry)]));
-        return new Env { Sp = sp, Svc = svc, Project = project, Exec = exec, Registry = registry, Anchors = anchors };
+            new TimelineAnchorsResolver([new FixedAnchorsPart(anchors)]));
+        return new Env { Sp = sp, Svc = svc, Project = project, Exec = exec, Anchors = anchors };
     }
 
     private static ShadowTimelineInputs EveryFamily(FootageAnchors anchors)
     {
-        VideoCompileStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0)
+        RunTimelineStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0)
         {
             EventMoves = [new EventMoveRequest("e1")],
             FlashCues = [new FlashCueRequest("e2")],
@@ -141,7 +145,7 @@ public class ShadowWriterStoredTests
     public async Task A_none_look_along_a_real_cut_decision_commits_a_non_empty_timeline_with_no_drops()
     {
         Env e = await SetupAsync();
-        VideoCompileStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0);
+        RunTimelineStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0);
         VideoEditDecisionOutput decision = new()
         {
             Keep = [new VideoEditKeepSpan { FromId = "s1", ToId = "s2", Transition = "Crossfade" }]

@@ -15,14 +15,35 @@ public enum RunnerKind
 
 /// <summary>
 /// The job types of runner protocol v1. Stored as the member name; the wire names
-/// (<c>remotion.workspace-session</c>, <c>video.compile</c>, <c>video.analyze.extract</c>) are the
+/// (<c>remotion.workspace-session</c>, <c>media.process</c>, <c>video.analyze.extract</c>) are the
 /// gateway's concern. Append-only.
 /// </summary>
 public enum RunnerJobType
 {
     RemotionWorkspaceSession,
-    VideoCompile,
+    MediaProcess,
     VideoAnalyzeExtract
+}
+
+/// <summary>
+/// Persists <see cref="RunnerJobType"/> in the <c>runner_jobs.type</c> column. The media job is written
+/// under its original stored name so rows stay readable by every engine build during a rollout
+/// (expand-only); both the original and the current name are read.
+/// </summary>
+public static class RunnerJobTypeStorage
+{
+    /// <summary>The stored name of <see cref="RunnerJobType.MediaProcess"/>.</summary>
+    public const string StoredMediaProcess = "VideoCompile";
+
+    /// <summary>The column value for a job type.</summary>
+    public static string ToStored(RunnerJobType type) => type == RunnerJobType.MediaProcess ? StoredMediaProcess : type.ToString();
+
+    /// <summary>The job type for a column value, accepting the stored and the current name of the media job.</summary>
+    public static RunnerJobType FromStored(string stored) => stored switch
+    {
+        StoredMediaProcess or nameof(RunnerJobType.MediaProcess) => RunnerJobType.MediaProcess,
+        _ => Enum.Parse<RunnerJobType>(stored)
+    };
 }
 
 /// <summary>

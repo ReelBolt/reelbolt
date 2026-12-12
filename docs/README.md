@@ -52,6 +52,10 @@ Desktop runner distribution: the customer pages are under `user-guide/runner/`. 
 
 On-demand cloud compute: [`pool-waker.md`](pool-waker.md) covers the pool waker that starts and deletes CloudPool servers when work is queued: the loop, the node and spend caps, orphan cleanup, the heartbeat, the usage record, failure modes, the security model and the operator runbook (stage 0, bake, flag). Off by default; internal and not published. Turning it on in production: the operator runbook (the `pool-waker` compose service, the pool-only engine switches, the public object-store prerequisite, the private pool subnet and host isolation with its apply-and-verify runbook, enable and rollback order).
 
+Local engine: [`local-engine.md`](local-engine.md) covers running the project and file index on your own computer: the folder-per-project storage layout, the `reelbolt-engine serve` handshake, the loopback and token security model, and the part of the public API it serves.
+
+Local editor: [`design/local-editor-contract.md`](design/local-editor-contract.md) is what the local engine must serve for the static build of the editor (every route and answer shape, the Range rules, the token cookie, the capabilities list with the feature each id hides, and the `--ui` serving rules), with a runnable fixture set and stub in `web/`; [`design/local-editor-e2e.md`](design/local-editor-e2e.md) is the acceptance run against the real engine, step by step.
+
 Local models: [`local-llm-gateway.md`](local-llm-gateway.md) covers using a model on a member's own computer through the desktop runner: the architecture, the `llm.*` messages and internal routes with their error mapping, the `LocalRunner` provider kind, configuration, runner-side controls, the threat model and an operator checklist. Its user-guide page is [`user-guide/account/local-model.md`](user-guide/account/local-model.md). It is internal background and is not published.
 
 Background activity (the header indicator and tray, `GET /api/v1/activity`, the shared event stream, how to add a job type, and the rules for tools that change the document while they run) is in [`background-activity.md`](background-activity.md).
@@ -101,3 +105,5 @@ Data Processing Agreement: `dpa.md` covers the GDPR Article 28 agreement publish
   to edit the current guide, how to cut a version, how to write release notes, and what is never published.
 - **Enhancement backlog:** [`enhancement-backlog.md`](enhancement-backlog.md) is internal and unpublished — candidate enhancements derived from the limits once shown on audience pages (removed 2026-11-13); the owner picks what to build.
 - **MCP directory listings:** `mcp-directories.md` is internal and unpublished — per-directory submission rules, the tools each listing serves, and prepared submission material (nothing submitted).
+
+The editor's local build (static export for the local app, capability gates) is described in [`editor.md`](editor.md#local-build-of-the-editor).

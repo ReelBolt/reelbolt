@@ -15,6 +15,10 @@ Every operation of the [API](../api/index.md) has a command: `reelbolt <topic> <
 - An id is an option named after what it is: `--project`, `--timeline`, `--workflow`. Add `-id` if you prefer: `--project-id`. A file id is `--file-id`, because `--file` reads a request from a file.
 - A request body comes from `--file`, `--stdin` or `--body`. Use `--file` for large bodies; the file must sit inside the folder given by `--payload-root`, which is required for file bodies.
 
+## Targets
+
+By default the command line talks to the hosted ReelBolt server. A named target can point it at the hosted service or at a local engine on your computer. `reelbolt target list`, `add`, `use` and `remove` manage them; `--target` or `REELBOLT_TARGET` picks one for a single command. See [Run ReelBolt on your own machine](../local-engine.md) for both, including the local engine's own commands (`reelbolt engine start`, `status`, `logs` and `stop`) and what it does not serve.
+
 ## Timelines
 
 - `reelbolt timelines get --project <id> --timeline <id>` shows a timeline and its revision.

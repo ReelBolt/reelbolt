@@ -15,7 +15,7 @@ import { loadFlat } from '../catalog-utils';
  */
 const ROOT = path.join(__dirname, '..', '..');
 const SKIP_DIRS = new Set(['node_modules', '.next', 'messages', '__tests__', 'test', 'scripts', '.scratch', 'public', 'out']);
-const SRC_ROOTS = ['app', 'components', 'lib', 'i18n', 'hooks'];
+const SRC_ROOTS = ['app', 'components', 'lib', 'i18n', 'hooks', 'local-editor'];
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
   let entries: string[];

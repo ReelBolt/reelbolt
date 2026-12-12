@@ -12,7 +12,7 @@ namespace ReelBolt.WorkflowEngine.Services.Video.Timeline;
 /// <summary>What the compile resolved, as the translators read it. Every member may be null or empty.</summary>
 public sealed record ShadowTimelineInputs(
     VideoEditDecisionOutput? Decision,
-    VideoCompileStepConfig Config,
+    RunTimelineStepConfig Config,
     ColorGradePlanOutput? ColorGrade,
     ResolvedMusic? Music,
     IReadOnlyList<ResolvedSfxCue>? Sfx,
@@ -106,7 +106,7 @@ public sealed class ShadowTimelineWriter(IRunTimelineWriter writer, ILogger logg
                     string why = $"{family}: " + (folded.Refusal?.ToString() ?? string.Join("; ", validation.Violations.Take(3).Select(v => $"{v.Path}: {v.Message}")));
                     refusals.Add(why);
                     logger.LogWarning("Shadow timeline family dropped for execution {ExecutionId}: {Why}", target.ExecutionId, why);
-                    dropped.AddRange(TimelineItemKeys.KeysFor(result.Actions).Select(k => new TimelineActionDrop(k, TimelineDropReason.ValidatorRefused)));
+                    dropped.AddRange(TimelineItemKeys.KeysFor(result.Actions).Select(k => new TimelineActionDrop(k, TimelineDropReason.SettingRejected)));
                     continue;
                 }
 
@@ -127,7 +127,7 @@ public sealed class ShadowTimelineWriter(IRunTimelineWriter writer, ILogger logg
             {
                 var capped = TimelineItemKeys.KeysFor(surviving)
                     .Skip(TimelineCommitRequest.MaxActionsPerBatch)
-                    .Select(k => new TimelineActionDrop(k, TimelineDropReason.NoParity)).ToList();
+                    .Select(k => new TimelineActionDrop(k, TimelineDropReason.PartMissing)).ToList();
                 dropped.AddRange(capped);
                 familyDrops.AddRange(capped.Select(d => new ShadowFamilyDrop("batch_cap", d)));
                 surviving = [.. surviving.Take(TimelineCommitRequest.MaxActionsPerBatch)];
@@ -137,7 +137,8 @@ public sealed class ShadowTimelineWriter(IRunTimelineWriter writer, ILogger logg
             TimelineCommitResult commit = await writer.CommitAsync(
                 new TimelineCommitRequest(
                     target.ExecutionId, target.StepResultId, null, null, null, null, null,
-                    TimelineBatchMode.Replace, head.Revision, surviving, WorkflowStepId: target.StepId), ct);
+                    TimelineBatchMode.Replace, head.Revision, surviving, WorkflowStepId: target.StepId)
+                { Anchors = anchors }, ct);
             dropped.AddRange(commit.Dropped);
             familyDrops.AddRange(commit.Dropped.Select(d => new ShadowFamilyDrop("fold", d)));
             if (!commit.Ok)

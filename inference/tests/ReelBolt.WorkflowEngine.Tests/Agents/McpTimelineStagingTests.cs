@@ -317,7 +317,7 @@ public sealed class McpTimelineStagingTests
             new() { ["move"] = "PunchIn", ["anchor"] = "i1", ["intensity"] = "Strong" });
 
         TimelineAction action = new(TimelineActionKind.AddMove, TimelineLane.Motion, ["e0"],
-            new Dictionary<string, string> { ["move"] = "punchin", ["intensity"] = "strong" }, "", "", "VideoCompile", Guid.NewGuid());
+            new Dictionary<string, string> { ["move"] = "punchin", ["intensity"] = "strong" }, "", "", nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), Guid.NewGuid());
         TimelineBatch batch = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, null, null, null, null,
             TimelineBatchMode.Replace, 0, 1, 1, 0, [action]);
         TimelineFoldResult folded = new TimelineFold(new TimelinePrimitives(), new MoveAnchors(asset)).Fold(seed, [batch]);

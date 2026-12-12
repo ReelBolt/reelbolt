@@ -1,3 +1,5 @@
+using ReelBolt.Shared.Editing;
+
 namespace ReelBolt.Shared.Workflows.RunTimeline;
 
 /// <summary>Reads of a run timeline. Every read judges the run by <c>ContentQuarantineRule</c> first.</summary>
@@ -19,9 +21,27 @@ public interface IRunTimelineStore
     async Task<TimelineBatchListing> ListBatchesWithFactsAsync(Guid executionId, bool includeSuperseded, CancellationToken ct) =>
         new(await ListBatchesAsync(executionId, includeSuperseded, ct), []);
 
+    /// <summary>
+    /// The run timeline as one compile's film sees it: the live batches of every step except <paramref name="leftOut"/> (the other compiles' own
+    /// steps), folded onto the seed document. Null when the run has no timeline, is quarantined, or the store cannot fold; a refused fold is
+    /// <see cref="RunTimelineScopedView.Refusal"/>. The default answers null.
+    /// </summary>
+    Task<RunTimelineScopedView?> GetScopedAsync(Guid executionId, IReadOnlySet<Guid> leftOut, CancellationToken ct) =>
+        Task.FromResult<RunTimelineScopedView?>(null);
+
     /// <summary>True when the run is held: its first start predates the project's quarantine marker or its CSAM output hold, or the check itself failed (a failed read means held).</summary>
     Task<bool> IsQuarantinedAsync(Guid executionId, CancellationToken ct);
 }
+
+/// <summary>
+/// A run timeline narrowed to one compile: <see cref="Head"/> carries the head's revision and the folded document of <see cref="Batches"/>;
+/// <see cref="Committed"/> holds, for the result revision of each kept batch, the document as folded up to and including that batch.
+/// </summary>
+public sealed record RunTimelineScopedView(
+    RunTimelineHead Head,
+    IReadOnlyList<TimelineBatch> Batches,
+    IReadOnlyDictionary<long, EditTimeline> Committed,
+    TimelineRefusalReason? Refusal = null);
 
 /// <summary>Writes of a run timeline. Each commit is one engine transaction that re-checks the lease.</summary>
 public interface IRunTimelineWriter

@@ -154,7 +154,7 @@ public class ReviewVerdictSurrogateMatrixTests
             Step = step,
             AllSteps = [loopTarget, step],
             AccumulatedOutput = "{\"ok\":true}",
-            StepOutputHistory = [new StepOutputHistoryEntry(4, "VideoCompile", "{\"ok\":true}")],
+            StepOutputHistory = [new StepOutputHistoryEntry(4, nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), "{\"ok\":true}")],
             CurrentStepIndex = 1,
             IterationCount = 0,
             CorrelationId = "test",

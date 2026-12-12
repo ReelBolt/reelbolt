@@ -29,7 +29,7 @@ public sealed partial class TimelineFold
     {
         double fps = Fps(document);
         Keyframed<double>? gain = MusicBedKeys.Build(bed, fps);
-        if (gain is null) return Step.Fail(TimelineDropReason.ValidatorRefused);
+        if (gain is null) return Step.Fail(TimelineDropReason.SettingRejected);
 
         long start = bed.StartShiftSec > 0 ? Frames(document, bed.StartShiftSec) : 0;
         long sourceIn = bed.StartShiftSec < 0 ? Frames(document, -bed.StartShiftSec) : 0;
@@ -44,14 +44,22 @@ public sealed partial class TimelineFold
         {
             long from = start + piece * pieceLength, to = Math.Min(end, from + pieceLength);
             bool first = piece == 0, last = to == end;
-            MediaClip clip = new(ItemIdOf(key, piece), Truncate(action.Ids[0], 40), from, to, asset.Ref, SourceIn: first ? sourceIn : 0, GainDb: gain,
+            MediaClip clip = new(ItemIdOf(key, piece), Truncate("Music " + action.Ids[0], 40), from, to, asset.Ref, SourceIn: first ? sourceIn : 0, GainDb: gain,
                 FadeInFrames: first ? Math.Min(fadeIn, to - from) : 0, FadeOutFrames: last ? Math.Min(fadeOut, to - from) : 0);
             if (PlaceFree(next, "Music", TrackKind.Audio, clip) is not { } placed) return Step.Fail(TimelineDropReason.Overlap);
             next = placed;
         }
 
-        return Step.Ok(next);
+        return Step.Ok(bed.Limit ? WithSoleSoundtrackLimiter(next, ItemIdOf(key)) : next);
     }
+
+    private static EditTimeline WithSoleSoundtrackLimiter(EditTimeline document, Guid firstPiece) =>
+        document with
+        {
+            Tracks = [.. document.Tracks.Select(t => t.Items.Any(i => i.Id == firstPiece)
+                ? t with { Dynamics = (t.Dynamics ?? new AudioDynamics()) with { Limiter = new AudioLimiter(MusicMixFilterBuilder.SoleSoundtrackCeilingDb) } }
+                : t)]
+        };
 
     /// <summary>PlaceSound [sfxId, anchorId]: the cue starts where the anchor does, nudged by its timing word.</summary>
     private Step CompilePlaceSound(EditTimeline document, TimelineAction action, string key)
@@ -59,7 +67,7 @@ public sealed partial class TimelineFold
         if (action.Ids.Count < 2 || anchors.Asset(action.Ids[0]) is not { } asset) return Step.Fail(TimelineDropReason.TargetGone);
         if (RangeOfIds(document, [action.Ids[1]]) is not { } range) return Step.Fail(TimelineDropReason.AnchorCutAway);
 
-        if (!Known(action, ("timing", ["oncut", "onbeat", "exact", "lead", "lag"]))) return Step.Fail(TimelineDropReason.ValidatorRefused);
+        if (!Known(action, ("timing", ["oncut", "onbeat", "exact", "lead", "lag"]))) return Step.Fail(TimelineDropReason.SettingRejected);
 
         AnchorSfxCue? kept = anchors.SoundMix?.Sfx.FirstOrDefault(c => c.SfxId == action.Ids[0] && c.AnchorId == action.Ids[1]);
         long start = kept is not null

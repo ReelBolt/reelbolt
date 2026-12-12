@@ -180,7 +180,7 @@ func TestAssignIsRejectedWithoutAContainerRuntime(t *testing.T) {
 	c.handshake(t)
 	c.nextOf(t, protocol.TypeReady)
 
-	payload := assignPayload(protocol.JobVideoCompile, 1, testSessionID)
+	payload := assignPayload(protocol.JobMediaProcess, 1, testSessionID)
 	payload.Requires = protocol.AssignRequires{Container: protocol.ContainerDocker}
 	c.sendJob(t, protocol.TypeAssign, testJobID, testSessionID, payload)
 	reject, err := protocol.DecodePayload[protocol.RejectPayload](c.nextOf(t, protocol.TypeReject).env)
@@ -189,6 +189,24 @@ func TestAssignIsRejectedWithoutAContainerRuntime(t *testing.T) {
 	}
 	if reject.Reason != protocol.RejectNoContainerRuntime {
 		t.Fatalf("reject reason = %q, want no_container_runtime", reject.Reason)
+	}
+}
+
+func TestAssignWithTheLegacyJobTypeIsJudgedAsMediaProcess(t *testing.T) {
+	ta := startTestAgent(t, withCapabilities(testCapabilities(false)))
+	c := ta.gw.awaitDial(t)
+	c.handshake(t)
+	c.nextOf(t, protocol.TypeReady)
+
+	payload := assignPayload("video.compile", 1, testSessionID)
+	payload.Requires = protocol.AssignRequires{Container: protocol.ContainerDocker}
+	c.sendJob(t, protocol.TypeAssign, testJobID, testSessionID, payload)
+	reject, err := protocol.DecodePayload[protocol.RejectPayload](c.nextOf(t, protocol.TypeReject).env)
+	if err != nil {
+		t.Fatalf("reject payload: %v", err)
+	}
+	if reject.Reason != protocol.RejectNoContainerRuntime {
+		t.Fatalf("reject reason = %q, want no_container_runtime, not a capability mismatch", reject.Reason)
 	}
 }
 

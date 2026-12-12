@@ -1,0 +1,33 @@
+{
+  "engine": "reelbolt-engine/0.1.0",
+  "features": {
+    "ai-helpers": {
+      "available": false,
+      "reason": "Needs ReelBolt cloud or your own keys"
+    },
+    "billing": {
+      "available": false,
+      "reason": "Needs ReelBolt cloud or your own keys"
+    },
+    "avatars": {
+      "available": false,
+      "reason": "Needs ReelBolt cloud or your own keys"
+    },
+    "object-effects": {
+      "available": false,
+      "reason": "Needs ReelBolt cloud or your own keys"
+    },
+    "objects": {
+      "available": false,
+      "reason": "Needs ReelBolt cloud or your own keys"
+    },
+    "anchors": {
+      "available": false,
+      "reason": "Needs ReelBolt cloud or your own keys"
+    },
+    "hub-links": {
+      "available": false,
+      "reason": "Needs ReelBolt cloud or your own keys"
+    }
+  }
+}

@@ -21,7 +21,7 @@ public class ShadowParityTests
     private static readonly TranslatorAuthor Author = new(Guid.Parse("11111111-1111-1111-1111-111111111111"));
     private static readonly Guid SourceFile = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
 
-    private static VideoCompileStepConfig Config() => new(1, new ExtractInputRef(ExtractInputSource.Previous), 0);
+    private static RunTimelineStepConfig Config() => new(1, new ExtractInputRef(ExtractInputSource.Previous), 0);
 
     private static FootageAnchors Anchors()
     {
@@ -74,7 +74,7 @@ public class ShadowParityTests
         TimelineFoldResult ok = Fold(Act(TimelineActionKind.SetProgramLoudness, [], ("word", "social")));
         ok.Document.Settings.Program!.Loudness.Should().Be("social");
         TimelineFoldResult bad = Fold(Act(TimelineActionKind.SetProgramLoudness, [], ("word", "loud")));
-        bad.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.ValidatorRefused);
+        bad.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.SettingRejected);
     }
 
     [Fact]
@@ -112,13 +112,13 @@ public class ShadowParityTests
         Fold(Keep1, Act(TimelineActionKind.SetSeam, ["s9"], ("transition", "dissolve"))).Dropped.Should().ContainSingle()
             .Which.Reason.Should().Be(TimelineDropReason.AnchorCutAway);
         Fold(Keep1, Keep2, Act(TimelineActionKind.SetSeam, ["s4"], ("transition", "boom"))).Dropped.Should().ContainSingle()
-            .Which.Reason.Should().Be(TimelineDropReason.ValidatorRefused);
+            .Which.Reason.Should().Be(TimelineDropReason.SettingRejected);
     }
 
     [Fact]
     public void Audio_translator_snaps_numbers_to_words()
     {
-        VideoCompileStepConfig config = Config() with { LoudnessTarget = ProgramLoudness.Broadcast, VoiceoverMode = VoiceoverMode.DuckDialogue, VoiceoverDuckDb = -10, VoiceoverDuckRampMs = 300 };
+        RunTimelineStepConfig config = Config() with { LoudnessTarget = ProgramLoudness.Broadcast, VoiceoverMode = VoiceoverMode.DuckDialogue, VoiceoverDuckDb = -10, VoiceoverDuckRampMs = 300 };
         TranslationResult r = AudioParityTranslator.Translate(Author, config, null);
         r.Actions.Select(a => a.Kind).Should().Equal(TimelineActionKind.SetProgramLoudness, TimelineActionKind.SetVoiceoverMix);
         r.Actions[0].Words["word"].Should().Be("broadcast");
@@ -144,7 +144,7 @@ public class ShadowParityTests
 
         TranslationResult editor = TransitionParityTranslator.Translate(Author, decision, Config() with { TransitionPolicy = VideoTransitionPolicy.Editor, ProgramFadeInMs = 500 });
         editor.Actions.Should().ContainSingle().Which.Words.Should().Contain([new KeyValuePair<string, string>("transition", "dissolve"), new("length", "short")]);
-        editor.Dropped.Should().HaveCount(2).And.OnlyContain(d => d.Reason == TimelineDropReason.NoParity);
+        editor.Dropped.Should().HaveCount(2).And.OnlyContain(d => d.Reason == TimelineDropReason.PartMissing);
     }
 
     private static VideoEditDecisionOutput FourSpans() => new()
@@ -187,7 +187,7 @@ public class ShadowParityTests
         ];
         TranslationResult r = TransitionParityTranslator.Translate(Author, FourSpans(), Config() with { TransitionPolicy = VideoTransitionPolicy.Auto }, seams, OneToOne);
         r.Actions.Should().BeEmpty();
-        r.Dropped.Should().HaveCount(2).And.OnlyContain(d => d.Reason == TimelineDropReason.NoParity);
+        r.Dropped.Should().HaveCount(2).And.OnlyContain(d => d.Reason == TimelineDropReason.PartMissing);
     }
 
     [Fact]
@@ -204,10 +204,10 @@ public class ShadowParityTests
         SeamPlan[] three = [seams[0], seams[1], new(2, SeamTreatment.Dissolve, 0.5, 0.5, "dissolve", 0, "R7")];
         TranslationResult u = TransitionParityTranslator.Translate(Author, FourSpans(), Config() with { TransitionPolicy = VideoTransitionPolicy.Auto }, three, unknown);
         u.Actions.Select(a => a.Ids[0]).Should().Equal("s3", "s4");
-        u.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.NoParity);
+        u.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.PartMissing);
 
         // Without origins nothing is guessed under Auto.
         TransitionParityTranslator.Translate(Author, FourSpans(), Config() with { TransitionPolicy = VideoTransitionPolicy.Auto }, seams)
-            .Dropped.Should().HaveCount(3).And.OnlyContain(d => d.Reason == TimelineDropReason.NoParity);
+            .Dropped.Should().HaveCount(3).And.OnlyContain(d => d.Reason == TimelineDropReason.PartMissing);
     }
 }

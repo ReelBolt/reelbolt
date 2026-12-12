@@ -69,7 +69,7 @@ internal static class EventOverlayAnchors
         MotionGraphicsPlanOutput plan,
         VideoAnalysisArtifact artifact,
         OutputTimeline timeline,
-        VideoCompileStepConfig config,
+        RunTimelineStepConfig config,
         IDictionary<string, VideoAnalysisPlacement> placementById,
         ISet<string> offeredPlacementIds)
     {

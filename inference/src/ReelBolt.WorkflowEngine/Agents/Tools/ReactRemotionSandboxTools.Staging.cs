@@ -7,6 +7,8 @@ using ReelBolt.Shared.Workflows;
 using ReelBolt.WorkflowEngine.Data;
 using ReelBolt.WorkflowEngine.Execution;
 using ReelBolt.WorkflowEngine.Services.Compute;
+using ReelBolt.Shared.Workflows.Apps;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.WorkflowEngine.Agents.Tools;
 
@@ -40,7 +42,7 @@ public partial class ReactRemotionSandboxTools
             using IServiceScope scope = _scopeFactory.CreateScope();
             WorkflowEngineDbContext db = scope.ServiceProvider.GetRequiredService<WorkflowEngineDbContext>();
 
-            // QA-P1-11 (T-113 item 4): a screen-content composition. When a LATER VideoCompile of
+            // QA-P1-11 (T-113 item 4): a screen-content composition. When a LATER render plan step of
             // this run pins THIS step's own render as insert content (insertContentRef from=Step
             // naming it), that compile composites the render — never a generated clip staged here —
             // so staging plates is the footgun this guard exists to stop. The marker is reliable:
@@ -235,14 +237,14 @@ public partial class ReactRemotionSandboxTools
         }
     }
 
-    /// <summary>Compile-config JSON options, mirroring <c>VideoCompileStepExecutor.ConfigJsonOptions</c> (enum names, camelCase).</summary>
+    /// <summary>Compile-config JSON options, mirroring <c>RunTimelinePlanner.ConfigJsonOptions</c> (enum names, camelCase).</summary>
     private static readonly JsonSerializerOptions CompileConfigJsonOptions = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter() }
     };
 
     /// <summary>
-    /// The refusal message when a LATER <c>VideoCompile</c> of this execution pins THIS step's own
+    /// The refusal message when a LATER render plan step of this execution pins THIS step's own
     /// render as insert content (<c>insertContentRef</c> from=Step naming its step order) — the
     /// screen-content composition case (QA-P1-11 / T-113 item 4). Null when no later compile does,
     /// when this scope has no persisted step result to name, or when the execution has no definition
@@ -268,20 +270,22 @@ public partial class ReactRemotionSandboxTools
         if (definitionId is not { } definition)
             return null;
 
-        List<string> configs = await db.WorkflowSteps
-            .Where(s => s.WorkflowDefinitionId == definition
-                && s.StepType == StepType.VideoCompile
-                && s.StepOrder > order
-                && s.VideoCompileConfigJson != null)
-            .Select(s => s.VideoCompileConfigJson!)
-            .ToListAsync(ct);
+        List<string> configs = [.. (await db.WorkflowSteps
+                .Where(s => s.WorkflowDefinitionId == definition
+                    && (s.StepType == StepType.VideoCompile || s.StepType == StepType.ResolveRunTimeline)
+                    && s.StepOrder > order
+                    && s.PlanConfigJson != null)
+                .Select(s => new { s.StepType, Json = s.PlanConfigJson! })
+                .ToListAsync(ct))
+            .Where(s => NewEngine.IsStoredCompile(s.StepType, s.Json))
+            .Select(s => s.Json)];
 
         foreach (string json in configs)
         {
-            VideoCompileStepConfig? config;
+            RunTimelineStepConfig? config;
             try
             {
-                config = JsonSerializer.Deserialize<VideoCompileStepConfig>(json, CompileConfigJsonOptions);
+                config = JsonSerializer.Deserialize<RunTimelineStepConfig>(json, CompileConfigJsonOptions);
             }
             catch (JsonException)
             {
@@ -298,10 +302,10 @@ public partial class ReactRemotionSandboxTools
 
             return
                 $"No generated clip can be staged: this composition's render is pinned as insert content — a later " +
-                $"VideoCompile step names step {order}'s output with insertContentRef from=Step. That compile composites the " +
+                $"run timeline step names step {order}'s output with insertContentRef from=Step. That step composites the " +
                 "RENDER onto the tracked screen, not a generated clip, so anything staged here would never appear. Build the " +
                 "composition as the screen content itself; if the render is really meant to be a background plate instead, " +
-                "remove that VideoCompile step's insertContentRef (or point it at a different step) and call this tool again.";
+                "remove that run timeline step's insertContentRef (or point it at a different step) and call this tool again.";
         }
 
         return null;

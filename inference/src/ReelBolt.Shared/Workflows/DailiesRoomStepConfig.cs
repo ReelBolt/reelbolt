@@ -11,7 +11,7 @@ namespace ReelBolt.Shared.Workflows;
 /// MULTI-SOURCE <c>VideoAnalyze</c> view whose <c>view.sources[].clipId</c> entries name the
 /// generated takes (<c>v{n}t{k}</c>) a <c>VideoGenerate</c> step delivered — one analyzed source
 /// per take, with the measured per-shot descriptors of each — then the director synthesizes ONE
-/// schema-validated <c>TakeSelectionOutput</c>. A <c>VideoCompile</c> step's <c>TakeSelection</c>
+/// schema-validated <c>TakeSelectionOutput</c>. A render plan step's <c>TakeSelection</c>
 /// reference consumes it to place only the chosen take of each planned shot. Deserialized from
 /// <c>WorkflowStep.DailiesRoomConfigJson</c>. Versioned, every field defaulted so old/partial
 /// JSON still deserializes — same discipline as <see cref="EditRoomStepConfig"/>. See
@@ -27,8 +27,8 @@ namespace ReelBolt.Shared.Workflows;
     ["Generated takes from an earlier VideoGenerate step, analysed by VideoAnalyze"],
     "One take selection the compile can use",
     ReelBolt.Shared.Workflows.Apps.AppCostClass.UsesCredits,
-    ReadableBy = ["VideoCompile"],
-    PairsWith = ["VideoCompile: places only the chosen take of each shot"],
+    ReadableBy = ["ResolveRunTimeline"],
+    PairsWith = ["ResolveRunTimeline: places only the chosen take of each shot"],
     OutputContract = "TakeSelectionOutput")]
 public sealed record DailiesRoomStepConfig(
     int Version = 1,

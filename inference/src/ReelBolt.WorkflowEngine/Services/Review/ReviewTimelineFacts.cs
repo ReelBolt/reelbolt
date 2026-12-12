@@ -171,10 +171,10 @@ public static class ReviewTimelineFacts
     {
         if (string.IsNullOrWhiteSpace(compileConfigJson))
             return null;
-        VideoCompileStepConfig? config;
+        RunTimelineStepConfig? config;
         try
         {
-            config = JsonSerializer.Deserialize<VideoCompileStepConfig>(compileConfigJson, ConfigJson);
+            config = JsonSerializer.Deserialize<RunTimelineStepConfig>(compileConfigJson, ConfigJson);
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or ArgumentException or InvalidOperationException)
         {

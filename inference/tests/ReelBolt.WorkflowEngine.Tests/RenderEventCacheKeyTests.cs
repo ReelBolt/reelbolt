@@ -34,7 +34,7 @@ public class RenderEventCacheKeyTests
         {
             StepOrder = 5,
             StepType = StepType.VideoCompile,
-            VideoCompileConfigJson = $$"""{"version":1,"decision":{"source":"Previous"},"analysisStepOrder":3,"enableSfx":true,"enableInserts":true,"insertContentRef":{{insertRef}}}"""
+            PlanConfigJson = $$"""{"version":1,"decision":{"source":"Previous"},"analysisStepOrder":3,"enableSfx":true,"enableInserts":true,"insertContentRef":{{insertRef}}}"""
         }
     ];
 
@@ -58,7 +58,7 @@ public class RenderEventCacheKeyTests
     public void A_per_plate_reference_counts_too()
     {
         List<WorkflowStep> steps = Steps(offerSfx: true);
-        steps[4].VideoCompileConfigJson =
+        steps[4].PlanConfigJson =
             """{"version":1,"decision":{"source":"Previous"},"analysisStepOrder":3,"enableSfx":true,"enableInserts":true,"insertContents":[{"regionId":"r0","insertContentRef":{"from":"Step","stepOrder":2}}]}""";
 
         WorkflowStepDependencyGraph.Build(steps).DependsOn(3).Keys.Should().Contain(2);
@@ -90,7 +90,7 @@ public class RenderEventCacheKeyTests
     [InlineData("""{"version":1,"decision":{"from":"Step","stepOrder":2},"insertContents":[{"regionId":"r0","insertContentRef":{"from":" step","stepOrder":"1"}}]}""")]
     public void A_compile_depends_on_an_insert_reference_written_in_any_spelling_the_engine_accepts(string compileConfig)
     {
-        VideoCompileStepConfig? bound = JsonSerializer.Deserialize<VideoCompileStepConfig>(compileConfig, EngineOptions);
+        RunTimelineStepConfig? bound = JsonSerializer.Deserialize<RunTimelineStepConfig>(compileConfig, EngineOptions);
         InsertContentRef reference = (bound!.InsertContentRef ?? bound.InsertContents![0].InsertContentRef)!;
         reference.Kind.Should().Be(InsertContentRef.StepKind, "the engine accepts this spelling");
         reference.StepOrder.Should().Be(1);
@@ -120,7 +120,7 @@ public class RenderEventCacheKeyTests
         // Step 1 is the render a compile pins; step 2 reads nothing from the run; the compile's decision names step 2.
         new WorkflowStep { StepOrder = 1, StepType = StepType.TimelineRender },
         new WorkflowStep { StepOrder = 2, StepType = StepType.VideoGenerate, VideoGenerateConfigJson = """{"inlinePrompt":"x"}""" },
-        new WorkflowStep { StepOrder = 3, StepType = StepType.VideoCompile, VideoCompileConfigJson = compileConfig }
+        new WorkflowStep { StepOrder = 3, StepType = StepType.VideoCompile, PlanConfigJson = compileConfig }
     ];
 
     [Theory]

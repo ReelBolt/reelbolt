@@ -1,3 +1,4 @@
+using ReelBolt.WorkflowEngine.Services.Video.TimelineRender;
 using ReelBolt.Shared.Workflows.RunTimeline.Tools;
 using ReelBolt.Shared.Storage;
 using System.Text;
@@ -62,6 +63,9 @@ namespace ReelBolt.WorkflowEngine;
 /// </summary>
 public static class WorkflowEngineServiceCollectionExtensions
 {
+    private static VideoEditingOptions EditingOptions(IServiceProvider sp) =>
+        sp.GetRequiredService<IOptions<VideoEditingOptions>>().Value;
+
     // Security S-1: the Npgsql meter tags every pool instrument with db.client.connection.pool.name,
     // which otherwise defaults to the connection string minus Password (SSL Password, host, user and
     // database would reach the OTLP collector). A fixed name keeps connection-string material out.
@@ -179,12 +183,10 @@ public static class WorkflowEngineServiceCollectionExtensions
         // --- Run timeline (engine-owned store and writer; nothing writes through it until a step is wired) ---
         services.TryAddSingleton<ReelBolt.Shared.Workflows.RunTimeline.ITimelineFold, Execution.RunTimeline.RefusingTimelineFold>();
         // The real fold wins over the refusing default. Its anchors are the no-anchor default here (anchored actions drop with
-        // anchor_cut_away); a footage run's artifact-backed anchors are supplied by the VideoCompile shadow hook.
+        // anchor_cut_away); a footage run's artifact-backed anchors are supplied by the render plan step shadow hook.
         services.TryAddSingleton<ReelBolt.Shared.Workflows.RunTimeline.ITimelineAnchors, ReelBolt.Shared.Workflows.RunTimeline.NoTimelineAnchors>();
         // Per-run anchors: parts are asked in registration order, the first that answers wins (S05 registers its promo part).
         services.TryAddSingleton<Services.Video.Timeline.Anchors.ITimelineAnchorsResolver, Services.Video.Timeline.Anchors.TimelineAnchorsResolver>();
-        services.TryAddSingleton<Services.Video.Timeline.Anchors.ShadowAnchorsRegistry>();
-        services.AddSingleton<Services.Video.Timeline.Anchors.ITimelineAnchorsPart, Services.Video.Timeline.Anchors.RegisteredAnchorsPart>();
         services.AddSingleton<Services.Video.Timeline.Anchors.ITimelineAnchorsPart, Services.Video.Timeline.Anchors.FootageAnchorsPart>();
         services.TryAddSingleton<Services.Video.Timeline.Anchors.IPromoFilmLength, Services.Video.Timeline.Anchors.FfprobePromoFilmLength>();
         services.AddSingleton<Services.Video.Timeline.Anchors.ITimelineAnchorsPart, Services.Video.Timeline.Anchors.PromoAnchorsPart>();
@@ -295,6 +297,7 @@ public static class WorkflowEngineServiceCollectionExtensions
         // bounded, and the shipped configuration carries no hard rules, so this registration changes
         // no behaviour until an operator configures it.
         services.Configure<GuardrailConfig>(configuration.GetSection(GuardrailConfig.SectionName));
+        services.TryAddSingleton<IScreenerCallBudget, ScreenerCallBudget>();
         services.AddSingleton<IGuardrailScreener, GuardrailScreener>();
         // A service only: nothing calls it yet. The media manager wires it into the VideoAnalyze view,
         // and with no Decision provider configured it flags nothing and renders an empty block — so an
@@ -320,9 +323,12 @@ public static class WorkflowEngineServiceCollectionExtensions
 
         // --- Video editing (ffmpeg/ffprobe pipeline) ---
         services.Configure<VideoEditingOptions>(configuration.GetSection(VideoEditingOptions.SectionName));
+        services.AddEngineHost(configuration);
         // IVideoToolRunner MUST be a singleton: its concurrency-limiting semaphore (R13) is only
         // process-wide if exactly one instance exists for the lifetime of the WorkflowEngine process.
-        services.AddSingleton<IVideoToolRunner, FfmpegVideoToolRunner>();
+        services.AddSingleton<IVideoToolRunner>(sp => new FfmpegVideoToolRunner(
+            sp.GetRequiredService<IOptions<VideoEditingOptions>>().Value,
+            sp.GetRequiredService<ILogger<FfmpegVideoToolRunner>>()));
 
         // --- Media derivatives (editor v2 P2-M1: the media_derivatives writer) ---
         // MediaDerivativeService is pure production (an already-downloaded source in, local artifacts
@@ -358,19 +364,29 @@ public static class WorkflowEngineServiceCollectionExtensions
         // --- Video generation (options, spending gate, client factory, normalizer, step executor) ---
         services.AddVideoGeneration(configuration);
         services.AddSingleton<IScratchDiskGuard, ScratchDiskGuard>();
-        services.AddSingleton<IMediaProbe, FfprobeMediaProbe>();
-        services.AddSingleton<ISilenceDetector, FfmpegSilenceDetector>();
-        services.AddSingleton<IShotDetector, FfmpegShotDetector>();
+        services.AddSingleton<IMediaProbe>(sp => new FfprobeMediaProbe(
+            sp.GetRequiredService<IVideoToolRunner>(),
+            sp.GetRequiredService<IOptions<VideoEditingOptions>>().Value,
+            sp.GetRequiredService<ILogger<FfprobeMediaProbe>>()));
+        services.AddSingleton<ISilenceDetector>(sp => new FfmpegSilenceDetector(sp.GetRequiredService<IVideoToolRunner>(), EditingOptions(sp), sp.GetRequiredService<ILogger<FfmpegSilenceDetector>>()));
+        services.AddSingleton<IShotDetector>(sp => new FfmpegShotDetector(sp.GetRequiredService<IVideoToolRunner>(), EditingOptions(sp), sp.GetRequiredService<ILogger<FfmpegShotDetector>>()));
         // The per-source pass cache VideoAnalyze reads and writes (VideoEditing:SourcePassCache:Enabled, default on).
         services.AddSingleton<ReelBolt.WorkflowEngine.Services.Video.Caching.IContentDigestLookup, ReelBolt.WorkflowEngine.Services.Video.Caching.ProjectFileContentDigestLookup>();
         services.AddSingleton<ReelBolt.WorkflowEngine.Services.Video.Caching.ISourcePassCache, ReelBolt.WorkflowEngine.Services.Video.Caching.SourcePassCache>();
         // Fills that cache for a video right after its derivatives, when the request asks for it
         // (VideoEditing:SourcePassCache:WarmOnUpload, default on). The derivative dispatcher takes it as an optional dependency.
         services.AddSingleton<ReelBolt.WorkflowEngine.Services.Video.Caching.SourcePassWarmUp>();
-        services.AddSingleton<ReelBolt.WorkflowEngine.Services.Video.Events.FrameSignalSampler>();
-        services.AddSingleton<ReelBolt.WorkflowEngine.Services.Video.Events.VideoEventDetector>();
+        services.AddSingleton(sp => new ReelBolt.WorkflowEngine.Services.Video.Events.FrameSignalSampler(
+            EditingOptions(sp),
+            sp.GetRequiredService<ILogger<ReelBolt.WorkflowEngine.Services.Video.Events.FrameSignalSampler>>(),
+            sp.GetService<IScratchDiskGuard>()));
+        services.AddSingleton(sp => new ReelBolt.WorkflowEngine.Services.Video.Events.VideoEventDetector(
+            sp.GetRequiredService<ReelBolt.WorkflowEngine.Services.Video.Events.FrameSignalSampler>(),
+            sp.GetRequiredService<ISilenceDetector>(),
+            EditingOptions(sp),
+            sp.GetRequiredService<ILogger<ReelBolt.WorkflowEngine.Services.Video.Events.VideoEventDetector>>()));
         services.AddSingleton<ReelBolt.WorkflowEngine.Services.Video.Events.IVideoEventDetector>(sp => sp.GetRequiredService<ReelBolt.WorkflowEngine.Services.Video.Events.VideoEventDetector>());
-        services.AddSingleton<IAudioExtractor, FfmpegAudioExtractor>();
+        services.AddSingleton<IAudioExtractor>(sp => new FfmpegAudioExtractor(sp.GetRequiredService<IVideoToolRunner>(), EditingOptions(sp), sp.GetRequiredService<ILogger<FfmpegAudioExtractor>>()));
         services.Configure<ReelBolt.WorkflowEngine.Services.Video.Cleanup.LocalCleanupOptions>(
             configuration.GetSection(ReelBolt.WorkflowEngine.Services.Video.Cleanup.LocalCleanupOptions.SectionName));
         services.AddSingleton<ReelBolt.WorkflowEngine.Services.Video.Cleanup.ILocalAudioCleaner, ReelBolt.WorkflowEngine.Services.Video.Cleanup.LocalAudioCleaner>();
@@ -379,9 +395,9 @@ public static class WorkflowEngineServiceCollectionExtensions
         services.AddSingleton<ReelBolt.WorkflowEngine.Services.Video.Enhance.ILocalVideoEnhancer, ReelBolt.WorkflowEngine.Services.Video.Enhance.LocalVideoEnhancer>();
         services.AddSingleton<ReelBolt.WorkflowEngine.Services.Video.Enhance.EnhancedAudioRemux>();
         services.AddSingleton<ReelBolt.WorkflowEngine.Services.Video.Enhance.IEnhancedAudioRemux>(sp => sp.GetRequiredService<ReelBolt.WorkflowEngine.Services.Video.Enhance.EnhancedAudioRemux>());
-        services.AddSingleton<IFrameGridSampler, FfmpegFrameGridSampler>();
-        services.AddSingleton<IKeyframeExtractor, FfmpegKeyframeExtractor>();
-        services.AddSingleton<ISharpnessSampler, FfmpegSharpnessSampler>();
+        services.AddSingleton<IFrameGridSampler>(sp => new FfmpegFrameGridSampler(sp.GetRequiredService<IVideoToolRunner>(), EditingOptions(sp), sp.GetRequiredService<ILogger<FfmpegFrameGridSampler>>(), sp.GetService<IScratchDiskGuard>()));
+        services.AddSingleton<IKeyframeExtractor>(sp => new FfmpegKeyframeExtractor(sp.GetRequiredService<IVideoToolRunner>(), EditingOptions(sp), sp.GetRequiredService<ILogger<FfmpegKeyframeExtractor>>()));
+        services.AddSingleton<ISharpnessSampler>(sp => new FfmpegSharpnessSampler(sp.GetRequiredService<IVideoToolRunner>(), EditingOptions(sp), sp.GetRequiredService<ILogger<FfmpegSharpnessSampler>>()));
         services.AddSingleton<IShotCaptioner, VisionShotCaptioner>();
         services.AddSingleton<ReelBolt.WorkflowEngine.Services.Video.Events.IEventDescriber, ReelBolt.WorkflowEngine.Services.Video.Events.VisionEventDescriber>();
         services.AddSingleton<ReelBolt.WorkflowEngine.Services.Video.Tracking.IObjectLocator, ReelBolt.WorkflowEngine.Services.Video.Tracking.VisionObjectLocator>();
@@ -442,7 +458,7 @@ public static class WorkflowEngineServiceCollectionExtensions
         services.PostConfigure<ReelBolt.WorkflowEngine.Services.Compute.RemoteMediaOptions>(o =>
         {
             if (o.MaxStageBytes <= 0)
-                o.MaxStageBytes = ReelBolt.Shared.Workflows.VideoSourceLimits.From(configuration).MaxBytes;
+                o.MaxStageBytes = ReelBolt.Shared.Workflows.VideoSourceLimitsConfiguration.From(configuration).MaxBytes;
         });
         services.AddSingleton<ReelBolt.WorkflowEngine.Services.Compute.IMediaWorkspaceFactory,
             ReelBolt.WorkflowEngine.Services.Compute.MediaWorkspaceFactory>();
@@ -624,7 +640,7 @@ public static class WorkflowEngineServiceCollectionExtensions
         services.AddSingleton<IStepExecutor, ParallelStepExecutor>();
         services.AddSingleton<IStepExecutor, ExtractStepExecutor>();
         services.AddSingleton<IStepExecutor, VideoAnalyzeStepExecutor>();
-        services.AddSingleton<IStepExecutor, VideoCompileStepExecutor>();
+        services.AddSingleton<RunTimelinePlanner>();
         services.AddSingleton<IStepExecutor, EditRoomStepExecutor>();
         services.AddSingleton<IStepExecutor, GraphicsRoomStepExecutor>();
         services.AddSingleton<IStepExecutor, ColorGradeRoomStepExecutor>();
@@ -638,6 +654,9 @@ public static class WorkflowEngineServiceCollectionExtensions
         services.AddSingleton<IStepExecutor, GraphicDesignStepExecutor>();
         // Editor v2 (P4): renders an edit_timelines document to a delivery preset; owns no table.
         services.AddSingleton<IStepExecutor, TimelineRenderStepExecutor>();
+        services.AddSingleton<ReelBolt.WorkflowEngine.Services.Video.TimelineRender.ICensorGrantIssuer, ReelBolt.WorkflowEngine.Services.Video.TimelineRender.CensorGrantIssuer>();
+        services.AddSingleton<Services.Video.TimelineRender.ITimelineRangeEncoder, Services.Video.TimelineRender.TimelineRendererRangeEncoder>();
+        services.AddSingleton<Services.Video.TimelineRender.ITimelineRangeSourceRenderer, Services.Video.TimelineRender.TimelineRangeSourceRenderer>();
         services.AddSingleton<IStepExecutor, ResolveRunTimelineStepExecutor>();
         services.AddSingleton<ITeamTurnStore, EfTeamTurnStore>();
         services.AddSingleton<IStationResultStore, EfStationResultStore>();

@@ -4,7 +4,6 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
 import {
-  BETA_BILLING_RECORDS_NOTICE,
   BETA_CREDITS_NOTICE,
   BETA_FREE_NOTICE,
   BETA_LIABILITY_CAP,
@@ -14,7 +13,6 @@ import {
   LAST_UPDATED,
   LIABILITY_CAP,
   OPEN_BETA,
-  OPEN_BETA_DECISION_MARKER,
   OPERATOR_STATEMENT,
   PARTITA_IVA_LABEL,
   TERMS_LAST_UPDATED,
@@ -72,8 +70,9 @@ test('with the switch on the versions move and the DPA stops talking about subsc
   assert.doesNotMatch(on.it, /abbonamento/i);
   assert.match(on.en, /stored encrypted/);
   assert.match(on.it, /cifrata/);
-  assert.match(on.op, /\[OPERATOR TO DECIDE/);
-  assert.match(on.cap, /OPERATOR TO DECIDE/);
+  assert.equal(on.op, 'ReelBolt is operated by Tommaso Celano. Contact: hello@reelbolt.ai.');
+  assert.match(on.cap, /fees paid in the twelve \(12\) months/);
+  assert.doesNotMatch(on.op, /Via |IT\d{8,}|P\.IVA/);
 });
 
 test('the beta texts say free, no fees, no SLA, may change or end', () => {
@@ -100,20 +99,21 @@ test('no beta text names a payment provider or a refund promise', () => {
     BETA_CREDITS_NOTICE,
     BETA_PROVIDER_KEYS_NOTICE,
     BETA_NO_PAYMENTS_NOTICE,
-    BETA_BILLING_RECORDS_NOTICE,
   ].join(' ');
   assert.doesNotMatch(all, /Stripe|Paddle|merchant of record|money-back/i);
 });
 
-test('every open identity and money decision is marked for the operator, never invented', () => {
-  for (const text of [BETA_OPERATOR_STATEMENT, BETA_LIABILITY_CAP, BETA_NO_PAYMENTS_NOTICE, BETA_BILLING_RECORDS_NOTICE]) {
-    assert.ok(text.includes(OPEN_BETA_DECISION_MARKER));
-  }
-  assert.doesNotMatch(BETA_OPERATOR_STATEMENT, /Via |IT\d{8,}|P\.IVA \w/);
+test('the settled beta text carries no decision marker, no Partita IVA and no earlier-payment record text', () => {
+  const settled = [BETA_OPERATOR_STATEMENT, BETA_LIABILITY_CAP, BETA_NO_PAYMENTS_NOTICE].join(' ');
+  assert.doesNotMatch(settled, /OPERATOR TO DECIDE/);
+  assert.doesNotMatch(settled, /Via |IT\d{8,}|P\.IVA/);
+  assert.doesNotMatch(settled, /paid before|invoice|billing record/i);
+  assert.equal(BETA_LIABILITY_CAP, 'the fees paid in the twelve (12) months preceding the event giving rise to liability');
+  assert.match(BETA_NO_PAYMENTS_NOTICE, /nothing to cancel and nothing to refund/);
 });
 
 test('with the switch off in this process the exported statements are the current ones', { skip: OPEN_BETA }, () => {
-  assert.equal(OPERATOR_STATEMENT.includes(OPEN_BETA_DECISION_MARKER), false);
+  assert.match(OPERATOR_STATEMENT, /Via |P\.IVA/);
   assert.equal(LAST_UPDATED, 'November 30th, 2026');
   assert.equal(TERMS_LAST_UPDATED, 'November 27th, 2026');
   assert.match(LIABILITY_CAP, /fees paid/);

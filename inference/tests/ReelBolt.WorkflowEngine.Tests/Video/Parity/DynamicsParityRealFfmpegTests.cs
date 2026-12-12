@@ -18,7 +18,7 @@ namespace ReelBolt.WorkflowEngine.Tests.Video.Parity;
 
 /// <summary>
 /// The compile's dynamics and safe-area pad against the run timeline's, with real ffmpeg. The compile path is the compile's own
-/// <see cref="VideoCompileStepExecutor.SegmentLengthSuffix"/> (the speed retime and the one-frame strobe) and
+/// <see cref="RunTimelinePlanner.SegmentLengthSuffix"/> (the speed retime and the one-frame strobe) and
 /// <see cref="ReframeFilterBuilder.SafePadSuffix"/> (the safe-area pad); the timeline path is the compile's resolved data through
 /// the fold and the render. Two compiles of the same input are the baseline. A dynamics strobe's frame is measured on both films
 /// and the frames around it are compared one frame at a time; the safe-area pad's picture rectangle is measured on both frames.
@@ -102,10 +102,9 @@ public class DynamicsParityRealFfmpegTests
         return sum / (3.0 * (to - from));
     }
 
-    [RealFfmpegFact]
+    [X264Fact]
     public void A_dynamics_speed_and_strobe_render_alike_on_the_timeline()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         const int W = 320, H = 180;
         string dir = Path.Combine(Path.GetTempPath(), "dynamics-parity-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -115,8 +114,8 @@ public class DynamicsParityRealFfmpegTests
             MediaOverlayParityRealFfmpegTests.Ffmpeg(
                 ["-f", "lavfi", "-i", $"testsrc2=s={W}x{H}:r={Fps}:d=2", "-c:v", "libx264", "-crf", "0", "-pix_fmt", "yuv420p", "-y", source]);
 
-            VideoCompileStepExecutor.ResolvedSpan span = new(0, 2, 0, 2, 0, 2 * Fps, 0, ["s1"], 2.0, [(5, "white")]);
-            string chain = $"[0:v]trim=start=0:end=2,setpts=PTS-STARTPTS{VideoCompileStepExecutor.SegmentLengthSuffix(span, Fps, 1)}," +
+            ResolvedSpan span = new(0, 2, 0, 2, 0, 2 * Fps, 0, ["s1"], 2.0, [(5, "white")]);
+            string chain = $"[0:v]trim=start=0:end=2,setpts=PTS-STARTPTS{RunTimelinePlanner.SegmentLengthSuffix(span, Fps, 1)}," +
                            $"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p";
             string first = Path.Combine(dir, "compile-1.mp4"), second = Path.Combine(dir, "compile-2.mp4");
             foreach (string output in new[] { first, second })
@@ -124,7 +123,7 @@ public class DynamicsParityRealFfmpegTests
 
             VideoAnalysisMedia media = new(2, Fps, 1, W, H, "h264", null);
             FootageAnchors anchors = new(Artifact(media));
-            IReadOnlyList<AnchorResolvedSpan> carried = VideoCompileStepExecutor.BuildResolvedSpans([span], OutputTimeline.Build([span], []));
+            IReadOnlyList<AnchorResolvedSpan> carried = RunTimelinePlanner.BuildResolvedSpans([span], OutputTimeline.Build([span], []));
             anchors.SetResolvedSpans(carried);
             TimelineFoldResult folded = ShadowTimelineTests.Fold(anchors, Keep(carried.Single()));
             folded.Dropped.Should().BeEmpty(because: string.Join(",", folded.Dropped.Select(d => d.Reason)));
@@ -161,10 +160,9 @@ public class DynamicsParityRealFfmpegTests
         static long roundTrippedFrames(IReadOnlyList<(long Start, long End, string File)> regions) => regions.Last().End;
     }
 
-    [RealFfmpegFact]
+    [X264Fact]
     public void A_dynamics_whip_slides_and_blurs_alike_on_the_timeline()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         const int W = 320, H = 180;
         string dir = Path.Combine(Path.GetTempPath(), "whip-parity-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -174,9 +172,9 @@ public class DynamicsParityRealFfmpegTests
             MediaOverlayParityRealFfmpegTests.Ffmpeg(
                 ["-f", "lavfi", "-i", $"testsrc2=s={W}x{H}:r={Fps}:d=2", "-c:v", "libx264", "-crf", "0", "-pix_fmt", "yuv420p", "-y", source]);
 
-            VideoCompileStepExecutor.ResolvedSpan span = new(0, 2, 0, 2, 0, 2 * Fps, 0, ["s1"], 1.0, null, 5, 5, "WhipLeft");
+            ResolvedSpan span = new(0, 2, 0, 2, 0, 2 * Fps, 0, ["s1"], 1.0, null, 5, 5, "WhipLeft");
             string fit = $"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p";
-            string chain = $"[0:v]trim=start=0:end=2,setpts=PTS-STARTPTS{VideoCompileStepExecutor.SegmentLengthSuffix(span, Fps, 1)},{fit}";
+            string chain = $"[0:v]trim=start=0:end=2,setpts=PTS-STARTPTS{RunTimelinePlanner.SegmentLengthSuffix(span, Fps, 1)},{fit}";
             string plain = $"[0:v]trim=start=0:end=2,setpts=PTS-STARTPTS,{fit}";
             string compile = Path.Combine(dir, "compile-whip.mp4"), noWhip = Path.Combine(dir, "compile-plain.mp4");
             MediaOverlayParityRealFfmpegTests.Ffmpeg(["-i", source, "-vf", chain, "-c:v", "libx264", "-crf", "0", "-pix_fmt", "yuv420p", "-y", compile]);
@@ -184,7 +182,7 @@ public class DynamicsParityRealFfmpegTests
 
             VideoAnalysisMedia media = new(2, Fps, 1, W, H, "h264", null);
             FootageAnchors anchors = new(Artifact(media));
-            IReadOnlyList<AnchorResolvedSpan> carried = VideoCompileStepExecutor.BuildResolvedSpans([span], OutputTimeline.Build([span], []));
+            IReadOnlyList<AnchorResolvedSpan> carried = RunTimelinePlanner.BuildResolvedSpans([span], OutputTimeline.Build([span], []));
             carried.Single().Whips.Should().HaveCount(2);
             anchors.SetResolvedSpans(carried);
             TimelineFoldResult folded = ShadowTimelineTests.Fold(anchors, Keep(carried.Single()));
@@ -220,10 +218,9 @@ public class DynamicsParityRealFfmpegTests
         }
     }
 
-    [RealFfmpegFact]
+    [X264Fact]
     public void A_safe_area_pad_puts_the_picture_in_the_same_box_on_the_timeline()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         const int SW = 640, SH = 480, CW = 360, CH = 640;
         const double Margin = 0.1;
         string dir = Path.Combine(Path.GetTempPath(), "safe-pad-parity-" + Guid.NewGuid().ToString("N"));
@@ -240,10 +237,10 @@ public class DynamicsParityRealFfmpegTests
 
             VideoAnalysisMedia media = new(2, Fps, 1, SW, SH, "h264", null);
             FootageAnchors anchors = new(Artifact(media));
-            VideoCompileStepExecutor.ResolvedSpan span = new(0, 2, 0, 2, 0, 2 * Fps, 0, ["s1"]);
+            ResolvedSpan span = new(0, 2, 0, 2, 0, 2 * Fps, 0, ["s1"]);
             double? scale = ReframePlanner.SafePadScale(media, CW, CH, Margin);
             scale.Should().NotBeNull();
-            IReadOnlyList<AnchorResolvedSpan> carried = VideoCompileStepExecutor.BuildResolvedSpans(
+            IReadOnlyList<AnchorResolvedSpan> carried = RunTimelinePlanner.BuildResolvedSpans(
                 [span], OutputTimeline.Build([span], []), _ => scale);
             anchors.SetResolvedSpans(carried);
             TimelineFoldResult folded = ShadowTimelineTests.Fold(anchors, Keep(carried.Single()));

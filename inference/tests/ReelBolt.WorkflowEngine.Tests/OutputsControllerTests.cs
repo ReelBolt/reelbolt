@@ -127,7 +127,7 @@ public class OutputsControllerTests
         f.RunStartedAt.Should().Be(later.StartedAt);
         f.ExecutionStatus.Should().Be("Passed");
         f.StepLabel.Should().Be("Compile");
-        f.StepType.Should().Be("VideoCompile");
+        f.StepType.Should().Be(nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile));
         f.IterationNumber.Should().Be(2);
         f.DurationSec.Should().Be(61.25);
         f.Width.Should().Be(1080);

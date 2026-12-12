@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -19,6 +20,8 @@ import (
 	"github.com/ReelBolt/reelbolt/cli/internal/httpx"
 	"github.com/ReelBolt/reelbolt/cli/internal/openapi"
 	"github.com/ReelBolt/reelbolt/cli/internal/payload"
+	"github.com/ReelBolt/reelbolt/cli/internal/targets"
+	"github.com/ReelBolt/reelbolt/cli/internal/verbs"
 )
 
 type apiListEntry struct {
@@ -133,11 +136,11 @@ func (a *app) runAPIList(ctx context.Context) error {
 }
 
 func (a *app) runDescribe(ctx context.Context, operation, name string, full bool) error {
-	_, document, err := a.loadSpec(ctx, operation)
+	holder, document, err := a.loadSpec(ctx, operation)
 	if err != nil {
 		return err
 	}
-	op, err := findOperation(document, name)
+	op, err := a.findServed(holder.cfg, document, name)
 	if err != nil {
 		return err
 	}
@@ -160,6 +163,31 @@ func (a *app) runDescribe(ctx context.Context, operation, name string, full bool
 		detail.Parameters = []openapi.Parameter{}
 	}
 	return a.out.Result(operation, detail)
+}
+
+func (a *app) findServed(cfg config.Config, document *openapi.Document, name string) (openapi.Operation, error) {
+	op, err := findOperation(document, name)
+	if err == nil || cfg.Target.Kind != targets.KindLocal {
+		return op, err
+	}
+	for _, known := range verbs.Operations {
+		if known.Name == name {
+			return openapi.Operation{}, exitcode.New(exitcode.Unavailable, "NOT_AVAILABLE_LOCALLY", fmt.Sprintf("%s is not served by the local engine; use --target %s", name, a.hostedSuggestion()))
+		}
+	}
+	return op, err
+}
+
+func (a *app) hostedSuggestion() string {
+	file, err := targets.Load(targets.Path(a.env.Getenv, runtime.GOOS))
+	if err == nil {
+		for _, name := range file.Names() {
+			if file.Targets[name].Kind == targets.KindHosted {
+				return name
+			}
+		}
+	}
+	return "<a hosted target>"
 }
 
 func findOperation(document *openapi.Document, name string) (openapi.Operation, error) {

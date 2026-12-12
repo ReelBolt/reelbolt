@@ -8,7 +8,7 @@ const step = (over: Partial<StepData> = {}): StepData => ({
   loopSourceExpression: null, loopTargetStepOrder: 2, maxIterations: 3, minScore: 7, inputMappingJson: null,
   agentInputContextMode: null, cacheMode: null, selectedPriorStepOrders: [], trueBranchStepOrder: null,
   falseBranchStepOrder: null, parallelAgentIds: [], extractConfig: null, videoAnalyzeConfig: null,
-  videoCompileConfig: null, videoGenerateConfig: null, voiceoverConfig: null, thumbnailGenerateConfig: null, ...over,
+  videoGenerateConfig: null, voiceoverConfig: null, thumbnailGenerateConfig: null, ...over,
 });
 
 describe('computeStepFieldDiff', () => {

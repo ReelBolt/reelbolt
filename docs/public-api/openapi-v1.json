@@ -63078,7 +63078,8 @@
       "TimelineRenderVideoCodec": {
         "enum": [
           "H264",
-          "H265"
+          "H265",
+          "Vp9"
         ],
         "type": "string"
       },

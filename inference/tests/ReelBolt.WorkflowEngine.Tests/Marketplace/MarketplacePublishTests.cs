@@ -1320,7 +1320,7 @@ public sealed class MarketplacePublishTests
     public void Kept_strings_are_listed_for_the_content_check_and_kept_maps_are_capped()
     {
         WalkResult walk = new();
-        JsonNode? cleaned = ConfigWalker.Walk(JsonNode.Parse("{\"outputFileName\":\"final cut.mp4\"}"), typeof(VideoCompileStepConfig), 1, walk);
+        JsonNode? cleaned = ConfigWalker.Walk(JsonNode.Parse("{\"outputFileName\":\"final cut.mp4\"}"), typeof(RunTimelineStepConfig), 1, walk);
         cleaned!["outputFileName"]!.GetValue<string>().Should().Be("final cut.mp4");
         walk.Texts.Should().Contain(t => t.Text == "final cut.mp4");
     }

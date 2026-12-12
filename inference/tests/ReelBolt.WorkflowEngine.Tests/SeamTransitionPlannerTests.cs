@@ -8,7 +8,7 @@ using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
-using ResolvedSpan = VideoCompileStepExecutor.ResolvedSpan;
+using ResolvedSpan = ResolvedSpan;
 
 /// <summary>
 /// Tests for <see cref="SeamTransitionPlanner"/> — one case per rule R1-R7 (+R5b), the whole-plan
@@ -21,7 +21,7 @@ public class SeamTransitionPlannerTests
     // rule-isolation tests are not incidentally cross-cut by the density cap — floor(seamCount *
     // pct/100) can floor to 0 for a single-seam fixture at the production default, which is its
     // own behavior covered separately by the dedicated density-cap tests below.
-    private static VideoCompileStepConfig Config(VideoTransitionPolicy policy) => new(
+    private static RunTimelineStepConfig Config(VideoTransitionPolicy policy) => new(
         Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1,
         TransitionPolicy: policy, MaxTransitionRatioPct: 100);
 
@@ -266,7 +266,7 @@ public class SeamTransitionPlannerTests
             new(10, 20, 10, 20, 0, 0),
             new(20, 30, 20, 30, 0, 0)
         ];
-        VideoCompileStepConfig config = Config(VideoTransitionPolicy.Auto) with { MaxTransitionSegments = 1 };
+        RunTimelineStepConfig config = Config(VideoTransitionPolicy.Auto) with { MaxTransitionSegments = 1 };
 
         IReadOnlyList<SeamPlan> plan = SeamTransitionPlanner.Plan(facts, spans, config, xfadeAvailable: true, out bool capped);
 
@@ -292,7 +292,7 @@ public class SeamTransitionPlannerTests
             new(10, 11, 10, 11, 0, 0), // 1s middle span
             new(11, 21, 11, 21, 0, 0)
         ];
-        VideoCompileStepConfig config = Config(VideoTransitionPolicy.Auto) with { DissolveMs = 800, MaxTransitionMs = 5000 };
+        RunTimelineStepConfig config = Config(VideoTransitionPolicy.Auto) with { DissolveMs = 800, MaxTransitionMs = 5000 };
 
         IReadOnlyList<SeamPlan> plan = SeamTransitionPlanner.Plan(facts, spans, config, xfadeAvailable: true, out _);
 
@@ -320,7 +320,7 @@ public class SeamTransitionPlannerTests
             new(300, 400, 300, 400, 0, 0),
             new(400, 500, 400, 500, 0, 0)
         ];
-        VideoCompileStepConfig config = Config(VideoTransitionPolicy.Auto) with { MaxTransitionRatioPct = 25 };
+        RunTimelineStepConfig config = Config(VideoTransitionPolicy.Auto) with { MaxTransitionRatioPct = 25 };
 
         IReadOnlyList<SeamPlan> plan = SeamTransitionPlanner.Plan(facts, spans, config, xfadeAvailable: true, out _);
 

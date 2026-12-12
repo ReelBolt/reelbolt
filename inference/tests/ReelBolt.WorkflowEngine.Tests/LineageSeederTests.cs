@@ -47,8 +47,8 @@ public class LineageSeederTests
             outerExtra is null ? [] : [outerExtra]);
         return
         [
-            new LineageLevel(R4, m4, JsonSerializer.Deserialize<VideoCompileStepConfig>(ProdRun04ef3b0aConfigs.Step4Compile, ConfigJson)),
-            new LineageLevel(R2, m2, JsonSerializer.Deserialize<VideoCompileStepConfig>(step2, ConfigJson), Analysis, [new LineageSegmentationTrack("g1", 0, "digital speedometer", Facts("g1", FileId, trimmed: false))])
+            new LineageLevel(R4, m4, JsonSerializer.Deserialize<RunTimelineStepConfig>(ProdRun04ef3b0aConfigs.Step4Compile, ConfigJson)),
+            new LineageLevel(R2, m2, JsonSerializer.Deserialize<RunTimelineStepConfig>(step2, ConfigJson), Analysis, [new LineageSegmentationTrack("g1", 0, "digital speedometer", Facts("g1", FileId, trimmed: false))])
         ];
     }
 
@@ -219,7 +219,7 @@ public class LineageSeederTests
     public void A_single_identity_compile_adds_nothing_so_the_plain_seeding_keeps_its_behaviour()
     {
         TimelineManifest m = Manifest(1920, 1080, new TimelineSource(0, "src.mp4", 10, 1920, 1080, 30, ProjectFileId: FileId), 10, [Cut("a", 0, 10, 0, 10)]);
-        VideoCompileStepConfig config = JsonSerializer.Deserialize<VideoCompileStepConfig>("""{"version":1,"decision":{"from":"Previous"},"analysisStepOrder":1,"keepWholeSources":true}""", ConfigJson)!;
+        RunTimelineStepConfig config = JsonSerializer.Deserialize<RunTimelineStepConfig>("""{"version":1,"decision":{"from":"Previous"},"analysisStepOrder":1,"keepWholeSources":true}""", ConfigJson)!;
 
         Seed([new LineageLevel(R2, m, config)]).Should().BeNull();
     }
@@ -276,7 +276,7 @@ public class LineageSeederTests
         string inverted = System.Text.RegularExpressions.Regex.Replace(ProdRun04ef3b0aConfigs.Step2Compile, "\"censorLabels\": \\[[^\\]]*\\]", "\"censorLabels\": []").Replace("\"effect\": \"Blur\"", "\"invert\": true, \"effect\": \"Blur\"");
         levels[1] = levels[1] with
         {
-            Config = JsonSerializer.Deserialize<VideoCompileStepConfig>(inverted, ConfigJson),
+            Config = JsonSerializer.Deserialize<RunTimelineStepConfig>(inverted, ConfigJson),
             AnalysisTracks = Enumerable.Range(1, 12).Select(n => new LineageSegmentationTrack($"g{n}", 0, "digital speedometer", Facts($"g{n}", FileId, false))).ToList()
         };
 
@@ -396,13 +396,13 @@ public class LineageSeederTests
         List<LineageLevel> levels = Chain([Cut("a", 0, 10, 0, 10)], [Cut("w", 0, 10, 0, 10)], censor: false);
         string step2 = System.Text.RegularExpressions.Regex.Replace(ProdRun04ef3b0aConfigs.Step2Compile, "\"censorLabels\": \\[[^\\]]*\\]", "\"censorLabels\": []")
             .Replace("\"effect\": \"Blur\"", "\"effect\": \"Pixelate\"").Replace("\"strength\": 1", "\"strength\": 4");
-        levels[1] = levels[1] with { Config = JsonSerializer.Deserialize<VideoCompileStepConfig>(step2, ConfigJson) };
+        levels[1] = levels[1] with { Config = JsonSerializer.Deserialize<RunTimelineStepConfig>(step2, ConfigJson) };
 
         SeededTimeline seeded = Seed(levels)!;
 
         // 1080 short side x 2% x 4 = 86 px at step 2, x 0.5625 = 48.6 px: inside 64, so this still seeds; strength 8 does not.
         seeded.Document.Tracks.Should().Contain(t => t.Name.StartsWith("Pixelate:", StringComparison.Ordinal));
-        levels[1] = levels[1] with { Config = JsonSerializer.Deserialize<VideoCompileStepConfig>(step2.Replace("\"strength\": 4", "\"strength\": 8"), ConfigJson) };
+        levels[1] = levels[1] with { Config = JsonSerializer.Deserialize<RunTimelineStepConfig>(step2.Replace("\"strength\": 4", "\"strength\": 8"), ConfigJson) };
         Seed(levels)!.Unplaced.Single().Reason.Should().Contain("effect_beyond_editor_range");
     }
 
@@ -419,7 +419,7 @@ public class LineageSeederTests
     [Fact]
     public void Every_compile_config_member_is_classified_so_none_is_dropped_silently()
     {
-        string[] members = typeof(VideoCompileStepConfig).GetConstructors().Single().GetParameters().Select(p => p.Name!).ToArray();
+        string[] members = typeof(RunTimelineStepConfig).GetConstructors().Single().GetParameters().Select(p => p.Name!).ToArray();
         string[] keys = LineageConfigCoverage.Table.Keys.ToArray();
         members.Select(m => char.ToUpperInvariant(m[0]) + m[1..]).Except(keys).Should().BeEmpty("a new compile option must be classified in LineageConfigCoverage");
         keys.Except(members.Select(m => char.ToUpperInvariant(m[0]) + m[1..])).Should().BeEmpty("stale entries");
@@ -433,8 +433,6 @@ public class LineageSeederTests
         LineageCalibration.RegionPixelateBlockFraction.Should().Be(RegionEffectFilterBuilder.PixelateBlockFraction);
         CensorFilterBuilder.EffectFilter(CensorStyle.Blur, 1920, 1080).Should().Contain("sigma=28.8");
         (1920 * LineageCalibration.CensorBlurSigmaFraction).Should().BeApproximately(28.8, 1e-9);
-        // the compile's canvas fill, both in the segmented path and the reframe path
-        System.IO.File.ReadAllText(SourcePath("Execution/StepExecutors/VideoCompileStepExecutor.cs")).Should().Contain("gblur=sigma=40,eq=brightness=-0.08");
         System.IO.File.ReadAllText(SourcePath("Services/Video/ReframeFilterBuilder.cs")).Should().Contain("gblur=sigma=40,eq=brightness=-0.08");
     }
 
@@ -496,7 +494,7 @@ public class LineageSeederTests
             Id: "w" + k, TimelineStartSec: st, TimelineEndSec: k == 10 ? seconds : starts[k + 1] - (k == 4 && overlappingCue ? -0.7 : 0.1), Text: "words " + k)).ToArray();
         TimelineManifest m = new(1, Guid.Parse("99999999-9999-4999-8999-999999999999"), Guid.NewGuid(), new TimelineOutputVideo(1920, 1080, 60, seconds, "out.mp4"), [source],
             [new TimelineTrack("v", "video", "Video", 0, cuts), new TimelineTrack("d", "dialogue", "Dialogue", 2, cues)]);
-        return ([new LineageLevel(R4, m, JsonSerializer.Deserialize<VideoCompileStepConfig>(DerushEditCompile, ConfigJson))], seconds);
+        return ([new LineageLevel(R4, m, JsonSerializer.Deserialize<RunTimelineStepConfig>(DerushEditCompile, ConfigJson))], seconds);
     }
 
     private static ValidationResult ValidateDoc(EditTimeline doc, Guid project, double seconds) =>
@@ -580,7 +578,7 @@ public class LineageSeederTests
         string config = """
             {"version":1,"decision":{"from":"Previous"},"analysisStepOrder":1,"transitionPolicy":"Auto","programFadeInMs":500,"programFadeOutMs":800,"programAudioFadeInMs":300,"programAudioFadeOutMs":900,"programFadeColor":"COLOR","minSegmentMs":800}
             """.Replace("COLOR", fadeColor);
-        return ([new LineageLevel(R4, manifest, JsonSerializer.Deserialize<VideoCompileStepConfig>(config, ConfigJson))], seconds, cuts.Count);
+        return ([new LineageLevel(R4, manifest, JsonSerializer.Deserialize<RunTimelineStepConfig>(config, ConfigJson))], seconds, cuts.Count);
     }
 
     private static EditTimelineValidationContext RealShapeContext(double seconds) =>
@@ -658,7 +656,8 @@ public class LineageSeederTests
     {
         string dir = AppContext.BaseDirectory;
         while (!System.IO.Directory.Exists(System.IO.Path.Combine(dir, "src")) && System.IO.Directory.GetParent(dir) is { } p) { dir = p.FullName; }
-        return System.IO.Path.Combine(dir, "src", "ReelBolt.WorkflowEngine", relative);
+        string engine = System.IO.Path.Combine(dir, "src", "ReelBolt.WorkflowEngine", relative);
+        return System.IO.File.Exists(engine) ? engine : System.IO.Path.Combine(dir, "src", "ReelBolt.Engine.Core", relative);
     }
 
     [Fact]

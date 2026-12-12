@@ -1,6 +1,6 @@
 /**
  * TypeScript mirror of the renderer's 3D table builder
- * (inference/src/ReelBolt.Shared/Editing/Color/CameraProfileTable.cs).
+ * (inference/src/ReelBolt.Engine.Core/Editing/Color/CameraProfileTable.cs).
  *
  * Generates the camera-code -> Rec.709 table the viewer will feed to a `sampler3D`. All maths is
  * double precision through `toRec709`, with a single rounding to float at the end, matching the C#

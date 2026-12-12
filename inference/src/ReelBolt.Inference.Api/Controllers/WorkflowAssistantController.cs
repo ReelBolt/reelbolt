@@ -40,7 +40,7 @@ public class WorkflowAssistantController : ControllerBase
     private readonly VideoSourceGate? _sourceGate;
 
     private readonly AppInputValueValidator _appInputs;
-    private readonly bool _newEngine;
+    private readonly Microsoft.Extensions.Configuration.IConfiguration? _configuration;
 
     public WorkflowAssistantController(
         InferenceApiDbContext db,
@@ -61,7 +61,7 @@ public class WorkflowAssistantController : ControllerBase
         AppInputValueValidator? appInputs = null,
         Microsoft.Extensions.Configuration.IConfiguration? configuration = null)
     {
-        _newEngine = configuration is not null && ReelBolt.Shared.Workflows.Apps.NewEngine.IsEnabled(configuration);
+        _configuration = configuration;
         // docs/design/app-inputs.md 6.2; the fallback reads no configuration, so app inputs stay off.
         _appInputs = appInputs ?? new AppInputValueValidator(db);
         _sourceGate = sourceGate;
@@ -314,7 +314,7 @@ public class WorkflowAssistantController : ControllerBase
             .Include(w => w.Steps)
             .FirstOrDefaultAsync(w => w.Id == workflowId && w.ProjectId == projectId && w.Kind == WorkflowDefinitionKind.Standard, ct);
         if (startWorkflow is not null
-            && await NewEngineStartCheck.CheckAsync(_db, _currentUser.OrganizationId, _newEngine, false, startWorkflow,
+            && await NewEngineStartCheck.CheckAsync(_db, _currentUser.OrganizationId, false, startWorkflow,
                 NewEngineStartCheck.StartSettings.From(choices.Choices), ct) is { } engineRefusal)
             return BadRequest(new { code = engineRefusal.Code, message = engineRefusal.Message });
 
@@ -334,7 +334,7 @@ public class WorkflowAssistantController : ControllerBase
             .ToListAsync(ct);
         RunStartDecision runStartDecision = await new RunStartGate(
                 _db, _currentUser, _planGate!, _costEstimator!, _designBuildGate,
-                _sourceGate ?? new VideoSourceGate(_db, VideoSourceLimits.Default), lintGate: _lintGate)
+                _sourceGate ?? new VideoSourceGate(_db, VideoSourceLimits.Default), lintGate: _lintGate, configuration: _configuration)
             .RefuseAsync(project, workflowId, choices.Choices?.OutputResolution, choices.PricingOr(RunStartPricing.AllOf(pricedSteps)), request?.AcceptEstimateCredits, ct, brief: request?.Brief);
         if (runStartDecision.Outcome.IsRefused)
             return runStartDecision.Refusal!;
@@ -366,7 +366,7 @@ public class WorkflowAssistantController : ControllerBase
                     ExecutionInitiator.Assistant,
                     ct,
                     request?.RegenerateVideoClips ?? false,
-                    choices.Choices);
+                    RunChoices.WithTimelinePins(choices.Choices, runStartDecision.TimelinePins));
                 return executionResult?.Id;
             }
             catch (PlanLimitException limit)

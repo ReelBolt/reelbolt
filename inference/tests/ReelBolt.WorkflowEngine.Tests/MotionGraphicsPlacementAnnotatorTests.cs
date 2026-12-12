@@ -24,7 +24,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
 /// Covers the <c>inEdit</c> marking on <c>view.placements</c> — the pre-decision signal that
-/// replaces a silent post-hoc <c>cut_away</c> drop in <c>VideoCompileStepExecutor</c>.
+/// replaces a silent post-hoc <c>cut_away</c> drop in <c>RunTimelinePlanner</c>.
 ///
 /// <para>
 /// Note WHERE this is tested from: <see cref="MotionGraphicsPlacementAnnotator"/> sits in the
@@ -150,7 +150,7 @@ public class MotionGraphicsPlacementAnnotatorTests
     }
 
     // =======================================================================
-    // Kept-span resolution reuses VideoCompileStepExecutor's own id index and offered-id rules.
+    // Kept-span resolution reuses RunTimelinePlanner's own id index and offered-id rules.
     // =======================================================================
 
     [Fact]

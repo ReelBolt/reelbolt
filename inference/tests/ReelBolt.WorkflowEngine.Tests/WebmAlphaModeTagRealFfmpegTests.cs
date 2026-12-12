@@ -37,7 +37,7 @@ public class WebmAlphaModeTagRealFfmpegTests
             remuxedTags.EnumerateObject().Select(p => p.Name).Should().Contain("ALPHA_MODE")
                 .And.NotContain("alpha_mode");
 
-            var probe = new FfprobeMediaProbe(runner, WebmAlphaFixtures.Options(root), NullLogger<FfprobeMediaProbe>.Instance);
+            var probe = new FfprobeMediaProbe(runner, WebmAlphaFixtures.Options(root).Value, NullLogger<FfprobeMediaProbe>.Instance);
             MediaProbeResult encodedProbe = await probe.ProbeAsync(encoded, CancellationToken.None);
             MediaProbeResult remuxedProbe = await probe.ProbeAsync(remuxed, CancellationToken.None);
 
@@ -62,7 +62,7 @@ public class WebmAlphaModeTagRealFfmpegTests
             string opaque = Path.Combine(root, "opaque.webm");
             await WebmAlphaFixtures.EncodeOpaqueWebmAsync(runner, opaque, width: 64, height: 64, durationSec: 0.5);
 
-            var probe = new FfprobeMediaProbe(runner, WebmAlphaFixtures.Options(root), NullLogger<FfprobeMediaProbe>.Instance);
+            var probe = new FfprobeMediaProbe(runner, WebmAlphaFixtures.Options(root).Value, NullLogger<FfprobeMediaProbe>.Instance);
             MediaProbeResult result = await probe.ProbeAsync(opaque, CancellationToken.None);
 
             result.AlphaModeTag.Should().BeNull();
@@ -108,7 +108,7 @@ internal static class WebmAlphaFixtures
     });
 
     public static FfmpegVideoToolRunner Runner(string root) =>
-        new(Options(root), NullLogger<FfmpegVideoToolRunner>.Instance);
+        new(Options(root).Value, NullLogger<FfmpegVideoToolRunner>.Instance);
 
     /// <summary>
     /// A yuva420p VP9/WebM: fully transparent, with an OPAQUE red rectangle covering its middle half
