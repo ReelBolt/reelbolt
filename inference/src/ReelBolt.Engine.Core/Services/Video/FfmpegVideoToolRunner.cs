@@ -42,8 +42,18 @@ public sealed class FfmpegVideoToolRunner : IVideoToolRunner
     private readonly Lane _heavyLane;
     private readonly int _heavyMinDurationSec;
 
+    public delegate ProcessTreeJob? TreeAttacher(Process process, out string? fallbackReason);
+
+    private readonly TreeAttacher _attachTree;
+
     public FfmpegVideoToolRunner(VideoEditingOptions options, ILogger<FfmpegVideoToolRunner> logger)
+        : this(options, logger, ProcessTreeJob.TryAttach)
     {
+    }
+
+    public FfmpegVideoToolRunner(VideoEditingOptions options, ILogger<FfmpegVideoToolRunner> logger, TreeAttacher attachTree)
+    {
+        _attachTree = attachTree;
         _options = options;
         _logger = logger;
         _normalLane = new Lane(Math.Max(1, _options.MaxConcurrentJobs));
@@ -276,11 +286,18 @@ public sealed class FfmpegVideoToolRunner : IVideoToolRunner
         timeoutCts.CancelAfter(timeout);
 
         bool killedByTimeout = false;
+        Action? terminateTree = null;
+        process.Exited += (_, _) => terminateTree?.Invoke();
 
         if (!process.Start())
             throw new InvalidOperationException($"Failed to start process '{executablePath}'.");
 
-        using ProcessTreeJob? tree = ProcessTreeJob.Attach(process);
+        using ProcessTreeJob? tree = _attachTree(process, out string? treeFallback);
+        if (treeFallback is not null)
+            _logger.LogWarning("tree-kill=fallback for {Executable}: {Reason}; only Kill(entireProcessTree) will stop its children", executablePath, treeFallback);
+        terminateTree = tree is null ? null : tree.Terminate;
+        if (process.HasExited)
+            terminateTree?.Invoke();
 
         if (belowNormal && nice is null)
         {

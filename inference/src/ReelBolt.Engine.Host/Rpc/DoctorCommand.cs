@@ -113,7 +113,12 @@ internal static class DoctorCommand
             }
 
             var started = process;
-            tree = ProcessTreeJob.Attach(started);
+            tree = ProcessTreeJob.TryAttach(started, out var fallbackReason);
+            if (fallbackReason is not null)
+            {
+                await Console.Error.WriteLineAsync($"doctor: tree-kill=fallback for {path}: {fallbackReason}").ConfigureAwait(false);
+            }
+
             killOnLimit = limit.Token.Register(() => KillTree(started, tree));
             process.StandardInput.Close();
             var errors = ReadCappedAsync(process.StandardError, limit.Token);

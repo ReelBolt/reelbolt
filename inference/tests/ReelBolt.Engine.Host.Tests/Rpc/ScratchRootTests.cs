@@ -211,7 +211,16 @@ public sealed class ScratchRootTests
         var work = Path.Combine(root, "work");
         Directory.CreateDirectory(work);
         File.WriteAllText(Path.Combine(work, "keep.txt"), "keep");
-        File.Delete(Path.Combine(root, Marker));
+        var deleteMarker = () => File.Delete(Path.Combine(root, Marker));
+        if (OperatingSystem.IsWindows())
+        {
+            deleteMarker.Should().Throw<IOException>("the engine holds the marker open without sharing delete");
+            File.Exists(Path.Combine(root, Marker)).Should().BeTrue();
+            File.ReadAllText(Path.Combine(work, "keep.txt")).Should().Be("keep");
+            return;
+        }
+
+        deleteMarker();
         var clip = RpcFixtures.MakeClip("clip.mp4", "160x90", 1, withAudio: false);
 
         var response = await harness.CallAsync(2, "analysis.run", new JsonObject { ["path"] = clip, ["passes"] = new JsonArray("shots") });

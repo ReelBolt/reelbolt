@@ -3,7 +3,7 @@ namespace ReelBolt.Engine.Local.Tests;
 internal static class FixturePaths
 {
     public static string Raw(string path) =>
-        OperatingSystem.IsWindows() ? @"\\?\" + Path.GetFullPath(path) : path;
+        OperatingSystem.IsWindows() ? @"\\?\" + path.Replace('/', '\\') : path;
 
     public static bool CanExist(string name) =>
         !OperatingSystem.IsWindows() || !name.Any(c => c is '<' or '>' or ':' or '"' or '|' or '?' or '*' || char.IsControl(c));

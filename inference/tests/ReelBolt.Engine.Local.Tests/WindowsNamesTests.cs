@@ -17,7 +17,7 @@ public sealed class WindowsNamesTests : IDisposable
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();
-        Directory.Delete(_root, recursive: true);
+        Directory.Delete(FixturePaths.Raw(_root), recursive: true);
     }
 
     public static TheoryData<string> Refused() =>

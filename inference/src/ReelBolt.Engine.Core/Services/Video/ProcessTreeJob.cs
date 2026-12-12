@@ -16,43 +16,60 @@ public sealed class ProcessTreeJob : IDisposable
     private const int KillOnJobClose = 0x2000;
     private const int ExtendedLimitInformation = 9;
 
+    private readonly object gate = new();
     private IntPtr handle;
 
     private ProcessTreeJob(IntPtr handle) => this.handle = handle;
 
-    public static ProcessTreeJob? Attach(Process process)
+    public static ProcessTreeJob? Attach(Process process) => TryAttach(process, out _);
+
+    /// <summary>
+    /// Like <see cref="Attach"/>, and says why no job was made: <paramref name="fallbackReason"/> is <c>null</c> off Windows
+    /// and on success, and otherwise names the failing call with its Win32 error.
+    /// </summary>
+    public static ProcessTreeJob? TryAttach(Process process, out string? fallbackReason)
     {
+        fallbackReason = null;
         if (!OperatingSystem.IsWindows())
         {
             return null;
         }
 
-        return AttachOnWindows(process);
+        return AttachOnWindows(process, out fallbackReason);
     }
 
     public void Terminate()
     {
-        if (handle != IntPtr.Zero && OperatingSystem.IsWindows())
+        lock (gate)
         {
-            TerminateJobObject(handle, 1);
+            if (handle != IntPtr.Zero && OperatingSystem.IsWindows())
+            {
+                TerminateJobObject(handle, 1);
+            }
         }
     }
 
     public void Dispose()
     {
-        var current = Interlocked.Exchange(ref handle, IntPtr.Zero);
-        if (current != IntPtr.Zero && OperatingSystem.IsWindows())
+        lock (gate)
         {
-            CloseHandle(current);
+            var current = handle;
+            handle = IntPtr.Zero;
+            if (current != IntPtr.Zero && OperatingSystem.IsWindows())
+            {
+                CloseHandle(current);
+            }
         }
     }
 
     [SupportedOSPlatform("windows")]
-    private static ProcessTreeJob? AttachOnWindows(Process process)
+    private static ProcessTreeJob? AttachOnWindows(Process process, out string? fallbackReason)
     {
+        fallbackReason = null;
         var job = CreateJobObject(IntPtr.Zero, null);
         if (job == IntPtr.Zero)
         {
+            fallbackReason = $"CreateJobObject failed (Win32 error {Marshal.GetLastWin32Error()})";
             return null;
         }
 
@@ -62,8 +79,16 @@ public sealed class ProcessTreeJob : IDisposable
         try
         {
             Marshal.StructureToPtr(limits, buffer, false);
-            if (!SetInformationJobObject(job, ExtendedLimitInformation, buffer, size) || !AssignProcess(job, process))
+            if (!SetInformationJobObject(job, ExtendedLimitInformation, buffer, size))
             {
+                fallbackReason = $"SetInformationJobObject failed (Win32 error {Marshal.GetLastWin32Error()})";
+                CloseHandle(job);
+                return null;
+            }
+
+            if (!AssignProcess(job, process, out var error))
+            {
+                fallbackReason = $"AssignProcessToJobObject failed ({error})";
                 CloseHandle(job);
                 return null;
             }
@@ -77,16 +102,24 @@ public sealed class ProcessTreeJob : IDisposable
     }
 
     [SupportedOSPlatform("windows")]
-    private static bool AssignProcess(IntPtr job, Process process)
+    private static bool AssignProcess(IntPtr job, Process process, out string error)
     {
+        error = string.Empty;
         try
         {
-            return AssignProcessToJobObject(job, process.Handle);
+            if (AssignProcessToJobObject(job, process.Handle))
+            {
+                return true;
+            }
+
+            error = $"Win32 error {Marshal.GetLastWin32Error()}";
         }
         catch (Exception e) when (e is InvalidOperationException or Win32Exception)
         {
-            return false;
+            error = e.Message;
         }
+
+        return false;
     }
 
     [StructLayout(LayoutKind.Sequential)]

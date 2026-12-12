@@ -43,6 +43,40 @@ public sealed class FfmpegVideoToolRunnerProcessTreeTests
         return Process.GetProcessesByName(childName).Length == 0;
     }
 
+    private sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger<FfmpegVideoToolRunner>
+    {
+        public List<string> Warnings { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning)
+                Warnings.Add(formatter(state, exception));
+        }
+    }
+
+    [Fact]
+    public async Task A_failed_job_assignment_is_logged_by_name_and_the_tool_is_still_killed_at_the_timeout()
+    {
+        var logger = new CapturingLogger();
+        var runner = new FfmpegVideoToolRunner(
+            new VideoEditingOptions { FfmpegPath = OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, "PING.EXE") : "/bin/sleep" },
+            logger,
+            (Process _, out string? reason) =>
+            {
+                reason = "AssignProcessToJobObject failed (Win32 error 5)";
+                return null;
+            });
+
+        var result = await runner.RunFfmpegAsync(OperatingSystem.IsWindows() ? ["-n", "30", "127.0.0.1"] : ["30"], TimeSpan.FromSeconds(1), CancellationToken.None);
+
+        logger.Warnings.Should().Contain(w => w.Contains("tree-kill=fallback") && w.Contains("AssignProcessToJobObject failed (Win32 error 5)"));
+        result.TimedOut.Should().BeTrue();
+    }
+
     [Fact]
     public void A_job_is_not_made_off_windows()
     {
