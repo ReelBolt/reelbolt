@@ -1,11 +1,14 @@
 package editorhost
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
 	"strings"
 	"sync"
+	"syscall"
+	"unicode/utf16"
 )
 
 const (
@@ -62,4 +65,23 @@ func truncateText(s string, limit int) string {
 		return s[:limit] + "..."
 	}
 	return s
+}
+
+func hexResult(err error) string {
+	if err == nil {
+		return "0x00000000"
+	}
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		return fmt.Sprintf("0x%08x", uint32(errno))
+	}
+	return "none"
+}
+
+func uriShape(uri string) string {
+	units := utf16.Encode([]rune(uri))
+	if len(units) == 0 {
+		return "utf16_len=0"
+	}
+	return fmt.Sprintf("utf16_len=%d first=0x%04x last=0x%04x", len(units), units[0], units[len(units)-1])
 }

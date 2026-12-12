@@ -3,6 +3,7 @@ package editorhost
 import (
 	"bytes"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -35,5 +36,20 @@ func TestStageLogIsBoundedAndSingleLine(t *testing.T) {
 	}
 	if !strings.Contains(lines[len(lines)-1], "truncated") {
 		t.Fatalf("last line %q", lines[len(lines)-1])
+	}
+}
+
+func TestHexResultAndUriShapeDescribeAFailedCall(t *testing.T) {
+	if got := hexResult(syscall.Errno(0x80070057)); got != "0x80070057" {
+		t.Fatalf("hexResult = %s", got)
+	}
+	if got := hexResult(nil); got != "0x00000000" {
+		t.Fatalf("hexResult(nil) = %s", got)
+	}
+	if got := uriShape("http://a"); got != "utf16_len=8 first=0x0068 last=0x0061" {
+		t.Fatalf("uriShape = %s", got)
+	}
+	if got := uriShape(""); got != "utf16_len=0" {
+		t.Fatalf("uriShape empty = %s", got)
 	}
 }

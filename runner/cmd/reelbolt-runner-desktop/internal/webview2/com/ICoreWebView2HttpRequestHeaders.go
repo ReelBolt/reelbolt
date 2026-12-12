@@ -108,7 +108,7 @@ func (i *ICoreWebView2HttpRequestHeaders) SetHeader(name string, value string) e
 	hr, _, _ := i.Vtbl.SetHeader.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(_name)),
-		uintptr(unsafe.Pointer(&_value)),
+		uintptr(unsafe.Pointer(_value)),
 	)
 	if windows.Handle(hr) != windows.S_OK {
 		return syscall.Errno(hr)

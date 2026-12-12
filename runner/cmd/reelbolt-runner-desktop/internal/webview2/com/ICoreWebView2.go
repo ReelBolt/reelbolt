@@ -120,7 +120,7 @@ func (i *ICoreWebView2) Navigate(uri string) error {
 
 	hr, _, _ := i.Vtbl.Navigate.Call(
 		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&_uri)),
+		uintptr(unsafe.Pointer(_uri)),
 	)
 	if windows.Handle(hr) != windows.S_OK {
 		return syscall.Errno(hr)
@@ -883,7 +883,7 @@ func (i *ICoreWebView2) AddWebResourceRequestedFilter(uri string, resourceContex
 
 	hr, _, _ := i.Vtbl.AddWebResourceRequestedFilter.Call(
 		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&_uri)),
+		uintptr(unsafe.Pointer(_uri)),
 		uintptr(resourceContext),
 	)
 	if windows.Handle(hr) != windows.S_OK {
@@ -902,7 +902,7 @@ func (i *ICoreWebView2) RemoveWebResourceRequestedFilter(uri string, resourceCon
 
 	hr, _, _ := i.Vtbl.RemoveWebResourceRequestedFilter.Call(
 		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&_uri)),
+		uintptr(unsafe.Pointer(_uri)),
 		uintptr(resourceContext),
 	)
 	if windows.Handle(hr) != windows.S_OK {

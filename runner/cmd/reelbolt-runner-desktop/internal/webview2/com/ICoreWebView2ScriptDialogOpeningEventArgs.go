@@ -132,7 +132,7 @@ func (i *ICoreWebView2ScriptDialogOpeningEventArgs) PutResultText(resultText str
 
 	hr, _, _ := i.Vtbl.PutResultText.Call(
 		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&_resultText)),
+		uintptr(unsafe.Pointer(_resultText)),
 	)
 	if windows.Handle(hr) != windows.S_OK {
 		return syscall.Errno(hr)

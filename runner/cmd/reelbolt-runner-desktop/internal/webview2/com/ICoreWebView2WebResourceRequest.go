@@ -55,7 +55,7 @@ func (i *ICoreWebView2WebResourceRequest) PutUri(uri string) error {
 
 	hr, _, _ := i.Vtbl.PutUri.Call(
 		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&_uri)),
+		uintptr(unsafe.Pointer(_uri)),
 	)
 	if windows.Handle(hr) != windows.S_OK {
 		return syscall.Errno(hr)
@@ -90,7 +90,7 @@ func (i *ICoreWebView2WebResourceRequest) PutMethod(method string) error {
 
 	hr, _, _ := i.Vtbl.PutMethod.Call(
 		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&_method)),
+		uintptr(unsafe.Pointer(_method)),
 	)
 	if windows.Handle(hr) != windows.S_OK {
 		return syscall.Errno(hr)

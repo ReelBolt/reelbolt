@@ -121,7 +121,7 @@ func (i *ICoreWebView2WebResourceResponse) PutReasonPhrase(reasonPhrase string) 
 
 	hr, _, _ := i.Vtbl.PutReasonPhrase.Call(
 		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&_reasonPhrase)),
+		uintptr(unsafe.Pointer(_reasonPhrase)),
 	)
 	if windows.Handle(hr) != windows.S_OK {
 		return syscall.Errno(hr)

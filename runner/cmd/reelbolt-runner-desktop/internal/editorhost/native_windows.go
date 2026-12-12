@@ -443,7 +443,7 @@ func (s *webviewSurface) loadSettings() (*com.ICoreWebView2Settings, error) {
 
 func (s *webviewSurface) DisableSetting(name editorSetting) error {
 	err := s.disableSetting(name)
-	stage("setting", "%s disabled err=%v", name, err)
+	stage("setting", "%s disabled hresult=%s err=%v", name, hexResult(err), err)
 	return err
 }
 
@@ -487,7 +487,7 @@ func (s *webviewSurface) disableSetting(name editorSetting) error {
 
 func (s *webviewSurface) Subscribe(kind navKind, decide func(navEvent) navVerdict) error {
 	err := s.subscribe(kind, decide)
-	stage("handler", "%s registered err=%v", kind, err)
+	stage("handler", "%s registered hresult=%s err=%v", kind, hexResult(err), err)
 	return err
 }
 
@@ -518,8 +518,13 @@ func (s *webviewSurface) subscribe(kind navKind, decide func(navEvent) navVerdic
 
 func (s *webviewSurface) Navigate(uri string) error {
 	err := s.host.webview.Navigate(uri)
-	stage("navigate", "started origin=%s err=%v", originOf(uri), err)
-	return err
+	slot := unsafe.Offsetof(com.ICoreWebView2Vtbl{}.Navigate) / unsafe.Sizeof(uintptr(0))
+	if err != nil {
+		stage("navigate", "failed hresult=%s origin=%s %s vtable_slot=%d err=%v", hexResult(err), originOf(uri), uriShape(uri), slot, err)
+		return err
+	}
+	stage("navigate", "started hresult=0x00000000 origin=%s", originOf(uri))
+	return nil
 }
 
 type navigationStartingHandler struct {
