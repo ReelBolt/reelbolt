@@ -202,8 +202,7 @@ public sealed class ScratchRootTests
         File.Exists(Path.Combine(root, Marker)).Should().BeTrue();
     }
 
-    [FfmpegUnixFact]
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    [FfmpegFact]
     public async Task A_root_that_lost_its_marker_is_not_cleared()
     {
         var root = RpcFixtures.NewScratchRoot();

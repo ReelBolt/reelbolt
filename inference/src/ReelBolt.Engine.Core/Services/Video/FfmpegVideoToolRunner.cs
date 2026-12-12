@@ -280,6 +280,8 @@ public sealed class FfmpegVideoToolRunner : IVideoToolRunner
         if (!process.Start())
             throw new InvalidOperationException($"Failed to start process '{executablePath}'.");
 
+        using ProcessTreeJob? tree = ProcessTreeJob.Attach(process);
+
         if (belowNormal && nice is null)
         {
             try
@@ -308,6 +310,7 @@ public sealed class FfmpegVideoToolRunner : IVideoToolRunner
                     // If the external token itself was cancelled, this is a real cancellation,
                     // not a timeout — record which one actually happened for the caller.
                     killedByTimeout = !ct.IsCancellationRequested;
+                    tree?.Terminate();
                     process.Kill(entireProcessTree: true);
                 }
             }
@@ -335,6 +338,7 @@ public sealed class FfmpegVideoToolRunner : IVideoToolRunner
             killedByTimeout = true;
             try
             {
+                tree?.Terminate();
                 if (!process.HasExited)
                     process.Kill(entireProcessTree: true);
             }

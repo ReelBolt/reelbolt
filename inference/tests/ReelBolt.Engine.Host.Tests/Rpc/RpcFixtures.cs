@@ -51,7 +51,7 @@ internal static class RpcFixtures
     {
         if (OperatingSystem.IsWindows())
         {
-            return WindowsCommandLines();
+            return WindowsCommandLines(null);
         }
 
         return Directory.EnumerateDirectories("/proc").Where(d => int.TryParse(Path.GetFileName(d), out _)).Select(d =>
@@ -94,7 +94,8 @@ internal static class RpcFixtures
         var deadline = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < deadline)
         {
-            if (CommandLines().Any(p => p.CommandLine.Contains(commandLinePart, StringComparison.Ordinal)))
+            var lines = OperatingSystem.IsWindows() ? WindowsCommandLines("ffmpeg.exe") : CommandLines();
+            if (lines.Any(p => p.CommandLine.Contains(commandLinePart, StringComparison.Ordinal)))
             {
                 return true;
             }
@@ -105,13 +106,14 @@ internal static class RpcFixtures
         return false;
     }
 
-    private static IEnumerable<(string Pid, string CommandLine)> WindowsCommandLines()
+    private static IEnumerable<(string Pid, string CommandLine)> WindowsCommandLines(string? processName)
     {
         var info = new ProcessStartInfo("powershell.exe") { RedirectStandardOutput = true, RedirectStandardError = true };
+        var filter = processName is null ? string.Empty : $" -Filter \"Name = '{processName}'\"";
         info.ArgumentList.Add("-NoProfile");
         info.ArgumentList.Add("-NonInteractive");
         info.ArgumentList.Add("-Command");
-        info.ArgumentList.Add("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine } | ForEach-Object { '' + $_.ProcessId + ' ' + ($_.CommandLine -replace '\\r|\\n', ' ') }");
+        info.ArgumentList.Add("Get-CimInstance Win32_Process" + filter + " | Where-Object { $_.CommandLine } | ForEach-Object { '' + $_.ProcessId + ' ' + ($_.CommandLine -replace '\\r|\\n', ' ') }");
         using var process = Process.Start(info)!;
         var text = process.StandardOutput.ReadToEnd();
         process.StandardError.ReadToEnd();

@@ -23,6 +23,8 @@ internal static class PlatformFiles
         File.SetUnixFileMode(path, OwnerOnly);
     }
 
+    public static string ToolName(string name) => OperatingSystem.IsWindows() ? name + ".exe" : name;
+
     public static void AllowOthersToWrite(string path, UnixFileMode unixMode)
     {
         if (OperatingSystem.IsWindows())

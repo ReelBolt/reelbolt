@@ -81,6 +81,21 @@ public sealed class InitializeValidationTests
         ShouldRefuse(await InitializeWith("ffmpegPath", file), "ffmpegPath");
     }
 
+    [WindowsOnlyFact]
+    public async Task A_tool_that_is_not_an_exe_program_is_refused_on_windows()
+    {
+        foreach (var name in new[] { "ffmpeg", "ffmpeg.cmd", "ffmpeg.bat", "ffmpeg.ps1", "ffmpeg.txt", "ffmpeg.exe.txt" })
+        {
+            var file = Path.Combine(RpcFixtures.NewScratchRoot(), name);
+            File.WriteAllText(file, "MZ");
+
+            var response = await InitializeWith("ffmpegPath", file);
+
+            ShouldRefuse(response, "ffmpegPath");
+            response["error"]!["data"]!["reason"]!.GetValue<string>().Should().Be("must be an .exe program");
+        }
+    }
+
     [Fact]
     public async Task A_tool_that_is_a_directory_is_refused()
     {
@@ -105,12 +120,12 @@ public sealed class InitializeValidationTests
     [Fact]
     public async Task A_tool_others_can_write_to_or_in_a_folder_others_can_write_to_is_refused()
     {
-        var writableTool = Path.Combine(RpcFixtures.NewScratchRoot(), "ffmpeg");
+        var writableTool = Path.Combine(RpcFixtures.NewScratchRoot(), PlatformFiles.ToolName("ffmpeg"));
         File.WriteAllText(writableTool, "#!/bin/sh\n");
         PlatformFiles.AllowOthersToWrite(writableTool, (UnixFileMode)0x1ED | UnixFileMode.OtherWrite);
         var openFolder = RpcFixtures.NewDirectory();
         PlatformFiles.AllowOthersToWrite(openFolder, (UnixFileMode)0x1FF);
-        var toolInOpenFolder = Path.Combine(openFolder, "ffprobe");
+        var toolInOpenFolder = Path.Combine(openFolder, PlatformFiles.ToolName("ffprobe"));
         File.WriteAllText(toolInOpenFolder, "#!/bin/sh\n");
         if (!OperatingSystem.IsWindows())
         {

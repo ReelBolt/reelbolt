@@ -133,6 +133,11 @@ internal static partial class HostPathRules
             throw Refuse(field, "must be executable");
         }
 
+        if (OperatingSystem.IsWindows() && !string.Equals(Path.GetExtension(full), ".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            throw Refuse(field, "must be an .exe program");
+        }
+
         RequireTrusted(field, full);
         if (Path.GetDirectoryName(full) is { } parent)
         {

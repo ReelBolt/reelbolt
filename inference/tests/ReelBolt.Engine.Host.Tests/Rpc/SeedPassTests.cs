@@ -58,7 +58,7 @@ public sealed class SeedPassTests
         };
     }
 
-    [FfmpegUnixFact]
+    [FfmpegFact]
     public async Task Chroma_tracks_the_green_plate_from_its_colour_seed()
     {
         await using var harness = await Initialized();
@@ -84,7 +84,7 @@ public sealed class SeedPassTests
         regions[0]!["keyframes"]!.AsArray().Should().NotBeEmpty();
     }
 
-    [FfmpegUnixFact]
+    [FfmpegFact]
     public async Task Feature_follows_a_placed_region_and_calls_it_by_its_label()
     {
         await using var harness = await Initialized();
@@ -110,7 +110,7 @@ public sealed class SeedPassTests
         regions[0]!["keyframes"]!.AsArray().Should().NotBeEmpty();
     }
 
-    [FfmpegUnixFact]
+    [FfmpegFact]
     public async Task Chroma_and_feature_are_deterministic_for_the_same_seed()
     {
         await using var harness = await Initialized();
@@ -138,7 +138,7 @@ public sealed class SeedPassTests
         featureFirst["result"]!.ToJsonString().Should().Be(featureSecond["result"]!.ToJsonString());
     }
 
-    [FfmpegUnixFact]
+    [FfmpegFact]
     public async Task A_seeded_pass_asked_for_without_a_seed_answers_pass_not_available()
     {
         await using var harness = await Initialized();
@@ -154,7 +154,7 @@ public sealed class SeedPassTests
         feature["result"]!["passes"]!["feature"]!["code"]!.GetValue<string>().Should().Be("PASS_NOT_AVAILABLE");
     }
 
-    [FfmpegUnixFact]
+    [FfmpegFact]
     public async Task A_bad_chroma_seed_is_refused_by_field()
     {
         await using var harness = await Initialized();
@@ -188,7 +188,7 @@ public sealed class SeedPassTests
         ErrorField(frames).Should().Be("chroma.maxSampleFrames");
     }
 
-    [FfmpegUnixFact]
+    [FfmpegFact]
     public async Task A_bad_feature_seed_is_refused_by_field()
     {
         await using var harness = await Initialized();
@@ -222,7 +222,7 @@ public sealed class SeedPassTests
         ErrorField(outside).Should().Be("feature.seeds[0].x0");
     }
 
-    [FfmpegUnixFact]
+    [FfmpegFact]
     public async Task An_option_for_a_pass_that_was_not_requested_is_refused()
     {
         await using var harness = await Initialized();
@@ -239,7 +239,7 @@ public sealed class SeedPassTests
         ErrorField(response).Should().Be("options.chroma");
     }
 
-    [FfmpegUnixFact]
+    [FfmpegFact]
     public async Task An_unknown_option_is_refused()
     {
         await using var harness = await Initialized();
@@ -256,7 +256,7 @@ public sealed class SeedPassTests
         ErrorField(response).Should().Be("options.transcript");
     }
 
-    [FfmpegUnixFact]
+    [FfmpegFact]
     public async Task Chroma_grid_and_sample_rate_bounds_are_refused_not_clamped()
     {
         await using var harness = await Initialized();
@@ -279,7 +279,7 @@ public sealed class SeedPassTests
         }
     }
 
-    [FfmpegUnixFact]
+    [FfmpegFact]
     public async Task A_too_long_feature_label_is_refused_by_seed_field()
     {
         await using var harness = await Initialized();
@@ -318,7 +318,7 @@ public sealed class SeedPassTests
         ErrorField(response).Should().Be("feature.seeds[0].label");
     }
 
-    [FfmpegUnixFact]
+    [FfmpegFact]
     public async Task A_concurrent_non_seeded_analysis_does_not_clear_a_seeded_pass_scratch()
     {
         string root = RpcFixtures.NewScratchRoot();
@@ -361,7 +361,7 @@ public sealed class SeedPassTests
         byId[11]["result"]!["passes"]!["shots"]!["ok"]!.GetValue<bool>().Should().BeTrue();
     }
 
-    [FfmpegUnixFact]
+    [FfmpegFact]
     public async Task Seeded_ids_are_chroma_first_whatever_order_the_passes_are_requested_in()
     {
         await using var harness = await Initialized();

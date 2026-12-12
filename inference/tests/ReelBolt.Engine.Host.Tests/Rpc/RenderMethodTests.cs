@@ -116,10 +116,12 @@ public sealed class RenderMethodTests
 
     private static EditTimeline Variant(Func<EditTimeline, EditTimeline> change, long frames) => change(Document(frames, null));
 
-    private static EditTimeline Document(long frames, string? caption)
+    private static EditTimeline SlowDocument(long frames) => Document(frames, null, 1920, 1080);
+
+    private static EditTimeline Document(long frames, string? caption, int width = 320, int height = 180)
     {
         var asset = new AssetRef(AssetRefKind.ProjectFile, FileId, null);
-        var settings = new EditTimelineSettings(320, 180, new Rational(30, 1), 48000, new Rational(1, 1), AspectPolicy.Fit, 0);
+        var settings = new EditTimelineSettings(width, height, new Rational(30, 1), 48000, new Rational(1, 1), AspectPolicy.Fit, 0);
         var items = new List<Item> { new MediaClip(Guid.NewGuid(), "clip", 0, frames, asset, 0) };
         var tracks = new List<Track> { new(Guid.NewGuid(), TrackKind.Video, "V", null, 64, false, true, false, false, null, items) };
         if (caption is not null)
@@ -437,7 +439,7 @@ public sealed class RenderMethodTests
         var victim = $"victim-{Guid.NewGuid():N}.mp4";
         await using var scenario = new Scenario(budgetSeconds: 120);
         await scenario.StartAsync(seconds: 20, size: "1280x720", clipName: victim);
-        var request = scenario.Request("long.mp4", frames => Document(frames, null), frames: 600);
+        var request = scenario.Request("long.mp4", SlowDocument, frames: 600);
         await scenario.Harness.SendRequestAsync(7, "render.timeline", request);
 
         var render = await CancelOnceFfmpegRuns(scenario, 7, victim);
@@ -566,7 +568,7 @@ public sealed class RenderMethodTests
         var victim = $"victim-{Guid.NewGuid():N}.mp4";
         await using var scenario = new Scenario(budgetSeconds: 120);
         await scenario.StartAsync(seconds: 20, size: "1280x720", clipName: victim);
-        var request = scenario.Request("out.mp4", frames => Document(frames, null), frames: 600);
+        var request = scenario.Request("out.mp4", SlowDocument, frames: 600);
         await scenario.Harness.SendRequestAsync(7, "render.timeline", request);
 
         var render = await CancelOnceFfmpegRuns(scenario, 7, victim);
@@ -883,7 +885,7 @@ public sealed class RenderMethodTests
         response["error"]!["data"]!["field"]!.GetValue<string>().Should().Be($"insertResolutions.{unknown:D}");
     }
 
-    private static string NormalizeArg(string arg) => arg.StartsWith('/') ? "<path>" : arg;
+    private static string NormalizeArg(string arg) => Path.IsPathRooted(arg) ? "<path>" : arg;
 
     private static List<string> NormalizeInvocations(IEnumerable<IEnumerable<string>> invocations) =>
         invocations.Select(argv => string.Join('\u0001', argv.Select(NormalizeArg))).ToList();

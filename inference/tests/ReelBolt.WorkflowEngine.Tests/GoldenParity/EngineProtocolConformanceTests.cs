@@ -33,21 +33,24 @@ namespace ReelBolt.WorkflowEngine.Tests;
 public sealed class EngineProtocolConformanceTests(GoldenParityTestEnvironment environment)
 {
     [FfmpegToolsFact]
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public async Task Every_golden_parity_render_has_the_same_argv_and_output_hash_through_the_binary()
     {
         string? dll = EngineProcess.LocateHostDll();
         Assert.True(dll is not null && File.Exists(dll), "the engine host was not built next to the tests: build ReelBolt.sln first");
 
         string root = Directory.CreateTempSubdirectory("engine-conformance-").FullName;
-        File.SetUnixFileMode(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         try
         {
             string fonts = Directory.CreateDirectory(Path.Combine(root, "fonts")).FullName;
-            File.SetUnixFileMode(fonts, (UnixFileMode)0x1ED);
             string font = Path.Combine(fonts, "a.ttf");
             File.WriteAllText(font, "font");
-            File.SetUnixFileMode(font, (UnixFileMode)0x1A4);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(fonts, (UnixFileMode)0x1ED);
+                File.SetUnixFileMode(font, (UnixFileMode)0x1A4);
+            }
 
             string workingDirectory = Path.Combine(root, "golden");
             string measurements = Path.Combine(root, "measurements.json");
@@ -85,7 +88,7 @@ public sealed class EngineProtocolConformanceTests(GoldenParityTestEnvironment e
         }
         finally
         {
-            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+            try { Directory.Delete(root, recursive: true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }
 
@@ -95,9 +98,12 @@ public sealed class EngineProtocolConformanceTests(GoldenParityTestEnvironment e
         foreach (IReadOnlyList<string> argv in invocations)
         {
             string line = string.Join('\u001f', argv).Replace(outputPath, "$OUT", StringComparison.Ordinal);
-            line = System.Text.RegularExpressions.Regex.Replace(line, @"[^\u001f]*/timeline-render-scratch/work", "$SCRATCH");
+            line = System.Text.RegularExpressions.Regex.Replace(line, @"[^\u001f]*[/\\]timeline-render-scratch[/\\]work", "$SCRATCH");
             if (engine is not null)
-                line = System.Text.RegularExpressions.Regex.Replace(line, System.Text.RegularExpressions.Regex.Escape(engine.ScratchRoot) + @"/work/render-[0-9a-f]{32}", "$SCRATCH");
+            {
+                string root = OperatingSystem.IsWindows() ? @"[^\u001f]*" : System.Text.RegularExpressions.Regex.Escape(engine.ScratchRoot);
+                line = System.Text.RegularExpressions.Regex.Replace(line, root + @"[/\\]work[/\\]render-[0-9a-f]{32}", "$SCRATCH");
+            }
             lines.Add(line);
         }
 
@@ -171,6 +177,22 @@ public sealed class EngineProtocolConformanceTests(GoldenParityTestEnvironment e
 
         public string OutputRoot { get; }
 
+        public static string DotnetHost()
+        {
+            string? current = Environment.ProcessPath;
+            if (current is not null && string.Equals(Path.GetFileNameWithoutExtension(current), "dotnet", StringComparison.OrdinalIgnoreCase))
+                return current;
+
+            string? fromCli = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
+            if (!string.IsNullOrEmpty(fromCli) && File.Exists(fromCli))
+                return fromCli;
+
+            string runtimeDirectory = System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string installRoot = Path.GetFullPath(Path.Combine(runtimeDirectory, "..", "..", ".."));
+            string executable = Path.Combine(installRoot, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
+            return File.Exists(executable) ? executable : throw new FileNotFoundException("the dotnet host was not found", executable);
+        }
+
         public static string? LocateHostDll()
         {
             string? dir = AppContext.BaseDirectory;
@@ -181,14 +203,17 @@ public sealed class EngineProtocolConformanceTests(GoldenParityTestEnvironment e
             return Path.Combine(dir, "inference", "src", "ReelBolt.Engine.Host", "bin", configuration, "net10.0", "reelbolt-engine.dll");
         }
 
-        [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
         public static async Task<EngineProcess> StartAsync(string dll, string root, string font, string fontsDir, string ffmpeg, string ffprobe)
         {
             string scratch = Directory.CreateDirectory(Path.Combine(root, "scratch")).FullName;
             string outputs = Directory.CreateDirectory(Path.Combine(root, "outputs")).FullName;
-            File.SetUnixFileMode(scratch, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            File.SetUnixFileMode(outputs, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            ProcessStartInfo info = new(Environment.ProcessPath!) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(scratch, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                File.SetUnixFileMode(outputs, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+
+            ProcessStartInfo info = new(DotnetHost()) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
             info.ArgumentList.Add(dll);
             info.ArgumentList.Add("rpc");
             Process process = Process.Start(info)!;

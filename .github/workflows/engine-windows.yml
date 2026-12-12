@@ -82,6 +82,7 @@ jobs:
           --logger "trx;LogFileName=core.trx" --results-directory TestResults
 
       - name: Tests · Engine.Host
+        if: ${{ !cancelled() }}
         shell: bash
         working-directory: inference
         run: >-
@@ -89,6 +90,7 @@ jobs:
           --logger "trx;LogFileName=host.trx" --results-directory TestResults
 
       - name: Tests · Engine.Local
+        if: ${{ !cancelled() }}
         shell: bash
         working-directory: inference
         run: >-
@@ -96,6 +98,7 @@ jobs:
           --logger "trx;LogFileName=local.trx" --results-directory TestResults
 
       - name: Go · cli engine package
+        if: ${{ !cancelled() }}
         shell: bash
         working-directory: cli
         run: go test ./internal/engine/...
