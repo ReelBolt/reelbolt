@@ -327,8 +327,13 @@ public sealed class WindowsRegularFileTests : IDisposable
             return;
         }
 
-        RegularFile.Is(link).Should().BeFalse();
+        RegularFile.Is(link).Should().BeTrue();
         RegularFile.OpenRead(link).Should().BeNull();
+
+        var dangling = Path.Combine(_directory, "dangling.bin");
+        File.CreateSymbolicLink(dangling, Path.Combine(_directory, "missing.bin"));
+        RegularFile.Is(dangling).Should().BeFalse();
+        RegularFile.OpenRead(dangling).Should().BeNull();
     }
 
     [WindowsOnlyFact]
@@ -375,7 +380,8 @@ public sealed class WindowsRegularFileTests : IDisposable
 
         var placement = ScratchSource.Place(source, destination);
 
-        placement.Should().BeOneOf(ScratchPlacement.HardLink, ScratchPlacement.Copy);
+        placement.Should().BeOneOf(ScratchPlacement.Symlink, ScratchPlacement.Copy);
+        new FileInfo(source).Attributes.HasFlag(FileAttributes.ReparsePoint).Should().BeFalse();
         File.ReadAllText(destination).Should().Be("payload");
         RegularFile.Is(destination).Should().BeTrue();
         File.Exists(Path.Combine(_directory, "missing.bin")).Should().BeFalse();

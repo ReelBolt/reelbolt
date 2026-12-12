@@ -16,7 +16,6 @@ concurrency:
   group: engine-windows-${{ github.ref }}
   cancel-in-progress: true
 
-# continue-on-error steps flip to blocking when their milestone lands: version, doctor, serve, mcp with W1 (engine runs on Windows); Engine.Host and Engine.Local tests with W2.
 jobs:
   engine:
     name: Engine · windows-x64
@@ -49,7 +48,6 @@ jobs:
           echo "ENGINE_EXE=$RUNNER_TEMP\\engine\\reelbolt-engine.exe" >> "$GITHUB_ENV"
 
       - name: Engine version
-        continue-on-error: true
         shell: pwsh
         run: |
           $version = & $env:ENGINE_EXE version
@@ -57,17 +55,14 @@ jobs:
           Write-Output "engine $version"
 
       - name: Engine doctor
-        continue-on-error: true
         shell: pwsh
         run: ./infra/scripts/windows/smoke-doctor.ps1 -Engine $env:ENGINE_EXE -Ffmpeg $env:ENGINE_FFMPEG -Ffprobe $env:ENGINE_FFPROBE
 
       - name: Engine serve handshake and bearer GET
-        continue-on-error: true
         shell: pwsh
         run: ./infra/scripts/windows/smoke-serve.ps1 -Engine $env:ENGINE_EXE -Root (Join-Path $env:RUNNER_TEMP 'serve-root')
 
       - name: Engine mcp initialize and tools/list
-        continue-on-error: true
         shell: pwsh
         run: ./infra/scripts/windows/smoke-mcp.ps1 -Engine $env:ENGINE_EXE -Root (Join-Path $env:RUNNER_TEMP 'mcp-root')
 
@@ -87,7 +82,6 @@ jobs:
           --logger "trx;LogFileName=core.trx" --results-directory TestResults
 
       - name: Tests · Engine.Host
-        continue-on-error: true
         shell: bash
         working-directory: inference
         run: >-
@@ -95,7 +89,6 @@ jobs:
           --logger "trx;LogFileName=host.trx" --results-directory TestResults
 
       - name: Tests · Engine.Local
-        continue-on-error: true
         shell: bash
         working-directory: inference
         run: >-

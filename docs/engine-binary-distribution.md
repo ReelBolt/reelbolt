@@ -25,12 +25,20 @@ does not ship (the release decision is recorded in the initiative plan, not in c
 
 ## Windows
 
-The engine refuses `initialize` with `ENGINE_PLATFORM_NOT_SUPPORTED` today. Do not lift that until
-all of the following exist and pass on a Windows runner:
+The `ENGINE_PLATFORM_NOT_SUPPORTED` refusal at `initialize` is lifted in code. A Windows build is
+not distributed until all of the following have passed on a Windows runner (the Windows engine job in
+`.github/workflows/engine-windows.yml`); none of them has run there yet:
 
-- Owner and access-list checks on the scratch root and every parent folder. The Unix owner/mode
-  checks are not implemented on Windows (and `initialize` refuses there before any claim runs);
-  Windows needs its own owner/ACL checks, including a refusal for a path controlled by another user.
+- Owner and access-list checks on the scratch root and every parent folder: implemented as
+  `WindowsScratchRootClaim`, `WindowsAncestors` and the `WindowsAclRules` decision rules (handle-relative
+  no-follow walk from the drive root, owner and DACL rules, protected owner-only DACL on a created
+  root, root handle without `FILE_SHARE_DELETE`, `FileShare.None` marker, file-id comparison,
+  handle-relative clearing of `work`; see `docs/engine-binary.md`). The rules are unit tested as plain
+  data on Linux (`WindowsAclRulesTests`); the Windows-only tests in `ScratchRootTests`,
+  `InitializeValidationTests` and `WindowsAclRulesTests` (junction, access-list and handle cases) must
+  pass on the runner. Decision recorded: a parent folder that others may only add files and sub-folders to
+  (the Unix sticky-folder equivalent, as on a drive root) is trusted; any other write, delete-child,
+  change-permissions or take-ownership right for another principal makes the parent untrusted.
 - A real Windows regular-file check for every media input: `initialize`'s `fontFile` and
   `captionFontsDir`, `media.probe`, `analysis.run`, each `render.timeline` asset `localPath` and each
   `segmentationMasks` `localPath`. Implemented in code, not yet run on Windows: `RegularFile.Is` and
@@ -46,9 +54,11 @@ all of the following exist and pass on a Windows runner:
   placeholder is a reparse point and is refused. The Windows-only tests (`WindowsRegularFileTests`,
   `WindowsPathConfinementTests`) are skipped elsewhere and must pass on a Windows runner before the
   platform refusal is lifted. The Linux/macOS cases are pinned by `RegularFileOpenTests`.
-- The `doctor` hung-tool test green on a Windows runner
-  (`DoctorToolTests.A_silent_hung_tool_is_killed_on_windows`, currently skipped elsewhere).
-- Then remove the platform refusal and run the full engine test suite on Windows.
+- The `doctor` hung-tool tests green on a Windows runner
+  (`DoctorToolTests.A_silent_hung_tool_is_killed_on_windows` and its child-process and output-cap
+  companions, skipped elsewhere).
+- The full Engine.Host test suite green on Windows, with the process-spawning tests launched through
+  the `dotnet` host rather than the test host executable.
 
 ## Every build
 
@@ -80,8 +90,8 @@ all of the following exist and pass on a Windows runner:
 | macOS scratch adoption (owner, mode, not-a-link) | implemented, Linux test green; macOS runner run pending |
 | macOS private per-user scratch default | hosted by the host; documented here |
 | Windows regular-file checks for every media input | implemented (`CreateFileW` handle check, path rules, no-replace commit, owner-only private folders); Windows runner run pending |
-| Windows owner/ACL checks on the scratch root and its parents | pending (needs a Windows runner) |
-| Windows `doctor` hung-tool test on Windows | pending (test skipped elsewhere) |
+| Windows owner/ACL checks on the scratch root and its parents | implemented and platform refusal lifted; decision rules tested on Linux; Windows runner run pending |
+| Windows `doctor` hung-tool tests on Windows | pending (tests skipped elsewhere) |
 | Absolute `ffmpegPath`/`ffprobePath` | implemented and validated at `initialize` |
 | Publish layout, versioned archives and checksums for six rids | implemented (`infra/scripts/publish-engine.sh`, `publish-engine.test.sh`); `linux-x64` run, `win-x64` cross-published |
 | Platform smoke runs of the published binaries | `linux-x64` done; others pending |

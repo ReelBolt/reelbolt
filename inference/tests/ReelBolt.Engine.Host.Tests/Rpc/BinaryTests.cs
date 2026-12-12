@@ -9,22 +9,7 @@ namespace ReelBolt.Engine.Host.Tests.Rpc;
 
 public sealed class BinaryTests
 {
-    private static Process Start(params string[] arguments)
-    {
-        var info = new ProcessStartInfo(Environment.ProcessPath!)
-        {
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "reelbolt-engine.dll"));
-        foreach (var argument in arguments)
-        {
-            info.ArgumentList.Add(argument);
-        }
-
-        return Process.Start(info)!;
-    }
+    private static Process Start(params string[] arguments) => Process.Start(EngineProcess.Info(arguments))!;
 
     [Fact]
     public async Task The_built_binary_initializes_and_shuts_down_over_real_stdio()

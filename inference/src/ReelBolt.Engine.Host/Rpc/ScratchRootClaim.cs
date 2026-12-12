@@ -21,11 +21,7 @@ internal abstract class ScratchRootClaim : IDisposable
     {
         if (OperatingSystem.IsWindows())
         {
-            throw new RpcException(
-                RpcErrorCodes.EngineError,
-                "this engine build does not check scratch folder owners and access lists on Windows, so it will not start an analysis there",
-                EngineErrorNames.PlatformNotSupported,
-                new JsonObject { ["platform"] = "windows" });
+            return WindowsScratchRootClaim.AcquireAt(root);
         }
 
         if (OperatingSystem.IsLinux())
@@ -80,6 +76,12 @@ internal static class AncestorTrust
 {
     public static void Check(string root)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            WindowsAncestors.CheckParents(root);
+            return;
+        }
+
         var parents = new List<string>();
         for (var current = Path.GetDirectoryName(root); !string.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
         {
@@ -97,11 +99,6 @@ internal static class AncestorTrust
             if (info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint))
             {
                 throw Refuse(folder, "is a symbolic link");
-            }
-
-            if (OperatingSystem.IsWindows())
-            {
-                continue;
             }
 
             var owner = HostPathRules.OwnerOf(folder);

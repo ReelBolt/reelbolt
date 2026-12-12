@@ -54,7 +54,11 @@ internal static partial class HostPathRules
             throw Refuse(field, "must not be a symbolic link");
         }
 
-        if (!OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows())
+        {
+            RequireWindowsPrivateDirectory(field, trimmed);
+        }
+        else
         {
             if (OwnerOf(trimmed) is not { } owner || owner != Geteuid())
             {
@@ -95,7 +99,11 @@ internal static partial class HostPathRules
             throw Refuse(field, "must not be a symbolic link");
         }
 
-        if (!OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows())
+        {
+            RequireWindowsPrivateDirectory(field, trimmed);
+        }
+        else
         {
             if (OwnerOf(trimmed) is not { } owner || owner != Geteuid())
             {
@@ -174,6 +182,7 @@ internal static partial class HostPathRules
     {
         if (OperatingSystem.IsWindows())
         {
+            RequireWindowsTrusted(field, path, what);
             return;
         }
 
@@ -188,6 +197,52 @@ internal static partial class HostPathRules
         if (writable && !sticky)
         {
             throw Refuse(field, $"{what}must not be writable by group or others");
+        }
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static AclSnapshot WindowsSnapshot(string field, string path, string what, out bool directory)
+    {
+        using var handle = WindowsNative.OpenByPath(Path.GetFullPath(path), WindowsNative.ReadAttributes | WindowsNative.ReadControl);
+        var facts = handle.IsInvalid ? null : WindowsNative.Facts(handle);
+        var snapshot = facts is null ? null : WindowsNative.Snapshot(handle);
+        if (facts is null || snapshot is null)
+        {
+            throw Refuse(field, $"{what}must have an owner and access list the engine can read");
+        }
+
+        if (facts.Value.IsReparsePoint)
+        {
+            throw Refuse(field, $"{what}must not be a symbolic link or junction");
+        }
+
+        directory = facts.Value.IsDirectory;
+        return snapshot;
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void RequireWindowsPrivateDirectory(string field, string path)
+    {
+        var snapshot = WindowsSnapshot(field, path, string.Empty, out _);
+        var principals = WindowsNative.CurrentPrincipals();
+        if (!WindowsAclRules.IsUser(snapshot.OwnerSid, principals))
+        {
+            throw Refuse(field, "must be owned by the user running the engine");
+        }
+
+        if (WindowsAclRules.WriteRefusal(snapshot, principals, directory: true, createOnlyAllowed: false) is not null)
+        {
+            throw Refuse(field, "must not be writable by group or others");
+        }
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void RequireWindowsTrusted(string field, string path, string what)
+    {
+        var snapshot = WindowsSnapshot(field, path, what, out var directory);
+        if (WindowsAclRules.TrustedObjectRefusal(snapshot, WindowsNative.CurrentPrincipals(), directory) is { } reason)
+        {
+            throw Refuse(field, $"{what}{reason}");
         }
     }
 
@@ -251,6 +306,8 @@ internal static partial class HostPathRules
     private static partial uint GeteuidNative();
 
     internal static readonly AsyncLocal<uint?> UserOverride = new();
+
+    internal static readonly AsyncLocal<string?> WindowsUserOverride = new();
 
     internal static uint Geteuid() => UserOverride.Value ?? GeteuidNative();
 }

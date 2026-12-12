@@ -154,7 +154,7 @@ public sealed class McpStdioTests
         Directory.CreateDirectory(root);
         try
         {
-            var info = new ProcessStartInfo(Environment.ProcessPath!)
+            var info = new ProcessStartInfo(FixturePaths.DotnetHost())
             {
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,
@@ -181,7 +181,7 @@ public sealed class McpStdioTests
 
     private static Process Start(string root)
     {
-        var info = new ProcessStartInfo(Environment.ProcessPath!)
+        var info = new ProcessStartInfo(FixturePaths.DotnetHost())
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,

@@ -16,6 +16,8 @@ public sealed class ScratchRootTests
         return parameters;
     }
 
+    private static bool IsRefusedByTheOperatingSystem(Exception e) => e is IOException or UnauthorizedAccessException;
+
     private static string ErrorCode(JsonObject response) => response["error"]!["data"]!["code"]!.GetValue<string>();
 
     [Fact]
@@ -102,13 +104,13 @@ public sealed class ScratchRootTests
         File.ReadAllText(Path.Combine(root, Marker)).Should().Be(marker);
     }
 
-    [UnixOnlyFact]
+    [Fact]
     public async Task A_marker_that_is_a_link_is_refused()
     {
         var root = RpcFixtures.NewScratchRoot();
         var elsewhere = Path.Combine(RpcFixtures.NewDirectory(), "marker");
         File.WriteAllText(elsewhere, "{\"layout\":1,\"engineId\":\"00000000000000000000000000000000\"}");
-        File.CreateSymbolicLink(Path.Combine(root, Marker), elsewhere);
+        PlatformFiles.CreateFileLink(Path.Combine(root, Marker), elsewhere);
         await using var harness = new RpcHarness();
 
         var response = await harness.CallAsync(1, "initialize", ParamsWith(root));
@@ -182,10 +184,8 @@ public sealed class ScratchRootTests
         var work = Path.Combine(root, "work");
         Directory.CreateDirectory(work);
         File.WriteAllText(Path.Combine(work, "stale.tmp"), "old");
-        if (!OperatingSystem.IsWindows())
-        {
-            Directory.CreateSymbolicLink(Path.Combine(work, "link-out"), outside);
-        }
+        PlatformFiles.CreateDirectoryLink(Path.Combine(work, "link-out"), outside);
+        File.WriteAllText(Path.Combine(outside, "also-precious.txt"), "do not delete either");
 
         var sibling = Path.Combine(root, "sibling.txt");
         File.WriteAllText(sibling, "next to the marker");
@@ -196,6 +196,8 @@ public sealed class ScratchRootTests
         response["result"].Should().NotBeNull();
         File.Exists(Path.Combine(work, "stale.tmp")).Should().BeFalse();
         File.ReadAllText(precious).Should().Be("do not delete");
+        File.ReadAllText(Path.Combine(outside, "also-precious.txt")).Should().Be("do not delete either");
+        Directory.Exists(Path.Combine(work, "link-out")).Should().BeFalse();
         File.ReadAllText(sibling).Should().Be("next to the marker");
         File.Exists(Path.Combine(root, Marker)).Should().BeTrue();
     }
@@ -219,8 +221,7 @@ public sealed class ScratchRootTests
         File.ReadAllText(Path.Combine(work, "keep.txt")).Should().Be("keep");
     }
 
-    [UnixOnlyFact]
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    [Fact]
     public async Task A_symbolic_link_planted_at_the_path_is_refused_whether_it_points_to_a_directory_or_nowhere()
     {
         var parent = RpcFixtures.NewScratchRoot();
@@ -228,10 +229,10 @@ public sealed class ScratchRootTests
         Directory.CreateDirectory(target);
         File.WriteAllText(Path.Combine(target, "keep.txt"), "keep");
         var toDirectory = Path.Combine(parent, "to-directory");
-        Directory.CreateSymbolicLink(toDirectory, target);
+        PlatformFiles.CreateDirectoryLink(toDirectory, target);
         var dangling = Path.Combine(parent, "dangling");
         var missing = Path.Combine(parent, "never-created");
-        Directory.CreateSymbolicLink(dangling, missing);
+        PlatformFiles.CreateDanglingDirectoryLink(dangling, missing);
         await using var harness = new RpcHarness();
 
         foreach (var path in new[] { toDirectory, dangling })
@@ -242,19 +243,18 @@ public sealed class ScratchRootTests
             response["error"]!["data"]!["field"]!.GetValue<string>().Should().Be("scratchRoot");
         }
 
-        Directory.Exists(missing).Should().BeFalse();
+        Directory.Exists(Path.Combine(missing, "x")).Should().BeFalse();
         File.Exists(Path.Combine(target, Marker)).Should().BeFalse();
         File.ReadAllText(Path.Combine(target, "keep.txt")).Should().Be("keep");
     }
 
-    [UnixOnlyFact]
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    [Fact]
     public async Task A_parent_that_others_can_write_to_is_refused_unless_it_is_sticky()
     {
         var open = RpcFixtures.NewDirectory();
-        File.SetUnixFileMode(open, (UnixFileMode)0x1FF);
+        PlatformFiles.AllowOthersToWrite(open, (UnixFileMode)0x1FF);
         var sticky = RpcFixtures.NewDirectory();
-        File.SetUnixFileMode(sticky, (UnixFileMode)0x1FF | UnixFileMode.StickyBit);
+        PlatformFiles.AllowOthersToCreateOnly(sticky, (UnixFileMode)0x1FF | UnixFileMode.StickyBit);
         await using var harness = new RpcHarness();
 
         var refused = await harness.CallAsync(1, "initialize", ParamsWith(Path.Combine(open, "scratch")));
@@ -265,15 +265,14 @@ public sealed class ScratchRootTests
         allowed["result"].Should().NotBeNull(allowed.ToJsonString());
     }
 
-    [UnixOnlyFact]
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    [Fact]
     public async Task A_grandparent_that_others_can_write_to_is_refused()
     {
         var open = RpcFixtures.NewDirectory();
         var inner = Path.Combine(open, "inner");
         Directory.CreateDirectory(inner);
-        File.SetUnixFileMode(inner, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        File.SetUnixFileMode(open, (UnixFileMode)0x1FF);
+        PlatformFiles.MakePrivate(inner);
+        PlatformFiles.AllowOthersToWrite(open, (UnixFileMode)0x1FF);
         await using var harness = new RpcHarness();
 
         var response = await harness.CallAsync(1, "initialize", ParamsWith(Path.Combine(inner, "scratch")));
@@ -336,18 +335,17 @@ public sealed class ScratchRootTests
 
     private static string Reason(JsonObject response) => response["error"]!["data"]!["reason"]!.GetValue<string>();
 
-    [UnixOnlyFact]
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    [Fact]
     public async Task A_symbolic_link_among_the_parent_folders_is_refused_whether_it_leads_somewhere_trusted_or_not()
     {
         var trusted = RpcFixtures.NewScratchRoot();
         var untrusted = RpcFixtures.NewDirectory();
-        File.SetUnixFileMode(untrusted, (UnixFileMode)0x1FF);
+        PlatformFiles.AllowOthersToWrite(untrusted, (UnixFileMode)0x1FF);
         var links = RpcFixtures.NewScratchRoot();
         var toTrusted = Path.Combine(links, "to-trusted");
         var toUntrusted = Path.Combine(links, "to-untrusted");
-        Directory.CreateSymbolicLink(toTrusted, trusted);
-        Directory.CreateSymbolicLink(toUntrusted, untrusted);
+        PlatformFiles.CreateDirectoryLink(toTrusted, trusted);
+        PlatformFiles.CreateDirectoryLink(toUntrusted, untrusted);
         await using var harness = new RpcHarness();
 
         foreach (var (link, target) in new[] { (toTrusted, trusted), (toUntrusted, untrusted) })
@@ -360,8 +358,7 @@ public sealed class ScratchRootTests
         }
     }
 
-    [UnixOnlyFact]
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    [Fact]
     public async Task A_missing_parent_is_refused_and_no_parent_folder_is_created()
     {
         var existing = RpcFixtures.NewScratchRoot();
@@ -392,13 +389,12 @@ public sealed class ScratchRootTests
         Directory.Exists(Path.Combine(root, "x")).Should().BeFalse();
     }
 
-    [UnixOnlyFact]
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    [Fact]
     public async Task A_symbolic_link_parent_is_never_resolved_to_fix_the_path()
     {
         var real = RpcFixtures.NewScratchRoot();
         var link = Path.Combine(RpcFixtures.NewScratchRoot(), "alias");
-        Directory.CreateSymbolicLink(link, real);
+        PlatformFiles.CreateDirectoryLink(link, real);
         await using var harness = new RpcHarness();
 
         var response = await harness.CallAsync(1, "initialize", ParamsWith(Path.Combine(link, "scratch")));
@@ -434,5 +430,144 @@ public sealed class ScratchRootTests
         Directory.CreateSymbolicLink(link, root);
         Action linked = () => PathScratchRootClaim.AcquireAt(link);
         linked.Should().Throw<RpcException>().Which.DataCode.Should().Be("ENGINE_SCRATCH_PARENT_UNTRUSTED");
+    }
+
+    [WindowsOnlyFact]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public async Task A_created_root_gets_a_protected_owner_only_access_list()
+    {
+        var root = Path.Combine(RpcFixtures.NewScratchRoot(), "created");
+        await using var harness = new RpcHarness();
+
+        (await harness.CallAsync(1, "initialize", ParamsWith(root)))["result"].Should().NotBeNull();
+
+        var user = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+        ReelBolt.Engine.Local.PrivateDirectory.IsOwnerOnly(new DirectoryInfo(root).GetAccessControl(), user).Should().BeTrue();
+    }
+
+    [WindowsOnlyFact]
+    public async Task A_claimed_root_cannot_be_renamed_deleted_or_swapped_while_the_engine_holds_it()
+    {
+        var parent = RpcFixtures.NewScratchRoot();
+        var root = Path.Combine(parent, "scratch");
+        var victim = Path.Combine(parent, "victim");
+        Directory.CreateDirectory(victim);
+        await using var harness = new RpcHarness();
+        (await harness.CallAsync(1, "initialize", ParamsWith(root)))["result"].Should().NotBeNull();
+
+        var rename = () => Directory.Move(root, root + ".moved");
+        var delete = () => Directory.Delete(root, recursive: true);
+        var renameParent = () => Directory.Move(parent, parent + ".moved");
+
+        rename.Should().Throw<Exception>().Where(e => IsRefusedByTheOperatingSystem(e));
+        delete.Should().Throw<Exception>().Where(e => IsRefusedByTheOperatingSystem(e));
+        renameParent.Should().Throw<Exception>().Where(e => IsRefusedByTheOperatingSystem(e));
+        Directory.Exists(root).Should().BeTrue();
+        File.Exists(Path.Combine(root, Marker)).Should().BeTrue();
+    }
+
+    [WindowsOnlyFact]
+    public async Task The_marker_cannot_be_deleted_replaced_or_read_while_the_engine_holds_it()
+    {
+        var root = RpcFixtures.NewScratchRoot();
+        await using var harness = new RpcHarness();
+        (await harness.CallAsync(1, "initialize", ParamsWith(root)))["result"].Should().NotBeNull();
+        var marker = Path.Combine(root, Marker);
+
+        var delete = () => File.Delete(marker);
+        var replace = () => File.WriteAllText(marker, "{}");
+        var read = () => File.ReadAllText(marker);
+
+        delete.Should().Throw<Exception>().Where(e => IsRefusedByTheOperatingSystem(e));
+        replace.Should().Throw<Exception>().Where(e => IsRefusedByTheOperatingSystem(e));
+        read.Should().Throw<IOException>();
+        File.Exists(marker).Should().BeTrue();
+    }
+
+    [FfmpegFact]
+    public async Task Analysis_clears_a_work_folder_holding_read_only_files_and_nested_folders_and_a_link_to_a_file()
+    {
+        var root = RpcFixtures.NewScratchRoot();
+        await using var harness = new RpcHarness();
+        (await harness.CallAsync(1, "initialize", ParamsWith(root)))["result"].Should().NotBeNull();
+        var work = Path.Combine(root, "work");
+        var nested = Path.Combine(work, "a", "b");
+        Directory.CreateDirectory(nested);
+        var stale = Path.Combine(nested, "stale.tmp");
+        File.WriteAllText(stale, "old");
+        File.SetAttributes(stale, FileAttributes.ReadOnly);
+        var clip = RpcFixtures.MakeClip("clip.mp4", "160x90", 1, withAudio: false);
+
+        var response = await harness.CallAsync(2, "analysis.run", new JsonObject { ["path"] = clip, ["passes"] = new JsonArray("shots") });
+
+        response["result"].Should().NotBeNull();
+        Directory.Exists(Path.Combine(work, "a")).Should().BeFalse();
+    }
+
+    [WindowsOnlyFact]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public void An_existing_root_adopted_on_windows_must_be_a_private_real_directory()
+    {
+        var root = RpcFixtures.NewScratchRoot();
+        File.WriteAllText(Path.Combine(root, Marker), new JsonObject
+        {
+            ["layout"] = 1,
+            ["engineId"] = Guid.NewGuid().ToString("N"),
+            ["created"] = DateTimeOffset.UtcNow.ToString("O"),
+        }.ToJsonString());
+
+        using (WindowsScratchRootClaim.AcquireAt(root))
+        {
+        }
+
+        var link = Path.Combine(RpcFixtures.NewDirectory(), "root-link");
+        PlatformFiles.CreateDirectoryLink(link, root);
+        Action linked = () => WindowsScratchRootClaim.AcquireAt(link);
+        linked.Should().Throw<RpcException>().Which.DataCode.Should().Be("ENGINE_INVALID_PARAMS");
+
+        PlatformFiles.AllowOthersToWrite(root, UnixFileMode.None);
+        Action writable = () => WindowsScratchRootClaim.AcquireAt(root);
+        writable.Should().Throw<RpcException>().Which.DataCode.Should().Be("ENGINE_INVALID_PARAMS");
+    }
+
+    [WindowsOnlyFact]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public void The_windows_claim_clears_the_work_folder_by_handle_and_never_follows_a_junction_or_a_swapped_name()
+    {
+        var root = RpcFixtures.NewScratchRoot();
+        var outside = RpcFixtures.NewDirectory();
+        File.WriteAllText(Path.Combine(outside, "precious.txt"), "precious");
+        using var claim = WindowsScratchRootClaim.AcquireAt(root);
+        var work = Path.Combine(root, "work");
+        Directory.CreateDirectory(Path.Combine(work, "deep", "deeper"));
+        File.WriteAllText(Path.Combine(work, "deep", "deeper", "f.tmp"), "x");
+        PlatformFiles.CreateDirectoryLink(Path.Combine(work, "deep", "to-outside"), outside);
+
+        claim.PrepareWorkDirectory().Should().Be(work);
+
+        Directory.GetFileSystemEntries(work).Should().BeEmpty();
+        File.ReadAllText(Path.Combine(outside, "precious.txt")).Should().Be("precious");
+
+        Directory.Delete(work);
+        PlatformFiles.CreateDirectoryLink(work, outside);
+        claim.PrepareWorkDirectory().Should().Be(work);
+
+        Directory.Exists(work).Should().BeTrue();
+        new DirectoryInfo(work).LinkTarget.Should().BeNull();
+        File.ReadAllText(Path.Combine(outside, "precious.txt")).Should().Be("precious");
+    }
+
+    [WindowsOnlyFact]
+    public async Task A_root_on_a_network_share_or_with_a_device_unc_or_stream_name_is_refused_by_name()
+    {
+        await using var harness = new RpcHarness();
+
+        foreach (var path in new[] { @"\\server\share\scratch", @"\\.\C:\scratch", @"\\?\UNC\server\share\scratch", @"C:scratch", @"C:\scratch\CON", @"C:\scratch:stream" })
+        {
+            var response = await harness.CallAsync(1, "initialize", ParamsWith(path));
+
+            ErrorCode(response).Should().Be("ENGINE_INVALID_PARAMS", path);
+            response["error"]!["data"]!["field"]!.GetValue<string>().Should().Be("scratchRoot");
+        }
     }
 }

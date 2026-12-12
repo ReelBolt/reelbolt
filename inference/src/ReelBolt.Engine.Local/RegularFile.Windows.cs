@@ -66,7 +66,7 @@ public static partial class RegularFile
 
     private static bool WindowsIsPlainDiskFile(string path)
     {
-        if (WindowsOpenFile(path, 0, WindowsShareAll) is not { } opened)
+        if (WindowsOpenFile(path, 0, WindowsShareAll, followLinks: true) is not { } opened)
         {
             return false;
         }
@@ -75,7 +75,7 @@ public static partial class RegularFile
         return true;
     }
 
-    private static WindowsOpened? WindowsOpenFile(string path, uint access, uint share)
+    private static WindowsOpened? WindowsOpenFile(string path, uint access, uint share, bool followLinks = false)
     {
         var absolute = WindowsAbsolute(path);
         if (WindowsPaths.Refusal(absolute) is not null)
@@ -93,7 +93,7 @@ public static partial class RegularFile
             return null;
         }
 
-        var handle = WindowsCreateFile(WindowsPaths.ToExtendedForm(full), access, share, IntPtr.Zero, WindowsOpenExisting, WindowsOpenReparsePoint, IntPtr.Zero);
+        var handle = WindowsCreateFile(WindowsPaths.ToExtendedForm(full), access, share, IntPtr.Zero, WindowsOpenExisting, followLinks ? 0 : WindowsOpenReparsePoint, IntPtr.Zero);
         if (handle.IsInvalid)
         {
             handle.Dispose();

@@ -47,34 +47,33 @@ internal static class RpcFixtures
     }
 
 
-    public static int ChildFfmpegCount(string clip)
+    public static IEnumerable<(string Pid, string CommandLine)> CommandLines()
     {
         if (OperatingSystem.IsWindows())
         {
-            return 0;
+            return WindowsCommandLines();
         }
 
+        return Directory.EnumerateDirectories("/proc").Where(d => int.TryParse(Path.GetFileName(d), out _)).Select(d =>
+        {
+            try
+            {
+                return (Path.GetFileName(d), File.ReadAllText(Path.Combine(d, "cmdline")).Replace('\0', ' '));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return (Path.GetFileName(d), string.Empty);
+            }
+        });
+    }
+
+    public static int ChildFfmpegCount(string clip)
+    {
         var deadline = DateTime.UtcNow.AddSeconds(5);
         var count = int.MaxValue;
         while (DateTime.UtcNow < deadline)
         {
-            count = Directory.EnumerateDirectories("/proc")
-                .Where(d => int.TryParse(Path.GetFileName(d), out _))
-                .Count(d =>
-                {
-                    try
-                    {
-                        return File.ReadAllText(Path.Combine(d, "cmdline")).Contains(Path.GetFileName(clip), StringComparison.Ordinal);
-                    }
-                    catch (IOException)
-                    {
-                        return false;
-                    }
-                    catch (UnauthorizedAccessException)
-                    {
-                        return false;
-                    }
-                });
+            count = CommandLines().Count(p => p.CommandLine.Contains(Path.GetFileName(clip), StringComparison.Ordinal));
             if (count == 0)
             {
                 break;
@@ -86,47 +85,16 @@ internal static class RpcFixtures
         return count;
     }
 
-    public static string DescribeFfmpegProcesses() => string.Join("\n", Directory.EnumerateDirectories("/proc").Where(d => int.TryParse(Path.GetFileName(d), out _)).Select(d =>
-    {
-        try
-        {
-            return File.ReadAllText(Path.Combine(d, "cmdline")).Replace('\0', ' ');
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return string.Empty;
-        }
-    }).Where(c => c.Contains("ffmpeg", StringComparison.Ordinal)).Select(c => c.Length > 300 ? c[..300] : c));
+    public static string DescribeFfmpegProcesses() => string.Join("\n", CommandLines().Select(p => p.CommandLine).Where(c => c.Contains("ffmpeg", StringComparison.Ordinal)).Select(c => c.Length > 300 ? c[..300] : c));
 
-    public static string DescribeProcessesMentioning(string part) => string.Join("\n", Directory.EnumerateDirectories("/proc").Where(d => int.TryParse(Path.GetFileName(d), out _)).Select(d =>
-    {
-        try
-        {
-            var line = File.ReadAllText(Path.Combine(d, "cmdline")).Replace('\0', ' ');
-            return line.Contains(part, StringComparison.Ordinal) ? $"{Path.GetFileName(d)}: {(line.Length > 400 ? line[..400] : line)}" : string.Empty;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return string.Empty;
-        }
-    }).Where(c => c.Length > 0));
+    public static string DescribeProcessesMentioning(string part) => string.Join("\n", CommandLines().Where(p => p.CommandLine.Contains(part, StringComparison.Ordinal)).Select(p => $"{p.Pid}: {(p.CommandLine.Length > 400 ? p.CommandLine[..400] : p.CommandLine)}"));
 
     public static bool WaitForProcess(string commandLinePart, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < deadline)
         {
-            if (Directory.EnumerateDirectories("/proc").Where(d => int.TryParse(Path.GetFileName(d), out _)).Any(d =>
-            {
-                try
-                {
-                    return File.ReadAllText(Path.Combine(d, "cmdline")).Contains(commandLinePart, StringComparison.Ordinal);
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-                {
-                    return false;
-                }
-            }))
+            if (CommandLines().Any(p => p.CommandLine.Contains(commandLinePart, StringComparison.Ordinal)))
             {
                 return true;
             }
@@ -135,6 +103,31 @@ internal static class RpcFixtures
         }
 
         return false;
+    }
+
+    private static IEnumerable<(string Pid, string CommandLine)> WindowsCommandLines()
+    {
+        var info = new ProcessStartInfo("powershell.exe") { RedirectStandardOutput = true, RedirectStandardError = true };
+        info.ArgumentList.Add("-NoProfile");
+        info.ArgumentList.Add("-NonInteractive");
+        info.ArgumentList.Add("-Command");
+        info.ArgumentList.Add("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine } | ForEach-Object { '' + $_.ProcessId + ' ' + ($_.CommandLine -replace '\\r|\\n', ' ') }");
+        using var process = Process.Start(info)!;
+        var text = process.StandardOutput.ReadToEnd();
+        process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        var lines = new List<(string, string)>();
+        foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var trimmed = line.TrimEnd('\r');
+            var space = trimmed.IndexOf(' ');
+            if (space > 0)
+            {
+                lines.Add((trimmed[..space], trimmed[(space + 1)..]));
+            }
+        }
+
+        return lines;
     }
 
     public static string? ToolOnPath(string name)

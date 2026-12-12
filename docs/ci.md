@@ -306,7 +306,7 @@ Workflow `engine-windows` (`.github/workflows/engine-windows.yml`) runs on `wind
 | Tests Engine.Core, Engine.Host, Engine.Local | `dotnet test` per project, trx files uploaded as `engine-windows-test-results` |
 | Go cli engine package | `go test ./internal/engine/...` on Windows |
 
-The version, doctor, serve and mcp steps and the Engine.Host and Engine.Local test steps are `continue-on-error` until their milestone lands: the first four with W1 (the engine starts on Windows), the tests with W2. Remove the flag from a step in the PR that makes it pass. The serve smoke stops the engine with `Stop-Process`; a Ctrl+C shutdown is not exercised on Windows. The three smoke scripts take the engine path as a parameter so the release workflow can reuse them. The workflow is not part of the `ci` aggregate.
+Every step is blocking: a red Windows test turns the job red. The serve smoke stops the engine with `Stop-Process`; a Ctrl+C shutdown is not exercised on Windows. The three smoke scripts take the engine path as a parameter so the release workflow can reuse them. The workflow is not part of the `ci` aggregate.
 
 ## Editor E2E is advisory
 

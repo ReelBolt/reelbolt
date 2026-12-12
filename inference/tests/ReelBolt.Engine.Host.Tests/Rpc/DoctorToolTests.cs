@@ -68,4 +68,40 @@ public sealed class DoctorToolTests
         started.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(30));
         JsonNode.Parse(output.ToString())!["ffmpeg"]!["found"]!.GetValue<bool>().Should().BeFalse();
     }
+
+    [WindowsOnlyFact]
+    public async Task A_hung_tool_is_killed_with_its_children_and_reported_as_not_found_on_windows()
+    {
+        var childName = $"hung-{Guid.NewGuid():N}";
+        var childExe = Path.Combine(Path.GetTempPath(), childName + ".exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "PING.EXE"), childExe);
+        var tool = Path.Combine(Path.GetTempPath(), $"fake-tool-{Guid.NewGuid():N}.cmd");
+        File.WriteAllText(tool, $"@echo off\r\n\"{childExe}\" -n 120 127.0.0.1 >nul\r\n");
+        var output = new StringWriter();
+
+        var exit = await DoctorCommand.RunAsync(["--ffmpeg", tool, "--ffprobe", tool], output, CancellationToken.None, TimeSpan.FromSeconds(2));
+
+        exit.Should().Be(1);
+        JsonNode.Parse(output.ToString())!["ffmpeg"]!["found"]!.GetValue<bool>().Should().BeFalse();
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (Process.GetProcessesByName(childName).Length > 0 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(100);
+        }
+
+        Process.GetProcessesByName(childName).Should().BeEmpty();
+    }
+
+    [WindowsOnlyFact]
+    public async Task Tool_output_over_the_cap_is_refused_on_windows()
+    {
+        var tool = Path.Combine(Path.GetTempPath(), $"fake-tool-{Guid.NewGuid():N}.cmd");
+        File.WriteAllText(tool, "@echo off\r\n:loop\r\necho yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\r\ngoto loop\r\n");
+        var output = new StringWriter();
+
+        var exit = await DoctorCommand.RunAsync(["--ffmpeg", tool, "--ffprobe", tool], output, CancellationToken.None, TimeSpan.FromSeconds(30));
+
+        exit.Should().Be(1);
+        JsonNode.Parse(output.ToString())!["ffmpeg"]!["found"]!.GetValue<bool>().Should().BeFalse();
+    }
 }

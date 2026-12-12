@@ -258,13 +258,12 @@ public sealed class RenderMethodTests
         ErrorCode(response).Should().Be("ENGINE_NOT_INITIALIZED");
     }
 
-    [UnixOnlyFact]
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    [Fact]
     public async Task Initialize_validates_the_output_root()
     {
         await using var harness = new RpcHarness();
         var open = RpcFixtures.NewDirectory();
-        File.SetUnixFileMode(open, (UnixFileMode)0x1FF);
+        PlatformFiles.AllowOthersToWrite(open, (UnixFileMode)0x1FF);
 
         foreach (var path in new[] { "relative", "/definitely/not/here", open })
         {
@@ -332,14 +331,14 @@ public sealed class RenderMethodTests
         File.ReadAllText(Path.Combine(scenario.OutputRoot, "foreign.mp4")).Should().Be("not the engine's");
     }
 
-    [FfmpegUnixFact]
+    [FfmpegFact]
     public async Task An_output_path_outside_the_roots_or_through_a_link_is_refused()
     {
         await using var scenario = new Scenario();
         await scenario.StartAsync();
         var elsewhere = RpcFixtures.NewScratchRoot();
         var link = Path.Combine(scenario.OutputRoot, "link");
-        Directory.CreateSymbolicLink(link, elsewhere);
+        PlatformFiles.CreateDirectoryLink(link, elsewhere);
 
         foreach (var path in new[] { Path.Combine(elsewhere, "out.mp4"), Path.Combine(link, "out.mp4"), scenario.OutputRoot + "/../x.mp4", "relative.mp4", Path.Combine(scenario.OutputRoot, "missing-folder", "out.mp4") })
         {
@@ -544,15 +543,14 @@ public sealed class RenderMethodTests
         Directory.GetFileSystemEntries(scenario.OutputRoot).Should().BeEmpty();
     }
 
-    [FfmpegUnixFact]
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    [FfmpegFact]
     public async Task A_folder_under_the_output_root_that_others_can_write_to_is_refused()
     {
         await using var scenario = new Scenario();
         await scenario.StartAsync();
         var open = Path.Combine(scenario.OutputRoot, "open");
         Directory.CreateDirectory(open);
-        File.SetUnixFileMode(open, (UnixFileMode)0x1FF);
+        PlatformFiles.AllowOthersToWrite(open, (UnixFileMode)0x1FF);
         var request = scenario.Request("out.mp4");
         request["outputPath"] = Path.Combine(open, "out.mp4");
 

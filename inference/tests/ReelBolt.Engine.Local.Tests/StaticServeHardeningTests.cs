@@ -162,7 +162,16 @@ public sealed class StaticServeHardeningTests : IAsyncLifetime
             real.Should().NotThrow();
         }
 
-        simulated.Invoke(null, [upper, _root, state, false]);
+        var sensitive = () => simulated.Invoke(null, [upper, _root, state, false]);
+        if (OperatingSystem.IsWindows())
+        {
+            sensitive.Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<UiDirectoryOverlapsEngineException>();
+        }
+        else
+        {
+            sensitive.Should().NotThrow();
+        }
+
         var insensitive = () => simulated.Invoke(null, [upper, _root, state, true]);
         insensitive.Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<UiDirectoryOverlapsEngineException>();
     }
@@ -229,7 +238,11 @@ public sealed class StaticServeHardeningTests : IAsyncLifetime
     [InlineData("sp ace", "/app/sp%20ace/")]
     public async Task The_redirect_location_is_percent_encoded_and_never_a_server_error(string folder, string expected)
     {
-        // Given a folder whose name is not plain ASCII
+        if (!FixturePaths.CanExist(folder))
+        {
+            return;
+        }
+
         Directory.CreateDirectory(Path.Combine(_ui, folder));
 
         // When asking for it without the trailing slash
@@ -291,7 +304,15 @@ public sealed class StaticServeHardeningTests : IAsyncLifetime
         // Then a case-insensitive comparison refuses it and a case-sensitive one does not
         var insensitive = () => refuse.Invoke(null, [upper, _root, state, StringComparison.OrdinalIgnoreCase]);
         insensitive.Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<UiDirectoryOverlapsEngineException>();
-        refuse.Invoke(null, [upper, _root, state, StringComparison.Ordinal]);
+        var sensitive = () => refuse.Invoke(null, [upper, _root, state, StringComparison.Ordinal]);
+        if (OperatingSystem.IsWindows())
+        {
+            sensitive.Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<UiDirectoryOverlapsEngineException>();
+        }
+        else
+        {
+            sensitive.Should().NotThrow();
+        }
     }
 
     [Theory]
