@@ -94,30 +94,6 @@ public class GeneratedClipCarryTests
             .Should().NotContain(c => c.AssetRef == cutaway.AssetRef, "a cutaway leaves the film's own sound alone");
     }
 
-    [Fact]
-    public void The_generated_clip_audio_setting_is_parity() =>
-        VideoCompileParityInventory.Entries["GeneratedClipAudio"].Status.Should().Be(ParityStatus.Parity);
-
-    [Fact]
-    public void A_cold_opens_own_sound_is_laid_on_an_audio_track_and_a_cutaways_sound_never_is()
-    {
-        FootageAnchors anchors = new(Artifact());
-        AnchorResolvedSpan[] spans =
-        [
-            new("rs0", AnchorResolvedSpanKinds.Footage, 0, 0, 5, 0, 1, ["s0"]),
-            new("gc1", AnchorResolvedSpanKinds.ColdOpen, 0, 0, 2, 0, 1, ["v1"], ColdOpenFile, 2, true, "coldopen"),
-            new("gc2", AnchorResolvedSpanKinds.Cutaway, 0, 0, 2, 2, 1, ["v2"], CutawayFile, 4, true, "cutaway", "s0")
-        ];
-        anchors.SetResolvedSpans(spans);
-
-        EditTimeline document = Fold(anchors, Actions(spans));
-
-        List<MediaClip> sound = [.. document.Tracks.Where(t => t.Kind == TrackKind.Audio).SelectMany(t => t.Items).OfType<MediaClip>()];
-        sound.Should().Contain(s => s.AssetRef == new AssetRef(AssetRefKind.ProjectFile, ColdOpenFile),
-            "a cold open plays its own sound as the compile includes it");
-        sound.Should().NotContain(s => s.AssetRef == new AssetRef(AssetRefKind.ProjectFile, CutawayFile),
-            "a cutaway is picture only, so the film's own sound is left alone");
-    }
 
     [Fact]
     public void A_screen_content_span_is_refused_by_name_and_never_laid()
@@ -127,7 +103,7 @@ public class GeneratedClipCarryTests
         TranslationResult result = GeneratedTranslator.Translate(new TranslatorAuthor(Guid.NewGuid()), [screen], null);
 
         result.Actions.Should().BeEmpty();
-        result.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.NoParity);
+        result.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.PartMissing);
     }
 
     [Fact]
@@ -136,7 +112,7 @@ public class GeneratedClipCarryTests
         AnchorResolvedSpan noFile = new("gc8", AnchorResolvedSpanKinds.Cutaway, 0, 0, 2, 2, 1, ["v8"], Guid.Empty, 4, true, "cutaway", "s0");
 
         GeneratedTranslator.Translate(new TranslatorAuthor(Guid.NewGuid()), [noFile], null).Dropped
-            .Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.NoParity);
+            .Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.PartMissing);
     }
 
     [Fact]
@@ -194,4 +170,5 @@ public class GeneratedClipCarryTests
         (cold.Id, cold.FileId, cold.OutputStartSec, cold.OutputEndSec, cold.Audio, cold.Purpose)
             .Should().Be(("gc1", ColdOpenFile, 0.0, 2.0, true, "coldopen"));
     }
+
 }

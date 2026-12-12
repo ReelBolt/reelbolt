@@ -1,0 +1,76 @@
+{
+  "OTIO_SCHEMA": "ReelBoltChangeSet.1",
+  "name": "Tighten the intro",
+  "metadata": {},
+  "id": "cs-0001",
+  "base": {
+    "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "revision": 12
+  },
+  "author": {
+    "kind": "agent",
+    "name": "cut-assistant",
+    "model": "example-model-1"
+  },
+  "created_at": "2026-03-02T10:15:00Z",
+  "rationale": "The intro holds a two-second pause before the first spoken line. Trim it and close the gap.",
+  "scope": {
+    "range": {
+      "OTIO_SCHEMA": "TimeRange.1",
+      "start_time": {
+        "OTIO_SCHEMA": "RationalTime.1",
+        "rate": 24,
+        "value": 0
+      },
+      "duration": {
+        "OTIO_SCHEMA": "RationalTime.1",
+        "rate": 24,
+        "value": 240
+      }
+    },
+    "tracks": [
+      {
+        "id": "trk-v1"
+      }
+    ]
+  },
+  "ops": [
+    {
+      "op": "trim",
+      "id": "o1",
+      "group": "intro",
+      "rationale": "The first 48 frames are silent.",
+      "target": {
+        "id": "clp-intro"
+      },
+      "edge": "in",
+      "mode": "ripple",
+      "delta": {
+        "OTIO_SCHEMA": "RationalTime.1",
+        "rate": 24,
+        "value": 48
+      }
+    },
+    {
+      "op": "set_property",
+      "id": "o2",
+      "group": "intro",
+      "target": {
+        "id": "clp-intro"
+      },
+      "key": "fade_in_frames",
+      "value": 6
+    }
+  ],
+  "groups": [
+    {
+      "id": "intro",
+      "label": "Intro trim"
+    }
+  ],
+  "after": {
+    "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "revision": 13
+  },
+  "status": "pending"
+}

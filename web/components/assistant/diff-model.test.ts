@@ -60,9 +60,9 @@ describe('describeDiff', () => {
 
   it('names an unlabelled step by its type', () => {
     const [row] = describeDiff({ ...base, removals: [{ stepOrder: 1, agentDefinitionId: 'a', stepType: 'Agent', summary: '' }] }, [
-      { label: '', stepType: 'VideoCompile' },
+      { label: '', stepType: 'TimelineRender' },
     ]);
-    expect(row.name).toBe('Compile Video step');
+    expect(row.name).toBe('Render Timeline step');
   });
 
   it('counts rows by kind', () => {

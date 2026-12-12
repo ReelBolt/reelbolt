@@ -304,10 +304,10 @@ public class AssistantEgressConsentGuardTests
 
     // ---- Issue 7 (2026-11-03): a consent survives edits that do not touch what THAT step sends ----
 
-    private const string CompileFit = """{"analysisStepOrder":1,"decision":{"from":"Step","stepOrder":1},"mode":"Reencode","outputFit":"Contain"}""";
+    private const string CompileFit = """{"shadowOnly":true,"shadowTimeline":true,"analysisStepOrder":1,"decision":{"from":"Step","stepOrder":1},"mode":"Reencode","outputFit":"Contain"}""";
 
     private static CreateWorkflowStepRequest Compile(int order, string cfg) =>
-        new(Agent, order, null, "c" + order, StepType: "VideoCompile", VideoCompileConfigJson: cfg);
+        new(Agent, order, null, "c" + order, StepType: "ResolveRunTimeline", PlanConfigJson: cfg);
 
     private static string AnalyzeFile(string file, string extra = "") =>
         "{\"source\":{\"kind\":\"ProjectFile\",\"projectFileId\":\"" + file + "\"}" + extra + ",\"allowSourceMediaEgress\":true}";
@@ -328,7 +328,7 @@ public class AssistantEgressConsentGuardTests
         On1(o, 2).Should().BeTrue();
         On1(o, 4).Should().BeTrue();
         o.Notes.Should().BeEmpty("no consented step was affected");
-        o.Steps[1].VideoCompileConfigJson.Should().Contain("Cover", "the edit itself goes through");
+        o.Steps[1].PlanConfigJson.Should().Contain("Cover", "the edit itself goes through");
     }
 
     [Fact]
@@ -464,8 +464,8 @@ public class AssistantEgressConsentGuardTests
                 AgentDefinitionId = agent.Id,
                 StepOrder = 2,
                 Label = "Compile",
-                StepType = StepType.VideoCompile,
-                VideoCompileConfigJson = """{"analysisStepOrder":1,"keepWholeSources":true,"mode":"Reencode","outputFit":"Contain"}"""
+                StepType = StepType.ResolveRunTimeline,
+                PlanConfigJson = """{"shadowOnly":true,"shadowTimeline":true,"analysisStepOrder":1,"keepWholeSources":true,"mode":"Reencode","outputFit":"Contain"}"""
             });
             await db.SaveChangesAsync();
             IConfirmationTokenService tokens = ConfirmationTokenService.CreateEphemeral();
@@ -485,7 +485,7 @@ public class AssistantEgressConsentGuardTests
             WorkflowStep analyze = await db.WorkflowSteps.AsNoTracking().SingleAsync(x => x.WorkflowDefinitionId == workflow.Id && x.StepOrder == 1);
             AssistantEgressConsentGuard.HasConsent(analyze.VideoAnalyzeConfigJson!).Should().BeTrue();
             WorkflowStep compile = await db.WorkflowSteps.AsNoTracking().SingleAsync(x => x.WorkflowDefinitionId == workflow.Id && x.StepOrder == 2);
-            compile.VideoCompileConfigJson.Should().Contain("Cover");
+            compile.PlanConfigJson.Should().Contain("Cover");
         }
     }
 
@@ -507,7 +507,7 @@ public class AssistantEgressConsentGuardTests
             List<CreateWorkflowStepRequest> appended =
             [
                 AssistantStepShapes.FromStep(only),
-                new(agent.Id, 2, null, "Compile", StepType: "VideoCompile", VideoCompileConfigJson: """{"analysisStepOrder":1,"keepWholeSources":true,"mode":"Reencode"}"""),
+                new(agent.Id, 2, null, "Compile", StepType: "ResolveRunTimeline", PlanConfigJson: """{"shadowOnly":true,"shadowTimeline":true,"analysisStepOrder":1,"keepWholeSources":true,"mode":"Reencode"}"""),
             ];
 
             string proposed = await InvokeAsync(tools, "ProposeWorkflow", ("workflowId", workflow.Id), ("name", "Product reel"), ("steps", appended));

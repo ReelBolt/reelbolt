@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { agentRoleLabel, agentProgressPhrase, stepRoleLabel, stepProgressPhrase, hasAgentRole } from './agent-roles';
 import { AGENT_TYPE_GROUP } from './constants';
+import { RETIRED_COMPILE_STEP_TYPE } from '../types/workflow';
 
 describe('agentRoleLabel / agentProgressPhrase', () => {
   it('gives the plain-language job of a built-in agent', () => {
@@ -40,7 +41,8 @@ describe('stepRoleLabel / stepProgressPhrase', () => {
 
   it('uses the step job for deterministic steps whatever placeholder agent they carry', () => {
     expect(stepRoleLabel('VideoAnalyze', 'VideoTransform')).toBe('Watches your footage');
-    expect(stepRoleLabel('VideoCompile', 'VideoTransform')).toBe('Puts the final video together');
+    expect(stepRoleLabel('TimelineRender', 'VideoTransform')).toBe(stepRoleLabel('TimelineRender'));
+    expect(stepRoleLabel(RETIRED_COMPILE_STEP_TYPE, 'VideoTransform')).toBe('Retired step');
     expect(stepProgressPhrase('Voiceover', 'VideoTransform')).toBe('Recording the voiceover…');
   });
 

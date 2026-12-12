@@ -770,7 +770,7 @@ public class WorkflowEngineDbContext : DbContext
                 .HasColumnType("jsonb");
             entity.Property(e => e.VideoAnalyzeConfigJson)
                 .HasColumnType("jsonb");
-            entity.Property(e => e.VideoCompileConfigJson)
+            entity.Property(e => e.PlanConfigJson)
                 .HasColumnType("jsonb");
             entity.Property(e => e.VideoGenerateConfigJson)
                 .HasColumnType("jsonb");
@@ -1177,7 +1177,9 @@ public class WorkflowEngineDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.Property(e => e.IdempotencyKey).HasMaxLength(200);
-            entity.Property(e => e.Type).HasConversion<string>().HasMaxLength(50);
+            entity.Property(e => e.Type)
+                .HasConversion(v => RunnerJobTypeStorage.ToStored(v), v => RunnerJobTypeStorage.FromStored(v))
+                .HasMaxLength(50);
             entity.Property(e => e.Target).HasConversion<string>().HasMaxLength(50);
             entity.Property(e => e.Status).HasConversion<string>().HasMaxLength(50);
             entity.Property(e => e.RequiredCapsJson).HasColumnType("jsonb");

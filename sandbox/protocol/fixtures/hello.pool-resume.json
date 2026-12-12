@@ -22,7 +22,7 @@
       "fontsetVersion": "1",
       "jobTypes": [
         "remotion.workspace-session",
-        "video.compile",
+        "media.process",
         "video.analyze.extract"
       ],
       "maxOutputBytes": 4294967296

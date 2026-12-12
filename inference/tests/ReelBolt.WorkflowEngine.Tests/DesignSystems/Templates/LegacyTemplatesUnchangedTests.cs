@@ -30,11 +30,11 @@ public class LegacyTemplatesUnchangedTests
     // Re-pinned again when the shipped config gained visualCheck.qualityChecks (render quality checks): same single change.
     private static readonly Dictionary<string, string> Expected = new()
     {
-        ["quick-win-promo"] = "b5d53715ca57e4899645ee591fbef9081242be10f327e53f0d19e74d888ed7a6",
-        ["quick-win-promo-plates"] = "bdabbfb37052d0a506d5a908920bddfb9eb5377822cdb8a52c9eb559a6143e23",
-        ["quick-win-promo-plates-ds"] = "0ce28038e531f0f247fab3705ef1b4ec8b2534148d9f450fb992f0fe2464bb2b",
-        ["quick-win-promo-ds"] = "f90d18fafa1a5857f19da6ca8190315fb626999881be29f885cd3750ccc50937",
-        ["lean-context-promo"] = "005a1fb3575689d2f8fcd2ec71ac74c6aa49acc9117cc5d0d86f70b2c27f583c"
+        ["quick-win-promo"] = "24a6485ef2f65c14c3f333221ac7dadd0fd9862bc28597f62cbe1a253dbc538c",
+        ["quick-win-promo-plates"] = "3c8acfc7cde9b232cef08813ed2704817ebd99036ba32aed16fd45fc5a96cb92",
+        ["quick-win-promo-plates-ds"] = "adaef2c582eb5c9ebeb90cc16cc5d56ca8b39a48dd26f987887b5b519c63ecb0",
+        ["quick-win-promo-ds"] = "01fa91e59a468df79e82928d7df76db7ae7cbbfccf4d7175dcbfdbce9d8062d2",
+        ["lean-context-promo"] = "d4753859225edf78733fa3c1ac46fa2b274fc9f5671bed9f3e124cee02fd36b5"
     };
 
     private static string Hash(string key)
@@ -62,9 +62,9 @@ public class LegacyTemplatesUnchangedTests
     [Fact]
     public void Legacy_templates_keep_their_shape()
     {
-        WorkflowTemplateCatalog.BaseByKey("quick-win-promo")!.Steps.Should().HaveCount(11);
+        WorkflowTemplateCatalog.BaseByKey("quick-win-promo")!.Steps.Should().HaveCount(12);
         WorkflowTemplateCatalog.BaseByKey("quick-win-promo")!.AutoCreateOnProject.Should().BeTrue();
-        WorkflowTemplateCatalog.BaseByKey("quick-win-promo-plates")!.Steps.Should().HaveCount(12);
+        WorkflowTemplateCatalog.BaseByKey("quick-win-promo-plates")!.Steps.Should().HaveCount(13);
         WorkflowTemplateCatalog.BaseByKey("quick-win-promo-ds")!.AutoCreateOnProject.Should().BeFalse();
         WorkflowTemplateCatalog.BaseByKey("lean-context-promo")!.AutoCreateOnProject.Should().BeFalse();
     }

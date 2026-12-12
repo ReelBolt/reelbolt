@@ -57,7 +57,7 @@ public class TimelineRenderParityAudioTests
     [InlineData("social", -14.0, -1.5, 11.0)]
     [InlineData("streaming", -16.0, -1.5, 11.0)]
     [InlineData("broadcast", -23.0, -2.0, 15.0)]
-    public void The_program_loudness_word_maps_to_the_VideoCompile_target(string word, double lufs, double tp, double lra)
+    public void The_program_loudness_word_maps_to_the_RenderPlan_target(string word, double lufs, double tp, double lra)
     {
         TimelineRenderLoudness? t = TimelineRenderPresets.LoudnessForWord(word);
         t.Should().Be(new TimelineRenderLoudness(lufs, tp, lra));
@@ -186,7 +186,7 @@ public class TimelineRenderParityAudioTests
     public void The_duck_solver_defaults_to_the_voiceover_ramp_and_mutes_for_replace_dialogue()
     {
         IReadOnlyList<Keyframe<double>> keys = DuckSolver.Apply(VoiceDoc("duckDialogue")).Tracks.Single(t => t.Name == "A1").Duck!.Keys!;
-        keys.Single(k => k.Frame == 64).Value.Should().Be(-12.0, "the null ramp word is VideoCompile's 120 ms (4 frames) and the null depth is medium");
+        keys.Single(k => k.Frame == 64).Value.Should().Be(-12.0, "the null ramp word is the render plan's 120 ms (4 frames) and the null depth is medium");
         IReadOnlyList<Keyframe<double>> replace = DuckSolver.Apply(VoiceDoc("replaceDialogue")).Tracks.Single(t => t.Name == "A1").Duck!.Keys!;
         replace.Single(k => k.Frame == 64).Value.Should().Be(DuckSolver.MuteDb);
         replace.Single(k => k.Frame == 116).Value.Should().Be(DuckSolver.MuteDb);

@@ -1,4 +1,4 @@
-// Package media executes a media session: video.compile and
+// Package media executes a media session: media.process and
 // video.analyze.extract, whose ops are ffmpeg-level and whose every argument
 // is re-validated here.
 //
@@ -218,8 +218,8 @@ func New(cfg Config) (*Executor, error) {
 
 // New implements agent.Factory.
 func (e *Executor) New(ctx context.Context, job *agent.Job) (agent.Session, error) {
-	switch job.JobType {
-	case protocol.JobVideoCompile, protocol.JobVideoAnalyzeEx:
+	switch protocol.NormalizeJobType(job.JobType) {
+	case protocol.JobMediaProcess, protocol.JobVideoAnalyzeEx:
 	default:
 		return nil, &agent.JobError{
 			Class:   protocol.FailInput,

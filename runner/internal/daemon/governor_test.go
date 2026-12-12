@@ -412,3 +412,28 @@ func TestAWorkspaceExecutorIsNeverBuiltWithoutLimits(t *testing.T) {
 		t.Fatal("a workspace executor was built with no resource limits")
 	}
 }
+
+func TestNothingIsWrittenToTheControlDirectoryOnceRunReturns(t *testing.T) {
+	for i := 0; i < 20; i++ {
+		cfg := pairedConfig(t)
+		factory := &agentFactory{}
+		d, control := governorDaemon(t, cfg, mediaOnlyResult(), runningMachine(), factory)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		served := make(chan error, 1)
+		go func() { served <- d.run(ctx, make(chan os.Signal, 1)) }()
+		waitFor(t, "the first agent to start", func() bool { return factory.count() == 1 })
+
+		d.Pause("the test asked")
+		cancel()
+		select {
+		case <-served:
+		case <-time.After(10 * time.Second):
+			t.Fatal("run did not return")
+		}
+		time.Sleep(5 * time.Millisecond)
+		if _, err := os.Stat(control.LivePath); !os.IsNotExist(err) {
+			t.Fatalf("round %d: the live document exists after Run returned (stat error: %v)", i, err)
+		}
+	}
+}

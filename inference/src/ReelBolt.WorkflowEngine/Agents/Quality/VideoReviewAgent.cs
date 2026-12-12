@@ -17,7 +17,7 @@ namespace ReelBolt.WorkflowEngine.Agents.Quality;
 /// Deliberately a separate agent from <c>ReviewAgentImpl</c> rather than an extension of it: this
 /// agent's evidence is entirely different (deterministic transcript
 /// sentence-boundary checks plus overlay frame-coverage numbers already computed by
-/// <c>VideoCompileStepExecutor</c>, surfaced in its own step output JSON — see
+/// <c>RunTimelinePlanner</c>, surfaced in its own step output JSON — see
 /// "sentenceCheck"/"graphics.appliedOverlays[].coveragePct")
 /// rather than lint/Remotion-doc-verified code quality, and its tool scope stays minimal/read-only (no
 /// sandbox, no Remotion-skills lookup) since there is no code to inspect. Keeping the two prompts
@@ -52,7 +52,7 @@ public class VideoReviewAgentImpl : ReelBoltAgentBase
         the data you have, describe the problem in general terms instead of naming a specific
         alternative cut point.
 
-        - `sentenceCheck` (on the VideoCompile step's output): when `applicable` is true, it
+        - `sentenceCheck` (on the render plan step's output): when `applicable` is true, it
           reports whether the LAST kept span ends at a real sentence boundary
           (`endsAtSentenceBoundary`), the actual transcript text of that last segment
           (`lastSegmentText`), whether the immediately following transcript segment appears
@@ -99,7 +99,7 @@ public class VideoReviewAgentImpl : ReelBoltAgentBase
           score no higher than 5 and name the exact `headroomDb` number in `issues`. Separately,
           if `music.ducking` is `"Off"` while `speechCoveragePct` is high (a lot of dialogue in
           the edit), that is a lesser issue worth mentioning, not necessarily a hard score cap.
-        - `voiceover` (on the VideoCompile step's output, present only for the narration
+        - `voiceover` (on the render plan step's output, present only for the narration
           workflows). It carries a `lines` array — each entry with its `lineId` and the picture
           window that line has to fit in: `windowStartSec`/`windowEndSec` (start and end of the
           output placement the line starts in), `windowSec` (how much of that window is left from
@@ -174,7 +174,7 @@ public class VideoReviewAgentImpl : ReelBoltAgentBase
             non-empty `unknownWindowLineIds` is the same kind of thing: a partial measurement
             whose lines sit outside the numbers rather than failing them, so it is never a defect
             on its own.
-        - `interleave` (on the VideoCompile step's output, present only when the analysis offered more
+        - `interleave` (on the render plan step's output, present only when the analysis offered more
           than one clip): `offeredSources`, `usedSources` and `unusedSources` list the clips ("src") the
           edit could use and did use; `unbrokenCompositions` names any finished composition kept as one
           unbroken run with nothing placed between its scenes; `justification` is the editor's quote from
@@ -303,7 +303,7 @@ public class VideoReviewAgentImpl : ReelBoltAgentBase
         ISkillAgentToolsFactory skillAgentToolsFactory)
         // Same rationale as ReviewAgent: low temperature for consistent scores, low reasoning
         // effort since this also sits inside a ReviewLoop and it's judging against facts
-        // VideoCompileStepExecutor already computed deterministically, not deriving them itself.
+        // RunTimelinePlanner already computed deterministically, not deriving them itself.
         : base(chatClients, configuration, "VideoReview",
             "Scores a compiled video edit using deterministic sentence-boundary, overlay-coverage checks and an assessment of what the edit kept versus lost, and loops back with feedback on a low score.",
             AgentType.VideoReviewAgent, DefaultPrompt,

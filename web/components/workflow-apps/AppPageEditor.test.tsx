@@ -60,7 +60,7 @@ function videoStep(config: Record<string, unknown>): StepData {
     id: 's1', label: 'Make the clip', agentDefinitionId: 'a', stepType: 'VideoGenerate', conditionExpression: null, loopSourceExpression: null,
     loopTargetStepOrder: null, maxIterations: 3, minScore: null, inputMappingJson: null, agentInputContextMode: null, cacheMode: null,
     selectedPriorStepOrders: [], trueBranchStepOrder: null, falseBranchStepOrder: null, parallelAgentIds: [], extractConfig: null,
-    videoAnalyzeConfig: null, videoCompileConfig: null, videoGenerateConfig: config as never, voiceoverConfig: null, thumbnailGenerateConfig: null,
+    videoAnalyzeConfig: null, videoGenerateConfig: config as never, voiceoverConfig: null, thumbnailGenerateConfig: null,
   };
 }
 

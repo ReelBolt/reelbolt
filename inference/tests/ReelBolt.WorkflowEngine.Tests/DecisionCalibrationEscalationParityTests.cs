@@ -515,7 +515,7 @@ public sealed class DecisionCalibrationEscalationParityTests
     }
 
     /// <summary>
-    /// The states a <c>ReviewLoop</c> run walks through: the deterministic <c>VideoCompile</c> facts
+    /// The states a <c>ReviewLoop</c> run walks through: the deterministic the render plan facts
     /// <c>BuildReviewFacts</c> projects, so the gate is genuinely asked rather than skipped for having
     /// nothing to ask over.
     /// </summary>
@@ -661,7 +661,7 @@ public sealed class DecisionCalibrationEscalationParityTests
             Step = step,
             AllSteps = [loopTarget, step],
             AccumulatedOutput = PriorCompileOutput,
-            StepOutputHistory = [new StepOutputHistoryEntry(2, "VideoCompile", PriorCompileOutput)],
+            StepOutputHistory = [new StepOutputHistoryEntry(2, nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), PriorCompileOutput)],
             CurrentStepIndex = 1,
             IterationCount = 0,
             CorrelationId = "qa-parity",

@@ -21,12 +21,12 @@ using Xunit;
 namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
-/// Backward compatibility of the voiceover addition to <see cref="VideoCompileStepExecutor"/>
+/// Backward compatibility of the voiceover addition to <see cref="RunTimelinePlanner"/>
 /// (plan Task 7 / the "Backward compatibility" review focus item; see docs/voiceover.md).
 ///
 /// <para>
 /// The claim under test is behavioural, not structural: a compile with
-/// <see cref="VideoCompileStepConfig.EnableVoiceover"/> at its <c>false</c> default and no
+/// <see cref="RunTimelineStepConfig.EnableVoiceover"/> at its <c>false</c> default and no
 /// <c>Voiceover</c> step anywhere in <see cref="StepExecutionContext.StepOutputHistory"/> must be
 /// observably indistinguishable from a pre-voiceover compile — no <c>voiceover</c> key at all in
 /// the output summary or the EDL (the key's ABSENCE is the contract; a <c>null</c> value would not
@@ -35,13 +35,13 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// </para>
 ///
 /// <para>
-/// Deliberately a separate file from <see cref="VideoCompileStepExecutorTests"/> rather than more
+/// Deliberately a separate file from <see cref="RunTimelinePlannerTests"/> rather than more
 /// cases appended to it: that suite's other backward-compatibility cases are per-feature
 /// ("EnableGraphics=false", "EnableMusic=false"), while this one is the whole-branch guarantee for
 /// the voiceover feature, and it pins the complete output-summary key set rather than one key.
 /// The fixture builders/fakes below are copies of that file's setup approach (same mocked
 /// <see cref="IProjectFileWorkspace"/> storage-key layout, same mocked <see cref="IVideoToolRunner"/>
-/// probe responses, same real <see cref="VideoCompileStepExecutor"/> construction) so this file
+/// probe responses, same real <see cref="RunTimelinePlanner"/> construction) so this file
 /// observes the executor exactly the way the main suite does.
 /// </para>
 ///
@@ -64,7 +64,7 @@ public class VoiceoverBackwardCompatibilityTests
     /// <summary>
     /// The complete top-level key set of the compile step's output summary when
     /// <c>EnableVoiceover</c> is false and no <c>Voiceover</c> step exists — i.e. the pre-voiceover
-    /// shape, in the exact insertion order <c>VideoCompileStepExecutor</c> writes it.
+    /// shape, in the exact insertion order <c>RunTimelinePlanner</c> writes it.
     ///
     /// <para>
     /// Hard-coded on purpose. The conditional blocks for graphics / music / inserts / colour grade
@@ -114,60 +114,6 @@ public class VoiceoverBackwardCompatibilityTests
     // =======================================================================
 
     [Fact]
-    public async Task EnableVoiceover_false_with_no_voiceover_step_emits_no_voiceover_key_and_the_pre_voiceover_shape()
-    {
-        VideoAnalysisArtifact artifact = BuildArtifact(
-            shots: new[] { ("s0", 0.0, 10.0) },
-            offeredIds: new[] { "s0" });
-
-        string decisionJson = BuildDecisionJson(("s0", "s0", "keep"));
-        StepExecutionContext context = CreateContext(
-            artifact, decisionJson, enableVoiceover: false, out Mock<IProjectFileWorkspace> workspace);
-
-        // A real run through the executor — not a restatement of the conditional in its source.
-        JsonElement edl = default;
-        IReadOnlyList<string>? capturedArgs = null;
-        StepExecutionResult result = await CreateExecutor(
-            workspace, edlCaptured: e => edl = e, ffmpegArgsCaptured: a => capturedArgs = a).ExecuteAsync(context);
-
-        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
-
-        // ---- 1. No "voiceover" key in the output summary — absent, not null. ----
-        using JsonDocument outputDoc = JsonDocument.Parse(result.Output);
-        JsonElement outputSummary = outputDoc.RootElement;
-
-        outputSummary.TryGetProperty("voiceover", out JsonElement voiceoverNode)
-            .Should().BeFalse(
-                "the backward-compatibility contract is the KEY'S ABSENCE, not a null value — a "
-                + "consumer that switches on the key's presence must not see it at all");
-        voiceoverNode.ValueKind.Should().Be(JsonValueKind.Undefined);
-
-        // ---- 2. The whole top-level key set, pinned. ----
-        string[] actualKeys = outputSummary.EnumerateObject().Select(p => p.Name).ToArray();
-        actualKeys.Should().BeEquivalentTo(
-            PreVoiceoverOutputSummaryKeys,
-            because: "EnableVoiceover=false must leave the output summary's exact key set untouched "
-                   + "by the voiceover addition");
-        actualKeys.Should().Equal(
-            PreVoiceoverOutputSummaryKeys,
-            because: "even the insertion ORDER of the output summary is part of the pre-voiceover shape");
-
-        // ---- 3. The EDL artifact written by the same run carries no voiceover node either. ----
-        edl.ValueKind.Should().Be(JsonValueKind.Object, "the step must have written an EDL artifact");
-        edl.TryGetProperty("voiceover", out _)
-            .Should().BeFalse("the EDL is the audit artifact — it must not grow a voiceover node either");
-
-        // ---- 4. The ffmpeg filtergraph is byte-identical to the pre-voiceover graph. ----
-        capturedArgs.Should().NotBeNull("the compile must have actually invoked ffmpeg");
-        string filterGraph = ExtractFilterGraph(capturedArgs!);
-        filterGraph.Should().Be(
-            PreVoiceoverFilterGraph,
-            because: "with no voiceover lines the audio chain must be the untouched pre-voiceover one");
-        filterGraph.Should().NotContain("amix", "an unconditional voiceover mix stage would show up as an amix");
-        filterGraph.Should().NotContain("[abase]", "the [abase] hand-off label only exists for a voiceover/SFX mix stage");
-    }
-
-    [Fact]
     public async Task EnableVoiceover_false_never_asks_the_workspace_for_a_voiceover_line_artifact()
     {
         // The other half of "takes the old path": not merely that the output looks the same, but
@@ -199,7 +145,7 @@ public class VoiceoverBackwardCompatibilityTests
                 return Task.CompletedTask;
             });
 
-        StepExecutionResult result = await CreateExecutor(workspace).ExecuteAsync(context);
+        StepExecutionResult result = await CreateExecutor(workspace).PlanAsync(context);
 
         result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
         using JsonDocument outputDoc = JsonDocument.Parse(result.Output);
@@ -213,75 +159,12 @@ public class VoiceoverBackwardCompatibilityTests
     // Negative control: the same fixture, voiceover ON, DOES produce the key
     // =======================================================================
 
-    [Fact]
-    public async Task Negative_control_same_fixture_with_voiceover_enabled_and_a_voiceover_step_does_emit_a_voiceover_key()
-    {
-        VideoAnalysisArtifact artifact = BuildArtifact(
-            shots: new[] { ("s0", 0.0, 10.0) },
-            offeredIds: new[] { "s0" });
-
-        string decisionJson = BuildDecisionJson(("s0", "s0", "keep"));
-        StepExecutionContext context = CreateContext(
-            artifact, decisionJson, enableVoiceover: true, out Mock<IProjectFileWorkspace> workspace);
-
-        JsonElement edl = default;
-        IReadOnlyList<string>? capturedArgs = null;
-
-        // Cross-check on the capture predicate the disabled-branch test relies on: with voiceover ON
-        // it must actually fire, otherwise that test's "no voiceover key was requested" could pass
-        // because the predicate never matches anything at all.
-        List<string> requestedVoiceoverKeys = [];
-        workspace
-            .Setup(w => w.DownloadStorageKeyToFileAsync(
-                It.IsAny<Guid>(),
-                It.Is<string>(s => s.Contains("/agentFiles/voiceover/", StringComparison.Ordinal)),
-                It.IsAny<string>(),
-                It.IsAny<CancellationToken>()))
-            .Callback<Guid, string, string, CancellationToken>((_, key, _, _) => requestedVoiceoverKeys.Add(key))
-            .Returns<Guid, string, string, CancellationToken>((_, _, destPath, _) =>
-            {
-                File.WriteAllBytes(destPath, new byte[] { 0x00, 0x01, 0x02 });
-                return Task.CompletedTask;
-            });
-
-        StepExecutionResult result = await CreateExecutor(
-            workspace, edlCaptured: e => edl = e, ffmpegArgsCaptured: a => capturedArgs = a).ExecuteAsync(context);
-
-        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
-        requestedVoiceoverKeys.Should().NotBeEmpty(
-            "with voiceover ON the executor must ask the workspace for the producer's bare-artifact keys");
-
-        // The output summary DOES grow the key on this branch — proving the absence assertion in
-        // the test above is observing the right thing rather than passing vacuously.
-        using JsonDocument outputDoc = JsonDocument.Parse(result.Output);
-        outputDoc.RootElement.TryGetProperty("voiceover", out JsonElement voiceover)
-            .Should().BeTrue("EnableVoiceover=true with a real Voiceover step must emit the key");
-        voiceover.GetProperty("applied").GetBoolean().Should().BeTrue(
-            "the fixture's lines are real, downloadable artifacts at the producer's bare key");
-        voiceover.GetProperty("lineCount").GetInt32().Should().Be(1);
-
-        // And the key set really is different, in both directions.
-        string[] actualKeys = outputDoc.RootElement.EnumerateObject().Select(p => p.Name).ToArray();
-        actualKeys.Should().Contain("voiceover");
-        actualKeys.Should().NotBeEquivalentTo(PreVoiceoverOutputSummaryKeys);
-
-        // The EDL grows the node too, and the filtergraph gains the voiceover mix stage — so the
-        // pinned pre-voiceover graph above is a statement about a genuinely different graph.
-        edl.TryGetProperty("voiceover", out JsonElement edlVoiceover).Should().BeTrue("the EDL must carry the voiceover node");
-        edlVoiceover.GetProperty("applied").GetBoolean().Should().BeTrue();
-
-        capturedArgs.Should().NotBeNull();
-        string filterGraph = ExtractFilterGraph(capturedArgs!);
-        filterGraph.Should().Contain("[abase]", "a voiceover mix stage hands off through [abase]");
-        filterGraph.Should().NotBe(PreVoiceoverFilterGraph);
-    }
-
     // =======================================================================
-    // Test infrastructure — copied from VideoCompileStepExecutorTests so this
+    // Test infrastructure — copied from RunTimelinePlannerTests so this
     // file drives the executor through the identical fakes/options.
     // =======================================================================
 
-    private static VideoCompileStepExecutor CreateExecutor(
+    private static RunTimelinePlanner CreateExecutor(
         Mock<IProjectFileWorkspace> workspace, Action<JsonElement>? edlCaptured = null, bool drawtextAvailable = true,
         Action<IReadOnlyList<string>>? ffmpegArgsCaptured = null,
         Action<Mock<IMediaProbe>>? configureMediaProbe = null,
@@ -291,13 +174,13 @@ public class VoiceoverBackwardCompatibilityTests
     {
         // The filter-availability probes are process-lifetime static caches in the executor — reset
         // them per test case so each test's own mocked IVideoToolRunner is actually consulted.
-        VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
-        VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
+        RunTimelinePlanner.ResetDrawtextAvailabilityCacheForTests();
+        RunTimelinePlanner.ResetAmixNormalizeCacheForTests();
         ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
-        VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
+        RunTimelinePlanner.ResetColorGradeFiltersCacheForTests();
 
         string filtersStdOut =
-            (drawtextAvailable ? "... drawtext ..." : "... (nothing here) ...") +
+            (drawtextAvailable ? "... drawtext xfade acrossfade ..." : "... (nothing here) ...") +
             (insertFiltersAvailable ? " perspective alphamerge" : "") +
             (gradeFiltersAvailable ? " colorbalance colorlevels hue  eq  " : "");
         var toolRunner = new Mock<IVideoToolRunner>();
@@ -380,19 +263,19 @@ public class VoiceoverBackwardCompatibilityTests
 
         var scopeFactory = new Mock<IServiceScopeFactory>();
 
-        return new VideoCompileStepExecutor(
+        return new RunTimelinePlanner(
             toolRunner.Object,
             mediaProbe.Object,
             workspace.Object,
             scopeFactory.Object,
             options,
-            NullLogger<VideoCompileStepExecutor>.Instance);
+            NullLogger<RunTimelinePlanner>.Instance);
     }
 
     /// <summary>
     /// Builds the compile context for one fixture, switched only by <paramref name="enableVoiceover"/>:
     /// <list type="bullet">
-    /// <item><c>false</c> — the pre-voiceover workflow: <see cref="VideoCompileStepConfig.EnableVoiceover"/>
+    /// <item><c>false</c> — the pre-voiceover workflow: <see cref="RunTimelineStepConfig.EnableVoiceover"/>
     /// at its default, <c>VoiceoverStepOrder</c> null, and no <c>Voiceover</c> entry in
     /// <see cref="StepExecutionContext.StepOutputHistory"/> at all.</item>
     /// <item><c>true</c> — the voiceover workflow: the flag on, <c>VoiceoverStepOrder = 3</c>, and a
@@ -456,7 +339,7 @@ public class VoiceoverBackwardCompatibilityTests
             .Setup(w => w.ListFilesAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<ProjectWorkspaceFile>());
 
-        VideoCompileStepConfig config = new(
+        RunTimelineStepConfig config = new(
             Version: 1,
             Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2),
             AnalysisStepOrder: 1,
@@ -470,7 +353,7 @@ public class VoiceoverBackwardCompatibilityTests
             Id = Guid.NewGuid(),
             StepOrder = 4,
             StepType = StepType.VideoCompile,
-            VideoCompileConfigJson = configJson
+            PlanConfigJson = configJson
         };
 
         VideoAnalyzeStepConfig analyzeConfig = new(

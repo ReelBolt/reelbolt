@@ -520,7 +520,7 @@ func (r *Reporter) Preview() Preview {
 			{Name: "stage", Note: "which part of the app failed, for example pairing"},
 			{Name: "panicType", Note: "the kind of error, never its message"},
 			{Name: "frames", Note: "the names of the app's own code that was running, with line numbers, never folder locations"},
-			{Name: "jobType", Note: "the kind of job, for example video.compile, never a project name"},
+			{Name: "jobType", Note: "the kind of job, for example media.process, never a project name"},
 			{Name: "failureClass / failureCode", Note: "a short code for what went wrong, from a fixed list"},
 		},
 		NeverSent: append([]string(nil), NeverSent...),

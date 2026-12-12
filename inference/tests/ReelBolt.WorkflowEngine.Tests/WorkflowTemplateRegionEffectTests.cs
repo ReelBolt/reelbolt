@@ -30,7 +30,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// </summary>
 public class WorkflowTemplateRegionEffectTests
 {
-    // Mirrors VideoAnalyzeStepExecutor.ConfigJsonOptions / VideoCompileStepExecutor.ConfigJsonOptions.
+    // Mirrors VideoAnalyzeStepExecutor.ConfigJsonOptions / RunTimelinePlanner.ConfigJsonOptions.
     private static readonly JsonSerializerOptions ConfigJsonOptions = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter() }
@@ -51,8 +51,8 @@ public class WorkflowTemplateRegionEffectTests
     private static VideoAnalyzeStepConfig AnalyzeConfig() =>
         JsonSerializer.Deserialize<VideoAnalyzeStepConfig>(Template().Steps[0].VideoAnalyzeConfigJson!, ConfigJsonOptions)!;
 
-    private static VideoCompileStepConfig CompileConfig() =>
-        JsonSerializer.Deserialize<VideoCompileStepConfig>(Template().Steps[1].VideoCompileConfigJson!, ConfigJsonOptions)!;
+    private static RunTimelineStepConfig CompileConfig() =>
+        JsonSerializer.Deserialize<RunTimelineStepConfig>(Template().Steps[1].PlanConfigJson!, ConfigJsonOptions)!;
 
     // ---------------------------------------------------------------- the template itself
 
@@ -62,12 +62,12 @@ public class WorkflowTemplateRegionEffectTests
         WorkflowTemplateDefinition template = Template();
 
         template.Name.Should().Be("Blur one object through the whole clip");
-        template.Version.Should().Be(1);
+        template.Version.Should().Be(2);
         template.RequiresUserInput.Should().BeTrue("the customer picks the clip and names the object to blur");
         template.AutoCreateOnProject.Should().BeFalse("nothing is provisioned on a project that never asked for it");
 
-        template.Steps.Should().HaveCount(2);
-        template.Steps.Select(s => s.StepType).Should().Equal(StepType.VideoAnalyze, StepType.VideoCompile);
+        template.Steps.Should().HaveCount(4);
+        template.Steps.Select(s => s.StepType).Should().Equal(StepType.VideoAnalyze, StepType.ResolveRunTimeline, StepType.ResolveRunTimeline, StepType.TimelineRender);
         template.Steps.Should().OnlyContain(
             s => s.AgentType == AgentType.VideoTransform,
             "both steps are deterministic — no agent and no editorial decision runs in this workflow");
@@ -107,14 +107,14 @@ public class WorkflowTemplateRegionEffectTests
     [Fact]
     public void The_compile_step_blurs_that_prompt_and_keeps_every_source_whole()
     {
-        VideoCompileStepConfig config = CompileConfig();
+        RunTimelineStepConfig config = CompileConfig();
 
         config.Version.Should().Be(1);
         config.KeepWholeSources.Should().BeTrue("this workflow adds an effect and never cuts, so no editor decision is resolved");
         config.Decision.Should().NotBeNull("the record's shape still requires a decision reference");
         config.Decision!.From.Should().Be(ExtractInputSource.Previous);
         config.AnalysisStepOrder.Should().Be(1);
-        config.Mode.Should().Be(VideoCompileMode.Reencode, "masking an effect onto the picture has no stream-copy equivalent");
+        config.Mode.Should().Be(RunTimelineMode.Reencode, "masking an effect onto the picture has no stream-copy equivalent");
 
         config.RegionEffects.Should().HaveCount(1);
         VideoRegionEffect effect = config.RegionEffects![0];
@@ -167,7 +167,8 @@ public class WorkflowTemplateRegionEffectTests
             MinScore: s.MinScore,
             ExtractConfigJson: s.ExtractConfigJson,
             VideoAnalyzeConfigJson: s.VideoAnalyzeConfigJson,
-            VideoCompileConfigJson: s.VideoCompileConfigJson,
+            PlanConfigJson: s.PlanConfigJson,
+            TimelineRenderConfigJson: s.TimelineRenderConfigJson,
             EditRoomConfigJson: s.EditRoomConfigJson,
             GraphicsRoomConfigJson: s.GraphicsRoomConfigJson,
             ColorGradeRoomConfigJson: s.ColorGradeRoomConfigJson,
@@ -182,7 +183,7 @@ public class WorkflowTemplateRegionEffectTests
         StepConfigSaveValidator.Validate(steps).Should().BeEmpty($"template '{template.Key}' must be savable as shipped");
 
         // And the compile check the engine runs, on the same literal the save path just accepted.
-        VideoCompileStepConfig compile = CompileConfig();
+        RunTimelineStepConfig compile = CompileConfig();
         RegionEffectRules.Validate(compile.RegionEffects, compile.Mode).Should().BeEmpty();
     }
 
@@ -214,7 +215,7 @@ public class WorkflowTemplateRegionEffectTests
         method["enum"]!.AsArray().Select(e => e!.GetValue<string>()).Should().Contain(
             [nameof(ObjectTrackMethod.Feature), nameof(ObjectTrackMethod.Segmentation)]);
 
-        JsonObject compile = exporter.GetSchema(StepType.VideoCompile).Schema!["properties"]!.AsObject();
+        JsonObject compile = exporter.GetSchema(StepType.ResolveRunTimeline).Schema!["properties"]!.AsObject();
         compile.ContainsKey("regionEffects").Should().BeTrue("ListStepSchemas must show the assistant 'regionEffects'");
         compile["regionEffects"]!["items"]!["properties"]!["effect"]!["enum"]!.AsArray()
             .Select(e => e!.GetValue<string>()).Should().Contain(
@@ -245,7 +246,7 @@ public class WorkflowTemplateRegionEffectTests
         var exporter = new StepConfigSchemaExporter();
 
         JsonObject analyze = exporter.GetSchema(StepType.VideoAnalyze).Schema!["properties"]!.AsObject();
-        JsonObject compile = exporter.GetSchema(StepType.VideoCompile).Schema!["properties"]!.AsObject();
+        JsonObject compile = exporter.GetSchema(StepType.ResolveRunTimeline).Schema!["properties"]!.AsObject();
 
         (string Json, string Clr)[] segmentationKnobs =
         [
@@ -270,7 +271,7 @@ public class WorkflowTemplateRegionEffectTests
         }
 
         compile["regionEffects"]!["description"]!.GetValue<string>().Should().Be(
-            DescriptionOf<VideoCompileStepConfig>(nameof(VideoCompileStepConfig.RegionEffects)),
+            DescriptionOf<RunTimelineStepConfig>(nameof(RunTimelineStepConfig.RegionEffects)),
             "regionEffects documents the Mode=Reencode requirement, and that sentence is the attribute's");
     }
 
@@ -292,7 +293,7 @@ public class WorkflowTemplateRegionEffectTests
     [Fact]
     public void The_assistant_passes_this_templates_configs_through_untouched_and_the_result_stays_savable()
     {
-        // AssistantStepShapes copies VideoAnalyzeConfigJson/VideoCompileConfigJson verbatim, so the
+        // AssistantStepShapes copies VideoAnalyzeConfigJson/PlanConfigJson verbatim, so the
         // assistant can already read this workflow, change one field, and propose the whole list back.
         WorkflowTemplateDefinition template = Template();
         var agentIds = new Dictionary<AgentType, Guid> { [AgentType.VideoTransform] = Guid.NewGuid() };
@@ -306,7 +307,7 @@ public class WorkflowTemplateRegionEffectTests
             shape.AgentDefinitionId.Should().Be(agentIds[AgentType.VideoTransform]);
             shape.StepType.Should().Be(step.StepType.ToString());
             shape.VideoAnalyzeConfigJson.Should().Be(step.VideoAnalyzeConfigJson, "the config blob crosses the assistant boundary byte for byte");
-            shape.VideoCompileConfigJson.Should().Be(step.VideoCompileConfigJson, "the config blob crosses the assistant boundary byte for byte");
+            shape.PlanConfigJson.Should().Be(step.PlanConfigJson, "the config blob crosses the assistant boundary byte for byte");
             shapes.Add(shape);
         }
 

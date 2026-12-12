@@ -262,8 +262,8 @@ public class AssistantWorkflowPatchToolsTests
         loop.LoopTargetStepOrder = 1;
         loop.ReviewLoopConfigJson = "{}";
         WorkflowStep write = s.Step(workflow.Id, 3, "Write", StepType.Agent);
-        WorkflowStep compile = s.Step(workflow.Id, 4, "Compile", StepType.VideoCompile);
-        compile.VideoCompileConfigJson = "{}";
+        WorkflowStep compile = s.Step(workflow.Id, 4, "Compile", StepType.ResolveRunTimeline);
+        compile.PlanConfigJson = "{\"shadowOnly\":true}";
         workflow.Steps.Add(analyze);
         workflow.Steps.Add(loop);
         workflow.Steps.Add(write);

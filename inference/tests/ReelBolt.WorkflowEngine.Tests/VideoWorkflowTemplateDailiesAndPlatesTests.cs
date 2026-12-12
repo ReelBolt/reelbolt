@@ -25,7 +25,7 @@ public class VideoWorkflowTemplateDailiesAndPlatesTests
 
     private static WorkflowTemplateDefinition Template(string key)
     {
-        WorkflowTemplateDefinition? template = WorkflowTemplateCatalog.GetByKey(key);
+        WorkflowTemplateDefinition? template = RecipeSteps.LegacyByKey(key);
         template.Should().NotBeNull($"template '{key}' must be registered in WorkflowTemplateCatalog");
         return template!;
     }
@@ -96,7 +96,7 @@ public class VideoWorkflowTemplateDailiesAndPlatesTests
     public void Dailies_compile_step_references_decision_2_clips_4_selection_6_and_analysis_1()
     {
         WorkflowTemplateStepDefinition step = Template("video-derush-edit-dailies").Steps[8];
-        VideoCompileStepConfig config = JsonSerializer.Deserialize<VideoCompileStepConfig>(step.VideoCompileConfigJson!, ConfigJsonOptions)!;
+        RunTimelineStepConfig config = JsonSerializer.Deserialize<RunTimelineStepConfig>(step.PlanConfigJson!, ConfigJsonOptions)!;
 
         config.Decision.StepOrder.Should().Be(2);
         config.AnalysisStepOrder.Should().Be(1);
@@ -107,7 +107,7 @@ public class VideoWorkflowTemplateDailiesAndPlatesTests
         config.TakeSelection.StepOrder.Should().Be(6);
         config.DynamicsPlan!.StepOrder.Should().Be(8);
         config.MaxGeneratedClips.Should().Be(4);
-        config.Mode.Should().Be(VideoCompileMode.Reencode);
+        config.Mode.Should().Be(RunTimelineMode.Reencode);
     }
 
     [Fact]

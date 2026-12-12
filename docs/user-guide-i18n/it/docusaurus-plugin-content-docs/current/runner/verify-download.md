@@ -2,7 +2,7 @@
 title: Verificare un download
 sidebar_position: 7
 description: Controlla che un download del ReelBolt Runner sia il file pubblicato da ReelBolt, usando l'elenco firmato dei checksum SHA-256 della release.
-i18n_source_sha: 295b70031101e8f8bf98984421d402b84b303f25
+i18n_source_sha: ccbd9dc86224e7ce59ab953a59ee1ebe27d61024
 ---
 
 # Verificare un download {#verify-a-download}

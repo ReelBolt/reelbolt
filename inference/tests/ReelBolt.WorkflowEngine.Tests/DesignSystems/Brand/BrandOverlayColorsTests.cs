@@ -122,10 +122,10 @@ public class BrandOverlayColorsTests
     [Fact]
     public void Derive_on_uses_the_brand_colour_of_a_canonical_document()
     {
-        VideoCompileStepConfig config = Config(colors: true, fonts: false);
+        RunTimelineStepConfig config = Config(colors: true, fonts: false);
         DesignSystemRunState state = State(CanonicalDocument(("color.brand.primary", "#ffffff")));
 
-        VideoCompileBrandOverrides? overrides = state.DeriveVideoCompileOverrides(config);
+        RunTimelineBrandOverrides? overrides = state.DeriveRenderOverrides(config);
 
         overrides.Should().NotBeNull();
         overrides!.OverlayFontColor.Should().Be("#ffffff");
@@ -152,26 +152,26 @@ public class BrandOverlayColorsTests
     [Fact]
     public void Derive_off_is_a_noop_for_the_config_and_the_cache_key()
     {
-        VideoCompileStepConfig config = Config(colors: false, fonts: false);
+        RunTimelineStepConfig config = Config(colors: false, fonts: false);
         string before = JsonSerializer.Serialize(config, JsonOptions);
 
         DesignSystemRunState state = State(Palette(primary: "#0b1f3a", secondary: "#ffe066"));
-        state.DeriveVideoCompileOverrides(config).Should().BeNull();
+        state.DeriveRenderOverrides(config).Should().BeNull();
 
         // The derivation never mutates the config, so the serialized config is byte-identical …
         string after = JsonSerializer.Serialize(config, JsonOptions);
         after.Should().Be(before);
         // … and the cache key keeps the exact shape it had before the feature existed.
-        state.CacheKeyComponent(StepTypeEnum.VideoCompile, AgentType.VideoTransform, Step(before)).Should().BeNull();
+        state.CacheKeyComponent(StepTypeEnum.ResolveRunTimeline, AgentType.VideoTransform, Step(before)).Should().BeNull();
     }
 
     [Fact]
     public void Derive_on_applies_colours_and_fonts_and_reports_the_cache_component()
     {
-        VideoCompileStepConfig config = Config(colors: true, fonts: true);
+        RunTimelineStepConfig config = Config(colors: true, fonts: true);
         DesignSystemRunState state = State(FullPalette());
 
-        VideoCompileBrandOverrides? overrides = state.DeriveVideoCompileOverrides(config);
+        RunTimelineBrandOverrides? overrides = state.DeriveRenderOverrides(config);
 
         overrides.Should().NotBeNull();
         overrides!.OverlayFontColor.Should().Be("#ffe066");
@@ -182,14 +182,14 @@ public class BrandOverlayColorsTests
         overrides.CacheKeyComponent.Should().StartWith("c=");
         overrides.CacheKeyComponent!.Length.Should().Be(18);
         state.CacheKeyComponent(
-                StepTypeEnum.VideoCompile, AgentType.VideoTransform, Step(JsonSerializer.Serialize(config, JsonOptions)))
+                StepTypeEnum.ResolveRunTimeline, AgentType.VideoTransform, Step(JsonSerializer.Serialize(config, JsonOptions)))
             .Should().Be(overrides.CacheKeyComponent);
     }
 
     [Fact]
     public void Derive_warns_and_keeps_the_config_values_when_nothing_qualifies()
     {
-        VideoCompileStepConfig config = Config(colors: true, fonts: true);
+        RunTimelineStepConfig config = Config(colors: true, fonts: true);
         DesignSystemRunState state = State(new JsonObject
         {
             ["color"] = new JsonObject
@@ -202,7 +202,7 @@ public class BrandOverlayColorsTests
             }
         });
 
-        VideoCompileBrandOverrides? overrides = state.DeriveVideoCompileOverrides(config);
+        RunTimelineBrandOverrides? overrides = state.DeriveRenderOverrides(config);
 
         overrides.Should().NotBeNull();
         overrides!.OverlayFontColor.Should().BeNull();
@@ -216,25 +216,25 @@ public class BrandOverlayColorsTests
     [Fact]
     public void Derive_leaves_a_non_auto_caption_font_alone()
     {
-        VideoCompileStepConfig config = new(
+        RunTimelineStepConfig config = new(
             1, new ExtractInputRef(ExtractInputSource.Previous), 1,
             DesignSystemFonts: true, CaptionFont: CaptionFont.Anton);
         DesignSystemRunState state = State(FullPalette());
 
         // Only CaptionFont.Auto is derived from the brand families, so a pinned font is untouched
         // and — with no other flag on — the derivation is a complete no-op.
-        state.DeriveVideoCompileOverrides(config).Should().BeNull();
+        state.DeriveRenderOverrides(config).Should().BeNull();
     }
 
-    private static VideoCompileStepConfig Config(bool colors, bool fonts) => new(
+    private static RunTimelineStepConfig Config(bool colors, bool fonts) => new(
         1, new ExtractInputRef(ExtractInputSource.Previous), 1,
-        DesignSystemColors: colors, DesignSystemFonts: fonts);
+        DesignSystemColors: colors, DesignSystemFonts: fonts, ShadowOnly: true);
 
     private static DesignSystemRunState State(JsonObject design) =>
         new(new LoadedProfile(design, 1, null, 0), new DesignSystemAmbientOptions());
 
     private static WorkflowStep Step(string configJson) =>
-        new() { StepType = StepTypeEnum.VideoCompile, VideoCompileConfigJson = configJson };
+        new() { StepType = StepTypeEnum.ResolveRunTimeline, PlanConfigJson = configJson };
 
     private static JsonObject FullPalette() => new()
     {

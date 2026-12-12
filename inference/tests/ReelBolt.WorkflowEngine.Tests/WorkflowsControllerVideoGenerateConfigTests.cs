@@ -294,7 +294,7 @@ public sealed class WorkflowsControllerVideoGenerateConfigTests : IDisposable
     {
         // A config-bearing step with no config is NOT "unconfigured but savable": its executor
         // hard-fails it at run time, so saving it only defers the failure — observed live as a
-        // VideoCompile step that ran through ~82 minutes of analysis before dying on its last step.
+        // the render plan step that ran through ~82 minutes of analysis before dying on its last step.
         var steps = new List<CreateWorkflowStepRequest>
         {
             // No StepType at all: nothing to check.
@@ -304,7 +304,6 @@ public sealed class WorkflowsControllerVideoGenerateConfigTests : IDisposable
             // Every one of these carries a required config.
             new(Guid.NewGuid(), 3, null, "extract", StepType: nameof(StepType.Extract)),
             new(Guid.NewGuid(), 4, null, "analyze", StepType: nameof(StepType.VideoAnalyze)),
-            new(Guid.NewGuid(), 5, null, "compile", StepType: nameof(StepType.VideoCompile)),
             new(Guid.NewGuid(), 6, null, "edit room", StepType: nameof(StepType.EditRoom)),
             new(Guid.NewGuid(), 7, null, "graphics room", StepType: nameof(StepType.GraphicsRoom)),
             new(Guid.NewGuid(), 8, null, "grade room", StepType: nameof(StepType.ColorGradeRoom)),
@@ -312,11 +311,10 @@ public sealed class WorkflowsControllerVideoGenerateConfigTests : IDisposable
 
         IReadOnlyList<string> errors = StepConfigSaveValidator.Validate(steps);
 
-        errors.Should().HaveCount(6);
+        errors.Should().HaveCount(5);
         errors.Should().AllSatisfy(error => error.Should().Contain("is required."));
         errors.Should().Contain(error => error.Contains("ExtractConfigJson"));
         errors.Should().Contain(error => error.Contains("VideoAnalyzeConfigJson"));
-        errors.Should().Contain(error => error.Contains("VideoCompileConfigJson"));
         errors.Should().Contain(error => error.Contains("EditRoomConfigJson"));
         errors.Should().Contain(error => error.Contains("GraphicsRoomConfigJson"));
         errors.Should().Contain(error => error.Contains("ColorGradeRoomConfigJson"));
@@ -329,7 +327,7 @@ public sealed class WorkflowsControllerVideoGenerateConfigTests : IDisposable
     {
         var steps = new List<CreateWorkflowStepRequest>
         {
-            new(Guid.NewGuid(), 1, null, "a", StepType: nameof(StepType.VideoCompile), VideoCompileConfigJson: "{not json"),
+            new(Guid.NewGuid(), 1, null, "a", StepType: nameof(StepType.ThumbnailGenerate), ThumbnailGenerateConfigJson: "{not json"),
             new(Guid.NewGuid(), 2, null, "b", StepType: nameof(StepType.VideoAnalyze), VideoAnalyzeConfigJson: "\"just a string\""),
             new(Guid.NewGuid(), 3, null, "c", StepType: nameof(StepType.Extract), ExtractConfigJson: "null"),
         };
@@ -337,7 +335,7 @@ public sealed class WorkflowsControllerVideoGenerateConfigTests : IDisposable
         IReadOnlyList<string> errors = StepConfigSaveValidator.Validate(steps);
 
         errors.Should().HaveCount(3);
-        errors.Should().Contain(error => error.Contains("VideoCompileConfigJson is not valid JSON"));
+        errors.Should().Contain(error => error.Contains("ThumbnailGenerateConfigJson"));
         errors.Should().Contain(error => error.Contains("VideoAnalyzeConfigJson must be a JSON object"));
         errors.Should().Contain(error => error.Contains("ExtractConfigJson must be a JSON object"));
     }
@@ -347,7 +345,7 @@ public sealed class WorkflowsControllerVideoGenerateConfigTests : IDisposable
     {
         var steps = new List<CreateWorkflowStepRequest>
         {
-            new(Guid.NewGuid(), 1, null, "a", StepType: nameof(StepType.VideoCompile), VideoCompileConfigJson: """{"version":1,"decision":{"from":"Previous"},"analysisStepOrder":1}"""),
+            new(Guid.NewGuid(), 1, null, "a", StepType: nameof(StepType.ResolveRunTimeline), PlanConfigJson: """{"version":1,"shadowOnly":true,"shadowTimeline":true,"decision":{"from":"Previous"},"analysisStepOrder":1}"""),
             new(Guid.NewGuid(), 2, null, "b", StepType: nameof(StepType.Extract), ExtractConfigJson: """{"operation":"Project"}"""),
             new(Guid.NewGuid(), 3, null, "c", StepType: nameof(StepType.VideoAnalyze), VideoAnalyzeConfigJson: """{"version":1,"source":{"kind":"ProjectFile"}}"""),
         };

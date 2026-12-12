@@ -681,7 +681,7 @@ public sealed class AudioCleanupStepExecutor : IStepExecutor
                 ProjectId: context.Execution.ProjectId,
                 StepId: step.Id,
                 StepOrder: step.StepOrder,
-                JobType: RunnerJobType.VideoCompile,
+                JobType: RunnerJobType.MediaProcess,
                 Purpose: $"audio.cleanup:{step.StepOrder}",
                 RunnerEligible: false),
             ct).ConfigureAwait(false);

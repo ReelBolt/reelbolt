@@ -21,8 +21,8 @@ using Xunit;
 ///
 /// <para>
 /// The builder itself stays pure: it is handed the context and does no I/O. Resolving that
-/// context from the execution's step graph is <c>VideoCompileStepExecutor</c>'s job and is pinned
-/// by <c>VideoCompileStepExecutorTests</c>.
+/// context from the execution's step graph is <c>RunTimelinePlanner</c>'s job and is pinned
+/// by <c>RunTimelinePlannerTests</c>.
 /// </para>
 /// </summary>
 public class VideoTimelineProvenanceTests
@@ -265,7 +265,7 @@ public class VideoTimelineProvenanceTests
     {
         segments ??= Array.Empty<(string, double, double)>();
 
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             new(
                 RequestedStart: 0.0,
@@ -288,7 +288,7 @@ public class VideoTimelineProvenanceTests
             OfferedIds: Array.Empty<string>(),
             Provenance: new VideoAnalysisProvenance(VideoTranscriptionMode.Off, false, false));
 
-        var seams = VideoCompileStepExecutor.BuildHardCutSeamsForFallback(spans.Count);
+        var seams = RunTimelinePlanner.BuildHardCutSeamsForFallback(spans.Count);
         OutputTimeline timeline = OutputTimeline.Build(spans, seams);
 
         return TimelineManifestBuilder.Build(

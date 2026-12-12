@@ -1,6 +1,7 @@
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Editing;
 using ReelBolt.Shared.Workflows.RunTimeline;
+using ReelBolt.WorkflowEngine.Services.Video;
 
 namespace ReelBolt.WorkflowEngine.Services.Video.Timeline;
 
@@ -29,7 +30,8 @@ public sealed partial class TimelineFold
                 : Step.Fail(TimelineDropReason.Overlap);
         }
 
-        string highlight = CleanText(Word(action, "highlight"));
+        int spoken = int.TryParse(Word(action, "highlightWords"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int n) ? n : 0;
+        string highlight = CleanText(string.Join(' ', CaptionCueBuilder.Tokenize(action.Text).Take(spoken)));
         Item item = caption
             ? WithCaptionLook(new Caption(ItemIdOf(key), Truncate(action.Text, 40), range.Start, range.End, CleanText(action.Text),
                 Highlight: highlight.Length == 0 ? null : highlight), anchors.CaptionLook())
@@ -46,8 +48,22 @@ public sealed partial class TimelineFold
     private static Caption WithCaptionLook(Caption caption, AnchorCaptionLook? look) => look is null ? caption
         : new Caption(
             caption.Id, caption.Name, caption.RecordIn, caption.RecordOut, caption.Text, caption.Language, caption.Enabled, caption.Provenance,
-            caption.Look ?? look.Style, caption.Position ?? look.Position,
+            caption.Look ?? EditorLook(look.Style), caption.Position ?? EditorPosition(look.Position),
             look.Style, look.FontSizePx, look.FontColor, look.BoxColor, look.BoxX, look.BoxY, look.BoxW, look.BoxH, look.TextPadX,
             caption.Highlight, caption.Highlight is null ? null : look.HighlightColor, look.Font)
         { Intent = caption.Intent };
+
+    private static string EditorLook(string compileStyle) => compileStyle switch
+    {
+        "Karaoke" => "spotlight",
+        "Punch" or "Bold" => "bold",
+        _ => "clean"
+    };
+
+    private static string EditorPosition(string compilePosition) => compilePosition switch
+    {
+        "Center" => "center",
+        "Top" => "topCenter",
+        _ => "bottomCenter"
+    };
 }

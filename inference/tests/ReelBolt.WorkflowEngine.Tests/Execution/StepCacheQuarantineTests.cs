@@ -33,7 +33,7 @@ public class StepCacheQuarantineTests
         AgentDefinitionId = Guid.NewGuid(),
         AgentInputContextMode = AgentInputContextMode.PreviousStepOnly,
         MaxIterations = 0,
-        VideoCompileConfigJson = "{}",
+        PlanConfigJson = "{}",
         // The run's memoized fingerprint: unchanged by a quarantine, which is the whole point.
         ProjectFileFingerprint = new string('f', 64)
     };
@@ -434,7 +434,7 @@ public class StepCacheQuarantineTests
             : newDb;
         await ExecutionResumeTests.Service(new VoiceReuseGuardTests.DbScopes(runDb), null, null, null,
             new ExecutionResumeTests.Executor(StepType.VideoAnalyze, c => { ran.Add("analyze"); return Task.FromResult(ExecutionResumeTests.Done(c, "{}")); }),
-            new ExecutionResumeTests.Executor(StepType.VideoCompile, c => { ran.Add("compile"); return Task.FromResult(ExecutionResumeTests.Done(c, "{}")); }))
+            new ExecutionResumeTests.Executor(StepType.ResolveRunTimeline, c => { ran.Add("compile"); return Task.FromResult(ExecutionResumeTests.Done(c, "{}")); }))
             .ExecuteAsync(s.ExecutionId, "corr", CancellationToken.None);
         return ran;
     }

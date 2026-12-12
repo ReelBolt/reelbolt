@@ -149,12 +149,12 @@ public class InsertIntentRenderRealFfmpegTests
                 Probe(), ProbeRunner(), Options.Create(new VideoEditingOptions()), NullLogger<ScreenInsertResolver>.Instance);
 
             string output = Path.Combine(dir, "out.mp4");
-            FfmpegVideoToolRunner runner = new(Options.Create(new VideoEditingOptions()), NullLogger<FfmpegVideoToolRunner>.Instance);
+            FfmpegVideoToolRunner runner = new(new VideoEditingOptions(), NullLogger<FfmpegVideoToolRunner>.Instance);
             TimelineRenderEnvironment env = new(
                 runner, Path.Combine(dir, "render"), "/fonts/none.ttf", TimeSpan.FromSeconds(120), 2,
                 NullRegionCache.Instance, ProjectId)
             {
-                Clearance = new CensorClearance(document.Id, 0, []),
+                Clearance = null,
                 InsertResolver = resolver,
                 InsertIntents = context
             };

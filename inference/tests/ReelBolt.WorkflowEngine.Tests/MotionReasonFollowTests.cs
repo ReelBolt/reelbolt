@@ -16,7 +16,7 @@ public class MotionReasonFollowTests
     private static readonly VideoAnalysisMedia Wide = new(10, 30, 1, 1920, 1080);
     private static readonly VideoAnalysisMedia Vertical = new(10, 30, 1, 1080, 1920);
 
-    private static VideoCompileStepConfig Config(IReadOnlyList<FollowSubjectRequest>? follow = null, IReadOnlyList<EventMoveRequest>? moves = null) =>
+    private static RunTimelineStepConfig Config(IReadOnlyList<FollowSubjectRequest>? follow = null, IReadOnlyList<EventMoveRequest>? moves = null) =>
         new(1, new ExtractInputRef(ExtractInputSource.Previous), 1, FollowSubject: follow, EventMoves: moves);
 
     private static VideoAnalysisArtifact Artifact(IReadOnlyList<VideoCursorTrack>? cursors = null, IReadOnlyList<VideoAnalysisWord>? words = null) => new(

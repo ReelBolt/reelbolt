@@ -203,6 +203,8 @@
       "fileSummary": "File summaries",
       "indexing": "Search indexing",
       "docsIndex": "Help search",
+      "guardrailScreening": "Safety checks on tool calls",
+      "guardrailSpanScreening": "Safety checks on media text",
       "storage": "Storage",
       "unattributed": "Other"
     },

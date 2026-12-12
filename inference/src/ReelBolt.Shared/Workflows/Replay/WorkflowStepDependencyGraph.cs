@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ReelBolt.Shared.Agents;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Workflows.Apps;
 using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Shared.Workflows.Replay;
@@ -87,7 +88,7 @@ public sealed class WorkflowStepDependencyGraph
     }
 
     /// <summary>
-    /// The steps whose video is a FINAL deliverable of the workflow: every <c>VideoCompile</c> step whose
+    /// The steps whose video is a FINAL deliverable of the workflow: every <c>TimelineRender</c> step whose
     /// output no later step consumes as a video source (a compile that is re-analysed and re-cut is an
     /// intermediate), in step order. When the workflow has no such compile, the deliverable is the
     /// film render itself (<paramref name="renderStepOrder"/>), when given.
@@ -102,11 +103,9 @@ public sealed class WorkflowStepDependencyGraph
         }
 
         List<int> finals = [.. Steps
-            // A Plan-stage compile (encode-once) writes no video at all; the one Final-stage compile after the
-            // review is the deliverable.
-            .Where(s => s.StepType == StepType.VideoCompile
-                && CompileEncodeStages.Of(s) != CompileEncodeStage.Plan
-                && !consumed.Contains(s.StepOrder))
+            // A Plan-stage compile (encode-once) and a compile that only plans for the run timeline write no video at all;
+            // the one Final-stage compile after the review, or the render of the run timeline, is the deliverable.
+            .Where(s => ((s.StepType == StepType.TimelineRender && !PlansOnly(s)) || (NewEngine.IsStoredCompile(s) && !RenderPlanStep.Is(s))) && !consumed.Contains(s.StepOrder))
             .Select(s => s.StepOrder)];
         if (finals.Count == 0 && renderStepOrder is { } render)
             finals.Add(render);
@@ -233,11 +232,15 @@ public sealed class WorkflowStepDependencyGraph
                     AddPinnedInsertEventSources(deps, step);
                     break;
 
-                case StepType.VideoCompile:
+                case StepType.ResolveRunTimeline:
                     AddCompileInputs(deps, step);
                     break;
 
-                case StepType.ResolveRunTimeline:
+                case StepType.TimelineChangeSet:
+                    AddAllEarlier(deps, order, "a timeline change set reads every earlier decision");
+                    break;
+
+                case var _ when NewEngine.IsStoredCompile(step):
                     AddCompileInputs(deps, step);
                     break;
 
@@ -491,7 +494,7 @@ public sealed class WorkflowStepDependencyGraph
         private void AddCompileInputs(Dictionary<int, string> deps, WorkflowStep step)
         {
             int order = step.StepOrder;
-            JsonObject? config = Parse(step.VideoCompileConfigJson);
+            JsonObject? config = Parse(step.PlanConfigJson);
             if (config is null)
             {
                 AddAllEarlier(deps, order, "compile config could not be read");
@@ -631,9 +634,9 @@ public sealed class WorkflowStepDependencyGraph
                 return;
             }
 
-            foreach (WorkflowStep compile in steps.Where(s => s.StepType == StepType.VideoCompile && s.StepOrder > analyze.StepOrder))
+            foreach (WorkflowStep compile in steps.Where(s => NewEngine.IsStoredCompile(s) && s.StepOrder > analyze.StepOrder))
             {
-                JsonObject? config = Parse(compile.VideoCompileConfigJson);
+                JsonObject? config = Parse(compile.PlanConfigJson);
                 if (Int(config, "analysisStepOrder") != analyze.StepOrder || !Flag(config, "enableSfx") || !Flag(config, "enableInserts"))
                     continue;
 
@@ -772,9 +775,14 @@ public sealed class WorkflowStepDependencyGraph
         || (step.StepType is StepType.Agent or StepType.ForEach or StepType.ReviewLoop
             && GroupsOf(step).Any(g => g is ToolGroup.SandboxAuthoring or ToolGroup.SandboxRender or ToolGroup.SandboxBlocks));
 
+    private static bool PlansOnly(WorkflowStep render) =>
+        Child(Parse(render.TimelineRenderConfigJson), "encode")?["stage"] is JsonValue stage && stage.TryGetValue(out string? text)
+        && string.Equals(text, "Plan", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>True for a step whose output can be a video another step consumes.</summary>
     private static bool ProducesVideo(WorkflowStep step) =>
-        step.StepType is StepType.VideoCompile or StepType.VideoGenerate or StepType.Revise
+        step.StepType is StepType.VideoGenerate or StepType.Revise
+        || NewEngine.IsStoredCompile(step)
         || (step.StepType == StepType.Agent && GroupsOf(step).Contains(ToolGroup.SandboxRender));
 
     /// <summary>The steps whose VIDEO <paramref name="step"/> consumes (for <see cref="FinalVideoStepOrders"/>).</summary>

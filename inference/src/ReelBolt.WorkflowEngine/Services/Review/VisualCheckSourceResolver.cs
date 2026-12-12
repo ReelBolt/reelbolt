@@ -6,7 +6,7 @@ namespace ReelBolt.WorkflowEngine.Services.Review;
 /// Finds the output a ReviewLoop's visual check samples: the most recent playable output in the loop's
 /// window — the history entries from the loop target's step order up to (not including) the review step.
 /// For a Remotion template that is the Author/Agent step's render; for a video-editing template it is the
-/// VideoCompile step's compile. Both reach the history as the step result's <c>OutputStorageKey</c>.
+/// the render plan step's compile. Both reach the history as the step result's <c>OutputStorageKey</c>.
 ///
 /// <para>
 /// Only an engine-recorded key is ever used — never a path from any step's output text — and only one

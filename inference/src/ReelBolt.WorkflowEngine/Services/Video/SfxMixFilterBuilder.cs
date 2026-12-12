@@ -7,7 +7,7 @@ namespace ReelBolt.WorkflowEngine.Services.Video;
 /// output-timeline start second computed by mapping the cue's ANCHOR id through
 /// <see cref="OutputTimeline.MapToOutputSec"/>. Nothing here is trusted from the model beyond the
 /// opaque clip/anchor ids it chose (<see cref="SfxId"/>/<see cref="AnchorId"/>) — every number is
-/// computed in C# by <c>VideoCompileStepExecutor.ResolveSfxAsync</c> from the model's enum-word
+/// computed in C# by <c>RunTimelinePlanner.ResolveSfxAsync</c> from the model's enum-word
 /// choices (Timing/Volume) or from workflow-author config. Mirrors <see cref="ResolvedMusic"/>'s
 /// role for background music exactly.
 /// </summary>

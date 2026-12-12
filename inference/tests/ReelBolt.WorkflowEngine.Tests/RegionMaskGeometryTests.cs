@@ -53,7 +53,7 @@ public sealed class RegionMaskGeometryTests : IDisposable
     [Fact]
     public void A_safe_padded_span_conforms_its_mask_through_the_safe_box_not_the_static_cover_crop()
     {
-        (ReframePlan plan, SourceFitPlan fits, VideoCompileStepExecutor.ResolvedSpan span) =
+        (ReframePlan plan, SourceFitPlan fits, ResolvedSpan span) =
             Plan(VideoOutputFit.Subject, reframes: []);
         plan.SafePads(span).Should().BeTrue("an uncaptioned shot with no located subject is text_unknown");
 
@@ -71,7 +71,7 @@ public sealed class RegionMaskGeometryTests : IDisposable
     [Fact]
     public void A_span_with_neither_a_reframe_nor_a_pad_keeps_the_single_stream_graph()
     {
-        (ReframePlan plan, SourceFitPlan fits, VideoCompileStepExecutor.ResolvedSpan span) =
+        (ReframePlan plan, SourceFitPlan fits, ResolvedSpan span) =
             Plan(VideoOutputFit.Crop, reframes: []);
 
         MaskChain(plan, fits, span).Should().BeNull();
@@ -82,7 +82,7 @@ public sealed class RegionMaskGeometryTests : IDisposable
     [FfmpegToolsFact]
     public void Under_the_safe_area_pad_the_mask_lands_on_the_padded_picture()
     {
-        (ReframePlan plan, SourceFitPlan fits, VideoCompileStepExecutor.ResolvedSpan span) =
+        (ReframePlan plan, SourceFitPlan fits, ResolvedSpan span) =
             Plan(VideoOutputFit.Subject, reframes: []);
 
         AssertMaskMatchesPicture(plan, fits, span, windowStart: 0.5);
@@ -97,7 +97,7 @@ public sealed class RegionMaskGeometryTests : IDisposable
         VideoReframe follow = new(0, 0, null,
             [new ReframeKeyframe(0, 1, 0.3, 0.5), new ReframeKeyframe(1.5, 2, 0.75, 0.4, ReframeEasing.EaseInOut)])
         { Anchor = ReframeAnchor.Visible };
-        (ReframePlan plan, SourceFitPlan fits, VideoCompileStepExecutor.ResolvedSpan span) =
+        (ReframePlan plan, SourceFitPlan fits, ResolvedSpan span) =
             Plan(VideoOutputFit.Crop, reframes: [follow]);
 
         AssertMaskMatchesPicture(plan, fits, span, windowStart: 0.5);
@@ -107,7 +107,7 @@ public sealed class RegionMaskGeometryTests : IDisposable
     public void Under_a_contain_pad_with_a_window_reframe_the_mask_follows_the_zoom()
     {
         VideoReframe zoom = new(0, 0, null, [new ReframeKeyframe(0, 1, 0.5, 0.5), new ReframeKeyframe(2, 2.5, 0.7, 0.4)]);
-        (ReframePlan plan, SourceFitPlan fits, VideoCompileStepExecutor.ResolvedSpan span) =
+        (ReframePlan plan, SourceFitPlan fits, ResolvedSpan span) =
             Plan(VideoOutputFit.Pad, reframes: [zoom]);
 
         // Shown whole (contain) the box is small, so its resampled edge is a larger share: a looser bar, still far
@@ -117,31 +117,31 @@ public sealed class RegionMaskGeometryTests : IDisposable
 
     // ---- helpers ----
 
-    private static (ReframePlan Plan, SourceFitPlan Fits, VideoCompileStepExecutor.ResolvedSpan Span) Plan(
+    private static (ReframePlan Plan, SourceFitPlan Fits, ResolvedSpan Span) Plan(
         VideoOutputFit fit, IReadOnlyList<VideoReframe> reframes)
     {
-        var config = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1,
+        var config = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1,
             OutputFormat: VideoOutputFormat.Vertical, OutputFit: fit, Reframes: reframes);
         var artifact = new VideoAnalysisArtifact(
             Version: 2, Media: Source, Shots: [new VideoAnalysisShot("s0", 0, DurationSec, SourceIndex: 0)],
             SilenceSpans: [], Segments: [], Words: [], OfferedIds: ["s0"],
             Provenance: new VideoAnalysisProvenance(VideoTranscriptionMode.Off, false, false),
             Sources: [new VideoAnalysisSourceInfo(0, "projects/p/userFiles/clip.mp4", Source, false)]);
-        var span = new VideoCompileStepExecutor.ResolvedSpan(0, DurationSec, 0, DurationSec, 0, (long)(DurationSec * Fps), 0, ["s0"]);
+        var span = new ResolvedSpan(0, DurationSec, 0, DurationSec, 0, (long)(DurationSec * Fps), 0, ["s0"]);
         SourceFitPlan fits = SourceFitPlanner.Plan(config, artifact, [(0, 0.0, DurationSec)], _ => Source, Canvas, fixedFormat: true);
         VideoReframeValidation v = VideoReframe.Validate(reframes);
         ReframePlan plan = ReframePlanner.Build(config, v.Normalized, v.Clamps, artifact, [span], _ => Source, Canvas, fits, _ => false);
         return (plan, fits, span);
     }
 
-    private static string? MaskChain(ReframePlan plan, SourceFitPlan fits, VideoCompileStepExecutor.ResolvedSpan span) =>
+    private static string? MaskChain(ReframePlan plan, SourceFitPlan fits, ResolvedSpan span) =>
         plan.MaskChainFor(span, CanvasWidth, CanvasHeight, Fps, 1, normalized: true, fits.CoverFit, fits.CropFocus.GetValueOrDefault(0));
 
     private static string? StaticConform(SourceFitPlan fits) =>
-        VideoCompileStepExecutor.BuildCanvasFitFilter(Source, Canvas, fits.CoverFit, fits.CropFocus.GetValueOrDefault(0));
+        RunTimelinePlanner.BuildCanvasFitFilter(Source, Canvas, fits.CoverFit, fits.CropFocus.GetValueOrDefault(0));
 
     private void AssertMaskMatchesPicture(
-        ReframePlan plan, SourceFitPlan fits, VideoCompileStepExecutor.ResolvedSpan span, double windowStart, double maxMismatch = 0.06)
+        ReframePlan plan, SourceFitPlan fits, ResolvedSpan span, double windowStart, double maxMismatch = 0.06)
     {
         byte[] picture = RenderPicture(plan, fits, span);
         byte[] mask = RenderMask(fits, span, MaskChain(plan, fits, span), windowStart);
@@ -151,11 +151,11 @@ public sealed class RegionMaskGeometryTests : IDisposable
     }
 
     /// <summary>The picture branch exactly as the segmented encoder builds it for this span.</summary>
-    private byte[] RenderPicture(ReframePlan plan, SourceFitPlan fits, VideoCompileStepExecutor.ResolvedSpan span)
+    private byte[] RenderPicture(ReframePlan plan, SourceFitPlan fits, ResolvedSpan span)
     {
         CropFocus? focus = fits.CropFocus.GetValueOrDefault(0);
         string normalize = fits.CoverFit && focus is not { Pad: true }
-            ? $",scale={CanvasWidth}:{CanvasHeight}:force_original_aspect_ratio=increase,{plan.VisibleCoverCrop(span, CanvasWidth, CanvasHeight, focus) ?? VideoCompileStepExecutor.CoverCropFilter(CanvasWidth, CanvasHeight, focus)},setsar=1,fps={Fps}/1"
+            ? $",scale={CanvasWidth}:{CanvasHeight}:force_original_aspect_ratio=increase,{plan.VisibleCoverCrop(span, CanvasWidth, CanvasHeight, focus) ?? RunTimelinePlanner.CoverCropFilter(CanvasWidth, CanvasHeight, focus)},setsar=1,fps={Fps}/1"
             : $",scale={CanvasWidth}:{CanvasHeight}:force_original_aspect_ratio=decrease,pad={CanvasWidth}:{CanvasHeight}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={Fps}/1";
         IReadOnlyList<string> chain = ReframeFilterBuilder.SpanVideoChain(new ReframeSpanChain(
             0, 0, "0", "2", plan.StageFor(span, Fps, 1), normalize, plan.SafePads(span), plan.SafeMargin, false,
@@ -163,7 +163,7 @@ public sealed class RegionMaskGeometryTests : IDisposable
         return Render(string.Join(";", chain) + ";[v0]format=gray[out]", "picture");
     }
 
-    private byte[] RenderMask(SourceFitPlan fits, VideoCompileStepExecutor.ResolvedSpan span, string? chain, double windowStart)
+    private byte[] RenderMask(SourceFitPlan fits, ResolvedSpan span, string? chain, double windowStart)
     {
         string graph = RegionEffectFilterBuilder.BuildMaskStream(
             0, StaticConform(fits), $"{Fps}/1", DurationSec, CanvasWidth, CanvasHeight,

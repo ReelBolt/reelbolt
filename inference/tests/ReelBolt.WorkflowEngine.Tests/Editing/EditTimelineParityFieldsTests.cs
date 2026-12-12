@@ -84,8 +84,8 @@ public class EditTimelineParityFieldsTests
     private static string SchemaRoot()
     {
         string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "inference", "src", "ReelBolt.Shared", "Editing"))) dir = Path.GetDirectoryName(dir);
-        return Path.Combine(dir!, "inference", "src", "ReelBolt.Shared", "Editing");
+        while (dir is not null && !Directory.Exists(Path.Combine(dir, "inference", "src", "ReelBolt.Engine.Core", "Editing"))) dir = Path.GetDirectoryName(dir);
+        return Path.Combine(dir!, "inference", "src", "ReelBolt.Engine.Core", "Editing");
     }
 
     [Fact]

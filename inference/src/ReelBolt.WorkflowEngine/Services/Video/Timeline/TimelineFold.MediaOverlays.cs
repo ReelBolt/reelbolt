@@ -19,14 +19,14 @@ public sealed partial class TimelineFold
     private Step CompilePlaceOverlay(EditTimeline document, TimelineAction action, string key)
     {
         string id = action.Ids.FirstOrDefault() ?? "";
-        if (anchors.MediaOverlay(id) is not { } look || anchors.Asset(id) is not { } asset) return Step.Fail(TimelineDropReason.NoParity);
+        if (anchors.MediaOverlay(id) is not { } look || anchors.Asset(id) is not { } asset) return Step.Fail(TimelineDropReason.PartMissing);
         if (anchors.Resolve(id) is null) return Step.Fail(TimelineDropReason.AnchorCutAway);
         if (!EditTimelineValidator.OverlayForms.Contains(look.Form) || !EditTimelineValidator.TextPositions.Contains(look.Anchor)
             || !EditTimelineValidator.OverlayAudioWords.Contains(look.Audio)
             || !double.IsFinite(look.Size) || look.Size <= 0 || look.Size > 1 || !double.IsFinite(look.Opacity) || look.Opacity is < 0 or > 1)
-            return Step.Fail(TimelineDropReason.ValidatorRefused);
+            return Step.Fail(TimelineDropReason.SettingRejected);
 
-        if (!double.IsFinite(look.SafeMargin) || look.SafeMargin is < 0 or > 0.15) return Step.Fail(TimelineDropReason.ValidatorRefused);
+        if (!double.IsFinite(look.SafeMargin) || look.SafeMargin is < 0 or > 0.15) return Step.Fail(TimelineDropReason.SettingRejected);
 
         MediaOverlay overlay = new(look.Form, look.Anchor, look.Size, look.Opacity, look.Audio, look.SafeMargin);
         // An inset's hairline border is the compile's whole pixels, written as the fraction of the canvas width the clip border takes; the
@@ -54,7 +54,7 @@ public sealed partial class TimelineFold
         else if (look.PlayOnce) cycles.Add((start, Math.Min(end, start + (long)Math.Ceiling((contentSec * fps) - 1e-6))));
         else
         {
-            if ((end - start) / (contentSec * fps) > MaxOverlayLoopClips) return Step.Fail(TimelineDropReason.NoParity);
+            if ((end - start) / (contentSec * fps) > MaxOverlayLoopClips) return Step.Fail(TimelineDropReason.PartMissing);
             for (int k = 0; ; k++)
             {
                 long at = start + (long)Math.Round(k * contentSec * fps, MidpointRounding.AwayFromZero);
@@ -70,14 +70,15 @@ public sealed partial class TimelineFold
         EditTimeline next = document;
         if (look.Form == "card" && look.CardMute)
         {
-            if (MutedAudio(next, Frames(document, look.StartSec), Frames(document, look.EndSec)) is not { } muted) return Step.Fail(TimelineDropReason.NoParity);
+            if (MutedAudio(next, Frames(document, look.StartSec), Frames(document, look.EndSec)) is not { } muted) return Step.Fail(TimelineDropReason.PartMissing);
             next = muted;
         }
 
         // The overlay's own sound is an audio-track clip sharing the picture clip's link (the planner reads the audio word from the picture).
-        string? link = look.Audio == "keep" && look.IsVideo ? "ov-" + SafeId(id) : null;
+        bool carriesSound = look.Audio == "keep" && look.IsVideo;
         for (int i = 0; i < cycles.Count; i++)
         {
+            string? link = carriesSound ? (cycles.Count == 1 ? "ov-" + SafeId(id) : "ov-" + SafeId(id) + "-" + i) : null;
             MediaClip clip = new(ItemIdOf(key, i), Truncate(id, 40), cycles[i].In, cycles[i].Out, asset.Ref, Border: border, LinkId: link, Overlay: overlay, Hold: !look.IsVideo);
             if (PlaceFree(next, "Media Overlays", TrackKind.Video, clip) is not { } placed) return Step.Fail(TimelineDropReason.Overlap);
             next = placed;

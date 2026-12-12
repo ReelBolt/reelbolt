@@ -2,7 +2,7 @@
 title: Aggiornamenti
 sidebar_position: 5
 description: Come aggiornare il ReelBolt Runner. Le build attuali non si aggiornano da sole; scarichi e installi la nuova versione.
-i18n_source_sha: 37d09760bface1ae689aee1f59a279a72e84b7f2
+i18n_source_sha: ffd675c09f4cb6b2baa436f024a9a4998dc40e64
 ---
 
 # Aggiornamenti {#updates}

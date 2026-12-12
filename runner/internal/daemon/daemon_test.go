@@ -128,7 +128,7 @@ func capabilitiesWith(jobTypes ...string) protocol.Capabilities {
 
 func mediaOnlyResult() ProbeResult {
 	return ProbeResult{
-		Capabilities: capabilitiesWith(protocol.JobVideoCompile, protocol.JobVideoAnalyzeEx),
+		Capabilities: capabilitiesWith(protocol.JobMediaProcess, protocol.JobVideoAnalyzeEx),
 		Image:        imageSource("reelbolt-sandbox-runtime:local"),
 	}
 }
@@ -587,7 +587,7 @@ func TestSessionsRefuseRemotionWithoutARuntime(t *testing.T) {
 
 func TestSessionsRefuseMediaWithoutFFmpeg(t *testing.T) {
 	s := sessions{}
-	_, err := s.New(context.Background(), &agent.Job{JobType: protocol.JobVideoCompile})
+	_, err := s.New(context.Background(), &agent.Job{JobType: protocol.JobMediaProcess})
 	var jobErr *agent.JobError
 	if !errors.As(err, &jobErr) {
 		t.Fatalf("err = %v, want a JobError", err)
@@ -602,7 +602,7 @@ func TestSessionsRefuseMediaWithoutFFmpeg(t *testing.T) {
 func TestRemotionIsAdvertisedOnlyWhenTheRuntimeIsVerified(t *testing.T) {
 	cfg := pairedConfig(t)
 	digest := "sha256:" + "c"
-	caps := capabilitiesWith(protocol.JobRemotionWorkspace, protocol.JobVideoCompile)
+	caps := capabilitiesWith(protocol.JobRemotionWorkspace, protocol.JobMediaProcess)
 	caps.Container = protocol.ContainerDocker
 	caps.RuntimeImageDigest = &digest
 	probe := ProbeResult{
@@ -640,7 +640,7 @@ func TestRemotionIsAdvertisedOnlyWhenTheRuntimeIsVerified(t *testing.T) {
 
 func TestRemotionReadyIsFalseWhenTheJobTypeIsMissing(t *testing.T) {
 	probe := ProbeResult{
-		Capabilities: capabilitiesWith(protocol.JobVideoCompile),
+		Capabilities: capabilitiesWith(protocol.JobMediaProcess),
 		Runtime: &runtime.Report{
 			Candidate:     runtime.Candidate{Kind: runtime.KindDocker, Binary: "docker"},
 			Usable:        true,

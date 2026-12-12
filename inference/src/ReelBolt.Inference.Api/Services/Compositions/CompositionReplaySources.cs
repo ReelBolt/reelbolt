@@ -52,8 +52,7 @@ public static class CompositionReplaySources
         CompositionWorkspaceVersion? baseVersion,
         IReadOnlyList<CompositionWorkspaceVersion> versions,
         CompositionWorkspace? workspace,
-        CancellationToken ct,
-        bool? enabled = null)
+        CancellationToken ct)
     {
         Guid? startId = baseVersion?.CreatedByExecutionId ?? clicked.Id;
         WorkflowExecution? source = null;
@@ -161,8 +160,7 @@ public static class CompositionReplaySources
             return (null, "The step that made this animation could not be found in its run, so only the animation itself is made again.", null);
 
         int requestedOrder = revisedOrder.Value;
-        if ((enabled ?? NewEngine.SwitchOn)
-            && source.WorkflowDefinition.Kind is WorkflowDefinitionKind.Standard or WorkflowDefinitionKind.ExecutionSnapshot
+        if (source.WorkflowDefinition.Kind is WorkflowDefinitionKind.Standard or WorkflowDefinitionKind.ExecutionSnapshot
             && !NewEngine.IsConverted(steps))
         {
             Guid renderAgentId = await db.AgentDefinitions.AsNoTracking()

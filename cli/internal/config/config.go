@@ -12,6 +12,7 @@ const DefaultServer = "https://reelbolt.ai"
 
 type Flags struct {
 	Server      string
+	Target      string
 	Proxy       string
 	CACert      string
 	PayloadRoot string
@@ -22,17 +23,26 @@ type Flags struct {
 	NoProxy     bool
 }
 
+type TargetInfo struct {
+	Name   string
+	Kind   string
+	Root   string
+	Engine string
+}
+
 type Config struct {
-	Server      *url.URL
-	Proxy       string
-	NoProxy     bool
-	CACert      string
-	PayloadRoot string
-	APIKey      string
-	JSON        bool
-	Quiet       bool
-	DryRun      bool
-	Verbose     bool
+	EnvKeyIgnored bool
+	Target        TargetInfo
+	Server        *url.URL
+	Proxy         string
+	NoProxy       bool
+	CACert        string
+	PayloadRoot   string
+	APIKey        string
+	JSON          bool
+	Quiet         bool
+	DryRun        bool
+	Verbose       bool
 }
 
 func Resolve(flags Flags, getenv func(string) string) (Config, error) {

@@ -199,7 +199,7 @@ public static class StepProviderReferences
                 break;
 
             default:
-                // Agent, ForEach, Parallel, Extract and VideoCompile carry no provider reference at
+                // Agent, ForEach, Parallel, Extract and the render plan carry no provider reference at
                 // all: an Agent step's provider comes from its AgentDefinition, not its step config.
                 break;
         }

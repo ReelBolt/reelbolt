@@ -1,0 +1,116 @@
+name: engine-windows
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'inference/**'
+      - 'cli/**'
+      - 'infra/scripts/windows/**'
+      - '.github/workflows/engine-windows.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+# continue-on-error steps flip to blocking when their milestone lands: version, doctor, serve, mcp with W1 (engine runs on Windows); Engine.Host and Engine.Local tests with W2.
+jobs:
+  engine:
+    name: Engine · windows-x64
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: inference/global.json
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: cli/go.mod
+          cache: false
+
+      - name: Install pinned ffmpeg and ffprobe
+        shell: pwsh
+        run: ./infra/scripts/windows/install-ffmpeg.ps1
+
+      - name: Publish win-x64
+        shell: bash
+        working-directory: inference
+        run: |
+          dotnet publish src/ReelBolt.Engine.Host/ReelBolt.Engine.Host.csproj -c Release -r win-x64 -o "$RUNNER_TEMP/engine"
+          echo "ENGINE_EXE=$RUNNER_TEMP\\engine\\reelbolt-engine.exe" >> "$GITHUB_ENV"
+
+      - name: Engine version
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $version = & $env:ENGINE_EXE version
+          if ($LASTEXITCODE -ne 0 -or -not $version) { throw "version exited $LASTEXITCODE" }
+          Write-Output "engine $version"
+
+      - name: Engine doctor
+        continue-on-error: true
+        shell: pwsh
+        run: ./infra/scripts/windows/smoke-doctor.ps1 -Engine $env:ENGINE_EXE -Ffmpeg $env:ENGINE_FFMPEG -Ffprobe $env:ENGINE_FFPROBE
+
+      - name: Engine serve handshake and bearer GET
+        continue-on-error: true
+        shell: pwsh
+        run: ./infra/scripts/windows/smoke-serve.ps1 -Engine $env:ENGINE_EXE -Root (Join-Path $env:RUNNER_TEMP 'serve-root')
+
+      - name: Engine mcp initialize and tools/list
+        continue-on-error: true
+        shell: pwsh
+        run: ./infra/scripts/windows/smoke-mcp.ps1 -Engine $env:ENGINE_EXE -Root (Join-Path $env:RUNNER_TEMP 'mcp-root')
+
+      - name: Restore tests
+        shell: bash
+        working-directory: inference
+        run: |
+          dotnet restore tests/ReelBolt.Engine.Core.Tests
+          dotnet restore tests/ReelBolt.Engine.Host.Tests
+          dotnet restore tests/ReelBolt.Engine.Local.Tests
+
+      - name: Tests · Engine.Core
+        shell: bash
+        working-directory: inference
+        run: >-
+          dotnet test tests/ReelBolt.Engine.Core.Tests -c Release --no-restore
+          --logger "trx;LogFileName=core.trx" --results-directory TestResults
+
+      - name: Tests · Engine.Host
+        continue-on-error: true
+        shell: bash
+        working-directory: inference
+        run: >-
+          dotnet test tests/ReelBolt.Engine.Host.Tests -c Release --no-restore
+          --logger "trx;LogFileName=host.trx" --results-directory TestResults
+
+      - name: Tests · Engine.Local
+        continue-on-error: true
+        shell: bash
+        working-directory: inference
+        run: >-
+          dotnet test tests/ReelBolt.Engine.Local.Tests -c Release --no-restore
+          --logger "trx;LogFileName=local.trx" --results-directory TestResults
+
+      - name: Go · cli engine package
+        shell: bash
+        working-directory: cli
+        run: go test ./internal/engine/...
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-windows-test-results
+          path: inference/TestResults/**
+          if-no-files-found: ignore

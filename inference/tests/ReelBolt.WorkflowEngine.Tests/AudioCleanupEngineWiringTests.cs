@@ -224,7 +224,7 @@ public sealed class AudioCleanupEngineWiringTests
     [Fact]
     public void AudioCleanup_depends_on_the_step_whose_output_it_cleans()
     {
-        WorkflowStep make = new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.VideoCompile, VideoCompileConfigJson = "{}" };
+        WorkflowStep make = new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.VideoCompile, PlanConfigJson = "{}" };
         WorkflowStep clean = Step(2, """{"target":"Wind","source":{"kind":"StepOutput","stepOrder":1}}""");
 
         WorkflowStepDependencyGraph.Build([make, clean]).DependsOn(2).Keys.Should().Contain(1);

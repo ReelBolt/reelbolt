@@ -108,7 +108,7 @@ public sealed record PublicVideoEnhanceRequest(
 public sealed record PublicObjectEffectRequest(
     string? ObjectDescription, string? Effect, string? FileName, double? Strength, bool? EverythingExceptObject, string? ConfirmationToken);
 
-/// <summary>Adds a picture or video over the film in a VideoCompile step of a workflow.</summary>
+/// <summary>Adds a picture or video over the film in the render plan step of a workflow.</summary>
 public sealed record PublicMediaOverlayRequest(
     Guid? MediaFileId, string? Form, string? Anchor, string? Size, double? StartSec, double? EndSec, int? Opacity,
     string? CardAudio, string? Audio, string? AudioLevel);

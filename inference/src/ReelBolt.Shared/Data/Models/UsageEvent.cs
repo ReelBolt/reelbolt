@@ -46,7 +46,19 @@ public enum UsageSource
     /// The text written for a finished video's social posts (<c>POST .../outputs/{id}/post-texts</c>), attributed to the
     /// project's organization, the project and the caller. Appended.
     /// </summary>
-    PostText
+    PostText,
+
+    /// <summary>
+    /// The decision-model calls of the tool-call guardrail screener, written only while the screener daily cap is
+    /// configured so the cap can count its own calls. Appended.
+    /// </summary>
+    GuardrailScreening,
+
+    /// <summary>
+    /// The decision-model calls of the input-span screener, tagged apart from <see cref="GuardrailScreening"/> so span
+    /// volume can never use up the tool-call budget. Written only while the screener daily cap is configured. Appended.
+    /// </summary>
+    GuardrailSpanScreening
 }
 
 /// <summary>
