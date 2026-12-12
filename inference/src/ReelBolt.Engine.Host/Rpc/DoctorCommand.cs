@@ -124,7 +124,9 @@ internal static class DoctorCommand
             var errors = ReadCappedAsync(process.StandardError, limit.Token);
             var text = await ReadCappedAsync(process.StandardOutput, limit.Token).ConfigureAwait(false);
             await errors.ConfigureAwait(false);
+            limit.Token.ThrowIfCancellationRequested();
             await process.WaitForExitAsync(limit.Token).ConfigureAwait(false);
+            limit.Token.ThrowIfCancellationRequested();
             return process.ExitCode == 0 ? text : null;
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or OperationCanceledException or IOException or InvalidDataException)
