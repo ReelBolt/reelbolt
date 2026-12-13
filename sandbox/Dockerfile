@@ -2,7 +2,7 @@
 # CI and release supply the repository root as the named build context `legal`
 # (`--build-context legal=.`), which replaces this stage; a plain `docker build` without it gets
 # placeholder files, and infra/scripts/check-image-publish-gate.sh rejects an image that has them.
-FROM alpine:3.24 AS legal
+FROM alpine:3.25 AS legal
 RUN for f in LICENSE THIRD_PARTY_NOTICES.md GPL-SOURCE-OFFER.md; do \
 	echo "PLACEHOLDER: build with --build-context legal=<repository root>" > "/$f"; done
 
@@ -248,7 +248,7 @@ ENTRYPOINT ["/app/sandbox-executor"]
 # PORT defaults to 8090 to match the upstream nginx already expects
 # (an operator file, UPSTREAM_RUNNER_GATEWAY).
 # ─────────────────────────────────────────────────────────────────────────────
-FROM alpine:3.24 AS runner-gateway
+FROM alpine:3.25 AS runner-gateway
 
 RUN apk add --no-cache ca-certificates wget && \
     addgroup -S reelbolt && adduser -S reelbolt -G reelbolt
@@ -272,7 +272,7 @@ ENTRYPOINT ["/app/runner-gateway"]
 # its own loopback metrics port, which is what the health check reads. The provider token is a
 # mounted file (HCLOUD_TOKEN_FILE), never an image or environment value.
 # ─────────────────────────────────────────────────────────────────────────────
-FROM alpine:3.24 AS pool-waker
+FROM alpine:3.25 AS pool-waker
 
 RUN apk add --no-cache ca-certificates wget && \
     addgroup -S -g 10001 poolwaker && adduser -S -u 10001 -G poolwaker poolwaker && \
@@ -319,7 +319,7 @@ CMD ["loop", "-listen", "127.0.0.1:9108"]
 # would buy nothing and break the socket's group ownership in every environment
 # that sets the socket up differently.
 # ─────────────────────────────────────────────────────────────────────────────
-FROM alpine:3.24 AS worker
+FROM alpine:3.25 AS worker
 
 # Exact Alpine ffmpeg build (infra/image-pins.env; tests keep the two equal).
 ARG FFMPEG_ALPINE_VERSION=8.1.4-r0
