@@ -1,7 +1,7 @@
 # Licence files every published image carries under /licenses/ (GPL-SOURCE-OFFER.md). CI and release
 # pass the repository root as the named build context `legal` (`--build-context legal=.`), which
 # replaces this stage; a plain build gets placeholders that infra/scripts/check-image-publish-gate.sh rejects.
-FROM alpine:3.24 AS legal
+FROM alpine:3.25 AS legal
 RUN for f in LICENSE THIRD_PARTY_NOTICES.md GPL-SOURCE-OFFER.md; do \
 	echo "PLACEHOLDER: build with --build-context legal=<repository root>" > "/$f"; done
 
@@ -28,7 +28,7 @@ COPY . .
 ARG VERSION=0.6.1
 RUN CGO_ENABLED=0 go build -mod=mod -ldflags="-s -w -X main.Version=${VERSION}" -o /app/reelbolt .
 
-FROM alpine:3.24
+FROM alpine:3.25
 COPY --from=legal /LICENSE /THIRD_PARTY_NOTICES.md /GPL-SOURCE-OFFER.md /licenses/
 RUN apk add --no-cache wget && \
     addgroup -S reelbolt && adduser -S reelbolt -G reelbolt && \
