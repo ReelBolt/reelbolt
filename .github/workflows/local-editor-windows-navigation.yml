@@ -229,7 +229,7 @@ jobs:
           node -e "setTimeout(() => {}, 2000)"
           powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$RUNNER_TEMP/windows.ps1")" > nav-out/windows.log 2>&1 || true
           alive=1
-          tasklist //FI "IMAGENAME eq desktop.exe" | grep -qi desktop.exe || alive=0
+          grep -qi desktop.exe <<<"$(tasklist //FI "IMAGENAME eq desktop.exe")" || alive=0
           taskkill //F //T //IM desktop.exe || true
           taskkill //F //T //PID "$WINDOW_PID" || true
           taskkill //F //T //PID "$SERVERS_PID" || true

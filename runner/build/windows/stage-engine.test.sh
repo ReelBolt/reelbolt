@@ -20,7 +20,7 @@ make_fonts "$work/e"
 (cd "$work" && sha256sum reelbolt-engine_1.2.3_win-x64.zip >reelbolt-engine_1.2.3_win-x64.zip.sha256)
 mkdir "$work/dist"
 
-stage() { sh "$here/stage-engine.sh" --version 1.2.3 --dist "$work/dist" --engine-zip "$work/reelbolt-engine_1.2.3_win-x64.zip" --ui "$work/ui" "$@" 2>&1; }
+stage() { sh "$here/stage-engine.sh" --version 1.2.3 --dist "$work/dist" --engine-zip "$work/reelbolt-engine_1.2.3_win-x64.zip" --ui "$work/ui" 2>&1; }
 
 expect_code() {
 	name=$1
