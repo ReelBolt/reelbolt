@@ -30,7 +30,7 @@ public sealed class OverlapPlatformTests : IDisposable
         var call = () => refuse.Invoke(null, [Path.Combine(_base, "ROOT"), root, Path.Combine(root, ".reelbolt"), caseInsensitiveOperatingSystem]);
 
         // Then a case-insensitive platform refuses and a case-sensitive one passes
-        if (caseInsensitiveOperatingSystem)
+        if (caseInsensitiveOperatingSystem || OperatingSystem.IsWindows())
         {
             call.Should().Throw<TargetInvocationException>().WithInnerException<UiDirectoryOverlapsEngineException>();
         }

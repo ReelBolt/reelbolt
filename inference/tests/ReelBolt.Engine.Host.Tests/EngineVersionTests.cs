@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using AwesomeAssertions;
 using ReelBolt.Engine.Host.Local;
+using ReelBolt.Engine.Host.Tests.Rpc;
 using Xunit;
 
 namespace ReelBolt.Engine.Host.Tests;
@@ -37,9 +38,7 @@ public sealed class EngineVersionTests
     [Fact]
     public async Task The_version_command_prints_the_current_version()
     {
-        var info = new ProcessStartInfo(Environment.ProcessPath!) { RedirectStandardOutput = true };
-        info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "reelbolt-engine.dll"));
-        info.ArgumentList.Add("version");
+        var info = EngineProcess.Info("version");
         using var process = Process.Start(info)!;
         var printed = await process.StandardOutput.ReadToEndAsync();
         await process.WaitForExitAsync();

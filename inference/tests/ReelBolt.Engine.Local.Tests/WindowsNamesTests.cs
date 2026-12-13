@@ -17,7 +17,7 @@ public sealed class WindowsNamesTests : IDisposable
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();
-        Directory.Delete(_root, recursive: true);
+        Directory.Delete(FixturePaths.Raw(_root), recursive: true);
     }
 
     public static TheoryData<string> Refused() =>
@@ -57,14 +57,17 @@ public sealed class WindowsNamesTests : IDisposable
 
     private static void WriteBoth(string folder, string maskName, string artifactName, byte[] mask, byte[] artifact)
     {
-        foreach (var name in new[] { maskName, artifactName })
+        foreach (var (name, bytes) in new[] { (maskName, mask), (artifactName, artifact) })
         {
-            var directory = Path.GetDirectoryName(Path.Combine(folder, name))!;
-            Directory.CreateDirectory(directory);
-        }
+            if (!FixturePaths.CanExist(name))
+            {
+                continue;
+            }
 
-        File.WriteAllBytes(Path.Combine(folder, maskName), mask);
-        File.WriteAllBytes(Path.Combine(folder, artifactName), artifact);
+            var raw = FixturePaths.Raw(Path.Combine(folder, name));
+            Directory.CreateDirectory(Path.GetDirectoryName(raw)!);
+            File.WriteAllBytes(raw, bytes);
+        }
     }
 
     private static void WriteManifest(string folder, string maskName, string artifactName, byte[] mask, byte[] artifact)
@@ -162,8 +165,9 @@ public sealed class WindowsNamesTests : IDisposable
         var store = new LocalStore(_root);
         var project = Path.Combine(_root, "trip");
         Directory.CreateDirectory(project);
-        File.WriteAllText(Path.Combine(project, name), "x");
+        File.WriteAllText(FixturePaths.Raw(Path.Combine(project, name)), "x");
         File.WriteAllText(Path.Combine(project, "ok.mp4"), "x");
+        Directory.EnumerateFileSystemEntries(FixturePaths.Raw(project)).Select(Path.GetFileName).Should().Contain(name);
 
         // When it is scanned
         var result = await new ProjectScanner(store, new StubProbe()).ScanProjectAsync(project);

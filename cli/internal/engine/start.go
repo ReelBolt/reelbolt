@@ -193,7 +193,7 @@ func RedactedTail(text string, limit int, secrets ...string) string {
 		}
 	}
 	var kept []string
-	for _, line := range strings.Split(text, "\n") {
+	for _, line := range splitLines(text) {
 		if strings.Contains(strings.ToLower(line), "token") {
 			continue
 		}
@@ -243,9 +243,13 @@ func Tail(root string, lines int) (string, error) {
 	if handshake, err := Read(root); err == nil {
 		token = handshake.Token
 	}
-	all := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	all := splitLines(strings.TrimRight(string(data), "\r\n"))
 	if lines > 0 && len(all) > lines {
 		all = all[len(all)-lines:]
 	}
 	return RedactedTail(strings.Join(all, "\n"), 1<<20, token), nil
+}
+
+func splitLines(text string) []string {
+	return strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 }

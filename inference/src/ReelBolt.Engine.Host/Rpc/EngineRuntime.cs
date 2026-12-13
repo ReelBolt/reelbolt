@@ -99,7 +99,7 @@ internal sealed class EngineRuntime : IDisposable
     {
         if (OperatingSystem.IsWindows())
         {
-            Directory.CreateDirectory(directory);
+            ReelBolt.Engine.Local.PrivateDirectory.CreateOwnerOnly(directory);
             return;
         }
 

@@ -91,7 +91,7 @@ public sealed class FootageWatcher
     private readonly TimeSpan _debounce;
     private readonly Action<string>? _log;
     private readonly SemaphoreSlim _signal = new(0, int.MaxValue);
-    private readonly HashSet<string> _pending = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _pending = new(WindowsPaths.HostComparer);
     private readonly object _gate = new();
     private bool _rescanAll;
     private bool _signaled;
@@ -108,6 +108,17 @@ public sealed class FootageWatcher
         _clock = clock;
         _debounce = debounce ?? TimeSpan.FromSeconds(1);
         _log = log;
+    }
+
+    internal int PendingFolderCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _pending.Count;
+            }
+        }
     }
 
     public const int MaxPendingFolders = 256;
@@ -157,7 +168,7 @@ public sealed class FootageWatcher
     private void OnChanged(string path)
     {
         var relative = Path.GetRelativePath(_root, Path.GetFullPath(path));
-        if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
+        if (WindowsPaths.LeavesRoot(relative))
         {
             return;
         }

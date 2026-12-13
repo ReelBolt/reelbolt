@@ -182,7 +182,7 @@ internal sealed partial class StaticEditor
     private string? Resolve(string path)
     {
         var real = ResolvedPath.TryOf(path);
-        if (real is null || (!string.Equals(real, _root, StringComparison.Ordinal) && !ResolvedPath.IsInside(_root, real)))
+        if (real is null || (!string.Equals(real, _root, WindowsPaths.HostComparison) && !ResolvedPath.IsInside(_root, real)))
         {
             return null;
         }

@@ -25,6 +25,7 @@ public static class LocalErrorCodes
     public const string FfprobeTimeout = "FFPROBE_TIMEOUT";
     public const string PathOutsideProject = "PATH_OUTSIDE_PROJECT";
     public const string NotRegularFile = "NOT_REGULAR_FILE";
+    public const string PathCaseDuplicate = "PATH_CASE_DUPLICATE";
     public const string ScanFailed = "SCAN_FAILED";
     public const string ProjectFolderRefused = "PROJECT_FOLDER_REFUSED";
     public const string SegmentationMaskUnverified = "SEGMENTATION_MASK_UNVERIFIED";

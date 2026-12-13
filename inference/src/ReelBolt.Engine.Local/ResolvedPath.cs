@@ -25,7 +25,7 @@ public static class ResolvedPath
     {
         try
         {
-            return Walk(path);
+            return OperatingSystem.IsWindows() ? RegularFile.WindowsResolvedPath(path) : Walk(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -48,17 +48,16 @@ public static class ResolvedPath
             return false;
         }
 
-        return realCandidate.StartsWith(realRoot.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, comparison);
+        return WindowsPaths.IsUnder(realRoot, realCandidate, comparison);
     }
 
     public static bool Same(string left, string right) => Same(left, right, Comparison);
 
     public static bool Same(string left, string right, StringComparison comparison) =>
         TryOf(left) is { } a && TryOf(right) is { } b
-        && string.Equals(a.TrimEnd(Path.DirectorySeparatorChar), b.TrimEnd(Path.DirectorySeparatorChar), comparison);
+        && WindowsPaths.IsSame(a, b, comparison);
 
-    private static StringComparison Comparison =>
-        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    private static StringComparison Comparison => WindowsPaths.HostComparison;
 
     private static string? Walk(string path)
     {

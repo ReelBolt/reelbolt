@@ -277,6 +277,23 @@ func TestRedactedTailDropsTokenLines(t *testing.T) {
 	}
 }
 
+func TestRedactedTailNormalisesWindowsLineEndings(t *testing.T) {
+	got := RedactedTail("a\r\n{\"token\":\"x\"}\r\nb\r\n", 100)
+	if got != "a\nb" {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestTailNormalisesWindowsLineEndings(t *testing.T) {
+	root := newRoot(t)
+	os.Mkdir(StateDir(root), 0o700)
+	os.WriteFile(LogPath(root), []byte("one\r\ntwo\r\nthree\r\n"), 0o600)
+	got, err := Tail(root, 2)
+	if err != nil || got != "two\nthree" {
+		t.Fatalf("%q %v", got, err)
+	}
+}
+
 func TestStartIsRefusedWhenTheLogIsALink(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX links")

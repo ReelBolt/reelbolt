@@ -29,9 +29,10 @@ internal static partial class HostPathRules
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (!string.IsNullOrEmpty(home))
         {
-            var normalizedHome = home.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (string.Equals(trimmed, normalizedHome, StringComparison.Ordinal)
-                || normalizedHome.StartsWith(trimmed + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            var normalizedHome = Comparable(field, home).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var comparableRoot = Comparable(field, trimmed).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (WindowsPaths.IsSame(comparableRoot, normalizedHome, WindowsPaths.HostComparison)
+                || WindowsPaths.IsUnder(comparableRoot, normalizedHome, WindowsPaths.HostComparison))
             {
                 throw Refuse(field, "must not be a home folder or a folder that contains one");
             }
@@ -53,7 +54,11 @@ internal static partial class HostPathRules
             throw Refuse(field, "must not be a symbolic link");
         }
 
-        if (!OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows())
+        {
+            RequireWindowsPrivateDirectory(field, trimmed);
+        }
+        else
         {
             if (OwnerOf(trimmed) is not { } owner || owner != Geteuid())
             {
@@ -94,7 +99,11 @@ internal static partial class HostPathRules
             throw Refuse(field, "must not be a symbolic link");
         }
 
-        if (!OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows())
+        {
+            RequireWindowsPrivateDirectory(field, trimmed);
+        }
+        else
         {
             if (OwnerOf(trimmed) is not { } owner || owner != Geteuid())
             {
@@ -122,6 +131,11 @@ internal static partial class HostPathRules
         if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(full) & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) == 0)
         {
             throw Refuse(field, "must be executable");
+        }
+
+        if (OperatingSystem.IsWindows() && !string.Equals(Path.GetExtension(full), ".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            throw Refuse(field, "must be an .exe program");
         }
 
         RequireTrusted(field, full);
@@ -173,6 +187,7 @@ internal static partial class HostPathRules
     {
         if (OperatingSystem.IsWindows())
         {
+            RequireWindowsTrusted(field, path, what);
             return;
         }
 
@@ -190,6 +205,53 @@ internal static partial class HostPathRules
         }
     }
 
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static AclSnapshot WindowsSnapshot(string field, string path, string what, out bool directory)
+    {
+        using var handle = WindowsNative.OpenByPath(Path.GetFullPath(path), WindowsNative.ReadAttributes | WindowsNative.ReadControl);
+        var facts = handle.IsInvalid ? null : WindowsNative.Facts(handle);
+        var snapshot = facts is null ? null : WindowsNative.Snapshot(handle);
+        if (facts is null || snapshot is null)
+        {
+            throw Refuse(field, $"{what}must have an owner and access list the engine can read");
+        }
+
+        if (facts.Value.IsReparsePoint)
+        {
+            throw Refuse(field, $"{what}must not be a symbolic link or junction");
+        }
+
+        directory = facts.Value.IsDirectory;
+        return snapshot;
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void RequireWindowsPrivateDirectory(string field, string path)
+    {
+        var snapshot = WindowsSnapshot(field, path, string.Empty, out _);
+        var principals = WindowsNative.CurrentPrincipals();
+        var details = WindowsAclRules.Describe(snapshot, principals);
+        if (!WindowsAclRules.IsUser(snapshot.OwnerSid, principals))
+        {
+            throw Refuse(field, $"must be owned by the user running the engine ({details})");
+        }
+
+        if (WindowsAclRules.PrivateRefusal(snapshot, principals) is { } why)
+        {
+            throw Refuse(field, $"must be private to the user running the engine ({why}; {details})");
+        }
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void RequireWindowsTrusted(string field, string path, string what)
+    {
+        var snapshot = WindowsSnapshot(field, path, what, out var directory);
+        if (WindowsAclRules.TrustedObjectRefusal(snapshot, WindowsNative.CurrentPrincipals(), directory) is { } reason)
+        {
+            throw Refuse(field, $"{what}{reason}");
+        }
+    }
+
     private static string Absolute(string field, string path)
     {
         if (string.IsNullOrWhiteSpace(path) || path.Contains('\0') || !Path.IsPathRooted(path))
@@ -197,8 +259,16 @@ internal static partial class HostPathRules
             throw Refuse(field, "must be an absolute path");
         }
 
-        return path;
+        if (WindowsPaths.HostRefusal(path) is { } refusal)
+        {
+            throw Refuse(field, $"must be a local drive path without devices, streams or reserved names ({refusal})");
+        }
+
+        return OperatingSystem.IsWindows() ? WindowsPaths.StripExtendedPrefix(path) : path;
     }
+
+    private static string Comparable(string field, string path) =>
+        !OperatingSystem.IsWindows() ? path : ResolvedPath.TryOf(path) ?? throw Refuse(field, "could not be resolved to its real path");
 
     private static bool IsRegularFile(string path)
     {
@@ -242,6 +312,8 @@ internal static partial class HostPathRules
     private static partial uint GeteuidNative();
 
     internal static readonly AsyncLocal<uint?> UserOverride = new();
+
+    internal static readonly AsyncLocal<string?> WindowsUserOverride = new();
 
     internal static uint Geteuid() => UserOverride.Value ?? GeteuidNative();
 }

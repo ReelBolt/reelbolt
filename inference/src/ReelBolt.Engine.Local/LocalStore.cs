@@ -230,7 +230,7 @@ public sealed class LocalStore
     {
         if (OperatingSystem.IsWindows())
         {
-            Directory.CreateDirectory(path);
+            PrivateDirectory.CreateOwnerOnly(path);
             return;
         }
 

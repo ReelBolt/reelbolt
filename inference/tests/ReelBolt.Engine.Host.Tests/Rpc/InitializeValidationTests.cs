@@ -44,43 +44,41 @@ public sealed class InitializeValidationTests
         ShouldRefuse(await InitializeWith("scratchRoot", RpcFixtures.FontFile), "scratchRoot");
     }
 
-    [UnixOnlyFact]
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    [Fact]
     public async Task A_scratch_root_others_can_write_to_is_refused()
     {
         var directory = RpcFixtures.NewDirectory();
-        File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.OtherWrite);
+        PlatformFiles.AllowOthersToWrite(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.OtherWrite);
 
         ShouldRefuse(await InitializeWith("scratchRoot", directory), "scratchRoot");
     }
 
-    [UnixOnlyFact]
+    [Fact]
     public async Task A_scratch_root_owned_by_someone_else_is_refused()
     {
-        HostPathRules.UserOverride.Value = HostPathRules.Geteuid() + 1;
-        try
-        {
-            ShouldRefuse(await InitializeWith("scratchRoot", RpcFixtures.NewScratchRoot()), "scratchRoot");
-        }
-        finally
-        {
-            HostPathRules.UserOverride.Value = null;
-        }
+        using var anotherUser = PlatformFiles.PretendToBeAnotherUser();
+
+        ShouldRefuse(await InitializeWith("scratchRoot", RpcFixtures.NewScratchRoot()), "scratchRoot");
     }
 
-    [UnixOnlyFact]
+    [Fact]
     public async Task A_scratch_root_that_is_a_symbolic_link_is_refused()
     {
         var link = Path.Combine(RpcFixtures.NewDirectory(), "link");
-        Directory.CreateSymbolicLink(link, RpcFixtures.ScratchRoot);
+        PlatformFiles.CreateDirectoryLink(link, RpcFixtures.ScratchRoot);
 
         ShouldRefuse(await InitializeWith("scratchRoot", link), "scratchRoot");
     }
 
-    [UnixOnlyFact]
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    [Fact]
     public async Task A_tool_that_is_not_executable_is_refused()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            await A_tool_that_is_not_an_exe_program_is_refused_on_windows();
+            return;
+        }
+
         var file = Path.Combine(RpcFixtures.NewDirectory(), "ffmpeg");
         File.WriteAllText(file, "#!/bin/sh\n");
         File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
@@ -88,7 +86,21 @@ public sealed class InitializeValidationTests
         ShouldRefuse(await InitializeWith("ffmpegPath", file), "ffmpegPath");
     }
 
-    [UnixOnlyFact]
+    private static async Task A_tool_that_is_not_an_exe_program_is_refused_on_windows()
+    {
+        foreach (var name in new[] { "ffmpeg", "ffmpeg.cmd", "ffmpeg.bat", "ffmpeg.ps1", "ffmpeg.txt", "ffmpeg.exe.txt" })
+        {
+            var file = Path.Combine(RpcFixtures.NewScratchRoot(), name);
+            File.WriteAllText(file, "MZ");
+
+            var response = await InitializeWith("ffmpegPath", file);
+
+            ShouldRefuse(response, "ffmpegPath");
+            response["error"]!["data"]!["reason"]!.GetValue<string>().Should().Be("must be an .exe program");
+        }
+    }
+
+    [Fact]
     public async Task A_tool_that_is_a_directory_is_refused()
     {
         ShouldRefuse(await InitializeWith("ffprobePath", RpcFixtures.FontsDir), "ffprobePath");
@@ -109,35 +121,68 @@ public sealed class InitializeValidationTests
         capabilities.Should().Contain("callback.insert.resolve");
     }
 
-    [UnixOnlyFact]
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    [Fact]
     public async Task A_tool_others_can_write_to_or_in_a_folder_others_can_write_to_is_refused()
     {
-        var writableTool = Path.Combine(RpcFixtures.NewScratchRoot(), "ffmpeg");
+        var writableTool = Path.Combine(RpcFixtures.NewScratchRoot(), PlatformFiles.ToolName("ffmpeg"));
         File.WriteAllText(writableTool, "#!/bin/sh\n");
-        File.SetUnixFileMode(writableTool, (UnixFileMode)0x1ED | UnixFileMode.OtherWrite);
+        PlatformFiles.AllowOthersToWrite(writableTool, (UnixFileMode)0x1ED | UnixFileMode.OtherWrite);
         var openFolder = RpcFixtures.NewDirectory();
-        File.SetUnixFileMode(openFolder, (UnixFileMode)0x1FF);
-        var toolInOpenFolder = Path.Combine(openFolder, "ffprobe");
+        PlatformFiles.AllowOthersToWrite(openFolder, (UnixFileMode)0x1FF);
+        var toolInOpenFolder = Path.Combine(openFolder, PlatformFiles.ToolName("ffprobe"));
         File.WriteAllText(toolInOpenFolder, "#!/bin/sh\n");
-        File.SetUnixFileMode(toolInOpenFolder, (UnixFileMode)0x1ED);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(toolInOpenFolder, (UnixFileMode)0x1ED);
+        }
 
         ShouldRefuse(await InitializeWith("ffmpegPath", writableTool), "ffmpegPath");
         ShouldRefuse(await InitializeWith("ffprobePath", toolInOpenFolder), "ffprobePath");
     }
 
-    [UnixOnlyFact]
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    [Fact]
     public async Task A_font_or_font_folder_others_can_write_to_is_refused()
     {
         var fonts = RpcFixtures.NewDirectory();
         var font = Path.Combine(fonts, "a.ttf");
         File.WriteAllText(font, "font");
-        File.SetUnixFileMode(font, (UnixFileMode)0x1B4 | UnixFileMode.OtherWrite);
+        PlatformFiles.AllowOthersToWrite(font, (UnixFileMode)0x1B4 | UnixFileMode.OtherWrite);
         var writableFolder = RpcFixtures.NewDirectory();
-        File.SetUnixFileMode(writableFolder, (UnixFileMode)0x1FF);
+        PlatformFiles.AllowOthersToWrite(writableFolder, (UnixFileMode)0x1FF);
 
         ShouldRefuse(await InitializeWith("fontFile", font), "fontFile");
         ShouldRefuse(await InitializeWith("captionFontsDir", writableFolder), "captionFontsDir");
+    }
+
+    [WindowsOnlyFact]
+    public async Task A_tool_that_is_a_link_is_refused_on_windows()
+    {
+        var real = Path.Combine(RpcFixtures.NewDirectory(), "ffmpeg.exe");
+        File.WriteAllText(real, "MZ");
+        var link = Path.Combine(RpcFixtures.NewDirectory(), "ffmpeg.exe");
+        PlatformFiles.CreateFileLink(link, real);
+
+        ShouldRefuse(await InitializeWith("ffmpegPath", link), "ffmpegPath");
+    }
+
+    [WindowsOnlyFact]
+    public async Task A_tool_a_scratch_root_or_a_fonts_folder_on_a_network_share_or_a_device_path_is_refused()
+    {
+        foreach (var field in new[] { "ffmpegPath", "ffprobePath", "fontFile", "captionFontsDir", "scratchRoot" })
+        {
+            ShouldRefuse(await InitializeWith(field, @"\\server\share\x"), field);
+            ShouldRefuse(await InitializeWith(field, @"\\.\C:\x"), field);
+        }
+    }
+
+    [WindowsOnlyFact]
+    public async Task A_tool_in_a_folder_where_others_may_create_files_is_refused_on_windows()
+    {
+        var folder = RpcFixtures.NewDirectory();
+        PlatformFiles.AllowOthersToCreateOnly(folder, UnixFileMode.None);
+        var tool = Path.Combine(folder, "ffmpeg.exe");
+        File.WriteAllText(tool, "MZ");
+
+        ShouldRefuse(await InitializeWith("ffmpegPath", tool), "ffmpegPath");
     }
 }

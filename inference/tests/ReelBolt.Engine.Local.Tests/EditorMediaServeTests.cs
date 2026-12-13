@@ -713,7 +713,7 @@ public sealed class EditorMediaServeTests : IAsyncLifetime
         folder.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
-    [ToolFact("mkfifo")]
+    [FifoFact]
     public async Task A_fifo_in_place_of_a_file_is_404_not_regular_file_and_never_blocks()
     {
         var path = Path.Combine(_root, "trip", "clip1.mp4");

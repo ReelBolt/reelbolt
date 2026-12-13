@@ -32,9 +32,6 @@ public static partial class RegularFile
     private const int WindowsVolumeOffset = 28;
     private const int WindowsIndexHighOffset = 44;
     private const int WindowsIndexLowOffset = 48;
-    private const uint WindowsShareAll = 7;
-    private const uint WindowsOpenExisting = 3;
-    private const uint WindowsBackupSemantics = 0x02000000;
     private const int LinuxNonBlock = 0x800;
     private const int LinuxNoFollowGeneric = 0x20000;
     private const int LinuxNoFollowArmPowerPc = 0x8000;
@@ -52,7 +49,7 @@ public static partial class RegularFile
         {
             if (OperatingSystem.IsWindows())
             {
-                return Is(path) ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read) : null;
+                return WindowsOpenRead(path);
             }
 
             if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
@@ -98,6 +95,11 @@ public static partial class RegularFile
     /// <summary>The device, inode, ctime, mtime and size of an opened file; null where the platform gives no change time, so nothing may be cached across validations.</summary>
     public static FileIdentity? IdentityOf(FileStream stream)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            return WindowsIdentityOf(stream);
+        }
+
         if (!OperatingSystem.IsLinux())
         {
             return null;
@@ -151,7 +153,7 @@ public static partial class RegularFile
 
             if (OperatingSystem.IsWindows())
             {
-                return WindowsFileInformation(handle.DangerousGetHandle(), buffer) ? BitConverter.ToUInt32(buffer, WindowsLinkOffset) : null;
+                return WindowsFileInformation(handle, buffer) ? BitConverter.ToUInt32(buffer, WindowsLinkOffset) : null;
             }
 
             return null;
@@ -176,7 +178,7 @@ public static partial class RegularFile
             }
 
             var identity = PathIdentity(real);
-            return identity is null && !OperatingSystem.IsWindows() ? null : new FolderAnchor(real, identity);
+            return identity is null ? null : new FolderAnchor(real, identity);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -195,8 +197,8 @@ public static partial class RegularFile
                 return false;
             }
 
-            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            if (!real.StartsWith(anchor.RealPath.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, comparison))
+            var comparison = WindowsPaths.HostComparison;
+            if (!WindowsPaths.IsUnder(anchor.RealPath, real, comparison))
             {
                 return false;
             }
@@ -220,7 +222,7 @@ public static partial class RegularFile
         var buffer = new byte[512];
         if (OperatingSystem.IsWindows())
         {
-            return WindowsFolderIdentity(path, buffer);
+            return WindowsFolderIdentity(path);
         }
 
         if (OperatingSystem.IsLinux())
@@ -235,19 +237,6 @@ public static partial class RegularFile
         }
 
         return null;
-    }
-
-    private static (ulong Device, ulong Inode)? WindowsFolderIdentity(string path, byte[] buffer)
-    {
-        var raw = WindowsCreateFile(path, 0, WindowsShareAll, IntPtr.Zero, WindowsOpenExisting, WindowsBackupSemantics, IntPtr.Zero);
-        using var handle = new Microsoft.Win32.SafeHandles.SafeFileHandle(raw, ownsHandle: true);
-        if (handle.IsInvalid || !WindowsFileInformation(handle.DangerousGetHandle(), buffer))
-        {
-            return null;
-        }
-
-        var index = ((ulong)BitConverter.ToUInt32(buffer, WindowsIndexHighOffset) << 32) | BitConverter.ToUInt32(buffer, WindowsIndexLowOffset);
-        return (BitConverter.ToUInt32(buffer, WindowsVolumeOffset), index);
     }
 
     private static (ulong Device, ulong Inode)? DescriptorIdentity(int descriptor)
@@ -276,9 +265,7 @@ public static partial class RegularFile
 
         if (OperatingSystem.IsWindows())
         {
-            var buffer = new byte[2048];
-            var length = WindowsFinalPath(handle.DangerousGetHandle(), buffer, 1024, 0);
-            return length is > 0 and < 1024 ? StripWindowsPrefix(System.Text.Encoding.Unicode.GetString(buffer, 0, length * 2)) : null;
+            return WindowsFinalPath(handle);
         }
 
         return null;
@@ -288,8 +275,7 @@ public static partial class RegularFile
     {
         if (OperatingSystem.IsWindows())
         {
-            var full = Path.GetFullPath(folder);
-            return StripWindowsPrefix(Directory.ResolveLinkTarget(full, returnFinalTarget: true)?.FullName ?? full);
+            return WindowsResolvedPath(folder, mustExist: true) is { } resolved && WindowsPaths.Classify(resolved) == WindowsPathKind.DriveAbsolute ? resolved : null;
         }
 
         var pointer = OperatingSystem.IsMacOS() ? DarwinRealPath(folder, IntPtr.Zero) : UnixRealPath(folder, IntPtr.Zero);
@@ -314,11 +300,6 @@ public static partial class RegularFile
             }
         }
     }
-
-    private static string StripWindowsPrefix(string path) =>
-        path.StartsWith(@"\\?\UNC\", StringComparison.Ordinal) ? @"\\" + path[8..]
-        : path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path[4..]
-        : path;
 
     /// <summary>The open flags (no-follow, non-blocking, close-on-exec) of the Linux ABI for an architecture; null for an architecture whose values are not known, which refuses the open.</summary>
     internal static int? LinuxOpenFlags(Architecture architecture) => architecture switch
@@ -349,7 +330,7 @@ public static partial class RegularFile
     {
         if (OperatingSystem.IsWindows())
         {
-            return true;
+            return WindowsIsPlainDiskFile(path);
         }
 
         var buffer = new byte[512];
@@ -398,16 +379,6 @@ public static partial class RegularFile
 
     [LibraryImport("libc", EntryPoint = "free")]
     private static partial void UnixFree(IntPtr pointer);
-
-    [LibraryImport("kernel32", EntryPoint = "GetFinalPathNameByHandleW")]
-    private static partial int WindowsFinalPath(IntPtr handle, byte[] path, int size, int flags);
-
-    [LibraryImport("kernel32", EntryPoint = "CreateFileW", StringMarshalling = StringMarshalling.Utf16)]
-    private static partial IntPtr WindowsCreateFile(string path, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
-
-    [LibraryImport("kernel32", EntryPoint = "GetFileInformationByHandle")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool WindowsFileInformation(IntPtr handle, byte[] information);
 
     [LibraryImport("libSystem", EntryPoint = "fstat")]
     private static partial int DarwinFstat(int descriptor, byte[] buffer);

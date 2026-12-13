@@ -28,7 +28,7 @@ public sealed class MediaMethodTests
         ErrorCode(response).Should().Be("ENGINE_NOT_INITIALIZED");
     }
 
-    [UnixOnlyFact]
+    [Fact]
     public async Task A_path_that_is_not_a_plain_absolute_file_is_refused()
     {
         await using var harness = await Initialized();
@@ -36,13 +36,22 @@ public sealed class MediaMethodTests
         var target = Path.Combine(directory, "real.bin");
         File.WriteAllText(target, "x");
         var link = Path.Combine(directory, "link.mp4");
-        File.CreateSymbolicLink(link, target);
+        PlatformFiles.CreateFileLink(link, target);
         var loopA = Path.Combine(directory, "loop-a");
         var loopB = Path.Combine(directory, "loop-b");
-        File.CreateSymbolicLink(loopA, loopB);
-        File.CreateSymbolicLink(loopB, loopA);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.CreateSymbolicLink(loopA, loopB);
+            File.CreateSymbolicLink(loopB, loopA);
+        }
 
-        foreach (var path in new[] { "relative/clip.mp4", directory, link, loopA, "/dev/null", Path.Combine(directory, "missing.mp4") })
+        var refused = new List<string> { "relative/clip.mp4", directory, link, "/dev/null", Path.Combine(directory, "missing.mp4") };
+        if (!OperatingSystem.IsWindows())
+        {
+            refused.Add(loopA);
+        }
+
+        foreach (var path in refused)
         {
             foreach (var method in new[] { "media.probe", "analysis.run" })
             {

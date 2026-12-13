@@ -404,7 +404,7 @@ public sealed class HardeningTests : IDisposable
         store.AnalysisKeys(current.Sha256).Should().NotBeEmpty();
     }
 
-    [ToolFact("mkfifo")]
+    [FifoFact]
     public async Task A_fifo_is_never_opened_by_the_indexer_and_the_indexer_finishes()
     {
         // Given a regular file that is replaced by a FIFO after the scan, and a FIFO that was there from the start

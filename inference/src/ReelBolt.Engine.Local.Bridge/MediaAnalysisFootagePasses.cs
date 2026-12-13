@@ -143,7 +143,7 @@ internal sealed class ScratchLink : IDisposable
             CreatePrivate(root);
             CreatePrivate(directory);
             var link = System.IO.Path.Combine(directory, System.IO.Path.GetFileName(source));
-            File.CreateSymbolicLink(link, System.IO.Path.GetFullPath(source));
+            ScratchSource.Place(source, link);
             return new ScratchLink(link, directory);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
@@ -159,7 +159,7 @@ internal sealed class ScratchLink : IDisposable
     {
         if (OperatingSystem.IsWindows())
         {
-            Directory.CreateDirectory(directory);
+            PrivateDirectory.CreateOwnerOnly(directory);
         }
         else
         {

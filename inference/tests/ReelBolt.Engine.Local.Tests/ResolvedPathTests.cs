@@ -37,13 +37,13 @@ public sealed class ResolvedPathTests : IDisposable
         var f = Path.Combine(_base, "inside", "f.mp4");
         File.CreateSymbolicLink(f, Path.Combine("x", "..", "secret.mp4"));
 
-        // Then f lands on the file beside the outside folder and is outside
-        ResolvedPath.TryOf(f).Should().Be(ResolvedPath.TryOf(Path.Combine(_base, "secret.mp4")));
+        // Then f lands on the file beside the outside folder and is outside; Windows collapses .. as text, so there it cannot resolve at all
+        ResolvedPath.TryOf(f).Should().Be(OperatingSystem.IsWindows() ? null : ResolvedPath.TryOf(Path.Combine(_base, "secret.mp4")));
         ResolvedPath.IsInside(Path.Combine(_base, "inside"), f).Should().BeFalse();
         ResolvedPath.IsInside(Path.Combine(_base, "inside"), Path.Combine(_base, "inside", "x", "..", "f.mp4")).Should().BeFalse();
     }
 
-    [SymlinkTheory]
+    [NonWindowsSymlinkTheory]
     [InlineData(31, true)]
     [InlineData(32, true)]
     [InlineData(33, true)]
@@ -75,6 +75,22 @@ public sealed class ResolvedPathTests : IDisposable
         ResolvedPath.TryOf(a).Should().BeNull();
         ResolvedPath.IsInside(Path.Combine(_base, "inside"), a).Should().BeFalse();
         ResolvedPath.Same(a, b).Should().BeFalse();
+    }
+
+    [WindowsSymlinkTheory]
+    [InlineData(3, true)]
+    [InlineData(41, true)]
+    [InlineData(70, false)]
+    public void Windows_resolves_chains_up_to_its_own_reparse_limit_and_fails_closed_above_it(int links, bool resolves)
+    {
+        // Given a chain of that many links to a file inside
+        var real = Path.Combine(_base, "inside", "real.mp4");
+        File.WriteAllText(real, "x");
+        var last = Chain(real, links);
+
+        // Then it resolves inside up to the operating system limit and is unresolvable, so outside, above it
+        ResolvedPath.IsInside(Path.Combine(_base, "inside"), last).Should().Be(resolves);
+        (ResolvedPath.TryOf(last) is not null).Should().Be(resolves);
     }
 
     private string Chain(string target, int links)

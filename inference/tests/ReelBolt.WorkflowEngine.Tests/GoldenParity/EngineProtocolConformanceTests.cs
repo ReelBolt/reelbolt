@@ -33,21 +33,25 @@ namespace ReelBolt.WorkflowEngine.Tests;
 public sealed class EngineProtocolConformanceTests(GoldenParityTestEnvironment environment)
 {
     [FfmpegToolsFact]
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public async Task Every_golden_parity_render_has_the_same_argv_and_output_hash_through_the_binary()
     {
         string? dll = EngineProcess.LocateHostDll();
-        Assert.True(dll is not null && File.Exists(dll), "the engine host was not built next to the tests: build ReelBolt.sln first");
+        bool published = Environment.GetEnvironmentVariable(EngineProcess.PublishedEngineVariable) is { Length: > 0 } exe && File.Exists(exe);
+        Assert.True(published || (dll is not null && File.Exists(dll)), "the engine host was not built next to the tests: build ReelBolt.sln first");
 
         string root = Directory.CreateTempSubdirectory("engine-conformance-").FullName;
-        File.SetUnixFileMode(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         try
         {
             string fonts = Directory.CreateDirectory(Path.Combine(root, "fonts")).FullName;
-            File.SetUnixFileMode(fonts, (UnixFileMode)0x1ED);
             string font = Path.Combine(fonts, "a.ttf");
             File.WriteAllText(font, "font");
-            File.SetUnixFileMode(font, (UnixFileMode)0x1A4);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(fonts, (UnixFileMode)0x1ED);
+                File.SetUnixFileMode(font, (UnixFileMode)0x1A4);
+            }
 
             string workingDirectory = Path.Combine(root, "golden");
             string measurements = Path.Combine(root, "measurements.json");
@@ -74,6 +78,28 @@ public sealed class EngineProtocolConformanceTests(GoldenParityTestEnvironment e
                 "these are exactly the renders the golden harness sends through the timeline render path; a new golden case must be added here on purpose");
             inProcess.Renders.Should().OnlyContain(r => r.Invocations.Count > 0);
             viaBinary.Renders.Count.Should().Be(inProcess.Renders.Count);
+            string ffmpegVersion = FfmpegVersionLine(environment.FfmpegPath);
+            if (Environment.GetEnvironmentVariable(RecordVariable) is { Length: > 0 } recordPath)
+            {
+                File.WriteAllText(recordPath, JsonSerializer.Serialize(
+                    new LinuxRecording(ffmpegVersion, inProcess.Renders.Select(r => new LinuxRender(r.DocumentId, r.Sha256, Normalise(r.Invocations, r.OutputPath, null))).ToList()),
+                    new JsonSerializerOptions { WriteIndented = true }));
+            }
+
+            LinuxRecording recorded = JsonSerializer.Deserialize<LinuxRecording>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "engine-conformance.linux.json")))!;
+            recorded.Renders.Count.Should().Be(inProcess.Renders.Count, "the committed Linux recording must list every render the harness sends");
+            for (int i = 0; i < viaBinary.Renders.Count; i++)
+            {
+                RecordedRender actual = viaBinary.Renders[i];
+                LinuxRender linux = recorded.Renders[i];
+                actual.DocumentId.Should().Be(linux.DocumentId, $"render {i} against the Linux recording");
+                Normalise(actual.Invocations, actual.OutputPath, engine).Should().Equal(linux.Argv, $"argv of render {i} against the Linux recording");
+                if (ffmpegVersion == recorded.FfmpegVersion)
+                {
+                    actual.Sha256.Should().Be(linux.Sha256, $"output hash of render {i} against the Linux recording, same ffmpeg build");
+                }
+            }
+
             for (int i = 0; i < inProcess.Renders.Count; i++)
             {
                 RecordedRender expected = inProcess.Renders[i];
@@ -85,7 +111,7 @@ public sealed class EngineProtocolConformanceTests(GoldenParityTestEnvironment e
         }
         finally
         {
-            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+            try { Directory.Delete(root, recursive: true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }
 
@@ -95,13 +121,33 @@ public sealed class EngineProtocolConformanceTests(GoldenParityTestEnvironment e
         foreach (IReadOnlyList<string> argv in invocations)
         {
             string line = string.Join('\u001f', argv).Replace(outputPath, "$OUT", StringComparison.Ordinal);
-            line = System.Text.RegularExpressions.Regex.Replace(line, @"[^\u001f]*/timeline-render-scratch/work", "$SCRATCH");
+            line = System.Text.RegularExpressions.Regex.Replace(line, @"[^\u001f]*[/\\]timeline-render-scratch[/\\]work", "$SCRATCH");
+            line = System.Text.RegularExpressions.Regex.Replace(line, @"[^\u001f]*[/\\]golden[/\\]fixture[/\\]", "$FIXTURE/");
             if (engine is not null)
-                line = System.Text.RegularExpressions.Regex.Replace(line, System.Text.RegularExpressions.Regex.Escape(engine.ScratchRoot) + @"/work/render-[0-9a-f]{32}", "$SCRATCH");
+            {
+                string root = OperatingSystem.IsWindows() ? @"[^\u001f]*" : System.Text.RegularExpressions.Regex.Escape(engine.ScratchRoot);
+                line = System.Text.RegularExpressions.Regex.Replace(line, root + @"[/\\]work[/\\]render-[0-9a-f]{32}", "$SCRATCH");
+            }
+            line = System.Text.RegularExpressions.Regex.Replace(line, @"\$(SCRATCH|FIXTURE)[/\\][^\u001f]*", m => m.Value.Replace('\\', '/'));
+            line = System.Text.RegularExpressions.Regex.Replace(line, @"region-(\d{4})-[0-9a-f]{16}", "region-$1-$HASH");
             lines.Add(line);
         }
 
         return lines;
+    }
+
+    private const string RecordVariable = "REELBOLT_RECORD_ENGINE_CONFORMANCE";
+
+    private sealed record LinuxRender(Guid DocumentId, string Sha256, List<string> Argv);
+
+    private sealed record LinuxRecording(string FfmpegVersion, List<LinuxRender> Renders);
+
+    private static string FfmpegVersionLine(string ffmpegPath)
+    {
+        using Process process = Process.Start(new ProcessStartInfo(ffmpegPath, "-version") { RedirectStandardOutput = true, UseShellExecute = false })!;
+        string first = process.StandardOutput.ReadLine() ?? string.Empty;
+        process.WaitForExit();
+        return first.Split(" Copyright", 2)[0];
     }
 
     private sealed record RecordedRender(Guid DocumentId, string OutputPath, IReadOnlyList<IReadOnlyList<string>> Invocations, string Sha256);
@@ -171,6 +217,51 @@ public sealed class EngineProtocolConformanceTests(GoldenParityTestEnvironment e
 
         public string OutputRoot { get; }
 
+        public static string DotnetHost()
+        {
+            string? current = Environment.ProcessPath;
+            if (current is not null && string.Equals(Path.GetFileNameWithoutExtension(current), "dotnet", StringComparison.OrdinalIgnoreCase))
+                return current;
+
+            string? fromCli = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
+            if (!string.IsNullOrEmpty(fromCli) && File.Exists(fromCli))
+                return fromCli;
+
+            string runtimeDirectory = System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string installRoot = Path.GetFullPath(Path.Combine(runtimeDirectory, "..", "..", ".."));
+            string executable = Path.Combine(installRoot, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
+            return File.Exists(executable) ? executable : throw new FileNotFoundException("the dotnet host was not found", executable);
+        }
+
+        public const string PublishedEngineVariable = "REELBOLT_ENGINE_EXE";
+
+        public static string CreatePrivateDirectory(string path)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                System.Security.Principal.SecurityIdentifier user = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+                System.Security.AccessControl.DirectorySecurity security = new();
+                security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+                foreach (System.Security.Principal.SecurityIdentifier principal in new[] { user, new("S-1-5-18"), new("S-1-5-32-544") })
+                {
+                    security.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(
+                        principal,
+                        System.Security.AccessControl.FileSystemRights.FullControl,
+                        System.Security.AccessControl.InheritanceFlags.ContainerInherit | System.Security.AccessControl.InheritanceFlags.ObjectInherit,
+                        System.Security.AccessControl.PropagationFlags.None,
+                        System.Security.AccessControl.AccessControlType.Allow));
+                }
+
+                DirectoryInfo info = new(path);
+                info.Create(security);
+                return info.FullName;
+            }
+
+            string created = Directory.CreateDirectory(path).FullName;
+            File.SetUnixFileMode(created, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            return created;
+        }
+
         public static string? LocateHostDll()
         {
             string? dir = AppContext.BaseDirectory;
@@ -181,15 +272,20 @@ public sealed class EngineProtocolConformanceTests(GoldenParityTestEnvironment e
             return Path.Combine(dir, "inference", "src", "ReelBolt.Engine.Host", "bin", configuration, "net10.0", "reelbolt-engine.dll");
         }
 
-        [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
         public static async Task<EngineProcess> StartAsync(string dll, string root, string font, string fontsDir, string ffmpeg, string ffprobe)
         {
-            string scratch = Directory.CreateDirectory(Path.Combine(root, "scratch")).FullName;
-            string outputs = Directory.CreateDirectory(Path.Combine(root, "outputs")).FullName;
-            File.SetUnixFileMode(scratch, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            File.SetUnixFileMode(outputs, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            ProcessStartInfo info = new(Environment.ProcessPath!) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
-            info.ArgumentList.Add(dll);
+            string scratch = CreatePrivateDirectory(Path.Combine(root, "scratch"));
+            string outputs = CreatePrivateDirectory(Path.Combine(root, "outputs"));
+            string? publishedExecutable = Environment.GetEnvironmentVariable(PublishedEngineVariable);
+            ProcessStartInfo info = publishedExecutable is { Length: > 0 } ? new(publishedExecutable) : new(DotnetHost());
+            info.RedirectStandardInput = true;
+            info.RedirectStandardOutput = true;
+            info.RedirectStandardError = true;
+            if (publishedExecutable is not { Length: > 0 })
+            {
+                info.ArgumentList.Add(dll);
+            }
+
             info.ArgumentList.Add("rpc");
             Process process = Process.Start(info)!;
             _ = process.StandardError.ReadToEndAsync();

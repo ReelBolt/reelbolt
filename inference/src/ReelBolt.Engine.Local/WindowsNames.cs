@@ -21,8 +21,14 @@ public static class WindowsNames
             return false;
         }
 
+        return !IsReservedDevice(part);
+    }
+
+    /// <summary>True for a device name such as CON, NUL, COM1 or LPT1, alone or followed by an extension, which Windows opens as a device and not as a file.</summary>
+    public static bool IsReservedDevice(string part)
+    {
         var dot = part.IndexOf('.');
         var stem = (dot < 0 ? part : part[..dot]).TrimEnd(' ');
-        return !Devices.Contains(stem);
+        return Devices.Contains(stem);
     }
 }

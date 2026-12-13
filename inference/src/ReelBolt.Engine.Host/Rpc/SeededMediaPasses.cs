@@ -108,7 +108,7 @@ internal sealed class SeededMediaPasses(EngineRuntime runtime)
     private static string LinkInto(VideoScratchSpace scratch, string path)
     {
         string link = scratch.GetPath("source" + Path.GetExtension(path));
-        File.CreateSymbolicLink(link, Path.GetFullPath(path));
+        ReelBolt.Engine.Local.ScratchSource.Place(path, link);
         return link;
     }
 

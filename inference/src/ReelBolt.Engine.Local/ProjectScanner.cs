@@ -72,7 +72,7 @@ public sealed class ProjectScanner
         var existing = _store.ListFiles(project.Id).ToDictionary(f => f.RelPath, StringComparer.Ordinal);
         var refused = new List<RefusedPath>();
         var discovered = new List<string>();
-        Enumerate(folder, folder, refused, discovered);
+        Enumerate(folder, folder, refused, discovered, WindowsPaths.HostIsCaseInsensitive);
 
         var seen = new HashSet<string>(discovered, StringComparer.Ordinal);
         var orphans = existing.Values.Where(f => !seen.Contains(f.RelPath)).ToList();
@@ -176,14 +176,32 @@ public sealed class ProjectScanner
         return new FileRecord(id, projectId, rel, size, mtime, sha, kind, probeJson, state, DateTimeOffset.UtcNow);
     }
 
-    private static void Enumerate(string projectFolder, string directory, List<RefusedPath> refused, List<string> discovered)
+    internal static bool IsOpaqueReparsePoint(string? linkTarget, FileAttributes attributes) =>
+        linkTarget is null && attributes.HasFlag(FileAttributes.ReparsePoint);
+
+    internal static HashSet<string> CaseDuplicates(IEnumerable<string> orderedNames)
+    {
+        var groups = orderedNames.GroupBy(name => name, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1);
+        return new HashSet<string>(groups.SelectMany(group => group), StringComparer.Ordinal);
+    }
+
+    internal static void Enumerate(string projectFolder, string directory, List<RefusedPath> refused, List<string> discovered, bool caseInsensitive)
     {
         var root = new DirectoryInfo(directory);
-        foreach (var entry in root.EnumerateFileSystemInfos().OrderBy(e => e.Name, StringComparer.Ordinal))
+        var entries = root.EnumerateFileSystemInfos().OrderBy(e => e.Name, StringComparer.Ordinal).ToList();
+        var duplicates = caseInsensitive ? CaseDuplicates(entries.Where(e => !e.Name.StartsWith('.')).Select(e => e.Name)) : [];
+        foreach (var entry in entries)
         {
             var rel = Path.GetRelativePath(projectFolder, entry.FullName).Replace('\\', '/');
+            rel = rel[..(rel.LastIndexOf('/') + 1)] + entry.Name;
             if (entry.Name.StartsWith('.'))
             {
+                continue;
+            }
+
+            if (duplicates.Contains(entry.Name))
+            {
+                refused.Add(new RefusedPath(rel, LocalErrorCodes.PathCaseDuplicate));
                 continue;
             }
 
@@ -192,6 +210,12 @@ public sealed class ProjectScanner
                 refused.Add(new RefusedPath(rel, LocalErrorCodes.NotRegularFile));
                 continue;
             }
+            if (IsOpaqueReparsePoint(entry.LinkTarget, entry.Attributes))
+            {
+                refused.Add(new RefusedPath(rel, LocalErrorCodes.NotRegularFile));
+                continue;
+            }
+
             if (entry.LinkTarget is not null)
             {
                 var real = ResolvedPath.TryOf(entry.FullName);
@@ -209,7 +233,7 @@ public sealed class ProjectScanner
 
             if (entry is DirectoryInfo subdirectory)
             {
-                Enumerate(projectFolder, subdirectory.FullName, refused, discovered);
+                Enumerate(projectFolder, subdirectory.FullName, refused, discovered, caseInsensitive);
             }
             else if (!RegularFile.Is(entry.FullName))
             {

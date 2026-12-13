@@ -40,11 +40,11 @@ public sealed class SeededPassParityTests
     private static string LinkInto(VideoScratchSpace scratch, string path)
     {
         string link = scratch.GetPath("source" + Path.GetExtension(path));
-        File.CreateSymbolicLink(link, Path.GetFullPath(path));
+        ReelBolt.Engine.Local.ScratchSource.Place(path, link);
         return link;
     }
 
-    [FfmpegUnixFact]
+    [FfmpegFact]
     public async Task The_chroma_pass_matches_the_hosted_call_for_the_same_source_and_seed()
     {
         await using var harness = await Initialized();
@@ -83,7 +83,7 @@ public sealed class SeededPassParityTests
             .Should().Be(JsonSerializer.SerializeToNode(hosted, JsonSerializerOptions.Web)!.ToJsonString());
     }
 
-    [FfmpegUnixFact]
+    [FfmpegFact]
     public async Task The_feature_pass_matches_the_hosted_tracker_for_the_same_source_and_seed()
     {
         await using var harness = await Initialized();

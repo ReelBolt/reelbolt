@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using ReelBolt.Engine.Host.Local;
+using ReelBolt.WorkflowEngine.Services.Video;
 
 namespace ReelBolt.Engine.Host.Rpc;
 
@@ -101,6 +102,7 @@ internal static class DoctorCommand
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
         limit.CancelAfter(timeout);
         Process? process = null;
+        ProcessTreeJob? tree = null;
         CancellationTokenRegistration killOnLimit = default;
         try
         {
@@ -111,22 +113,31 @@ internal static class DoctorCommand
             }
 
             var started = process;
-            killOnLimit = limit.Token.Register(() => KillTree(started));
+            tree = ProcessTreeJob.TryAttach(started, out var fallbackReason);
+            if (fallbackReason is not null)
+            {
+                await Console.Error.WriteLineAsync($"doctor: tree-kill=fallback for {path}: {fallbackReason}").ConfigureAwait(false);
+            }
+
+            killOnLimit = limit.Token.Register(() => KillTree(started, tree));
             process.StandardInput.Close();
             var errors = ReadCappedAsync(process.StandardError, limit.Token);
             var text = await ReadCappedAsync(process.StandardOutput, limit.Token).ConfigureAwait(false);
             await errors.ConfigureAwait(false);
+            limit.Token.ThrowIfCancellationRequested();
             await process.WaitForExitAsync(limit.Token).ConfigureAwait(false);
+            limit.Token.ThrowIfCancellationRequested();
             return process.ExitCode == 0 ? text : null;
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or OperationCanceledException or IOException or InvalidDataException)
         {
-            KillTree(process);
+            KillTree(process, tree);
             return null;
         }
         finally
         {
             await killOnLimit.DisposeAsync().ConfigureAwait(false);
+            tree?.Dispose();
             process?.Dispose();
         }
     }
@@ -148,8 +159,9 @@ internal static class DoctorCommand
         return text.ToString();
     }
 
-    private static void KillTree(Process? process)
+    private static void KillTree(Process? process, ProcessTreeJob? tree)
     {
+        tree?.Terminate();
         try
         {
             if (process is { HasExited: false })

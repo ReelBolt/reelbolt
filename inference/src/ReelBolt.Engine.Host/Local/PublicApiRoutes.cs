@@ -327,8 +327,7 @@ internal static class HandlePath
             return null;
         }
 
-        var text = buffer.ToString();
-        return text.StartsWith(@"\\?\", StringComparison.Ordinal) ? text[4..] : text;
+        return WindowsPaths.StripExtendedPrefix(buffer.ToString());
     }
 
     private static class NativeMethods
