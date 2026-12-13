@@ -28,4 +28,4 @@ If the checksum does not match, delete the file and do not install it.
 
 ## Update
 
-The Runner does not update itself. To update, download the newer file and install it over the old one. See [Updates](updates.md).
+A Runner installed with the `.msi` updates itself: it installs the new version silently once the app is idle, then starts again. The zip does not: download the newer file and replace the old one by hand. See [Updates](updates.md).

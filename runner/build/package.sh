@@ -198,6 +198,7 @@ Updates: a copy in a directory you own updates itself from the signed manifest
 ffmpeg and ffprobe are separate GPL programs, invoked as subprocesses; this
 product does not link them. See THIRD_PARTY_NOTICES.md in this directory.
 TXT
+	printf 'daemon\n' >"$stage/$name/.reelbolt-bundle"
 	tar -C "$stage" -czf "$out/$name.tar.gz" "$name"
 	echo "package.sh: $out/$name.tar.gz"
 fi

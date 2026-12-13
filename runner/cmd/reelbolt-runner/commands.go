@@ -71,6 +71,7 @@ func cmdRun(args []string) error {
 	var o runFlags
 	fs := newRunFlags(&o)
 	_ = fs.Parse(args)
+	defer update.ClearActivity()
 
 	if !o.headless {
 		return errors.New("this build has no user interface; the desktop shell is a separate binary (E6)")
@@ -808,6 +809,8 @@ type updateReport struct {
 	TrustedKeys         string `json:"trustedKeys"`
 	CurrentVersion      string `json:"currentVersion"`
 	InstallPath         string `json:"installPath,omitempty"`
+	InstallKind         string `json:"installKind,omitempty"`
+	LastAttempt         string `json:"lastAttempt,omitempty"`
 	Action              string `json:"action"`
 	ReleaseVersion      string `json:"releaseVersion,omitempty"`
 	Reason              string `json:"reason"`
@@ -854,7 +857,7 @@ func cmdUpdate(args []string) error {
 		if err != nil {
 			return err
 		}
-		up := &update.Updater{Install: install}
+		up := &update.Updater{Install: install, Platform: update.CurrentPlatform(Version, e.cfg.DeviceID)}
 		if err := up.Rollback(); err != nil {
 			return err
 		}
@@ -862,6 +865,7 @@ func cmdUpdate(args []string) error {
 			ConfigPath:  e.cfgPath,
 			Channel:     e.cfg.UpdateChannelOr(),
 			InstallPath: install.Path,
+			InstallKind: string(install.Kind),
 			Action:      "rolled-back",
 			Reason:      "the previous binary was restored; restart the runner to run it",
 			RolledBack:  true,
@@ -885,9 +889,10 @@ func cmdUpdate(args []string) error {
 		return err
 	}
 	host := &update.Host{
-		BaseURL:  e.cfg.UpdateBaseURL,
-		Channel:  channel,
-		DevHosts: e.cfg.DevUpdateHosts,
+		BaseURL:     e.cfg.UpdateBaseURL,
+		Channel:     channel,
+		DevHosts:    e.cfg.DevUpdateHosts,
+		ReleaseBase: update.ReleaseDownloadBase,
 	}
 	manifestURL, err := host.ManifestURL()
 	if err != nil {
@@ -909,6 +914,8 @@ func cmdUpdate(args []string) error {
 		TrustedKeys:    update.DescribeKeys(keys),
 		CurrentVersion: Version,
 		InstallPath:    install.Path,
+		InstallKind:    string(install.Kind),
+		LastAttempt:    up.AttemptStatus(),
 	}
 
 	if o.apply {
@@ -951,6 +958,12 @@ func printUpdateReport(rep updateReport, asJSON bool) error {
 	}
 	if rep.InstallPath != "" {
 		fmt.Printf("install      %s\n", rep.InstallPath)
+	}
+	if rep.InstallKind != "" {
+		fmt.Printf("install kind %s\n", rep.InstallKind)
+	}
+	if rep.LastAttempt != "" {
+		fmt.Printf("last attempt %s\n", rep.LastAttempt)
 	}
 	fmt.Printf("trusted keys %s\n", rep.TrustedKeys)
 	fmt.Printf("action       %s\n", rep.Action)
@@ -1001,27 +1014,14 @@ func applyDevUpdateHost(cfg *config.Config, raw string) error {
 // updater: the daemon logs why and keeps serving jobs. That is the state of
 // every build made before the release pipeline (E10b) stamps a key.
 func newUpdater(e *env) (*update.Updater, error) {
-	channel, err := update.ParseChannel(e.cfg.UpdateChannelOr())
+	up, err := update.NewConfiguredUpdater(e.cfg, Version, func(format string, args ...any) { log.Printf(format, args...) })
 	if err != nil {
 		return nil, err
 	}
-	keys, err := update.TrustedKeys()
+	exe, err := os.Executable()
 	if err != nil {
-		return nil, err
+		exe = os.Args[0]
 	}
-	install, err := update.CurrentInstall()
-	if err != nil {
-		return nil, err
-	}
-	return &update.Updater{
-		Host: &update.Host{
-			BaseURL:  e.cfg.UpdateBaseURL,
-			Channel:  channel,
-			DevHosts: e.cfg.DevUpdateHosts,
-		},
-		Keys:     keys,
-		Platform: update.CurrentPlatform(Version, e.cfg.DeviceID),
-		Install:  install,
-		Log:      func(format string, args ...any) { log.Printf(format, args...) },
-	}, nil
+	up.Relaunch = append([]string{exe}, os.Args[1:]...)
+	return up, nil
 }

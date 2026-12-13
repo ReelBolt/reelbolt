@@ -2,7 +2,7 @@
 title: Runner desktop
 sidebar_position: 4
 description: Il runner desktop — collegare un computer tuo per generare i video di ReelBolt, le piattaforme supportate, approvare e revocare un dispositivo, la preferenza di calcolo dello spazio di lavoro, installazione e configurazione, impostazioni, cosa gira dove e quali dati lasciano la macchina, e risoluzione dei problemi.
-i18n_source_sha: ecccc2c8874ca13522dc92f49db0b08b64cea3cc
+i18n_source_sha: be380dbbdcc516544a08c4c8297a9cf968615f97
 ---
 
 # Runner desktop {#desktop-runner}
@@ -52,7 +52,7 @@ Ogni gruppo si salva da solo, e ogni modifica viene controllata prima del salvat
 - **Quando lavorare**: **In qualsiasi momento**, **Quando non ci sono** (dopo che il computer è rimasto inattivo per un numero di minuti a tua scelta), **Quando è collegato alla corrente** oppure **In orari stabiliti** (giorni e orari; un orario di fine precedente a quello di inizio vale per la notte). Puoi anche aggiungere orari stabiliti sopra alle altre scelte, e **Pausa a batteria**. La pausa da Home vince sempre sulla pianificazione.
 - **Quanto usare**: quanti job girano contemporaneamente, la memoria e i core del processore che ogni job può usare, la sua **priorità** (Più bassa mantiene reattive le tue app mentre un job gira) e lo spazio su disco che ogni job può riempire. I valori superiori a quelli del computer vengono ridotti a quelli che ha.
 - **Archiviazione**: i filmati scaricati da un job restano sul computer, così il job successivo che usa lo stesso file parte senza scaricarlo di nuovo. **Conserva fino a** imposta il limite (quando viene raggiunto vanno via prima i file più vecchi) e **Svuota** lo azzera. **Pulisci** rimuove i file lasciati da job terminati.
-- **Avvio e aggiornamenti**: apri l'app in silenzio nell'area di notifica quando accedi, installa gli aggiornamenti automaticamente (solo quando nessun job è in corso) e **Ricevi le versioni anticipate** per provare prima le nuove funzioni. Le due scelte sugli aggiornamenti non hanno effetto sulle build delle release su GitHub: [installa a mano le nuove versioni](../runner/updates.md).
+- **Avvio e aggiornamenti**: apri l'app in silenzio nell'area di notifica quando accedi, installa gli aggiornamenti automaticamente (solo quando nessun job è in corso e l'editor locale è chiuso) e **Ricevi le versioni anticipate** per provare prima le nuove funzioni. Le due scelte sugli aggiornamenti valgono per le installazioni che si aggiornano da sole; vedi [quali sono](../runner/updates.md).
 - **Privacy**: i report di arresto anomalo sono disattivati finché non li attivi. **Vedi cosa viene inviato** mostra esattamente cosa contiene un report e cosa non contiene mai (file, cartelle, nomi, indirizzi email, progetti). **File di diagnostica** salva un file che puoi allegare quando contatti il supporto; non viene mai caricato al posto tuo.
 
 ### Per gli amministratori: il file delle impostazioni {#for-administrators-the-settings-file}
@@ -66,7 +66,7 @@ L'app scrive le sue impostazioni in `runner.json` nella tua cartella di configur
 | `schedule` | in qualsiasi momento, anche a batteria | `mode` (`always`, `idle`, `ac`, `windows`), `idleMinutes`, `windows` (`{days, start, end}`), `onBattery` (`allow` o `pause`). |
 | `mediaCache.maxBytes` | 10 GB | Il limite **Conserva fino a** per i filmati scaricati; 0 disattiva la cache. |
 | `updateChannel` | `stable` | `stable` o `beta` (**Ricevi le versioni anticipate**). |
-| `autoUpdate` | attivo | Installa gli aggiornamenti automaticamente. Non ha effetto sulle build delle release su GitHub, che [aggiorni a mano](../runner/updates.md). |
+| `autoUpdate` | attivo | Installa gli aggiornamenti automaticamente. Vale per le [installazioni che si aggiornano da sole](../runner/updates.md). |
 
 **Mettere in pausa dalla riga di comando.** `reelbolt-runner pause` e `resume` fanno lo stesso dei pulsanti dell'app. Una pausa non viene mai conservata dopo un riavvio: riavviando si torna sempre al lavoro.
 

@@ -38,6 +38,7 @@ import (
 	"github.com/ReelBolt/reelbolt/runner/internal/identity"
 	"github.com/ReelBolt/reelbolt/runner/internal/telemetry"
 	"github.com/ReelBolt/reelbolt/runner/internal/ui"
+	"github.com/ReelBolt/reelbolt/runner/internal/update"
 )
 
 // Version is stamped by the release pipeline, exactly as the headless binary's
@@ -302,6 +303,11 @@ func main() {
 	defer cancel()
 	shell.Start(ctx)
 	go shell.Watch(ctx)
+	if update.ReleasesEnabled() {
+		_ = update.PublishActivity(false)
+		defer update.ClearActivity()
+		go shell.RunDesktopUpdates(ctx, desktopUpdates(h, editor))
+	}
 
 	if *showWindow || !*background {
 		h.window.Show()

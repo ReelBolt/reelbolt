@@ -85,10 +85,12 @@ func (d *Daemon) run(ctx context.Context, sigCh <-chan os.Signal) error {
 			loop(lifeCtx)
 		}(loop)
 	}
+	publishActivity(false)
 	defer func() {
 		stopBackground()
 		background.Wait()
 		_ = d.control.RemoveLive()
+		publishActivity(d.Busy())
 	}()
 
 	return d.serve(ctx, sigCh)

@@ -2,7 +2,7 @@
 title: ReelBolt Runner
 sidebar_position: 1
 description: Cos'è il ReelBolt Runner, quando usarlo, cosa serve al tuo computer e dove andare per installarlo, collegarlo, aggiornarlo e rimuoverlo.
-i18n_source_sha: 8f848807a4d2812d71215db20080f3f72d2634be
+i18n_source_sha: f33423e2aca44f7eba5df852ba95563f6af9b244
 ---
 
 # ReelBolt Runner {#reelbolt-runner}
@@ -29,7 +29,7 @@ Il ragionamento AI, le chiamate ai modelli, la trascrizione e la fatturazione re
 1. Scarica l'installer da [reelbolt.ai/download](https://reelbolt.ai/download) o dalle [release di ReelBolt su GitHub](https://github.com/ReelBolt/reelbolt/releases) (release con tag `runner/vX.Y.Z`).
 2. Installalo: [Windows](install-windows.md) o [Linux](install-linux.md).
 3. [Collegalo](pairing.md) al tuo spazio di lavoro.
-4. Lascialo in esecuzione. Il Runner delle release su GitHub non si aggiorna da solo: [installa a mano la versione più recente](updates.md).
+4. Lascialo in esecuzione. L'installer di Windows e gli archivi per Linux [si aggiornano da soli](updates.md); il `.deb` e lo zip per Windows li aggiorni a mano.
 
 Altre pagine: [verificare un download](verify-download.md), [privacy](privacy.md), [risoluzione dei problemi](troubleshooting.md) e [disinstallazione](uninstall.md).
 

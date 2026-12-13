@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/ReelBolt/reelbolt/runner/internal/update"
@@ -17,6 +18,8 @@ const (
 	// DefaultUpdateInterval is how often the check runs when the configuration
 	// names no interval.
 	DefaultUpdateInterval = 6 * time.Hour
+	// busyRetry is how soon a check deferred by a running job is tried again.
+	busyRetry = 10 * time.Minute
 )
 
 // Updater is the E9 auto-update as the daemon uses it. *update.Updater
@@ -53,8 +56,11 @@ func (d *Daemon) updateLoop(ctx context.Context, interval time.Duration) {
 		if d.shouldStop() {
 			return
 		}
-		d.tryUpdate(ctx)
-		timer.Reset(interval)
+		next := interval
+		if d.tryUpdate(ctx) && busyRetry < next {
+			next = busyRetry
+		}
+		timer.Reset(next)
 	}
 }
 
@@ -70,13 +76,13 @@ func (d *Daemon) updateLoop(ctx context.Context, interval time.Duration) {
 //     installed but never run is a lie: on Linux the new file is in place but
 //     this process keeps running the old image, and on Windows the swap only
 //     happens once this process has exited.
-func (d *Daemon) tryUpdate(ctx context.Context) {
+func (d *Daemon) tryUpdate(ctx context.Context) (deferred bool) {
 	if d.updater == nil || d.updated.Load() {
-		return
+		return false
 	}
 	if d.Busy() {
 		d.logf("a job is running; deferring the update check")
-		return
+		return true
 	}
 	out, err := d.updater.RunOnce(ctx)
 	switch {
@@ -85,7 +91,7 @@ func (d *Daemon) tryUpdate(ctx context.Context) {
 		// and the download; it is the same answer as the busy case, not a
 		// failure.
 		d.logf("update: %v", err)
-		return
+		return errors.Is(err, update.ErrJobRunning)
 	case !out.Applied:
 		if out.Reason != "" {
 			d.logf("update: %s", out.Reason)
@@ -93,11 +99,12 @@ func (d *Daemon) tryUpdate(ctx context.Context) {
 		if out.NotifyOnly && out.Notify != "" {
 			d.logf("%s", out.Notify)
 		}
-		return
+		return false
 	}
 	d.updated.Store(true)
 	d.logf("update: %s", out.Reason)
 	d.requestStop()
+	return false
 }
 
 // requestStop asks serve to take the same path a SIGTERM takes: drain, then
@@ -119,3 +126,5 @@ func (d *Daemon) shouldStop() bool {
 		return false
 	}
 }
+
+func publishActivity(busy bool) { _ = update.PublishActivity(busy) }

@@ -91,6 +91,7 @@ export REELBOLT_ENGINE_PATH REELBOLT_EDITOR_UI_DIR PATH
 exec "$here/reelbolt-runner-desktop" "$@"
 LAUNCHER
 chmod 0755 "$work/$folder/start-desktop.sh"
+printf 'desktop\n' >"$work/$folder/.reelbolt-bundle"
 tar --owner=0 --group=0 --numeric-owner -C "$work" -czf "$out/${folder}.tar.gz" "$folder"
 
 printf '%s\n%s\n' "$deb_out" "$out/${folder}.tar.gz"

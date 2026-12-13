@@ -27,6 +27,7 @@ require (
 	github.com/mattn/go-colorable v0.1.14 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect
 	github.com/zalando/go-keyring v0.2.8 // indirect
+	golang.org/x/text v0.42.0 // indirect
 )
 
 // The two replaces below are load-bearing and are NOT inherited.

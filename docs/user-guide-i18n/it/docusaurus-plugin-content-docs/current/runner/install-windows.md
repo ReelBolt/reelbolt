@@ -2,7 +2,7 @@
 title: Installare su Windows
 sidebar_position: 2
 description: Installa il ReelBolt Runner su Windows 10 o 11 e cosa aspettarti dall'avviso di Windows SmartScreen.
-i18n_source_sha: be8463ad60fd0f4c94e8d06cb7cf67e237de18e9
+i18n_source_sha: 4f151ee108ad5407bd19b946779fc2dffb37ced1
 ---
 
 # Installare su Windows {#install-on-windows}
@@ -29,4 +29,4 @@ Se il checksum non coincide, elimina il file e non installarlo.
 
 ## Aggiorna {#update}
 
-Il Runner non si aggiorna da solo. Per aggiornare, scarica il nuovo file e installalo sopra il vecchio. Vedi [Aggiornamenti](updates.md).
+Un Runner installato con l'`.msi` si aggiorna da solo: installa la nuova versione in silenzio quando l'app è inattiva, poi si riavvia. Lo zip no: scarica il nuovo file e sostituisci a mano quello vecchio. Vedi [Aggiornamenti](updates.md).

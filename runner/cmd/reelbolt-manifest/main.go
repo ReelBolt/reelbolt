@@ -53,6 +53,7 @@ const usage = "reelbolt-manifest - build, sign and verify the runner's update ma
 	"  reelbolt-manifest verify-mldsa  [flags]  verify manifest.json.mldsa.sig against an ML-DSA public key\n" +
 	"  reelbolt-manifest ldflags  [flags]   print the -ldflags that stamp a release build\n" +
 	"  reelbolt-manifest assemble [flags]   hash the built artifacts and write manifest.json\n" +
+	"  reelbolt-manifest assemble-release [flags]  write manifest.json from a directory of release assets\n" +
 	"  reelbolt-manifest sign     [flags]   write the detached manifest.json.sig\n" +
 	"  reelbolt-manifest verify   [flags]   verify a manifest against a release public key\n" +
 	"\n" +
@@ -88,6 +89,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return cmdLdflags(rest, stdout, stderr)
 	case "assemble":
 		return cmdAssemble(rest, stdout)
+	case "assemble-release":
+		return cmdAssembleRelease(rest, stdout)
 	case "sign":
 		return cmdSign(rest, stdout)
 	case "verify":

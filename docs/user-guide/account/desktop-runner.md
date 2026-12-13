@@ -51,7 +51,7 @@ Each group saves on its own, and every change is checked before it is saved, so 
 - **When to work**: **Any time**, **When I'm away** (after the computer has been idle for a number of minutes you choose), **When plugged in**, or **During set hours** (days and times; an end time earlier than the start runs overnight). You can also add set hours on top of the other choices, and **Pause on battery**. Pausing from Home always wins over the schedule.
 - **How much to use**: how many jobs run at the same time, the memory and processor cores each job may use, its **priority** (Lower keeps your own apps responsive while a job runs), and the disk space each job may fill. Values larger than the computer has are lowered to what it has.
 - **Storage**: footage a job downloads is kept on the computer so the next job that uses the same file starts without downloading it again. **Keep up to** sets the limit (the oldest files go first when it is reached) and **Empty** clears it. **Clean up** removes files left behind by jobs that ended.
-- **Startup and updates**: open the app quietly in the system tray when you sign in, install updates automatically (only while no job is running), and **Get early versions** to try new features first. The two update choices have no effect on the builds from the GitHub releases: [install new versions by hand](../runner/updates.md).
+- **Startup and updates**: open the app quietly in the system tray when you sign in, install updates automatically (only while no job is running and the local editor is closed), and **Get early versions** to try new features first. The two update choices apply to installs that update themselves; see [which ones do](../runner/updates.md).
 - **Privacy**: crash reports are off until you turn them on. **See what is sent** shows exactly what a report contains and what it never contains (files, folders, names, email addresses, projects). **Diagnostics file** saves a file you can attach when you contact support; it is never uploaded for you.
 
 ### For administrators: the settings file
@@ -65,7 +65,7 @@ The app writes its settings to `runner.json` in your user configuration folder (
 | `schedule` | any time, on battery too | `mode` (`always`, `idle`, `ac`, `windows`), `idleMinutes`, `windows` (`{days, start, end}`), `onBattery` (`allow` or `pause`). |
 | `mediaCache.maxBytes` | 10 GB | The **Keep up to** limit for downloaded footage; 0 turns the cache off. |
 | `updateChannel` | `stable` | `stable` or `beta` (**Get early versions**). |
-| `autoUpdate` | on | Install updates automatically. It has no effect on the builds from the GitHub releases, which you [update by hand](../runner/updates.md). |
+| `autoUpdate` | on | Install updates automatically, on [installs that update themselves](../runner/updates.md). |
 
 **Pausing from the command line.** `reelbolt-runner pause` and `resume` do the same as the app's buttons. A pause is never kept across a restart: restarting always comes back working.
 

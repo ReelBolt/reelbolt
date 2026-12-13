@@ -166,7 +166,7 @@ func artifactFrom(spec, urlBase string) (update.Artifact, error) {
 		if a.OS != update.OSWindows {
 			return update.Artifact{}, fmt.Errorf("-artifact %q: format %q is Windows-only", spec, a.Format)
 		}
-	case update.FormatAppImage, update.FormatDeb, update.FormatTarGz:
+	case update.FormatAppImage, update.FormatDeb, update.FormatTarGz, update.FormatDaemonBundle, update.FormatDesktopBundle:
 		if a.OS != update.OSLinux {
 			return update.Artifact{}, fmt.Errorf("-artifact %q: format %q is Linux-only", spec, a.Format)
 		}

@@ -51,6 +51,10 @@ type Install struct {
 	// Managed is true when the file is owned by the system package manager
 	// (a .deb): such an install is told about a release, never self-replaced.
 	Managed bool
+	// Kind is set only by a release-updating build (see ReleasesEnabled).
+	Kind InstallKind
+	// Root is the installation directory of a release-updating build.
+	Root string
 }
 
 // CurrentInstall locates the installed runner.
@@ -60,6 +64,9 @@ type Install struct {
 // where the binary lives (below /usr), because replacing a file dpkg owns
 // behind dpkg's back leaves the system's own records wrong.
 func CurrentInstall() (Install, error) {
+	if ReleasesEnabled() {
+		return currentReleaseInstall()
+	}
 	if appImage := strings.TrimSpace(os.Getenv("APPIMAGE")); appImage != "" {
 		if info, err := os.Stat(appImage); err == nil && info.Mode().IsRegular() {
 			return Install{Path: appImage, AppImage: true}, nil
@@ -130,6 +137,12 @@ type Outcome struct {
 	Backup string
 	// Reason is the one-line explanation.
 	Reason string
+	// RelaunchHandled is true when an installer helper starts the runner again
+	// after this process exits, so the caller must not.
+	RelaunchHandled bool
+	// Relaunch is the command that starts the new release, taken from the
+	// installation folder rather than from the running image.
+	Relaunch []string
 	// AuthenticodeSkipped is true when this build is linked to skip the
 	// Authenticode check and the artifact was applied without it. The manifest
 	// signature and the SHA-256 were still verified.
@@ -154,6 +167,9 @@ type Updater struct {
 	Gate Gate
 	// Log receives the one-line progress messages. Nil means silent.
 	Log func(format string, args ...any)
+	// Relaunch is the command line of this process, started again once the new
+	// release is in place. Empty means nothing is started again.
+	Relaunch []string
 
 	// mu guards appliedVersion.
 	mu sync.Mutex
@@ -203,12 +219,18 @@ func (u *Updater) Check(ctx context.Context) (*Manifest, Decision, error) {
 	}
 	p := u.Platform
 	p.Version = u.effectiveVersion()
+	if u.releaseInstall() && len(p.Formats) == 0 {
+		p.Formats, p.ExactFormat = releaseFormats(u.Install.Kind, p.GOOS)
+	}
 	if len(p.Formats) == 0 {
 		p.Formats = FormatPreference(u.Install, p.GOOS)
 	}
 	d, err := Decide(p, m)
 	if err != nil {
 		return nil, Decision{}, err
+	}
+	if u.releaseInstall() {
+		d = u.guardAttempt(d)
 	}
 	return m, d, nil
 }
@@ -232,6 +254,9 @@ func (u *Updater) RunOnce(ctx context.Context) (Outcome, error) {
 	if u.Gate != nil && u.Gate.Busy() {
 		u.logf("update: %s is available but a job is running; deferring", d.Version)
 		return out, ErrJobRunning
+	}
+	if u.releaseInstall() {
+		return u.runRelease(ctx, d, out)
 	}
 	staged, err := u.Stage(ctx, d)
 	if err != nil {
@@ -322,6 +347,9 @@ func (u *Updater) Apply(ctx context.Context, staged string, d Decision) (Outcome
 		u.logAuthenticodeSkipped(a)
 	} else if err := u.verifyPlatformSignature(staged, a); err != nil {
 		return out, err
+	}
+	if u.releaseInstall() {
+		return u.applyRelease(ctx, staged, d, out)
 	}
 	switch a.Format {
 	case FormatDeb:
@@ -441,6 +469,9 @@ func (u *Updater) checkFormatMatchesInstall(a Artifact) error {
 
 // Rollback restores the binary that an update moved aside.
 func (u *Updater) Rollback() error {
+	if u.releaseInstall() {
+		return u.rollbackRelease()
+	}
 	target := u.Install.Path
 	if target == "" {
 		return ErrNoInstall
@@ -481,6 +512,9 @@ func (u *Updater) SweepStaging(now time.Time, retention time.Duration) (int, err
 	cutoff := now.Add(-retention)
 	removed := 0
 	for _, e := range entries {
+		if keepInStaging(e.Name()) {
+			continue
+		}
 		info, err := e.Info()
 		if err != nil {
 			continue

@@ -38,6 +38,7 @@ const (
 	currentVar     = "github.com/ReelBolt/reelbolt/runner/internal/update.ReleaseKeyCurrentHex"
 	nextVar        = "github.com/ReelBolt/reelbolt/runner/internal/update.ReleaseKeyNextHex"
 	mldsaVar       = "github.com/ReelBolt/reelbolt/runner/internal/update.ReleaseMLDSAKeyHex"
+	releaseBaseVar = "github.com/ReelBolt/reelbolt/runner/internal/update.ReleaseDownloadBase"
 	// telemetryVar is the crash collector's address (runner/internal/telemetry).
 	telemetryVar = "github.com/ReelBolt/reelbolt/runner/internal/telemetry.CollectorEndpoint"
 )
@@ -158,6 +159,7 @@ func cmdLdflags(args []string, stdout, stderr io.Writer) error {
 		release      bool
 		noReleaseKey bool
 		telemetryURL string
+		releaseBase  string
 	)
 	fs := newFlagSet("ldflags",
 		"Print the -ldflags and -tags that stamp a release build.\n\n"+
@@ -168,6 +170,8 @@ func cmdLdflags(args []string, stdout, stderr io.Writer) error {
 	fs.StringVar(&current, "current-key", "", "the release public key this build trusts, as <id>:<hex> (required)")
 	fs.StringVar(&next, "next-key", "", "the public key the next release will be signed with, as <id>:<hex>")
 	fs.StringVar(&mldsaKey, "mldsa-key", "", "the ML-DSA-65 release public key this build also verifies, as <id>:<hex>; optional")
+	fs.StringVar(&releaseBase, "release-download-base", "",
+		"turn on updates from GitHub releases: the download root, "+update.GitHubReleaseBase+"; empty stamps nothing")
 	fs.BoolVar(&release, "release", false, "also emit tags=release, which compiles out the development trust escape hatch")
 	fs.BoolVar(&noReleaseKey, "no-release-key", false, "stamp no trust root at all, for a LOCAL dry run: the build this produces refuses every update, and no release may be published from it")
 	fs.StringVar(&telemetryURL, "telemetry-endpoint", defaultTelemetryStamp(),
@@ -208,6 +212,13 @@ func cmdLdflags(args []string, stdout, stderr io.Writer) error {
 		}
 	}
 
+	releaseBase = strings.TrimRight(strings.TrimSpace(releaseBase), "/")
+	if releaseBase != "" {
+		if err := checkReleaseDownloadBase(releaseBase, release); err != nil {
+			return err
+		}
+	}
+
 	stampTelemetry, err := checkTelemetryStamp(telemetryURL)
 	if err != nil {
 		return err
@@ -228,6 +239,9 @@ func cmdLdflags(args []string, stdout, stderr io.Writer) error {
 	}
 	if stampTelemetry != "" {
 		parts = append(parts, "-X", telemetryVar+"="+stampTelemetry)
+	}
+	if releaseBase != "" {
+		parts = append(parts, "-X", releaseBaseVar+"="+releaseBase)
 	}
 	fmt.Fprintf(stdout, "ldflags=%s\n", strings.Join(parts, " "))
 	if release {

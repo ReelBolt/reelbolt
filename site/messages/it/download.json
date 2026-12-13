@@ -28,7 +28,7 @@
   },
   "runner": {
     "title": "Runner desktop",
-    "blurb": "Un’app desktop che elabora i video su un computer tuo. Elaborare sul tuo computer non consuma crediti. Non si aggiorna da solo: per aggiornarlo, scarica la versione più recente e installala a mano.",
+    "blurb": "Un’app desktop che elabora i video su un computer tuo. Elaborare sul tuo computer non consuma crediti. L’installer di Windows e gli archivi per Linux si aggiornano da soli; il .deb e lo zip per Windows li aggiorni a mano. Con la versione 0.6 o precedente, installa una volta a mano una versione più recente.",
     "docsLinux": "Installa su Linux",
     "docsWindows": "Installa su Windows",
     "about": "Il runner",

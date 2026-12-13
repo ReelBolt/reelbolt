@@ -17,23 +17,24 @@ sudo apt install ./reelbolt-runner_<version>_amd64.deb
 reelbolt-runner pair
 ```
 
-The package installs the Runner under `/opt/reelbolt/runner`. Your package manager owns these files. The Runner does not update itself: to update, download the newer `.deb` and run the same `apt install` command again.
+The package installs the Runner under `/opt/reelbolt/runner`. Your package manager owns these files. The Runner does not update itself from a `.deb`: to update, download the newer `.deb` and run the same `apt install` command again.
 
 ## tar.gz archive
 
-The archive has no top-level folder, so extract it into a folder you own:
+These steps install the command line Runner. The archive holds one top-level folder, so extract its contents into a folder you own:
 
 ```sh
 mkdir -p ~/.local/opt/reelbolt-runner
-tar -xzf reelbolt-runner-<version>-linux-amd64.tar.gz -C ~/.local/opt/reelbolt-runner
-~/.local/opt/reelbolt-runner/opt/reelbolt/runner/reelbolt-runner pair
-~/.local/opt/reelbolt-runner/opt/reelbolt/runner/reelbolt-runner run
+tar -xzf reelbolt-runner-<version>-linux-amd64.tar.gz -C ~/.local/opt/reelbolt-runner --strip-components=1
+export PATH="$HOME/.local/opt/reelbolt-runner:$PATH"
+reelbolt-runner pair
+reelbolt-runner run
 ```
 
-The program is `opt/reelbolt/runner/reelbolt-runner` inside that folder. Run it from there, or add that folder to your `PATH` if you want to run `reelbolt-runner` from anywhere.
+The desktop app comes as `reelbolt-runner-desktop_<version>_linux-amd64.tar.gz`: extract it and run `start-desktop.sh` in its folder.
 
-This build does not update itself. To update, download the newer archive and extract it over the same folder.
+Both archives [update themselves](updates.md). The command line Runner stops after an update, so run it under a service manager that restarts it.
 
 ## Next
 
-[Pair the Runner](pairing.md) with your workspace. If you want the Runner to start on its own, run it as a user service (for example a systemd **user** unit, so it can reach your keyring). Verify the download first with [Verify a download](verify-download.md).
+[Pair the Runner](pairing.md) with your workspace. If you want the Runner to start on its own, run it as a user service (for example a systemd **user** unit, so it can reach your keyring; see the [example unit](updates.md#keep-a-headless-runner-running-on-linux)). Verify the download first with [Verify a download](verify-download.md).
