@@ -2,7 +2,7 @@
 title: Cos'è ReelBolt
 sidebar_position: 1
 description: Scegli cosa vuoi creare con ReelBolt, da un video promozionale al taglio dei tuoi filmati, ai sottotitoli, a una voce, a un doppiaggio o a una miniatura, e trova la pagina che ti mostra come fare.
-i18n_source_sha: 0d766e266e2c7a9f5499c69e5e0ad61702239a6a
+i18n_source_sha: 9a31dc1ff28a24f9938286b06ee87ea6b1195cf2
 ---
 
 :::note Versione alpha
@@ -97,5 +97,6 @@ Sono i pezzi che incontrerai ovunque in ReelBolt. Ognuno è spiegato più a fond
 - [L'editor timeline](./editor/index.md): apri un montaggio come timeline, riproducilo, taglia e sposta le clip, aggiungi marcatori, annulla e torna a versioni precedenti. L'editor video e l'[editor di immagini](./editor/thumbnails.md) sono disponibili come anteprima anticipata.
 - App: guide passo passo, come [scegliere un'app](./recipes/choose-a-recipe.md), [un promo dal tuo codice](./recipes/promo-from-code.md), [derush e montaggio di filmati](./recipes/derush-edit.md), [un inserto di schermo tracciato](./recipes/tracked-screen-insert.md) e [i sottotitoli per un video](./recipes/subtitles.md).
 - Amministrazione: [utenti](./admin/users.md), [provider di inferenza](./admin/inference-providers.md), [ricerca semantica](./admin/semantic-search.md) e [modelli decisionali](./admin/decision-models.md).
+- [Esegui il motore locale, il runner e l'editor locale](./local-editor.md): cosa scaricare dalle versioni pubbliche, come controllarlo, come avviare il motore e aprire l'editor locale, e cosa resta sulla tua macchina.
 - [Runner desktop](./account/desktop-runner.md): collegare un computer tuo per creare i video di ReelBolt, installarlo e avviarlo, le sue impostazioni, cosa gira dove e quali dati lasciano la macchina.
 - [Risoluzione dei problemi](./troubleshooting.md): messaggi di errore comuni e cosa fare.

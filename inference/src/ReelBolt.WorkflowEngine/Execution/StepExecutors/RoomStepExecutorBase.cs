@@ -48,7 +48,7 @@ namespace ReelBolt.WorkflowEngine.Execution.StepExecutors;
 ///
 /// <para>
 /// Same never-throws, always-valid-JSON discipline as <see cref="VideoAnalyzeStepExecutor"/>/
-/// <see cref="VideoCompileStepExecutor"/> — every failure mode degrades to the solo fallback
+/// <see cref="RunTimelinePlanner"/> — every failure mode degrades to the solo fallback
 /// (<see cref="IRoomStepConfig.FallbackToSolo"/>) or, as an absolute last resort, a clean
 /// structured failure result.
 /// </para>
@@ -60,10 +60,10 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
         Converters = { new JsonStringEnumConverter() }
     };
 
-    // Mirrors VideoCompileStepExecutor.DecisionJsonOptions exactly: no UnmappedMemberHandling
+    // Mirrors RunTimelinePlanner.DecisionJsonOptions exactly: no UnmappedMemberHandling
     // override (default Skip), which is why the additive "room" sibling object on output_json is
     // safe to include alongside the decision's own properties — every downstream consumer of the
-    // plain schema (VideoCompileStepExecutor's Decision AND GraphicsPlan resolution) simply
+    // plain schema (RunTimelinePlanner's Decision AND GraphicsPlan resolution) simply
     // ignores the extra key.
     protected static readonly JsonSerializerOptions DecisionJsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -156,13 +156,6 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
     // ---------------------------------------------------------------------
 
     public abstract StepType StepType { get; }
-
-    /// <summary>
-    /// Whether this room runs on the new engine as a decision source instead of being refused. False (the
-    /// default) keeps every room refused on a new-engine snapshot, byte for byte as before; a room overrides
-    /// it only once its own real-ffmpeg parity with the solo agent has passed.
-    /// </summary>
-    protected virtual bool RunsAsDecisionSourceOnNewEngine => false;
 
     /// <summary>Log/name token for this room's step type, e.g. "EditRoom".</summary>
     protected abstract string RoomKind { get; }
@@ -540,12 +533,6 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
         Stopwatch sw = Stopwatch.StartNew();
         var usage = new RoomUsage(context.LoopFacts);
         WorkflowStep step = context.Step;
-        if (ReelBolt.Shared.Workflows.Apps.NewEngine.RunsOnNewEngine(context.AllSteps) && !RunsAsDecisionSourceOnNewEngine)
-        {
-            string refusal = ReelBolt.Shared.Workflows.Apps.NewEngine.RefusalMessage(StepType);
-            return Failure(context, sw, ReelBolt.Shared.Workflows.Apps.NewEngine.RefusalCode, refusal, retryable: false, userMessage: refusal);
-        }
-
         // The step may hold a timeline host (it declares lanes). Seats and the solo fallback never write: the host is hidden for the whole
         // room and entered again only around the director's synthesis run.
         ITimelineHost? writeHost = ReelBolt.Shared.Workflows.Apps.NewEngine.RunsOnNewEngine(context.AllSteps) ? null : TimelineStepAmbient.Host;
@@ -1565,7 +1552,7 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
     /// <summary>
     /// The opt-in team path (<c>TeamMode</c>): the room as a group of one craft on S17's team machinery. The persona seats are the
     /// director's advisers (asked once each, read-only), the director opens and closes, and the transcript it leaves goes through
-    /// the same synthesis as a group-chat room, so the structured decision (and VideoCompile) is unchanged. A failed session
+    /// the same synthesis as a group-chat room, so the structured decision (and the render plan) is unchanged. A failed session
     /// degrades exactly as a failed room does (the caller's FallbackToSolo handling).
     /// </summary>
     private async Task<RoomRunResult> RunRoomAsTeamAsync(
@@ -2064,7 +2051,7 @@ public abstract class RoomStepExecutorBase<TDecision> : IStepExecutor where TDec
     }
 
     // ---------------------------------------------------------------------
-    // View resolution — the same Previous/Step pattern VideoCompileStepExecutor.ResolveDecisionJson
+    // View resolution — the same Previous/Step pattern RunTimelinePlanner.ResolveDecisionJson
     // established for Decision/GraphicsPlan/MusicPlan.
     // ---------------------------------------------------------------------
 

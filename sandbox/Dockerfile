@@ -50,6 +50,13 @@ RUN CGO_ENABLED=0 go build -ldflags="-s -w -X main.Version=${VERSION}" -o /app/r
 # ─────────────────────────────────────────────────────────────────────────────
 FROM node:26-bookworm-slim AS sandbox-runtime
 
+# Buildx sets these for every multi-platform build. The headless-shell download below runs
+# Node/V8; on a cross-built leg (TARGETPLATFORM != BUILDPLATFORM, i.e. under QEMU) V8's JIT
+# emits an instruction qemu-aarch64 does not emulate and the download dies with SIGILL. That
+# one step therefore runs with --jitless when emulated; a native build keeps the JIT.
+ARG TARGETPLATFORM
+ARG BUILDPLATFORM
+
 # Exact Debian ffmpeg build (infra/image-pins.env; tests keep the two equal). GPL-SOURCE-OFFER.md
 # offers the source of THIS version, so a rebuild must not pick up a different one: the install
 # fails if the distro no longer carries it, and the guard below re-checks what was installed.
@@ -91,7 +98,7 @@ RUN set -eu; \
 		case "$out" in *libfdk*|*nonfree*) echo "$b is not free: libfdk-aac or nonfree" >&2; exit 1;; esac; \
 	done
 
-# Build-time guard (vfr-sync-fix): ffmpeg 8.0.x's aselect does not cut audio, so a VideoCompile
+# Build-time guard (vfr-sync-fix): ffmpeg 8.0.x's aselect does not cut audio, so a MediaProcess
 # output would keep the full audio against a trimmed video. One lavfi run, no network: 10 s of
 # 48 kHz mono s16 audio cut to 3 s must be ~288000 bytes, not 960000. Behavioural rather than a
 # version pin, so it holds when the distro retires a package: 7.0.2, 7.1 and 8.1.3 pass, 8.0.1 fails.
@@ -172,6 +179,7 @@ RUN set -eu; \
 # The build fails if no executable is found.
 # hadolint ignore=DL3003,DL4006
 RUN set -eux; \
+	if [ "$TARGETPLATFORM" != "$BUILDPLATFORM" ]; then export NODE_OPTIONS=--jitless; fi; \
 	npx remotion browser ensure --chrome-mode=headless-shell; \
 	cd /opt/remotion-template/node_modules/.remotion; \
 	bin="$(find chrome-headless-shell -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -n 1)"; \
@@ -325,7 +333,7 @@ RUN set -eu; \
 		case "$out" in *libfdk*|*nonfree*) echo "$b is not free: libfdk-aac or nonfree" >&2; exit 1;; esac; \
 	done
 
-# Build-time guard (vfr-sync-fix): ffmpeg 8.0.x's aselect does not cut audio, so a VideoCompile
+# Build-time guard (vfr-sync-fix): ffmpeg 8.0.x's aselect does not cut audio, so a MediaProcess
 # output would keep the full audio against a trimmed video. One lavfi run, no network: 10 s of
 # 48 kHz mono s16 audio cut to 3 s must be ~288000 bytes, not 960000. Behavioural rather than a
 # version pin, so it holds when the distro retires a package: 7.0.2, 7.1 and 8.1.3 pass, 8.0.1 fails.

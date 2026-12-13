@@ -163,18 +163,6 @@
       "fromPrevious": "Video from the previous step",
       "chooseVideo": "Choose which video to use. Open Settings."
     },
-    "compile": {
-      "about": "About {seconds} s",
-      "narration": "Narration",
-      "captions": "Captions",
-      "music": "Music",
-      "sfx": "Sound effects",
-      "titles": "Titles",
-      "colour": "Colour look",
-      "aiClips": "New AI clips",
-      "kind": "Final video",
-      "namePlaceholder": "Name this step (e.g. Cut the final edit)"
-    },
     "generate": {
       "fromPrompt": "From your prompt",
       "fromPlan": "From a shot plan",
@@ -225,6 +213,16 @@
       "needsPermission": "Allow sending the audio away, or choose a free fix.",
       "free": "Free",
       "credits": "Uses credits"
+    },
+    "retired": {
+      "kind": "Retired step",
+      "namePlaceholder": "Name this step",
+      "warning": "Runs as usual with its saved settings. To change them, add a Render Timeline step."
+    },
+    "resolveRunTimeline": {
+      "kind": "Timeline step",
+      "namePlaceholder": "Name this step",
+      "warning": "Runs as usual with its saved settings, which are managed for it. To change the result, add a Render Timeline step."
     }
   },
   "stepTypeSelector": {
@@ -323,10 +321,6 @@
       "label": "Analyze Video",
       "description": "Watch your footage: find shots, pauses and what is said"
     },
-    "VideoCompile": {
-      "label": "Compile Video",
-      "description": "Put the final video together from the chosen clips"
-    },
     "VideoGenerate": {
       "label": "Generate Video",
       "description": "Generate new video clips from a description (paid, with a spending limit)"
@@ -394,6 +388,14 @@
     "AudioCleanup": {
       "label": "Clean up audio",
       "description": "Fix hum, wind, hiss, echo or a rough voice, or keep only the voice or remove music"
+    },
+    "retiredStep": {
+      "label": "Retired step",
+      "description": "This step now runs as a render step. Its saved settings are kept as they are."
+    },
+    "ResolveRunTimeline": {
+      "label": "Timeline from a run",
+      "description": "Builds the timeline from a finished run so it can be rendered. Its settings are managed for it."
     }
   },
   "outputSchema": {
@@ -418,5 +420,13 @@
     "loadingFull": "Loading full transcript…",
     "fullError": "Could not load full transcript: {error}",
     "fullLabel": "Full room transcript"
+  },
+  "retiredStep": {
+    "title": "Retired step",
+    "notice": "This step runs as usual on the render engine and keeps its saved settings. They cannot be edited here; to change them, add a Render Timeline step."
+  },
+  "resolveRunTimelineStep": {
+    "title": "Timeline from a run",
+    "notice": "This step runs as usual and its settings are managed for it, so they are not editable here. To change the result, add a Render Timeline step."
   }
 }

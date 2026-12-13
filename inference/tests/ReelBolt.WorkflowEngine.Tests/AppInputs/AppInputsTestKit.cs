@@ -41,7 +41,7 @@ internal static class AppInputsTestKit
     public static CreateWorkflowStepRequest Request(int order, StepType type, string? config, string? condition = null) => type switch
     {
         StepType.VideoGenerate => new(Guid.NewGuid(), order, null, "s", type.ToString(), condition, VideoGenerateConfigJson: config),
-        StepType.VideoCompile => new(Guid.NewGuid(), order, null, "s", type.ToString(), condition, VideoCompileConfigJson: config),
+        StepType.VideoCompile => new(Guid.NewGuid(), order, null, "s", type.ToString(), condition, PlanConfigJson: config),
         StepType.VideoAnalyze => new(Guid.NewGuid(), order, null, "s", type.ToString(), condition, VideoAnalyzeConfigJson: config),
         StepType.Voiceover => new(Guid.NewGuid(), order, null, "s", type.ToString(), condition, VoiceoverConfigJson: config),
         StepType.ThumbnailGenerate => new(Guid.NewGuid(), order, null, "s", type.ToString(), condition, ThumbnailGenerateConfigJson: config),

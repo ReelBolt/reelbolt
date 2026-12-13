@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Storage;
 using ReelBolt.WorkflowEngine.Data;
@@ -82,6 +83,25 @@ public static class ProjectQuarantineState
         }
     }
 
+    /// <summary>
+    /// True when a quarantined file (CSAM or moderation) of the project holds this storage key. Goes around the query
+    /// filter, which hides exactly these rows. A read failure throws.
+    /// </summary>
+    public static Task<bool> IsKeyQuarantinedAsync(WorkflowEngineDbContext db, Guid projectId, string storageKey, CancellationToken ct) =>
+        QuarantinedRows(db, projectId, storageKey).AnyAsync(ct);
+
+    /// <summary>
+    /// <see cref="IsKeyQuarantinedAsync"/> through a fresh scope. True, not false, when the scope or the database context cannot be
+    /// resolved, so a missing read never lets an unchecked key through.
+    /// </summary>
+    public static async Task<bool> IsKeyQuarantinedFailClosedAsync(IServiceScopeFactory scopeFactory, Guid projectId, string storageKey, CancellationToken ct)
+    {
+        using IServiceScope? scope = scopeFactory.CreateScope();
+        if (scope?.ServiceProvider.GetService(typeof(WorkflowEngineDbContext)) is not WorkflowEngineDbContext db)
+            return true;
+        return await IsKeyQuarantinedAsync(db, projectId, storageKey, ct);
+    }
+
     private static async Task<DateTime?> ReadStoredMarkerAsync(WorkflowEngineDbContext db, Guid projectId, CancellationToken ct) =>
         await db.Projects
             .IgnoreQueryFilters()
@@ -90,11 +110,12 @@ public static class ProjectQuarantineState
             .Select(p => p.ContentQuarantinedAt)
             .FirstOrDefaultAsync(ct);
 
-    private static IQueryable<QuarantinedRow> QuarantinedRows(WorkflowEngineDbContext db, Guid projectId) =>
+    private static IQueryable<QuarantinedRow> QuarantinedRows(WorkflowEngineDbContext db, Guid projectId, string? storageKey = null) =>
         db.ProjectFiles
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(f => f.ProjectId == projectId
+                && (storageKey == null || f.StorageKey == storageKey)
                 && (f.CsamStatus == CsamScanStatus.Quarantined || f.ModerationStatus == FileModerationStatus.Quarantined))
             .OrderBy(f => f.Id)
             .Select(f => new QuarantinedRow(f.Id, f.CsamStatus, f.ModerationStatus));

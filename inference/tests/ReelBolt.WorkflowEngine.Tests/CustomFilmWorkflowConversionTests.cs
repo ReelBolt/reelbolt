@@ -8,6 +8,7 @@ using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.Apps;
 using Xunit;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
@@ -23,7 +24,7 @@ public class CustomFilmWorkflowConversionTests
         AgentDefinitionId = Guid.NewGuid(),
         StepOrder = order,
         StepType = type,
-        VideoCompileConfigJson = config
+        PlanConfigJson = config
     };
 
     private static List<WorkflowStep> CustomThreeStep()
@@ -42,20 +43,20 @@ public class CustomFilmWorkflowConversionTests
     {
         List<WorkflowStep> steps = CustomThreeStep();
 
-        NewEngine.CheckStart(true, false, CustomKey, steps).Should().BeNull("a custom film step no longer needs an edition key");
+        NewEngine.CheckStart(false, CustomKey, steps).Should().BeNull("a custom film step no longer needs an edition key");
 
         NewEngine.Assessment assessment = NewEngine.Assess(CustomKey, steps);
-        assessment.Supported.Should().BeTrue();
+        assessment.UnreadableConfig.Should().BeFalse();
         assessment.Custom.Should().BeTrue();
-        assessment.EditionKey.Should().Be(TimelineRenderEditions.CustomFilmKey);
+        assessment.EditionKey.Should().Be(NewEngine.CustomFilmKey);
 
         NewEngine.Apply(assessment, steps, Guid.NewGuid()).Should().BeTrue();
 
         steps.Select(s => s.StepType).Should().Equal(
-            StepType.Voiceover, StepType.VideoAnalyze, StepType.ResolveRunTimeline, StepType.VideoCompile, StepType.TimelineRender);
-        WorkflowStep compile = steps.Single(s => s.StepType == StepType.VideoCompile);
-        JsonNode.Parse(compile.VideoCompileConfigJson!)?["shadowOnly"]?.GetValue<bool>().Should().BeTrue();
-        JsonNode.Parse(compile.VideoCompileConfigJson!)?["shadowTimeline"]?.GetValue<bool>().Should().BeTrue();
+            StepType.Voiceover, StepType.VideoAnalyze, StepType.ResolveRunTimeline, StepType.ResolveRunTimeline, StepType.TimelineRender);
+        WorkflowStep compile = steps.Single(RenderPlanStep.Is);
+        JsonNode.Parse(compile.PlanConfigJson!)?["shadowOnly"]?.GetValue<bool>().Should().BeTrue();
+        JsonNode.Parse(compile.PlanConfigJson!)?["shadowTimeline"]?.GetValue<bool>().Should().BeTrue();
 
         JsonNode render = JsonNode.Parse(steps.Single(s => s.StepType == StepType.TimelineRender).TimelineRenderConfigJson!)!;
         render["useRunTimeline"]!.GetValue<bool>().Should().BeTrue();
@@ -81,17 +82,17 @@ public class CustomFilmWorkflowConversionTests
         ];
 
         NewEngine.Assessment assessment = NewEngine.Assess(CustomKey, steps);
-        assessment.Supported.Should().BeTrue();
+        assessment.UnreadableConfig.Should().BeFalse();
         assessment.Custom.Should().BeTrue();
         NewEngine.Apply(assessment, steps, Guid.NewGuid()).Should().BeTrue();
 
         steps.Should().ContainSingle(s => s.StepType == StepType.EditRoom, "a room stays a decision source");
         steps.Select(s => s.StepType).Should().Equal(
-            StepType.EditRoom, StepType.ResolveRunTimeline, StepType.VideoCompile, StepType.TimelineRender);
+            StepType.EditRoom, StepType.ResolveRunTimeline, StepType.ResolveRunTimeline, StepType.TimelineRender);
     }
 
     [Fact]
-    public void Two_compiles_on_one_path_decline_by_name_and_fall_back_to_the_previous_renderer()
+    public void Two_compiles_on_one_path_convert_and_each_films_through_its_own_scoped_render()
     {
         Guid definition = Guid.NewGuid();
         List<WorkflowStep> steps =
@@ -102,26 +103,28 @@ public class CustomFilmWorkflowConversionTests
 
         NewEngine.Assessment assessment = NewEngine.Assess(CustomKey, steps);
 
-        assessment.Supported.Should().BeFalse();
-        assessment.UncoveredStep.Should().Be(StepType.VideoCompile);
-        NewEngine.FallsBackToPreviousRenderer(assessment).Should().BeTrue();
-        NewEngine.CheckStart(true, false, CustomKey, steps)!.Code.Should().Be(NewEngine.RefusalCode);
+        assessment.UnreadableConfig.Should().BeFalse();
+        assessment.Custom.Should().BeTrue();
+        NewEngine.CheckStart(false, CustomKey, steps).Should().BeNull();
     }
 
     [Fact]
-    public void A_room_with_no_compile_declines_by_name_and_falls_back()
+    public void A_room_with_no_compile_has_no_film_to_convert_and_starts_as_stored()
     {
         List<WorkflowStep> steps = [Step(Guid.NewGuid(), 1, StepType.ColorGradeRoom)];
+        List<WorkflowStep> before = [.. steps.Select(s => ReelBolt.Shared.Workflows.Replay.WorkflowStepCloner.Clone(s, s.WorkflowDefinitionId))];
 
         NewEngine.Assessment assessment = NewEngine.Assess(CustomKey, steps);
 
-        assessment.Supported.Should().BeFalse();
-        assessment.UncoveredStep.Should().Be(StepType.ColorGradeRoom);
-        NewEngine.FallsBackToPreviousRenderer(assessment).Should().BeTrue();
+        assessment.EditionKey.Should().BeNull();
+        assessment.UnreadableConfig.Should().BeFalse();
+        NewEngine.CheckStart(false, CustomKey, steps).Should().BeNull();
+        NewEngine.Apply(assessment, steps, Guid.NewGuid()).Should().BeFalse();
+        steps.Select(s => (s.StepOrder, s.StepType)).Should().Equal(before.Select(s => (s.StepOrder, s.StepType)));
     }
 
     [Fact]
-    public void A_media_step_beside_a_compile_is_still_a_correctness_refusal_not_a_fallback()
+    public void A_media_step_beside_a_compile_converts_as_a_custom_film()
     {
         Guid definition = Guid.NewGuid();
         List<WorkflowStep> steps =
@@ -132,10 +135,12 @@ public class CustomFilmWorkflowConversionTests
 
         NewEngine.Assessment assessment = NewEngine.Assess(CustomKey, steps);
 
-        assessment.Supported.Should().BeFalse();
-        assessment.UncoveredStep.Should().Be(StepType.VideoEnhance);
-        NewEngine.FallsBackToPreviousRenderer(assessment).Should().BeFalse("the new engine would drop the enhance step's output");
-        NewEngine.CheckStart(true, false, CustomKey, steps)!.Code.Should().Be(NewEngine.RefusalCode);
+        assessment.Custom.Should().BeTrue();
+        assessment.EditionKey.Should().Be(NewEngine.CustomFilmKey);
+        NewEngine.CheckStart(false, CustomKey, steps).Should().BeNull();
+        NewEngine.Apply(assessment, steps, Guid.NewGuid()).Should().BeTrue();
+        steps.Should().Contain(s => s.StepType == StepType.VideoEnhance);
+        steps.Should().Contain(s => s.StepType == StepType.TimelineRender);
     }
 
     [Fact]
@@ -148,27 +153,26 @@ public class CustomFilmWorkflowConversionTests
 
         NewEngine.Assessment assessment = NewEngine.Assess("lean-context-promo", steps);
 
-        assessment.Supported.Should().BeTrue();
+        assessment.UnreadableConfig.Should().BeFalse();
         assessment.EditionKey.Should().BeNull("nothing is rewritten, so the media step keeps its output on the previous renderer");
-        NewEngine.CheckStart(true, false, "lean-context-promo", steps).Should().BeNull();
+        NewEngine.CheckStart(false, "lean-context-promo", steps).Should().BeNull();
         NewEngine.Apply(assessment, steps, Guid.NewGuid()).Should().BeFalse();
         steps.Should().HaveCount(before);
         steps.Should().NotContain(s => s.StepType == StepType.TimelineRender);
     }
 
     [Fact]
-    public void An_unreadable_compile_config_is_refused_at_start_and_does_not_fall_back()
+    public void An_unreadable_compile_config_is_refused_at_start_by_its_own_code()
     {
         List<WorkflowStep> steps = [Step(Guid.NewGuid(), 1, StepType.VideoCompile, "not json")];
 
         NewEngine.Assessment assessment = NewEngine.Assess(CustomKey, steps);
-        assessment.Supported.Should().BeFalse();
         assessment.UnreadableConfig.Should().BeTrue();
-        NewEngine.FallsBackToPreviousRenderer(assessment).Should().BeFalse();
+        assessment.EditionKey.Should().BeNull();
 
-        NewEngine.StartRefusal refusal = NewEngine.CheckStart(true, false, CustomKey, steps)!;
-        refusal.Code.Should().Be(NewEngine.OffCode);
-        refusal.Message.Should().Be(NewEngine.UnreadableMessage);
+        NewEngine.StartRefusal refusal = NewEngine.CheckStart(false, CustomKey, steps)!;
+        refusal.Code.Should().Be(NewEngine.UnreadableCode);
+        refusal.Message.Should().Be(NewEngine.UnreadableMessage("the settings as a whole"));
     }
 
     [Fact]
@@ -182,8 +186,10 @@ public class CustomFilmWorkflowConversionTests
             CustomKey, steps, agentTypes, context: null, agent, runFileName: null, filmStepOrder: 3);
 
         conversion.Converted.Should().BeTrue();
-        conversion.EditionKey.Should().Be(TimelineRenderEditions.CustomFilmKey);
-        steps.Should().ContainSingle(s => s.StepType == StepType.ResolveRunTimeline);
+        conversion.EditionKey.Should().Be(NewEngine.CustomFilmKey);
+        steps.Should().ContainSingle(s => RenderPlanStep.IsCutOnly(s));
+        steps.Should().ContainSingle(s => RenderPlanStep.Is(s));
+        steps.Should().NotContain(s => s.StepType == StepType.VideoCompile);
         steps.Should().ContainSingle(s => s.StepType == StepType.TimelineRender);
         conversion.FilmRenderStepOrder.Should().Be(steps.Single(s => s.StepType == StepType.TimelineRender).StepOrder);
     }

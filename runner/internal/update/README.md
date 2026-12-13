@@ -153,7 +153,12 @@ one:
    again immediately before the install, so a file that changed after step 8 is
    not installed.
 10. **Platform signature.** Windows: `WinVerifyTrust` (Authenticode) on `exe`
-    and `msi`. Linux: none — a bare binary has no OS signature, the AppImage's
+    and `msi`, unless the binary was linked with
+    `-X <module>/internal/update.authenticodePolicy=unsigned-release` in a
+    `release`-tagged build (an unsigned release): then this step alone is
+    skipped, the Outcome carries `AuthenticodeSkipped`, and `version` and
+    `status` print `authenticode: skipped (unsigned release build)`. Nothing
+    at run time can enable it. Linux: none — a bare binary has no OS signature, the AppImage's
     optional GPG signature is checked by a similarly configured AppImage
     runtime, and a `.deb` is never installed by the runner, so apt/dpkg (which
     does verify the repository signature) is the thing that applies it.

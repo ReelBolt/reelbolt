@@ -74,7 +74,7 @@ public static class ColdStartStepPricing
     /// <summary>Steps whose chat is the step's own agent; rooms (seat-priced) and media steps are not.</summary>
     public static bool IsAgentShaped(StepType stepType) => stepType is not (
         StepType.EditRoom or StepType.GraphicsRoom or StepType.ColorGradeRoom or StepType.DailiesRoom
-        or StepType.VideoAnalyze or StepType.VideoCompile or StepType.VideoGenerate or StepType.Voiceover
+        or StepType.VideoAnalyze or StepType.VideoGenerate or StepType.Voiceover
         or StepType.ThumbnailGenerate or StepType.TimelineRender or StepType.Conditional or StepType.Extract
         or StepType.ExtractFrame or StepType.AudioGenerate or StepType.PinInsert or StepType.AudioCleanup
         or StepType.VideoEnhance or StepType.ImageGenerate);

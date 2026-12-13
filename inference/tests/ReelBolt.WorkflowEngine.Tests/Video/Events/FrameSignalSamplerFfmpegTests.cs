@@ -28,7 +28,7 @@ public class FrameSignalSamplerFfmpegTests : IDisposable
     public FrameSignalSamplerFfmpegTests()
     {
         Directory.CreateDirectory(_dir);
-        _runner = new FfmpegVideoToolRunner(_options, NullLogger<FfmpegVideoToolRunner>.Instance);
+        _runner = new FfmpegVideoToolRunner(_options.Value, NullLogger<FfmpegVideoToolRunner>.Instance);
     }
 
     public void Dispose()
@@ -70,7 +70,7 @@ public class FrameSignalSamplerFfmpegTests : IDisposable
     {
         string clip = await RenderAsync("box.mp4", BoxAppears);
         LocalMediaWorkspace workspace = LocalMediaWorkspace.CreateAt(_dir, _runner);
-        FrameSignalSampler sampler = new(_options, NullLogger<FrameSignalSampler>.Instance);
+        FrameSignalSampler sampler = new(_options.Value, NullLogger<FrameSignalSampler>.Instance);
         Collector collector = new();
 
         FrameSignalInfo info = await sampler.SampleAsync(workspace, clip, 30, 1, 3, collector, CancellationToken.None);
@@ -133,12 +133,12 @@ public class FrameSignalSamplerFfmpegTests : IDisposable
         made.Succeeded.Should().BeTrue(made.StdErr);
         new FileInfo(path).Length.Should().BeLessThan(20_000);
         LocalMediaWorkspace workspace = LocalMediaWorkspace.CreateAt(_dir, _runner);
-        MediaProbeResult probed = await new FfprobeMediaProbe(_runner, _options, NullLogger<FfprobeMediaProbe>.Instance)
+        MediaProbeResult probed = await new FfprobeMediaProbe(_runner, _options.Value, NullLogger<FfprobeMediaProbe>.Instance)
             .ProbeAsync(workspace, "sparse.mkv", CancellationToken.None);
         (double fps, _) = FrameSignalSampler.PlanRate(SourceTimeoutPolicy.FpsOf(probed.FpsNum, probed.FpsDen));
         Counter counter = new();
 
-        FrameSignalInfo info = await new FrameSignalSampler(_options, NullLogger<FrameSignalSampler>.Instance)
+        FrameSignalInfo info = await new FrameSignalSampler(_options.Value, NullLogger<FrameSignalSampler>.Instance)
             .SampleAsync(workspace, "sparse.mkv", probed.FpsNum, probed.FpsDen, probed.DurationSec, counter, CancellationToken.None);
 
         counter.Frames.Should().Be(info.FrameCount);
@@ -153,7 +153,7 @@ public class FrameSignalSamplerFfmpegTests : IDisposable
         LocalMediaWorkspace workspace = LocalMediaWorkspace.CreateAt(_dir, _runner);
         Counter counter = new();
 
-        FrameSignalInfo info = await new FrameSignalSampler(_options, NullLogger<FrameSignalSampler>.Instance)
+        FrameSignalInfo info = await new FrameSignalSampler(_options.Value, NullLogger<FrameSignalSampler>.Instance)
             .SampleAsync(workspace, clip, 30, 1, 1.0, counter, CancellationToken.None);
 
         info.FrameCount.Should().BeInRange(30, (int)FrameSignalSampler.PlanMaxFrames(1.0, 30));
@@ -166,7 +166,7 @@ public class FrameSignalSamplerFfmpegTests : IDisposable
     {
         string clip = await RenderAsync("fail.mp4", BoxAppears);
         LocalMediaWorkspace workspace = LocalMediaWorkspace.CreateAt(_dir, _runner);
-        FrameSignalSampler sampler = new(_options, NullLogger<FrameSignalSampler>.Instance);
+        FrameSignalSampler sampler = new(_options.Value, NullLogger<FrameSignalSampler>.Instance);
 
         Func<Task> consumerFails = () => sampler.SampleAsync(workspace, clip, 30, 1, 3, new Throwing(), CancellationToken.None);
         await consumerFails.Should().ThrowAsync<InvalidOperationException>();
@@ -247,12 +247,12 @@ public class FrameSignalSamplerFfmpegTests : IDisposable
     {
         string clip = render ? await RenderAsync(name, graph) : name;
         LocalMediaWorkspace workspace = LocalMediaWorkspace.CreateAt(_dir, _runner);
-        FfprobeMediaProbe probe = new(_runner, _options, NullLogger<FfprobeMediaProbe>.Instance);
+        FfprobeMediaProbe probe = new(_runner, _options.Value, NullLogger<FfprobeMediaProbe>.Instance);
         MediaProbeResult probed = await probe.ProbeAsync(workspace, clip, CancellationToken.None);
         VideoEventDetector detector = new(
-            new FrameSignalSampler(_options, NullLogger<FrameSignalSampler>.Instance),
-            new FfmpegSilenceDetector(_runner, _options, NullLogger<FfmpegSilenceDetector>.Instance),
-            _options, NullLogger<VideoEventDetector>.Instance);
+            new FrameSignalSampler(_options.Value, NullLogger<FrameSignalSampler>.Instance),
+            new FfmpegSilenceDetector(_runner, _options.Value, NullLogger<FfmpegSilenceDetector>.Instance),
+            _options.Value, NullLogger<VideoEventDetector>.Instance);
         return await detector.DetectAsync(workspace, clip, probed, ct: CancellationToken.None);
     }
 
@@ -262,9 +262,9 @@ public class FrameSignalSamplerFfmpegTests : IDisposable
 
     private VideoEventDetector NewDetector(ISilenceDetector? silence = null) =>
         new(
-            new FrameSignalSampler(_options, NullLogger<FrameSignalSampler>.Instance),
-            silence ?? new FfmpegSilenceDetector(_runner, _options, NullLogger<FfmpegSilenceDetector>.Instance),
-            _options, NullLogger<VideoEventDetector>.Instance);
+            new FrameSignalSampler(_options.Value, NullLogger<FrameSignalSampler>.Instance),
+            silence ?? new FfmpegSilenceDetector(_runner, _options.Value, NullLogger<FfmpegSilenceDetector>.Instance),
+            _options.Value, NullLogger<VideoEventDetector>.Instance);
 
     [FfmpegToolsFact]
     public async Task A_run_in_which_every_part_worked_is_not_marked_incomplete()
@@ -319,7 +319,7 @@ public class FrameSignalSamplerFfmpegTests : IDisposable
         LocalMediaWorkspace workspace = LocalMediaWorkspace.CreateAt(_dir, runner.Object);
         Counter counter = new();
 
-        FrameSignalInfo info = await new FrameSignalSampler(_options, NullLogger<FrameSignalSampler>.Instance)
+        FrameSignalInfo info = await new FrameSignalSampler(_options.Value, NullLogger<FrameSignalSampler>.Instance)
             .SampleAsync(workspace, clip, 30, 1, 3, counter, CancellationToken.None);
         info.RateUnknown.Should().BeTrue();
         info.FrameCount.Should().Be(90, "the frames are read as before");
@@ -329,7 +329,7 @@ public class FrameSignalSamplerFfmpegTests : IDisposable
         set.Degraded.Should().BeTrue();
 
         // With the check working, the same file gives a complete set.
-        FrameSignalInfo known = await new FrameSignalSampler(_options, NullLogger<FrameSignalSampler>.Instance)
+        FrameSignalInfo known = await new FrameSignalSampler(_options.Value, NullLogger<FrameSignalSampler>.Instance)
             .SampleAsync(LocalMediaWorkspace.CreateAt(_dir, _runner), clip, 30, 1, 3, new Counter(), CancellationToken.None);
         known.RateUnknown.Should().BeFalse();
     }

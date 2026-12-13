@@ -108,7 +108,7 @@ public sealed class ApprovalCardsP2Tests : IDisposable
     public async Task Patch_shows_each_changed_field_from_the_proposal()
     {
         var proposal = new ProposalRecord("ProposePatchWorkflow", Json("""
-            {"changedSteps":[{"stepOrder":3,"label":"Cut scenes","stepType":"VideoCompile",
+            {"changedSteps":[{"stepOrder":3,"label":"Cut scenes","stepType":"ResolveRunTimeline",
               "fields":[{"field":"configJson.musicGainDb","before":-6,"after":-12},{"field":"label","before":"Cut","after":"Cut scenes"}]}]}
             """));
 
@@ -126,7 +126,7 @@ public sealed class ApprovalCardsP2Tests : IDisposable
     public async Task Patch_shows_a_removed_and_a_retargeted_review_loop_before_the_field_lines()
     {
         var proposal = new ProposalRecord("ProposePatchWorkflow", Json("""
-            {"changedSteps":[{"stepOrder":3,"label":"Cut scenes","stepType":"VideoCompile",
+            {"changedSteps":[{"stepOrder":3,"label":"Cut scenes","stepType":"ResolveRunTimeline",
               "fields":[{"field":"label","before":"Cut","after":"Cut scenes"}]}],
              "normalization":[
                {"change":"removed","stepOrder":3,"label":"Final review","stepType":"ReviewLoop","fromStepOrder":2},
@@ -149,7 +149,7 @@ public sealed class ApprovalCardsP2Tests : IDisposable
     public async Task Patch_renders_a_changed_step_at_its_new_order_with_the_old_one()
     {
         var proposal = new ProposalRecord("ProposePatchWorkflow", Json("""
-            {"changedSteps":[{"stepOrder":3,"was":4,"label":"Compile the film","stepType":"VideoCompile",
+            {"changedSteps":[{"stepOrder":3,"was":4,"label":"Compile the film","stepType":"ResolveRunTimeline",
               "fields":[{"field":"label","before":"Compile","after":"Compile the film"}]}]}
             """));
 
@@ -371,8 +371,9 @@ public sealed class ApprovalCardsP2Tests : IDisposable
         _db.WorkflowDefinitions.Add(workflow);
         if (madeByTheTool)
         {
-            _db.WorkflowSteps.Add(new WorkflowStep { Id = Guid.NewGuid(), WorkflowDefinitionId = workflow.Id, StepOrder = 1, Label = "Find the green screen", StepType = StepType.VideoAnalyze });
-            _db.WorkflowSteps.Add(new WorkflowStep { Id = Guid.NewGuid(), WorkflowDefinitionId = workflow.Id, StepOrder = 2, Label = "Put the content on the screen", StepType = StepType.VideoCompile });
+            ReelBolt.Shared.Workflows.WorkflowTemplateDefinition template = ReelBolt.Shared.Workflows.WorkflowTemplateCatalog.GetByKey(ReelBolt.Shared.Workflows.WorkflowTemplateCatalog.GreenScreenInsertTemplateKey)!;
+            for (int i = 0; i < template.Steps.Count; i++)
+                _db.WorkflowSteps.Add(new WorkflowStep { Id = Guid.NewGuid(), WorkflowDefinitionId = workflow.Id, StepOrder = i + 1, Label = template.Steps[i].Label, StepType = template.Steps[i].StepType });
         }
         else
         {
@@ -386,23 +387,23 @@ public sealed class ApprovalCardsP2Tests : IDisposable
     [Fact]
     public async Task GreenScreen_over_a_workflow_the_tool_made_says_replace_and_is_destructive_whatever_the_proposal_said()
     {
-        AddWorkflow("Green-screen insert v1", madeByTheTool: true);
-        var proposal = new ProposalRecord("ProposeGreenScreenInsert", Json("""{"workflowName":"Green-screen insert v1","action":"create"}"""));
+        AddWorkflow("Green-screen insert v2", madeByTheTool: true);
+        var proposal = new ProposalRecord("ProposeGreenScreenInsert", Json("""{"workflowName":"Green-screen insert v2","action":"create"}"""));
 
         ApprovalVerdict verdict = await BuildAsync("ApplyGreenScreenInsert", proposal, ("plateFileId", _plate.Id));
 
-        verdict.Card!.Title.Should().Be("Replace the steps of the existing workflow “Green-screen insert v1”");
+        verdict.Card!.Title.Should().Be("Replace the steps of the existing workflow “Green-screen insert v2”");
         verdict.Card.Risk.Should().Be(AssistantActionRisk.Destructive);
     }
 
     [Fact]
     public async Task GreenScreen_never_offers_to_replace_a_same_named_workflow_it_did_not_make()
     {
-        AddWorkflow("Green-screen insert v1", madeByTheTool: false);
+        AddWorkflow("Green-screen insert v2", madeByTheTool: false);
 
         ApprovalVerdict verdict = await BuildAsync("ApplyGreenScreenInsert", null, ("plateFileId", _plate.Id));
 
-        verdict.Card!.Summary.Should().StartWith("Create the workflow “Green-screen insert v1 (2)”");
+        verdict.Card!.Summary.Should().StartWith("Create the workflow “Green-screen insert v2 (2)”");
         verdict.Card.Risk.Should().Be(AssistantActionRisk.Normal);
     }
 
@@ -440,8 +441,8 @@ public sealed class ApprovalCardsP2Tests : IDisposable
             WorkflowDefinitionId = workflow.Id,
             StepOrder = 2,
             Label = "Render the film",
-            StepType = StepType.VideoCompile,
-            VideoCompileConfigJson = """{"version":1,"mode":"Reencode"}""",
+            StepType = StepType.ResolveRunTimeline,
+            PlanConfigJson = """{"version":1,"mode":"Reencode","shadowTimeline":true,"shadowOnly":true}""",
         });
         _db.ProjectFiles.Add(photo);
         _db.SaveChanges();

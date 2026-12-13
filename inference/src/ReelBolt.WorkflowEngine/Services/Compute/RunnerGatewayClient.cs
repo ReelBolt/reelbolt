@@ -196,7 +196,7 @@ public sealed class RunnerGatewayClient
             OrgId: request.OrganizationId.ToString("D"),
             ExecutionId: request.ExecutionId.ToString("D"),
             StepId: request.StepId?.ToString("D"),
-            JobType: ComputeJobTypes.ToWire(request.JobType),
+            JobType: ComputeJobTypes.ToDeployedWire(request.JobType),
             Target: ComputeTargets.ToWire(request.Target),
             Priority: request.Priority,
             MaxAttempts: request.MaxAttempts,
@@ -569,7 +569,7 @@ public sealed class RunnerGatewayClient
         Running: runner.Running,
         Draining: runner.Draining,
         ConnectedAt: runner.ConnectedAt,
-        JobTypes: runner.JobTypes ?? [],
+        JobTypes: (runner.JobTypes ?? []).Select(ComputeJobTypes.Canonical).Distinct().ToArray(),
         Container: runner.Container ?? "none",
         AgentVersion: runner.AgentVersion ?? string.Empty);
 

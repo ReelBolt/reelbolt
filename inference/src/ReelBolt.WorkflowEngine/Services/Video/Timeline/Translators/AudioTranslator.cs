@@ -14,10 +14,10 @@ public static class AudioTranslator
     {
         List<TimelineAction> actions = [];
 
-        if (music is not null && !string.IsNullOrWhiteSpace(music.TrackId))
+        if (music is not null)
         {
             actions.Add(TranslatorSupport.Make(
-                author, TimelineActionKind.PlaceMusic, [music.TrackId],
+                author, TimelineActionKind.PlaceMusic, [music.AnchorId],
                 TranslatorSupport.WordsOf(("fit", music.LoopInput ? "loop" : "once"))));
         }
 

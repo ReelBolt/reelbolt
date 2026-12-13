@@ -48,7 +48,7 @@ public static class GraphicsTranslator
     /// compile's allowlist has none.
     /// </summary>
     public static IReadOnlyList<(string PlacementId, AnchorTitleLook Look)> TitleLooks(
-        IReadOnlyList<ResolvedOverlay>? overlays, VideoCompileStepConfig config, int width, int height)
+        IReadOnlyList<ResolvedOverlay>? overlays, RunTimelineStepConfig config, int width, int height)
     {
         List<(string, AnchorTitleLook)> looks = [];
         if (width <= 0 || height <= 0) return looks;

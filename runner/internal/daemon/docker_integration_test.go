@@ -328,7 +328,7 @@ func TestRealMediaSessionCompilesWithRealFFmpeg(t *testing.T) {
 	scratch := testWorkDir(t, "scratch")
 	job := &agent.Job{
 		JobID:      "itest-media",
-		JobType:    protocol.JobVideoCompile,
+		JobType:    protocol.JobMediaProcess,
 		ScratchDir: scratch,
 		Spec: json.RawMessage(
 			`{"executionId":"11111111-1111-1111-1111-111111111111","stepId":"s1","mode":"Reencode"}`),
@@ -416,7 +416,7 @@ func TestRealMediaFfprobeAcceptsStreamSelectors(t *testing.T) {
 	}
 	scratch := testWorkDir(t, "selector")
 	sess, err := ex.New(ctx, &agent.Job{
-		JobID: "itest-selector", JobType: protocol.JobVideoCompile, ScratchDir: scratch,
+		JobID: "itest-selector", JobType: protocol.JobMediaProcess, ScratchDir: scratch,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -15,7 +15,7 @@ namespace ReelBolt.WorkflowEngine.Execution.StepExecutors;
 /// <c>StepType.PinInsert</c> (T-206) — the "pinning step" with no agent. Reads the tracked screens a
 /// <c>VideoAnalyze</c> step offered, resolves each pin's content reference on the server (a project file of this
 /// project, an earlier step of this run, or a step result of this project — never a key a model typed) and emits a
-/// <see cref="MotionGraphicsPlanOutput"/> with screen inserts only, so a <c>VideoCompile</c> with
+/// <see cref="MotionGraphicsPlanOutput"/> with screen inserts only, so a render plan step with
 /// <c>graphicsPlan: Step N</c> composites it unchanged. Deterministic and free: no provider, no media work.
 /// <para>
 /// Region choice: a pin naming a region claims it; the catch-all pin (no region) takes every other offered screen

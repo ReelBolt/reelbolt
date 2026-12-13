@@ -247,22 +247,30 @@ export function compileRemoveSilence(doc: EditTimeline, options: RemoveSilenceOp
     }
   }
 
-  // A picture and its sound that were never linked (a timeline made from a render has them side by side, same source, same
-  // span) are a pair all the same: cutting only the picture would leave the sound out of step. Only exact twins qualify.
   if (options.includeLinked !== false) {
     const unlinked = (c: MediaClip): boolean => typeof c.linkId !== 'string' || c.linkId.length === 0;
     const twinKey = (c: MediaClip): string =>
       `${c.assetRef.kind}|${c.assetRef.projectFileId ?? ''}|${c.assetRef.stepResultId ?? ''}|${c.sourceIn ?? 0}|${c.recordIn}|${c.recordOut}|${c.playbackRate ?? 1}|${c.reverse === true}|${c.hold === true}`;
-    const wanted = new Set(track.items.filter((i): i is MediaClip => i.type === 'mediaClip' && unlinked(i)).map(twinKey));
-    if (wanted.size > 0) {
-      for (const other of doc.tracks) {
-        if (other.id === options.trackId || other.kind === track.kind) continue;
-        const twins = other.items.filter((i): i is MediaClip => i.type === 'mediaClip' && unlinked(i) && wanted.has(twinKey(i))).map((i) => i.id);
-        if (twins.length === 0) continue;
-        const existing = partnerTracks.find((p) => p.trackId === other.id);
-        if (existing) for (const id of twins) existing.ids.add(id);
-        else partnerTracks.push({ trackId: other.id, ids: new Set(twins) });
-      }
+    const soundKey = (c: MediaClip): string => `${twinKey(c)}|${JSON.stringify([c.gainDb?.value ?? 0, c.gainDb?.keys ?? []])}`;
+    const neverLinked = new Set(track.items.filter((i): i is MediaClip => i.type === 'mediaClip' && unlinked(i)).map(twinKey));
+    const partnered = new Set(partnerTracks.flatMap((p) => [...p.ids]));
+    const pairedLinks = new Set(doc.tracks.flatMap((t) => t.items).flatMap((i) => (i.type === 'mediaClip' && partnered.has(i.id) ? [i.linkId] : [])));
+    const cutSound = new Set(
+      doc.tracks
+        .filter((t) => t.kind === 'audio')
+        .flatMap((t) => t.items)
+        .filter((i): i is MediaClip => i.type === 'mediaClip' && (partnered.has(i.id) || (track.items.includes(i) && (unlinked(i) || pairedLinks.has(i.linkId)))))
+        .map(soundKey),
+    );
+    for (const other of doc.tracks) {
+      if (other.id === options.trackId) continue;
+      const twins = other.items
+        .filter((i): i is MediaClip => i.type === 'mediaClip' && unlinked(i) && ((other.kind !== track.kind && neverLinked.has(twinKey(i))) || (other.kind === 'audio' && cutSound.has(soundKey(i)))))
+        .map((i) => i.id);
+      if (twins.length === 0) continue;
+      const existing = partnerTracks.find((p) => p.trackId === other.id);
+      if (existing) for (const id of twins) existing.ids.add(id);
+      else partnerTracks.push({ trackId: other.id, ids: new Set(twins) });
     }
   }
 

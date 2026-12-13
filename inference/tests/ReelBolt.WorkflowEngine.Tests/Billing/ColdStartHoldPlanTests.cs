@@ -133,7 +133,7 @@ public sealed class ColdStartHoldPlanTests
         [
             AgentStep(1, measured, AgentType.NarrationWriter),
             AgentStep(2, Guid.NewGuid(), AgentType.DirectorAgent),
-            new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.VideoCompile, AgentDefinitionId = Guid.NewGuid() }
+            new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.TimelineRender, AgentDefinitionId = Guid.NewGuid() }
         ];
         var history = new StepCreditEstimator(
             [.. new long[] { 1_000, 2_000, 3_000, 4_000 }.Select(c => new StepCreditSample(StepType.Agent, measured, c))]);
@@ -205,13 +205,13 @@ public sealed class ColdStartHoldPlanTests
     public void A_pricer_that_throws_falls_back_to_the_B0_low_per_cold_step_and_never_throws()
     {
         WorkflowStep[] steps = [AgentStep(1, Guid.NewGuid(), AgentType.DirectorAgent),
-            new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 2, StepType = StepType.VideoCompile, AgentDefinitionId = Guid.NewGuid() }];
+            new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 2, StepType = StepType.TimelineRender, AgentDefinitionId = Guid.NewGuid() }];
 
         RunHoldPlan plan = RunCreditHolds.Plan(steps, new StepCreditEstimator([]), null, AgentTypesOf(steps), new ThrowingPricer());
 
         plan.UsedFallback.Should().BeTrue();
         plan.HoldsMillis.Should().Equal(
-            StepCreditDefaults.MillisFor(StepType.Agent).Low, StepCreditDefaults.MillisFor(StepType.VideoCompile).Low);
+            StepCreditDefaults.MillisFor(StepType.Agent).Low, StepCreditDefaults.MillisFor(StepType.TimelineRender).Low);
     }
 
     // -----------------------------------------------------------------
@@ -224,7 +224,7 @@ public sealed class ColdStartHoldPlanTests
         // Every profile priced at 0 (own provider): every share is 0. Before the cold-start hold re-plan each step held B0's
         // default low; the plan must keep that, not drop to the 1-millicredit allocation floor.
         WorkflowStep[] steps = [AgentStep(1, Guid.NewGuid(), AgentType.DirectorAgent),
-            new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 2, StepType = StepType.VideoCompile, AgentDefinitionId = Guid.NewGuid() }];
+            new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 2, StepType = StepType.TimelineRender, AgentDefinitionId = Guid.NewGuid() }];
 
         RunHoldPlan plan = RunCreditHolds.Plan(steps, new StepCreditEstimator([]), null, AgentTypesOf(steps), new FixedPricer(0, OwnProvider: true));
 
@@ -238,7 +238,7 @@ public sealed class ColdStartHoldPlanTests
     {
         // Every quantity priced high enough that the low edge, and so each share, is above B0's row.
         WorkflowStep[] steps = [AgentStep(1, Guid.NewGuid(), AgentType.DirectorAgent),
-            new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 2, StepType = StepType.VideoCompile, AgentDefinitionId = Guid.NewGuid() }];
+            new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 2, StepType = StepType.TimelineRender, AgentDefinitionId = Guid.NewGuid() }];
         IReadOnlyDictionary<Guid, AgentType> types = AgentTypesOf(steps);
         var pricer = new FixedPricer(50_000_000, OwnProvider: false);
 
@@ -260,7 +260,7 @@ public sealed class ColdStartHoldPlanTests
         [
             AgentStep(1, Guid.NewGuid(), AgentType.NarrationWriter),
             new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 2, StepType = StepType.VideoAnalyze, AgentDefinitionId = Guid.NewGuid() },
-            new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.VideoCompile, AgentDefinitionId = Guid.NewGuid() }
+            new WorkflowStep { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.TimelineRender, AgentDefinitionId = Guid.NewGuid() }
         ];
         IReadOnlyDictionary<Guid, AgentType> types = AgentTypesOf(steps);
 

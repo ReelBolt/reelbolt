@@ -389,15 +389,7 @@
     "activity": "Activity",
     "activityOpenStep": "Open a step above to see what it did.",
     "activityUpdates": "Updates appear here as each step works…",
-    "previousRenderer": "This run used the previous renderer because {reason}.",
-    "previousRendererReasons": {
-      "branch_shape": "its steps branch in a way the new renderer cannot follow",
-      "promo_missing_agents": "the promo is missing its scriptwriter or author",
-      "room_without_compile": "it has an editing room but no video compile",
-      "media_beside_film": "it cleans or enhances media beside the film, which the new renderer would drop",
-      "uncovered": "its recipe has a shape the new renderer does not cover yet",
-      "off": "the new renderer was not in use when it started"
-    }
+    "previousRenderer": "This run used the previous renderer."
   },
   "organization": {
     "rail": {

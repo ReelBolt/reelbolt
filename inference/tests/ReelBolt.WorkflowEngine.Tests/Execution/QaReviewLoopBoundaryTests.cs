@@ -743,7 +743,7 @@ public sealed class QaReviewLoopBoundaryTests
             Step = step,
             AllSteps = [loopTarget, step],
             AccumulatedOutput = accumulatedOutput,
-            StepOutputHistory = [new StepOutputHistoryEntry(2, "VideoCompile", accumulatedOutput)],
+            StepOutputHistory = [new StepOutputHistoryEntry(2, nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), accumulatedOutput)],
             CurrentStepIndex = 1,
             IterationCount = 0,
             CorrelationId = "test",

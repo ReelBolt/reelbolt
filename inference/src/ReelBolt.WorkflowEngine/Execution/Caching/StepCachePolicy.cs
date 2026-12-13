@@ -51,11 +51,6 @@ public sealed class StepCachePolicy : IStepCachePolicy
 
     public bool IsCacheable(WorkflowStep step)
     {
-        // Encode-once: a Plan-stage compile's result is a plan with no file. It is neither stored nor served - ahead of
-        // the per-step override, which cannot make a plan stand in for an encoded result.
-        if (CompileEncodeStages.IsPlanStage(step))
-            return false;
-
         // A step that declares timeline lanes is never served from the cache until a hit replays its stored batch onto
         // the current document (IsTimelineBatchHit has no caller yet): ahead of CacheMode, which cannot make a serve
         // safe that would skip the step's writes.
@@ -76,16 +71,18 @@ public sealed class StepCachePolicy : IStepCachePolicy
         if (step.CacheMode == StepCacheMode.Always)
             return true;
 
+        if (RenderPlanStep.Is(step))
+            return true;
+
         return step.StepType switch
         {
             // Deterministic, non-LLM step types: same inputs always produce the same output, and
             // none of them has a side effect outside the output they return (Extract is pure
-            // projection; VideoAnalyze/VideoCompile/Voiceover only touch WorkflowEngine-owned scratch space
+            // projection; VideoAnalyze/render plan/Voiceover only touch WorkflowEngine-owned scratch space
             // and a fresh S3 object of their own; a room's own transcript/synthesis output is what
             // gets cached, not any external mutation).
             StepType.Extract => true,
             StepType.VideoAnalyze => true,
-            StepType.VideoCompile => true,
             StepType.Voiceover => true,
             StepType.EditRoom => true,
             StepType.ColorGradeRoom => true,
@@ -96,7 +93,7 @@ public sealed class StepCachePolicy : IStepCachePolicy
 
             // ThumbnailGenerate is deterministic ffmpeg over an analysis artifact that is itself in
             // the key, and its only side effects are an object of its own and a row that names it —
-            // the same shape as VideoCompile. Re-running an identical step must not decode the
+            // the same shape as the render plan. Re-running an identical step must not decode the
             // source again, which is exactly what this row buys.
             StepType.ThumbnailGenerate => true,
 
@@ -130,7 +127,7 @@ public sealed class StepCachePolicy : IStepCachePolicy
             // byte-identical inputs (prompt, model, resolution, duration, ratio, takes, provider are
             // all in the key via VideoGenerateConfigJson) is exactly the spend a re-run should
             // avoid; the clip lives in our own object store and the hit's OutputStorageKey is
-            // HEAD-validated like VideoCompile's. Authors who want fresh takes set CacheMode=Never.
+            // HEAD-validated like the render plan's. Authors who want fresh takes set CacheMode=Never.
             StepType.VideoGenerate => true,
 
             // AudioGenerate (T-108) spends money per take too, but is deliberately NOT step-cached: an
@@ -176,6 +173,8 @@ public sealed class StepCachePolicy : IStepCachePolicy
             // Team is never step-cached as a whole: a session is many committed turns on the run timeline, resumed from the last
             // committed turn record, and a replayed output would skip batches this run never wrote.
             StepType.Team => false,
+
+            StepType.TimelineChangeSet => false,
 
             // Revise restores a workspace, edits it in a sandbox and renders + uploads a new film:
             // every side effect the Agent arm below excludes, and its whole point is a NEW version.
@@ -240,7 +239,7 @@ public sealed class StepCachePolicy : IStepCachePolicy
     /// <item>
     /// A <see cref="ComputeTargetKind.CloudPool"/> result is one of OUR OWN workers. It is verified
     /// for the same reasons, but it is trustworthy hardware, so it stays admissible and
-    /// <c>VideoGenerate</c>/<c>VideoCompile</c> keep the "an identical re-run does not pay twice"
+    /// <c>VideoGenerate</c>/render plan keep the "an identical re-run does not pay twice"
     /// property their own entries in <see cref="IsCacheable"/> exist for.
     /// </item>
     /// <item>

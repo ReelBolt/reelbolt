@@ -21,6 +21,7 @@ using ReelBolt.WorkflowEngine.Data;
 using ReelBolt.WorkflowEngine.Execution;
 using ReelBolt.WorkflowEngine.Execution.StepExecutors;
 using ReelBolt.WorkflowEngine.Execution.Caching;
+using ReelBolt.WorkflowEngine.Services.Compute;
 using ReelBolt.WorkflowEngine.Services.Storage;
 using ReelBolt.WorkflowEngine.Services.Video;
 using ReelBolt.WorkflowEngine.Services.Video.Timeline;
@@ -32,19 +33,19 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// <summary>
 /// The <see cref="StepType.ResolveRunTimeline"/> step contract: it reads the analysis artifact and the story decision by their step references, writes
 /// one <c>Replace</c> batch keyed to the step for the cut lane and keeps <c>resolvedSpans</c> in its own output; a retry replaces its batch; a missing
-/// artifact or an unreadable decision fails with <c>RENDER_PART_UNSUPPORTED</c>; no writer fails with <c>RENDER_NOT_WRITTEN</c>; it is never cacheable.
+/// artifact or an unresolved decision fails with <c>RENDER_DECISION_UNRESOLVED</c>; no writer fails with <c>RENDER_NOT_WRITTEN</c>; it is never cacheable.
 /// </summary>
 public class ResolveRunTimelineStepExecutorTests
 {
     private static readonly Guid ProjectId = Guid.Parse("99999999-9999-4999-8999-999999999999");
-    private const string AnalysisKey = VideoCompileReelFeatureTests.AnalysisKey;
+    private const string AnalysisKey = ReelFixtures.AnalysisKey;
 
     private static readonly JsonSerializerOptions ConfigJson = new(JsonSerializerDefaults.Web)
     {
         Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
     };
 
-    private static VideoAnalysisArtifact Artifact() => ReelCompileFixture.ShotsArtifact(5, 5, 5, 5) with
+    private static VideoAnalysisArtifact Artifact() => ReelFixtures.ShotsArtifact(5, 5, 5, 5) with
     {
         Sources = [new VideoAnalysisSourceInfo(0, "k", new VideoAnalysisMedia(20, 30, 1, 1920, 1080, "h264", "aac"), ProjectFileId: Guid.NewGuid())]
     };
@@ -62,12 +63,14 @@ public class ResolveRunTimelineStepExecutorTests
 
     private sealed record Harness(
         ResolveRunTimelineStepExecutor Executor,
-        ShadowAnchorsRegistry Registry,
         List<TimelineCommitRequest> Commits);
 
-    private static Harness Build(bool registerWriter = true, WorkflowEngineDbContext? db = null, VideoAnalysisArtifact? artifact = null)
+    private static Harness Build(bool registerWriter = true, WorkflowEngineDbContext? db = null, VideoAnalysisArtifact? artifact = null,
+        IMediaWorkspaceFactory? mediaWorkspaces = null, IScratchDiskGuard? scratchGuard = null,
+        IMediaProbe? mediaProbe = null, IReadOnlyList<ProjectWorkspaceFile>? projectFiles = null)
     {
         var workspace = new Mock<IProjectFileWorkspace>();
+        workspace.Setup(w => w.ListFilesAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(projectFiles ?? []);
         workspace
             .Setup(w => w.DownloadStorageKeyToFileAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .Returns<Guid, string, string, long, CancellationToken>((_, key, dest, _, _) =>
@@ -79,7 +82,6 @@ public class ResolveRunTimelineStepExecutorTests
                 return Task.CompletedTask;
             });
 
-        var registry = new ShadowAnchorsRegistry();
         List<TimelineCommitRequest> commits = [];
         var writer = new Mock<IRunTimelineWriter>();
         writer
@@ -95,7 +97,7 @@ public class ResolveRunTimelineStepExecutorTests
 
         var provider = new Mock<IServiceProvider>();
         provider.Setup(p => p.GetService(typeof(IRunTimelineWriter))).Returns(registerWriter ? writer.Object : null);
-        provider.Setup(p => p.GetService(typeof(ShadowAnchorsRegistry))).Returns(registry);
+        provider.Setup(p => p.GetService(typeof(IMediaProbe))).Returns(mediaProbe);
         if (db is not null)
             provider.Setup(p => p.GetService(typeof(WorkflowEngineDbContext))).Returns(db);
         var scope = new Mock<IServiceScope>();
@@ -103,8 +105,8 @@ public class ResolveRunTimelineStepExecutorTests
         var factory = new Mock<IServiceScopeFactory>();
         factory.Setup(f => f.CreateScope()).Returns(scope.Object);
 
-        var executor = new ResolveRunTimelineStepExecutor(workspace.Object, factory.Object, NullLogger<ResolveRunTimelineStepExecutor>.Instance);
-        return new Harness(executor, registry, commits);
+        var executor = new ResolveRunTimelineStepExecutor(workspace.Object, factory.Object, NullLogger<ResolveRunTimelineStepExecutor>.Instance, mediaWorkspaces, null, scratchGuard);
+        return new Harness(executor, commits);
     }
 
     private static StepExecutionContext Context(WorkflowStep step, string? decisionJson = null, bool hasAnalysisKey = true, Guid? projectId = null,
@@ -134,7 +136,7 @@ public class ResolveRunTimelineStepExecutorTests
         Id = Guid.NewGuid(),
         StepOrder = 3,
         StepType = StepType.ResolveRunTimeline,
-        VideoCompileConfigJson = JsonSerializer.Serialize(new VideoCompileStepConfig(
+        PlanConfigJson = JsonSerializer.Serialize(new RunTimelineStepConfig(
             Version: 1,
             Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2),
             AnalysisStepOrder: 1,
@@ -170,7 +172,7 @@ public class ResolveRunTimelineStepExecutorTests
         Id = Guid.NewGuid(),
         StepOrder = 3,
         StepType = StepType.ResolveRunTimeline,
-        VideoCompileConfigJson = JsonSerializer.Serialize(new VideoCompileStepConfig(
+        PlanConfigJson = JsonSerializer.Serialize(new RunTimelineStepConfig(
             Version: 1,
             Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2),
             AnalysisStepOrder: 1,
@@ -251,19 +253,21 @@ public class ResolveRunTimelineStepExecutorTests
 
         result.Status.Should().Be(StepStatus.Failed);
         result.FailureCode.Should().Be("ANALYSIS_NOT_FOUND");
+        result.FailureClass.Should().NotBe(FailureClass.PlatformInternal, "a missing artifact is not the platform's fault and must not be refunded as one");
+        result.FailureClass.Should().Be(FailureClass.None);
         result.Retryable.Should().BeFalse();
         harness.Commits.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task An_unreadable_decision_fails_with_RENDER_PART_UNSUPPORTED()
+    public async Task A_decision_that_cannot_be_resolved_fails_with_RENDER_DECISION_UNRESOLVED()
     {
         Harness harness = Build();
 
         StepExecutionResult result = await harness.Executor.ExecuteAsync(Context(Step(), decisionJson: "not json"));
 
         result.Status.Should().Be(StepStatus.Failed);
-        result.FailureCode.Should().Be("RENDER_PART_UNSUPPORTED");
+        result.FailureCode.Should().Be("RENDER_DECISION_UNRESOLVED");
         result.Retryable.Should().BeFalse();
     }
 
@@ -277,15 +281,6 @@ public class ResolveRunTimelineStepExecutorTests
         result.Status.Should().Be(StepStatus.Failed);
         result.FailureCode.Should().Be("RENDER_NOT_WRITTEN");
         result.Retryable.Should().BeTrue();
-    }
-
-    [Fact]
-    public void While_the_switch_is_off_a_recipe_holding_the_step_is_refused()
-    {
-        NewEngine.StartRefusal? refusal = NewEngine.CheckStart(enabled: false, hasSnapshot: false, templateKey: null, [Step()]);
-
-        refusal.Should().NotBeNull();
-        refusal!.Code.Should().Be(NewEngine.OffCode);
     }
 
     [Fact]
@@ -310,14 +305,14 @@ public class ResolveRunTimelineStepExecutorTests
         Id = Guid.NewGuid(),
         StepOrder = 3,
         StepType = StepType.ResolveRunTimeline,
-        VideoCompileConfigJson = JsonSerializer.Serialize(new VideoCompileStepConfig(
+        PlanConfigJson = JsonSerializer.Serialize(new RunTimelineStepConfig(
             Version: 1,
             Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2),
             AnalysisStepOrder: 1,
             PrePaddingMs: 0,
             PostPaddingMs: 0) with
         {
-            Mode = VideoCompileMode.Reencode,
+            Mode = RunTimelineMode.Reencode,
             OutputFormat = format,
             OutputFit = VideoOutputFit.Crop,
             EnableMotion = true,
@@ -334,61 +329,88 @@ public class ResolveRunTimelineStepExecutorTests
     private static StepExecutionContext MotionContext(WorkflowStep step, string plan = PlainMotionPlan) =>
         Context(step, extraHistory: [new StepOutputHistoryEntry(4, "Motion", plan)]);
 
-    [Fact]
-    public async Task A_motion_plan_move_on_a_source_the_format_would_fit_is_refused_by_name()
+    [Theory]
+    [InlineData(PlainMotionPlan)]
+    [InlineData(QuoteFallbackMotionPlan)]
+    [InlineData(EmphasisMotionPlan)]
+    [InlineData("""{"cues": [1,]}""")]
+    public async Task A_motion_plan_on_a_source_the_format_would_fit_resolves_instead_of_being_refused(string plan)
     {
         Harness harness = Build(artifact: EventArtifact());
 
-        StepExecutionResult result = await harness.Executor.ExecuteAsync(MotionContext(MotionStep(VideoOutputFormat.Vertical)));
+        StepExecutionResult result = await harness.Executor.ExecuteAsync(MotionContext(MotionStep(VideoOutputFormat.Vertical), plan));
+
+        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
+        harness.Commits.Should().ContainSingle();
+    }
+
+    private static WorkflowStep AutoProfileStep() => new()
+    {
+        Id = Guid.NewGuid(),
+        StepOrder = 3,
+        StepType = StepType.ResolveRunTimeline,
+        PlanConfigJson = JsonSerializer.Serialize(new RunTimelineStepConfig(
+            Version: 1,
+            Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2),
+            AnalysisStepOrder: 1,
+            PrePaddingMs: 0,
+            PostPaddingMs: 0) with
+        {
+            Mode = RunTimelineMode.Reencode,
+            SourceInputProfiles = new Dictionary<int, string> { [0] = "auto" }
+        }, ConfigJson)
+    };
+
+    [Theory]
+    [InlineData("k.mp4", 9999, "SOURCE_TOO_LONG")]
+    [InlineData("playlist.m3u8", 20, "SOURCE_INVALID")]
+    public async Task An_auto_camera_profile_source_that_admission_refuses_is_refused_before_it_is_staged(string key, double seconds, string code)
+    {
+        VideoAnalysisArtifact artifact = Artifact() with
+        {
+            Sources = [new VideoAnalysisSourceInfo(0, key, new VideoAnalysisMedia(seconds, 30, 1, 1920, 1080, "h264", "aac"), ProjectFileId: Guid.NewGuid())]
+        };
+        var workspaces = new Mock<IMediaWorkspaceFactory>(MockBehavior.Strict);
+        var guard = new Mock<IScratchDiskGuard>();
+        guard.Setup(g => g.MaxSourceSeconds).Returns(600);
+        Harness harness = Build(artifact: artifact, mediaWorkspaces: workspaces.Object, scratchGuard: guard.Object);
+
+        StepExecutionResult result = await harness.Executor.ExecuteAsync(Context(AutoProfileStep()));
 
         result.Status.Should().Be(StepStatus.Failed);
-        result.FailureCode.Should().Be("RENDER_SETTING_UNAVAILABLE");
-        result.ErrorDetails.Should().Contain("source 1")
-            .And.Contain(VideoCompileParityInventory.LabelOf(nameof(VideoCompileStepConfig.OutputFit)))
-            .And.NotContain("e0");
-        harness.Commits.Should().BeEmpty("nothing is rendered from a refused frame");
+        result.FailureCode.Should().Be(code);
+        workspaces.VerifyNoOtherCalls();
+        harness.Commits.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task A_quote_fallback_motion_plan_is_read_as_the_compile_reads_it_and_refused()
+    public async Task An_auto_camera_profile_source_larger_than_the_scratch_limit_is_refused_before_it_is_staged()
     {
-        Harness harness = Build(artifact: EventArtifact());
+        const string key = "big.mp4";
+        VideoAnalysisArtifact artifact = Artifact() with
+        {
+            Sources = [new VideoAnalysisSourceInfo(0, key, new VideoAnalysisMedia(20, 30, 1, 1920, 1080, "h264", "aac"), ProjectFileId: Guid.NewGuid())]
+        };
+        var session = new Mock<IMediaWorkspace>(MockBehavior.Strict);
+        var workspaces = new Mock<IMediaWorkspaceFactory>();
+        workspaces
+            .Setup(f => f.OpenAsync(It.IsAny<MediaWorkspaceRequest>(), It.IsAny<CancellationToken>()))
+            .Returns<MediaWorkspaceRequest, CancellationToken>((request, _) => Task.FromResult(MediaWorkspaceOpenResult.Opened(new MediaWorkspaceLease(
+                session.Object, scratch: null, ComputeDecision.Local(ComputeDecisionReasons.LocalMode),
+                job: null, request.ExecutionId, request.StepOrder, NullLogger.Instance))));
+        var guard = new Mock<IScratchDiskGuard>();
+        guard.Setup(g => g.MaxSourceSeconds).Returns(600);
+        guard.Setup(g => g.MaxSourceBytes).Returns(1_000);
+        ProjectWorkspaceFile stored = new(Guid.NewGuid(), ProjectId, key, null, "uploads", key, "video/mp4", 5_000, DateTime.UtcNow, null);
+        Harness harness = Build(artifact: artifact, mediaWorkspaces: workspaces.Object, scratchGuard: guard.Object,
+            mediaProbe: new Mock<IMediaProbe>(MockBehavior.Strict).Object, projectFiles: [stored]);
 
-        StepExecutionResult result = await harness.Executor.ExecuteAsync(MotionContext(MotionStep(VideoOutputFormat.Vertical), QuoteFallbackMotionPlan));
+        StepExecutionResult result = await harness.Executor.ExecuteAsync(Context(AutoProfileStep()));
 
         result.Status.Should().Be(StepStatus.Failed);
-        result.FailureCode.Should().Be("RENDER_SETTING_UNAVAILABLE");
-        result.ErrorDetails.Should().Contain("source 1").And.Contain(VideoCompileParityInventory.LabelOf(nameof(VideoCompileStepConfig.OutputFit)));
-        harness.Commits.Should().BeEmpty("a plan the compile applies can never slip past the guard");
-    }
-
-    [Fact]
-    public async Task An_emphasis_move_on_a_source_the_format_would_fit_is_refused_by_name()
-    {
-        Harness harness = Build(artifact: EventArtifact());
-
-        StepExecutionResult result = await harness.Executor.ExecuteAsync(MotionContext(MotionStep(VideoOutputFormat.Vertical), EmphasisMotionPlan));
-
-        result.Status.Should().Be(StepStatus.Failed);
-        result.FailureCode.Should().Be("RENDER_SETTING_UNAVAILABLE");
-        result.ErrorDetails.Should().Contain("source 1")
-            .And.Contain(VideoCompileParityInventory.LabelOf(nameof(VideoCompileStepConfig.OutputFit)))
-            .And.NotContain("w0");
-        harness.Commits.Should().BeEmpty("the emphasis cue reframes the word's source, so the fit cannot be laid on it");
-    }
-
-    [Fact]
-    public async Task A_motion_plan_that_cannot_be_read_is_refused_rather_than_treated_as_no_moves()
-    {
-        Harness harness = Build(artifact: EventArtifact());
-
-        StepExecutionResult result = await harness.Executor.ExecuteAsync(
-            MotionContext(MotionStep(VideoOutputFormat.Vertical), """{"cues": [1,]}"""));
-
-        result.Status.Should().Be(StepStatus.Failed);
-        result.FailureCode.Should().Be("RENDER_SETTING_UNAVAILABLE");
-        result.ErrorDetails.Should().Contain("could not be read")
-            .And.Contain(VideoCompileParityInventory.LabelOf(nameof(VideoCompileStepConfig.OutputFit)));
+        result.FailureCode.Should().Be(VideoSourceLimits.TooLargeCode);
+        session.VerifyNoOtherCalls();
+        guard.Verify(g => g.ReserveAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
         harness.Commits.Should().BeEmpty();
     }
 

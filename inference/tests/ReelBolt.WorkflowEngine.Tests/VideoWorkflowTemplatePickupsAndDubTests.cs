@@ -23,7 +23,7 @@ public class VideoWorkflowTemplatePickupsAndDubTests
     };
 
     private static WorkflowTemplateDefinition Template(string key) =>
-        WorkflowTemplateCatalog.GetAll().Single(t => t.Key == key);
+        RecipeSteps.Legacy(WorkflowTemplateCatalog.GetAll().Single(t => t.Key == key));
 
     [Fact]
     public void Pickups_template_wires_planner_voiceover_and_compile_at_the_orders_they_occupy()
@@ -41,12 +41,12 @@ public class VideoWorkflowTemplatePickupsAndDubTests
         voiceover.Source.PickupPlannerStepOrder.Should().Be(3);
         StepConfigSaveValidator.ValidateVoiceoverConfig(t.Steps[3].VoiceoverConfigJson).Should().BeEmpty();
 
-        VideoCompileStepConfig compile = JsonSerializer.Deserialize<VideoCompileStepConfig>(t.Steps[5].VideoCompileConfigJson!, Options)!;
+        RunTimelineStepConfig compile = JsonSerializer.Deserialize<RunTimelineStepConfig>(t.Steps[5].PlanConfigJson!, Options)!;
         compile.EnablePickups.Should().BeTrue();
         compile.PickupVoiceoverStepOrder.Should().Be(4);
         compile.Decision.StepOrder.Should().Be(2);
         compile.AnalysisStepOrder.Should().Be(1);
-        compile.Mode.Should().Be(VideoCompileMode.Reencode, "pickups need the audio filtergraph");
+        compile.Mode.Should().Be(RunTimelineMode.Reencode, "pickups need the audio filtergraph");
         compile.EnableVoiceover.Should().BeFalse("the pickups are spliced by the pickup path, not mixed as narration");
 
         t.Steps[6].StepType.Should().Be(StepType.ReviewLoop);
@@ -68,7 +68,7 @@ public class VideoWorkflowTemplatePickupsAndDubTests
         voiceover.Source.NarrationWriterStepOrder.Should().Be(4, "the TRANSLATED plan, not the original");
         StepConfigSaveValidator.ValidateVoiceoverConfig(t.Steps[4].VoiceoverConfigJson).Should().BeEmpty();
 
-        VideoCompileStepConfig compile = JsonSerializer.Deserialize<VideoCompileStepConfig>(t.Steps[6].VideoCompileConfigJson!, Options)!;
+        RunTimelineStepConfig compile = JsonSerializer.Deserialize<RunTimelineStepConfig>(t.Steps[6].PlanConfigJson!, Options)!;
         compile.EnableVoiceover.Should().BeTrue();
         compile.VoiceoverStepOrder.Should().Be(5);
         compile.VoiceoverMode.Should().Be(VoiceoverMode.ReplaceDialogue);

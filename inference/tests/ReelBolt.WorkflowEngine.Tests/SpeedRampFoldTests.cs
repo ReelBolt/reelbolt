@@ -14,7 +14,7 @@ using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
-/// <summary>S13 review fixes: the ramp ripples the whole program like VideoCompile, flash keys its opacity from the compile's tables, windows anchor to the event.</summary>
+/// <summary>S13 review fixes: the ramp ripples the whole program like the render plan, flash keys its opacity from the compile's tables, windows anchor to the event.</summary>
 public class SpeedRampFoldTests
 {
     private static readonly ReelBolt.WorkflowEngine.Services.Video.Timeline.Translators.TranslatorAuthor Author = ShadowTimelineTests.Author;
@@ -178,7 +178,7 @@ public class SpeedRampFoldTests
     public void A_follow_subject_fold_without_the_track_in_the_analysis_drops_instead_of_inventing_a_path()
     {
         TimelineFoldResult r = FoldWith(false, Keep, Act(TimelineActionKind.FollowSubject, ["r9"], ("tightness", "medium"), ("smoothness", "normal"), ("onlost", "hold")));
-        r.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.NoParity);
+        r.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.PartMissing);
     }
 
     [Fact]
@@ -193,7 +193,7 @@ public class SpeedRampFoldTests
     private static TimelineFoldResult FoldThroughFamilies(bool withRamp)
     {
         FootageAnchors anchors = ShadowTimelineTests.EditMyVideoAnchors();
-        VideoCompileStepConfig config = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 0)
+        RunTimelineStepConfig config = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 0)
         {
             FlashCues = [new FlashCueRequest("e1")],
             SpeedRamps = withRamp ? [new SpeedRampRequest("e1")] : null

@@ -21,7 +21,7 @@ const migrated = [
 // configs as flat arrays only — so the lint script calls eslint directly.
 export default [
   {
-    ignores: ['.next/**', 'out/**', 'next-env.d.ts', '.scratch/**', 'i18n/__tests__/fixtures/**'],
+    ignores: ['.next/**', 'out/**', 'next-env.d.ts', '.scratch/**', 'i18n/__tests__/fixtures/**', 'local-editor/overlays/**'],
   },
   ...coreWebVitals,
   ...nextTypescript,

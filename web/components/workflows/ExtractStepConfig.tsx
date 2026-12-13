@@ -73,11 +73,11 @@ interface InputRefPickerProps {
   value: ExtractInputRef | undefined;
   onChange: (ref: ExtractInputRef) => void;
   priorStepOptions: { value: string; label: string }[];
-  /** Restricts the offered sources, e.g. VideoCompileStepConfig's `decision` only accepts Previous|Step. */
+  /** Restricts the offered sources, e.g. a decision field that only accepts Previous|Step. */
   allowedSources?: ExtractInputSource[];
 }
 
-/** Exported so other step-config forms (e.g. VideoCompileStepConfig's `decision` field) can reuse it verbatim. */
+/** Exported so other step-config forms can reuse it verbatim. */
 export function InputRefPicker({ label, value, onChange, priorStepOptions, allowedSources }: InputRefPickerProps) {
   const t = useT('wfSteps.extract');
   const from = value?.from ?? 'Previous';

@@ -49,7 +49,7 @@ func (s *apiSession) authenticated(ctx context.Context) (*httpx.Client, error) {
 }
 
 func (s *apiSession) request(name string, options callOptions) (httpx.Request, error) {
-	op, err := findOperation(s.document, name)
+	op, err := s.app.findServed(s.cfg, s.document, name)
 	if err != nil {
 		return httpx.Request{}, err
 	}

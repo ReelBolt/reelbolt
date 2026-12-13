@@ -1,0 +1,6 @@
+{
+  "globs": [
+    "components/editor/local/*.tsx",
+    "local-editor/*.tsx"
+  ]
+}

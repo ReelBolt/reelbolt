@@ -9,7 +9,7 @@ namespace ReelBolt.WorkflowEngine.Agents.Production;
 /// <summary>
 /// Picks a single background-music track and coarse enum-word settings for the video-editing
 /// pipeline's optional background music (see docs/video-editing.md "Background music"). Entirely
-/// optional: the deterministic path (<c>VideoCompileStepConfig.MusicTrackProjectFileId</c>, set
+/// optional: the deterministic path (<c>RunTimelineStepConfig.MusicTrackProjectFileId</c>, set
 /// directly by the workflow author) delivers the whole capability without this agent at all — this
 /// agent only adds a genuinely editorial layer (choosing AMONG uploaded tracks, and how
 /// prominent/ducked the bed should be) on top of it.
@@ -19,7 +19,7 @@ namespace ReelBolt.WorkflowEngine.Agents.Production;
 /// <c>MusicPlanOutputInvariantTests</c>) — so this agent is physically incapable of emitting a dB
 /// value, a volume, a level, a percentage, or a timestamp. It can only choose among the opaque
 /// music-track ids it was actually shown (<c>VideoAnalysisArtifact.OfferedMusicIds</c>) plus a
-/// handful of enum-word choices (Intensity/Ducking/Fit) that <c>VideoCompileStepExecutor</c> alone
+/// handful of enum-word choices (Intensity/Ducking/Fit) that <c>RunTimelinePlanner</c> alone
 /// resolves to concrete dB levels/ffmpeg behavior.
 /// </summary>
 public class MusicSupervisorAgent : ReelBoltAgentBase

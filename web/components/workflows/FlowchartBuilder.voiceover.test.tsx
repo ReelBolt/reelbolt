@@ -78,7 +78,7 @@ vi.mock('./nodes/ReviewLoopNode', () => ({ ReviewLoopNode: () => null }));
 vi.mock('./nodes/ParallelNode', () => ({ ParallelNode: () => null }));
 vi.mock('./nodes/ExtractNode', () => ({ ExtractNode: () => null }));
 vi.mock('./nodes/VideoAnalyzeNode', () => ({ VideoAnalyzeNode: () => null }));
-vi.mock('./nodes/VideoCompileNode', () => ({ VideoCompileNode: () => null }));
+vi.mock('./nodes/RetiredStepNode', () => ({ RetiredStepNode: () => null }));
 vi.mock('./nodes/VideoGenerateNode', () => ({ VideoGenerateNode: () => null }));
 vi.mock('./nodes/VoiceoverNode', () => ({ VoiceoverNode: () => null }));
 vi.mock('./nodes/RoomNode', () => ({ RoomNode: () => null }));

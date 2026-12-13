@@ -44,7 +44,7 @@ public sealed record ShotCaptionRequest(
 /// caller — <c>VideoAnalyzeStepExecutor</c> — always overwrites it with
 /// <see cref="ShotCaptionRequest.ShotId"/> (the id it actually requested) before attaching the
 /// caption to a shot. This mirrors the id-anchored discipline
-/// <c>VideoEditDecisionOutput</c>/<c>VideoCompileStepExecutor</c> already use for the story-editor
+/// <c>VideoEditDecisionOutput</c>/<c>RunTimelinePlanner</c> already use for the story-editor
 /// agent's output: never trust an identifier the model echoes back for anything that matters.
 /// </remarks>
 public interface IShotCaptioner

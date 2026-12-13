@@ -70,7 +70,7 @@ public sealed class FfmpegReviewFilmDurationProbe : IReviewFilmDurationProbe
                     ProjectId: context.Execution.ProjectId,
                     StepId: context.Step.Id,
                     StepOrder: context.Step.StepOrder,
-                    JobType: RunnerJobType.VideoCompile,
+                    JobType: RunnerJobType.MediaProcess,
                     Purpose: $"review.length-check:{context.Step.StepOrder.ToString(CultureInfo.InvariantCulture)}",
                     Iteration: context.IterationCount,
                     RunnerEligible: false),

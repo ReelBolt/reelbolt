@@ -3,7 +3,7 @@ using ReelBolt.Shared.Workflows.RunTimeline;
 namespace ReelBolt.WorkflowEngine.Services.Video.Timeline.Translators;
 
 /// <summary>Who an action is attributed to: the compiling step. Translators never see the run.</summary>
-public sealed record TranslatorAuthor(Guid Step, string Agent = "VideoCompile");
+public sealed record TranslatorAuthor(Guid Step, string Agent = nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile));
 
 /// <summary>What a translator produced: the actions and the ones it could not carry (closed reasons).</summary>
 public sealed record TranslationResult(IReadOnlyList<TimelineAction> Actions, IReadOnlyList<TimelineActionDrop> Dropped)
@@ -26,9 +26,9 @@ internal static class TranslatorSupport
             author.Agent, author.Step);
     }
 
-    /// <summary>A kind the shadow cannot carry yet: dropped with <see cref="TimelineDropReason.NoParity"/>, keyed like an action.</summary>
+    /// <summary>A kind the shadow cannot carry yet: dropped with <see cref="TimelineDropReason.PartMissing"/>, keyed like an action.</summary>
     public static TimelineActionDrop NoParity(TranslatorAuthor author, TimelineActionKind kind, IReadOnlyList<string> ids, int ordinal) =>
-        new(TimelineItemKeys.Key(author.Step, kind, ids, ordinal), TimelineDropReason.NoParity);
+        new(TimelineItemKeys.Key(author.Step, kind, ids, ordinal), TimelineDropReason.PartMissing);
 
     public static string Word(object value) => value.ToString()!.ToLowerInvariant();
 

@@ -268,7 +268,7 @@ public class AppManifestTests
     [InlineData(StepType.VideoGenerate, AppCostClass.UsesCreditsAndAiShots)]
     [InlineData(StepType.Voiceover, AppCostClass.UsesCreditsAndVoice)]
     [InlineData(StepType.EditRoom, AppCostClass.UsesCredits)]
-    [InlineData(StepType.VideoCompile, AppCostClass.NoCredits)]
+    [InlineData(StepType.ResolveRunTimeline, AppCostClass.NoCredits)]
     [InlineData(StepType.Extract, AppCostClass.NoCredits)]
     public void Cost_class_follows_the_step_types(StepType type, string expected)
     {
@@ -529,7 +529,7 @@ public class AppManifestTests
     public void The_design_system_gate_and_compile_brand_overrides_read_designSystem()
     {
         BriefFieldConsumers.FieldsReadBy(new AppStepFacts(StepType.DesignSystem)).Should().Contain("designSystem");
-        BriefFieldConsumers.FieldsReadBy(new AppStepFacts(StepType.VideoCompile)).Should().Contain("designSystem");
+        BriefFieldConsumers.FieldsReadBy(new AppStepFacts(StepType.ResolveRunTimeline)).Should().Contain("designSystem");
         AppManifestValidator.Validate(With(Brief("designSystem", "Design")), [new AppStepFacts(StepType.DesignSystem)]).Should().BeEmpty();
     }
 

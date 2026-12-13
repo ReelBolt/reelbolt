@@ -23,8 +23,8 @@ public sealed partial class TimelineFold
     {
         AnchorResolvedSpan? span = anchors.ResolvedSpans?.FirstOrDefault(s => s.Id == action.Ids.FirstOrDefault());
         if (span is null) return Step.Fail(TimelineDropReason.AnchorCutAway);
-        if (!AnchorResolvedSpanKinds.IsLaidGenerated(span.Kind)) return Step.Fail(TimelineDropReason.NoParity);
-        if (span.FileId == Guid.Empty) return Step.Fail(TimelineDropReason.NoParity);
+        if (!AnchorResolvedSpanKinds.IsLaidGenerated(span.Kind)) return Step.Fail(TimelineDropReason.PartMissing);
+        if (span.FileId == Guid.Empty) return Step.Fail(TimelineDropReason.PartMissing);
 
         AssetRef reference = new(AssetRefKind.ProjectFile, span.FileId);
         long start = Frames(document, span.OutputStartSec);

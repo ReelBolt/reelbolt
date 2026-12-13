@@ -44,7 +44,7 @@ function step(id: string, stepType: StepType, label: string): StepData {
     maxIterations: 3, minScore: null, inputMappingJson: null, agentInputContextMode: null,
     cacheMode: null, selectedPriorStepOrders: [], trueBranchStepOrder: null,
     falseBranchStepOrder: null, parallelAgentIds: [], extractConfig: null,
-    videoAnalyzeConfig: null, videoCompileConfig: null, thumbnailGenerateConfig: null,
+    videoAnalyzeConfig: null, thumbnailGenerateConfig: null,
     videoGenerateConfig: null, voiceoverConfig: null,
   };
 }

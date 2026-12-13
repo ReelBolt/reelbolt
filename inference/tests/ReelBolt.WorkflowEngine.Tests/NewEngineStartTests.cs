@@ -67,14 +67,14 @@ public class NewEngineStartTests
         WorkflowExecution apiView = await apiDb.WorkflowExecutions.SingleAsync(e => e.Id == executionId);
         bool hasSnapshot = await ExecutionResumability.HasEngineTakenSnapshotAsync(apiDb, apiView, CancellationToken.None);
         hasSnapshot.Should().BeFalse();
-        NewEngine.CheckStart(true, hasSnapshot, "custom", [compile]).Should().BeNull();
+        NewEngine.CheckStart(hasSnapshot, "custom", [compile]).Should().BeNull();
 
         engineDb.AgentDefinitions.Add(new AgentDefinition { Id = Guid.NewGuid(), Name = "render", AgentType = AgentType.VideoTransform, IsBuiltIn = true });
         await engineDb.SaveChangesAsync();
 
         WorkflowExecution run = await engineDb.WorkflowExecutions.Include(e => e.WorkflowDefinition).ThenInclude(w => w.Steps).SingleAsync(e => e.Id == executionId);
         run.SnapshotDefinitionId = null;
-        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(engineDb, run, CancellationToken.None, newEngine: true);
+        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(engineDb, run, CancellationToken.None);
 
         NewEngine.IsConverted(plan.Steps).Should().BeTrue();
         plan.Steps.Should().Contain(s => s.StepType == StepType.ResolveRunTimeline);
@@ -123,7 +123,7 @@ public class NewEngineStartTests
         await using WorkflowEngineDbContext hold = db;
 
         WorkflowExecution run = await LoadedAsync(db, executionId);
-        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, run, CancellationToken.None, newEngine: true);
+        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, run, CancellationToken.None);
 
         NewEngine.IsConverted(plan.Steps).Should().BeTrue();
         run.Renderer.Should().Be(NewEngine.RunTimelineRenderer);
@@ -131,29 +131,16 @@ public class NewEngineStartTests
 
         db.ChangeTracker.Clear();
         WorkflowExecution again = await LoadedAsync(db, executionId);
-        await ExecutionSnapshotter.PrepareAsync(db, again, CancellationToken.None, newEngine: true);
+        await ExecutionSnapshotter.PrepareAsync(db, again, CancellationToken.None);
         again.Renderer.Should().Be(NewEngine.RunTimelineRenderer);
         again.RendererReason.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task With_the_switch_off_a_run_records_the_previous_renderer_with_no_reason()
-    {
-        (WorkflowEngineDbContext db, Guid executionId) = await SeedCompileOnlyRunAsync(withRenderAgent: false);
-        await using WorkflowEngineDbContext hold = db;
-
-        WorkflowExecution run = await LoadedAsync(db, executionId);
-        await ExecutionSnapshotter.PrepareAsync(db, run, CancellationToken.None, newEngine: false);
-
-        run.Renderer.Should().Be(NewEngine.PreviousRenderer);
-        run.RendererReason.Should().BeNull();
     }
 
     /// <summary>The promo as a stored workflow whose agents are those of the template, except that <paramref name="removed"/> is a plain video agent. Built fresh for each context.</summary>
     private static (List<AgentDefinition> Agents, WorkflowDefinition Workflow, WorkflowExecution Execution) PromoRows(
         string key, AgentType? removed, IReadOnlyList<Guid> agentIds, Guid workflowId, Guid projectId, Guid executionId, Guid organizationId)
     {
-        WorkflowTemplateDefinition template = WorkflowTemplateCatalog.GetByKey(key)!;
+        WorkflowTemplateDefinition template = RecipeSteps.Legacy(WorkflowTemplateCatalog.GetByKey(key)!);
         List<WorkflowStep> steps = RecipeSteps.Of(template);
         List<AgentDefinition> agents = [];
         for (int i = 0; i < steps.Count; i++)
@@ -208,22 +195,21 @@ public class NewEngineStartTests
     [Theory]
     [InlineData("lean-context-promo", AgentType.ScriptwriterAgent)]
     [InlineData("quick-win-promo", AgentType.AuthorAgent)]
-    public async Task An_edited_promo_without_its_scriptwriter_or_author_starts_on_the_previous_renderer(string key, AgentType removed)
+    public async Task An_edited_promo_without_its_scriptwriter_or_author_is_refused_naming_the_missing_step(string key, AgentType removed)
     {
         (InferenceApiDbContext apiDb, WorkflowEngineDbContext engineDb, Guid workflowId, Guid executionId, Guid organizationId) = await SeedPromoAsync(key, removed);
         await using InferenceApiDbContext apiHold = apiDb;
         await using WorkflowEngineDbContext engineHold = engineDb;
 
         WorkflowDefinition stored = await apiDb.WorkflowDefinitions.Include(w => w.Steps).SingleAsync(w => w.Id == workflowId);
-        (await NewEngineStartCheck.CheckAsync(apiDb, organizationId, true, false, stored, NewEngineStartCheck.StartSettings.None, CancellationToken.None)).Should().BeNull();
+        NewEngine.StartRefusal? refusal = await NewEngineStartCheck.CheckAsync(apiDb, organizationId, false, stored, NewEngineStartCheck.StartSettings.None, CancellationToken.None);
+        refusal.Should().NotBeNull();
+        refusal!.Code.Should().Be(NewEngine.PlanMissingCode);
+        refusal.Message.Should().Contain(removed == AgentType.ScriptwriterAgent ? "scriptwriter step" : "author step");
 
         WorkflowExecution run = await engineDb.WorkflowExecutions.Include(e => e.WorkflowDefinition).ThenInclude(w => w.Steps).SingleAsync(e => e.Id == executionId);
-        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(engineDb, run, CancellationToken.None, newEngine: true);
-
-        NewEngine.IsConverted(plan.Steps).Should().BeFalse();
-        plan.Steps.Should().NotContain(s => s.StepType == StepType.ResolveRunTimeline);
-        run.Renderer.Should().Be(NewEngine.PreviousRenderer);
-        run.RendererReason.Should().Be(NewEngine.PreviousRendererReasons.PromoMissingAgents);
+        Func<Task> prepare = () => ExecutionSnapshotter.PrepareAsync(engineDb, run, CancellationToken.None);
+        (await prepare.Should().ThrowAsync<NewEngineNotSupportedException>()).Which.Code.Should().Be(NewEngine.PlanMissingCode);
     }
 
     [Fact]
@@ -234,11 +220,11 @@ public class NewEngineStartTests
         await using WorkflowEngineDbContext engineHold = engineDb;
         WorkflowDefinition stored = await apiDb.WorkflowDefinitions.Include(w => w.Steps).SingleAsync(w => w.Id == workflowId);
 
-        (await NewEngineStartCheck.CheckAsync(apiDb, organizationId, true, false, stored, NewEngineStartCheck.StartSettings.None, CancellationToken.None)).Should().BeNull();
+        (await NewEngineStartCheck.CheckAsync(apiDb, organizationId, false, stored, NewEngineStartCheck.StartSettings.None, CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]
-    public async Task Compiles_that_disagree_on_a_mapped_encoder_setting_are_refused_at_start_by_the_shared_check()
+    public async Task Compiles_that_disagree_on_a_mapped_encoder_setting_are_not_refused_at_start()
     {
         Guid workflowId = Guid.NewGuid(), projectId = Guid.NewGuid(), organizationId = Guid.NewGuid();
         await using InferenceApiDbContext db = new(new DbContextOptionsBuilder<InferenceApiDbContext>()
@@ -275,18 +261,16 @@ public class NewEngineStartTests
         await db.SaveChangesAsync();
 
         NewEngine.StartRefusal? refusal = await NewEngineStartCheck.CheckAsync(
-            db, organizationId, true, false, workflow, NewEngineStartCheck.StartSettings.None, CancellationToken.None);
+            db, organizationId, false, workflow, NewEngineStartCheck.StartSettings.None, CancellationToken.None);
 
-        refusal.Should().NotBeNull();
-        refusal!.Code.Should().Be(NewEngine.OffCode);
-        refusal.Message.Should().Contain("video quality setting");
+        refusal.Should().BeNull("compiles that disagree on the quality are each carried by their own render");
     }
 
     private static void SetCrf(WorkflowStep compile, int crf)
     {
-        System.Text.Json.Nodes.JsonObject config = System.Text.Json.Nodes.JsonNode.Parse(compile.VideoCompileConfigJson ?? "{}")!.AsObject();
+        System.Text.Json.Nodes.JsonObject config = System.Text.Json.Nodes.JsonNode.Parse(compile.PlanConfigJson ?? "{}")!.AsObject();
         config["crf"] = crf;
-        compile.VideoCompileConfigJson = config.ToJsonString();
+        compile.PlanConfigJson = config.ToJsonString();
     }
 
     [Fact]
@@ -301,7 +285,7 @@ public class NewEngineStartTests
         List<WorkflowStep> steps =
         [
             new() { Id = Guid.NewGuid(), WorkflowDefinitionId = workflowId, StepOrder = 1, StepType = StepType.Conditional, ConditionExpression = "input.useCompile", TrueBranchStepOrder = "end", FalseBranchStepOrder = "2" },
-            new() { Id = Guid.NewGuid(), WorkflowDefinitionId = workflowId, StepOrder = 2, StepType = StepType.VideoCompile, VideoCompileConfigJson = """{"version":1,"videoCodec":"vp9"}""" }
+            new() { Id = Guid.NewGuid(), WorkflowDefinitionId = workflowId, StepOrder = 2, StepType = StepType.VideoCompile, PlanConfigJson = """{"version":1,"videoCodec":"prores"}""" }
         ];
         WorkflowDefinition workflow = new()
         {
@@ -318,14 +302,14 @@ public class NewEngineStartTests
         db.WorkflowDefinitions.Add(workflow);
         await db.SaveChangesAsync();
 
-        (await NewEngineStartCheck.CheckAsync(db, organizationId, true, false, workflow, null, CancellationToken.None))
+        (await NewEngineStartCheck.CheckAsync(db, organizationId, false, workflow, null, CancellationToken.None))
             .Should().BeNull("no input value chooses the branch, so the compile it guards is left to the bound pass");
 
-        (await NewEngineStartCheck.CheckAsync(db, organizationId, true, false, workflow, Bound(useCompile: true), CancellationToken.None))
+        (await NewEngineStartCheck.CheckAsync(db, organizationId, false, workflow, Bound(useCompile: true), CancellationToken.None))
             .Should().BeNull("the chosen branch skips the compile");
 
-        NewEngine.StartRefusal refusal = (await NewEngineStartCheck.CheckAsync(db, organizationId, true, false, workflow, Bound(useCompile: false), CancellationToken.None))!;
-        refusal.Code.Should().Be(NewEngine.OffCode);
+        NewEngine.StartRefusal refusal = (await NewEngineStartCheck.CheckAsync(db, organizationId, false, workflow, Bound(useCompile: false), CancellationToken.None))!;
+        refusal.Code.Should().Be(TimelineEncodeCarry.CodecNotAllowedCode);
         refusal.Message.Should().Contain("video codec");
 
         static NewEngineStartCheck.StartSettings Bound(bool useCompile) =>
@@ -361,7 +345,7 @@ public class NewEngineStartTests
         db.ChangeTracker.Clear();
 
         WorkflowExecution run = await db.WorkflowExecutions.Include(e => e.WorkflowDefinition).ThenInclude(w => w.Steps).SingleAsync();
-        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, run, CancellationToken.None, newEngine: true);
+        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, run, CancellationToken.None);
 
         plan.Steps.Should().ContainSingle().Which.StepType.Should().Be(stepType);
         run.SnapshotDefinitionId.Should().BeNull("a hidden run is never snapshotted or rewritten");

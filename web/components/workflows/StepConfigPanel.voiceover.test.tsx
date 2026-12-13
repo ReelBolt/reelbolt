@@ -72,7 +72,6 @@ function makeStep(overrides: Partial<StepData> = {}): StepData {
     parallelAgentIds: [],
     extractConfig: null,
     videoAnalyzeConfig: null,
-    videoCompileConfig: null,
     thumbnailGenerateConfig: null,
     videoGenerateConfig: null,
     voiceoverConfig: null,

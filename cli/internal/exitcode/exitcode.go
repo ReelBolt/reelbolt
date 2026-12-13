@@ -6,12 +6,13 @@ import (
 )
 
 const (
-	OK         = 0
-	Unexpected = 1
-	Usage      = 2
-	Auth       = 3
-	Refused    = 4
-	Network    = 5
+	OK          = 0
+	Unexpected  = 1
+	Usage       = 2
+	Auth        = 3
+	Refused     = 4
+	Network     = 5
+	Unavailable = 6
 )
 
 type Error struct {

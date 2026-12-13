@@ -211,7 +211,7 @@ public static class ToolGroupCatalog
         // ──────────────────────────────────────────────────────────────────
         // ExtractTransform / VideoTransform: deterministic, non-LLM placeholder agents — never
         // registered as an IReelBoltAgent and never actually invoked with tools
-        // (ExtractStepExecutor / VideoAnalyzeStepExecutor / VideoCompileStepExecutor run
+        // (ExtractStepExecutor / VideoAnalyzeStepExecutor / RunTimelinePlanner run
         // deterministic C# code directly, with no IChatClient/IAgentRegistry dependency).
         // Explicitly empty rather than falling through to the default read-only arm below, so
         // both AgentToolProvider (runtime) and DatabaseSeeder (display metadata) agree there is
@@ -454,7 +454,7 @@ public static class ToolGroupCatalog
         // Colorist / ColorGradeDirector: read-only project context + FailWorkflow only,
         // identical scope to VideoStoryEditor/MusicSupervisor above. Both only emit enum WORDS
         // (a named look plus strength/shadow/highlight words — see ColorGradePlanOutput's
-        // reflection-tested all-strings invariant) that VideoCompileStepExecutor alone resolves
+        // reflection-tested all-strings invariant) that RunTimelinePlanner alone resolves
         // to concrete ffmpeg filter parameters; nothing about a grade ever needs rendering, so —
         // unlike MotionGraphicsPlanner/MotionGraphicsDirector — there is deliberately NO sandbox
         // or render grant here, for either role (room-participant turns OR the director's

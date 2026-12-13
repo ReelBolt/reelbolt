@@ -61,7 +61,7 @@ public sealed class SeedFallbackMarkupTests
 
     [Theory]
     [InlineData(StepType.Agent, 5_860L, 446_485L)]          // 9 766 / 744 142 tokens at 0.5 millis, x 1.2
-    [InlineData(StepType.VideoCompile, 24_000L, 36_000L)]  // 60 s / 90 s of 1080p encode at the seed card, x 1.2
+    [InlineData(StepType.TimelineRender, 24_000L, 36_000L)]  // 60 s / 90 s of 1080p encode at the seed card, x 1.2
     [InlineData(StepType.Voiceover, 2_400L, 6_000L)]
     [InlineData(StepType.ThumbnailGenerate, 1_200L, 2_400L)]
     [InlineData(StepType.VideoAnalyze, 14_700L, 26_100L)]  // (8 250 + 4 000, 15 750 + 6 000) x 1.2

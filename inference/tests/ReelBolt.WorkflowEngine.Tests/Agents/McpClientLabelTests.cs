@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using ReelBolt.Inference.Api.Agents.Tools;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.Assistant;
-using ReelBolt.Inference.Api.Services.Assistant.McpListings;
+using ReelBolt.Engine.Agentic;
 using ReelBolt.Inference.Api.Services.Editing;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Editing;

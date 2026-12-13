@@ -37,15 +37,15 @@ public enum EditRoomTerminationMode
 /// JSON configuration for a <c>StepType.EditRoom</c> workflow step. Deserialized from
 /// <c>WorkflowStep.EditRoomConfigJson</c>. Versioned, every field defaulted so old/partial JSON
 /// still deserializes — same discipline as <see cref="VideoAnalyzeStepConfig"/>/
-/// <see cref="VideoCompileStepConfig"/>. See docs/video-editing.md "The edit room".
+/// <see cref="RunTimelineStepConfig"/>. See docs/video-editing.md "The edit room".
 /// </summary>
 [StepCard(
     "Has several editor agents and a director discuss the footage, then settle one editing decision.",
     ["A footage analysis from an earlier VideoAnalyze step"],
     "One editing decision the compile can cut from",
     ReelBolt.Shared.Workflows.Apps.AppCostClass.UsesCredits,
-    ReadableBy = ["VideoCompile"],
-    PairsWith = ["VideoCompile: reads the decision as its cut"],
+    ReadableBy = ["ResolveRunTimeline"],
+    PairsWith = ["ResolveRunTimeline: reads the decision as its cut"],
     OutputContract = "VideoEditDecisionOutput")]
 public sealed record EditRoomStepConfig(
     int Version = 1,
@@ -53,7 +53,7 @@ public sealed record EditRoomStepConfig(
     /// Which step's bounded <c>{view, meta}</c> envelope every seat and the director are shown —
     /// an <see cref="ExtractInputRef"/> reused verbatim from <see cref="VideoAnalyzeStepConfig"/>.
     /// Only <c>Previous</c>/<c>Step</c> are meaningful (same restriction
-    /// <see cref="VideoCompileStepConfig.Decision"/> already documents).
+    /// <see cref="RunTimelineStepConfig.Decision"/> already documents).
     /// </summary>
     ExtractInputRef? View = null,
     /// <summary>Editor seats, round-robin scheduled by <c>EditRoomGroupChatManager</c>. Null/empty resolves to <see cref="DefaultSeats"/> at execution time.</summary>

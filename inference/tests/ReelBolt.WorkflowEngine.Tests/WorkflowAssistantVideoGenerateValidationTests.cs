@@ -243,11 +243,11 @@ public sealed class WorkflowAssistantVideoGenerateValidationTests : IDisposable
         service.ValidateProposedSteps(project.Id, Steps(agent.Id, null)).Valid.Should().BeFalse();
         service.ValidateProposedSteps(project.Id, Steps(agent.Id, ValidConfig)).Valid.Should().BeTrue();
         // A non-VideoGenerate step is unaffected by the VideoGenerate rules — provided it carries its
-        // own required config (a VideoCompile step with none is now an error of its own, since its
+        // own required config (a render plan step with none is now an error of its own, since its
         // executor hard-fails it at run time).
         service.ValidateProposedSteps(project.Id,
-            [new(agent.Id, 1, null, "Compile", StepType: nameof(StepType.VideoCompile),
-                VideoCompileConfigJson: """{"version":1,"decision":{"from":"Previous"},"analysisStepOrder":1}""")])
+            [new(agent.Id, 1, null, "Compile", StepType: nameof(StepType.ResolveRunTimeline),
+                PlanConfigJson: """{"version":1,"shadowOnly":true,"shadowTimeline":true,"decision":{"from":"Previous"},"analysisStepOrder":1}""")])
             .Valid.Should().BeTrue();
     }
 

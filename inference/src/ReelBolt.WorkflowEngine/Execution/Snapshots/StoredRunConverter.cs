@@ -4,6 +4,7 @@ using ReelBolt.Shared.Briefs;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.Apps;
+using ReelBolt.Shared.Workflows.RunTimeline;
 using ReelBolt.WorkflowEngine.Data;
 using ReelBolt.WorkflowEngine.Execution.StepExecutors;
 using ReelBolt.WorkflowEngine.Services.Styles;
@@ -19,7 +20,8 @@ namespace ReelBolt.WorkflowEngine.Execution.Snapshots;
 /// <para>
 /// A <see cref="WorkflowDefinitionKind.CompositionReplay"/> definition is never rewritten: its film is made by the
 /// <see cref="StepType.Revise"/> step and its stored replay plan is keyed by the definition's step orders, so adding or
-/// renumbering steps would invalidate the plan.
+/// renumbering steps would invalidate the plan. A stored run that is already converted keeps its steps and orders as they are;
+/// only a compile that plans becomes its plan-mode <see cref="StepType.ResolveRunTimeline"/> step in place, for a replay definition too.
 /// </para>
 /// </summary>
 internal static class StoredRunConverter
@@ -28,10 +30,13 @@ internal static class StoredRunConverter
     public static async Task<List<WorkflowStep>> ConvertAsync(
         WorkflowEngineDbContext db, WorkflowExecution execution, List<WorkflowStep> steps, CancellationToken ct)
     {
-        if (execution.WorkflowDefinition.Kind == WorkflowDefinitionKind.CompositionReplay)
+        if (steps.Count == 0)
             return steps;
-        if (steps.Count == 0 || NewEngine.IsConverted(steps))
+        if (execution.WorkflowDefinition.Kind == WorkflowDefinitionKind.CompositionReplay || NewEngine.IsConverted(steps))
+        {
+            await RetireConvertedCompilesAsync(db, steps, ct);
             return steps;
+        }
 
         IReadOnlyDictionary<Guid, AgentType> agentTypes = await AgentTypesAsync(db, steps, ct);
         StoredRunBrief? brief = RunBriefJson.TryParse(execution.RunBriefJson);
@@ -45,30 +50,35 @@ internal static class StoredRunConverter
             .FirstOrDefaultAsync(a => a.IsBuiltIn && a.AgentType == AgentType.VideoTransform, ct);
 
         HashSet<Guid> originalIds = [.. steps.Select(s => s.Id)];
-        string? runFileName = await VideoCompileStepExecutor.ResolveRunFileNameAsync(db, execution, iterationCount: 0, NullLogger.Instance, ct);
-        NewEngine.StoredRunConversion conversion;
-        try
-        {
-            conversion = NewEngine.ConvertStoredRun(
-                execution.WorkflowDefinition.TemplateKey, steps, agentTypes, context, renderAgent?.Id ?? Guid.Empty, runFileName);
-        }
-        catch (NewEngineNotSupportedException)
-        {
-            return steps;
-        }
+        HashSet<Guid> filmIds = [.. steps.Where(s => NewEngine.IsFilmStep(s.StepType)).Select(s => s.Id)];
+        string? runFileName = await RunTimelinePlanner.ResolveRunFileNameAsync(db, execution, iterationCount: 0, NullLogger.Instance, ct);
+        NewEngine.StoredRunConversion conversion = NewEngine.ConvertStoredRun(
+            execution.WorkflowDefinition.TemplateKey, steps, agentTypes, context, renderAgent?.Id ?? Guid.Empty, runFileName);
 
         if (!conversion.Converted)
             return steps;
         if (renderAgent is null)
             throw new InvalidOperationException("The render agent is not available.");
 
-        await PersistAsync(db, execution, steps, originalIds, renderAgent, ct);
+        await PersistAsync(db, execution, steps, originalIds, filmIds, renderAgent, ct);
         return steps;
+    }
+
+    private static async Task RetireConvertedCompilesAsync(WorkflowEngineDbContext db, List<WorkflowStep> steps, CancellationToken ct)
+    {
+        HashSet<Guid> compileIds = [.. steps.Where(s => s.StepType == StepType.VideoCompile).Select(s => s.Id)];
+        if (compileIds.Count == 0 || !RenderPlanStep.Retire(steps))
+            return;
+        Guid[] retired = [.. steps.Where(s => compileIds.Contains(s.Id) && s.StepType != StepType.VideoCompile).Select(s => s.Id)];
+        Dictionary<Guid, WorkflowStep> rows = await db.WorkflowSteps.Where(s => retired.Contains(s.Id)).ToDictionaryAsync(s => s.Id, ct);
+        foreach (WorkflowStep row in rows.Values)
+            row.StepType = StepType.ResolveRunTimeline;
+        await db.SaveChangesAsync(ct);
     }
 
     private static async Task PersistAsync(
         WorkflowEngineDbContext db, WorkflowExecution execution, List<WorkflowStep> steps,
-        HashSet<Guid> originalIds, AgentDefinition renderAgent, CancellationToken ct)
+        HashSet<Guid> originalIds, HashSet<Guid> filmIds, AgentDefinition renderAgent, CancellationToken ct)
     {
         Guid[] existing = [.. steps.Where(s => originalIds.Contains(s.Id)).Select(s => s.Id)];
         Dictionary<Guid, WorkflowStep> rows = await db.WorkflowSteps
@@ -87,14 +97,13 @@ internal static class StoredRunConverter
         if (agents is not null)
             execution.AgentSnapshotJson = agents.With([renderAgent]).Serialize();
 
-        await SupersedeFromFirstFilmStepAsync(db, execution.Id, steps, ct);
+        await SupersedeFromFirstFilmStepAsync(db, execution.Id, filmIds, ct);
         await db.SaveChangesAsync(ct);
     }
 
     private static async Task SupersedeFromFirstFilmStepAsync(
-        WorkflowEngineDbContext db, Guid executionId, List<WorkflowStep> steps, CancellationToken ct)
+        WorkflowEngineDbContext db, Guid executionId, HashSet<Guid> filmIds, CancellationToken ct)
     {
-        HashSet<Guid> filmIds = [.. steps.Where(s => NewEngine.IsFilmStep(s.StepType)).Select(s => s.Id)];
         if (filmIds.Count == 0)
             return;
         List<WorkflowStepResult> results = await db.WorkflowStepResults

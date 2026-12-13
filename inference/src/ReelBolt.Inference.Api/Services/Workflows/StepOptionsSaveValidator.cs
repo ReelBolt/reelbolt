@@ -37,7 +37,7 @@ public static class StepOptionsSaveValidator
 
     /// <summary>Step types whose result can be a playable output a project file can point at.</summary>
     private static readonly HashSet<StepType> ProducingStepTypes =
-        [StepType.Agent, StepType.VideoGenerate, StepType.TimelineRender, StepType.VideoCompile];
+        [StepType.Agent, StepType.VideoGenerate, StepType.TimelineRender];
 
     /// <summary>The database-free rules for one step; empty when its options are savable.</summary>
     public static IReadOnlyList<string> ValidateShape(CreateWorkflowStepRequest step)
@@ -207,7 +207,7 @@ public static class StepOptionsSaveValidator
 
     private static string RequiresProducing(CreateWorkflowStepRequest step, StepType? stepType) =>
         $"Step {step.StepOrder} ({stepType?.ToString() ?? step.StepType}): registerOutputAsProjectFile is only available on a step " +
-        $"that produces a playable output: a rendering Agent, VideoGenerate, TimelineRender or VideoCompile ({RequiresProducingStepCode}).";
+        $"that produces a playable output: a rendering Agent, VideoGenerate or TimelineRender ({RequiresProducingStepCode}).";
 
     // One message for "another project", "another tenant" and "does not exist": nothing in it says which.
     private static string NotFound(CreateWorkflowStepRequest step) =>

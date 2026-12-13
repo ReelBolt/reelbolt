@@ -69,6 +69,7 @@ test('DR1 phone touch targets are at least 44 px: Advanced toggle, export links,
   await ed.tap(adv);
   for (const f of ['otio', 'edl', 'fcpxml']) {
     const link = ed.testId(`deliver-export-${f}`);
+    await expect(link).toBeVisible();
     expect((await link.boundingBox())?.height ?? 0, `export ${f}`).toBeGreaterThanOrEqual(44);
   }
 });

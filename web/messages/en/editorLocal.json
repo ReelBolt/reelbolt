@@ -1,0 +1,13 @@
+{
+  "gate": {
+    "needsCloud": "Needs ReelBolt cloud or your own keys",
+    "unavailable": "This feature could not be checked on the local engine"
+  },
+  "page": {
+    "loading": "Connecting to the local engine",
+    "missingTimeline": "This link has no project or timeline. Open a timeline from the app.",
+    "capabilitiesTitle": "The local engine did not answer",
+    "capabilitiesBody": "Error code {code}. {detail}",
+    "retry": "Try again"
+  }
+}

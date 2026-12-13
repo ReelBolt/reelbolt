@@ -195,7 +195,7 @@ function overlayRun(id: string, node: unknown): WorkflowExecution {
     id,
     status: 'Passed',
     stepResults: [{
-      id: 'r9', workflowStepId: 's3', status: 'Completed', stepType: 'VideoCompile',
+      id: 'r9', workflowStepId: 's3', status: 'Completed', stepType: 'TimelineRender',
       output: '', outputJson: JSON.stringify(node), tokensUsed: 0, durationMs: 0, executedAt: '2026-10-25T10:05:00Z',
     }] as never,
   });
@@ -208,7 +208,7 @@ const WORKFLOW = {
   steps: [
     { id: 's1', agentDefinitionId: 'ag-script', stepOrder: 1, label: '', stepType: 'Agent' },
     { id: 's2', agentDefinitionId: 'ag-edit', stepOrder: 2, label: '', stepType: 'Voiceover' },
-    { id: 's3', agentDefinitionId: 'ag-edit', stepOrder: 3, label: '', stepType: 'VideoCompile' },
+    { id: 's3', agentDefinitionId: 'ag-edit', stepOrder: 3, label: '', stepType: 'TimelineRender' },
   ],
 } as unknown as WorkflowDefinition;
 
@@ -626,7 +626,7 @@ describe('AppRunPage states table', () => {
     expect(progress.textContent).toContain('(Done)');
     expect(progress.textContent).toContain('(In progress)');
     // No step type or internal name leaks into the copy.
-    expect(progress.textContent).not.toMatch(/VideoCompile|Voiceover|Scriptwriter/);
+    expect(progress.textContent).not.toMatch(/TimelineRender|Voiceover|Scriptwriter/);
     fireEvent.click(screen.getByTestId('stop-button'));
     await waitFor(() => expect(env.stopExecution).toHaveBeenCalledWith('p1', 'w1', 'e1'));
   });
@@ -1701,7 +1701,7 @@ describe('the first result', () => {
     totals: { projects: 1, sourceFiles: 1, renders: 1, passedLast7Days: 1, failedLast7Days: 0 },
     stepResults: [
       { id: 'r1', workflowStepId: 's1', stepType: 'VideoAnalyze', stepOrder: 1, status: 'Completed', output: '', outputJson: JSON.stringify({ view: { media: { durationSec: 252 } }, meta: {} }) },
-      { id: 'r3', workflowStepId: 's3', stepType: 'VideoCompile', stepOrder: 3, status: 'Completed', output: '', outputJson: JSON.stringify({ status: 'completed', segments: 9, outputDurationSec: 58, retainedRatio: 0.23 }) },
+      { id: 'r3', workflowStepId: 's3', stepType: 'TimelineRender', stepOrder: 3, status: 'Completed', output: '', outputJson: JSON.stringify({ status: 'completed', segments: 9, outputDurationSec: 58, retainedRatio: 0.23 }) },
     ],
   };
 

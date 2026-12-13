@@ -163,6 +163,54 @@ public sealed class RunTimelineService : IRunTimelineStore, IRunTimelineWriter, 
         return new TimelineBatchListing(batches, unreadable);
     }
 
+    public async Task<RunTimelineScopedView?> GetScopedAsync(Guid executionId, IReadOnlySet<Guid> leftOut, CancellationToken ct)
+    {
+        using IServiceScope scope = _scopes.CreateScope();
+        WorkflowEngineDbContext db = scope.ServiceProvider.GetRequiredService<WorkflowEngineDbContext>();
+        if (await QuarantinedAsync(db, executionId, ct))
+        {
+            return null;
+        }
+
+        RunTimelineRow? row = await db.RunTimelines.AsNoTracking().FirstOrDefaultAsync(r => r.ExecutionId == executionId, ct);
+        if (row is null)
+        {
+            return null;
+        }
+
+        TimelineBatchListing listing = await ListBatchesWithFactsAsync(executionId, false, ct);
+        if (listing.UnreadableBatchIds.Count > 0)
+        {
+            return null;
+        }
+
+        List<TimelineBatch> kept = [.. listing.Batches.Where(b => !RunTimelineScope.IsLeftOut(b, leftOut)).OrderBy(b => b.Sequence)];
+        if (kept.Any(b => !_fold.Supports(b.CompilerRevision)))
+        {
+            return new RunTimelineScopedView(ToHead(row, row.DocumentJson), kept, new Dictionary<long, EditTimeline>(), TimelineRefusalReason.CompilerRevisionUnavailable);
+        }
+
+        ITimelineAnchors? runAnchors = await ResolveAnchorsAsync(executionId, row.ProjectId, ct);
+        EditTimeline seed = ReadDoc(row.SeedDocumentJson);
+        Dictionary<long, EditTimeline> committed = [];
+        TimelineFoldResult folded = new(seed, [], []);
+        for (int i = 0; i < kept.Count; i++)
+        {
+            folded = FoldWith(seed, kept.Take(i + 1).ToList(), runAnchors);
+            if (folded.Refusal is not null)
+            {
+                return new RunTimelineScopedView(ToHead(row, row.DocumentJson), kept, committed, folded.Refusal);
+            }
+
+            committed[kept[i].ResultRevision] = folded.Document;
+        }
+
+        return new RunTimelineScopedView(ToHead(row, WriteDoc(folded.Document)), kept, committed);
+    }
+
+    private static RunTimelineHead ToHead(RunTimelineRow row, string documentJson) =>
+        new(row.ExecutionId, row.ProjectId, row.Revision, row.CompilerRevision, documentJson);
+
     private static bool IsStoreFailure(Exception ex) =>
         ex is DbException or DbUpdateException || (ex.InnerException is not null && IsStoreFailure(ex.InnerException));
 
@@ -469,7 +517,7 @@ public sealed class RunTimelineService : IRunTimelineStore, IRunTimelineWriter, 
                 && b.LoopSlot == request.LoopSlot && b.StationStep == request.StationStep && b.StationUseIndex == request.StationUseIndex)).ToList();
         }
 
-        ITimelineAnchors? runAnchors = await ResolveAnchorsAsync(request.ExecutionId, head.ProjectId, ct);
+        ITimelineAnchors? runAnchors = request.Anchors as ITimelineAnchors ?? await ResolveAnchorsAsync(request.ExecutionId, head.ProjectId, ct);
         List<RunTimelineBatchRow> survivors = [];
         TimelineFoldResult folded;
         if (replaced.Count == 0)

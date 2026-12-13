@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
@@ -97,6 +98,7 @@ public class CompositionRevisionReplayServiceTests
             Project = new Project { Id = Guid.NewGuid(), Name = "P", OwnerId = User, OrganizationId = Guid.NewGuid(), CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
             Db.Projects.Add(Project);
             Db.AgentDefinitions.Add(new AgentDefinition { Id = ReviserId, Name = "CompositionReviser", AgentType = AgentType.CompositionReviser, IsBuiltIn = true });
+            Db.AgentDefinitions.Add(new AgentDefinition { Id = Guid.NewGuid(), Name = "Render", AgentType = AgentType.VideoTransform, IsBuiltIn = true });
             Db.AgentDefinitions.AddRange(Steps.Select(s => s.AgentDefinition));
 
             Workflow = new WorkflowDefinition { Id = Guid.NewGuid(), Name = "Animated film + edit room cut", ProjectId = Project.Id };
@@ -205,7 +207,7 @@ public class CompositionRevisionReplayServiceTests
         replay.Available.Should().BeTrue();
         replay.HasEditDecisions.Should().BeTrue();
         replay.Steps.Select(s => (s.StepOrder, s.KeepCut, s.ReEdit)).Should().Equal(
-            (5, "Run", "Run"), (6, "KeepIfCompatible", "Run"), (7, "Run", "Run"), (8, "Run", "Run"));
+            (5, "Run", "Run"), (6, "KeepIfCompatible", "Run"), (7, "Run", "Run"), (8, "Run", "Run"), (9, "Run", "Run"), (10, "Run", "Run"));
         replay.KeepCutEstimate!.LowCredits.Should().BeLessThan(replay.KeepCutEstimate.HighCredits,
             "keeping the cut is cheaper unless the edit has to be re-made");
         replay.ReEditEstimate!.RequiredCredits.Should().Be(replay.KeepCutEstimate.RequiredCredits,
@@ -276,9 +278,12 @@ public class CompositionRevisionReplayServiceTests
         snapshot.Name.Should().Be("Changes to Animated film + edit room cut");
         snapshot.Steps.OrderBy(s => s.StepOrder).Select(s => s.StepType).Should().Equal(
             StepType.Agent, StepType.Agent, StepType.Agent, StepType.Revise,
-            StepType.VideoAnalyze, StepType.EditRoom, StepType.VideoCompile, StepType.ReviewLoop);
+            StepType.VideoAnalyze, StepType.EditRoom, StepType.ResolveRunTimeline, StepType.ResolveRunTimeline, StepType.TimelineRender, StepType.ReviewLoop);
         snapshot.Steps.Single(s => s.StepOrder == 4).AgentDefinitionId.Should().Be(f.ReviserId);
-        snapshot.Steps.Single(s => s.StepOrder == 7).VideoCompileConfigJson.Should().Be(f.Steps[6].VideoCompileConfigJson);
+        JsonObject compileSettings = JsonNode.Parse(snapshot.Steps.Single(s => s.StepOrder == 8).PlanConfigJson!)!.AsObject();
+        compileSettings.Remove("shadowTimeline");
+        compileSettings.Remove("shadowOnly");
+        JsonNode.DeepEquals(compileSettings, JsonNode.Parse(f.Steps[6].PlanConfigJson!)).Should().BeTrue("the compile keeps its own settings, marked as the run timeline's shadow");
 
         CompositionRevision row = await f.Db.CompositionRevisions.SingleAsync();
         row.CutPolicy.Should().Be(CompositionCutPolicy.KeepCut);
@@ -296,7 +301,7 @@ public class CompositionRevisionReplayServiceTests
         queued.RunBriefJson.Should().Contain("\"language\":\"it\"", "a revision of an Italian film stays Italian").And.Contain("45");
 
         // The preflight priced the revision, the steps that run and the decision that may be re-made — never the reused ones.
-        estimator.Preflights.Last().Select(s => s.StepOrder).Should().Equal(4, 5, 6, 7, 8);
+        estimator.Preflights.Last().Select(s => s.StepOrder).Should().Equal(4, 5, 6, 7, 8, 9, 10);
     }
 
     [Fact]
@@ -360,7 +365,6 @@ public class CompositionRevisionReplayServiceTests
         WorkflowDefinition snapshot = await f.Db.WorkflowDefinitions.Include(w => w.Steps).SingleAsync(w => w.Id == created.WorkflowId);
         Guid StepId(int order) => snapshot.Steps.Single(s => s.StepOrder == order).Id;
 
-        // The engine ran the replay: steps 1-3 and the decision copied, the film revised, analyse/compile/review run.
         WorkflowExecution replay = await f.Db.WorkflowExecutions.SingleAsync(e => e.Id == created.ExecutionId);
         replay.Status = ExecutionStatus.Passed;
         string revisedRender = $"projects/{f.Project.Id}/outputFiles/{replay.Id}/revision.mp4";
@@ -376,10 +380,10 @@ public class CompositionRevisionReplayServiceTests
             ExecutedAt = DateTime.UtcNow.AddSeconds(order)
         };
         WorkflowStepResult revise = Row(4, revisedRender);
-        WorkflowStepResult compile = Row(7, $"projects/{f.Project.Id}/outputFiles/final-cut-v2.mp4");
+        WorkflowStepResult finalCut = Row(9, $"projects/{f.Project.Id}/outputFiles/final-cut-v2.mp4");
         f.Db.WorkflowStepResults.AddRange(
             Row(1, reusedFrom: f.Results[1].Id), Row(2, reusedFrom: f.Results[2].Id), Row(3, reusedFrom: f.Results[3].Id),
-            revise, Row(5), Row(6, reusedFrom: f.Results[6].Id), compile, Row(8));
+            revise, Row(5), Row(6, reusedFrom: f.Results[6].Id), Row(7), Row(8), finalCut, Row(10));
         CompositionWorkspaceVersion v2Row = new()
         {
             Id = Guid.NewGuid(),
@@ -402,7 +406,7 @@ public class CompositionRevisionReplayServiceTests
 
         CompositionVersionResponse v2 = history.Versions.Single(v => v.VersionNumber == 2);
         v2.RenderStepResultId.Should().Be(revise.Id, "the animation stays available as the secondary video");
-        v2.Deliverables.Should().ContainSingle().Which.StepResultId.Should().Be(compile.Id);
+        v2.Deliverables.Should().ContainSingle().Which.StepResultId.Should().Be(finalCut.Id);
         v2.CutPolicy.Should().Be("KeepCut");
         v2.CutKept.Should().BeTrue();
         history.Revisions.Single().CutPolicy.Should().Be("KeepCut");

@@ -353,8 +353,19 @@ public sealed class PortableRecipeBuilderTests
         result.CanonicalJson.Should().NotContainEquivalentOf(builtIn.ToString());
     }
 
+    [Fact]
+    public void A_timeline_render_that_names_an_editor_timeline_is_refused_as_run_bound()
+    {
+        WorkflowStep step = SnapshotFixtures.Step(2, StepType.TimelineRender);
+        SnapshotFixtures.SetConfig(step, new JsonObject { ["editTimelineId"] = Guid.NewGuid().ToString(), ["useRunTimeline"] = true });
+
+        PortableRecipeResult result = Build([SnapshotFixtures.Step(1, StepType.Agent), step]);
+
+        result.Refusals.Should().Contain(r => r.Code == "RUN_BOUND_SOURCE" && r.StepOrder == 2);
+    }
+
     [Theory]
-    [InlineData(StepType.TimelineRender)]
+    [InlineData(StepType.VideoCompile)]
     [InlineData(StepType.Revise)]
     [InlineData(StepType.DesignGraphic)]
     public void Refused_step_types_name_the_step_and_say_why(StepType type)
@@ -387,7 +398,7 @@ public sealed class PortableRecipeBuilderTests
     [Fact]
     public void Run_bound_sources_refuse()
     {
-        WorkflowStep compile = SnapshotFixtures.Step(1, StepType.VideoCompile);
+        WorkflowStep compile = SnapshotFixtures.Step(1, StepType.ResolveRunTimeline);
         SnapshotFixtures.SetConfig(compile, new JsonObject { ["analysisStepResultId"] = Guid.NewGuid().ToString(), ["analysisStepOrder"] = 1 });
         WorkflowStep thumb = SnapshotFixtures.Step(2, StepType.ThumbnailGenerate);
         SnapshotFixtures.SetConfig(thumb, new JsonObject { ["analysisStepResultId"] = Guid.NewGuid().ToString() });

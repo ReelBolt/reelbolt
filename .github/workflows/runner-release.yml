@@ -227,7 +227,7 @@ jobs:
           done
           # grep -E is line-oriented; the line-break check above plus -x make this a
           # whole-string match.
-          if ! printf '%s' "$version" | grep -Exq '[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?'; then
+          if ! grep -Exq '[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?' <<<"$version"; then
             echo "::error::'$version' is not a dotted version (1.4.2, or 1.4.2-beta.1)."
             echo "::error::The runner compares versions with runner/internal/update.ParseVersion, which refuses anything else, so publishing this would be publishing a manifest no runner accepts."
             exit 1

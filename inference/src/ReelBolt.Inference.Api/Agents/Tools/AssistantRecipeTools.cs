@@ -602,6 +602,6 @@ public sealed partial class AssistantRecipeTools
             .Where(a => agentIds.Contains(a.Id))
             .ToDictionaryAsync(a => a.Id, a => a.AgentType, ct);
         return [.. steps.OrderBy(s => s.StepOrder)
-            .Select(s => AppStepFacts.From(s.StepType, types.TryGetValue(s.AgentDefinitionId, out AgentType t) ? t : null, s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.VideoCompileConfigJson, s.ImageGenerateConfigJson))];
+            .Select(s => AppStepFacts.From(s.StepType, types.TryGetValue(s.AgentDefinitionId, out AgentType t) ? t : null, s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.PlanConfigJson, s.ImageGenerateConfigJson))];
     }
 }

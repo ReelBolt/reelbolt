@@ -15,7 +15,7 @@ public static class RunTimelineVoiceMix
 
     /// <summary>The plain sentence of the refusal; it names the voice-over and the pick-up lines.</summary>
     public const string MissingMessage =
-        "The voice-over or pick-up lines in this run were made before the timeline kept them, so the film was not rendered from it. Run the compile step again.";
+        "The voice-over or pick-up lines in this run were made before the timeline kept them, so the film was not rendered from it. Run the video step again.";
 
     /// <summary>The step failure code of a refused voice: the Voiceover step's own (a user-input failure, never refunded).</summary>
     public const string ConsentCode = "VOICE_CONSENT_MISSING";

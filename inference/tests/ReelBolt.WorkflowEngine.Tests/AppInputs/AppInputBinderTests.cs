@@ -129,8 +129,8 @@ public class AppInputBinderTests
         AppManifest app = Manifest(Input("fade", "toggle", "Fade out"));
         const string compile = """{"mode":"Reencode","appInputs":{"programFadeOutMs":"fade"}}""";
 
-        JsonObject on = JsonNode.Parse(AppInputBinder.Bind(app, [Step(1, StepType.VideoCompile, compile)], Values(("fade", "true"))).Steps[0].Step.ConfigJson!)!.AsObject();
-        JsonObject off = JsonNode.Parse(AppInputBinder.Bind(app, [Step(1, StepType.VideoCompile, compile)], Values(("fade", "false"))).Steps[0].Step.ConfigJson!)!.AsObject();
+        JsonObject on = JsonNode.Parse(AppInputBinder.Bind(app, [Step(1, StepType.ResolveRunTimeline, compile)], Values(("fade", "true"))).Steps[0].Step.ConfigJson!)!.AsObject();
+        JsonObject off = JsonNode.Parse(AppInputBinder.Bind(app, [Step(1, StepType.ResolveRunTimeline, compile)], Values(("fade", "false"))).Steps[0].Step.ConfigJson!)!.AsObject();
 
         on["programFadeOutMs"]!.GetValue<int>().Should().Be(1000);
         off["programFadeOutMs"]!.GetValue<int>().Should().Be(0);
@@ -187,7 +187,7 @@ public class AppInputBinderTests
             """{"t":"\"pop\"","n":"45","k":"2"}""", """{"prompt":"warm pop","durationSec":45,"takes":2}"""],
         [StepType.ThumbnailGenerate, """{"version":1,"analysisStepOrder":1,"overlayText":"{{input.t}}","appInputs":{"atTimeSec":"n"}}""",
             """{"t":"\"Launch day\"","n":"3"}""", """{"overlayText":"Launch day","atTimeSec":3}"""],
-        [StepType.VideoCompile, """{"mode":"Reencode","appInputs":{"enableCaptions":"b","captionStyle":"c","musicGainDb":"g","transitionPolicy":"p"}}""",
+        [StepType.ResolveRunTimeline, """{"mode":"Reencode","appInputs":{"enableCaptions":"b","captionStyle":"c","musicGainDb":"g","transitionPolicy":"p"}}""",
             """{"b":"true","c":"\"karaoke\"","g":"-12","p":"\"Auto\""}""", """{"enableCaptions":true,"captionStyle":"Karaoke","musicGainDb":-12,"transitionPolicy":"Auto"}"""],
         [StepType.VideoAnalyze, """{"source":{"kind":"PreviousStepOutput"},"trackObjects":[{"label":"{{input.t}}","method":"Segmentation"}],"appInputs":{"sceneDetection":"c"}}""",
             """{"t":"\"the logo\"","c":"\"Sensitive\""}""", """{"sceneDetection":"Sensitive"}"""],

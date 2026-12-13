@@ -231,7 +231,7 @@ public class StepChangeScopeTests
         true, false, 8_000, 12_000, 40_000,
         [
             new WorkflowStepCostEstimate(3, "Voiceover", null, "VO", 5_000, 10_000, 10_000, "Default", 7_000, 1, 0),
-            new WorkflowStepCostEstimate(5, "VideoCompile", null, "Compile", 3_000, 9_000, 30_000, "Default", 4_000, 1, 0)
+            new WorkflowStepCostEstimate(5, nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), null, "Compile", 3_000, 9_000, 30_000, "Default", 4_000, 1, 0)
         ]);
 
     [Fact]

@@ -137,10 +137,9 @@ public class InsertParityRealFfmpegTests
 
     private static double[] Times() => [0.1, 0.3, 0.7, 1.0, 1.3, 1.7, 1.9];
 
-    [Fact]
+    [X264Fact]
     public async Task A_flat_insert_lands_on_the_same_pixels_before_inside_and_after_its_window()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         string dir = Directory.CreateTempSubdirectory("insert-parity-").FullName;
         try
         {
@@ -162,10 +161,9 @@ public class InsertParityRealFfmpegTests
         }
     }
 
-    [Fact]
+    [X264Fact]
     public async Task A_moving_quad_is_carried_to_the_same_place()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         string dir = Directory.CreateTempSubdirectory("insert-parity-").FullName;
         try
         {
@@ -180,10 +178,9 @@ public class InsertParityRealFfmpegTests
         }
     }
 
-    [Fact]
+    [X264Fact]
     public async Task A_matted_insert_keys_the_same_plate()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         string dir = Directory.CreateTempSubdirectory("insert-parity-").FullName;
         try
         {
@@ -226,10 +223,9 @@ public class InsertParityRealFfmpegTests
         return (compile, anchor);
     }
 
-    [Fact]
+    [X264Fact]
     public async Task A_moving_mesh_surface_lands_on_the_same_pixels_as_the_compiles_own_cells()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         string dir = Directory.CreateTempSubdirectory("insert-mesh-parity-").FullName;
         try
         {
@@ -249,10 +245,9 @@ public class InsertParityRealFfmpegTests
         }
     }
 
-    [Fact]
+    [X264Fact]
     public async Task A_contain_content_fit_lands_on_the_same_pixels_as_the_compiles_own_pad()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         string dir = Directory.CreateTempSubdirectory("insert-fit-parity-").FullName;
         try
         {
@@ -274,10 +269,9 @@ public class InsertParityRealFfmpegTests
         }
     }
 
-    [Fact]
+    [X264Fact]
     public async Task A_timeline_seeded_from_a_curved_compile_renders_the_compiles_mesh()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         string dir = Directory.CreateTempSubdirectory("seeded-insert-mesh-parity-").FullName;
         try
         {
@@ -324,7 +318,7 @@ public class InsertParityRealFfmpegTests
                         80 / (double)W, 140 / (double)H, 240 / (double)W, 140 / (double)H)],
                     Confidence: 0.9, MeanAreaRatio: 0.4, MeanAspectRatio: 1.14, MotionClass: "Static", ColorName: "green"),
             ]);
-        List<VideoCompileStepExecutor.ResolvedSpan> spans = [new(0.0, 2.0, 0.0, 2.0, 0, 60, 0)];
+        List<ResolvedSpan> spans = [new(0.0, 2.0, 0.0, 2.0, 0, 60, 0)];
         TimelineManifest manifest = TimelineManifestBuilder.Build(
             Guid.NewGuid(), Guid.NewGuid(), artifact, spans,
             OutputTimeline.Build(spans, []), "out.mp4", W, H, 30.0, inserts: [resolved]);
@@ -350,6 +344,129 @@ public class InsertParityRealFfmpegTests
             RegionFilterGraphBuilder.RegionArgv argv = RegionFilterGraphBuilder.Build(region, target, assets, output, "/fonts/none.ttf", k => Path.Combine(dir, $"t{index}-{k}.txt"), 2);
             foreach (RegionFilterGraphBuilder.TextFile file in argv.TextFiles.Concat(argv.GraphFile is null ? [] : [argv.GraphFile])) File.WriteAllText(file.Path, file.Contents);
             MediaOverlayParityRealFfmpegTests.Ffmpeg(["-y", .. argv.Args]);
+            regions.Add((region.StartFrame, region.EndFrame, output));
+        }
+
+        return await Task.FromResult((compile, regions));
+    }
+
+    [X264Fact]
+    public async Task A_plate_guard_darkens_the_same_plate_pixels_as_the_compiles_colour_input()
+    {
+        string dir = Directory.CreateTempSubdirectory("insert-guard-parity-").FullName;
+        try
+        {
+            (string compile, IReadOnlyList<(long, long, string)> regions) = await RenderGuardBothAsync(dir);
+            var both = (compile, regions);
+            foreach (double t in Times())
+            {
+                (byte[] c, byte[] tl) = FramesAt(both, t);
+                MediaOverlayParityRealFfmpegTests.RectDiff(c, tl).Should().BeLessThan(1.5, $"whole frame at {t}");
+                MediaOverlayParityRealFfmpegTests.RectDiff(c, tl, (88, 48, 144, 84)).Should().BeLessThan(3.0, $"inside the guarded plate at {t}");
+            }
+
+            (byte[] compiled, byte[] timeline) = FramesAt(both, 1.0);
+            MediaOverlayParityRealFfmpegTests.RectDiff(compiled, timeline, (170, 100, 60, 30)).Should().BeLessThan(3.0, "the plate's green is darkened alike");
+            Green(compiled, 200, 120).Should().BeLessThan(60, "the compile shows a dark screen, not the green plate");
+            Green(timeline, 200, 120).Should().BeLessThan(60, "the timeline shows the same dark screen");
+            (byte[] before, _) = FramesAt(both, 0.3);
+            Green(before, 200, 120).Should().BeGreaterThan(200, "before the guard's window the plate is as filmed");
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [X264Fact]
+    public async Task A_solid_fill_insert_exports_the_fill_colour_inside_the_quad_and_the_picture_outside_as_the_compiles_guard_does()
+    {
+        string dir = Directory.CreateTempSubdirectory("insert-fill-export-").FullName;
+        try
+        {
+            List<string> regionArgs = [];
+            List<string> regionHashes = [];
+            var both = await RenderGuardBothAsync(dir, keyed: false, regionArgs, regionHashes);
+            regionArgs.Should().Contain(a => a.Contains("color=c=0x101010:s=16x16", StringComparison.Ordinal), "the fill is a lavfi colour input");
+            regionHashes.Should().OnlyHaveUniqueItems("the fill region's recipe differs from the regions without it");
+            foreach (double t in Times())
+            {
+                (byte[] c, byte[] tl) = FramesAt(both, t);
+                MediaOverlayParityRealFfmpegTests.RectDiff(c, tl).Should().BeLessThan(1.5, $"whole frame at {t}");
+            }
+
+            (byte[] compiled, byte[] timeline) = FramesAt(both, 1.0);
+            foreach (byte[] frame in new[] { compiled, timeline })
+            {
+                Math.Abs(Red(frame, 160, 90) - 16).Should().BeLessThan(8, "inside the quad the fill colour is shown");
+                Math.Abs(Red(frame, 20, 150) - 0x80).Should().BeLessThan(8, "outside the quad the original picture is kept");
+            }
+
+            (byte[] before, _) = FramesAt(both, 0.3);
+            Red(before, 160, 90).Should().BeGreaterThan(0x30, "before the window the picture is as filmed");
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    private static int Red(byte[] rgb, int x, int y) => rgb[((y * W) + x) * 3];
+
+    private static int Green(byte[] rgb, int x, int y) => rgb[((y * W) + x) * 3 + 1];
+
+    private static async Task<(string Compile, IReadOnlyList<(long Start, long End, string File)> Regions)> RenderGuardBothAsync(
+        string dir, bool keyed = true, List<string>? regionArgs = null, List<string>? regionHashes = null)
+    {
+        string source = Path.Combine(dir, "base.mp4");
+        string baseInput = keyed
+            ? $"color=c=0x00FF00:s={W}x{H}:r=30:d=2,drawbox=x=0:y=0:w=160:h=90:color=0x404040:t=fill,drawbox=x=160:y=150:w=160:h=30:color=0x208040:t=fill"
+            : $"color=c=0x804020:s={W}x{H}:r=30:d=2,drawbox=x=0:y=0:w=160:h=90:color=0x404040:t=fill,drawbox=x=160:y=150:w=160:h=30:color=0x208040:t=fill";
+        MediaOverlayParityRealFfmpegTests.Ffmpeg(["-f", "lavfi", "-i", baseInput, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-y", source]);
+
+        ResolvedScreenInsert guard = new("r0", string.Empty, 0.5, 1.5, Quad, 30, 1,
+            Matte: keyed ? new VideoInsertChromaKey(0, 255, 0, 0.3, 0, 0.9) : null, TransferReflections: keyed, GuardFillColor: InsertPlateGuardPlanner.FillColor);
+        List<string> compileArgs = ["-i", source];
+        RunTimelinePlanner.AddInsertInput(compileArgs, guard);
+        string chain = "[0:v]null[base];" + string.Join(";", ScreenInsertFilterBuilder.BuildFilterChain("[base]", [guard], W, H, _ => 1, "[vout]"));
+        string compile = Path.Combine(dir, "compile.mp4");
+        MediaOverlayParityRealFfmpegTests.Ffmpeg([.. compileArgs, "-filter_complex", chain, "-map", "[vout]", "-t", "2",
+            "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", "-y", compile]);
+
+        RunTimelineStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EnableInserts = true };
+        AnchorInsert kept = RunTimelinePlanner.BuildKeptInserts(config, [guard], null, W, H).Single();
+        kept.Fill.Should().Be("#101010");
+
+        VideoAnalysisMedia media = new(2, 30, 1, W, H, "h264", "aac");
+        VideoAnalysisArtifact artifact = new(
+            2, media, [new("s1", 0, 2)], [], [], [], [],
+            new VideoAnalysisProvenance(VideoTranscriptionMode.Off, false, false),
+            Sources: [new VideoAnalysisSourceInfo(0, "k", media, ProjectFileId: SourceFile)]);
+        FootageAnchors anchors = new(artifact);
+        anchors.AddInsert(kept);
+        ShadowTimelineTarget shadow = new(Guid.NewGuid(), Guid.NewGuid(), Author.Step, Guid.NewGuid());
+        TimelineBatch batch = new(Guid.NewGuid(), shadow.ExecutionId, shadow.StepResultId, null, null, null, null, null,
+            TimelineBatchMode.Replace, 0, 1, 1, 0, [.. InsertTranslator.Translate(Author, [guard]).Actions]);
+        TimelineFoldResult fold = new TimelineFold(new TimelinePrimitives(), anchors).Fold(ShadowTimelineWriter.SeedTimeline(shadow, anchors.Settings), [batch]);
+        fold.Dropped.Should().BeEmpty();
+
+        EditTimelineSettings settings = shadowSettings();
+        MediaClip baseClip = new(Guid.Parse("10000000-0000-4000-8000-000000000001"), "base", 0, 60, Source);
+        List<Track> tracks = [new(Guid.Parse("20000000-0000-4000-8000-000000000001"), TrackKind.Video, "V1", null, 64, false, true, false, false, null, [baseClip]), .. fold.Document.Tracks];
+        EditTimeline doc = new(Guid.NewGuid(), Guid.NewGuid(), "doc", settings, tracks, [], null, null, null);
+        Dictionary<AssetRef, LocalAsset> assets = new() { [Source] = new LocalAsset(source, "base|1", new MediaProbeResult(2, 30, 1, W, H, "h264", null, null)) };
+        ResolvedRenderTarget target = TimelineRenderPresets.Resolve(new TimelineRenderStepConfig(Guid.NewGuid(), Preset: TimelineRenderPreset.Master), settings);
+        List<(long, long, string)> regions = [];
+        int r = 0;
+        foreach (RenderRegion region in SegmentPlanner.Plan(doc, null).Regions)
+        {
+            string output = Path.Combine(dir, $"region-{r}.mp4");
+            int index = r++;
+            RegionFilterGraphBuilder.RegionArgv argv = RegionFilterGraphBuilder.Build(region, target, assets, output, "/fonts/none.ttf", k => Path.Combine(dir, $"t{index}-{k}.txt"), 2);
+            foreach (RegionFilterGraphBuilder.TextFile file in argv.TextFiles.Concat(argv.GraphFile is null ? [] : [argv.GraphFile])) File.WriteAllText(file.Path, file.Contents);
+            MediaOverlayParityRealFfmpegTests.Ffmpeg(["-y", .. argv.Args]);
+            regionArgs?.Add(string.Join(' ', argv.Args));
+            regionHashes?.Add(RegionRecipeHasher.Hash(region, target, assets, "/fonts/none.ttf"));
             regions.Add((region.StartFrame, region.EndFrame, output));
         }
 

@@ -11,6 +11,7 @@ import (
 	"github.com/ReelBolt/reelbolt/cli/internal/config"
 	"github.com/ReelBolt/reelbolt/cli/internal/httpx"
 	"github.com/ReelBolt/reelbolt/cli/internal/index"
+	"github.com/ReelBolt/reelbolt/cli/internal/targets"
 )
 
 const (
@@ -109,7 +110,11 @@ func (a *app) runSearch(ctx context.Context, query string) error {
 	}
 	result := searchResult{Tools: []toolHit{}, Docs: []docHit{}}
 	var lines []string
-	for _, operation := range published.SearchOperations(query, maxOperationHits) {
+	operations, err := a.servedOperations(ctx, holder, published, query)
+	if err != nil {
+		return err
+	}
+	for _, operation := range operations {
 		next := "reelbolt schema " + operation.Name
 		result.Tools = append(result.Tools, toolHit{Name: operation.Name, Summary: operation.Summary, Next: next})
 		lines = append(lines, fmt.Sprintf("%s  %s  -> %s", operation.Name, operation.Summary, next))
@@ -158,4 +163,24 @@ func (a *app) dryRunIndex(holder configHolder, operation string) error {
 		return err
 	}
 	return a.out.Result(operation, preview)
+}
+
+func (a *app) servedOperations(ctx context.Context, holder configHolder, published *index.Index, query string) ([]index.Operation, error) {
+	if holder.cfg.Target.Kind != targets.KindLocal {
+		return published.SearchOperations(query, maxOperationHits), nil
+	}
+	document, err := a.specs.Fetch(ctx, holder.client, holder.cfg.Server.String())
+	if err != nil {
+		return nil, err
+	}
+	var served []index.Operation
+	for _, operation := range published.SearchOperations(query, len(published.Operations)) {
+		if _, ok := document.Find(operation.Name); ok {
+			served = append(served, operation)
+		}
+	}
+	if len(served) > maxOperationHits {
+		served = served[:maxOperationHits]
+	}
+	return served, nil
 }

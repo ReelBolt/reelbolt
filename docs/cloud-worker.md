@@ -110,7 +110,7 @@ The capability document in the hello is what the gateway's claim query filters
 on, so the worker only ever builds an executor for a job type it actually
 advertised:
 
-- **`video.compile` and `video.analyze.extract`** need ffmpeg. With a container
+- **`media.process` and `video.analyze.extract`** need ffmpeg. With a container
   runtime they run inside the runtime image, which is where the argv validator's
   guarantees are also enforced by the kernel: no network, a read-only root, the
   session directory as the only writable mount. Without one they run as host
@@ -222,7 +222,7 @@ sandbox/scripts/worker-smoke.sh
 ```
 
 stands up a real gateway, a throwaway Postgres and a real worker, and drives one
-`video.compile` job end to end. It proves, with nothing faked:
+`media.process` job end to end. It proves, with nothing faked:
 
 1. an unenrolled worker is refused 4401, and the refusal names the remedy;
 2. `enroll` creates exactly one row, and a second run lands on it;

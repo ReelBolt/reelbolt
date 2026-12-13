@@ -94,13 +94,10 @@ public class ChannelLayoutParityRealFfmpegTests
     internal static StepExecutionResult? LastResult;
 
     internal static async Task<string> CompileAsync(string work, string source, ProgramLoudness target, string? music = null, FoldingWriter? writer = null, int? audioChannels = null,
-        IReadOnlyList<VideoAnalysisShot>? shots = null, string[]? keepIds = null, Func<VideoCompileStepConfig, VideoCompileStepConfig>? configure = null, string[]? transitions = null,
+        IReadOnlyList<VideoAnalysisShot>? shots = null, string[]? keepIds = null, Func<RunTimelineStepConfig, RunTimelineStepConfig>? configure = null, string[]? transitions = null,
         IReadOnlyList<(Guid Id, string Name, string Mime, string Path)>? extraFiles = null, bool expectCompleted = true, IReadOnlyList<VideoAnalysisRenderEvent>? events = null, string? voiceoverOutput = null)
     {
-        VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
-        VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-        ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
-        VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
+        FilterListing.ResetAvailabilityCaches();
 
         IOptions<VideoEditingOptions> options = Options.Create(new VideoEditingOptions
         {
@@ -109,7 +106,7 @@ public class ChannelLayoutParityRealFfmpegTests
             AnalyzeTimeoutSeconds = 120,
             CompileTimeoutSeconds = 300
         });
-        FfmpegVideoToolRunner real = new(options, NullLogger<FfmpegVideoToolRunner>.Instance);
+        FfmpegVideoToolRunner real = new(options.Value, NullLogger<FfmpegVideoToolRunner>.Instance);
         string preserved = Path.Combine(work, "preserved-" + Guid.NewGuid().ToString("N"));
         PreservingRunner recorder = new(real, preserved);
 
@@ -157,10 +154,10 @@ public class ChannelLayoutParityRealFfmpegTests
         files.Setup(w => w.UploadArtifactAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string>()))
             .ReturnsAsync((Guid pid, string _, string fileName, string _, CancellationToken _, string category) => "projects/" + pid + "/" + category + "/" + fileName);
 
-        FfprobeMediaProbe probe = new(real, options, NullLogger<FfprobeMediaProbe>.Instance);
-        VideoCompileStepConfig config = new VideoCompileStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2), AnalysisStepOrder: 1) with
+        FfprobeMediaProbe probe = new(real, options.Value, NullLogger<FfprobeMediaProbe>.Instance);
+        RunTimelineStepConfig config = new RunTimelineStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2), AnalysisStepOrder: 1) with
         {
-            Mode = VideoCompileMode.Reencode,
+            Mode = RunTimelineMode.Reencode,
             RegisterProjectFile = false,
             LoudnessTarget = target,
             PrePaddingMs = 0,
@@ -171,7 +168,7 @@ public class ChannelLayoutParityRealFfmpegTests
             MusicTrackProjectFileId = music is null ? null : musicId
         };
         config = configure?.Invoke(config) ?? config;
-        WorkflowStep step = new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.VideoCompile, VideoCompileConfigJson = JsonSerializer.Serialize(config, JsonOptions()) };
+        WorkflowStep step = new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.VideoCompile, PlanConfigJson = JsonSerializer.Serialize(config, JsonOptions()) };
         WorkflowStep analyze = new()
         {
             Id = Guid.NewGuid(),
@@ -202,7 +199,6 @@ public class ChannelLayoutParityRealFfmpegTests
         {
             Mock<IServiceProvider> provider = new();
             provider.Setup(p => p.GetService(typeof(IRunTimelineWriter))).Returns(writer);
-            provider.Setup(p => p.GetService(typeof(ShadowAnchorsRegistry))).Returns(writer.Registry);
             provider.Setup(p => p.GetService(typeof(IVoiceLineFiles))).Returns(new RegisteredVoiceLineFiles());
             Mock<IServiceScope> scope = new();
             scope.Setup(x => x.ServiceProvider).Returns(provider.Object);
@@ -211,10 +207,10 @@ public class ChannelLayoutParityRealFfmpegTests
             scopeFactory = factory.Object;
         }
 
-        VideoCompileStepExecutor executor = new(recorder, probe, files.Object, scopeFactory, options, NullLogger<VideoCompileStepExecutor>.Instance);
+        RunTimelinePlanner executor = new(recorder, probe, files.Object, scopeFactory, options, NullLogger<RunTimelinePlanner>.Instance);
         try
         {
-            StepExecutionResult result = await executor.ExecuteAsync(context);
+            StepExecutionResult result = await executor.PlanAsync(context);
             LastResult = result;
             if (!expectCompleted) return Path.Combine(preserved, "last.mp4");
             result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
@@ -224,10 +220,7 @@ public class ChannelLayoutParityRealFfmpegTests
         }
         finally
         {
-            VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
-            VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
-            ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
-            VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
+            FilterListing.ResetAvailabilityCaches();
         }
     }
 
@@ -247,11 +240,9 @@ public class ChannelLayoutParityRealFfmpegTests
 
     private static int ChannelsOf(string kind) => kind switch { "mono" => 1, "surround" => 6, _ => 2 };
 
-    internal sealed class FoldingWriter(ShadowAnchorsRegistry registry) : IRunTimelineWriter
+    internal sealed class FoldingWriter : IRunTimelineWriter
     {
         private string? _seed;
-
-        public ShadowAnchorsRegistry Registry { get; } = registry;
 
         public EditTimeline? Folded { get; private set; }
 
@@ -264,7 +255,7 @@ public class ChannelLayoutParityRealFfmpegTests
         public Task<TimelineCommitResult> CommitAsync(TimelineCommitRequest request, CancellationToken ct)
         {
             EditTimeline seed = JsonSerializer.Deserialize<EditTimeline>(_seed!, EditTimelineJson.Options)!;
-            ITimelineAnchors anchors = Registry.Get(request.ExecutionId) ?? new NoTimelineAnchors();
+            ITimelineAnchors anchors = request.Anchors as ITimelineAnchors ?? new NoTimelineAnchors();
             TimelineBatch batch = new(Guid.NewGuid(), request.ExecutionId, request.StepResultId, null, null, null, null, null, TimelineBatchMode.Replace, 0, 1, 1, 0, request.Actions);
             TimelineFoldResult folded = new TimelineFold(new TimelinePrimitives(), anchors).Fold(seed, [batch]);
             Folded = folded.Document;
@@ -283,12 +274,12 @@ public class ChannelLayoutParityRealFfmpegTests
 
         AssetRef asset = new(AssetRefKind.ProjectFile, SourceFile, null);
         Dictionary<AssetRef, LocalAsset> assets = new() { [asset] = new LocalAsset(source, "src|1", new MediaProbeResult(Seconds, 30, 1, Width, Height, "h264", "aac", 48000, AudioChannels: channels)) };
-        WorkflowStep compileStep = new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.VideoCompile, VideoCompileConfigJson = "{}" };
+        WorkflowStep compileStep = new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.VideoCompile, PlanConfigJson = "{}" };
         CensorDecision decision = RunTimelineCensorGuard.Decide([compileStep], _ => compileOutput, doc, 1, [], new Dictionary<long, EditTimeline>());
         decision.Clearance.Should().NotBeNull(decision.Refusal);
         CensorClearance clearance = decision.Clearance!;
         foreach (KeyValuePair<AssetRef, LocalAsset> more in extraAssets ?? new Dictionary<AssetRef, LocalAsset>()) assets[more.Key] = more.Value;
-        FfmpegVideoToolRunner runner = new(Options.Create(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }),
+        FfmpegVideoToolRunner runner = new(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 },
             NullLogger<FfmpegVideoToolRunner>.Instance);
         string scratch = Path.Combine(work, "scratch-" + Guid.NewGuid().ToString("N"));
         string output = Path.Combine(work, "out-" + Guid.NewGuid().ToString("N") + ".mp4");
@@ -302,8 +293,8 @@ public class ChannelLayoutParityRealFfmpegTests
         string source = Path.Combine(work, "source.mp4");
         if (!File.Exists(source)) MakeSource(source, kind);
         int channels = ChannelsOf(kind);
-        Delivered compile = Probe(await CompileAsync(work, source, target, audioChannels: channels));
-        FoldingWriter writer = new(new ShadowAnchorsRegistry());
+        Delivered compile = CompileReference.Delivered($"layout|{kind}|{target}");
+        FoldingWriter writer = new();
         await CompileAsync(work, source, target, writer: writer, audioChannels: channels);
         string shadowOutput = LastOutput;
         writer.Folded.Should().NotBeNull("the ShadowOnly compile committed its run timeline");
@@ -311,7 +302,7 @@ public class ChannelLayoutParityRealFfmpegTests
         return (compile, timeline, shadowOutput);
     }
 
-    [Theory]
+    [X264Theory]
     [InlineData("mono", ProgramLoudness.Off, 0.5)]
     [InlineData("mono", ProgramLoudness.Social, 1.2)]
     [InlineData("stereo", ProgramLoudness.Off, 0.5)]
@@ -321,7 +312,6 @@ public class ChannelLayoutParityRealFfmpegTests
     [InlineData("surround", ProgramLoudness.Social, 2.3)]
     public async Task The_timeline_delivers_the_layout_loudness_and_true_peak_the_compile_delivers(string kind, ProgramLoudness target, double truePeakLimitDb)
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         string work = Directory.CreateTempSubdirectory("layout-parity-").FullName;
         try
         {
@@ -338,12 +328,11 @@ public class ChannelLayoutParityRealFfmpegTests
         }
     }
 
-    [Theory]
+    [X264Theory]
     [InlineData("mono", ProgramLoudness.Off)]
     [InlineData("surround", ProgramLoudness.Off)]
     public async Task A_timeline_forced_to_stereo_is_seen_as_different(string kind, ProgramLoudness target)
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         string work = Directory.CreateTempSubdirectory("layout-parity-").FullName;
         try
         {
@@ -356,10 +345,9 @@ public class ChannelLayoutParityRealFfmpegTests
         }
     }
 
-    [Fact]
+    [X264Fact]
     public async Task A_program_with_a_music_bed_mixed_in_is_stereo_on_both_paths()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         string work = Directory.CreateTempSubdirectory("layout-parity-").FullName;
         try
         {
@@ -367,9 +355,9 @@ public class ChannelLayoutParityRealFfmpegTests
             MakeSource(source, "mono");
             string music = Path.Combine(work, "music.wav");
             MediaOverlayParityRealFfmpegTests.Ffmpeg(["-f", "lavfi", "-i", "sine=frequency=880:sample_rate=48000:duration=10,volume=0.3,pan=stereo|c0=c0|c1=0.6*c0", "-c:a", "pcm_s16le", "-y", music]);
-            Delivered compile = Probe(await CompileAsync(work, source, ProgramLoudness.Off, music, audioChannels: 1));
+            Delivered compile = CompileReference.Delivered("music-bed");
             compile.Layout.Should().Be("stereo");
-            await CompileAsync(work, source, ProgramLoudness.Off, music, writer: new FoldingWriter(new ShadowAnchorsRegistry()), audioChannels: 1);
+            await CompileAsync(work, source, ProgramLoudness.Off, music, writer: new FoldingWriter(), audioChannels: 1);
             RunTimelineProgramPlan.Read(LastOutput)?.AudioLayout.Should().BeNull("a bed mixed in is delivered as stereo, the default");
         }
         finally
@@ -378,17 +366,16 @@ public class ChannelLayoutParityRealFfmpegTests
         }
     }
 
-    [Fact]
+    [X264Fact]
     public async Task A_mono_film_with_one_voice_over_line_is_stereo_in_the_compile_the_plan_and_the_timeline()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         string work = Directory.CreateTempSubdirectory("layout-parity-").FullName;
         try
         {
             string source = Path.Combine(work, "source.mp4");
             MakeSource(source, "mono");
             string voiceover = ReelCompileFixture.VoiceoverJson(("L1", 1.0, 1.5, null, "A line spoken over the film."));
-            Func<VideoCompileStepConfig, VideoCompileStepConfig> configure = c => c with
+            Func<RunTimelineStepConfig, RunTimelineStepConfig> configure = c => c with
             {
                 EnableVoiceover = true,
                 VoiceoverStepOrder = VoiceoverStepOrder,
@@ -396,11 +383,11 @@ public class ChannelLayoutParityRealFfmpegTests
                 TransitionPolicy = VideoTransitionPolicy.Off
             };
 
-            Delivered compile = Probe(await CompileAsync(work, source, ProgramLoudness.Off, audioChannels: 1, configure: configure, voiceoverOutput: voiceover));
+            Delivered compile = CompileReference.Delivered("voiceover");
             compile.Channels.Should().Be(2, $"compile {compile}");
             compile.Layout.Should().Be("stereo", $"compile {compile}");
 
-            FoldingWriter writer = new(new ShadowAnchorsRegistry());
+            FoldingWriter writer = new();
             await CompileAsync(work, source, ProgramLoudness.Off, writer: writer, audioChannels: 1, configure: configure, voiceoverOutput: voiceover);
             string shadowOutput = LastOutput;
             RunTimelineProgramPlan.Read(shadowOutput)?.AudioLayout.Should().BeNull("a spoken line mixed in is delivered as stereo, the default");
@@ -417,10 +404,9 @@ public class ChannelLayoutParityRealFfmpegTests
         }
     }
 
-    [Fact]
+    [X264Fact]
     public async Task A_mono_film_with_more_than_sixty_four_audio_only_seams_is_mono_on_both_paths()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         string work = Directory.CreateTempSubdirectory("layout-parity-").FullName;
         try
         {
@@ -430,16 +416,15 @@ public class ChannelLayoutParityRealFfmpegTests
             double step = Seconds / shotCount;
             VideoAnalysisShot[] shots = [.. Enumerable.Range(0, shotCount).Select(i => new VideoAnalysisShot($"s{i}", i * step, i * step + step / 2))];
             string[] keepIds = [.. shots.Select(x => x.Id)];
-            Func<VideoCompileStepConfig, VideoCompileStepConfig> configure = c => c with { TransitionPolicy = VideoTransitionPolicy.AudioOnly, MaxTransitionSegments = 200, MinSegmentMs = 20 };
+            Func<RunTimelineStepConfig, RunTimelineStepConfig> configure = c => c with { TransitionPolicy = VideoTransitionPolicy.AudioOnly, MaxTransitionSegments = 200, MinSegmentMs = 20 };
 
-            Delivered compile = Probe(await CompileAsync(work, source, ProgramLoudness.Off, audioChannels: 1, shots: shots, keepIds: keepIds, configure: configure));
-            string plainOutput = LastOutput;
+            Delivered compile = CompileReference.Delivered("many-seams");
             string numbers = $"compile {compile}";
             compile.Channels.Should().Be(1, numbers);
             compile.Layout.Should().Be("mono", numbers);
-            plainOutput.Replace(" ", "").Should().Contain("\"audioRampSkipped\":true");
+            CompileReference.Of("many-seams").GetProperty("audioRampSkipped").GetBoolean().Should().BeTrue(numbers);
 
-            FoldingWriter writer = new(new ShadowAnchorsRegistry());
+            FoldingWriter writer = new();
             await CompileAsync(work, source, ProgramLoudness.Off, writer: writer, audioChannels: 1, shots: shots, keepIds: keepIds, configure: configure);
             string shadowOutput = LastOutput;
             AnchorProgramPlan? plan = RunTimelineProgramPlan.Read(shadowOutput);
@@ -457,18 +442,17 @@ public class ChannelLayoutParityRealFfmpegTests
         }
     }
 
-    [Theory]
+    [X264Theory]
     [InlineData("mono", VideoTransitionPolicy.AudioOnly, 1, "mono")]
     [InlineData("mono", VideoTransitionPolicy.Auto, 2, "stereo")]
     [InlineData("surround", VideoTransitionPolicy.AudioOnly, 6, "5.1")]
     public async Task A_film_with_seams_keeps_its_source_layout_in_the_compile_the_plan_and_the_timeline(string kind, VideoTransitionPolicy policy, int channels, string word)
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         string work = Directory.CreateTempSubdirectory("layout-parity-").FullName;
         try
         {
-            Func<VideoCompileStepConfig, VideoCompileStepConfig> configure = c => c with { TransitionPolicy = policy };
-            (Delivered compile, Delivered timeline, string plan) = await SeamCaseAsync(work, kind, 10, configure);
+            Func<RunTimelineStepConfig, RunTimelineStepConfig> configure = c => c with { TransitionPolicy = policy };
+            (Delivered compile, Delivered timeline, string plan) = await SeamCaseAsync(work, kind, 10, configure, $"{kind}|{policy}|{channels}|{word}");
             string numbers = $"compile {compile}; plan {plan}; timeline {timeline}";
             compile.Channels.Should().Be(channels, numbers);
             compile.Layout.Should().Be(word, numbers);
@@ -482,15 +466,14 @@ public class ChannelLayoutParityRealFfmpegTests
         }
     }
 
-    [Fact]
+    [X264Fact]
     public async Task A_mono_film_forced_onto_the_segmented_path_with_hard_cuts_plans_what_the_compile_delivered()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         string work = Directory.CreateTempSubdirectory("layout-parity-").FullName;
         try
         {
             (Delivered compile, Delivered timeline, string plan) = await SeamCaseAsync(
-                work, "mono", 10, c => c with { TransitionPolicy = VideoTransitionPolicy.Off, OutputFormat = VideoOutputFormat.Vertical, OutputFit = VideoOutputFit.Pad, CanvasFill = VideoCanvasFill.Blur });
+                work, "mono", 10, c => c with { TransitionPolicy = VideoTransitionPolicy.Off, OutputFormat = VideoOutputFormat.Vertical, OutputFit = VideoOutputFit.Pad, CanvasFill = VideoCanvasFill.Blur }, "forced-segmented-hard-cuts");
             string numbers = $"compile {compile}; plan {plan}; timeline {timeline}";
             plan.Should().Be(WordOf(compile.Channels), numbers);
             timeline.Channels.Should().Be(compile.Channels, numbers);
@@ -504,7 +487,7 @@ public class ChannelLayoutParityRealFfmpegTests
     private static string WordOf(int channels) => channels switch { 1 => "mono", 6 => "5.1", _ => "stereo" };
 
     private static async Task<(Delivered Compile, Delivered Timeline, string PlanLayout)> SeamCaseAsync(
-        string work, string kind, int shotCount, Func<VideoCompileStepConfig, VideoCompileStepConfig> configure, string[]? transitions = null)
+        string work, string kind, int shotCount, Func<RunTimelineStepConfig, RunTimelineStepConfig> configure, string caseKey, string[]? transitions = null)
     {
         string source = Path.Combine(work, "source.mp4");
         MakeSource(source, kind);
@@ -513,8 +496,8 @@ public class ChannelLayoutParityRealFfmpegTests
         VideoAnalysisShot[] shots = [.. Enumerable.Range(0, shotCount).Select(i => new VideoAnalysisShot($"s{i}", i * step, i * step + step / 2))];
         string[] keepIds = [.. shots.Select(x => x.Id)];
 
-        Delivered compile = Probe(await CompileAsync(work, source, ProgramLoudness.Off, audioChannels: channels, shots: shots, keepIds: keepIds, configure: configure, transitions: transitions));
-        FoldingWriter writer = new(new ShadowAnchorsRegistry());
+        Delivered compile = CompileReference.Delivered($"seam|{caseKey}");
+        FoldingWriter writer = new();
         await CompileAsync(work, source, ProgramLoudness.Off, writer: writer, audioChannels: channels, shots: shots, keepIds: keepIds, configure: configure, transitions: transitions);
         string shadowOutput = LastOutput;
         AnchorProgramPlan? plan = RunTimelineProgramPlan.Read(shadowOutput);

@@ -209,7 +209,7 @@ public sealed class UsageRecorder : IUsageRecorder, IHostedService
         row.ExecutionId = scope.ExecutionId;
         row.StepResultId = scope.StepResultId;
         row.UserId = scope.UserId;
-        row.Source = scope.Source;
+        row.Source = UsageScope.SourceOverride ?? scope.Source;
         row.IdempotencyKey = request.IdempotencyKey ?? $"{(scope.StepResultId ?? scope.ScopeId):N}:{seq}:{KindCode(request.Kind)}";
         return row;
     }

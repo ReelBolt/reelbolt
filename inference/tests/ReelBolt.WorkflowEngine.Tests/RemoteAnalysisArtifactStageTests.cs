@@ -111,7 +111,7 @@ public class RemoteAnalysisArtifactStageTests
         return dir ?? throw new InvalidOperationException("repo root not found");
     }
 
-    // ---- A: the VideoCompile call site, through the executor ---------------------------------
+    // ---- A: the render plan step call site, through the executor ---------------------------------
 
     private sealed class Factory(IMediaWorkspace workspace) : IMediaWorkspaceFactory
     {
@@ -126,6 +126,9 @@ public class RemoteAnalysisArtifactStageTests
         Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
     };
 
+
+
+
     private static async Task<(StepExecutionResult Result, StepExecutionContext Context)> RunCompileAsync(Exception stageFailure)
     {
         var workspace = new Mock<IMediaWorkspace>();
@@ -137,16 +140,16 @@ public class RemoteAnalysisArtifactStageTests
             ScratchPath = Path.Combine(Path.GetTempPath(), "analysis-stage-tests", Guid.NewGuid().ToString("N")),
             MaxConcurrentJobs = 1
         });
-        var config = new VideoCompileStepConfig(
+        var config = new RunTimelineStepConfig(
             Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2), AnalysisStepOrder: 1)
             with
-        { Mode = VideoCompileMode.Reencode, RegisterProjectFile = false, LoudnessTarget = ProgramLoudness.Off };
+        { Mode = RunTimelineMode.Reencode, RegisterProjectFile = false, LoudnessTarget = ProgramLoudness.Off };
         var step = new WorkflowStep
         {
             Id = Guid.NewGuid(),
             StepOrder = 3,
             StepType = StepType.VideoCompile,
-            VideoCompileConfigJson = JsonSerializer.Serialize(config, Json())
+            PlanConfigJson = JsonSerializer.Serialize(config, Json())
         };
         var context = new StepExecutionContext
         {
@@ -160,16 +163,16 @@ public class RemoteAnalysisArtifactStageTests
             CorrelationId = "test",
             CancellationToken = CancellationToken.None
         };
-        var executor = new VideoCompileStepExecutor(
+        var executor = new RunTimelinePlanner(
             new Mock<IVideoToolRunner>().Object, new Mock<IMediaProbe>().Object, new Mock<IProjectFileWorkspace>().Object,
-            new Mock<IServiceScopeFactory>().Object, options, NullLogger<VideoCompileStepExecutor>.Instance,
+            new Mock<IServiceScopeFactory>().Object, options, NullLogger<RunTimelinePlanner>.Instance,
             mediaWorkspaces: new Factory(workspace.Object));
 
-        return (await executor.ExecuteAsync(context), context);
+        return (await executor.PlanAsync(context), context);
     }
 
     [Fact]
-    public async Task VideoCompile_names_a_404_on_the_analysis_artifact_and_hides_the_key()
+    public async Task RenderPlan_names_a_404_on_the_analysis_artifact_and_hides_the_key()
     {
         (StepExecutionResult result, _) = await RunCompileAsync(Stage404());
 
@@ -180,7 +183,7 @@ public class RemoteAnalysisArtifactStageTests
     }
 
     [Fact]
-    public async Task VideoCompile_keeps_the_verifiers_code_for_a_rejected_runner_output_and_stays_platform_internal()
+    public async Task RenderPlan_keeps_the_verifiers_code_for_a_rejected_runner_output_and_stays_platform_internal()
     {
         (StepExecutionResult result, _) = await RunCompileAsync(
             new RunnerOutputRejectedException(

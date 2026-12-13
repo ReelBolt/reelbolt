@@ -85,25 +85,50 @@ const (
 // Job types. All three are sessions in v1.
 const (
 	JobRemotionWorkspace = "remotion.workspace-session"
-	JobVideoCompile      = "video.compile"
-	JobVideoAnalyzeEx    = "video.analyze.extract"
+	// JobMediaProcess is the session that runs ffmpeg-level media operations:
+	// timeline renders, compile outputs, thumbnails, audio cleanup and review checks.
+	JobMediaProcess   = "media.process"
+	JobVideoAnalyzeEx = "video.analyze.extract"
 )
+
+// legacyJobMediaProcess is the name media.process had before the rename. It is
+// accepted on input for one release and never advertised or emitted.
+const legacyJobMediaProcess = "video.compile"
+
+// NormalizeJobType maps a legacy job type name to its current name and returns
+// any other value unchanged.
+func NormalizeJobType(jobType string) string {
+	if jobType == legacyJobMediaProcess {
+		return JobMediaProcess
+	}
+	return jobType
+}
+
+// WireJobType returns the name a job is sent under: the legacy name for a
+// runner that advertised only the legacy name, the current name otherwise.
+func WireJobType(jobType string, legacyPeer bool) string {
+	jobType = NormalizeJobType(jobType)
+	if legacyPeer && jobType == JobMediaProcess {
+		return legacyJobMediaProcess
+	}
+	return jobType
+}
 
 // JobTypes returns the three v1 job types.
 func JobTypes() []string {
-	return []string{JobRemotionWorkspace, JobVideoCompile, JobVideoAnalyzeEx}
+	return []string{JobRemotionWorkspace, JobMediaProcess, JobVideoAnalyzeEx}
 }
 
 // JobTypesWithoutContainer are the job types a runner with container "none" may
 // advertise. remotion.workspace-session requires a verified container runtime.
 func JobTypesWithoutContainer() []string {
-	return []string{JobVideoCompile, JobVideoAnalyzeEx}
+	return []string{JobMediaProcess, JobVideoAnalyzeEx}
 }
 
-// VideoCompileSpec.Mode values.
+// MediaProcessSpec.Mode values.
 const (
-	CompileModeReencode   = "Reencode"
-	CompileModeStreamCopy = "StreamCopy"
+	ProcessModeReencode   = "Reencode"
+	ProcessModeStreamCopy = "StreamCopy"
 )
 
 // complete.outcome values.
@@ -139,7 +164,7 @@ const (
 )
 
 // Op names. The first group is valid only in a remotion.workspace-session, the
-// second only in a media session (video.compile, video.analyze.extract).
+// second only in a media session (media.process, video.analyze.extract).
 const (
 	OpWriteFile  = "writeFile"
 	OpReadFile   = "readFile"
@@ -167,7 +192,7 @@ func WorkspaceOps() []string {
 	}
 }
 
-// MediaOps lists the ops valid in video.compile and video.analyze.extract.
+// MediaOps lists the ops valid in media.process and video.analyze.extract.
 func MediaOps() []string {
 	return []string{OpStage, OpFfmpeg, OpFfprobe, OpRead, OpPublish, OpStat, OpClose}
 }

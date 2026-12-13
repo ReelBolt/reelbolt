@@ -14,6 +14,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
+using ReelBolt.Engine.Agentic;
 using ReelBolt.Inference.Api.Agents.Tools;
 using ReelBolt.Inference.Api.Controllers;
 using ReelBolt.Inference.Api.Controllers.Dto;
@@ -369,11 +370,11 @@ public sealed class McpTimelineToolsTests
     [Fact]
     public void The_host_caps_one_change_set_at_200_actions()
     {
-        McpTimelineHost host = new();
-        host.TryReserveAction(McpTimelineHost.MaxActionsPerChangeSet).Should().BeTrue();
+        StagedTimelineHost host = new();
+        host.TryReserveAction(StagedTimelineHost.MaxActionsPerChangeSet).Should().BeTrue();
         host.TryReserveAction().Should().BeFalse();
 
-        McpTimelineHost seeded = new([.. Enumerable.Range(0, 199).Select(_ => new TimelineAction(
+        StagedTimelineHost seeded = new([.. Enumerable.Range(0, 199).Select(_ => new TimelineAction(
             TimelineActionKind.AddNote, TimelineLane.Notes, [], new Dictionary<string, string>(), "n", "", "Claude", Guid.Empty))]);
         seeded.TryReserveAction().Should().BeTrue();
         seeded.TryReserveAction().Should().BeFalse();
@@ -493,12 +494,12 @@ public sealed class McpTimelineToolsTests
     public void The_cap_counts_units_the_same_on_write_and_on_replay()
     {
         // 200 KeepSpans actions of 50 ids each replay as 10000 units: nothing more fits, however small.
-        McpTimelineHost replayed = new([.. Enumerable.Range(0, 200).Select(_ => new TimelineAction(
+        StagedTimelineHost replayed = new([.. Enumerable.Range(0, 200).Select(_ => new TimelineAction(
             TimelineActionKind.KeepSpans, TimelineLane.Cut, [.. Enumerable.Range(0, 50).Select(i => $"l{i}")], new Dictionary<string, string>(), "", "", "Claude", Guid.Empty))]);
         replayed.TryReserveAction().Should().BeFalse();
 
         // 150 single-unit notes leave exactly 50 units for the next call.
-        McpTimelineHost partial = new([.. Enumerable.Range(0, 150).Select(_ => new TimelineAction(
+        StagedTimelineHost partial = new([.. Enumerable.Range(0, 150).Select(_ => new TimelineAction(
             TimelineActionKind.AddNote, TimelineLane.Notes, [], new Dictionary<string, string>(), "n", "", "Claude", Guid.Empty))]);
         partial.TryReserveAction(51).Should().BeFalse();
         partial.TryReserveAction(50).Should().BeTrue();
@@ -516,7 +517,7 @@ public sealed class McpTimelineToolsTests
         EditTimelineChangeSet row = await db.EditTimelineChangeSets.SingleAsync();
         JsonObject body = JsonNode.Parse(row.OutcomeJson!)!.AsObject();
         JsonNode note = body["mcpActions"]![0]!.DeepClone();
-        body["mcpActions"] = new JsonArray([.. Enumerable.Range(0, McpTimelineHost.MaxActionsPerChangeSet).Select(_ => note.DeepClone())]);
+        body["mcpActions"] = new JsonArray([.. Enumerable.Range(0, StagedTimelineHost.MaxActionsPerChangeSet).Select(_ => note.DeepClone())]);
         row.OutcomeJson = body.ToJsonString();
         await db.SaveChangesAsync();
 
@@ -1978,5 +1979,20 @@ public sealed class McpTimelineToolsTests
         polled["error"]!.ToString().Should().Be("not_found");
         (await db.WorkflowDefinitions.CountAsync()).Should().Be(0);
         organization.Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void The_hosted_follow_fallback_is_consumed_only_by_a_follow_subject_action()
+    {
+        Queue<(ReelBolt.Shared.Editing.Proposals.EditProposalGroup? Group, string? Why)> follows = new();
+        follows.Enqueue((new ReelBolt.Shared.Editing.Proposals.EditProposalGroup("follow the subject", [], [], false, null), null));
+        Func<TimelineAction, (ReelBolt.Shared.Editing.Proposals.EditProposalGroup? Group, string? Why)?> fallback =
+            McpTimelineToolFactory.FollowFallback(follows);
+        TimelineAction note = new(TimelineActionKind.AddNote, TimelineLane.Notes, [], new Dictionary<string, string>(), "note", "", "Editor", Guid.Empty);
+
+        fallback(note).Should().BeNull();
+        follows.Should().ContainSingle();
+        fallback(note with { Kind = TimelineActionKind.FollowSubject })!.Value.Group!.Label.Should().Be("follow the subject");
+        follows.Should().BeEmpty();
     }
 }

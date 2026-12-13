@@ -283,16 +283,16 @@ public class LocalVideoEnhanceFfmpegTests
     private static LocalVideoEnhancer NewEnhancer()
     {
         var opts = Options.Create(new VideoEditingOptions());
-        var runner = new FfmpegVideoToolRunner(opts, NullLogger<FfmpegVideoToolRunner>.Instance);
-        var probe = new FfprobeMediaProbe(runner, opts, NullLogger<FfprobeMediaProbe>.Instance);
+        var runner = new FfmpegVideoToolRunner(opts.Value, NullLogger<FfmpegVideoToolRunner>.Instance);
+        var probe = new FfprobeMediaProbe(runner, opts.Value, NullLogger<FfprobeMediaProbe>.Instance);
         return new LocalVideoEnhancer(runner, probe, Options.Create(new LocalEnhanceOptions()));
     }
 
     private static EnhancedAudioRemux NewRemux()
     {
         var opts = Options.Create(new VideoEditingOptions());
-        var runner = new FfmpegVideoToolRunner(opts, NullLogger<FfmpegVideoToolRunner>.Instance);
-        var probe = new FfprobeMediaProbe(runner, opts, NullLogger<FfprobeMediaProbe>.Instance);
+        var runner = new FfmpegVideoToolRunner(opts.Value, NullLogger<FfmpegVideoToolRunner>.Instance);
+        var probe = new FfprobeMediaProbe(runner, opts.Value, NullLogger<FfprobeMediaProbe>.Instance);
         return new EnhancedAudioRemux(runner, probe, Options.Create(new LocalEnhanceOptions()));
     }
 

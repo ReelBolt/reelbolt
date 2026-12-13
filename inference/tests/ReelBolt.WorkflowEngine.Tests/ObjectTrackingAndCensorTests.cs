@@ -141,7 +141,7 @@ public class ObjectTrackingAndCensorTests
         result.Degraded.Should().BeTrue();
         result.DegradedReason.Should().Be(ObjectTrackingService.SamplingStoppedEarlyReason);
 
-        string refusal = VideoCompileStepExecutor.CensorDegradedMessage(result.DegradedReason);
+        string refusal = RunTimelinePlanner.CensorDegradedMessage(result.DegradedReason);
         refusal.Should().Contain(ObjectTrackingService.SamplingStoppedEarlyReason).And.NotContain("Vision provider");
         // Running the same file again reads the same frames: the refusal must not send the customer in a circle.
         refusal.Should().Contain("save the video again").And.NotContain("once that is settled");
@@ -153,16 +153,16 @@ public class ObjectTrackingAndCensorTests
         string limit = ObjectTrackingService.TrackLimitReason(3, 8);
         limit.Should().Be("3 sighting(s) were not tracked because MaxObjectTracks (8) was reached", "the recorded words are unchanged");
 
-        VideoCompileStepExecutor.CensorDegradedMessage(limit)
+        RunTimelinePlanner.CensorDegradedMessage(limit)
             .Should().Contain(limit).And.Contain("raise MaxObjectTracks").And.NotContain("once that is settled").And.NotContain("Vision provider");
-        VideoCompileStepExecutor.CensorDegradedMessage(ObjectTrackingService.SamplingStoppedEarlyReason)
+        RunTimelinePlanner.CensorDegradedMessage(ObjectTrackingService.SamplingStoppedEarlyReason)
             .Should().Contain("save the video again").And.NotContain("once that is settled");
 
         // A cause that passes on its own still says to run again; the Vision reasons still point at the provider.
-        VideoCompileStepExecutor.CensorDegradedMessage(VideoAnalyzeStepExecutor.ObjectTrackingFailureReason(new ScratchBusyException()))
+        RunTimelinePlanner.CensorDegradedMessage(VideoAnalyzeStepExecutor.ObjectTrackingFailureReason(new ScratchBusyException()))
             .Should().EndWith("run the analysis again once that is settled.");
-        VideoCompileStepExecutor.CensorDegradedMessage(ObjectTrackingService.NoVisionProviderReason).Should().EndWith("fix the Vision provider and run again.");
-        VideoCompileStepExecutor.CensorDegradedMessage(ObjectTrackingService.VisionLookupFailedReason).Should().EndWith("fix the Vision provider and run again.");
+        RunTimelinePlanner.CensorDegradedMessage(ObjectTrackingService.NoVisionProviderReason).Should().EndWith("fix the Vision provider and run again.");
+        RunTimelinePlanner.CensorDegradedMessage(ObjectTrackingService.VisionLookupFailedReason).Should().EndWith("fix the Vision provider and run again.");
     }
 
     [Theory]
@@ -186,10 +186,10 @@ public class ObjectTrackingAndCensorTests
         unreadable.Should().Contain("could not be read").And.NotContain("a.mkv", "the reason never carries the exception's own text");
         VideoAnalyzeStepExecutor.ObjectTrackingFailureReason(new InvalidOperationException("anything else")).Should().Be("object tracking failed");
 
-        VideoCompileStepExecutor.CensorDegradedMessage(unreadable).Should().Contain(unreadable).And.NotContain("Vision provider");
-        VideoCompileStepExecutor.CensorDegradedMessage("a vision lookup failed").Should().Contain("fix the Vision provider");
-        VideoCompileStepExecutor.CensorDegradedMessage("no Vision provider is configured to find labelled objects").Should().Contain("fix the Vision provider");
-        VideoCompileStepExecutor.CensorDegradedMessage(null).Should().Contain("fix the Vision provider").And.NotContain("()");
+        RunTimelinePlanner.CensorDegradedMessage(unreadable).Should().Contain(unreadable).And.NotContain("Vision provider");
+        RunTimelinePlanner.CensorDegradedMessage("a vision lookup failed").Should().Contain("fix the Vision provider");
+        RunTimelinePlanner.CensorDegradedMessage("no Vision provider is configured to find labelled objects").Should().Contain("fix the Vision provider");
+        RunTimelinePlanner.CensorDegradedMessage(null).Should().Contain("fix the Vision provider").And.NotContain("()");
     }
 
     [Fact]
@@ -241,22 +241,22 @@ public class ObjectTrackingAndCensorTests
     private static OutputTimeline TwoPieceCut()
     {
         // Keeps 0-3 s and 6-10 s of the source: the plate (1-9 s) survives into BOTH pieces.
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             new(0, 3, 0, 3, 0, 90),
             new(6, 10, 6, 10, 180, 300)
         };
-        return OutputTimeline.Build(spans, VideoCompileStepExecutor.BuildHardCutSeamsForFallback(spans.Count));
+        return OutputTimeline.Build(spans, RunTimelinePlanner.BuildHardCutSeamsForFallback(spans.Count));
     }
 
-    private static VideoCompileStepConfig CensorConfig(params string[] labels) =>
+    private static RunTimelineStepConfig CensorConfig(params string[] labels) =>
         new(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1,
             CensorLabels: labels, CensorHoldSec: 0);
 
     [Fact]
     public void Censor_covers_every_piece_of_the_cut_the_object_survives_into()
     {
-        (List<ResolvedCensorRegion> regions, var node) = VideoCompileStepExecutor.ResolveCensorRegions(
+        (List<ResolvedCensorRegion> regions, var node) = RunTimelinePlanner.ResolveCensorRegions(
             CensorConfig("Licence Plate"), Artifact(PlateTrack()), TwoPieceCut(),
             new VideoAnalysisMedia(10, 30, 1, 1920, 1080), sourcesNormalizedToCanvas: false);
 
@@ -271,7 +271,7 @@ public class ObjectTrackingAndCensorTests
     [Fact]
     public void Censor_ignores_confidence_and_reports_labels_that_matched_nothing()
     {
-        (List<ResolvedCensorRegion> regions, var node) = VideoCompileStepExecutor.ResolveCensorRegions(
+        (List<ResolvedCensorRegion> regions, var node) = RunTimelinePlanner.ResolveCensorRegions(
             CensorConfig("licence plate", "face"), Artifact(PlateTrack()), TwoPieceCut(),
             new VideoAnalysisMedia(10, 30, 1, 1920, 1080), sourcesNormalizedToCanvas: false);
 
@@ -282,7 +282,7 @@ public class ObjectTrackingAndCensorTests
     [Fact]
     public void Censor_padding_is_a_margin_of_the_longer_side_on_every_side()
     {
-        (List<ResolvedCensorRegion> regions, _) = VideoCompileStepExecutor.ResolveCensorRegions(
+        (List<ResolvedCensorRegion> regions, _) = RunTimelinePlanner.ResolveCensorRegions(
             CensorConfig("*") with { CensorPadding = 0.5 }, Artifact(PlateTrack()), TwoPieceCut(),
             new VideoAnalysisMedia(10, 30, 1, 1920, 1080), sourcesNormalizedToCanvas: false);
 
@@ -296,7 +296,7 @@ public class ObjectTrackingAndCensorTests
     [Fact]
     public void Hold_extends_a_track_at_both_ends()
     {
-        VideoInsertRegionTrack held = VideoCompileStepExecutor.HoldTrackEnds(PlateTrack(), 0.5);
+        VideoInsertRegionTrack held = RunTimelinePlanner.HoldTrackEnds(PlateTrack(), 0.5);
         held.StartSec.Should().Be(0.5);
         held.EndSec.Should().Be(9.5);
         held.Keyframes.First().TimeSec.Should().Be(0.5);

@@ -42,15 +42,6 @@ public class CutawayClipStartRealFfmpegTests
         return px[0] > 150 && px[1] < 100 && px[2] < 100 ? "red" : px[1] > 100 && px[0] < 100 && px[2] < 100 ? "green" : px[2] > 150 && px[0] < 100 && px[1] < 100 ? "blue" : $"?{px[0]},{px[1]},{px[2]}";
     }
 
-    [Fact]
-    public void The_compile_revision_changes_only_with_generated_clips_enabled()
-    {
-        string plain = ReelBolt.WorkflowEngine.Execution.Caching.DeterministicStepRevisions.For(ReelBolt.Shared.Data.Models.StepType.VideoCompile, "{\"version\":1}");
-        string clips = ReelBolt.WorkflowEngine.Execution.Caching.DeterministicStepRevisions.For(ReelBolt.Shared.Data.Models.StepType.VideoCompile, "{\"version\":1,\"enableGeneratedClips\":true}");
-        plain.Should().NotContain("cutaway-clip-start-1");
-        clips.Should().Contain("+cutaway-clip-start-1").And.StartWith(plain);
-    }
-
     [FfmpegToolsFact]
     public void The_first_frame_at_the_window_start_is_the_clips_first_frame()
     {
@@ -63,8 +54,8 @@ public class CutawayClipStartRealFfmpegTests
                 "-filter_complex", "[0:v][1:v]concat=n=2:v=1[v]", "-map", "[v]", "-pix_fmt", "yuv420p", clip);
 
             // A window from 1.0 s to 2.5 s (frames 30..74), whole frames, as the executor writes them.
-            var cutaway = new VideoCompileStepExecutor.ResolvedGeneratedClip("v1t1", "cutaway", clip, 2.0, false, "s1", 1.0, 2.5, FrameSnapped: true);
-            (string branch, string overlay) = VideoCompileStepExecutor.BuildCutawayStage("[0:v]", "[gcut0]", "[out]", 1, cutaway, 64, 64, 30, 1);
+            var cutaway = new RunTimelinePlanner.ResolvedGeneratedClip("v1t1", "cutaway", clip, 2.0, false, "s1", 1.0, 2.5, FrameSnapped: true);
+            (string branch, string overlay) = RunTimelinePlanner.BuildCutawayStage("[0:v]", "[gcut0]", "[out]", 1, cutaway, 64, 64, 30, 1);
             overlay.Should().Contain("between(t,0.98333").And.Contain(",2.48333");
             branch.Should().EndWith("settb=AVTB,setpts=PTS-STARTPTS+991667[gcut0]", "the clip is stamped on the window frame, a quarter frame early (QA-DYN-43)");
             Run("-f", "lavfi", "-i", "color=c=0xff0000:s=64x64:r=30:d=4", "-i", clip,

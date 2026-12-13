@@ -578,6 +578,79 @@ public class StorageRetentionServiceTests
         storage.Objects.Should().ContainKey(entry);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Timeline_range_entries_of_a_project_with_a_quarantined_file_are_deleted_and_other_projects_and_shapes_are_kept(bool quarantined)
+    {
+        Guid org = Guid.NewGuid();
+        Guid project = Guid.NewGuid();
+        Guid clean = Guid.NewGuid();
+        var (service, sp, storage) = Build(new Dictionary<Guid, int> { [org] = 30 }, orphanSweep: true);
+        string hash = new('a', 64);
+        string mezzanine = $"projects/{project}/agentFiles/timeline-range/{hash}.mkv";
+        string manifest = $"projects/{project}/agentFiles/timeline-range/{hash}.manifest.json";
+        string stray = $"projects/{project}/agentFiles/timeline-range/notes.txt";
+        string cleanMezzanine = $"projects/{clean}/agentFiles/timeline-range/{hash}.mkv";
+        foreach (string key in new[] { mezzanine, manifest, stray, cleanMezzanine })
+        {
+            storage.Objects[key] = new byte[] { 1 };
+            storage.ObjectLastModified[key] = Now.AddHours(-1);
+        }
+
+        ProjectFile source = ProjectFileRow(project, $"projects/{project}/userFiles/a.mp4", "userFiles", Now.AddDays(-1));
+        if (quarantined)
+            source.ModerationStatus = FileModerationStatus.Quarantined;
+        await SeedProjectAsync(sp, org, project, new[] { source });
+        await SeedProjectAsync(sp, org, clean, []);
+
+        StorageRetentionRunResult run = await service.RunOnceAsync(Now, CancellationToken.None);
+
+        if (quarantined)
+        {
+            run.PurgedObjects.Should().Be(2);
+            storage.Objects.Keys.Should().BeEquivalentTo(new[] { stray, cleanMezzanine });
+        }
+        else
+        {
+            run.PurgedObjects.Should().Be(0);
+            storage.Objects.Keys.Should().Contain(new[] { mezzanine, manifest, stray, cleanMezzanine });
+        }
+    }
+
+    [Fact]
+    public async Task Timeline_range_entries_of_a_project_with_the_quarantine_marker_are_deleted()
+    {
+        Guid org = Guid.NewGuid();
+        Guid project = Guid.NewGuid();
+        var (service, sp, storage) = Build(new Dictionary<Guid, int> { [org] = 30 }, orphanSweep: true);
+        string mezzanine = $"projects/{project}/agentFiles/timeline-range/{new string('b', 64)}.mkv";
+        storage.Objects[mezzanine] = new byte[] { 1 };
+        storage.ObjectLastModified[mezzanine] = Now.AddHours(-1);
+        await SeedProjectAsync(sp, org, project, []);
+        using (IServiceScope scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<InferenceApiDbContext>();
+            (await db.Projects.IgnoreQueryFilters().SingleAsync(p => p.Id == project)).ContentQuarantinedAt = Now.AddDays(-1);
+            await db.SaveChangesAsync();
+        }
+
+        (await service.RunOnceAsync(Now, CancellationToken.None)).PurgedObjects.Should().Be(1);
+
+        storage.Objects.Should().NotContainKey(mezzanine);
+    }
+
+    [Fact]
+    public void The_sweep_and_the_engine_name_the_same_timeline_range_folder()
+    {
+        StorageRetentionService.TimelineRangeCategory
+            .Should().Be("agentFiles/" + ReelBolt.WorkflowEngine.Services.Video.TimelineRender.TimelineRangeSourceRenderer.FolderName);
+        Guid project = Guid.NewGuid();
+        string hash = ReelBolt.WorkflowEngine.Services.Video.TimelineRender.TimelineRangeSourceRenderer.ContentHash(Guid.NewGuid(), 1, 0, 10);
+        StorageRetentionService.IsTimelineRangeEntry(project, ReelBolt.WorkflowEngine.Services.Video.TimelineRender.TimelineRangeSourceRenderer.StorageKeyFor(project, hash)).Should().BeTrue();
+        StorageRetentionService.IsTimelineRangeEntry(project, ReelBolt.WorkflowEngine.Services.Video.TimelineRender.TimelineRangeSourceRenderer.ManifestKeyFor(project, hash)).Should().BeTrue();
+    }
+
     [Fact]
     public void The_sweep_and_the_engine_name_the_same_analysis_cache_prefix()
     {

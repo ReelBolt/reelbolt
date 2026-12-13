@@ -44,7 +44,7 @@ public class ShadowTimelineTests
             Task.FromResult(new TimelineSupersedeResult(TimelineSupersedeOutcome.NothingToSupersede, 0, 0));
     }
 
-    private static VideoCompileStepConfig Config(IReadOnlyList<EventMoveRequest>? moves = null, IReadOnlyList<FlashCueRequest>? flashes = null) =>
+    private static RunTimelineStepConfig Config(IReadOnlyList<EventMoveRequest>? moves = null, IReadOnlyList<FlashCueRequest>? flashes = null) =>
         new(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EventMoves = moves, FlashCues = flashes };
 
     private static ShadowTimelineTarget Target() => new(Guid.NewGuid(), Guid.NewGuid(), Author.Step, Guid.NewGuid());
@@ -74,7 +74,7 @@ public class ShadowTimelineTests
         r.Actions.Select(a => a.Kind).Should().Equal(TimelineActionKind.KeepSpans, TimelineActionKind.AddRamp);
         r.Actions[0].Ids.Should().Equal("s1", "s3");
         r.Actions[0].Words["transition"].Should().Be("crossfade");
-        r.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.NoParity);
+        r.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.PartMissing);
         StringsOnly(r.Actions);
     }
 
@@ -109,7 +109,7 @@ public class ShadowTimelineTests
         audio.Actions.Should().ContainSingle().Which.Words["timing"].Should().Be("onbeat");
 
         TranslationResult caps = CaptionsTranslator.Translate(Author, [new ResolvedCaptionCue("vo0", 1, "world", 1, 2), new ResolvedCaptionCue("vo0", 0, "hello", 0, 1)]);
-        caps.Actions.Should().ContainSingle().Which.Text.Should().Be("hello world");
+        caps.Actions.Select(a => a.Text).Should().Equal("hello", "world");
     }
 
     [Fact]
@@ -266,7 +266,7 @@ public class ShadowTimelineTests
             Act(TimelineActionKind.FitToLength, []),
             Act(TimelineActionKind.ApplyRegionEffect, ["e1"], ("effect", "blur")));
         r.Dropped.Select(d => d.Reason).Should().Equal(
-            TimelineDropReason.AnchorCutAway, TimelineDropReason.AnchorCutAway, TimelineDropReason.NoParity, TimelineDropReason.NoParity);
+            TimelineDropReason.AnchorCutAway, TimelineDropReason.AnchorCutAway, TimelineDropReason.PartMissing, TimelineDropReason.PartMissing);
     }
 
     [Fact]
@@ -335,7 +335,7 @@ public class ShadowTimelineTests
             Act(TimelineActionKind.AddMove, ["e1"], ("move", "teleport")),
             Act(TimelineActionKind.AddFlash, ["e1"], ("colour", "warm")),
             Act(TimelineActionKind.SetLook, [], ("look", "sepia-from-the-future")));
-        r.Dropped.Select(d => d.Reason).Should().Equal(TimelineDropReason.ValidatorRefused, TimelineDropReason.ValidatorRefused);
+        r.Dropped.Select(d => d.Reason).Should().Equal(TimelineDropReason.SettingRejected, TimelineDropReason.SettingRejected);
         r.Applied.Should().HaveCount(2);
     }
 
@@ -354,7 +354,7 @@ public class ShadowTimelineTests
         r.Document.Settings.Program.Should().BeNull("a None look writes no grade at all");
         WorkflowStep compile = new() { StepType = StepType.VideoCompile };
         WorkflowStep render = new() { StepType = StepType.TimelineRender, TimelineRenderConfigJson = """{"version":1,"useRunTimeline":true}""" };
-        ReelBolt.WorkflowEngine.Execution.StepExecutors.VideoCompileStepExecutor.ShadowMustFail([compile, render], new ShadowTimelineOutcome(1, r.Dropped, 1, [])).Should().BeTrue();
+        ReelBolt.WorkflowEngine.Execution.StepExecutors.RunTimelinePlanner.ShadowMustFail([compile, render], new ShadowTimelineOutcome(1, r.Dropped, 1, [])).Should().BeTrue();
     }
 
     [Fact]
@@ -368,24 +368,25 @@ public class ShadowTimelineTests
         create.Should().NotThrow();
     }
 
+
     [Fact]
     public async Task A_seam_into_a_stretch_no_resolved_span_lays_is_refused_by_name()
     {
-        VideoCompileStepConfig config = System.Text.Json.JsonSerializer.Deserialize<VideoCompileStepConfig>(
-            """{"transitionPolicy":"Auto","shadowOnly":true,"shadowTimeline":true}""", VideoCompileParityInventory.ConfigJson)!;
+        RunTimelineStepConfig config = System.Text.Json.JsonSerializer.Deserialize<RunTimelineStepConfig>(
+            """{"transitionPolicy":"Auto","shadowOnly":true,"shadowTimeline":true}""", ReelBolt.Shared.Editing.StoredCompileConfigReader.ConfigJson)!;
         VideoEditDecisionOutput decision = new() { Keep = [new VideoEditKeepSpan { FromId = "s1", ToId = "s1" }] };
         ShadowTimelineInputs inputs = new(decision, config, null, null, null, null, null, null,
             Seams: [new SeamPlan(0, SeamTreatment.Dissolve, 0.4, 0.4, "fade", 0, "r")], SpanOrigins: [["s1"]]);
 
         ShadowTimelineOutcome? outcome = await new ShadowTimelineWriter(new FakeWriter(), NullLogger.Instance).WriteAsync(Target(), inputs, CancellationToken.None);
 
-        outcome!.Dropped.Should().ContainSingle(d => d.Reason == TimelineDropReason.SeamNotPlaced);
+        outcome!.Dropped.Should().ContainSingle(d => d.Reason == TimelineDropReason.TransitionUnplaceable);
         WorkflowStep compile = new() { StepType = StepType.VideoCompile };
         WorkflowStep render = new() { StepType = StepType.TimelineRender, TimelineRenderConfigJson = """{"version":1,"useRunTimeline":true}""" };
-        ReelBolt.WorkflowEngine.Execution.StepExecutors.VideoCompileStepExecutor.ShadowMustFail([compile, render], outcome).Should().BeTrue("the new engine does not render a seam as a plain cut");
-        ReelBolt.WorkflowEngine.Execution.StepExecutors.VideoCompileStepExecutor.ShadowFailureCode(outcome).Should().Be("RENDER_PART_UNSUPPORTED");
-        ReelBolt.WorkflowEngine.Execution.StepExecutors.VideoCompileStepExecutor.ShadowMustFail([compile], outcome).Should().BeFalse("off the new engine the shadow stays advisory");
-        ReelBolt.WorkflowEngine.Execution.StepExecutors.VideoCompileStepExecutor.ShadowFailureCode(new ShadowTimelineOutcome(1, [], 1, ["refused"])).Should().Be("RENDER_NOT_WRITTEN");
+        ReelBolt.WorkflowEngine.Execution.StepExecutors.RunTimelinePlanner.ShadowMustFail([compile, render], outcome).Should().BeTrue("the new engine does not render a seam as a plain cut");
+        ReelBolt.WorkflowEngine.Execution.StepExecutors.RunTimelinePlanner.ShadowFailureCode(outcome).Should().Be("RENDER_PART_UNPLACEABLE");
+        ReelBolt.WorkflowEngine.Execution.StepExecutors.RunTimelinePlanner.ShadowMustFail([compile], outcome).Should().BeFalse("off the new engine the shadow stays advisory");
+        ReelBolt.WorkflowEngine.Execution.StepExecutors.RunTimelinePlanner.ShadowFailureCode(new ShadowTimelineOutcome(1, [], 1, ["refused"])).Should().Be("RENDER_NOT_WRITTEN");
     }
 }
 

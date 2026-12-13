@@ -10,7 +10,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
 /// The <c>video-derush-edit-broll</c> template seeds two hand-authored JSON literals
-/// (<c>VideoGenerateConfigJson</c>, <c>VideoCompileConfigJson</c>) whose step references have to
+/// (<c>VideoGenerateConfigJson</c>, <c>PlanConfigJson</c>) whose step references have to
 /// line up with the step ORDER they sit at — and they are exactly the class of bug the sibling
 /// <see cref="WorkflowTemplateCatalogConfigDeserializationTests"/> was written for: a field name or
 /// an off-by-one <c>stepOrder</c> looks correct by eye, deserializes without throwing, and then
@@ -31,7 +31,7 @@ public class VideoWorkflowTemplateBrollTests
 
     /// <summary>
     /// Mirrors <c>VideoGenerateStepConfig.JsonOptions</c> and
-    /// <c>VideoCompileStepExecutor.ConfigJsonOptions</c> exactly: <see cref="JsonSerializerDefaults.Web"/>
+    /// <c>RunTimelinePlanner.ConfigJsonOptions</c> exactly: <see cref="JsonSerializerDefaults.Web"/>
     /// (camelCase properties, case-insensitive) plus <see cref="JsonStringEnumConverter"/> (PascalCase
     /// enum member names). The compile executor's own options are private, so they are mirrored here
     /// — the same approach the sibling deserialization test already takes.
@@ -43,7 +43,7 @@ public class VideoWorkflowTemplateBrollTests
 
     private static WorkflowTemplateDefinition Template()
     {
-        WorkflowTemplateDefinition? template = WorkflowTemplateCatalog.BaseByKey(TemplateKey);
+        WorkflowTemplateDefinition? template = RecipeSteps.LegacyByKey(TemplateKey);
         template.Should().NotBeNull($"template '{TemplateKey}' must be registered in WorkflowTemplateCatalog");
         return template!;
     }
@@ -61,7 +61,7 @@ public class VideoWorkflowTemplateBrollTests
         WorkflowTemplateDefinition template = Template();
 
         template.Key.Should().Be(TemplateKey);
-        template.Version.Should().Be(2);
+        template.Version.Should().Be(4);
         template.RequiresUserInput.Should().BeTrue("customer-facing templates ask for the brief at run time (finding 18/26)");
 
         // Opt-in, exactly like the other video-derush-edit-* templates: adding it must not change
@@ -169,10 +169,10 @@ public class VideoWorkflowTemplateBrollTests
     public void Broll_compile_step_config_deserializes_to_placable_generated_clips()
     {
         WorkflowTemplateStepDefinition step = Step(6);
-        step.VideoCompileConfigJson.Should().NotBeNullOrWhiteSpace();
+        step.PlanConfigJson.Should().NotBeNullOrWhiteSpace();
 
-        VideoCompileStepConfig? config = JsonSerializer.Deserialize<VideoCompileStepConfig>(
-            step.VideoCompileConfigJson!, ConfigJsonOptions);
+        RunTimelineStepConfig? config = JsonSerializer.Deserialize<RunTimelineStepConfig>(
+            step.PlanConfigJson!, ConfigJsonOptions);
 
         config.Should().NotBeNull();
         config!.Version.Should().Be(1);
@@ -195,12 +195,12 @@ public class VideoWorkflowTemplateBrollTests
         config.ProgramFadeOutMs.Should().BeGreaterThan(0);
 
         // The post-deserialization hard config errors the executor can raise from the config alone
-        // (VideoCompileStepExecutor's up-front block): GeneratedClips.From must be a usable ref,
+        // (RunTimelinePlanner's up-front block): GeneratedClips.From must be a usable ref,
         // and EnableGeneratedClips requires a re-encode because stream-copy has no filtergraph.
         (config.GeneratedClips!.From is ExtractInputSource.Previous or ExtractInputSource.Step)
             .Should().BeTrue("GeneratedClips.From must be Previous or Step");
         config.EnableGeneratedClips.Should().BeTrue();
-        config.Mode.Should().Be(VideoCompileMode.Reencode);
+        config.Mode.Should().Be(RunTimelineMode.Reencode);
     }
 
     [Fact]
@@ -213,8 +213,8 @@ public class VideoWorkflowTemplateBrollTests
         // instead of step 1.
         VideoGenerateStepConfig generate = JsonSerializer.Deserialize<VideoGenerateStepConfig>(
             Step(3).VideoGenerateConfigJson!, VideoGenerateStepConfig.JsonOptions)!;
-        VideoCompileStepConfig compile = JsonSerializer.Deserialize<VideoCompileStepConfig>(
-            Step(6).VideoCompileConfigJson!, ConfigJsonOptions)!;
+        RunTimelineStepConfig compile = JsonSerializer.Deserialize<RunTimelineStepConfig>(
+            Step(6).PlanConfigJson!, ConfigJsonOptions)!;
 
         foreach (ExtractInputRef reference in new[] { generate.Plan!, generate.Analysis!, compile.Decision, compile.GeneratedClips!, compile.DynamicsPlan! })
         {
@@ -229,7 +229,7 @@ public class VideoWorkflowTemplateBrollTests
         // The catalog edit was purely additive: appending one template must not have shifted,
         // reordered or rewired any template that was already there. Asserted against a real,
         // unmodified template rather than by re-reading the source file.
-        WorkflowTemplateDefinition existing = WorkflowTemplateCatalog.GetByKey("video-derush-edit")!;
+        WorkflowTemplateDefinition existing = RecipeSteps.LegacyByKey("video-derush-edit")!;
         // 6 since encode-once-after-review added the Final-stage compile after the review and the
         // picture-overlay feature added the planner before the Plan compile; the b-roll addition
         // itself is still purely additive and the first steps are untouched.
@@ -238,8 +238,8 @@ public class VideoWorkflowTemplateBrollTests
         existing.Steps[1].AgentType.Should().Be(AgentType.VideoStoryEditor);
         existing.Steps[2].AgentType.Should().Be(AgentType.OverlayPlanner);
 
-        VideoCompileStepConfig unchanged = JsonSerializer.Deserialize<VideoCompileStepConfig>(
-            existing.Steps[4].VideoCompileConfigJson!, ConfigJsonOptions)!;
+        RunTimelineStepConfig unchanged = JsonSerializer.Deserialize<RunTimelineStepConfig>(
+            existing.Steps[4].PlanConfigJson!, ConfigJsonOptions)!;
 
         // Still reads the story editor by step order, still no generated clips.
         unchanged.Decision.From.Should().Be(ExtractInputSource.Step);

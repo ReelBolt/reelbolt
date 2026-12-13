@@ -22,7 +22,7 @@ public class WorkflowTemplateSubtitlesTests
     };
 
     private static WorkflowTemplateDefinition Template(string key) =>
-        WorkflowTemplateCatalog.GetByKey(key) ?? throw new Xunit.Sdk.XunitException($"template '{key}' is not registered");
+        RecipeSteps.LegacyByKey(key) ?? throw new Xunit.Sdk.XunitException($"template '{key}' is not registered");
 
     [Fact]
     public void The_plain_template_has_no_agent_and_burns_the_transcript_of_a_required_transcription()
@@ -35,9 +35,9 @@ public class WorkflowTemplateSubtitlesTests
         VideoAnalyzeStepConfig analyze = JsonSerializer.Deserialize<VideoAnalyzeStepConfig>(template.Steps[0].VideoAnalyzeConfigJson!, ConfigJsonOptions)!;
         analyze.Transcription.Should().Be(VideoTranscriptionMode.Required);
 
-        VideoCompileStepConfig compile = JsonSerializer.Deserialize<VideoCompileStepConfig>(template.Steps[1].VideoCompileConfigJson!, ConfigJsonOptions)!;
+        RunTimelineStepConfig compile = JsonSerializer.Deserialize<RunTimelineStepConfig>(template.Steps[1].PlanConfigJson!, ConfigJsonOptions)!;
         compile.KeepWholeSources.Should().BeTrue();
-        compile.Mode.Should().Be(VideoCompileMode.Reencode);
+        compile.Mode.Should().Be(RunTimelineMode.Reencode);
         compile.EnableCaptions.Should().BeTrue();
         compile.EnableVoiceover.Should().BeFalse();
         compile.CaptionSource.Should().Be(CaptionSource.Transcript);
@@ -54,7 +54,7 @@ public class WorkflowTemplateSubtitlesTests
         template.Steps[2].AgentType.Should().Be(AgentType.NarrationTranslator);
         template.Steps[2].AgentInputContextMode.Should().Be(AgentInputContextMode.PreviousStepOnly);
 
-        VideoCompileStepConfig compile = JsonSerializer.Deserialize<VideoCompileStepConfig>(template.Steps[3].VideoCompileConfigJson!, ConfigJsonOptions)!;
+        RunTimelineStepConfig compile = JsonSerializer.Deserialize<RunTimelineStepConfig>(template.Steps[3].PlanConfigJson!, ConfigJsonOptions)!;
         compile.CaptionSource.Should().Be(CaptionSource.Transcript);
         compile.CaptionTranslationStepOrder.Should().Be(3, "the translator is step 3");
         compile.Validate().Should().BeEmpty();
@@ -108,7 +108,7 @@ public class WorkflowTemplateSubtitlesTests
     [Fact]
     public void A_translation_step_anywhere_before_the_compile_is_a_dependency_of_the_compile()
     {
-        WorkflowStep Step(int order, StepType type, string? compile = null) => new() { Id = System.Guid.NewGuid(), StepOrder = order, StepType = type, VideoCompileConfigJson = compile };
+        WorkflowStep Step(int order, StepType type, string? compile = null) => new() { Id = System.Guid.NewGuid(), StepOrder = order, StepType = type, PlanConfigJson = compile };
         var graph = WorkflowStepDependencyGraph.Build(
         [
             Step(1, StepType.VideoAnalyze), Step(2, StepType.Agent), Step(3, StepType.Extract), Step(4, StepType.Agent),

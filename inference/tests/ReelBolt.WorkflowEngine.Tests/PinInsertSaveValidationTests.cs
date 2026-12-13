@@ -36,7 +36,7 @@ public sealed class PinInsertSaveValidationTests
     [Fact]
     public void The_analysis_must_be_an_earlier_VideoAnalyze_step()
     {
-        IReadOnlyList<string> errors = InsertContentRefSaveValidator.Validate([Typed(1, "VideoCompile"), Typed(2, "Agent"), Pin(Valid)]);
+        IReadOnlyList<string> errors = InsertContentRefSaveValidator.Validate([Typed(1, nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile)), Typed(2, "Agent"), Pin(Valid)]);
 
         errors.Should().ContainSingle().Which.Should().Contain("earlier VideoAnalyze step");
     }

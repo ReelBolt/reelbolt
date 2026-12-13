@@ -26,8 +26,8 @@ public class ProgramFadesCarryTests
     private static readonly TranslatorAuthor Author = new(Guid.Parse("11111111-1111-1111-1111-111111111111"));
     private static readonly Guid SourceFile = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
 
-    private static VideoCompileStepConfig Config(string json) =>
-        JsonSerializer.Deserialize<VideoCompileStepConfig>(json, VideoCompileParityInventory.ConfigJson)!;
+    private static RunTimelineStepConfig Config(string json) =>
+        JsonSerializer.Deserialize<RunTimelineStepConfig>(json, ReelBolt.Shared.Editing.StoredCompileConfigReader.ConfigJson)!;
 
     private static FootageAnchors Anchors(AnchorProgramPlan? plan)
     {
@@ -61,7 +61,7 @@ public class ProgramFadesCarryTests
 
         TranslationResult other = TransitionParityTranslator.Translate(Author, decision, Config("""{"programAudioFadeOutMs":500}"""));
         other.Actions.Should().NotContain(a => a.Kind == TimelineActionKind.SetProgramFades);
-        other.Dropped.Should().ContainSingle(d => d.Reason == TimelineDropReason.NoParity);
+        other.Dropped.Should().ContainSingle(d => d.Reason == TimelineDropReason.PartMissing);
 
         TranslationResult none = TransitionParityTranslator.Translate(Author, decision, Config("""{"shadowOnly":true}"""));
         none.Actions.Should().NotContain(a => a.Kind == TimelineActionKind.SetProgramFades);
@@ -90,7 +90,7 @@ public class ProgramFadesCarryTests
     public void Without_a_kept_plan_the_fades_are_dropped_not_guessed()
     {
         TimelineFoldResult r = Fold(Anchors(null), TranslatorSupport.Make(Author, TimelineActionKind.SetProgramFades, []));
-        r.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.FadesNotKept);
+        r.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.FadeMissing);
         r.Document.Settings.Program?.Fades.Should().BeNull();
     }
 

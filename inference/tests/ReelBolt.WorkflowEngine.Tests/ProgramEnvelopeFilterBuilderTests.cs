@@ -11,7 +11,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// </summary>
 public class ProgramEnvelopeFilterBuilderTests
 {
-    private static VideoCompileStepConfig Config(
+    private static RunTimelineStepConfig Config(
         int fadeInMs = 0, int fadeOutMs = 0, int audioFadeInMs = 0, int audioFadeOutMs = 0, string color = "black") =>
         new(
             Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1,

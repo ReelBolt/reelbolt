@@ -157,7 +157,7 @@ func TestMenuShape(t *testing.T) {
 func TestMenuNamesTheCurrentJob(t *testing.T) {
 	in := base()
 	p := 12
-	in.Current = &Job{ID: "j1", Type: protocol.JobVideoCompile, Started: in.Now.Add(-70 * time.Second), Percent: &p}
+	in.Current = &Job{ID: "j1", Type: protocol.JobMediaProcess, Started: in.Now.Add(-70 * time.Second), Percent: &p}
 	items := Menu(Build(in))
 	found := false
 	for _, item := range items {

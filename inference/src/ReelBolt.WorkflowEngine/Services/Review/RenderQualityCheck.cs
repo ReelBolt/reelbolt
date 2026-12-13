@@ -166,7 +166,7 @@ public sealed class ReviewRenderQuality : IReviewRenderQuality
                 ProjectId: context.Execution.ProjectId,
                 StepId: context.Step.Id,
                 StepOrder: context.Step.StepOrder,
-                JobType: RunnerJobType.VideoCompile,
+                JobType: RunnerJobType.MediaProcess,
                 Purpose: $"review.render-quality:{context.Step.StepOrder.ToString(CultureInfo.InvariantCulture)}",
                 Iteration: context.IterationCount,
                 RunnerEligible: false),

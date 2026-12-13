@@ -65,7 +65,7 @@ public class ComputeGoLiveTests
     {
         void Open(ComputeOptions o) => o.CloudPoolJobTypes = " video.compile , video.analyze.extract ";
 
-        (await Decide(Open, RunnerJobType.VideoCompile)).Target.Should().Be(ComputeTargetKind.CloudPool);
+        (await Decide(Open, RunnerJobType.MediaProcess)).Target.Should().Be(ComputeTargetKind.CloudPool);
         (await Decide(Open, RunnerJobType.VideoAnalyzeExtract)).Target.Should().Be(ComputeTargetKind.CloudPool);
 
         ComputeDecision session = await Decide(Open, RunnerJobType.RemotionWorkspaceSession);
@@ -99,9 +99,9 @@ public class ComputeGoLiveTests
             return await selector.ResolveAsync(new ComputeTargetRequest(Guid.NewGuid(), Org, t, Guid.NewGuid(), "VideoCompile", 0, "video.compile"));
         }
 
-        ComputeDecision ok = await Go(o => { o.CloudPoolJobTypes = "video.compile"; o.PoolStorageEndpoint = "https://s3.example.net"; }, RunnerJobType.VideoCompile);
+        ComputeDecision ok = await Go(o => { o.CloudPoolJobTypes = "video.compile"; o.PoolStorageEndpoint = "https://s3.example.net"; }, RunnerJobType.MediaProcess);
         ok.IsPoolWakeAndWait.Should().BeTrue();
-        ComputeDecision blocked = await Go(o => o.PoolStorageEndpoint = "http://10.0.0.2:9000", RunnerJobType.VideoCompile);
+        ComputeDecision blocked = await Go(o => o.PoolStorageEndpoint = "http://10.0.0.2:9000", RunnerJobType.MediaProcess);
         blocked.Reason.Should().Be(ComputeDecisionReasons.PoolStorageUnreachable);
     }
 
@@ -114,7 +114,7 @@ public class ComputeGoLiveTests
         ComputeTargetSelector selector = ComputeTestFactory.Selector(
             new FixedComputeEntitlements(new ComputeEntitlements(ComputePreference.RunnerOnly, true, true)),
             ComputeTestFactory.Gateway(down, options), options);
-        ComputeDecision d = await selector.ResolveAsync(new ComputeTargetRequest(Guid.NewGuid(), Org, RunnerJobType.VideoCompile, Guid.NewGuid(), "VideoCompile", 0, "video.compile"));
+        ComputeDecision d = await selector.ResolveAsync(new ComputeTargetRequest(Guid.NewGuid(), Org, RunnerJobType.MediaProcess, Guid.NewGuid(), "VideoCompile", 0, "video.compile"));
         d.IsFailure.Should().BeFalse();
         d.Target.Should().Be(ComputeTargetKind.Local);
     }
@@ -122,17 +122,17 @@ public class ComputeGoLiveTests
     [Fact]
     public async Task OrgRunnersDisabled_AnOnlineDesktopRunnerIsIgnored()
     {
-        ComputeDecision on = await Decide(_ => { }, RunnerJobType.VideoCompile, desktopOnline: true);
+        ComputeDecision on = await Decide(_ => { }, RunnerJobType.MediaProcess, desktopOnline: true);
         on.Target.Should().Be(ComputeTargetKind.OrgRunner);
 
-        ComputeDecision off = await Decide(o => o.OrgRunnersEnabled = false, RunnerJobType.VideoCompile, desktopOnline: true);
+        ComputeDecision off = await Decide(o => o.OrgRunnersEnabled = false, RunnerJobType.MediaProcess, desktopOnline: true);
         off.Target.Should().Be(ComputeTargetKind.CloudPool);
     }
 
     [Fact]
     public async Task OrgRunnersDisabled_RunnerOnlyOrganizationStaysLocal_NeverTheCloud()
     {
-        ComputeDecision d = await Decide(o => o.OrgRunnersEnabled = false, RunnerJobType.VideoCompile, ComputePreference.RunnerOnly, desktopOnline: true);
+        ComputeDecision d = await Decide(o => o.OrgRunnersEnabled = false, RunnerJobType.MediaProcess, ComputePreference.RunnerOnly, desktopOnline: true);
         d.Target.Should().Be(ComputeTargetKind.Local);
         d.Reason.Should().Be(ComputeDecisionReasons.OrgRunnersDisabled);
         d.IsFailure.Should().BeFalse();
@@ -146,7 +146,7 @@ public class ComputeGoLiveTests
     public async Task PoolStorage_NotPublicHttps_KeepsPoolJobsLocal(string endpoint)
     {
         bool expectPool = false; // none of these rows is a public https address
-        ComputeDecision d = await Decide(o => o.PoolStorageEndpoint = endpoint, RunnerJobType.VideoCompile);
+        ComputeDecision d = await Decide(o => o.PoolStorageEndpoint = endpoint, RunnerJobType.MediaProcess);
         if (expectPool)
         {
             d.Target.Should().Be(ComputeTargetKind.CloudPool);
@@ -161,9 +161,9 @@ public class ComputeGoLiveTests
     [Fact]
     public async Task PoolStorage_PublicHttps_OrCheckOff_OrUnknown_AllowsThePool()
     {
-        (await Decide(o => o.PoolStorageEndpoint = "https://s3.eu.example.net", RunnerJobType.VideoCompile)).Target.Should().Be(ComputeTargetKind.CloudPool);
-        (await Decide(o => { o.PoolStorageEndpoint = "http://10.0.0.2:9000"; o.RequirePublicStorageForPool = false; }, RunnerJobType.VideoCompile)).Target.Should().Be(ComputeTargetKind.CloudPool);
-        (await Decide(o => o.PoolStorageEndpoint = null, RunnerJobType.VideoCompile)).Target.Should().Be(ComputeTargetKind.CloudPool);
+        (await Decide(o => o.PoolStorageEndpoint = "https://s3.eu.example.net", RunnerJobType.MediaProcess)).Target.Should().Be(ComputeTargetKind.CloudPool);
+        (await Decide(o => { o.PoolStorageEndpoint = "http://10.0.0.2:9000"; o.RequirePublicStorageForPool = false; }, RunnerJobType.MediaProcess)).Target.Should().Be(ComputeTargetKind.CloudPool);
+        (await Decide(o => o.PoolStorageEndpoint = null, RunnerJobType.MediaProcess)).Target.Should().Be(ComputeTargetKind.CloudPool);
     }
 
     [Fact]
@@ -171,7 +171,7 @@ public class ComputeGoLiveTests
     {
         ComputeDecision d = await Decide(
             o => { o.Mode = ComputeMode.Local; o.CloudPoolJobTypes = "video.compile"; o.OrgRunnersEnabled = false; o.PoolStorageEndpoint = "http://x:1"; },
-            RunnerJobType.VideoCompile);
+            RunnerJobType.MediaProcess);
         d.Reason.Should().Be(ComputeDecisionReasons.LocalMode);
     }
 

@@ -122,7 +122,7 @@ public static class ProjectHistoryDocuments
             ["parallelAgentIds"] = Parse(step.ParallelAgentIdsJson),
             ["extractConfig"] = Parse(step.ExtractConfigJson),
             ["videoAnalyzeConfig"] = Parse(step.VideoAnalyzeConfigJson),
-            ["videoCompileConfig"] = Parse(step.VideoCompileConfigJson),
+            ["videoCompileConfig"] = Parse(step.PlanConfigJson),
             ["videoGenerateConfig"] = Parse(step.VideoGenerateConfigJson),
             ["editRoomConfig"] = Parse(step.EditRoomConfigJson),
             ["graphicsRoomConfig"] = Parse(step.GraphicsRoomConfigJson),

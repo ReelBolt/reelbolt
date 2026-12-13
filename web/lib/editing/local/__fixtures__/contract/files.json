@@ -1,0 +1,16 @@
+[
+  {
+    "id": "7d3c2b1a-0f9e-4d8c-b7a6-5f4e3d2c1b01",
+    "fileName": "clip1.mp4",
+    "mimeType": "video/mp4",
+    "sizeBytes": 26883,
+    "category": "userFiles"
+  },
+  {
+    "id": "7d3c2b1a-0f9e-4d8c-b7a6-5f4e3d2c1b02",
+    "fileName": "clip2.mp4",
+    "mimeType": "video/mp4",
+    "sizeBytes": 6985,
+    "category": "userFiles"
+  }
+]

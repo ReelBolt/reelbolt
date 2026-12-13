@@ -9,7 +9,7 @@ namespace ReelBolt.WorkflowEngine.Services.Video.Timeline;
 
 /// <summary>
 /// <see cref="ITimelineAnchors"/> backed by the VideoAnalyze artifact: the same id-to-time index the compile resolves
-/// cut anchors with (<c>VideoCompileStepExecutor.BuildIdTimeIndex</c>), plus events (<c>e{n}</c>), placements (<c>p{n}</c>),
+/// cut anchors with (<c>RunTimelinePlanner.BuildIdTimeIndex</c>), plus events (<c>e{n}</c>), placements (<c>p{n}</c>),
 /// insert regions, the music and sound candidates, and the source files. Program-domain ids (caption and voice lines) come
 /// from what the compile resolved. Every number is the artifact's; none is an agent's.
 /// </summary>
@@ -25,7 +25,7 @@ public sealed class FootageAnchors : ITimelineAnchors
     public FootageAnchors(VideoAnalysisArtifact artifact, IReadOnlyDictionary<string, (double StartSec, double EndSec)>? programSpans = null)
     {
         Artifact = artifact;
-        foreach ((string id, (double start, double end, int source)) in VideoCompileStepExecutor.BuildIdTimeIndex(artifact))
+        foreach ((string id, (double start, double end, int source)) in RunTimelinePlanner.BuildIdTimeIndex(artifact))
             _spans[id] = new AnchorSpan(AnchorDomain.Source, start, end, source);
 
         Dictionary<string, int> shotSource = new(StringComparer.Ordinal);
@@ -43,7 +43,7 @@ public sealed class FootageAnchors : ITimelineAnchors
         foreach ((string id, (double start, double end)) in programSpans ?? new Dictionary<string, (double, double)>())
             _spans[id] = new AnchorSpan(AnchorDomain.Program, start, end);
 
-        VideoAnalysisMedia media = VideoCompileStepExecutor.SelectCanonicalMedia(
+        VideoAnalysisMedia media = RunTimelinePlanner.SelectCanonicalMedia(
             artifact, [.. artifact.Shots.Select(s => s.SourceIndex).Distinct()], 0);
         _settings = new EditTimelineSettings(
             media.Width, media.Height, new Rational(Math.Max(1, media.FpsNum), Math.Max(1, media.FpsDen)),
@@ -209,7 +209,8 @@ public sealed class FootageAnchors : ITimelineAnchors
 
     /// <summary>
     /// Registers the program's stretches as the compile resolved them: a footage span's id is where its source range is, so the fold lays
-    /// a clip for it; a generated span's id names its own file and window, so the generated family lays the clip the compile placed.
+    /// a clip for it; a generated span's id names its own file and window, so the generated family lays the clip the compile placed. A footage
+    /// span cut from an alternation clip names the clip's file, which becomes its source index's asset.
     /// </summary>
     public void SetResolvedSpans(IReadOnlyList<AnchorResolvedSpan> spans)
     {
@@ -224,6 +225,8 @@ public sealed class FootageAnchors : ITimelineAnchors
             }
 
             _spans[span.Id] = new AnchorSpan(AnchorDomain.Source, span.SourceStartSec, span.SourceEndSec, span.SourceIndex);
+            if (span.Purpose == AnchorResolvedSpanKinds.AlternationPurpose && span.FileId != Guid.Empty && !_sources.ContainsKey(span.SourceIndex))
+                _sources[span.SourceIndex] = new AnchorAsset(new AssetRef(AssetRefKind.ProjectFile, span.FileId), null);
         }
     }
 
@@ -283,6 +286,17 @@ public sealed class FootageAnchors : ITimelineAnchors
     public IReadOnlyList<AnchorReframe>? Reframes => _reframes.Count == 0 ? null : [.. _reframes.Values];
 
     public AnchorReframe? Reframe(string id) => _reframes.GetValueOrDefault(id);
+
+    private readonly Dictionary<string, GraphicAssetPlacement> _graphicAssets = new(StringComparer.Ordinal);
+
+    /// <summary>Registers a rendered graphic the compile composited: its project file and where and how large it was drawn.</summary>
+    public void AddGraphicAsset(GraphicAssetPlacement graphic)
+    {
+        _graphicAssets[graphic.Id] = graphic;
+        _assets[graphic.Id] = new AnchorAsset(new AssetRef(AssetRefKind.ProjectFile, graphic.FileId), null);
+    }
+
+    public GraphicAssetPlacement? GraphicAsset(string id) => _graphicAssets.GetValueOrDefault(id);
 
     /// <summary>Registers a file the compile resolved for an id (a voice line, a rendered graphic, an insert).</summary>
     public void AddAsset(string id, AnchorAsset asset) => _assets[id] = asset;

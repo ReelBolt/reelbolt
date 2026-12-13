@@ -10,37 +10,63 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/ReelBolt/reelbolt/cli/internal/config"
+	"github.com/ReelBolt/reelbolt/cli/internal/engine"
 	"github.com/ReelBolt/reelbolt/cli/internal/exitcode"
 	"github.com/ReelBolt/reelbolt/cli/internal/httpx"
 	"github.com/ReelBolt/reelbolt/cli/internal/openapi"
+	"github.com/ReelBolt/reelbolt/cli/internal/targets"
 	"github.com/ReelBolt/reelbolt/cli/internal/verbs"
 	"github.com/ReelBolt/reelbolt/cli/internal/version"
 )
 
-const openAPIPath = "/api/public/v1/openapi.json"
+const (
+	openAPIPath    = "/api/public/v1/openapi.json"
+	engineInfoPath = "/api/public/v1/engine/info"
+)
 
 type DoctorReport struct {
-	Compatible      bool     `json:"compatible"`
-	Version         string   `json:"version"`
-	Path            string   `json:"path"`
-	Server          string   `json:"server"`
-	OpenAPIVersion  string   `json:"openapiVersion"`
-	Scopes          []string `json:"scopes"`
-	Proxy           string   `json:"proxy"`
-	Reason          string   `json:"reason,omitempty"`
-	ErrorCode       string   `json:"errorCode,omitempty"`
-	Missing         []string `json:"missing,omitempty"`
-	SpecChanged     bool     `json:"specChanged"`
-	GeneratedDigest string   `json:"generatedDigest"`
-	LiveDigest      string   `json:"liveDigest,omitempty"`
-	Reachable       bool     `json:"reachable"`
-	SignedIn        bool     `json:"signedIn"`
+	Compatible      bool          `json:"compatible"`
+	Version         string        `json:"version"`
+	Path            string        `json:"path"`
+	Server          string        `json:"server"`
+	OpenAPIVersion  string        `json:"openapiVersion"`
+	Scopes          []string      `json:"scopes"`
+	Proxy           string        `json:"proxy"`
+	Reason          string        `json:"reason,omitempty"`
+	ErrorCode       string        `json:"errorCode,omitempty"`
+	Missing         []string      `json:"missing,omitempty"`
+	SpecChanged     bool          `json:"specChanged"`
+	GeneratedDigest string        `json:"generatedDigest"`
+	LiveDigest      string        `json:"liveDigest,omitempty"`
+	Reachable       bool          `json:"reachable"`
+	SignedIn        bool          `json:"signedIn"`
+	Target          *DoctorTarget `json:"target,omitempty"`
+	Engine          *DoctorEngine `json:"engine,omitempty"`
+}
+
+type DoctorEngine struct {
+	Running bool   `json:"running"`
+	PID     int    `json:"pid,omitempty"`
+	Version string `json:"version,omitempty"`
+	FFmpeg  bool   `json:"ffmpeg"`
+}
+
+type DoctorTarget struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"`
 }
 
 func (r DoctorReport) text() string {
 	var builder strings.Builder
 	fmt.Fprintf(&builder, "version: %s\npath: %s\nserver: %s\nreachable: %t\nopenapiVersion: %s\nproxy: %s\nsignedIn: %t\nscopes: %s\ncompatible: %t",
 		r.Version, r.Path, r.Server, r.Reachable, r.OpenAPIVersion, r.Proxy, r.SignedIn, strings.Join(r.Scopes, ","), r.Compatible)
+	if r.Target != nil {
+		fmt.Fprintf(&builder, "\ntarget: %s (%s)", r.Target.Name, r.Target.Kind)
+	}
+	if r.Engine != nil {
+		fmt.Fprintf(&builder, "\nengine: running=%t version=%s ffmpeg=%t", r.Engine.Running, r.Engine.Version, r.Engine.FFmpeg)
+	}
 	return builder.String()
 }
 
@@ -56,7 +82,18 @@ func (a *app) doctorCommand() *cobra.Command {
 }
 
 func (a *app) runDoctor(ctx context.Context) error {
-	cfg, client, err := a.setup("doctor")
+	cfg, err := a.resolveConfig("doctor")
+	if err != nil {
+		return err
+	}
+	var doctorTarget *DoctorTarget
+	if cfg.Target.Name != "" {
+		doctorTarget = &DoctorTarget{Name: cfg.Target.Name, Kind: cfg.Target.Kind}
+	}
+	if cfg.Target.Kind == targets.KindLocal {
+		return a.runLocalDoctor(ctx, cfg, doctorTarget)
+	}
+	_, client, err := a.setup("doctor")
 	if err != nil {
 		return err
 	}
@@ -79,6 +116,7 @@ func (a *app) runDoctor(ctx context.Context) error {
 		Server:  cfg.Server.String(),
 		Scopes:  []string{},
 		Proxy:   client.ProxySource(),
+		Target:  doctorTarget,
 	}
 	var live *openapi.Document
 	var parseErr error
@@ -156,4 +194,50 @@ func openAPIVersion(body []byte) string {
 		return ""
 	}
 	return document.Info.Version
+}
+
+func (a *app) runLocalDoctor(ctx context.Context, cfg config.Config, target *DoctorTarget) error {
+	executable, _ := os.Executable()
+	report := DoctorReport{Version: version.Version, Path: executable, Scopes: []string{}, Proxy: "none (local engine)", Target: target, Engine: &DoctorEngine{}}
+	handshake, running, err := engine.Running(cfg.Target.Root)
+	if err != nil {
+		return err
+	}
+	if running {
+		engineVersion, err := engine.Identify(ctx, handshake)
+		if err != nil {
+			return err
+		}
+		server, err := config.ParseServer(handshake.URL)
+		if err != nil {
+			return err
+		}
+		report.Server = server.String()
+		report.Reachable = true
+		report.Engine.Running = true
+		report.Engine.PID = handshake.PID
+		client, err := httpx.New(httpx.Options{Server: server, NoProxy: true, APIKey: handshake.Token, Trace: a.trace})
+		if err != nil {
+			return err
+		}
+		a.fillEngineInfo(ctx, client, report.Engine)
+		if engineVersion != "" {
+			report.Engine.Version = engineVersion
+		}
+	}
+	return a.out.Result("doctor", doctorResult(a.flags.JSON, report))
+}
+
+func (a *app) fillEngineInfo(ctx context.Context, client *httpx.Client, info *DoctorEngine) {
+	response, err := client.Do(ctx, httpx.Request{Method: http.MethodGet, Path: engineInfoPath})
+	if err != nil || response.Status != http.StatusOK {
+		return
+	}
+	var decoded struct {
+		Version string `json:"version"`
+		FFmpeg  bool   `json:"ffmpeg"`
+	}
+	if json.Unmarshal(response.Body, &decoded) == nil {
+		info.Version, info.FFmpeg = decoded.Version, decoded.FFmpeg
+	}
 }

@@ -474,11 +474,9 @@ services:
       # Avatars kill switch (docs/design/avatars.md). Avatars of people are live (the Terms and Privacy
       # versions that cover objects, pictures and the workspace avatar library are published: 2026-11-17). Off by default: while false every /api/v1/projects/{id}/avatars route answers 404 and writes nothing.
       Avatars__Enabled: ${AVATARS_ENABLED:-false}
-      Engine__TimelineRender__Enabled: ${ENGINE_TIMELINE_RENDER_ENABLED:-false}
-      # Retire VideoCompile from new work (docs/design/shared-project-engine.md "The new engine switch"). Off (default) changes
-      # nothing. On: the step leaves the catalogue, and a saved or copied compile-bearing workflow converts to the run timeline;
-      # a guard shape keeps its compile, and its run records renderer=video_compile with the reason. Read by the Inference API.
-      Engine__Compile__Retired: ${ENGINE_COMPILE_RETIRED:-false}
+      # Apps and agents on a timeline or a span of it (docs/design/apps-on-timeline.md). Off by default: a timeline source is refused
+      # with TIMELINE_SOURCE_DISABLED. The Inference API and the workflow engine must match.
+      AppsOnTimeline__Enabled: ${APPS_ON_TIMELINE_ENABLED:-false}
       # Avatars of objects (products, vehicles, places; docs/design/avatar-objects.md): their own switch, so they can
       # be switched on or off apart from avatars of people. Off by default. With either switch on the
       # avatar routes answer; a row of the kind that is off is treated as absent.
@@ -738,6 +736,12 @@ services:
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-reelforge};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
       # Connection pool ceiling (docs/database-connections.md).
       Database__MaxPoolSize: ${ENGINE_DB_MAX_POOL_SIZE:-12}
+      # Hosted engine binary switch (docs/engine-binary.md). Off: the renderer runs in process, byte-identical.
+      Engine__Process__Enabled: ${ENGINE_PROCESS_ENABLED:-false}
+      Engine__Process__Path: ${ENGINE_PROCESS_PATH:-/app/engine/reelbolt-engine}
+      # Grant keys: the engine verifies (public), the hosted issuer signs (private). Required when the switch is on.
+      ENGINE_GRANT_PUBLIC_KEY: ${ENGINE_GRANT_PUBLIC_KEY:-}
+      ENGINE_GRANT_PRIVATE_KEY: ${ENGINE_GRANT_PRIVATE_KEY:-}
       Jwt__Issuer: ${JWT_ISSUER:-reelbolt-api}
       Jwt__Audience: ${JWT_AUDIENCE:-reelbolt-inference}
       # Required on single host and control (x-session-key-guard in docker-compose.override.yml and the
@@ -797,7 +801,7 @@ services:
       Compute__Mode: ${COMPUTE_MODE:-Local}
       # On-demand pool (docs/pool-waker.md). All four are inert while Compute__Mode is Local, and the
       # defaults keep today's behaviour: the waker flag off, every job type allowed, desktop runners allowed.
-      # Pool-only go-live: COMPUTE_CLOUD_POOL_JOB_TYPES=video.compile,video.analyze.extract and
+      # Pool-only go-live: COMPUTE_CLOUD_POOL_JOB_TYPES=media.process,video.analyze.extract and
       # COMPUTE_ORG_RUNNERS_ENABLED=false keep every other step on this host.
       Compute__PoolWaker__Enabled: ${POOL_WAKER_ENGINE_ENABLED:-false}
       Compute__PoolWaker__WaitSeconds: ${POOL_WAKER_WAIT_SECONDS:-240}
@@ -815,6 +819,7 @@ services:
       OpenBeta__Enabled: ${OPEN_BETA_ENABLED:-false}
       OpenBeta__ComputeSecondsPerDay: ${OPEN_BETA_COMPUTE_SECONDS_PER_DAY:-7200}
       OpenBeta__UploadBytesPerDay: ${OPEN_BETA_UPLOAD_BYTES_PER_DAY:-5368709120}
+      WorkflowEngine__Guardrails__Screener__MaxModelCallsPerOrganizationPerDay: ${GUARDRAIL_SCREENER_MAX_CALLS_PER_ORG_PER_DAY:-0}
       Providers__PlatformServesCustomers: ${PLATFORM_PROVIDERS_FOR_CUSTOMERS:-true}
       Providers__PlatformOrgAllowlist: ${PLATFORM_PROVIDER_ORG_ALLOWLIST:-}
       # Recipe marketplace (docs/marketplace.md "Before switching it on"). Off by default: every marketplace
@@ -824,8 +829,8 @@ services:
       # Avatars (docs/design/avatars.md, phase 2). The same kill switch the Inference API reads, plus who may generate
       # a clip with an avatar: Off (default), PlatformAdminOnly (the live smoke run) or On. Both must be on to generate.
       Avatars__Enabled: ${AVATARS_ENABLED:-false}
-      Engine__TimelineRender__Enabled: ${ENGINE_TIMELINE_RENDER_ENABLED:-false}
       Avatars__Generation: ${AVATARS_GENERATION:-Off}
+      AppsOnTimeline__Enabled: ${APPS_ON_TIMELINE_ENABLED:-false}
       # Avatars of objects (docs/design/avatar-objects.md): a clip that shows an object needs only this switch, not
       # the two above (those gate avatars of people).
       Avatars__Objects__Enabled: ${AVATAR_OBJECTS_ENABLED:-false}

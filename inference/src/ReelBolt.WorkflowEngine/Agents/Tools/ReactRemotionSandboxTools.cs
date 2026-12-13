@@ -570,11 +570,11 @@ public partial class ReactRemotionSandboxTools : Services.Compositions.IComposit
         }
 
         // B8b: the trial output policy re-applies to the Remotion render as well as to a
-        // VideoCompile encode. This tool renders INSIDE the sandbox, where ffmpeg deliberately does
+        // the render plan encode. This tool renders INSIDE the sandbox, where ffmpeg deliberately does
         // not exist, so the policy is a POST-PASS on the engine host: the render is pulled to local
         // scratch, capped (and marked, when the plan entitles it) by the SAME
         // OutputPolicyFilterBuilder the compile step uses, and it is the post-processed file that is
-        // uploaded. Resolved exactly the way VideoCompileStepExecutor resolves it — the run's
+        // uploaded. Resolved exactly the way RunTimelinePlanner resolves it — the run's
         // organization from the execution context, the entitlement service from a DI scope.
         string storageKey = BuildRenderStorageKey(ctx.ProjectId, session.ExecutionId, ctx.StepResultId, outputFileName);
         string contentType = InferContentType(outputFileName);
@@ -1491,7 +1491,7 @@ public partial class ReactRemotionSandboxTools : Services.Compositions.IComposit
     // B8b — the trial output policy post-pass
     // ──────────────────────────────────────────────
 
-    /// <summary>The CRF and preset the policy post-pass re-encodes at — <c>VideoCompileStepConfig</c>'s own shipped defaults, so a capped render and a capped compile are encoded the same way.</summary>
+    /// <summary>The CRF and preset the policy post-pass re-encodes at — <c>RunTimelineStepConfig</c>'s own shipped defaults, so a capped render and a capped compile are encoded the same way.</summary>
     private const int PostPassCrf = 20;
 
     /// <inheritdoc cref="PostPassCrf"/>
@@ -1728,7 +1728,7 @@ public partial class ReactRemotionSandboxTools : Services.Compositions.IComposit
 
     /// <summary>
     /// Video encoder settings for the post-pass. MP4/MOV/MKV reuse the compile step's own
-    /// <see cref="VideoCompileStepExecutor.AddOutputVideoArgs"/> at <see cref="PostPassCrf"/> /
+    /// <see cref="RunTimelinePlanner.AddOutputVideoArgs"/> at <see cref="PostPassCrf"/> /
     /// <see cref="PostPassPreset"/> and an untouched audio stream; WebM is the one container H.264
     /// cannot be muxed into, so it gets VP9 and Opus's sibling — copied audio — instead.
     /// </summary>
@@ -1743,7 +1743,7 @@ public partial class ReactRemotionSandboxTools : Services.Compositions.IComposit
         }
         else
         {
-            VideoCompileStepExecutor.AddOutputVideoArgs(args, "libx264", PostPassCrf, PostPassPreset);
+            RunTimelinePlanner.AddOutputVideoArgs(args, "libx264", PostPassCrf, PostPassPreset);
         }
 
         args.Add("-c:a"); args.Add("copy");
@@ -1812,7 +1812,7 @@ public partial class ReactRemotionSandboxTools : Services.Compositions.IComposit
     /// <summary>
     /// Resolves the run's trial output policy (B8b) from its plan entitlements — the tallest output
     /// height the plan allows and whether the ReelBolt mark must be composited into it. Mirrors
-    /// <c>VideoCompileStepExecutor.ResolveOutputPolicyAsync</c> deliberately, and for the same
+    /// <c>RunTimelinePlanner.ResolveOutputPolicyAsync</c> deliberately, and for the same
     /// reason: it is the same question asked from the other place a picture is produced. The
     /// organization comes from the workflow execution context this tool is already scoped to
     /// (<see cref="WorkflowExecutionContext.OrganizationId"/>, i.e. <c>WorkflowExecution.OrganizationId</c>)

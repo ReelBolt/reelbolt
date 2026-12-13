@@ -23,7 +23,6 @@ import {
   OBSERVABILITY_PROVIDER,
   OBSERVABILITY_PROVIDER_REGION,
   OPERATOR_STATEMENT,
-  BETA_BILLING_RECORDS_NOTICE,
   BETA_PROVIDER_KEYS_NOTICE,
   OPEN_BETA,
   PAYMENT_PROVIDER,
@@ -205,7 +204,7 @@ export default function PrivacyPolicyPage() {
           started, which page of the website you opened, which call-to-action button you pressed
           (such as Start free), and that you opened the sign-up form, sent it, or pressed the Google
           or GitHub button on it. A page is recorded as
-          one name from a fixed list (for example the home page, the pricing page, or one named blog
+          one name from a fixed list (for example the home page, the {OPEN_BETA ? 'features' : 'pricing'} page, or one named blog
           post), and a button as a fixed name for where it sits (for example the header). Each
           record holds your visitor ID, the kind of record, the time, and that one name or a source
           label (the campaign source, else the referring website, else the word
@@ -231,13 +230,13 @@ export default function PrivacyPolicyPage() {
           <span className="font-mono text-xs">for=creator</span>). Another is the campaign labels
           of the link you arrived on. The third is the landing path: the path of the page of the
           website your visit began on (for example{' '}
-          <span className="font-mono text-xs">lp=/pricing</span>). It is added only together with
+          <span className="font-mono text-xs">lp=/{OPEN_BETA ? 'features' : 'pricing'}</span>). It is added only together with
           campaign labels, and it is the path alone: nothing that followed a question mark in the
-          address, and never the website that referred you. A sign-up button on the pricing page
+          address, and never the website that referred you. {OPEN_BETA ? '' : <>A sign-up button on the pricing page
           also names the plan you chose (for example{' '}
           <span className="font-mono text-xs">plan=creator</span>), so that the app can take you to
           that plan once your account exists; the plan is not saved with your account when you sign
-          up (Section 5 describes where the app keeps it in the meantime). Nothing on your device is used for this: the values travel in
+          up (Section 5 describes where the app keeps it in the meantime). </>}Nothing on your device is used for this: the values travel in
           the link you click and in the sign-up request, whether or not you accepted cookies. The
           audience hint is saved with your new account as a suggestion, so that the welcome
           questions described below can start on the matching answer. The campaign labels in the
@@ -282,9 +281,6 @@ export default function PrivacyPolicyPage() {
         <>
         <li>
           <strong>Your AI provider keys.</strong> {BETA_PROVIDER_KEYS_NOTICE}
-        </li>
-        <li>
-          <strong>Billing records of past payments.</strong> {BETA_BILLING_RECORDS_NOTICE}
         </li>
         <li>
           <strong>Usage data.</strong> We meter how the Service is used, for example which runs
@@ -421,7 +417,6 @@ export default function PrivacyPolicyPage() {
           <strong>Account and usage data</strong> are processed to provide the Service you
           signed up for and to keep it secure and functioning. Lawful basis: performance of our
           contract with you and our legitimate interest in operating and securing the Service.
-          Billing records of past payments are kept to meet our accounting obligations.
         </li>
         ) : (
         <li>
@@ -620,10 +615,10 @@ export default function PrivacyPolicyPage() {
               <td className="py-2 pr-4 font-mono text-xs">rb-signup-intent:v1</td>
               <td className="py-2 pr-4">Local storage (not a cookie), written by the app&apos;s sign-up and sign-in pages</td>
               <td className="py-2 pr-4">
-                Functional: when the link that brought you to sign up named a plan or a page to
-                return to, remembers those two values so that you arrive there once your account
+                Functional: when the link that brought you to sign up named {OPEN_BETA ? 'a' : 'a plan or a'} page to
+                return to, remembers {OPEN_BETA ? 'that page' : 'those two values'} so that you arrive there once your account
                 exists. Written only when you send the sign-up form or press the Google or GitHub
-                button. Besides the two values, the entry holds the time it was written and a short code computed in your browser
+                button. Besides {OPEN_BETA ? 'that page' : 'the two values'}, the entry holds the time it was written and a short code computed in your browser
                 from your email address (not the address itself), so that only that account picks
                 the entry up. For a sign-up by email the code is added when you send the form; for a
                 sign-up with Google or GitHub it is added once you are signed in. The entry is read only by the app in your browser and is not used for
@@ -863,7 +858,7 @@ export default function PrivacyPolicyPage() {
         night a copy of the records they are built from is written to files held in{' '}
         {STORAGE_PROVIDER}, and the reporting tool reads those files. Each night&apos;s files
         replace the ones from the night before. The copy includes account records (with the name and
-        email address of the account), workspace, billing and usage records, first-step records,
+        email address of the account), workspace, {OPEN_BETA ? '' : 'billing and '}usage records, first-step records,
         welcome answers, the sign-up source stored with an account, and the visit records and first
         touch of visitors who accepted cookies, with their visitor IDs. It holds no passwords and
         none of the files you upload or the videos made from them.

@@ -32,7 +32,7 @@ namespace ReelBolt.WorkflowEngine.Tests.Video.Parity;
 public class RunTimelineGeneratedClipsExecutorTests
 {
     private static readonly Guid ProjectId = Guid.Parse("99999999-9999-4999-8999-999999999999");
-    private const string AnalysisKey = VideoCompileReelFeatureTests.AnalysisKey;
+    private const string AnalysisKey = RunTimelineReelFeatureTests.AnalysisKey;
     private const string ManifestKey = "manifest-key";
 
     private static readonly JsonSerializerOptions ConfigJson = new(JsonSerializerDefaults.Web)
@@ -40,7 +40,7 @@ public class RunTimelineGeneratedClipsExecutorTests
         Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
     };
 
-    private static VideoAnalysisArtifact Artifact() => ReelCompileFixture.ShotsArtifact(5, 5, 5, 5) with
+    private static VideoAnalysisArtifact Artifact() => RunTimelinePlanFixture.ShotsArtifact(5, 5, 5, 5) with
     {
         Sources = [new VideoAnalysisSourceInfo(0, "k", new VideoAnalysisMedia(20, 30, 1, 320, 180, "h264", "aac"), ProjectFileId: Guid.NewGuid())]
     };
@@ -119,7 +119,6 @@ public class RunTimelineGeneratedClipsExecutorTests
 
         var provider = new Mock<IServiceProvider>();
         provider.Setup(p => p.GetService(typeof(IRunTimelineWriter))).Returns(writer.Object);
-        provider.Setup(p => p.GetService(typeof(ShadowAnchorsRegistry))).Returns(new ReelBolt.WorkflowEngine.Services.Video.Timeline.Anchors.ShadowAnchorsRegistry());
         if (withProbe) provider.Setup(p => p.GetService(typeof(IMediaProbe))).Returns(probe.Object);
         if (db is not null) provider.Setup(p => p.GetService(typeof(WorkflowEngineDbContext))).Returns(db);
         var scope = new Mock<IServiceScope>();
@@ -138,7 +137,7 @@ public class RunTimelineGeneratedClipsExecutorTests
             Id = Guid.NewGuid(),
             StepOrder = 5,
             StepType = StepType.ResolveRunTimeline,
-            VideoCompileConfigJson = JsonSerializer.Serialize(new VideoCompileStepConfig(
+            PlanConfigJson = JsonSerializer.Serialize(new RunTimelineStepConfig(
                 Version: 1,
                 Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2),
                 AnalysisStepOrder: 1,
@@ -288,7 +287,7 @@ public class RunTimelineGeneratedClipsExecutorTests
         StepExecutionResult result = await harness.Executor.ExecuteAsync(Context());
 
         result.Status.Should().Be(StepStatus.Failed, "an unreadable manifest is not the same as one that names no clips");
-        result.FailureCode.Should().Be("RENDER_SETTING_UNAVAILABLE");
+        result.FailureCode.Should().Be("RENDER_GENERATED_MANIFEST_UNREADABLE");
         result.ErrorDetails.Should().Contain("manifest");
         harness.Commits.Should().BeEmpty();
     }
@@ -302,7 +301,7 @@ public class RunTimelineGeneratedClipsExecutorTests
         StepExecutionResult result = await harness.Executor.ExecuteAsync(Context());
 
         result.Status.Should().Be(StepStatus.Failed);
-        result.FailureCode.Should().Be("RENDER_SETTING_UNAVAILABLE");
+        result.FailureCode.Should().Be("RENDER_GENERATED_CLIP_REFUSED");
         result.ErrorDetails.Should().Contain("unknown purpose").And.NotContain("aaaa");
     }
 
@@ -346,7 +345,7 @@ public class RunTimelineGeneratedClipsExecutorTests
             Id = Guid.NewGuid(),
             StepOrder = 5,
             StepType = StepType.ResolveRunTimeline,
-            VideoCompileConfigJson = JsonSerializer.Serialize(new VideoCompileStepConfig(
+            PlanConfigJson = JsonSerializer.Serialize(new RunTimelineStepConfig(
                 Version: 1,
                 Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2),
                 AnalysisStepOrder: 1,
@@ -379,7 +378,7 @@ public class RunTimelineGeneratedClipsExecutorTests
         StepExecutionResult result = await harness.Executor.ExecuteAsync(Context());
 
         result.Status.Should().Be(StepStatus.Failed);
-        result.FailureCode.Should().Be("RENDER_SETTING_UNAVAILABLE");
+        result.FailureCode.Should().Be("RENDER_GENERATED_CLIP_REFUSED");
         result.ErrorDetails.Should().Contain("prefix");
         harness.Registered.Should().BeEmpty();
     }
@@ -457,7 +456,7 @@ public class RunTimelineGeneratedClipsExecutorTests
         StepExecutionResult result = await harness.Executor.ExecuteAsync(TakeSelectionContext(takeStep: 7));
 
         result.Status.Should().Be(StepStatus.Failed);
-        result.FailureCode.Should().Be("RENDER_SETTING_UNAVAILABLE");
+        result.FailureCode.Should().Be("RENDER_TAKE_SELECTION_UNRESOLVED");
         result.ErrorDetails.Should().Contain("take selection");
     }
 

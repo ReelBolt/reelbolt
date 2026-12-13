@@ -90,8 +90,8 @@ public class CompositionReplayPlannerTests
             reEdit[step.StepOrder].Should().Be(ReplayStepDisposition.Run, $"{key} step {step.StepOrder} under Re-edit");
         }
 
-        int compile = steps.Last(s => s.StepType == StepType.VideoCompile).StepOrder;
-        graph.FinalVideoStepOrders(1).Should().Equal(compile);
+        int render = steps.Last(s => s.StepType == StepType.TimelineRender).StepOrder;
+        graph.FinalVideoStepOrders(1).Should().Equal(render);
         steps.Any(WorkflowStepDependencyGraph.IsEditDecisionStep).Should().BeTrue($"{key} makes an editorial decision");
     }
 
@@ -115,7 +115,7 @@ public class CompositionReplayPlannerTests
     public void A_film_that_is_the_deliverable_has_nothing_downstream_and_the_revision_stays_one_step()
     {
         // quick-win-promo: ... Author (10) → Review (11, loops back to the Author).
-        List<WorkflowStep> steps = FromTemplate(WorkflowTemplateCatalog.StarterTemplateKey);
+        List<WorkflowStep> steps = FromLegacyTemplate(WorkflowTemplateCatalog.StarterTemplateKey);
         int author = steps.Single(s => s.AgentDefinition.AgentType == AgentType.AuthorAgent).StepOrder;
 
         CompositionReplayPlan plan = Plan(steps, author);
@@ -297,7 +297,7 @@ public class CompositionReplayPlannerTests
             "LoopSourceExpression", "LoopTargetStepOrder", "MaxIterations", "MinScore", "ParallelAgentIdsJson", "PinInsertConfigJson", "VideoEnhanceConfigJson",
             "RegisterOutputAsProjectFile", "ReviewLoopConfigJson", "SelectedPriorStepOrdersJson", "StepOrder", "StepType",
             "TeamConfigJson", "ThumbnailGenerateConfigJson", "TimelineRenderConfigJson", "TrueBranchStepOrder", "VideoAnalyzeConfigJson",
-            "VideoCompileConfigJson", "VideoGenerateConfigJson", "VoiceoverConfigJson"
+            "PlanConfigJson", "VideoGenerateConfigJson", "VoiceoverConfigJson"
         ]);
 
         WorkflowStep source = AnimatedFilmEditRoomCut()[6];
@@ -305,7 +305,7 @@ public class CompositionReplayPlannerTests
         WorkflowStep copy = WorkflowStepCloner.Clone(source, workflow);
         copy.Id.Should().NotBe(source.Id);
         copy.WorkflowDefinitionId.Should().Be(workflow);
-        copy.VideoCompileConfigJson.Should().Be(source.VideoCompileConfigJson);
+        copy.PlanConfigJson.Should().Be(source.PlanConfigJson);
         copy.AgentDefinition.Should().BeNull("a navigation would make EF insert the agent row again");
     }
 }

@@ -22,9 +22,9 @@ public static class NewEngineStartCheck
 
     /// <summary>The conversion a resume of <paramref name="execution"/> will do, or null when it needs none; read-only, the dispatch does the write.</summary>
     public static async Task<EngineConversionPreview?> PreviewResumeConversionAsync(
-        InferenceApiDbContext db, WorkflowExecution execution, IReadOnlyList<WorkflowStep> snapshotSteps, bool enabled, CancellationToken ct)
+        InferenceApiDbContext db, WorkflowExecution execution, IReadOnlyList<WorkflowStep> snapshotSteps, CancellationToken ct)
     {
-        if (!enabled || snapshotSteps.Count == 0 || NewEngine.IsConverted(snapshotSteps))
+        if (snapshotSteps.Count == 0 || NewEngine.IsConverted(snapshotSteps))
             return null;
         WorkflowDefinition? definition = await db.WorkflowDefinitions.AsNoTracking()
             .FirstOrDefaultAsync(w => w.Id == execution.WorkflowDefinitionId && w.ProjectId == execution.ProjectId, ct);
@@ -38,17 +38,9 @@ public static class NewEngineStartCheck
 
         IReadOnlyDictionary<Guid, AgentType> agentTypes = await AgentTypesAsync(db, snapshotSteps, ct);
         List<WorkflowStep> steps = [.. snapshotSteps.Select(CopyWithSameId)];
-        NewEngine.StoredRunConversion conversion;
-        try
-        {
-            conversion = NewEngine.ConvertStoredRun(
-                definition?.TemplateKey, steps, agentTypes,
-                SettingContext(execution, AppManifestJson.TryParse(definition?.AppManifestJson), steps), renderAgentId, runFileName: null);
-        }
-        catch (NewEngineNotSupportedException)
-        {
-            return null;
-        }
+        NewEngine.StoredRunConversion conversion = NewEngine.ConvertStoredRun(
+            definition?.TemplateKey, steps, agentTypes,
+            SettingContext(execution, AppManifestJson.TryParse(definition?.AppManifestJson), steps), renderAgentId, runFileName: null);
         if (!conversion.Converted)
             return null;
 
@@ -72,9 +64,9 @@ public static class NewEngineStartCheck
     /// <summary>The steps a Retry is priced on and the orders it charges: the converted steps when the run will convert, every order
     /// because a Retry re-runs from the start; the run's own steps when it will not.</summary>
     public static async Task<(IReadOnlyList<WorkflowStep> Steps, IReadOnlyCollection<int> ChargedStepOrders)> RetryPricingAsync(
-        InferenceApiDbContext db, WorkflowExecution execution, IReadOnlyList<WorkflowStep> retrySteps, bool enabled, CancellationToken ct)
+        InferenceApiDbContext db, WorkflowExecution execution, IReadOnlyList<WorkflowStep> retrySteps, CancellationToken ct)
     {
-        EngineConversionPreview? preview = await PreviewResumeConversionAsync(db, execution, retrySteps, enabled, ct);
+        EngineConversionPreview? preview = await PreviewResumeConversionAsync(db, execution, retrySteps, ct);
         if (preview is null)
             return (retrySteps, [.. retrySteps.Select(s => s.StepOrder)]);
         return (preview.ConvertedSteps!,
@@ -117,17 +109,14 @@ public static class NewEngineStartCheck
 
     /// <summary>
     /// The refusal of this start, or null when the run may start. <paramref name="settings"/> is the run's resolved choices; null is the
-    /// unbound check a surface makes before those choices exist. Bound, the check also lays each compile's encoder settings onto the render
-    /// that serves it (<see cref="NewEngine.CarryEncodeSettings"/>) and refuses a run whose compiles disagree, exactly as the snapshot does.
+    /// unbound check a surface makes before those choices exist.
     /// </summary>
     public static async Task<NewEngine.StartRefusal?> CheckAsync(
-        InferenceApiDbContext db, Guid? organizationId, bool enabled, bool hasSnapshot, WorkflowDefinition stored,
+        InferenceApiDbContext db, Guid? organizationId, bool hasSnapshot, WorkflowDefinition stored,
         StartSettings? settings, CancellationToken ct)
     {
         if (hasSnapshot)
             return null;
-        if (!enabled)
-            return NewEngine.CheckStart(false, false, stored.TemplateKey, [.. stored.Steps]);
 
         IReadOnlyDictionary<Guid, AgentType> agentTypes = await AgentTypesAsync(db, stored.Steps, ct);
 
@@ -147,24 +136,10 @@ public static class NewEngineStartCheck
         IReadOnlySet<int>? reachable = settings is null
             ? UnboundReachableStepOrders(manifest, bound)
             : NewEngine.ReachableStepOrders(manifest, bound, settings.Brief);
-        NewEngine.Assessment assessment = NewEngine.Assess(stored.TemplateKey, bound, agentTypes);
-        if (NewEngine.CheckStart(true, false, stored.TemplateKey, bound,
-                new RunSettingContext(settings?.Style?.Config, settings?.Brief, settings?.ForcesReencode ?? false, settings?.OutputFormat)
-                { ReachableStepOrders = reachable },
-                agentTypes) is { } refusal)
-            return refusal.Code == NewEngine.RefusalCode && NewEngine.FallsBackToPreviousRenderer(assessment) ? null : refusal;
-
-        if (settings is null)
-            return null;
-
-        List<WorkflowStep> planned = [.. bound];
-        NewEngine.Assessment plannedAssessment = NewEngine.Assess(stored.TemplateKey, planned, agentTypes);
-        if (plannedAssessment.EditionKey is not null)
-            NewEngine.Apply(plannedAssessment, planned, Guid.Empty);
-        IReadOnlyList<string> uncarried = NewEngine.CarryEncodeSettings(planned, null);
-        return uncarried.Count == 0
-            ? null
-            : new NewEngine.StartRefusal(NewEngine.OffCode, NewEngine.UnavailableMessage(uncarried));
+        return NewEngine.CheckStart(false, stored.TemplateKey, bound,
+            new RunSettingContext(settings?.Style?.Config, settings?.Brief, settings?.ForcesReencode ?? false, settings?.OutputFormat)
+            { ReachableStepOrders = reachable },
+            agentTypes);
     }
 
     /// <summary>The agent type of each agent the steps name, as the engine's snapshot reads them: the same input to the same check.</summary>

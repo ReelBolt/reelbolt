@@ -270,7 +270,7 @@ public sealed partial class WorkflowAppsController : ControllerBase
 
     private static IReadOnlyList<AppStepFacts> FactsOf(IEnumerable<WorkflowStep> steps, IReadOnlyDictionary<Guid, AgentType> agentTypes) =>
         steps.OrderBy(s => s.StepOrder)
-            .Select(s => AppStepFacts.From(s.StepType, agentTypes.TryGetValue(s.AgentDefinitionId, out AgentType t) ? t : null, s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.VideoCompileConfigJson, s.ImageGenerateConfigJson))
+            .Select(s => AppStepFacts.From(s.StepType, agentTypes.TryGetValue(s.AgentDefinitionId, out AgentType t) ? t : null, s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.PlanConfigJson, s.ImageGenerateConfigJson))
             .ToList();
 
     /// <summary>The template key a workflow was provisioned from (its name is "{template name} v{n}"), else "custom".</summary>

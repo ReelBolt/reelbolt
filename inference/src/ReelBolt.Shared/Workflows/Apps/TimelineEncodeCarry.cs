@@ -8,8 +8,8 @@ namespace ReelBolt.Shared.Workflows.Apps;
 
 /// <summary>
 /// Carries a compile's encoder and delivery settings onto the run-timeline render that replaces it (N18): the render's Encode contract already holds
-/// RateControl, VideoBitrateKbps, Crf, the codec and the speed, and its OutputFileName/RegisterProjectFile are its delivery seam. A value the contract
-/// cannot express is returned as refused and the start check names it, so nothing is ignored in silence.
+/// RateControl, VideoBitrateKbps, Crf, the codec and the speed, and its OutputFileName/RegisterProjectFile are its delivery seam. Every word the
+/// compile's own allowlist holds has a render word; a word outside it is refused at the start with <see cref="CodecNotAllowedCode"/>.
 /// </summary>
 public static class TimelineEncodeCarry
 {
@@ -23,14 +23,22 @@ public static class TimelineEncodeCarry
     public static bool IsDefaultOutputFileName(string? configured) =>
         string.IsNullOrWhiteSpace(configured) || string.Equals(configured.Trim(), DefaultOutputFileName, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The set members whose value this contract cannot express or carry, in inventory name order.</summary>
-    public static IReadOnlyList<string> RefusedMembers(VideoCompileStepConfig compile)
+    /// <summary>The code of the refusal of a codec or encoder speed the compile's own allowlist does not hold.</summary>
+    public const string CodecNotAllowedCode = "CODEC_NOT_ALLOWED";
+
+    /// <summary>
+    /// The sentence naming the video codec, audio codec or encoder speed of <paramref name="compile"/> that is outside the closed set the compile
+    /// itself accepts (which the render carries in full), or null when all three are inside it.
+    /// </summary>
+    public static string? InvalidWordMessage(RunTimelineStepConfig compile)
     {
-        HashSet<string> set = [.. VideoCompileParityInventory.MembersSet(compile)];
-        List<string> refused = [];
-        if (set.Contains("VideoCodec") && CodecWord(compile.VideoCodec) is null) refused.Add("VideoCodec");
-        if (set.Contains("AudioCodec") && AudioCodecWord(compile.AudioCodec) is null) refused.Add("AudioCodec");
-        return refused;
+        if (CodecWord(compile.VideoCodec) is null)
+            return "The video codec is not one this recipe can encode with. Use libx264, libx265 or libvpx-vp9.";
+        if (AudioCodecWord(compile.AudioCodec) is null)
+            return "The audio codec is not one this recipe can encode with. Use aac, libmp3lame or copy.";
+        if (SpeedWord(compile.Preset) is null)
+            return "The encoding speed is not one this recipe can encode with. Use one of ultrafast, superfast, veryfast, faster, fast, medium, slow, slower or veryslow.";
+        return null;
     }
 
     /// <summary>
@@ -39,9 +47,9 @@ public static class TimelineEncodeCarry
     /// <paramref name="stage"/> is the stage the render is to take when the run's compiles commit to one (null when none names it: the render's own
     /// Final stage stands, exactly as an absent setting does).
     /// </summary>
-    public static JsonObject Carry(VideoCompileStepConfig compile, JsonObject renderConfig, string? runFileName, TimelineRenderEncodeStage? stage = null)
+    public static JsonObject Carry(RunTimelineStepConfig compile, JsonObject renderConfig, string? runFileName, TimelineRenderEncodeStage? stage = null)
     {
-        HashSet<string> set = [.. VideoCompileParityInventory.MembersSet(compile)];
+        HashSet<string> set = [.. StoredCompileConfigReader.MembersSet(compile)];
         JsonObject encode = renderConfig["encode"] as JsonObject ?? new JsonObject();
         if (set.Contains("RateControl") && compile.RateControl is { } rate) encode["rateControl"] = rate.ToString();
         if (set.Contains("VideoBitrateKbps") && compile.VideoBitrateKbps is { } kbps) encode["videoBitrateKbps"] = kbps;
@@ -63,6 +71,7 @@ public static class TimelineEncodeCarry
     {
         "libx264" or "h264" => "H264",
         "libx265" or "h265" or "hevc" => "H265",
+        "libvpx-vp9" or "vp9" => "Vp9",
         _ => null
     };
 

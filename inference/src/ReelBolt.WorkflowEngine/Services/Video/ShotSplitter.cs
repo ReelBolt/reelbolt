@@ -167,7 +167,7 @@ public static class ShotSplitter
             end = start;
         return new FrameEdge(frame, end, start);
 
-        // Exactly the compile's expression (VideoCompileStepExecutor.ToStartFrame/ToEndFrame): t * num / den.
+        // Exactly the compile's expression (RunTimelinePlanner.ToStartFrame/ToEndFrame): t * num / den.
         double Product(double x) => x * fpsNum / fpsDen;
     }
 

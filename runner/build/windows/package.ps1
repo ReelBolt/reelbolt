@@ -6,8 +6,9 @@
     package.ps1 -Version 1.4.2 -Dist <dir> -Out <dir> -SigningBackend trusted-signing
 
   -Dist holds what the build produced: reelbolt-runner.exe (the daemon),
-  reelbolt-runner-desktop.exe (the tray), ffmpeg.exe, ffprobe.exe and
-  THIRD_PARTY_NOTICES.md.
+  reelbolt-runner-desktop.exe (the tray), ffmpeg.exe, ffprobe.exe,
+  THIRD_PARTY_NOTICES.md, and what stage-engine.sh staged: reelbolt-engine.exe, ENGINE_LICENSE.txt, fonts\, editor-ui\ and
+  PAYLOAD.sha256. Only win-x64 is packaged; the engine is not signed (signing backends are refused).
 
   ORDER MATTERS: the executables are signed BEFORE the MSI is built, so the MSI
   carries signed binaries and so that a user who extracts it by hand - or runs
@@ -60,11 +61,26 @@ $Dist = (Resolve-Path $Dist).Path
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 
+if ($Arch -ne "x64") {
+  throw "package.ps1: WINDOWS_ARM64_UNSUPPORTED: -Arch $Arch; the window host (webview2) supports win-x64 only"
+}
+if ($SigningBackend -ne "none") {
+  throw "package.ps1: ENGINE_SIGNING_UNSUPPORTED: reelbolt-engine.exe is shipped unsigned; -SigningBackend $SigningBackend is refused"
+}
+
 $name = "reelbolt-runner-$Version-windows-amd64"
-foreach ($f in @("reelbolt-runner.exe", "reelbolt-runner-desktop.exe", "ffmpeg.exe", "ffprobe.exe", "THIRD_PARTY_NOTICES.md")) {
+foreach ($f in @("reelbolt-runner.exe", "reelbolt-runner-desktop.exe", "ffmpeg.exe", "ffprobe.exe", "THIRD_PARTY_NOTICES.md", "reelbolt-engine.exe", "ENGINE_LICENSE.txt", "fonts\DejaVuSans.ttf", "PAYLOAD.sha256", "editor-ui\editor\local\index.html")) {
   if (-not (Test-Path (Join-Path $Dist $f))) {
     throw "package.ps1: $f is missing from $Dist; build it first"
   }
+}
+
+$payloadSums = Join-Path $Dist "PAYLOAD.sha256"
+foreach ($line in Get-Content $payloadSums) {
+  if ($line -notmatch '^([0-9a-f]{64})  (.+)$') { throw "package.ps1: PAYLOAD_INVALID: unreadable line in PAYLOAD.sha256" }
+  $file = Join-Path $Dist $Matches[2]
+  if (-not (Test-Path $file)) { throw "package.ps1: PAYLOAD_INVALID: $($Matches[2]) listed in PAYLOAD.sha256 is missing" }
+  if ((Get-FileHash -Algorithm SHA256 $file).Hash.ToLower() -ne $Matches[1]) { throw "package.ps1: PAYLOAD_INVALID: checksum mismatch for $($Matches[2])" }
 }
 
 function Invoke-SignTool {

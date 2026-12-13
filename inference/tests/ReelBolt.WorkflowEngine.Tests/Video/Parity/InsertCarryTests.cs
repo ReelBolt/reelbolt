@@ -30,10 +30,10 @@ public class InsertCarryTests
     private static readonly Guid SourceFile = Guid.Parse("aaaaaaaa-0000-4000-8000-000000000001");
     private static readonly Guid ContentFile = Guid.Parse("bbbbbbbb-0000-4000-8000-000000000001");
 
-    private static AnchorInsert Insert(int i, double start = 1, double end = 3, string? unsupported = null) =>
-        new($"r{i}", start, end, Guid.Parse($"bbbbbbbb-0000-4000-8000-00000000000{i % 10}"),
+    private static AnchorInsert Insert(int i, double start = 1, double end = 3, string? fill = null) =>
+        new($"r{i}", start, end, fill is null ? Guid.Parse($"bbbbbbbb-0000-4000-8000-00000000000{i % 10}") : Guid.Empty,
             [new AnchorInsertCorner(0, 100, 100, 500, 100, 100, 400, 500, 400), new AnchorInsertCorner(30, 120, 100, 520, 100, 120, 400, 520, 400)],
-            Unsupported: unsupported);
+            Fill: fill);
 
     private static FootageAnchors ArtifactOnly()
     {
@@ -120,12 +120,29 @@ public class InsertCarryTests
     }
 
     [Fact]
-    public void An_insert_the_timeline_cannot_lay_exactly_is_refused_by_name()
+    public void A_plate_guard_folds_to_a_solid_fill_insert_with_no_file_and_no_sound()
     {
-        AnchorInsert unsupported = Insert(0, unsupported: "content fit");
-        TimelineFoldResult r = Fold(WithInserts([unsupported]), [unsupported]);
-        r.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.NoParity);
-        r.Document.Tracks.SelectMany(t => t.Items).OfType<InsertClip>().Should().BeEmpty();
+        AnchorInsert guard = Insert(0, fill: "#101010") with { MatteColor = "#00FF00", MatteSimilarity = 0.3, ReflectionStrength = 1, AudioPlaySec = 2 };
+        TimelineFoldResult r = Fold(WithInserts([guard]), [guard]);
+
+        r.Dropped.Should().BeEmpty();
+        InsertClip clip = r.Document.Tracks.SelectMany(t => t.Items).OfType<InsertClip>().Single();
+        clip.AssetRef.Should().BeNull();
+        clip.ContentFill.Should().Be("#101010");
+        clip.Matte!.Color.Should().Be("#00FF00");
+        InsertLayerBuilder.IsRenderable(clip).Should().BeTrue();
+        r.Document.Tracks.Should().NotContain(t => t.Name == TimelineFold.InsertSoundTrack && t.Items.Count > 0, "a solid colour has no sound");
+    }
+
+    [Fact]
+    public void A_kept_fill_is_read_back_only_without_a_content_file()
+    {
+        string fill = CompileOutput([Insert(0, fill: "#101010")]);
+        RunTimelineInserts.Read(fill)!.Single().Fill.Should().Be("#101010");
+
+        string both = CompileOutput([Insert(0, fill: "#101010") with { ContentFileId = ContentFile }]);
+        RunTimelineInserts.Read(both).Should().BeEmpty("a fill and a file are never both");
+        RunTimelineInserts.Read(CompileOutput([Insert(0, fill: "0x101010")])).Should().BeEmpty("the document's spelling is #RRGGBB");
     }
 
     [Fact]
@@ -201,9 +218,9 @@ public class InsertCarryTests
             ["appliedInsertCount"] = 1,
             ["appliedInserts"] = new JsonArray(new JsonObject { ["regionId"] = "r0", ["contentProjectFileId"] = ContentFile.ToString() })
         };
-        VideoCompileStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EnableInserts = true, MixInsertAudio = true, InsertAudioGainDb = -6 };
+        RunTimelineStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EnableInserts = true, MixInsertAudio = true, InsertAudioGainDb = -6 };
 
-        AnchorInsert kept = VideoCompileStepExecutor.BuildKeptInserts(config, [resolved], node, 1920, 1080).Single();
+        AnchorInsert kept = RunTimelinePlanner.BuildKeptInserts(config, [resolved], node, 1920, 1080).Single();
 
         kept.Id.Should().Be("r0");
         (kept.StartSec, kept.EndSec).Should().Be((1.0, 3.0));
@@ -217,49 +234,19 @@ public class InsertCarryTests
         kept.Mesh.Points![3].Should().Be(new QuadPoint(500 / 1920.0, 400 / 1080.0));
         kept.AudioPlaySec.Should().Be(2);
         kept.AudioGainDb.Should().Be(-6);
-        kept.Unsupported.Should().BeNull();
     }
 
     [Fact]
     public void Nothing_is_kept_when_the_compile_does_not_run_a_timeline_edition()
     {
         ResolvedScreenInsert resolved = new("r0", "", 1, 3, [new InsertQuadFrame(0, 100, 100, 500, 100, 100, 400, 500, 400)], 30, 1);
-        VideoCompileStepConfig standard = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EnableInserts = true };
-        VideoCompileStepConfig edition = standard with { ShadowTimeline = true, ShadowOnly = true };
+        RunTimelineStepConfig standard = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EnableInserts = true };
+        RunTimelineStepConfig edition = standard with { ShadowTimeline = true, ShadowOnly = true };
 
-        VideoCompileStepExecutor.KeptInserts(standard, [resolved], null, 1920, 1080).Should().BeNull("the switch being off writes nothing new");
-        VideoCompileStepExecutor.KeptInserts(edition, [resolved], null, 1920, 1080).Should().NotBeNull();
+        RunTimelinePlanner.KeptInserts(standard, [resolved], null, 1920, 1080).Should().BeNull("the switch being off writes nothing new");
+        RunTimelinePlanner.KeptInserts(edition, [resolved], null, 1920, 1080).Should().NotBeNull();
     }
 
-    [Theory]
-    [InlineData("EnableInserts")]
-    [InlineData("MinInsertConfidence")]
-    [InlineData("MaxInserts")]
-    [InlineData("MaxInsertExprKeyframes")]
-    [InlineData("InsertOverscan")]
-    [InlineData("EnableInsertMatte")]
-    [InlineData("InsertContentProjectFileId")]
-    [InlineData("InsertReflections")]
-    [InlineData("InsertContents")]
-    [InlineData("InsertContentRef")]
-    [InlineData("MixInsertAudio")]
-    [InlineData("InsertAudioGainDb")]
-    public void A_carried_insert_setting_is_parity(string member) =>
-        VideoCompileParityInventory.Entries[member].Status.Should().Be(ParityStatus.Parity, member);
-
-    [Theory]
-    [InlineData("InsertSurface")]
-    [InlineData("MinInsertCurvature")]
-    [InlineData("InsertMeshTolerancePx")]
-    [InlineData("MaxInsertMeshCells")]
-    [InlineData("InsertFit")]
-    public void An_insert_setting_the_timeline_lays_exactly_is_parity(string member) =>
-        VideoCompileParityInventory.Entries[member].Status.Should().Be(ParityStatus.Parity, member);
-
-    [Theory]
-    [InlineData("InsertContentDips")]
-    public void An_insert_setting_the_timeline_lays_exactly_including_its_derived_content_is_parity(string member) =>
-        VideoCompileParityInventory.Entries[member].Status.Should().Be(ParityStatus.Parity, member);
 
     [Fact]
     public void The_kept_record_carries_the_dip_treatment_and_the_fold_lays_it()
@@ -272,10 +259,9 @@ public class InsertCarryTests
             ["appliedInsertCount"] = 1,
             ["appliedInserts"] = new JsonArray(new JsonObject { ["regionId"] = "r0", ["contentProjectFileId"] = ContentFile.ToString() })
         };
-        VideoCompileStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EnableInserts = true, InsertContentDips = InsertContentDipMode.Cut };
+        RunTimelineStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EnableInserts = true, InsertContentDips = InsertContentDipMode.Cut };
 
-        AnchorInsert kept = VideoCompileStepExecutor.BuildKeptInserts(config, [resolved], node, 1920, 1080).Single();
-        kept.Unsupported.Should().BeNull("a cut dip is now carried, not refused");
+        AnchorInsert kept = RunTimelinePlanner.BuildKeptInserts(config, [resolved], node, 1920, 1080).Single();
         kept.ContentDips.Should().Be("Cut");
 
         InsertClip clip = Fold(WithInserts([kept]), [kept]).Document.Tracks.SelectMany(t => t.Items).OfType<InsertClip>().Single();
@@ -293,9 +279,9 @@ public class InsertCarryTests
             ["appliedInsertCount"] = 1,
             ["appliedInserts"] = new JsonArray(new JsonObject { ["regionId"] = "r0", ["contentProjectFileId"] = ContentFile.ToString() })
         };
-        VideoCompileStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EnableInserts = true };
+        RunTimelineStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EnableInserts = true };
 
-        VideoCompileStepExecutor.BuildKeptInserts(config, [resolved], node, 1920, 1080).Single().ContentDips.Should().BeNull();
+        RunTimelinePlanner.BuildKeptInserts(config, [resolved], node, 1920, 1080).Single().ContentDips.Should().BeNull();
     }
 
     [Fact]
@@ -353,10 +339,9 @@ public class InsertCarryTests
             ["appliedInsertCount"] = 1,
             ["appliedInserts"] = new JsonArray(new JsonObject { ["regionId"] = "r0", ["contentProjectFileId"] = ContentFile.ToString() })
         };
-        VideoCompileStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EnableInserts = true };
+        RunTimelineStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EnableInserts = true };
 
-        AnchorInsert kept = VideoCompileStepExecutor.BuildKeptInserts(config, [moving], node, 1920, 1080).Single();
-        kept.Unsupported.Should().BeNull();
+        AnchorInsert kept = RunTimelinePlanner.BuildKeptInserts(config, [moving], node, 1920, 1080).Single();
         kept.Mesh!.Frames.Should().HaveCount(2);
         kept.Mesh.Frames![0].Frame.Should().Be(0);
         kept.Mesh.Frames![1].Points[0].Should().Be(new QuadPoint(110 / 1920.0, 100 / 1080.0));
@@ -374,10 +359,9 @@ public class InsertCarryTests
             ["appliedInsertCount"] = 1,
             ["appliedInserts"] = new JsonArray(new JsonObject { ["regionId"] = "r0", ["contentProjectFileId"] = ContentFile.ToString() })
         };
-        VideoCompileStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EnableInserts = true };
+        RunTimelineStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EnableInserts = true };
 
-        AnchorInsert kept = VideoCompileStepExecutor.BuildKeptInserts(config, [resolved], node, 1920, 1080).Single();
-        kept.Unsupported.Should().BeNull();
+        AnchorInsert kept = RunTimelinePlanner.BuildKeptInserts(config, [resolved], node, 1920, 1080).Single();
         kept.ContentFit.Should().Be(new AnchorInsertFit("contain", 640, 360, 0.02));
 
         InsertClip clip = Fold(WithInserts([kept]), [kept]).Document.Tracks.SelectMany(t => t.Items).OfType<InsertClip>().Single();
@@ -394,7 +378,7 @@ public class InsertCarryTests
             Mesh = new AnchorInsertMesh(2, 2, good, [new AnchorInsertMeshFrame(0, good), new AnchorInsertMeshFrame(30, collapsed)])
         };
         TimelineFoldResult r = Fold(WithInserts([insert]), [insert]);
-        r.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.NoParity);
+        r.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.PartMissing);
         r.Document.Tracks.SelectMany(t => t.Items).OfType<InsertClip>().Should().BeEmpty("a degenerate surface is never degraded to the flat quad");
     }
 
@@ -445,7 +429,7 @@ public class InsertCarryTests
     }
 
     [Fact]
-    public void An_insert_whose_content_is_not_a_project_file_is_kept_unsupported()
+    public void An_insert_without_a_project_file_is_not_kept_and_a_plate_guard_is_kept_with_its_fill()
     {
         ResolvedScreenInsert moving = new(
             "r0", "", 1, 3, [new InsertQuadFrame(0, 100, 100, 500, 100, 100, 400, 500, 400)], 30, 1,
@@ -459,14 +443,25 @@ public class InsertCarryTests
             ["appliedInsertCount"] = 1,
             ["appliedInserts"] = new JsonArray(new JsonObject { ["regionId"] = "r0", ["contentProjectFileId"] = ContentFile.ToString() })
         };
-        VideoCompileStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EnableInserts = true };
+        RunTimelineStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EnableInserts = true };
 
-        VideoCompileStepExecutor.BuildKeptInserts(config, [moving], withContent, 1920, 1080).Single().Unsupported.Should().BeNull();
+        RunTimelinePlanner.BuildKeptInserts(config, [moving], withContent, 1920, 1080).Single().ContentFileId.Should().Be(ContentFile);
 
         JsonObject withoutContent = new() { ["appliedInsertCount"] = 1, ["appliedInserts"] = new JsonArray(new JsonObject { ["regionId"] = "r0" }) };
-        AnchorInsert kept = VideoCompileStepExecutor.BuildKeptInserts(config, [moving with { Mesh = null }], withoutContent, 1920, 1080).Single();
-        kept.Unsupported.Should().Be("content is not a project file");
-        kept.ContentFileId.Should().Be(Guid.Empty);
+        RunTimelinePlanner.BuildKeptInserts(config, [moving with { Mesh = null }], withoutContent, 1920, 1080).Should().BeEmpty();
+
+        ResolvedScreenInsert guard = new(
+            "r0", string.Empty, 3, 4, [new InsertQuadFrame(0, 100, 100, 500, 100, 100, 400, 500, 400)], 30, 1,
+            Matte: new VideoInsertChromaKey(0, 255, 0, 0.3, 0, 0.9), TransferReflections: true, GuardFillColor: InsertPlateGuardPlanner.FillColor);
+        IReadOnlyList<AnchorInsert> kept = RunTimelinePlanner.BuildKeptInserts(config, [moving with { Mesh = null }, guard, guard with { OutputStartSec = 5, OutputEndSec = 6 }], withContent, 1920, 1080);
+        kept.Select(k => k.Id).Should().Equal("r0", "r0.guard1", "r0.guard2");
+        kept[1].Fill.Should().Be("#101010");
+        kept[1].ContentFileId.Should().Be(Guid.Empty);
+        kept[1].MatteColor.Should().Be("#00FF00");
+        kept[1].AudioPlaySec.Should().Be(0);
+        kept[1].ContentDips.Should().BeNull();
+        InsertTranslator.Translate(Author, [moving with { Mesh = null }, guard, guard with { OutputStartSec = 5, OutputEndSec = 6 }]).Actions
+            .Select(a => a.Ids.Single()).Should().Equal("r0", "r0.guard1", "r0.guard2");
     }
 
     [Fact]
@@ -489,15 +484,15 @@ public class InsertCarryTests
             ["appliedInsertCount"] = 1,
             ["appliedInserts"] = new JsonArray(new JsonObject { ["regionId"] = "r0", ["contentFileId"] = ContentFile.ToString() })
         };
-        VideoCompileStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EnableInserts = true };
+        RunTimelineStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EnableInserts = true };
 
-        AnchorInsert kept = VideoCompileStepExecutor.BuildKeptInserts(config, [insert], insertsNode, 320, 180).Single();
+        AnchorInsert kept = RunTimelinePlanner.BuildKeptInserts(config, [insert], insertsNode, 320, 180).Single();
 
         VideoAnalysisMedia media = new(2, 30, 1, 320, 180, "h264", "aac");
         VideoAnalysisArtifact artifact = new(
             2, media, [], [], [], [], [],
             new VideoAnalysisProvenance(VideoTranscriptionMode.Off, false, false));
-        List<VideoCompileStepExecutor.ResolvedSpan> spans = [];
+        List<ResolvedSpan> spans = [];
         TimelineManifest manifest = TimelineManifestBuilder.Build(
             Guid.NewGuid(), Guid.NewGuid(), artifact, spans,
             OutputTimeline.Build(spans, []), "out.mp4", 320, 180, 30.0, inserts: [insert]);
@@ -529,4 +524,5 @@ public class InsertCarryTests
         [(60 + dx, 90), (160 + dx, 90), (260 + dx, 90)],
         [(60 + dx, 150), (160 + dx, 158), (260 + dx, 150)],
     ];
+
 }

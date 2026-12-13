@@ -26,6 +26,8 @@ linters:
   # three of each kind.
   exclusions:
     generated: lax
+    paths:
+      - runner/cmd/reelbolt-runner-desktop/internal/webview2
     rules:
       # Test helpers (llmPost, llmGet, ...) return the *http.Response and close
       # the body in a t.Cleanup; bodyclose cannot see across the helper boundary.

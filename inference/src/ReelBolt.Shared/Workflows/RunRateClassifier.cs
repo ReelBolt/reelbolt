@@ -47,7 +47,7 @@ public static class RunRateClassifier
     {
         StepType.Extract or StepType.DesignSystem
             or StepType.VideoCompile or StepType.TimelineRender or StepType.ThumbnailGenerate
-            or StepType.ExtractFrame or StepType.PinInsert or StepType.ResolveRunTimeline => true,
+            or StepType.ExtractFrame or StepType.PinInsert or StepType.ResolveRunTimeline or StepType.TimelineChangeSet => true,
         StepType.Conditional => ParsedCallsNoProvider<ConditionalStepConfig>(step.ConditionalConfigJson, c => c.CallsAnyProvider),
         StepType.VideoAnalyze => ParsedCallsNoProvider<VideoAnalyzeStepConfig>(step.VideoAnalyzeConfigJson, c => c.CallsAnyProvider),
         // AudioCleanup: free only when the config parses and the target is a local one; a hosted target (or no config) is paid.

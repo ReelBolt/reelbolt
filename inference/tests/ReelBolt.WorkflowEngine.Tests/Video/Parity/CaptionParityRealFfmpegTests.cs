@@ -32,7 +32,7 @@ public class CaptionParityRealFfmpegTests
     private static readonly TranslatorAuthor Author = new(Guid.Parse("11111111-1111-1111-1111-111111111111"));
     private static readonly Guid FilmFile = Guid.Parse("aaaaaaaa-0000-4000-8000-000000000001");
     private static readonly AssetRef Film = new(AssetRefKind.ProjectFile, FilmFile, null);
-    private static readonly VideoCompileStepConfig Captions = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EnableCaptions = true };
+    private static readonly RunTimelineStepConfig Captions = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 0) { EnableCaptions = true };
     private static readonly ResolvedCaptionCue Cue = new("l1", 0, "Hello caption", 0.5, 1.5);
 
     private static string? Font()
@@ -84,7 +84,7 @@ public class CaptionParityRealFfmpegTests
             2, media, [new("s1", 0, 2)], [], [], [], [], new VideoAnalysisProvenance(VideoTranscriptionMode.Off, false, false),
             Sources: [new VideoAnalysisSourceInfo(0, "k", media, ProjectFileId: FilmFile)]);
         FootageAnchors anchors = new(artifact);
-        anchors.AddSpan(Cue.LineId, new AnchorSpan(AnchorDomain.Program, Cue.OutputStartSec, Cue.OutputEndSec));
+        anchors.AddSpan(CaptionsTranslator.CueAnchorId(Cue), new AnchorSpan(AnchorDomain.Program, Cue.OutputStartSec, Cue.OutputEndSec));
         if (look is not null) anchors.SetCaptionLook(look);
         ShadowTimelineTarget target = new(Guid.NewGuid(), Guid.NewGuid(), Author.Step, Guid.NewGuid());
         TimelineBatch batch = new(Guid.NewGuid(), target.ExecutionId, target.StepResultId, null, null, null, null, null,
@@ -194,14 +194,13 @@ public class CaptionParityRealFfmpegTests
         return await RenderBothAsync(dir, look, font);
     }
 
-    [Fact]
+    [X264FontFact]
     public async Task The_default_caption_draws_as_the_compile_draws_it()
     {
-        if (!FfmpegWithX264() || Font() is null) return;
         string dir = Directory.CreateTempSubdirectory("caption-parity-").FullName;
         try
         {
-            AnchorCaptionLook look = VideoCompileStepExecutor.BuildCaptionLook(Captions, W, H)!;
+            AnchorCaptionLook look = RunTimelinePlanner.BuildCaptionLook(Captions, W, H)!;
             Rendered r = await RenderAsync(dir, look);
             Diff d = Worst(r, Times, CaptionBand);
             d.IsWithin().Should().BeTrue($"the compile's and the timeline's caption frames match (mean {d.Mean:0.000}, max {d.Max})");
@@ -215,10 +214,9 @@ public class CaptionParityRealFfmpegTests
         }
     }
 
-    [Fact]
+    [X264FontFact]
     public async Task A_caption_without_the_kept_look_does_not_match()
     {
-        if (!FfmpegWithX264() || Font() is null) return;
         string dir = Directory.CreateTempSubdirectory("caption-parity-control-").FullName;
         try
         {
@@ -244,16 +242,15 @@ public class CaptionParityRealFfmpegTests
     private static string BundledFont(string fileName) =>
         Path.Combine(ReelBolt.WorkflowEngine.Tests.AssSubtitleBuilderTests.RepoFontsDir(), fileName);
 
-    [Fact]
+    [X264FontFact("Anton-Regular.ttf")]
     public async Task A_kept_caption_font_draws_the_compile_glyphs_and_brand_text_colour_matches()
     {
-        if (!FfmpegWithX264() || Font() is null || !File.Exists(BundledFont("Anton-Regular.ttf"))) return;
         string fontsDir = ReelBolt.WorkflowEngine.Tests.AssSubtitleBuilderTests.RepoFontsDir();
         string dir = Directory.CreateTempSubdirectory("caption-parity-font-").FullName;
         try
         {
-            VideoCompileStepConfig config = Captions with { CaptionFont = CaptionFont.Anton, CaptionFontColor = "#FFE066" };
-            AnchorCaptionLook look = VideoCompileStepExecutor.BuildCaptionLook(config, W, H)!;
+            RunTimelineStepConfig config = Captions with { CaptionFont = CaptionFont.Anton, CaptionFontColor = "#FFE066" };
+            AnchorCaptionLook look = RunTimelinePlanner.BuildCaptionLook(config, W, H)!;
             look.Font.Should().Be("Anton");
             Rendered r = await RenderBothAsync(dir, look, BundledFont("Anton-Regular.ttf"), fontsDir, fontColor: "#FFE066", renderFont: Font());
             Diff d = Worst(r, Times, CaptionBand);
@@ -265,15 +262,14 @@ public class CaptionParityRealFfmpegTests
         }
     }
 
-    [Fact]
+    [X264FontFact("Anton-Regular.ttf", "Poppins-Bold.ttf")]
     public async Task A_caption_of_another_font_does_not_match_the_kept_font()
     {
-        if (!FfmpegWithX264() || Font() is null || !File.Exists(BundledFont("Anton-Regular.ttf")) || !File.Exists(BundledFont("Poppins-Bold.ttf"))) return;
         string fontsDir = ReelBolt.WorkflowEngine.Tests.AssSubtitleBuilderTests.RepoFontsDir();
         string dir = Directory.CreateTempSubdirectory("caption-parity-font-mutation-").FullName;
         try
         {
-            AnchorCaptionLook look = VideoCompileStepExecutor.BuildCaptionLook(Captions with { CaptionFont = CaptionFont.Anton }, W, H)!;
+            AnchorCaptionLook look = RunTimelinePlanner.BuildCaptionLook(Captions with { CaptionFont = CaptionFont.Anton }, W, H)!;
             Rendered r = await RenderBothAsync(dir, look with { Font = "Poppins" }, BundledFont("Anton-Regular.ttf"), fontsDir, renderFont: Font());
             Worst(r, Times, CaptionBand).IsWithin().Should().BeFalse("another font must be seen by the comparison");
         }
@@ -283,7 +279,7 @@ public class CaptionParityRealFfmpegTests
         }
     }
 
-    [Theory]
+    [X264FontTheory]
     [InlineData("font size 12 to 15")]
     [InlineData("font colour white to yellow")]
     [InlineData("box colour black@0.6 to none")]
@@ -291,11 +287,10 @@ public class CaptionParityRealFfmpegTests
     [InlineData("band 20 px narrower")]
     public async Task One_changed_carried_value_fails_the_comparison(string change)
     {
-        if (!FfmpegWithX264() || Font() is null) return;
         string dir = Directory.CreateTempSubdirectory("caption-parity-mutation-").FullName;
         try
         {
-            AnchorCaptionLook look = VideoCompileStepExecutor.BuildCaptionLook(Captions, W, H)!;
+            AnchorCaptionLook look = RunTimelinePlanner.BuildCaptionLook(Captions, W, H)!;
             AnchorCaptionLook mutated = change switch
             {
                 "font size 12 to 15" => With(look, fontSize: look.FontSizePx + 3),

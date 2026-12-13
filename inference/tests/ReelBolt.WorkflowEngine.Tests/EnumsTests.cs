@@ -243,7 +243,7 @@ public class EnumsTests
         // TimelineRender (editor v2) is appended after DailiesRoom, and DesignSystem (product design
         // system, P2) after TimelineRender, ExtractFrame after DesignSystem, AudioGenerate after ExtractFrame, PinInsert after AudioGenerate AudioCleanup after PinInsert, VideoEnhance after AudioCleanup and ImageGenerate after VideoEnhance;
         // append-only, never reordered.
-        names.Should().ContainInOrder("ColorGradeRoom", "VideoGenerate", "Voiceover", "ThumbnailGenerate", "Revise", "DesignGraphic", "DailiesRoom", "TimelineRender", "DesignSystem", "ExtractFrame", "AudioGenerate", "PinInsert", "AudioCleanup", "VideoEnhance", "ImageGenerate", "Team", "ResolveRunTimeline");
-        names.Last().Should().Be("ResolveRunTimeline");
+        names.Should().ContainInOrder("ColorGradeRoom", "VideoGenerate", "Voiceover", "ThumbnailGenerate", "Revise", "DesignGraphic", "DailiesRoom", "TimelineRender", "DesignSystem", "ExtractFrame", "AudioGenerate", "PinInsert", "AudioCleanup", "VideoEnhance", "ImageGenerate", "Team", "ResolveRunTimeline", "TimelineChangeSet");
+        names.Last().Should().Be("TimelineChangeSet");
     }
 }

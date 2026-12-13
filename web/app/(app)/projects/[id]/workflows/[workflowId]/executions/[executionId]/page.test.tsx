@@ -34,7 +34,7 @@ const workflow: WorkflowDefinition = {
   steps: [
     { id: 's1', agentDefinitionId: 'a-va', stepOrder: 1, label: '', stepType: 'VideoAnalyze' },
     { id: 's2', agentDefinitionId: 'a-nw', stepOrder: 2, label: '', stepType: 'Agent' },
-    { id: 's3', agentDefinitionId: 'a-vt', stepOrder: 3, label: '', stepType: 'VideoCompile' },
+    { id: 's3', agentDefinitionId: 'a-vt', stepOrder: 3, label: '', stepType: 'TimelineRender' },
   ],
 };
 const result = (id: string, stepId: string, status: 'Completed' | 'Running', durationMs: number, executedAt: string, outputJson: string | null = null) => ({
@@ -221,20 +221,10 @@ describe('Execution page', () => {
     expect(within(summary).getByText(/Iter 0/)).toBeTruthy();
   });
 
-  it('says in one visible line when the run used the previous renderer, and why', async () => {
-    execution = { ...execution, renderer: 'video_compile', rendererReason: 'branch_shape' };
+  it('says in one visible line when a run of history used the previous renderer', async () => {
+    execution = { ...execution, renderer: 'earlier_renderer', rendererReason: 'branch_shape' };
     await renderPage();
-    expect(screen.getByTestId('run-previous-renderer').textContent).toBe(
-      'This run used the previous renderer because its steps branch in a way the new renderer cannot follow.',
-    );
-  });
-
-  it('shows the previous-renderer line with the generic sentence when no reason was recorded', async () => {
-    execution = { ...execution, renderer: 'video_compile', rendererReason: null };
-    await renderPage();
-    expect(screen.getByTestId('run-previous-renderer').textContent).toBe(
-      'This run used the previous renderer because the new renderer was not in use when it started.',
-    );
+    expect(screen.getByTestId('run-previous-renderer').textContent).toBe('This run used the previous renderer.');
   });
 
   it('shows no previous-renderer line for a run that converted', async () => {
@@ -456,6 +446,21 @@ describe('Execution page', () => {
     expect(within(screen.getByTestId('run-summary')).getByText('1 / 1')).toBeTruthy();
   });
 
+  it('shows a run whose snapshot holds a stored compile step, without any refusal wording', async () => {
+    execution = {
+      ...execution,
+      status: 'Passed',
+      completedAt: '2026-10-04T14:05:00Z',
+      steps: [{ id: 'n1', agentDefinitionId: 'a-vt', stepOrder: 1, label: 'Final cut', stepType: 'VideoCompile' }],
+      stepResults: [{ ...result('r9', 'n1', 'Completed', 1000, '2026-10-04T14:02:00Z'), stepType: 'VideoCompile' }],
+    };
+    await renderPage();
+    await showDiagram();
+    expect(screen.getByText('Final cut')).toBeTruthy();
+    expect(screen.getByTestId('run-summary')).toBeTruthy();
+    expect(screen.queryByText(/cannot be run|cannot be edited or run/)).toBeNull();
+  });
+
   describe('lighter run reads', () => {
     it('loads the run as a summary and reads no step in full until one is opened', async () => {
       await renderPage();
@@ -596,7 +601,7 @@ describe('Execution page: Change this video', () => {
   const filmCaps = (): StepChangeCapabilities => ({
     executionId: 'ex1', runFinished: true, maxTargets: 6,
     steps: [{
-      stepOrder: 1, stepResultId: 'r1', stepType: 'VideoCompile', label: 'Video', supported: true, notSupportedReason: null,
+      stepOrder: 1, stepResultId: 'r1', stepType: 'TimelineRender', label: 'Video', supported: true, notSupportedReason: null,
       route: 'composition-revision', itemKind: 'None', items: [], overrides: [], combinable: true,
     }],
   });
@@ -681,7 +686,7 @@ describe('Execution page: the first result', () => {
     changeCapsResult = {
       data: {
         executionId: 'ex1', runFinished: true, maxTargets: 6,
-        steps: [{ stepOrder: 1, stepResultId: 'r1', stepType: 'VideoCompile', label: 'Video', supported: true, notSupportedReason: null,
+        steps: [{ stepOrder: 1, stepResultId: 'r1', stepType: 'TimelineRender', label: 'Video', supported: true, notSupportedReason: null,
           route: 'composition-revision', itemKind: 'None', items: [], overrides: [], combinable: true }],
       },
       error: undefined,

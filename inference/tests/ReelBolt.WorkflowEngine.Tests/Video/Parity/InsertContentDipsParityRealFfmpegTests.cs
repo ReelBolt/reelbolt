@@ -103,7 +103,7 @@ public class InsertContentDipsParityRealFfmpegTests
             new Keyframed<QuadCorners>(Quad), ContentDips: dips);
 
     private static CountingVideoToolRunner Runner() =>
-        new(new FfmpegVideoToolRunner(Options.Create(new VideoEditingOptions()), NullLogger<FfmpegVideoToolRunner>.Instance));
+        new(new FfmpegVideoToolRunner(new VideoEditingOptions(), NullLogger<FfmpegVideoToolRunner>.Instance));
 
     private static async Task<(string Compile, IReadOnlyList<(long Start, long End, string File)>, string Derived, LocalAsset DerivedAsset)> RenderTimelineAsync(
         string dir, string source, string content, InsertClip insert, InsertContentDipMode mode)

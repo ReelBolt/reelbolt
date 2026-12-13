@@ -1,0 +1,151 @@
+name: engine-windows
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'inference/**'
+      - 'cli/**'
+      - 'infra/scripts/windows/**'
+      - '.github/workflows/engine-windows.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    name: Engine · windows-x64
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: inference/global.json
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: cli/go.mod
+          cache: false
+
+      - name: Restore and build tests
+        shell: bash
+        working-directory: inference
+        run: |
+          for project in Engine.Core Engine.Host Engine.Local WorkflowEngine; do
+            dotnet restore "tests/ReelBolt.$project.Tests"
+            dotnet build "tests/ReelBolt.$project.Tests" -c Release --no-restore
+          done
+
+      - name: Install pinned ffmpeg and ffprobe
+        shell: pwsh
+        run: ./infra/scripts/windows/install-ffmpeg.ps1
+
+      - name: Publish win-x64
+        shell: bash
+        working-directory: inference
+        run: |
+          dotnet publish src/ReelBolt.Engine.Host/ReelBolt.Engine.Host.csproj -c Release -r win-x64 -o "$RUNNER_TEMP/engine"
+          printf '%s\n' "ENGINE_EXE=$RUNNER_TEMP\\engine\\reelbolt-engine.exe" >> "$GITHUB_ENV"
+
+      - name: Engine version
+        shell: pwsh
+        run: |
+          $version = & $env:ENGINE_EXE version
+          if ($LASTEXITCODE -ne 0 -or -not $version) { throw "version exited $LASTEXITCODE" }
+          Write-Output "engine $version"
+
+      - name: Engine doctor
+        shell: pwsh
+        run: ./infra/scripts/windows/smoke-doctor.ps1 -Engine $env:ENGINE_EXE -Ffmpeg $env:ENGINE_FFMPEG -Ffprobe $env:ENGINE_FFPROBE
+
+      - name: Windows permission diagnostics
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          whoami /all
+          $probe = Join-Path $env:RUNNER_TEMP ('acl-probe-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $probe | Out-Null
+          Write-Output "--- powershell-created folder $probe"
+          icacls $probe
+          (Get-Acl $probe).Sddl
+          Write-Output "--- runner temp $env:RUNNER_TEMP"
+          icacls $env:RUNNER_TEMP
+          (Get-Acl $env:RUNNER_TEMP).Sddl
+          $engineRoot = Join-Path $env:RUNNER_TEMP ('acl-engine-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $engineRoot | Out-Null
+          $serve = Start-Process -FilePath $env:ENGINE_EXE -ArgumentList @('serve', '--root', $engineRoot, '--port', '0') -RedirectStandardOutput (Join-Path $engineRoot 'out.txt') -RedirectStandardError (Join-Path $engineRoot 'err.txt') -PassThru
+          Start-Sleep -Seconds 8
+          if (-not $serve.HasExited) { Stop-Process -Id $serve.Id -Force }
+          Write-Output "--- engine-created state folder"
+          $state = Join-Path $engineRoot '.reelbolt'
+          if (Test-Path $state) { icacls $state; (Get-Acl $state).Sddl } else { Write-Output 'no state folder was created' }
+          Get-Content (Join-Path $engineRoot 'err.txt') -ErrorAction SilentlyContinue
+
+      - name: Engine serve handshake and bearer GET
+        shell: pwsh
+        run: ./infra/scripts/windows/smoke-serve.ps1 -Engine $env:ENGINE_EXE -Root (Join-Path $env:RUNNER_TEMP 'serve-root')
+
+      - name: Engine mcp initialize and tools/list
+        shell: pwsh
+        run: ./infra/scripts/windows/smoke-mcp.ps1 -Engine $env:ENGINE_EXE -Root (Join-Path $env:RUNNER_TEMP 'mcp-root')
+
+      - name: Engine renders captions with the shipped fonts
+        shell: pwsh
+        run: ./infra/scripts/windows/smoke-render.ps1 -Engine $env:ENGINE_EXE -Root (Join-Path $env:RUNNER_TEMP 'render-root') -Ffmpeg $env:ENGINE_FFMPEG
+
+      - name: Tests · Engine.Core
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: inference
+        run: ../infra/scripts/windows/run-dotnet-tests.ps1 -Project tests/ReelBolt.Engine.Core.Tests -Name core
+
+      - name: Tests · Engine.Host
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: inference
+        run: ../infra/scripts/windows/run-dotnet-tests.ps1 -Project tests/ReelBolt.Engine.Host.Tests -Name host
+
+      - name: Tests · Engine.Local
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: inference
+        run: ../infra/scripts/windows/run-dotnet-tests.ps1 -Project tests/ReelBolt.Engine.Local.Tests -Name local
+
+      - name: Tests · Engine protocol conformance through the published binary
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: inference
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP 'ffmpeg-private'
+          New-Item -ItemType Directory -Force -Path $tools | Out-Null
+          icacls $tools /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
+          if ($LASTEXITCODE -ne 0) { throw "icacls exited $LASTEXITCODE" }
+          Copy-Item $env:ENGINE_FFMPEG, $env:ENGINE_FFPROBE -Destination $tools
+          $env:PATH = $tools + ';' + $env:PATH
+          $env:REELBOLT_ENGINE_EXE = $env:ENGINE_EXE
+          ../infra/scripts/windows/run-dotnet-tests.ps1 -Project tests/ReelBolt.WorkflowEngine.Tests -Name conformance -Filter 'FullyQualifiedName~EngineProtocolConformanceTests'
+
+      - name: Go · cli engine package
+        if: ${{ !cancelled() }}
+        shell: bash
+        working-directory: cli
+        run: go test ./internal/engine/...
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-windows-test-results
+          path: inference/TestResults/**
+          if-no-files-found: ignore

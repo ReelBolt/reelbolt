@@ -1,0 +1,285 @@
+{
+  "OTIO_SCHEMA": "Timeline.1",
+  "global_start_time": {
+    "OTIO_SCHEMA": "RationalTime.1",
+    "rate": 30,
+    "value": 0
+  },
+  "metadata": {
+    "reelbolt": {
+      "schemaVersion": 2,
+      "settings": {
+        "aspectPolicy": "fit",
+        "height": 1080,
+        "pixelAspect": {
+          "den": 1,
+          "num": 1
+        },
+        "rate": {
+          "den": 1,
+          "num": 30
+        },
+        "sampleRate": 48000,
+        "width": 1920
+      },
+      "v": 1
+    }
+  },
+  "name": "Seeded timeline",
+  "tracks": {
+    "OTIO_SCHEMA": "Stack.1",
+    "children": [
+      {
+        "OTIO_SCHEMA": "Track.1",
+        "children": [
+          {
+            "OTIO_SCHEMA": "Gap.1",
+            "effects": [],
+            "enabled": true,
+            "markers": [],
+            "metadata": {},
+            "name": "",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 100
+              },
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 0
+              }
+            }
+          },
+          {
+            "OTIO_SCHEMA": "Stack.1",
+            "children": [
+              {
+                "OTIO_SCHEMA": "Track.1",
+                "children": [
+                  {
+                    "OTIO_SCHEMA": "Gap.1",
+                    "effects": [],
+                    "enabled": true,
+                    "markers": [],
+                    "metadata": {},
+                    "name": "",
+                    "source_range": {
+                      "OTIO_SCHEMA": "TimeRange.1",
+                      "duration": {
+                        "OTIO_SCHEMA": "RationalTime.1",
+                        "rate": 30,
+                        "value": 50
+                      },
+                      "start_time": {
+                        "OTIO_SCHEMA": "RationalTime.1",
+                        "rate": 30,
+                        "value": 0
+                      }
+                    }
+                  },
+                  {
+                    "OTIO_SCHEMA": "Clip.1",
+                    "effects": [
+                      {
+                        "OTIO_SCHEMA": "Effect.1",
+                        "effect_name": "reelbolt.whip",
+                        "metadata": {
+                          "reelbolt": {
+                            "blurSigma": 0.5,
+                            "easing": "linear",
+                            "frames": 10,
+                            "fromOffset": 0,
+                            "side": "in",
+                            "toOffset": 0,
+                            "v": 1
+                          }
+                        },
+                        "name": "reelbolt.whip"
+                      }
+                    ],
+                    "enabled": true,
+                    "markers": [],
+                    "media_reference": {
+                      "OTIO_SCHEMA": "ExternalReference.1",
+                      "available_range": null,
+                      "metadata": {
+                        "reelbolt": {
+                          "v": 1
+                        }
+                      },
+                      "name": "",
+                      "target_url": "reelbolt://project-file/7d3c2b1a-0f9e-4d8c-b7a6-5f4e3d2c1b01"
+                    },
+                    "metadata": {
+                      "reelbolt": {
+                        "id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee03",
+                        "provenance": null,
+                        "v": 1
+                      }
+                    },
+                    "name": "Broll",
+                    "source_range": {
+                      "OTIO_SCHEMA": "TimeRange.1",
+                      "duration": {
+                        "OTIO_SCHEMA": "RationalTime.1",
+                        "rate": 30,
+                        "value": 50
+                      },
+                      "start_time": {
+                        "OTIO_SCHEMA": "RationalTime.1",
+                        "rate": 30,
+                        "value": 0
+                      }
+                    }
+                  }
+                ],
+                "effects": [],
+                "enabled": true,
+                "kind": "Video",
+                "markers": [],
+                "metadata": {
+                  "reelbolt": {
+                    "height": 64,
+                    "id": "11111111-2222-4333-8444-555555555599",
+                    "v": 1
+                  }
+                },
+                "name": "Caps",
+                "source_range": null
+              },
+              {
+                "OTIO_SCHEMA": "Track.1",
+                "children": [
+                  {
+                    "OTIO_SCHEMA": "Clip.1",
+                    "effects": [],
+                    "enabled": true,
+                    "markers": [],
+                    "media_reference": {
+                      "OTIO_SCHEMA": "GeneratorReference.1",
+                      "available_range": {
+                        "OTIO_SCHEMA": "TimeRange.1",
+                        "duration": {
+                          "OTIO_SCHEMA": "RationalTime.1",
+                          "rate": 30,
+                          "value": 50
+                        },
+                        "start_time": {
+                          "OTIO_SCHEMA": "RationalTime.1",
+                          "rate": 30,
+                          "value": 0
+                        }
+                      },
+                      "generator_kind": "reelbolt.caption",
+                      "metadata": {
+                        "reelbolt": {
+                          "v": 1
+                        }
+                      },
+                      "name": "Line",
+                      "parameters": {
+                        "font": "Montserrat",
+                        "fontColor": "#ffffff",
+                        "fontSizePx": 40,
+                        "highlight": "Hello",
+                        "highlightColor": "yellow",
+                        "language": "en",
+                        "look": "clean",
+                        "position": "bottomCenter",
+                        "style": "karaoke",
+                        "text": "Hello"
+                      }
+                    },
+                    "metadata": {
+                      "reelbolt": {
+                        "id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee02",
+                        "provenance": null,
+                        "v": 1
+                      }
+                    },
+                    "name": "Line",
+                    "source_range": {
+                      "OTIO_SCHEMA": "TimeRange.1",
+                      "duration": {
+                        "OTIO_SCHEMA": "RationalTime.1",
+                        "rate": 30,
+                        "value": 50
+                      },
+                      "start_time": {
+                        "OTIO_SCHEMA": "RationalTime.1",
+                        "rate": 30,
+                        "value": 0
+                      }
+                    }
+                  }
+                ],
+                "effects": [],
+                "enabled": true,
+                "kind": "Video",
+                "markers": [],
+                "metadata": {
+                  "reelbolt": {
+                    "captionsOf": "11111111-2222-4333-8444-555555555599",
+                    "role": "captions",
+                    "v": 1
+                  }
+                },
+                "name": "Captions",
+                "source_range": null
+              }
+            ],
+            "effects": [],
+            "enabled": true,
+            "markers": [],
+            "metadata": {
+              "reelbolt": {
+                "id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee01",
+                "kind": "compound",
+                "provenance": null,
+                "sequenceId": "dddddddd-eeee-4fff-8aaa-000000000001",
+                "sequenceName": "Karaoke",
+                "v": 1
+              }
+            },
+            "name": "Nest",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 100
+              },
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 0
+              }
+            }
+          }
+        ],
+        "effects": [],
+        "enabled": true,
+        "kind": "Video",
+        "markers": [],
+        "metadata": {
+          "reelbolt": {
+            "height": 64,
+            "id": "11111111-2222-4333-8444-555555555501",
+            "v": 1
+          }
+        },
+        "name": "V1",
+        "source_range": null
+      }
+    ],
+    "effects": [],
+    "enabled": true,
+    "markers": [],
+    "metadata": {},
+    "name": "tracks",
+    "source_range": null
+  }
+}

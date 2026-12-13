@@ -3,11 +3,12 @@ using System.Text.Json.Serialization;
 using ReelBolt.Inference.Api.Controllers.Dto;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Inference.Api.Services.Workflows;
 
 /// <summary>
-/// T-106: save-time rules for the insert content references of a VideoCompile step
+/// T-106: save-time rules for the insert content references of a render plan step
 /// (<c>insertContentRef</c> and each <c>insertContents[].insertContentRef</c>). Shape and order are checked here;
 /// that a <c>StepResult</c> reference belongs to the workflow's project is checked with the T-010/T-014 project-scoped
 /// lookup (<see cref="StepConfigSaveValidator.ValidateStepResultSourcesAsync"/>), which reads its ids from
@@ -31,7 +32,7 @@ public static class InsertContentRefSaveValidator
     /// <see cref="StepOptionsSaveValidator"/> accepts for <c>registerOutputAsProjectFile</c>);</item>
     /// <item><see cref="StepType.VideoGenerate"/> — a generated clip, uploaded under
     /// <c>agentFiles/generated/</c> (a render, image-free but a real file);</item>
-    /// <item>the compilers and revisions (<see cref="StepType.VideoCompile"/>, <see cref="StepType.TimelineRender"/>,
+    /// <item>the renders and revisions (<see cref="StepType.TimelineRender"/>,
     /// <see cref="StepType.Revise"/>) and the still producers (<see cref="StepType.ExtractFrame"/>,
     /// <see cref="StepType.ThumbnailGenerate"/>).</item>
     /// </list>
@@ -40,7 +41,7 @@ public static class InsertContentRefSaveValidator
     /// </summary>
     private static readonly HashSet<StepType> PlayableOutputs =
     [
-        StepType.Agent, StepType.VideoGenerate, StepType.VideoCompile, StepType.TimelineRender, StepType.Revise,
+        StepType.Agent, StepType.VideoGenerate, StepType.TimelineRender, StepType.Revise,
         StepType.ExtractFrame, StepType.ThumbnailGenerate
     ];
 
@@ -120,7 +121,7 @@ public static class InsertContentRefSaveValidator
     };
 
     /// <summary>
-    /// Every reference a VideoCompile config carries; a member that does not parse is skipped (the executor owns that).
+    /// Every reference a render plan step config carries; a member that does not parse is skipped (the executor owns that).
     /// Member names are matched case-insensitively, as the engine binds them (JsonSerializerDefaults.Web), and every
     /// property whose name matches is read — a superset of the one the engine binds when a name repeats in another
     /// case (S-62, the S-04 pattern).
@@ -196,7 +197,7 @@ public static class InsertContentRefSaveValidator
         }
     }
 
-    /// <summary>Every <c>mediaOverlays[].content</c> reference of a VideoCompile config (all matches, any case).</summary>
+    /// <summary>Every <c>mediaOverlays[].content</c> reference of a render plan step config (all matches, any case).</summary>
     private static void AddMediaOverlayContent(JsonElement owner, List<InsertContentRef> found)
     {
         foreach (JsonElement node in Members(owner, "content"))
@@ -233,12 +234,12 @@ public static class InsertContentRefSaveValidator
                 continue;
             }
 
-            if (stepType != StepType.VideoCompile)
+            if (!RenderPlanStep.Is(stepType, step.PlanConfigJson))
                 continue;
 
-            foreach (InsertContentRef reference in RefsOf(step.VideoCompileConfigJson))
+            foreach (InsertContentRef reference in RefsOf(step.PlanConfigJson))
             {
-                string prefix = $"Step {step.StepOrder} ({StepType.VideoCompile}): ";
+                string prefix = $"Step {step.StepOrder} ({stepType}): ";
                 if (reference.Validate() is { } problem)
                 {
                     errors.Add(prefix + problem);

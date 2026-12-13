@@ -51,7 +51,7 @@ public sealed record DesignSystemRequireOptions(bool RequireDesign = true, bool 
     ["Design sources in the project, or an approved design system"],
     "The run's design system",
     ReelBolt.Shared.Workflows.Apps.AppCostClass.NoCredits,
-    ReadableBy = ["Agents and VideoCompile that read the design"],
+    ReadableBy = ["Agents and ResolveRunTimeline that read the design"],
     PairsWith = ["Agent: the authoring agents read the design"])]
 public sealed record DesignSystemStepConfig(
     DesignSystemOp Op,

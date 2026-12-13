@@ -122,7 +122,6 @@ public sealed class TeamTurnRunnerFactory(
         StepType.ThumbnailGenerate => "thumbnail",
         StepType.VideoEnhance => "video enhancement",
         StepType.AudioCleanup => "audio cleanup",
-        StepType.VideoCompile => "final cut",
         StepType.TimelineRender => "render",
         StepType.ExtractFrame => "frame grab",
         _ => type.ToString()

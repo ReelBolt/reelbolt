@@ -61,7 +61,7 @@ public class UnitLengthFitReplanHarness
             JsonNode root = JsonNode.Parse(File.ReadAllText(file))!;
             string film = root["film"]!.GetValue<string>();
             if (!IsSafeName(film)) throw new InvalidOperationException($"bundle film '{film}' is not a safe file name");
-            VideoAnalysisArtifact? artifact = root["analysis"].Deserialize<VideoAnalysisArtifact>(VideoCompileStepExecutor.ArtifactJsonOptions);
+            VideoAnalysisArtifact? artifact = root["analysis"].Deserialize<VideoAnalysisArtifact>(RunTimelinePlanner.ArtifactJsonOptions);
             double target = root["compileOutput"]?["length"]?["targetSec"]?.GetValue<double>() ?? 0;
             if (artifact is null || target <= 0 || root["editorKeep"] is not JsonArray keep) continue;
 
@@ -85,7 +85,7 @@ public class UnitLengthFitReplanHarness
             }
 
             if (spans.Count == 0) continue;
-            var units = VideoCompileStepExecutor.BuildSentenceUnits(artifact, spans.Select(s => s.SourceIndex).Distinct(), new HashSet<int>());
+            var units = RunTimelinePlanner.BuildSentenceUnits(artifact, spans.Select(s => s.SourceIndex).Distinct(), new HashSet<int>());
             List<double> before = spans.Select(s => s.End - s.Start).ToList();
 
             List<double> plain = TargetLengthPlanner.Plan(before, null, target);

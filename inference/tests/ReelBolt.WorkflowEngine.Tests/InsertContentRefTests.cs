@@ -27,7 +27,7 @@ public class InsertContentRefTests
         Id: id, ShotId: "s0", StartSec: 0, EndSec: 1, Keyframes: [], Confidence: 0.9, MeanAreaRatio: 0.1,
         MeanAspectRatio: 1.7, MotionClass: "Static", ColorName: "green", SourceIndex: sourceIndex);
 
-    private static VideoCompileStepConfig Config() => new(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1);
+    private static RunTimelineStepConfig Config() => new(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1);
 
     [Theory]
     [InlineData("{\"from\":\"Step\",\"stepOrder\":3}", "Step")]
@@ -58,7 +58,7 @@ public class InsertContentRefTests
     [Fact]
     public void An_old_config_without_any_reference_deserializes_with_none_and_picks_as_before()
     {
-        VideoCompileStepConfig config = JsonSerializer.Deserialize<VideoCompileStepConfig>(
+        RunTimelineStepConfig config = JsonSerializer.Deserialize<RunTimelineStepConfig>(
             $"{{\"version\":1,\"decision\":{{\"source\":\"Previous\"}},\"insertContentProjectFileId\":\"{Id1}\"," +
             $"\"insertContents\":[{{\"projectFileId\":\"{Id2}\",\"regionId\":\"r1\"}}]}}", Options)!;
 
@@ -73,7 +73,7 @@ public class InsertContentRefTests
     {
         InsertContentRef entryRef = new("Step", StepOrder: 2);
         InsertContentRef configRef = new("StepResult", StepResultId: Id1);
-        VideoCompileStepConfig config = Config() with
+        RunTimelineStepConfig config = Config() with
         {
             InsertContentProjectFileId = Id2,
             InsertContentRef = configRef,
@@ -90,7 +90,7 @@ public class InsertContentRefTests
     [Fact]
     public void The_step_cache_key_varies_with_the_referenced_content()
     {
-        static string Key(VideoCompileStepConfig c) => new StepCacheKeyBuilder().Build(new StepCacheKeyInputs
+        static string Key(RunTimelineStepConfig c) => new StepCacheKeyBuilder().Build(new StepCacheKeyInputs
         {
             ProjectId = Id1,
             StepType = StepType.VideoCompile,
@@ -99,7 +99,7 @@ public class InsertContentRefTests
             AgentInputContextMode = AgentInputContextMode.PreviousStepOnly,
             MaxIterations = 1,
             ProjectFileFingerprint = "fp",
-            VideoCompileConfigJson = JsonSerializer.Serialize(c, Options)
+            PlanConfigJson = JsonSerializer.Serialize(c, Options)
         });
 
         string none = Key(Config());

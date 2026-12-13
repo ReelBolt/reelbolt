@@ -88,16 +88,17 @@ public static class RecipePatches
         // music, graphics, captions, sound effects, colour grading) are exactly the ones encode-once refuses,
         // because their outcome only exists in the encoded file the review would be judging. So a patched
         // workflow is first folded back from the template's plan/final split to one ordinary compile.
-        IReadOnlyList<CreateWorkflowStepRequest> current = WithoutEncodeOnce(steps);
+        (List<CreateWorkflowStepRequest> authored, string? renderConfigJson, bool trailing) = RecipeRenders.Collapse(steps);
+        IReadOnlyList<CreateWorkflowStepRequest> current = WithoutEncodeOnce(authored);
         foreach (string id in normalizedPatchIds)
         {
-            RecipePatchOutcome outcome = Apply(id, current, agentIds);
+            RecipePatchOutcome outcome = ApplyAuthored(id, current, agentIds);
             if (outcome.Refusal is not null)
                 return RecipePatchOutcome.Refuse($"{id}: {outcome.Refusal}");
             current = outcome.Steps!;
         }
 
-        return RecipePatchOutcome.Ok(current);
+        return RecipePatchOutcome.Ok(RecipeRenders.Expand(current, renderConfigJson, trailing, agentIds[AgentType.VideoTransform]));
     }
 
     /// <summary>
@@ -118,17 +119,17 @@ public static class RecipePatches
             return ordered;
 
         List<CreateWorkflowStepRequest> kept = [.. ordered.Where((_, i) => i != final)];
-        kept[plan] = kept[plan] with { VideoCompileConfigJson = StripStage(kept[plan].VideoCompileConfigJson!) };
+        kept[plan] = kept[plan] with { PlanConfigJson = StripStage(ordered[final].PlanConfigJson!) };
         return Renumbered(kept);
     }
 
     private static string? StageOf(CreateWorkflowStepRequest step)
     {
-        if (step.StepType != nameof(StepType.VideoCompile) || string.IsNullOrWhiteSpace(step.VideoCompileConfigJson))
+        if (step.StepType != nameof(StepType.ResolveRunTimeline) || string.IsNullOrWhiteSpace(step.PlanConfigJson))
             return null;
         try
         {
-            return JsonNode.Parse(step.VideoCompileConfigJson) is JsonObject o
+            return JsonNode.Parse(step.PlanConfigJson) is JsonObject o
                 && o["encodeStage"] is JsonValue v && v.TryGetValue(out string? stage)
                     ? stage
                     : null;
@@ -146,8 +147,17 @@ public static class RecipePatches
         return o.Remove("encodeStage") ? o.ToJsonString() : json;
     }
 
-    /// <summary>Applies one patch to the steps (ordered, 1-based <c>StepOrder</c>).</summary>
+    /// <summary>Applies one patch to the steps (ordered, 1-based <c>StepOrder</c>); the renders are laid out again around the patched plan step.</summary>
     public static RecipePatchOutcome Apply(string patchId, IReadOnlyList<CreateWorkflowStepRequest> steps, IReadOnlyDictionary<AgentType, Guid> agentIds)
+    {
+        (List<CreateWorkflowStepRequest> authored, string? renderConfigJson, bool trailing) = RecipeRenders.Collapse(steps);
+        RecipePatchOutcome outcome = ApplyAuthored(patchId, authored, agentIds);
+        return outcome.Steps is null
+            ? outcome
+            : RecipePatchOutcome.Ok(RecipeRenders.Expand(outcome.Steps, renderConfigJson, trailing, agentIds[AgentType.VideoTransform]));
+    }
+
+    private static RecipePatchOutcome ApplyAuthored(string patchId, IReadOnlyList<CreateWorkflowStepRequest> steps, IReadOnlyDictionary<AgentType, Guid> agentIds)
     {
         Graph graph = new([.. steps.OrderBy(s => s.StepOrder)], agentIds);
         return patchId switch
@@ -189,7 +199,7 @@ public static class RecipePatches
         int compile = graph.CompileIndex + 2;
         steps[compile] = steps[compile] with
         {
-            VideoCompileConfigJson = PinPrevious(InsertAfter(steps[compile].VideoCompileConfigJson!, "analysisStepOrder",
+            PlanConfigJson = PinPrevious(InsertAfter(steps[compile].PlanConfigJson!, "analysisStepOrder",
                 ("enableVoiceover", JsonValue.Create(true)), ("voiceoverStepOrder", JsonValue.Create(at + 1))), graph.PreviousOfCompile),
         };
         return RecipePatchOutcome.Ok(Renumbered(steps));
@@ -215,7 +225,7 @@ public static class RecipePatches
 
     private static RecipePatchOutcome AddCaptionsToCompile(Graph graph)
     {
-        JsonObject compile = JsonNode.Parse(graph.Compile.VideoCompileConfigJson!)!.AsObject();
+        JsonObject compile = JsonNode.Parse(graph.Compile.PlanConfigJson!)!.AsObject();
         bool narrated = graph.Steps.Any(s => s.StepType == nameof(StepType.Voiceover))
             && compile["enableVoiceover"] is JsonValue narration && narration.TryGetValue(out bool on) && on;
         if (!narrated && graph.Steps.Any(s => s.StepType == nameof(StepType.Voiceover)))
@@ -227,7 +237,7 @@ public static class RecipePatches
 
         CreateWorkflowStepRequest changed = graph.Compile with
         {
-            VideoCompileConfigJson = InsertAfter(graph.Compile.VideoCompileConfigJson!, "voiceoverStepOrder",
+            PlanConfigJson = InsertAfter(graph.Compile.PlanConfigJson!, "voiceoverStepOrder",
                 ("enableCaptions", JsonValue.Create(true)), ("captionStyle", JsonValue.Create("Karaoke"))),
         };
         List<CreateWorkflowStepRequest> steps = [.. graph.Steps];
@@ -253,7 +263,7 @@ public static class RecipePatches
         int compile = graph.CompileIndex + 1;
         steps[compile] = steps[compile] with
         {
-            VideoCompileConfigJson = PinPrevious(InsertAfter(steps[compile].VideoCompileConfigJson!, "analysisStepOrder",
+            PlanConfigJson = PinPrevious(InsertAfter(steps[compile].PlanConfigJson!, "analysisStepOrder",
                 (enableKey, JsonValue.Create(true)), (planKey, StepRef(at))), graph.PreviousOfCompile),
         };
         return RecipePatchOutcome.Ok(Renumbered(steps));
@@ -267,7 +277,7 @@ public static class RecipePatches
     {
         if (graph.IndexOfAgent(AgentType.OverlayPlanner) >= 0)
             return RecipePatchOutcome.Refuse("the workflow already plans pictures or videos over the film.");
-        JsonObject compile = JsonNode.Parse(graph.Compile.VideoCompileConfigJson!)!.AsObject();
+        JsonObject compile = JsonNode.Parse(graph.Compile.PlanConfigJson!)!.AsObject();
         if (compile["mediaOverlayPlan"] is not null)
             return RecipePatchOutcome.Refuse("the workflow already shows pictures or videos over the film.");
         if (compile["mode"] is JsonValue mode && mode.TryGetValue(out string? text)
@@ -284,7 +294,7 @@ public static class RecipePatches
         int compileIndex = graph.CompileIndex + 1;
         steps[compileIndex] = steps[compileIndex] with
         {
-            VideoCompileConfigJson = PinPrevious(InsertAfter(steps[compileIndex].VideoCompileConfigJson!, "analysisStepOrder",
+            PlanConfigJson = PinPrevious(InsertAfter(steps[compileIndex].PlanConfigJson!, "analysisStepOrder",
                 ("mediaOverlayPlan", StepRef(at))), graph.PreviousOfCompile),
         };
         return RecipePatchOutcome.Ok(Renumbered(steps));
@@ -304,7 +314,7 @@ public static class RecipePatches
         int compile = graph.CompileIndex + 1;
         steps[compile] = steps[compile] with
         {
-            VideoCompileConfigJson = PinPrevious(InsertAfter(steps[compile].VideoCompileConfigJson!, "analysisStepOrder",
+            PlanConfigJson = PinPrevious(InsertAfter(steps[compile].PlanConfigJson!, "analysisStepOrder",
                 ("enableColorGrade", JsonValue.Create(true)), ("colorGradePlan", StepRef(at))), graph.PreviousOfCompile),
         };
         return RecipePatchOutcome.Ok(Renumbered(steps));
@@ -326,7 +336,7 @@ public static class RecipePatches
         // The compile read the editor's decision as "the step before me"; say which step that is, as the room recipe does.
         steps[graph.CompileIndex] = steps[graph.CompileIndex] with
         {
-            VideoCompileConfigJson = PinPrevious(steps[graph.CompileIndex].VideoCompileConfigJson!, graph.PreviousOfCompile),
+            PlanConfigJson = PinPrevious(steps[graph.CompileIndex].PlanConfigJson!, graph.PreviousOfCompile),
         };
         return RecipePatchOutcome.Ok(steps);
     }
@@ -335,7 +345,7 @@ public static class RecipePatches
 
     private static string? CompileRefusal(Graph graph, string enableKey, string what)
     {
-        JsonObject compile = JsonNode.Parse(graph.Compile.VideoCompileConfigJson!)!.AsObject();
+        JsonObject compile = JsonNode.Parse(graph.Compile.PlanConfigJson!)!.AsObject();
         if (compile[enableKey] is JsonValue on && on.TryGetValue(out bool enabled) && enabled)
             return $"the film already has {what}.";
         if (compile["mode"] is JsonValue mode && mode.TryGetValue(out string? text)
@@ -374,6 +384,9 @@ public static class RecipePatches
     private static List<CreateWorkflowStepRequest> Renumbered(List<CreateWorkflowStepRequest> steps) =>
         [.. steps.Select((s, i) => s with { StepOrder = i + 1 })];
 
+    /// <summary>The step with every reference to a step at or after <paramref name="at"/> moved by <paramref name="by"/>.</summary>
+    internal static CreateWorkflowStepRequest ShiftReferencesOf(CreateWorkflowStepRequest step, int at, int by) => ShiftReferences(step, at, by);
+
     private static CreateWorkflowStepRequest ShiftReferences(CreateWorkflowStepRequest step, int at, int by)
     {
         static string? Json(string? json, int at, int by) => json is null ? null : ShiftJson(json, at, by);
@@ -386,7 +399,7 @@ public static class RecipePatches
             SelectedPriorStepOrdersJson = Json(step.SelectedPriorStepOrdersJson, at, by),
             ExtractConfigJson = Json(step.ExtractConfigJson, at, by),
             VideoAnalyzeConfigJson = Json(step.VideoAnalyzeConfigJson, at, by),
-            VideoCompileConfigJson = Json(step.VideoCompileConfigJson, at, by),
+            PlanConfigJson = Json(step.PlanConfigJson, at, by),
             EditRoomConfigJson = Json(step.EditRoomConfigJson, at, by),
             GraphicsRoomConfigJson = Json(step.GraphicsRoomConfigJson, at, by),
             ColorGradeRoomConfigJson = Json(step.ColorGradeRoomConfigJson, at, by),
@@ -548,14 +561,14 @@ public static class RecipePatches
 
         public Guid AgentId(AgentType type) => agentIds[type];
 
-        public int CompileIndex { get; } = steps.FindIndex(s => s.StepType == nameof(StepType.VideoCompile) && s.VideoCompileConfigJson is not null);
+        public int CompileIndex { get; } = steps.FindIndex(s => s.StepType == nameof(StepType.ResolveRunTimeline) && s.PlanConfigJson is not null);
 
         public int AnalyzeIndex { get; } = steps.FindIndex(s => s.StepType == nameof(StepType.VideoAnalyze) && s.VideoAnalyzeConfigJson is not null);
 
         /// <summary>A footage cut: an analyze step and a compile step that assembles the kept spans of a decision.</summary>
         public bool HasCut =>
             CompileIndex >= 0 && AnalyzeIndex >= 0
-            && JsonNode.Parse(Compile.VideoCompileConfigJson!) is JsonObject compile && compile["decision"] is not null
+            && JsonNode.Parse(Compile.PlanConfigJson!) is JsonObject compile && compile["decision"] is not null
             && !(compile["keepWholeSources"] is JsonValue whole && whole.TryGetValue(out bool keep) && keep);
 
         /// <summary>The order of the step right before the compile (what a <c>Previous</c> reference of the compile means).</summary>
@@ -580,7 +593,7 @@ public static class RecipePatches
         public bool IsPromo => !HasCut && CompileIndex < 0 && IndexOfAgent(AgentType.ScriptwriterAgent) >= 0;
 
         public string? CompileMode =>
-            CompileIndex >= 0 && JsonNode.Parse(Compile.VideoCompileConfigJson!) is JsonObject o && o["mode"] is JsonValue m && m.TryGetValue(out string? text)
+            CompileIndex >= 0 && JsonNode.Parse(Compile.PlanConfigJson!) is JsonObject o && o["mode"] is JsonValue m && m.TryGetValue(out string? text)
                 ? text
                 : null;
 

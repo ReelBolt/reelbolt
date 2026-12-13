@@ -1,0 +1,89 @@
+{
+  "probe": {
+    "durationSec": 3.6,
+    "fpsNum": 25,
+    "fpsDen": 1,
+    "width": 320,
+    "height": 180,
+    "videoCodec": "h264",
+    "audioCodec": "aac",
+    "audioChannels": 1
+  },
+  "shots": [
+    [
+      0,
+      1.2
+    ],
+    [
+      1.2,
+      2.4
+    ],
+    [
+      2.4,
+      3.6
+    ]
+  ],
+  "silence": [
+    [
+      1.199977,
+      2.400023
+    ]
+  ],
+  "events": {
+    "fps": 25,
+    "frameCount": 90,
+    "width": 320,
+    "height": 180,
+    "events": [
+      {
+        "type": "Transition",
+        "frame": 30,
+        "endFrame": null,
+        "region": null,
+        "strength": 1,
+        "origin": "Pixels",
+        "confidence": 0.9,
+        "direction": null,
+        "speed": null,
+        "kind": null
+      },
+      {
+        "type": "SpeechEnd",
+        "frame": 30,
+        "endFrame": null,
+        "region": null,
+        "strength": 0.8,
+        "origin": "Audio",
+        "confidence": 0.9,
+        "direction": null,
+        "speed": null,
+        "kind": null
+      },
+      {
+        "type": "Transition",
+        "frame": 60,
+        "endFrame": null,
+        "region": null,
+        "strength": 1,
+        "origin": "Pixels",
+        "confidence": 0.9,
+        "direction": null,
+        "speed": null,
+        "kind": null
+      },
+      {
+        "type": "SpeechStart",
+        "frame": 60,
+        "endFrame": null,
+        "region": null,
+        "strength": 0.8,
+        "origin": "Audio",
+        "confidence": 0.9,
+        "direction": null,
+        "speed": null,
+        "kind": null
+      }
+    ],
+    "suppressed": 0
+  }
+}

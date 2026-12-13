@@ -60,7 +60,7 @@ func TestJobsInFlightAreCounted(t *testing.T) {
 	if d.Busy() {
 		t.Fatal("a daemon with no job is busy")
 	}
-	live, err := s.New(context.Background(), &agent.Job{JobType: protocol.JobVideoCompile})
+	live, err := s.New(context.Background(), &agent.Job{JobType: protocol.JobMediaProcess})
 	if err != nil {
 		t.Fatalf("sessions.New: %v", err)
 	}
@@ -90,7 +90,7 @@ func TestAFailedSessionCreationIsNotCounted(t *testing.T) {
 		}),
 		act: d.act,
 	}
-	if _, err := s.New(context.Background(), &agent.Job{JobType: protocol.JobVideoCompile}); err == nil {
+	if _, err := s.New(context.Background(), &agent.Job{JobType: protocol.JobMediaProcess}); err == nil {
 		t.Fatal("a failing executor returned no error")
 	}
 	if d.Busy() {

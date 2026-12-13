@@ -80,112 +80,26 @@ public class RemoteSessionFontExecutorTests
         text.Should().NotContain("fontfile=").And.NotContain("fontsdir=").And.NotContain("/usr/share/fonts").And.NotContain("'/");
     }
 
-    // ---- VideoCompile captions (ass and drawtext) ----
+    // ---- the render plan captions (ass and drawtext) ----
 
-    internal static VideoCompileStepExecutor Compile(string? fontsDir = null) => new(
+    internal static RunTimelinePlanner Compile(string? fontsDir = null) => new(
         new Mock<IVideoToolRunner>().Object, new Mock<IMediaProbe>().Object, new Mock<IProjectFileWorkspace>().Object,
-        new Mock<IServiceScopeFactory>().Object, Options(fontsDir), NullLogger<VideoCompileStepExecutor>.Instance);
+        new Mock<IServiceScopeFactory>().Object, Options(fontsDir), NullLogger<RunTimelinePlanner>.Instance);
 
     private static readonly List<ResolvedCaptionCue> Cues = [new("vo0", 0, "hello", 0, 1), new("vo0", 1, "world", 1, 2)];
 
-    internal static readonly VideoCompileStepConfig OverlayConfig = new(1, new ExtractInputRef(ExtractInputSource.Previous), 1);
+    internal static readonly RunTimelineStepConfig OverlayConfig = new(1, new ExtractInputRef(ExtractInputSource.Previous), 1);
 
     private static readonly ResolvedOverlay Overlay = new(
         "p0", "LowerThird", "Title", "Sub", DurationMs: 1500, Emphasis: "Normal", OutputStartSec: 1, OutputEndSec: 3,
         Rect: new VideoAnalysisRect(0.1, 0.8, 0.6, 0.15), TextColor: "Light");
 
-    [Fact]
-    public void The_compile_text_overlay_stage_in_a_remote_session_carries_no_engine_font()
-    {
-        string chain = Compile().BuildTextOverlayStage(
-            new RecordingWorkspace(remote: true), "[vcut]", [Overlay], 1920, 1080, OverlayConfig, slot => $"overlay-{slot}.txt", "[vout]");
 
-        chain.Should().Contain("drawtext=textfile='overlay-");
-        AssertNoEngineFont(chain);
-    }
 
-    [Fact]
-    public void The_compile_text_overlay_stage_in_a_local_workspace_is_the_old_bytes()
-    {
-        string chain = Compile().BuildTextOverlayStage(
-            new RecordingWorkspace(remote: false), "[vcut]", [Overlay], 1920, 1080, OverlayConfig, slot => $"/scratch/overlay-{slot}.txt", "[vout]");
+    private static readonly RunTimelineStepConfig CaptionConfig = new(1, new ExtractInputRef(ExtractInputSource.Previous), 1);
 
-        chain.Should().Be(DrawtextFilterBuilder.BuildFilterChain(
-            "[vcut]", [Overlay], 1920, 1080, OverlayConfig.OverlayFontSizePct, OverlayConfig.OverlayFadeMs,
-            OverlayConfig.OverlayFontColor, OverlayConfig.OverlayBoxColor, EngineFont, slot => $"/scratch/overlay-{slot}.txt",
-            finalLabel: "[vout]", boxHeightPct: OverlayConfig.OverlayBoxHeightPct, boxWidthPct: OverlayConfig.OverlayBoxWidthPct,
-            minCapHeightPct: OverlayConfig.ClampedMinOverlayCapHeightPct));
-        chain.Should().Contain($"drawtext=fontfile='{EngineFont}':textfile=");
-    }
 
-    [Fact]
-    public void Both_compile_filter_graphs_build_their_text_overlay_stage_through_the_one_session_aware_builder()
-    {
-        string source = EngineSource("Execution/StepExecutors/VideoCompileStepExecutor.cs");
 
-        Regex.Matches(source, @"\bBuildTextOverlayStage\(\s*workspace,").Count.Should().Be(2, "the encode graph and the trial-policy paint graph");
-        Regex.Matches(source, @"DrawtextFilterBuilder\.BuildFilterChain\(").Count.Should().Be(1, "only BuildTextOverlayStage builds the drawtext overlay chain");
-    }
-
-    private static readonly VideoCompileStepConfig CaptionConfig = new(1, new ExtractInputRef(ExtractInputSource.Previous), 1);
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Remote_compile_captions_carry_no_engine_font(bool libass)
-    {
-        string dir = Directory.CreateTempSubdirectory("captionfonts-").FullName;
-        try
-        {
-            RecordingWorkspace session = new(remote: true);
-
-            string filter = await Compile(dir).BuildCaptionsFilterAsync("[vcap]", Cues, 1920, 1080, CaptionConfig, session, libassForTests: libass);
-
-            filter.Should().Contain(libass ? "ass=filename='captions.ass'" : "drawtext=textfile=");
-            AssertNoEngineFont(filter);
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Local_compile_captions_keep_the_engine_font(bool libass)
-    {
-        string dir = Directory.CreateTempSubdirectory("captionfonts-").FullName;
-        try
-        {
-            RecordingWorkspace local = new(remote: false);
-
-            string filter = await Compile(dir).BuildCaptionsFilterAsync("[vcap]", Cues, 1920, 1080, CaptionConfig, local, libassForTests: libass);
-
-            filter.Should().Contain(libass ? $":fontsdir='{dir}'" : $"drawtext=fontfile='{EngineFont}':textfile=");
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
-    }
-
-    [Fact]
-    public void A_remote_session_resolves_caption_fonts_with_no_engine_font_folder()
-    {
-        string dir = Directory.CreateTempSubdirectory("captionfonts-").FullName;
-        try
-        {
-            VideoCompileStepExecutor executor = Compile(dir);
-
-            executor.CaptionFontsDirFor(new RecordingWorkspace(remote: true)).Should().BeNull();
-            executor.CaptionFontsDirFor(new RecordingWorkspace(remote: false)).Should().Be(dir);
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
-    }
 
     // ---- Generated-clip disclosure label ----
 
@@ -275,7 +189,6 @@ public class RemoteSessionFontExecutorTests
     /// Reverting any site to the bare option drops the guarded count and leaves a bare use; both fail.
     /// </summary>
     [Theory]
-    [InlineData("Execution/StepExecutors/VideoCompileStepExecutor.cs", 2)] // caption drawtext, the overlay stage (both graphs)
     [InlineData("Execution/StepExecutors/ThumbnailGenerateStepExecutor.cs", 1)]
     [InlineData("Services/Video/PlacementStills.cs", 1)]
     [InlineData("Services/Video/GeneratedClipNormalizer.cs", 1)]
@@ -285,15 +198,5 @@ public class RemoteSessionFontExecutorTests
 
         Regex.Matches(source, @"DrawtextFilterBuilder\.EngineFontFor\(workspace, _options\.FontFilePath\)").Count.Should().Be(sites, rel);
         Regex.Matches(source, @"_options\.FontFilePath").Count.Should().Be(sites, $"{rel}: every engine font use goes through EngineFontFor");
-    }
-
-    [Fact]
-    public void The_compile_caption_font_folder_goes_through_the_session_kind()
-    {
-        string source = EngineSource("Execution/StepExecutors/VideoCompileStepExecutor.cs");
-
-        Regex.Matches(source, @"string\? fontsDir = CaptionFontsDirFor\(workspace\);").Count.Should().Be(1);
-        Regex.Matches(source, @"workspace\.IsRemoteSession \? null : _options\.CaptionFontsDir").Count.Should().Be(1, "the face resolution");
-        Regex.Matches(source, @"_options\.CaptionFontsDir").Count.Should().Be(3, "CaptionFontsDirFor (2) and the face resolution (1) only");
     }
 }

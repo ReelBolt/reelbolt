@@ -132,7 +132,7 @@ public class TranscriptWordTimingsTests
     {
         var artifact = Artifact([], [new("w1", 1, 1.5, "Hello"), new("w2", 1.6, 2, "there."), new("w3", 2.2, 2.8, "Bye.")], []);
         Dictionary<int, (string Source, string? Reason)> report = [];
-        var units = VideoCompileStepExecutor.BuildSentenceUnits(artifact, [0], new HashSet<int>(), report);
+        var units = RunTimelinePlanner.BuildSentenceUnits(artifact, [0], new HashSet<int>(), report);
         units[0].Should().HaveCount(2);
         report[0].Should().Be(("words", null));
     }
@@ -149,10 +149,10 @@ public class TranscriptWordTimingsTests
         var silences = new List<VideoAnalysisSilenceSpan> { new("sil1", 3, 3.6) };
         var artifact = Artifact(segments, [], silences);
         Dictionary<int, (string Source, string? Reason)> report = [];
-        var units = VideoCompileStepExecutor.BuildSentenceUnits(artifact, [0], new HashSet<int>(), report);
+        var units = RunTimelinePlanner.BuildSentenceUnits(artifact, [0], new HashSet<int>(), report);
         units[0].Select(u => (u.StartSec, u.EndSec)).Should().Equal((1, 3), (3.6, 9));
         report[0].Should().Be(("segments+pauses", "no_word_timings"));
-        VideoCompileStepExecutor.BuildSentenceUnitsNode(report)!["sources"]!["0"]!["unitSource"]!.GetValue<string>().Should().Be("segments+pauses");
+        RunTimelinePlanner.BuildSentenceUnitsNode(report)!["sources"]!["0"]!["unitSource"]!.GetValue<string>().Should().Be("segments+pauses");
     }
 
     [Fact]
@@ -160,7 +160,7 @@ public class TranscriptWordTimingsTests
     {
         var artifact = Artifact([], [], []);
         Dictionary<int, (string Source, string? Reason)> report = [];
-        VideoCompileStepExecutor.BuildSentenceUnits(artifact, [0], new HashSet<int>(), report).Should().BeEmpty();
+        RunTimelinePlanner.BuildSentenceUnits(artifact, [0], new HashSet<int>(), report).Should().BeEmpty();
         report[0].Should().Be(("none", "no_transcript"));
     }
 }

@@ -326,7 +326,7 @@ public class ProjectHistoryRestoreWorkflowTimelineTests
             AgentDefinitionId = f.Agent.Id,
             StepOrder = 1,
             StepType = StepType.VideoCompile,
-            VideoCompileConfigJson = """{"version":1,"censorLabels":["face"]}"""
+            PlanConfigJson = """{"version":1,"censorLabels":["face"]}"""
         };
         WorkflowExecution execution = new() { Id = Guid.NewGuid(), WorkflowDefinitionId = definition.Id, ProjectId = f.Project.Id };
         f.Db.WorkflowDefinitions.Add(definition);

@@ -833,24 +833,6 @@ public sealed class RemoteMediaWorkspace : IMediaWorkspace
 }
 
 /// <summary>
-/// A remote media session could not carry out the operation at all: a refused argv, a session that was
-/// gone before the op ran, a publish that landed nowhere. Distinct from the domain failures a caller
-/// branches on (a missing file, an ffmpeg exit code) and from the deployment facts of
-/// <see cref="ComputeFabricUnavailableException"/>.
-/// </summary>
-public sealed class MediaWorkspaceException : InvalidOperationException
-{
-    public MediaWorkspaceException(string code, string message, Exception? inner = null)
-        : base(message, inner)
-    {
-        Code = code;
-    }
-
-    /// <summary>A stable, log-friendly token for why.</summary>
-    public string Code { get; }
-}
-
-/// <summary>
 /// The platform rejected a runner's published object (D12). Carries the verifier's own code and
 /// <see cref="FailureClass"/> so the caller can fail the step with the right class - a
 /// <see cref="FailureClass.Runner"/> failure is NOT refunded.

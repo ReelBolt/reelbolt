@@ -10,7 +10,7 @@ namespace ReelBolt.WorkflowEngine.Services.Video.Timeline.Translators;
 /// </summary>
 public static class AudioParityTranslator
 {
-    public static TranslationResult Translate(TranslatorAuthor author, VideoCompileStepConfig config, ResolvedMusic? music, ITimelineAnchors? anchors = null)
+    public static TranslationResult Translate(TranslatorAuthor author, RunTimelineStepConfig config, ResolvedMusic? music, ITimelineAnchors? anchors = null)
     {
         List<TimelineAction> actions = [];
 

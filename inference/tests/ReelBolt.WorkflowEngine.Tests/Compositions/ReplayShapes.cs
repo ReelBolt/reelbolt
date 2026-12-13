@@ -40,7 +40,7 @@ internal static class ReplayShapes
             AgentDefinition = definition,
             AgentInputContextMode = mode,
             VideoAnalyzeConfigJson = analyze,
-            VideoCompileConfigJson = compile,
+            PlanConfigJson = compile,
             EditRoomConfigJson = editRoom,
             VoiceoverConfigJson = voiceover,
             VideoGenerateConfigJson = generate,
@@ -71,16 +71,23 @@ internal static class ReplayShapes
     ];
 
     /// <summary>A template's steps as the provisioning service would create them (agent types and configs).</summary>
-    public static List<WorkflowStep> FromTemplate(string key)
+    public static List<WorkflowStep> FromTemplate(string key) =>
+        FromTemplate(WorkflowTemplateCatalog.GetByKey(key) ?? throw new ArgumentException($"No template {key}"));
+
+    /// <summary>A stored workflow made from <paramref name="key"/> before templates authored their renders.</summary>
+    public static List<WorkflowStep> FromLegacyTemplate(string key) =>
+        FromTemplate(RecipeSteps.LegacyByKey(key) ?? throw new ArgumentException($"No template {key}"));
+
+    private static List<WorkflowStep> FromTemplate(WorkflowTemplateDefinition template)
     {
-        WorkflowTemplateDefinition template = WorkflowTemplateCatalog.GetByKey(key)
-            ?? throw new ArgumentException($"No template {key}");
         return [.. template.Steps.Select((d, i) =>
         {
             WorkflowStep step = Step(i + 1, d.AgentType, d.StepType, d.AgentInputContextMode,
-                d.VideoAnalyzeConfigJson, d.VideoCompileConfigJson, d.EditRoomConfigJson, d.VoiceoverConfigJson,
+                d.VideoAnalyzeConfigJson, d.PlanConfigJson, d.EditRoomConfigJson, d.VoiceoverConfigJson,
                 d.VideoGenerateConfigJson, d.LoopTargetStepOrder, d.Label);
             step.ExtractConfigJson = d.ExtractConfigJson;
+            step.TimelineRenderConfigJson = d.TimelineRenderConfigJson;
+            step.InputMappingJson = d.InputMappingJson;
             step.GraphicsRoomConfigJson = d.GraphicsRoomConfigJson;
             step.ColorGradeRoomConfigJson = d.ColorGradeRoomConfigJson;
             step.ConditionExpression = d.ConditionExpression;
@@ -108,7 +115,8 @@ internal static class ReplayShapes
             step.StepOrder += 1;
             if (step.LoopTargetStepOrder is int target)
                 step.LoopTargetStepOrder = target + 1;
-            step.VideoCompileConfigJson = Shift(step.VideoCompileConfigJson);
+            step.PlanConfigJson = Shift(step.PlanConfigJson);
+            step.TimelineRenderConfigJson = StepRenumbering.ShiftJson(step.TimelineRenderConfigJson, 1, 1);
             step.EditRoomConfigJson = Shift(step.EditRoomConfigJson);
             step.GraphicsRoomConfigJson = Shift(step.GraphicsRoomConfigJson);
             step.ColorGradeRoomConfigJson = Shift(step.ColorGradeRoomConfigJson);

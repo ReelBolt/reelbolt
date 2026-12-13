@@ -7,11 +7,11 @@ using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
-using ResolvedSpan = VideoCompileStepExecutor.ResolvedSpan;
+using ResolvedSpan = ResolvedSpan;
 
 /// <summary>
 /// Tests for <see cref="OutputTimeline"/> — in particular that it produces IDENTICAL results to
-/// the pre-Cut-transitions <c>VideoCompileStepExecutor.MapSourceToOutputSec</c>/
+/// the pre-Cut-transitions <c>RunTimelinePlanner.MapSourceToOutputSec</c>/
 /// <c>MapSourceWindowToOutput</c> static methods when every seam is a
 /// <see cref="SeamTreatment.HardCut"/> (zero overlap), and that a real crossfade overlap shifts a
 /// following span's placement backward without shortening its own presented duration. See
@@ -53,7 +53,7 @@ public class OutputTimelineTests
         OutputTimeline timeline = OutputTimeline.Build(spans, AllHardCut(2));
 
         timeline.MapToOutputSec(sourceSec).Should().Be(expected);
-        timeline.MapToOutputSec(sourceSec).Should().Be(VideoCompileStepExecutor.MapSourceToOutputSec(spans, sourceSec));
+        timeline.MapToOutputSec(sourceSec).Should().Be(RunTimelinePlanner.MapSourceToOutputSec(spans, sourceSec));
     }
 
     [Theory]
@@ -65,7 +65,7 @@ public class OutputTimelineTests
         OutputTimeline timeline = OutputTimeline.Build(spans, AllHardCut(2));
 
         timeline.MapToOutputSec(sourceSec).Should().BeNull();
-        VideoCompileStepExecutor.MapSourceToOutputSec(spans, sourceSec).Should().BeNull();
+        RunTimelinePlanner.MapSourceToOutputSec(spans, sourceSec).Should().BeNull();
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public class OutputTimelineTests
         OutputTimeline timeline = OutputTimeline.Build(spans, AllHardCut(2));
 
         (double Start, double End)? actual = timeline.MapWindowToOutput(22.0, 27.0);
-        (double Start, double End)? expected = VideoCompileStepExecutor.MapSourceWindowToOutput(spans, 22.0, 27.0);
+        (double Start, double End)? expected = RunTimelinePlanner.MapSourceWindowToOutput(spans, 22.0, 27.0);
 
         actual.Should().Be(expected);
         actual!.Value.Start.Should().Be(12.0);

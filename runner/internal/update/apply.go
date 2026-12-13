@@ -130,6 +130,10 @@ type Outcome struct {
 	Backup string
 	// Reason is the one-line explanation.
 	Reason string
+	// AuthenticodeSkipped is true when this build is linked to skip the
+	// Authenticode check and the artifact was applied without it. The manifest
+	// signature and the SHA-256 were still verified.
+	AuthenticodeSkipped bool
 }
 
 // Updater performs the whole sequence: check, download, verify, apply.
@@ -313,7 +317,10 @@ func (u *Updater) Apply(ctx context.Context, staged string, d Decision) (Outcome
 	if err := VerifyArtifactFile(staged, a); err != nil {
 		return out, err
 	}
-	if err := u.verifyPlatformSignature(staged, a); err != nil {
+	if u.authenticodeSkippedFor(a) {
+		out.AuthenticodeSkipped = true
+		u.logAuthenticodeSkipped(a)
+	} else if err := u.verifyPlatformSignature(staged, a); err != nil {
 		return out, err
 	}
 	switch a.Format {

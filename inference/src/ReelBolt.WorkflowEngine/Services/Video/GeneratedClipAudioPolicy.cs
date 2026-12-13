@@ -7,10 +7,11 @@ namespace ReelBolt.WorkflowEngine.Services.Video;
 /// <summary>The outcome of <see cref="GeneratedClipAudioPolicy.ApplyToSources"/>.</summary>
 /// <param name="AmbienceSources">Source indices whose sound plays but is not dialogue for ducking.</param>
 /// <param name="Node">Per generated source <c>{sourceIndex, audio}</c>; null when the compile has no generated source with sound.</param>
-public sealed record GeneratedPlateAudio(IReadOnlySet<int> AmbienceSources, JsonArray? Node);
+/// <param name="MutedSources">Source indices whose own sound <c>Mute</c> dropped.</param>
+public sealed record GeneratedPlateAudio(IReadOnlySet<int> AmbienceSources, JsonArray? Node, IReadOnlySet<int> MutedSources);
 
 /// <summary>
-/// <c>VideoCompileStepConfig.GeneratedClipAudio</c>: whether a generated plate's own sound plays as
+/// <c>RunTimelineStepConfig.GeneratedClipAudio</c>: whether a generated plate's own sound plays as
 /// dialogue (<c>Auto</c>, today), as ambience that does not duck the music (<c>Keep</c>), or not at
 /// all (<c>Mute</c>) — and the per-clip report of which it was. <b>Pure.</b>
 /// </summary>
@@ -37,6 +38,7 @@ public static class GeneratedClipAudioPolicy
         IDictionary<int, bool> sourceHasAudio)
     {
         var ambience = new HashSet<int>();
+        var muted = new HashSet<int>();
         var node = new JsonArray();
         foreach (int index in usedSourceIndices)
         {
@@ -46,14 +48,17 @@ public static class GeneratedClipAudioPolicy
 
             string treatment = Treatment(mode, true);
             if (mode == GeneratedAudioMode.Mute)
+            {
                 sourceHasAudio[index] = false;
+                muted.Add(index);
+            }
             else if (mode == GeneratedAudioMode.Keep)
                 ambience.Add(index);
 
             node.Add(new JsonObject { ["sourceIndex"] = index, ["audio"] = treatment });
         }
 
-        return new GeneratedPlateAudio(ambience, node.Count > 0 ? node : null);
+        return new GeneratedPlateAudio(ambience, node.Count > 0 ? node : null, muted);
     }
 
     /// <summary>
@@ -76,14 +81,14 @@ public static class GeneratedClipAudioPolicy
     /// silence) and adds a per-clip <c>clips</c> report to the generated-clips node. Cutaways are
     /// picture only, always. Returns <paramref name="plan"/> itself when nothing is placed.
     /// </summary>
-    internal static VideoCompileStepExecutor.GeneratedClipsPlan ApplyToPlacedClips(
-        VideoCompileStepExecutor.GeneratedClipsPlan plan, GeneratedAudioMode mode)
+    internal static RunTimelinePlanner.GeneratedClipsPlan ApplyToPlacedClips(
+        RunTimelinePlanner.GeneratedClipsPlan plan, GeneratedAudioMode mode)
     {
         if (!plan.Any || plan.Node is null)
             return plan;
 
         var clips = new JsonArray();
-        JsonObject Entry(VideoCompileStepExecutor.ResolvedGeneratedClip c) => new()
+        JsonObject Entry(RunTimelinePlanner.ResolvedGeneratedClip c) => new()
         {
             ["clipId"] = c.ClipId,
             ["purpose"] = c.Purpose,

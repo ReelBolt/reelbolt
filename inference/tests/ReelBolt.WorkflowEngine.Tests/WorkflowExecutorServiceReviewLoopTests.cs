@@ -136,11 +136,11 @@ public class WorkflowExecutorServiceReviewLoopTests
         Guid executionId = Guid.NewGuid();
 
         AgentDefinition analyzeAgent = new()
-        { Id = Guid.NewGuid(), Name = "Analyze", AgentType = AgentType.VideoTransform, SystemPrompt = "" };
+        { Id = Guid.NewGuid(), Name = "Analyze", AgentType = AgentType.VideoTransform, IsBuiltIn = true, SystemPrompt = "" };
         AgentDefinition storyEditorAgent = new()
         { Id = Guid.NewGuid(), Name = "StoryEditor", AgentType = AgentType.VideoStoryEditor, SystemPrompt = "" };
         AgentDefinition compileAgent = new()
-        { Id = Guid.NewGuid(), Name = "Compile", AgentType = AgentType.VideoTransform, SystemPrompt = "" };
+        { Id = Guid.NewGuid(), Name = "Compile", AgentType = AgentType.VideoTransform, IsBuiltIn = true, SystemPrompt = "" };
         AgentDefinition reviewAgent = new()
         { Id = Guid.NewGuid(), Name = "Review", AgentType = AgentType.VideoReviewAgent, SystemPrompt = "" };
 
@@ -218,7 +218,7 @@ public class WorkflowExecutorServiceReviewLoopTests
             scopeFactory: scopeFactory,
             eventPublisher: new NoOpEventPublisher(),
             logger: NullLogger<WorkflowExecutorService>.Instance,
-            executors: executors,
+            executors: [.. executors, .. ConvertedFilmStubs.ForTheStepsTheEngineAddsAroundAFilmStep(executors)],
             rabbitHelper: new RabbitMqHelper(new ConfigurationBuilder().Build()),
             hardeningOptions: Options.Create(new WorkflowHardeningOptions()),
                 cancellationRegistry: new ReelBolt.WorkflowEngine.Execution.ExecutionCancellationRegistry());
@@ -315,7 +315,7 @@ public class WorkflowExecutorServiceReviewLoopTests
     [Fact]
     public async Task ReviewLoop_stops_at_its_MaxIterations_even_when_a_step_inside_the_loop_drops_the_count()
     {
-        // Observed live: a narrated workflow (… → NarrationWriter → Voiceover → VideoCompile →
+        // Observed live: a narrated workflow (… → NarrationWriter → Voiceover → the render plan →
         // ReviewLoop MaxIterations 2) went round ~35 times. The Voiceover step returned
         // NewIterationCount 0 and the runner took it, so every pass restarted the count.
         var options = new DbContextOptionsBuilder<WorkflowEngineDbContext>()
@@ -324,7 +324,7 @@ public class WorkflowExecutorServiceReviewLoopTests
         using var db = new WorkflowEngineDbContext(options);
         Guid projectId = Guid.NewGuid(), workflowDefId = Guid.NewGuid(), executionId = Guid.NewGuid();
 
-        AgentDefinition plain = new() { Id = Guid.NewGuid(), Name = "Plain", AgentType = AgentType.VideoTransform, SystemPrompt = "" };
+        AgentDefinition plain = new() { Id = Guid.NewGuid(), Name = "Plain", AgentType = AgentType.VideoTransform, IsBuiltIn = true, SystemPrompt = "" };
         AgentDefinition writer = new() { Id = Guid.NewGuid(), Name = "Writer", AgentType = AgentType.NarrationWriter, SystemPrompt = "" };
         AgentDefinition reviewer = new() { Id = Guid.NewGuid(), Name = "Review", AgentType = AgentType.VideoReviewAgent, SystemPrompt = "" };
         var steps = new List<WorkflowStep>
@@ -356,7 +356,7 @@ public class WorkflowExecutorServiceReviewLoopTests
             scopeFactory: new FakeScopeFactory(db),
             eventPublisher: new NoOpEventPublisher(),
             logger: NullLogger<WorkflowExecutorService>.Instance,
-            executors: [new FixedOutputExecutor(StepType.VideoAnalyze, AnalysisView), agent, new ForgetfulExecutor(), new NeverPassingReviewExecutor()],
+            executors: [new FixedOutputExecutor(StepType.VideoAnalyze, AnalysisView), agent, new ForgetfulExecutor(), new NeverPassingReviewExecutor(), .. ConvertedFilmStubs.ForTheStepsTheEngineAddsAroundAFilmStep([new ForgetfulExecutor()])],
             rabbitHelper: new RabbitMqHelper(new ConfigurationBuilder().Build()),
             hardeningOptions: Options.Create(new WorkflowHardeningOptions()),
             cancellationRegistry: new ReelBolt.WorkflowEngine.Execution.ExecutionCancellationRegistry());
@@ -388,7 +388,7 @@ public class WorkflowExecutorServiceReviewLoopTests
         var options = new DbContextOptionsBuilder<WorkflowEngineDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
         var db = new WorkflowEngineDbContext(options);
         Guid projectId = Guid.NewGuid(), workflowDefId = Guid.NewGuid(), executionId = Guid.NewGuid();
-        AgentDefinition a1 = new() { Id = Guid.NewGuid(), Name = "A", AgentType = AgentType.VideoTransform, SystemPrompt = "" };
+        AgentDefinition a1 = new() { Id = Guid.NewGuid(), Name = "A", AgentType = AgentType.VideoTransform, IsBuiltIn = true, SystemPrompt = "" };
         AgentDefinition a2 = new() { Id = Guid.NewGuid(), Name = "R", AgentType = AgentType.VideoReviewAgent, SystemPrompt = "" };
         WorkflowStep s1 = new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.VideoAnalyze, AgentDefinitionId = a1.Id, AgentDefinition = a1 };
         WorkflowStep s2 = new()
@@ -505,7 +505,7 @@ public class WorkflowExecutorServiceReviewLoopTests
         var options = new DbContextOptionsBuilder<WorkflowEngineDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
         var db = new WorkflowEngineDbContext(options);
         Guid projectId = Guid.NewGuid(), workflowDefId = Guid.NewGuid(), executionId = Guid.NewGuid();
-        AgentDefinition a1 = new() { Id = Guid.NewGuid(), Name = "A", AgentType = AgentType.VideoTransform, SystemPrompt = "" };
+        AgentDefinition a1 = new() { Id = Guid.NewGuid(), Name = "A", AgentType = AgentType.VideoTransform, IsBuiltIn = true, SystemPrompt = "" };
         AgentDefinition a2 = new() { Id = Guid.NewGuid(), Name = "R", AgentType = AgentType.VideoReviewAgent, SystemPrompt = "" };
         WorkflowStep s1 = new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.VideoCompile, AgentDefinitionId = a1.Id, AgentDefinition = a1 };
         WorkflowStep s2 = new()
@@ -537,7 +537,7 @@ public class WorkflowExecutorServiceReviewLoopTests
             scopeFactory: new FakeScopeFactory(db),
             eventPublisher: new NoOpEventPublisher(),
             logger: NullLogger<WorkflowExecutorService>.Instance,
-            executors: [new FixedOutputExecutor(StepType.VideoCompile, compileOutput), new ExhaustedReviewExecutor(reviewScore)],
+            executors: [new FixedOutputExecutor(StepType.VideoCompile, compileOutput), new ExhaustedReviewExecutor(reviewScore), .. ConvertedFilmStubs.ForTheStepsTheEngineAddsAroundAFilmStep([new FixedOutputExecutor(StepType.VideoCompile, compileOutput)])],
             rabbitHelper: new RabbitMqHelper(new ConfigurationBuilder().Build()),
             hardeningOptions: Options.Create(new WorkflowHardeningOptions()),
             cancellationRegistry: new ExecutionCancellationRegistry());
@@ -555,7 +555,7 @@ public class WorkflowExecutorServiceReviewLoopTests
         ExecutionAttention? attention = ExecutionAttention.TryParse(run.AttentionJson);
         attention.Should().NotBeNull();
         attention!.Reason.Should().Be(ExecutionAttention.NarrationIncompleteReason);
-        attention.StepOrder.Should().Be(1, "the VideoCompile step that produced the voiceover node");
+        attention.StepOrder.Should().Be(2, "the render plan step that produced the voiceover node, after the run timeline step the engine adds ahead of it");
         attention.Message.Should().Be(
             "Only 2 of 4 narration lines were spoken in the film. 1 of them was re-anchored to a nearby kept clip. "
             + "The film is ready but the narration is incomplete.");
@@ -591,14 +591,16 @@ public class WorkflowExecutorServiceReviewLoopTests
     private const string CompileOutputWithAllTheNarration =
         """{"status":"completed","voiceover":{"applied":true,"lineCount":4,"appliedLineCount":4}}""";
 
-    private sealed class PerStepOutputExecutor(StepType stepType, IReadOnlyDictionary<int, string> outputByStepOrder) : IStepExecutor
+    private sealed class PerStepOutputExecutor(StepType stepType, IReadOnlyList<string> outputsInCallOrder) : IStepExecutor
     {
+        private int _calls;
+
         public StepType StepType => stepType;
 
         public Task<StepExecutionResult> ExecuteAsync(StepExecutionContext context) =>
             Task.FromResult(new StepExecutionResult
             {
-                Output = outputByStepOrder[context.Step.StepOrder],
+                Output = outputsInCallOrder[_calls++],
                 NextStepIndex = context.CurrentStepIndex + 1,
                 NewIterationCount = context.IterationCount,
                 Status = StepStatus.Completed
@@ -606,7 +608,7 @@ public class WorkflowExecutorServiceReviewLoopTests
     }
 
     /// <summary>
-    /// A workflow with TWO VideoCompile steps (1 and 3) around a passing ReviewLoop (2), so history
+    /// A workflow with TWO the render plan steps (1 and 3) around a passing ReviewLoop (2), so history
     /// holds both compile outputs in completion order — exactly the shape a second compile or an
     /// earlier attempt leaves behind.
     /// </summary>
@@ -616,7 +618,7 @@ public class WorkflowExecutorServiceReviewLoopTests
         var options = new DbContextOptionsBuilder<WorkflowEngineDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
         var db = new WorkflowEngineDbContext(options);
         Guid projectId = Guid.NewGuid(), workflowDefId = Guid.NewGuid(), executionId = Guid.NewGuid();
-        AgentDefinition a1 = new() { Id = Guid.NewGuid(), Name = "A", AgentType = AgentType.VideoTransform, SystemPrompt = "" };
+        AgentDefinition a1 = new() { Id = Guid.NewGuid(), Name = "A", AgentType = AgentType.VideoTransform, IsBuiltIn = true, SystemPrompt = "" };
         AgentDefinition a2 = new() { Id = Guid.NewGuid(), Name = "R", AgentType = AgentType.VideoReviewAgent, SystemPrompt = "" };
         WorkflowStep s1 = new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.VideoCompile, AgentDefinitionId = a1.Id, AgentDefinition = a1 };
         WorkflowStep s2 = new()
@@ -651,12 +653,11 @@ public class WorkflowExecutorServiceReviewLoopTests
             logger: NullLogger<WorkflowExecutorService>.Instance,
             executors:
             [
-                new PerStepOutputExecutor(StepType.VideoCompile, new Dictionary<int, string>
-                {
-                    [1] = firstCompileOutput,
-                    [3] = secondCompileOutput
-                }),
-                new ExhaustedReviewExecutor(reviewScore)
+                new ExhaustedReviewExecutor(reviewScore),
+                .. ConvertedFilmStubs.ForTheStepsTheEngineAddsAroundAFilmStep(
+                [
+                    new PerStepOutputExecutor(StepType.VideoCompile, [firstCompileOutput, secondCompileOutput])
+                ])
             ],
             rabbitHelper: new RabbitMqHelper(new ConfigurationBuilder().Build()),
             hardeningOptions: Options.Create(new WorkflowHardeningOptions()),
@@ -691,7 +692,7 @@ public class WorkflowExecutorServiceReviewLoopTests
         ExecutionAttention? attention = ExecutionAttention.TryParse(run.AttentionJson);
         attention.Should().NotBeNull();
         attention!.Reason.Should().Be(ExecutionAttention.NarrationIncompleteReason);
-        attention.StepOrder.Should().Be(3, "the counts come from the NEWEST compile, not an earlier one");
+        attention.StepOrder.Should().Be(6, "the counts come from the NEWEST compile, not an earlier one, after the steps the engine adds around each film step");
         attention.Message.Should().Contain("Only 2 of 4 narration lines were spoken");
     }
 }

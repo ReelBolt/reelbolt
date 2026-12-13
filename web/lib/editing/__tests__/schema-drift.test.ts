@@ -2,7 +2,7 @@
 /**
  * Schema-drift guard for the mirrored EditTimeline v2 contract.
  *
- * `inference/src/ReelBolt.Shared/Editing/EditTimeline.schema.json` is the authoritative
+ * `inference/src/ReelBolt.Engine.Core/Editing/EditTimeline.schema.json` is the authoritative
  * contract (committed, then amended by the `MediaClip.gainDb` and `Provenance.agentName`/
  * `providerName` commits). `web/lib/editing/types.ts` is a hand-written TypeScript mirror of
  * it, and the only way a hand-written mirror stays honest is an executable assertion against
@@ -30,7 +30,7 @@ import { framesToTimecode, timecodeToFrames } from '../time';
 // ─────────────────────────────────────────────────────────────────────────────
 
 const SCHEMA_PATH = fileURLToPath(
-  new URL('../../../../inference/src/ReelBolt.Shared/Editing/EditTimeline.schema.json', import.meta.url),
+  new URL('../../../../inference/src/ReelBolt.Engine.Core/Editing/EditTimeline.schema.json', import.meta.url),
 );
 
 /** The subset of JSON Schema this guard reads. */
@@ -325,7 +325,7 @@ const errorsFor = (data: unknown) => {
 
 describe('EditTimeline schema drift', () => {
   it('resolves the schema relatively, not from process.cwd()', () => {
-    expect(SCHEMA_PATH.endsWith('inference/src/ReelBolt.Shared/Editing/EditTimeline.schema.json')).toBe(true);
+    expect(SCHEMA_PATH.endsWith('inference/src/ReelBolt.Engine.Core/Editing/EditTimeline.schema.json')).toBe(true);
     expect(SCHEMA_PATH.startsWith('/')).toBe(true);
     expect(schema.$defs.EditTimelineSettings).toBeDefined();
     expect(schema.$defs.Item).toBeDefined();

@@ -149,7 +149,7 @@ public static class ComputeFailureCodes
 /// </summary>
 /// <param name="ExecutionId">The workflow execution the work belongs to. The session gate is keyed on it.</param>
 /// <param name="OrganizationId">The execution's organization; <see cref="Guid.Empty"/> for a pre-tenancy row.</param>
-/// <param name="JobType">Which protocol job type the work maps to (<c>remotion.workspace-session</c>, <c>video.compile</c>, <c>video.analyze.extract</c>).</param>
+/// <param name="JobType">Which protocol job type the work maps to (<c>remotion.workspace-session</c>, <c>media.process</c>, <c>video.analyze.extract</c>).</param>
 /// <param name="StepId">The workflow step, when the work is per-step. Null for an execution-scoped session.</param>
 /// <param name="StepType">The step's type as a string, for logs only.</param>
 /// <param name="Iteration">The loop iteration this job belongs to; part of the idempotency key.</param>
@@ -256,8 +256,11 @@ public static class ComputeJobTypes
     /// <summary>Interactive, long-lived, one per workflow execution. Requires a verified container runtime.</summary>
     public const string RemotionWorkspaceSession = "remotion.workspace-session";
 
-    /// <summary>One VideoCompile step.</summary>
-    public const string VideoCompile = "video.compile";
+    /// <summary>One media processing job (render, enhance, extract a frame).</summary>
+    public const string MediaProcess = "media.process";
+
+    /// <summary>The name the media job had before it was renamed; accepted on input and never advertised.</summary>
+    public const string LegacyMediaProcess = "video.compile";
 
     /// <summary>The extraction phase of one VideoAnalyze step.</summary>
     public const string VideoAnalyzeExtract = "video.analyze.extract";
@@ -266,20 +269,30 @@ public static class ComputeJobTypes
     public static string ToWire(RunnerJobType jobType) => jobType switch
     {
         RunnerJobType.RemotionWorkspaceSession => RemotionWorkspaceSession,
-        RunnerJobType.VideoCompile => VideoCompile,
+        RunnerJobType.MediaProcess => MediaProcess,
         RunnerJobType.VideoAnalyzeExtract => VideoAnalyzeExtract,
         _ => throw new ArgumentOutOfRangeException(nameof(jobType), jobType, "unknown runner job type")
     };
 
+    /// <summary>The name a job is created under at the gateway: the deployed media name, which gateways and runners of every release accept, while <see cref="ToWire"/> stays the current one.</summary>
+    public static string ToDeployedWire(RunnerJobType jobType) => jobType == RunnerJobType.MediaProcess ? LegacyMediaProcess : ToWire(jobType);
+
     /// <summary>The persisted job type for a wire name, or null when the gateway sent one this build does not know (open sets: an unknown value is an unknown case, never a parse error).</summary>
-    public static RunnerJobType? TryParseWire(string? wire) => wire?.Trim() switch
+    public static RunnerJobType? TryParseWire(string? wire) => wire is null ? null : Canonical(wire) switch
     {
         RemotionWorkspaceSession => RunnerJobType.RemotionWorkspaceSession,
-        VideoCompile => RunnerJobType.VideoCompile,
+        MediaProcess or LegacyMediaProcess => RunnerJobType.MediaProcess,
         VideoAnalyzeExtract => RunnerJobType.VideoAnalyzeExtract,
         _ => null
     };
 
+    /// <summary>The advertised wire name: the legacy media name becomes the current one, anything else is unchanged.</summary>
+    public static string Canonical(string wire)
+    {
+        string trimmed = wire.Trim();
+        return trimmed == LegacyMediaProcess ? MediaProcess : trimmed;
+    }
+
     /// <summary>Every v1 job type, for tests and drift guards.</summary>
-    public static IReadOnlyList<string> All { get; } = [RemotionWorkspaceSession, VideoCompile, VideoAnalyzeExtract];
+    public static IReadOnlyList<string> All { get; } = [RemotionWorkspaceSession, MediaProcess, VideoAnalyzeExtract];
 }

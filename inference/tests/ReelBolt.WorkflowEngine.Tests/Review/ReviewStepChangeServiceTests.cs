@@ -114,7 +114,7 @@ public class ReviewStepChangeServiceTests
 
     private sealed record Setup(WorkflowEngineDbContext Db, Guid ExecutionId, WorkflowStep Voiceover, WorkflowStep Compile, WorkflowStep Review);
 
-    /// <summary>Voiceover(1) -> VideoCompile(2, loop target) -> ReviewLoop(3, adjustments on).</summary>
+    /// <summary>Voiceover(1) -> the render plan(2, loop target) -> ReviewLoop(3, adjustments on).</summary>
     private static async Task<Setup> SeedAsync(Guid? organizationId = null)
     {
         DbContextOptions<WorkflowEngineDbContext> options = new DbContextOptionsBuilder<WorkflowEngineDbContext>()
@@ -124,7 +124,7 @@ public class ReviewStepChangeServiceTests
         Guid projectId = Guid.NewGuid();
         Guid definitionId = Guid.NewGuid();
         Guid executionId = Guid.NewGuid();
-        AgentDefinition transform = new() { Id = Guid.NewGuid(), Name = "Transform", AgentType = AgentType.VideoTransform, SystemPrompt = "" };
+        AgentDefinition transform = new() { Id = Guid.NewGuid(), Name = "Transform", AgentType = AgentType.VideoTransform, IsBuiltIn = true, SystemPrompt = "" };
         AgentDefinition reviewer = new() { Id = Guid.NewGuid(), Name = "Review", AgentType = AgentType.VideoReviewAgent, SystemPrompt = "" };
         WorkflowStep S(int order, StepType type, AgentDefinition agent) => new()
         {
@@ -144,7 +144,7 @@ public class ReviewStepChangeServiceTests
             MaxBytes: 2_000_000,
             NarrationFitPolicy: NarrationFitPolicy.Report), VoiceoverStepConfig.JsonOptions);
         WorkflowStep compile = S(2, StepType.VideoCompile, transform);
-        compile.VideoCompileConfigJson = """{"version":1}""";
+        compile.PlanConfigJson = """{"version":1}""";
         WorkflowStep review = S(3, StepType.ReviewLoop, reviewer);
         review.LoopTargetStepOrder = 2;
         review.MaxIterations = 3;
@@ -170,7 +170,7 @@ public class ReviewStepChangeServiceTests
         scopeFactory: new FakeScopeFactory(db),
         eventPublisher: new NoOpPublisher(),
         logger: NullLogger<WorkflowExecutorService>.Instance,
-        executors: executors,
+        executors: [.. executors, .. ConvertedFilmStubs.ForTheStepsTheEngineAddsAroundAFilmStep(executors)],
         rabbitHelper: new RabbitMqHelper(new ConfigurationBuilder().Build()),
         hardeningOptions: Options.Create(new WorkflowHardeningOptions()),
         cancellationRegistry: new ExecutionCancellationRegistry(),
@@ -232,7 +232,7 @@ public class ReviewStepChangeServiceTests
             .SingleAsync();
         JsonNode rerun = JsonNode.Parse(lastReview.Output)![ReviewAdjustmentReport.RerunChargesNodeName]!;
         rerun["steps"]!.AsArray().Select(s => (s!["stepOrder"]!.GetValue<int>(), s["outcome"]!.GetValue<string>()))
-            .Should().Equal((1, "changed"), (2, "rerun"));
+            .Should().Equal((1, "changed"), (2, "rerun"), (3, "rerun"), (4, "rerun"));
     }
 
     private static Mock<ICreditGate> Gate(Func<int, bool> allow, List<Guid> reservedFor, long chargeMillis = 1_000)
@@ -274,8 +274,8 @@ public class ReviewStepChangeServiceTests
         voice.Calls.Should().Be(2, "the paid narration step is re-entered by the review's change");
         List<WorkflowStepResult> rows = await db.WorkflowStepResults.AsNoTracking()
             .Where(r => r.WorkflowExecutionId == run.ExecutionId).ToListAsync();
-        rows.Should().HaveCount(6, "two passes of three steps");
-        reservedFor.Should().OnlyHaveUniqueItems().And.HaveCount(6, "one hold per step result, re-run steps included");
+        rows.Should().HaveCount(10, "two passes of five steps: the narration, the run timeline, the compile, the render and the review");
+        reservedFor.Should().OnlyHaveUniqueItems().And.HaveCount(10, "one hold per step result, re-run steps included");
         reservedFor.Should().BeEquivalentTo(rows.Select(r => r.Id));
         rows.Should().OnlyContain(r => r.CreditsChargedMillis == 1_000, "each step result is charged once, normally");
 
@@ -287,8 +287,8 @@ public class ReviewStepChangeServiceTests
 
         WorkflowStepResult secondReview = rows.Single(r => r.Output.Contains(ReviewAdjustmentReport.RerunChargesNodeName));
         JsonNode rerun = JsonNode.Parse(secondReview.Output)![ReviewAdjustmentReport.RerunChargesNodeName]!;
-        rerun["steps"]!.AsArray().Select(s => s!["creditsCharged"]!.GetValue<double>()).Should().Equal(1.0, 1.0);
-        rerun["creditsCharged"]!.GetValue<double>().Should().Be(2.0);
+        rerun["steps"]!.AsArray().Select(s => s!["creditsCharged"]!.GetValue<double>()).Should().Equal(1.0, 1.0, 1.0, 1.0);
+        rerun["creditsCharged"]!.GetValue<double>().Should().Be(4.0);
     }
 
     [Fact]
@@ -297,8 +297,7 @@ public class ReviewStepChangeServiceTests
         Setup run = await SeedAsync(Guid.NewGuid());
         using WorkflowEngineDbContext db = run.Db;
         List<Guid> reservedFor = [];
-        // The first pass (three steps) is affordable; the re-run's first hold is refused.
-        Mock<ICreditGate> gate = Gate(call => call <= 3, reservedFor);
+        Mock<ICreditGate> gate = Gate(call => call <= 5, reservedFor);
         Counting voice = new(StepType.Voiceover, """{"view":{"lines":[{"id":"vo2","status":"ok","text":"b"}]},"meta":{}}""");
         Counting compiler = new(StepType.VideoCompile, """{"status":"completed","pass":1}""");
 
@@ -379,8 +378,7 @@ public class ReviewStepChangeServiceTests
         Setup run = await SeedAsync(Guid.NewGuid());
         using WorkflowEngineDbContext db = run.Db;
         List<Guid> reservedFor = [];
-        // The first pass (three steps) and the re-made narration are affordable; the next hold is refused.
-        Mock<ICreditGate> gate = Gate(call => call <= 4, reservedFor);
+        Mock<ICreditGate> gate = Gate(call => call <= 6, reservedFor);
         Counting voice = new(StepType.Voiceover, """{"view":{"lines":[{"id":"vo2","status":"ok","text":"b"}]},"meta":{}}""");
         Counting compiler = new(StepType.VideoCompile, """{"status":"completed","pass":1}""");
 
@@ -389,9 +387,9 @@ public class ReviewStepChangeServiceTests
 
         List<WorkflowStepResult> rows = await db.WorkflowStepResults.AsNoTracking()
             .Where(r => r.WorkflowExecutionId == run.ExecutionId).OrderBy(r => r.ExecutedAt).ToListAsync();
-        rows.Should().HaveCount(5, "the first pass, the re-made narration and the refused compile");
-        rows.Take(3).Should().OnlyContain(r => r.SupersededAt == null, "the best pass stays the newest");
-        rows.Skip(3).Should().OnlyContain(r => r.SupersededAt != null, "what the stopped re-run made is set aside");
+        rows.Should().HaveCount(7, "the first pass, the re-made narration and the refused run timeline step");
+        rows.Take(5).Should().OnlyContain(r => r.SupersededAt == null, "the best pass stays the newest");
+        rows.Skip(5).Should().OnlyContain(r => r.SupersededAt != null, "what the stopped re-run made is set aside");
     }
 
     [Fact]
@@ -403,7 +401,7 @@ public class ReviewStepChangeServiceTests
         review.ReviewLoopConfigJson = null;
         await db.SaveChangesAsync();
         List<Guid> reservedFor = [];
-        Mock<ICreditGate> gate = Gate(call => call <= 3, reservedFor);
+        Mock<ICreditGate> gate = Gate(call => call <= 5, reservedFor);
         Counting voice = new(StepType.Voiceover, """{"view":{"lines":[]},"meta":{}}""");
         Counting compiler = new(StepType.VideoCompile, """{"status":"completed"}""");
 

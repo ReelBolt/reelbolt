@@ -5,7 +5,7 @@ namespace ReelBolt.WorkflowEngine.Services.Compute;
 /// <summary>
 /// D11: the media session op names, in one place. They are the second group of
 /// <c>docs/runner-protocol.md</c> §"Media session ops and argv validation" — valid in a
-/// <c>video.compile</c> or <c>video.analyze.extract</c> session, and refused with
+/// <c>media.process</c> or <c>video.analyze.extract</c> session, and refused with
 /// <c>unsupported_op</c> in a Remotion workspace session (and vice versa:
 /// <c>pkg/agent/media</c> refuses every workspace op).
 /// <para>
@@ -128,7 +128,7 @@ public sealed record RunnerSessionOpResult(
 /// the workspace both degrade on.
 /// </para>
 /// </summary>
-public sealed class RunnerSessionOpException : InvalidOperationException
+public sealed class RunnerSessionOpException : InvalidOperationException, ReelBolt.WorkflowEngine.Services.Video.ICodedException
 {
     public RunnerSessionOpException(
         string code,

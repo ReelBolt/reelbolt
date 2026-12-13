@@ -37,7 +37,8 @@ public static class MarketplaceStepPublishability
         StepType.Parallel => Share(null),
         StepType.Extract => Share(typeof(ExtractStepConfig)),
         StepType.VideoAnalyze => Share(typeof(VideoAnalyzeStepConfig)),
-        StepType.VideoCompile => Share(typeof(VideoCompileStepConfig)),
+        StepType.VideoCompile => new StepPublishability.NotShareable(
+            StepTypeNotShareable, "The compile step is retired: share the render plan step and its render instead."),
         StepType.EditRoom => Share(typeof(EditRoomStepConfig)),
         StepType.GraphicsRoom => Share(typeof(GraphicsRoomStepConfig)),
         StepType.Team => Share(typeof(ReelBolt.Shared.Workflows.Team.TeamStepConfig)),
@@ -50,8 +51,7 @@ public static class MarketplaceStepPublishability
         StepType.DesignGraphic => new StepPublishability.NotShareable(
             StepTypeNotShareable, "A graphic-design step belongs to a picture document's own system workflow and cannot be shared."),
         StepType.DailiesRoom => Share(typeof(DailiesRoomStepConfig)),
-        StepType.TimelineRender => new StepPublishability.NotShareable(
-            StepTypeNotShareable, "A timeline render step points at one of your editor timelines, which cannot be shared."),
+        StepType.TimelineRender => Share(typeof(TimelineRenderStepConfig)),
         StepType.DesignSystem => Share(typeof(DesignSystemStepConfig)),
         StepType.ExtractFrame => Share(typeof(ExtractFrameStepConfig)),
         StepType.AudioGenerate => Share(typeof(AudioGenerateStepConfig)),
@@ -59,8 +59,9 @@ public static class MarketplaceStepPublishability
         StepType.AudioCleanup => Share(typeof(AudioCleanupStepConfig)),
         StepType.VideoEnhance => Share(typeof(VideoEnhanceStepConfig)),
         StepType.ImageGenerate => Share(typeof(ImageGenerateStepConfig)),
-        StepType.ResolveRunTimeline => new StepPublishability.NotShareable(
-            StepTypeNotShareable, "A run-timeline resolver is a hidden engine step and cannot be shared."),
+        StepType.ResolveRunTimeline => Share(typeof(RunTimelineStepConfig)),
+        StepType.TimelineChangeSet => new StepPublishability.NotShareable(
+            StepTypeNotShareable, "A timeline change-set sink is not available yet and cannot be shared."),
         _ => throw new ArgumentOutOfRangeException(nameof(stepType), stepType, "Every step type needs an explicit marketplace verdict.")
     };
 
@@ -69,7 +70,7 @@ public static class MarketplaceStepPublishability
         For(stepType) is StepPublishability.Shareable s ? s.ConfigType : null;
 
     /// <summary>Config types a step type owns but that never publish (so the drift test can tell "not shared on purpose" from "forgotten").</summary>
-    public static readonly IReadOnlyList<Type> RefusedConfigTypes = [typeof(TimelineRenderStepConfig)];
+    public static readonly IReadOnlyList<Type> RefusedConfigTypes = [];
 
     private static StepPublishability.Shareable Share(Type? configType) =>
         new(configType, configType is null ? [] : PlanFor(configType));

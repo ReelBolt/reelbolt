@@ -118,7 +118,7 @@ namespace ReelBolt.WorkflowEngine.Execution.StepExecutors;
 /// line was declared to begin. The last declared line has no successor and therefore NO window; it is
 /// reported as <see cref="NarrationFitSolver.WindowSourceNone"/> and counted in
 /// <c>unknownWindowLineCount</c> rather than being given an invented duration, and a windowless line
-/// never contributes overflow and always counts as fitting. <c>VideoCompileStepExecutor</c> measures
+/// never contributes overflow and always counts as fitting. <c>RunTimelinePlanner</c> measures
 /// something else on purpose — how much of the SHOT a line overruns once the edit has placed it, after
 /// seam overlaps — and that measurement is media's; this executor does not read it, require it, or
 /// reimplement it, and the two must not be conflated by a consumer.
@@ -174,23 +174,14 @@ namespace ReelBolt.WorkflowEngine.Execution.StepExecutors;
 /// </summary>
 public class VoiceoverStepExecutor : IStepExecutor, IChangeRequestAwareStepExecutor
 {
+    internal static string UpstreamJson(string output) => StepUpstreamJson.UpstreamJson(output);
+
     // The step config's own options are the single source shared with the save-time validator
     // (StepConfigSaveValidator.ValidateVoiceoverConfig reads a Voiceover config with the very same
     // instance), so the two can never read `kind`/`narrationWriterStepOrder` differently. The same
     // options double as this executor's upstream-OUTPUT reader: the output schemas it deserializes
     // (ScriptwriterOutput, NarrationPlanOutput) are plain camelCase records with no enums, for which
     // Web defaults are exactly right.
-    /// <summary>
-    /// An upstream agent step's output as the JSON object it carries. Agent output is stored as the
-    /// model returned it, so it can arrive wrapped in a markdown fence or with prose around it (a
-    /// styled run's narration writer once answered with a ```json block); every other consumer
-    /// extracts with <see cref="RobustJsonExtractor.ExtractLastJsonObject"/> — the same extractor
-    /// AgentStepExecutor validated the output with — and so must these. Falls back to the raw text
-    /// so a genuinely malformed answer still fails with its own parse error.
-    /// </summary>
-    internal static string UpstreamJson(string output) =>
-        RobustJsonExtractor.ExtractLastJsonObject(output ?? string.Empty) ?? output ?? string.Empty;
-
     private static readonly JsonSerializerOptions ConfigJsonOptions = VoiceoverStepConfig.JsonOptions;
 
     private static readonly JsonSerializerOptions OutputJsonOptions = new(JsonSerializerDefaults.Web);
@@ -1352,7 +1343,7 @@ public class VoiceoverStepExecutor : IStepExecutor, IChangeRequestAwareStepExecu
                         // was execution-scoped. Two independent gates, both required:
                         //   (a) the container really is a RIFF/WAVE stream, and
                         //   (b) ffprobe really can decode it to a positive duration with an audio
-                        //       codec — the same two facts VideoCompileStepExecutor re-checks
+                        //       codec — the same two facts RunTimelinePlanner re-checks
                         //       before it will mix a line, so a line that passes here is a line the
                         //       compile can actually use.
                         if (!HasRiffWaveHeader(tempPath))
@@ -1463,7 +1454,7 @@ public class VoiceoverStepExecutor : IStepExecutor, IChangeRequestAwareStepExecu
             // or failed line). Deterministic, never overlapping, and feeding BOTH the emitted
             // startSec and the declared window the fit pass reads (one assignment, so the two cannot
             // disagree). It is deliberately not a picture-fit measurement: how the narration lands
-            // against the SHOTS is measured by VideoCompileStepExecutor once the edit has placed it.
+            // against the SHOTS is measured by RunTimelinePlanner once the edit has placed it.
             //
             // A no-op for Inline and ScriptScenes, whose starts come from the config/script and whose
             // fit numbers therefore stay byte-identical.
@@ -1786,7 +1777,7 @@ public class VoiceoverStepExecutor : IStepExecutor, IChangeRequestAwareStepExecu
             // reported as a cancellation (the executor rethrows and ExecutionCancellationRegistry
             // reports the recorded provenance), never laundered into "UNEXPECTED_ERROR" — which would
             // read as a defect in this executor and send whoever triages it looking in the wrong
-            // place. VideoCompileStepExecutor and VideoAnalyzeStepExecutor already do exactly this.
+            // place. RunTimelinePlanner and VideoAnalyzeStepExecutor already do exactly this.
             throw;
         }
         catch (Exception ex)

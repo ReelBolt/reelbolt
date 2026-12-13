@@ -1811,7 +1811,7 @@ public class VideoGeneratePlanSourcedExecutorTests
             Factory = new StubWorkspaceFactory(Session);
             Extractor = new FfmpegKeyframeExtractor(
                 new Mock<IVideoToolRunner>(MockBehavior.Strict).Object,
-                Options.Create(VideoOptions),
+                VideoOptions,
                 NullLogger<FfmpegKeyframeExtractor>.Instance);
         }
 

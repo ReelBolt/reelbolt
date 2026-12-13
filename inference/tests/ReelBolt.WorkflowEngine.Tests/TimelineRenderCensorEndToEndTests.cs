@@ -61,7 +61,7 @@ public sealed class TimelineRenderCensorEndToEndTests : IDisposable
 
     /// <summary>One compile to run: the document's rate, the shots and the spans it keeps, the censored regions and the second source's colour.</summary>
     private sealed record Scenario(
-        int FpsNum, int FpsDen, VideoAnalysisShot[] Shots, VideoCompileStepExecutor.ResolvedSpan[] Spans, ResolvedCensorRegion[] Censors, string SecondColor = "blue", bool Numbered = false, int SourceNum = 30, int SourceDen = 1);
+        int FpsNum, int FpsDen, VideoAnalysisShot[] Shots, ResolvedSpan[] Spans, ResolvedCensorRegion[] Censors, string SecondColor = "blue", bool Numbered = false, int SourceNum = 30, int SourceDen = 1);
 
     private static Scenario Plain() => new(
         30, 1,
@@ -127,9 +127,9 @@ public sealed class TimelineRenderCensorEndToEndTests : IDisposable
         }
 
         // ---- the compile: its resolved spans, its censor region, its own output members ----
-        VideoCompileStepExecutor.ResolvedSpan[] spans = sc.Spans;
-        OutputTimeline cut = OutputTimeline.Build(spans, VideoCompileStepExecutor.BuildHardCutSeamsForFallback(spans.Length));
-        VideoCompileStepConfig config = new(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1)
+        ResolvedSpan[] spans = sc.Spans;
+        OutputTimeline cut = OutputTimeline.Build(spans, RunTimelinePlanner.BuildHardCutSeamsForFallback(spans.Length));
+        RunTimelineStepConfig config = new(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1)
         {
             CensorLabels = ["face"],
             ShadowTimeline = true
@@ -147,8 +147,8 @@ public sealed class TimelineRenderCensorEndToEndTests : IDisposable
             {
                 Id = Guid.NewGuid(),
                 StepOrder = 1,
-                StepType = StepType.VideoCompile,
-                VideoCompileConfigJson = """{"version":1,"censorLabels":["face"],"shadowTimeline":true}"""
+                StepType = StepType.ResolveRunTimeline,
+                PlanConfigJson = """{"version":1,"censorLabels":["face"],"shadowTimeline":true,"shadowOnly":true}"""
             };
 
         // ---- the compile's shadow commit: translators -> real writer -> real fold (withholds and splits) -> stored run timeline ----
@@ -166,8 +166,8 @@ public sealed class TimelineRenderCensorEndToEndTests : IDisposable
         outcome.Refusals.Should().BeEmpty();
 
         JsonObject compileOutput = [];
-        VideoCompileStepExecutor.AddCensorMembers(compileOutput, config, censors, cut, spans, artifact.Media, artifact.Sources);
-        compileOutput[RunTimelineCensorGuard.TimelineCompleteMember] = VideoCompileStepExecutor.TimelineWhole(outcome);
+        RunTimelinePlanner.AddCensorMembers(compileOutput, config, censors, cut, spans, artifact.Media, artifact.Sources);
+        compileOutput[RunTimelineCensorGuard.TimelineCompleteMember] = RunTimelinePlanner.TimelineWhole(outcome);
         string compileJson = compileOutput.ToJsonString();
 
         // ---- the render: the real executor over the stored run timeline ----
@@ -193,9 +193,9 @@ public sealed class TimelineRenderCensorEndToEndTests : IDisposable
                     return Task.FromResult($"projects/{ProjectId:D}/outputFiles/{name}");
                 });
             VideoEditingOptions options = new() { ScratchPath = Path.Combine(_work, "scratch"), CompileTimeoutSeconds = 120, MaxConcurrentJobs = 2 };
-            FfmpegVideoToolRunner runner = new(Options.Create(options), NullLogger<FfmpegVideoToolRunner>.Instance);
+            FfmpegVideoToolRunner runner = new(options, NullLogger<FfmpegVideoToolRunner>.Instance);
             TimelineRenderStepExecutor executor = new(
-                runner, new FfprobeMediaProbe(runner, Options.Create(options), NullLogger<FfprobeMediaProbe>.Instance), workspace.Object,
+                runner, new FfprobeMediaProbe(runner, options, NullLogger<FfprobeMediaProbe>.Instance), workspace.Object,
                 Options.Create(options), scopes, NullLogger<TimelineRenderStepExecutor>.Instance);
             WorkflowStep render = recipe is { } own
                 ? own.Steps[own.CompileIndex + 1]
@@ -272,11 +272,11 @@ public sealed class TimelineRenderCensorEndToEndTests : IDisposable
         List<WorkflowStep> steps = RecipeSteps.Of(ReelBolt.Shared.Workflows.Apps.VideoAppTemplates.LanguagesKey);
         ReelBolt.Shared.Workflows.Apps.NewEngine.Apply(
             ReelBolt.Shared.Workflows.Apps.NewEngine.Assess(ReelBolt.Shared.Workflows.Apps.VideoAppTemplates.LanguagesKey, steps), steps, Guid.NewGuid()).Should().BeTrue();
-        foreach (WorkflowStep compile in steps.Where(x => x.StepType == StepType.VideoCompile))
+        foreach (WorkflowStep compile in steps.Where(x => RenderPlanStep.Is(x)))
         {
-            JsonObject json = JsonNode.Parse(compile.VideoCompileConfigJson!)!.AsObject();
+            JsonObject json = JsonNode.Parse(compile.PlanConfigJson!)!.AsObject();
             json["censorLabels"] = new JsonArray("face");
-            compile.VideoCompileConfigJson = json.ToJsonString();
+            compile.PlanConfigJson = json.ToJsonString();
         }
 
         // The harness has no project-file registry: the renders keep their shipped settings except that they register no file and keep the source size.
@@ -290,7 +290,7 @@ public sealed class TimelineRenderCensorEndToEndTests : IDisposable
 
         int index = steps.FindIndex(x => x.Label == compileLabel);
         steps[index + 1].StepType.Should().Be(StepType.TimelineRender, "the render of this branch's compile is the step right after it");
-        steps.Count(x => x.StepType == StepType.VideoCompile).Should().Be(3);
+        steps.Count(x => RenderPlanStep.Is(x)).Should().Be(3);
 
         Run run = await CompileCommitAndRenderAsync(recipe: (steps, index));
 
@@ -302,39 +302,6 @@ public sealed class TimelineRenderCensorEndToEndTests : IDisposable
         (r < 60 && g < 60 && b < 60).Should().BeTrue($"the censored window is black, was ({r},{g},{b})");
     }
 
-    [FfmpegFact]
-    public async Task A_compile_that_ran_with_an_open_setting_is_refused_before_any_frame_by_name()
-    {
-        string key = ReelBolt.Shared.Workflows.Apps.VideoAppTemplates.LanguagesKey;
-        List<WorkflowStep> steps = RecipeSteps.Of(key);
-        ReelBolt.Shared.Workflows.Apps.NewEngine.Apply(ReelBolt.Shared.Workflows.Apps.NewEngine.Assess(key, steps), steps, Guid.NewGuid()).Should().BeTrue();
-        foreach (WorkflowStep compile in steps.Where(x => x.StepType == StepType.VideoCompile))
-        {
-            JsonObject json = JsonNode.Parse(compile.VideoCompileConfigJson!)!.AsObject();
-            json["censorLabels"] = new JsonArray("face");
-            json["audioCodec"] = "opus";
-            compile.VideoCompileConfigJson = json.ToJsonString();
-        }
-
-        foreach (WorkflowStep render in steps.Where(x => x.StepType == StepType.TimelineRender))
-        {
-            JsonObject json = JsonNode.Parse(render.TimelineRenderConfigJson!)!.AsObject();
-            json["registerProjectFile"] = false;
-            json["preset"] = "Master";
-            render.TimelineRenderConfigJson = json.ToJsonString();
-        }
-
-        int index = steps.FindIndex(x => x.Label == "Burn in the subtitles");
-
-        Run run = await CompileCommitAndRenderAsync(recipe: (steps, index));
-
-        run.Result.Status.Should().Be(StepStatus.Failed);
-        run.Result.ErrorDetails.Should().StartWith(ReelBolt.Shared.Workflows.Apps.NewEngine.OffCode);
-        run.Result.ErrorDetails.Should().Contain(VideoCompileParityInventory.LabelOf("AudioCodec"));
-        run.Result.Retryable.Should().BeFalse();
-        run.Delivered.Should().BeNull("no frame was rendered");
-    }
-
     /// <summary>
     /// Five kept spans over two files (several seams), a region in span <paramref name="host"/>, a document rate and a constant speed. The compile's program
     /// seconds are exact; the head's record times are a running sum of per-span roundings on the document grid, so they drift off them.
@@ -343,8 +310,8 @@ public sealed class TimelineRenderCensorEndToEndTests : IDisposable
     {
         (int Source, double From, double To)[] plan = [(0, 0.0, 0.73), (1, 0.0, 0.61), (0, 0.9, 1.73), (1, 0.7, 1.37), (0, 2.0, 2.9)];
         VideoAnalysisShot[] shots = [.. plan.Select((x, i) => new VideoAnalysisShot($"s{i + 1}", x.From, x.To, SourceIndex: x.Source))];
-        VideoCompileStepExecutor.ResolvedSpan[] spans =
-            [.. plan.Select(x => new VideoCompileStepExecutor.ResolvedSpan(x.From, x.To, x.From, x.To, 0, 0, SourceIndex: x.Source, Speed: speed))];
+        ResolvedSpan[] spans =
+            [.. plan.Select(x => new ResolvedSpan(x.From, x.To, x.From, x.To, 0, 0, SourceIndex: x.Source, Speed: speed))];
         double programStart = plan.Take(host).Sum(x => (x.To - x.From) / speed);
         // The region sits 0.1 to 0.5 s (source time) into the host span; the stored window is that, widened to whole frames of the 30 fps source.
         double start = programStart + 0.1 / speed, end = programStart + 0.5 / speed;
@@ -428,7 +395,7 @@ public sealed class TimelineRenderCensorEndToEndTests : IDisposable
         Scenario sc = new(
             fpsNum, fpsDen,
             [.. plan.Select((x, i) => new VideoAnalysisShot($"s{i + 1}", x.From, x.To, SourceIndex: x.Source))],
-            [.. plan.Select(x => new VideoCompileStepExecutor.ResolvedSpan(x.From, x.To, x.From, x.To, 0, 0, SourceIndex: x.Source))],
+            [.. plan.Select(x => new ResolvedSpan(x.From, x.To, x.From, x.To, 0, 0, SourceIndex: x.Source))],
             [new("r1", "face", 0.8, 1.1, [], srcNum, srcDen, 0.1, 0)], Numbered: true, SourceNum: srcNum, SourceDen: srcDen);
         double srcFps = srcNum / (double)srcDen;
         Run run = await CompileCommitAndRenderAsync(sc);

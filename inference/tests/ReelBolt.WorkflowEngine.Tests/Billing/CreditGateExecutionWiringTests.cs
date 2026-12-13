@@ -361,13 +361,13 @@ public sealed class CreditGateExecutionWiringTests : IDisposable
     {
         await GrantAsync(100_000);
         // ENCODE_FAILED: first-party ffmpeg on a validated cut list — our fault (B1).
-        var executor = new ScriptedExecutor(StepType.VideoCompile, async (context, _) =>
+        var executor = new ScriptedExecutor(StepType.VideoAnalyze, async (context, _) =>
         {
             await RecordUsageAsync(6_000);
             return Failed(context, "ENCODE_FAILED");
         });
 
-        Run run = await RunAsync(executor, StepType.VideoCompile, Gate());
+        Run run = await RunAsync(executor, StepType.VideoAnalyze, Gate());
 
         run.Thrown.Should().NotBeNull();
         run.Execution.Status.Should().Be(ExecutionStatus.Failed);
@@ -384,8 +384,8 @@ public sealed class CreditGateExecutionWiringTests : IDisposable
     }
 
     [Theory]
-    [InlineData(StepType.VideoCompile, ReelBolt.Shared.Workflows.Apps.NewEngine.RefusalCode)]
-    [InlineData(StepType.TimelineRender, ReelBolt.Shared.Workflows.Apps.NewEngine.OffCode)]
+    [InlineData(StepType.ResolveRunTimeline, ReelBolt.Shared.Workflows.Apps.NewEngine.UnreadableCode)]
+    [InlineData(StepType.TimelineRender, ReelBolt.Shared.Workflows.Apps.NewEngine.PlanMissingCode)]
     public async Task A_new_engine_refusal_after_the_hold_releases_the_hold_in_full(StepType stepType, string code)
     {
         await GrantAsync(100_000);
@@ -410,13 +410,13 @@ public sealed class CreditGateExecutionWiringTests : IDisposable
     {
         await GrantAsync(100_000);
         // CONFIG_INVALID: the workflow definition is the user's own data (B1).
-        var executor = new ScriptedExecutor(StepType.VideoCompile, async (context, _) =>
+        var executor = new ScriptedExecutor(StepType.VideoAnalyze, async (context, _) =>
         {
             await RecordUsageAsync(3_000);
             return Failed(context, "CONFIG_INVALID");
         });
 
-        Run run = await RunAsync(executor, StepType.VideoCompile, Gate());
+        Run run = await RunAsync(executor, StepType.VideoAnalyze, Gate());
 
         run.Thrown.Should().NotBeNull();
         run.StepResult!.FailureClass.Should().Be(FailureClass.UserInput);
@@ -434,13 +434,13 @@ public sealed class CreditGateExecutionWiringTests : IDisposable
     public async Task An_unclassified_failure_refunds_by_default()
     {
         await GrantAsync(100_000);
-        var executor = new ScriptedExecutor(StepType.VideoCompile, async (context, _) =>
+        var executor = new ScriptedExecutor(StepType.VideoAnalyze, async (context, _) =>
         {
             await RecordUsageAsync(2_000);
             throw new InvalidOperationException("something we have never seen before");
         });
 
-        Run run = await RunAsync(executor, StepType.VideoCompile, Gate());
+        Run run = await RunAsync(executor, StepType.VideoAnalyze, Gate());
 
         run.StepResult!.FailureClass.Should().Be(FailureClass.PlatformInternal);
         run.StepResult.CreditsChargedMillis.Should().Be(0);
@@ -452,13 +452,13 @@ public sealed class CreditGateExecutionWiringTests : IDisposable
     {
         await GrantAsync(100_000);
         // The resolver refuses an unpriced Platform model (ModelUnpricedException): our catalog gap, never the user's.
-        var executor = new ScriptedExecutor(StepType.VideoCompile, async (context, _) =>
+        var executor = new ScriptedExecutor(StepType.VideoAnalyze, async (context, _) =>
         {
             await RecordUsageAsync(2_000);
             throw new ModelUnpricedException(InferenceProviderCapability.Chat, "gpt-unpriced");
         });
 
-        Run run = await RunAsync(executor, StepType.VideoCompile, Gate());
+        Run run = await RunAsync(executor, StepType.VideoAnalyze, Gate());
 
         run.StepResult!.Status.Should().Be(StepStatus.Failed);
         run.StepResult.FailureCode.Should().Be(ModelUnpricedException.FailureCode);
@@ -604,9 +604,9 @@ public sealed class CreditGateExecutionWiringTests : IDisposable
             .ReturnsAsync(new CreditSettlement(true));
         gate.Setup(g => g.ReleaseExecutionAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
-        var executor = new ScriptedExecutor(StepType.VideoCompile, (context, _) => Task.FromResult(Failed(context, "ENCODE_FAILED")));
+        var executor = new ScriptedExecutor(StepType.VideoAnalyze, (context, _) => Task.FromResult(Failed(context, "ENCODE_FAILED")));
 
-        Run run = await RunAsync(executor, StepType.VideoCompile, gate.Object);
+        Run run = await RunAsync(executor, StepType.VideoAnalyze, gate.Object);
 
         run.Execution.Status.Should().Be(ExecutionStatus.Failed);
         gate.Verify(g => g.ReleaseExecutionAsync(run.Execution.Id, It.IsAny<CancellationToken>()), Times.Once,
@@ -642,9 +642,9 @@ public sealed class CreditGateExecutionWiringTests : IDisposable
     public async Task Billing_disabled_never_fails_a_run_that_would_otherwise_succeed()
     {
         // No grant, no credit account at all — with billing off that is not the user's problem.
-        var executor = new ScriptedExecutor(StepType.VideoCompile, (context, _) => Task.FromResult(Failed(context, "ENCODE_FAILED")));
+        var executor = new ScriptedExecutor(StepType.VideoAnalyze, (context, _) => Task.FromResult(Failed(context, "ENCODE_FAILED")));
 
-        Run run = await RunAsync(executor, StepType.VideoCompile, Gate(enabled: false));
+        Run run = await RunAsync(executor, StepType.VideoAnalyze, Gate(enabled: false));
 
         run.Execution.Status.Should().Be(ExecutionStatus.Failed);
         run.Thrown.Should().BeOfType<InvalidOperationException>();
@@ -839,7 +839,7 @@ public sealed class CreditGateExecutionWiringTests : IDisposable
         // Parse/Compose/Require ops make no provider call of their own.
         // ExtractFrame (T-105) is one local ffmpeg frame grab: no provider call, so no hold either.
         // PinInsert (T-206) resolves references and writes a plan: no provider call, no hold.
-        StepType[] free = [StepType.Conditional, StepType.Extract, StepType.DesignSystem, StepType.ExtractFrame, StepType.PinInsert, StepType.ResolveRunTimeline];
+        StepType[] free = [StepType.Conditional, StepType.Extract, StepType.DesignSystem, StepType.ExtractFrame, StepType.PinInsert, StepType.ResolveRunTimeline, StepType.VideoCompile, StepType.TimelineChangeSet];
 
         foreach (StepType type in Enum.GetValues<StepType>().Except(free))
         {

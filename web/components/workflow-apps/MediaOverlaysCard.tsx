@@ -1,7 +1,7 @@
 'use client';
 
 import { Text } from '@mantine/core';
-import type { WorkflowStepResult } from '@/lib/types/workflow';
+import { RETIRED_COMPILE_STEP_TYPE, type WorkflowStepResult } from '@/lib/types/workflow';
 import { useT } from '@/i18n';
 import type { T } from '@/i18n/translator';
 import styles from './AppRunPage.module.css';
@@ -70,8 +70,8 @@ export function findMediaOverlays(results: readonly OverlaySource[] | null | und
   let found: MediaOverlaysOutput | null = null;
   for (const result of results ?? []) {
     if (result.status && result.status !== 'Completed' && result.status !== 'Skipped') continue;
-    // Only a compile writes the overlay report; a later agent step must never be rendered as it.
-    if (result.stepType !== 'VideoCompile') continue;
+    // Only a render writes the overlay report; a later agent step must never be rendered as it.
+    if (result.stepType !== 'TimelineRender' && result.stepType !== RETIRED_COMPILE_STEP_TYPE) continue;
     const raw = result.outputJson || result.output;
     if (!raw || !raw.includes('mediaOverlays')) continue;
     try {

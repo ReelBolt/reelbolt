@@ -145,8 +145,8 @@ public class InsertTrackingQualityTests
 
     private static (OutputTimeline Timeline, VideoAnalysisMedia Media) SingleSource(double duration)
     {
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan> { new(0, duration, 0, duration, 0, (long)(duration * 24)) };
-        return (OutputTimeline.Build(spans, VideoCompileStepExecutor.BuildHardCutSeamsForFallback(spans.Count)),
+        var spans = new List<ResolvedSpan> { new(0, duration, 0, duration, 0, (long)(duration * 24)) };
+        return (OutputTimeline.Build(spans, RunTimelinePlanner.BuildHardCutSeamsForFallback(spans.Count)),
             new VideoAnalysisMedia(duration, 24, 1, 1280, 720));
     }
 

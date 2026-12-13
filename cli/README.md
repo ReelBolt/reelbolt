@@ -82,6 +82,49 @@ Global flags: `--json` (envelope `{"ok","operation","result"}`), `--quiet`, `--d
 | 3 | sign-in missing, expired, refused, or scope not held (403 only for scope and key codes) |
 | 4 | the API refused by name |
 | 5 | network, proxy, timeout, or an HTTP 5xx answer (`server_error`) |
+| 6 | the selected target cannot serve the request (`NOT_AVAILABLE_LOCALLY`, `ENGINE_NOT_STARTED`, `ENGINE_NOT_FOUND`) |
+
+## Targets
+
+`~/.config/reelbolt/config.toml` (`$XDG_CONFIG_HOME`, `%APPDATA%\reelbolt` on Windows) names where the CLI
+talks to. `reelbolt target list|add|use|remove` edits it. The target is chosen by `--target`, then
+`REELBOLT_TARGET`, then the file's `default`; with no file and no target the CLI behaves as before.
+For a hosted target the server is `--server`, then an explicit target's server, then `REELBOLT_URL`,
+then the default target's server, then `https://reelbolt.ai`.
+
+The CLI refuses to read the file (`config_insecure`, exit 2) when it is not owned by you or is writable by group or
+others. Fix it with `chmod 600 <path>`, and `chown $USER <path>` if it is not yours. Windows has no such check.
+
+```toml
+default = "cloud"
+
+[targets.cloud]
+kind = "hosted"
+server = "https://reelbolt.ai"
+
+[targets.laptop]
+kind = "local"
+root = "~/ReelBolt"
+```
+
+### Local engine
+
+A `local` target runs the verbs against `reelbolt-engine` on this machine. The CLI reads
+`<root>/.reelbolt/engine.json`, starts `reelbolt-engine serve --root <root>` detached when it is not running,
+and sends the engine token only to the loopback url in that file. Before any credential is sent it proves the engine's identity with a provisional challenge: the CLI sends
+`GET /api/public/v1/openapi.json` without credentials and a fresh header `X-ReelBolt-Challenge` (32 random bytes,
+base64url, new on every check), and accepts the engine only if `X-ReelBolt-Engine` equals the lowercase hex
+HMAC-SHA256 of the nonce exactly as sent, keyed with the handshake token, compared in constant time
+(`ENGINE_IDENTITY_UNCONFIRMED` otherwise, and nothing is sent). A fixed marker, a plain hash of the token and a
+replayed answer are all refused. The engine may add `X-ReelBolt-Engine-Version`, which `doctor` shows.
+After an autostart the
+handshake pid must be the pid of the process that was started. The handshake url must use an IP loopback address.
+On a local target `auth login` and `auth logout` refuse (`auth_not_applicable_locally`), and no command reads
+`REELBOLT_API_KEY` or the stored sign-in; the engine token is the only credential.
+The `.reelbolt` directory must be a real directory owned by you with mode 700, and `engine.json` and
+`engine.log` regular files owned by you with no group or other access (`ENGINE_STATE_INSECURE`,
+`ENGINE_HANDSHAKE_INSECURE`). On Windows no owner or ACL check exists; only link and loopback checks apply.
+The set of served verbs is read from the engine's API description on each call; it is not cached on disk.
 
 ## Build
 

@@ -22,61 +22,47 @@ namespace ReelBolt.WorkflowEngine.Tests;
 public class TimelineRenderEditionTests
 {
     [Theory]
-    [InlineData(TimelineRenderEditions.SoundEffectsKey, WorkflowTemplateCatalog.SoundEffectsTemplateKey)]
-    [InlineData(TimelineRenderEditions.SubtitlesKey, WorkflowTemplateCatalog.SubtitlesTemplateKey)]
-    [InlineData(TimelineRenderEditions.PromoKey, "lean-context-promo")]
-    [InlineData(TimelineRenderEditions.QuickWinPromoKey, "quick-win-promo")]
-    [InlineData(TimelineRenderEditions.QuickWinPromoDsKey, "quick-win-promo-ds")]
-    [InlineData(TimelineRenderEditions.QuickWinPromoPlatesKey, "quick-win-promo-plates")]
-    [InlineData(TimelineRenderEditions.QuickWinPromoPlatesDsKey, "quick-win-promo-plates-ds")]
-    public void An_edition_is_hidden_creatable_by_key_and_ends_in_a_run_timeline_render(string key, string baseKey)
+    [InlineData(WorkflowTemplateCatalog.SoundEffectsTemplateKey)]
+    [InlineData(WorkflowTemplateCatalog.SubtitlesTemplateKey)]
+    [InlineData("lean-context-promo")]
+    [InlineData(WorkflowTemplateCatalog.StarterTemplateKey)]
+    [InlineData(WorkflowTemplateCatalog.QuickWinPromoDsTemplateKey)]
+    [InlineData("quick-win-promo-plates")]
+    [InlineData(WorkflowTemplateCatalog.QuickWinPromoPlatesDsTemplateKey)]
+    [InlineData(VideoAppTemplates.LanguagesKey)]
+    [InlineData(VideoAppTemplates.EditMyVideoKey)]
+    [InlineData(VideoAppTemplates.EffectsOnAClipKey)]
+    public void A_shipped_film_recipe_renders_from_the_run_timeline_with_a_valid_render_config(string key)
     {
-        WorkflowTemplateDefinition edition = WorkflowTemplateCatalog.GetEditionByKey(key)!;
-        WorkflowTemplateDefinition source = WorkflowTemplateCatalog.GetByKey(baseKey)!;
+        WorkflowTemplateDefinition template = WorkflowTemplateCatalog.GetByKey(key)!;
 
-        edition.Hidden.Should().BeTrue();
-        edition.SupersededBy.Should().BeNull();
-        WorkflowTemplateCatalog.GetListed().Select(t => t.Key).Should().NotContain(key);
-        WorkflowTemplateCatalog.GetAll().Select(t => t.Key).Should().NotContain(key);
-        WorkflowTemplateCatalog.GetByKey(key).Should().BeNull();
-        edition.Steps.Should().HaveCount(source.Steps.Count + 1);
-        WorkflowTemplateStepDefinition last = edition.Steps[^1];
-        last.StepType.Should().Be(StepType.TimelineRender);
-        JsonNode.Parse(last.TimelineRenderConfigJson!)!["useRunTimeline"]!.GetValue<bool>().Should().BeTrue();
-        new[] { TimelineRenderStepConfigOf(last).Validate() }.SelectMany(e => e).Should().BeEmpty();
-        edition.Steps.Where(s => s.StepType == StepType.VideoCompile)
-            .Should().OnlyContain(s => JsonNode.Parse(s.VideoCompileConfigJson!)!["shadowTimeline"]!.GetValue<bool>());
-        source.Steps.Should().OnlyContain(s => s.StepType != StepType.TimelineRender, "the base is untouched");
+        template.Steps.Should().Contain(s => s.StepType == StepType.TimelineRender);
+        template.Steps.Should().NotContain(s => s.StepType == StepType.VideoCompile);
+        foreach (WorkflowTemplateStepDefinition render in template.Steps.Where(s => s.StepType == StepType.TimelineRender))
+        {
+            JsonNode.Parse(render.TimelineRenderConfigJson!)!["useRunTimeline"]!.GetValue<bool>().Should().BeTrue(key);
+            TimelineRenderStepConfigOf(render).Validate().Should().BeEmpty(key);
+        }
     }
 
     [Theory]
-    [InlineData(VideoAppTemplates.LanguagesTimelineKey, VideoAppTemplates.LanguagesKey, 3, false)]
-    [InlineData(VideoAppTemplates.EditMyVideoTimelineKey, VideoAppTemplates.EditMyVideoKey, 2, false)]
-    [InlineData(VideoAppTemplates.EffectsOnAClipTimelineKey, VideoAppTemplates.EffectsOnAClipKey, 3, false)]
-    public void An_app_edition_renders_only_the_branches_that_have_parity_and_encodes_nothing_in_the_compile(string key, string baseKey, int renders, bool keepsCompile)
+    [InlineData(VideoAppTemplates.LanguagesKey, 3)]
+    [InlineData(VideoAppTemplates.EditMyVideoKey, 2)]
+    [InlineData(VideoAppTemplates.EffectsOnAClipKey, 3)]
+    public void Each_plan_step_of_an_app_has_its_cut_before_it_and_its_render_after_it(string key, int renders)
     {
-        WorkflowTemplateDefinition edition = WorkflowTemplateCatalog.GetEditionByKey(key)!;
-        WorkflowTemplateDefinition source = WorkflowTemplateCatalog.GetByKey(baseKey)!;
+        List<WorkflowTemplateStepDefinition> steps = [.. WorkflowTemplateCatalog.GetByKey(key)!.Steps];
 
-        edition.Hidden.Should().BeTrue();
-        edition.SupersededBy.Should().BeNull();
-        edition.Steps.Count(s => s.StepType == StepType.TimelineRender).Should().Be(renders);
-        edition.Steps.Should().HaveCount(source.Steps.Count + renders);
-        for (int i = 0; i < edition.Steps.Count; i++)
+        steps.Count(s => s.StepType == StepType.TimelineRender).Should().Be(renders);
+        for (int i = 0; i < steps.Count; i++)
         {
-            if (edition.Steps[i].StepType != StepType.TimelineRender)
+            if (!RenderPlanStep.Is(steps[i].StepType, steps[i].PlanConfigJson))
                 continue;
-            edition.Steps[i - 1].StepType.Should().Be(StepType.VideoCompile);
-            JsonNode.Parse(edition.Steps[i - 1].VideoCompileConfigJson!)!["shadowOnly"]!.GetValue<bool>().Should().BeTrue();
+            RenderPlanStep.Is(steps[i - 1].StepType, steps[i - 1].PlanConfigJson).Should().BeFalse();
+            steps[i - 1].StepType.Should().Be(StepType.ResolveRunTimeline);
+            steps[i + 1].StepType.Should().Be(StepType.TimelineRender);
         }
-
-        bool anyCompileKept = edition.Steps.Any(s => s.VideoCompileConfigJson is not null && !s.VideoCompileConfigJson.Contains("shadowOnly"));
-        anyCompileKept.Should().Be(keepsCompile, keepsCompile ? "the branches without parity keep the compile" : "every compile of the recipe has parity and renders from the run timeline");
     }
-
-    [Fact]
-    public void Editions_are_not_in_the_assistants_template_facts() =>
-        StepCatalog.GetTemplateFacts().Select(f => f.Key).Should().NotContain(TimelineRenderEditions.Keys);
 
     [Fact]
     public void The_run_timeline_member_is_omitted_when_off_and_needs_no_stored_timeline_when_on()
@@ -183,14 +169,14 @@ public class TimelineRenderEditionTests
     {
         ShadowTimelineOutcome outcome = new(2, [new TimelineActionDrop("PlaceSound:e9", TimelineDropReason.TargetGone)], 3, []);
 
-        JsonArray? drops = VideoCompileStepExecutor.TimelineDropsNode(true, outcome);
+        JsonArray? drops = RunTimelinePlanner.TimelineDropsNode(true, outcome);
 
         drops.Should().NotBeNull();
         drops![0]!["item"]!.GetValue<string>().Should().Be("PlaceSound:e9");
         drops[0]!["reason"]!.GetValue<string>().Should().Be("TargetGone");
-        VideoCompileStepExecutor.TimelineDropsNode(false, outcome).Should().BeNull("any other compile keeps its output as before");
-        VideoCompileStepExecutor.TimelineDropsNode(true, new ShadowTimelineOutcome(2, [], 3, [])).Should().BeNull();
-        VideoCompileStepExecutor.TimelineDropsNode(true, null).Should().BeNull();
+        RunTimelinePlanner.TimelineDropsNode(false, outcome).Should().BeNull("any other compile keeps its output as before");
+        RunTimelinePlanner.TimelineDropsNode(true, new ShadowTimelineOutcome(2, [], 3, [])).Should().BeNull();
+        RunTimelinePlanner.TimelineDropsNode(true, null).Should().BeNull();
     }
 
     [Fact]

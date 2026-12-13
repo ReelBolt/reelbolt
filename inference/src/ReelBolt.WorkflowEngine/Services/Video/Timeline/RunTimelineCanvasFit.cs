@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ReelBolt.Shared.Editing;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.RunTimeline;
@@ -9,29 +11,63 @@ namespace ReelBolt.WorkflowEngine.Services.Video.Timeline;
 /// <summary>
 /// The program canvas and each source's fit into it, resolved exactly as the compile resolves them
 /// (<see cref="SourceResolutionCanvas"/>, <see cref="SourceFitPlanner"/>, <see cref="CropFocusResolver"/>), so the run
-/// timeline document starts on the compile's canvas and every clip is laid where the compile's fit put it.
+/// timeline document starts on the compile's canvas and every clip is laid where the compile's fit put it. A generated clip an alternation
+/// cuts to is left out of the canvas choice and always cover-fit, as the compile normalises it.
 /// </summary>
 public static class RunTimelineCanvasFit
 {
+    /// <summary>The planning step output member holding the canvas fit the step folded its run timeline with.</summary>
+    public const string Member = "canvasFit";
+
+    private static readonly JsonSerializerOptions KeptJson = new(JsonSerializerDefaults.Web);
+
+    /// <summary>Writes the fit into <paramref name="output"/> so every later fold of the run starts on the same canvas.</summary>
+    public static void Write(JsonObject output, AnchorCanvasFit fit) =>
+        output[Member] = JsonSerializer.SerializeToNode(fit, KeptJson);
+
+    /// <summary>The kept canvas fit of a planning step output, or null when it has none or it is unreadable; a non-positive size or rate is refused whole.</summary>
+    public static AnchorCanvasFit? Read(string? outputJson)
+    {
+        if (string.IsNullOrWhiteSpace(outputJson)) return null;
+        try
+        {
+            if (JsonNode.Parse(outputJson) is not JsonObject o || o[Member] is not JsonObject node) return null;
+            AnchorCanvasFit? fit = node.Deserialize<AnchorCanvasFit>(KeptJson);
+            return fit is { Width: > 0, Height: > 0, FpsNum: > 0, FpsDen: > 0, SampleRateHz: > 0, Sources: not null } && !string.IsNullOrWhiteSpace(fit.Fill)
+                && fit.Sources.Values.All(s => s is { SourceWidth: > 0, SourceHeight: > 0, CanvasWidth: > 0, CanvasHeight: > 0 })
+                ? fit : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     public static AnchorCanvasFit? Build(
-        VideoCompileStepConfig config,
+        RunTimelineStepConfig config,
         VideoAnalysisArtifact artifact,
         IReadOnlyList<AnchorResolvedSpan> spans,
         int? chosenResolution,
         IReadOnlyDictionary<int, string>? inputProfiles,
+        out string? errorCode,
         out string? error)
     {
+        errorCode = null;
         error = null;
         List<(int SourceIndex, double Start, double End)> windows = [.. spans
-            .Where(s => !AnchorResolvedSpanKinds.IsGenerated(s.Kind))
+            .Where(s => !AnchorResolvedSpanKinds.IsGenerated(s.Kind) && s.Purpose != AnchorResolvedSpanKinds.AlternationPurpose)
             .Select(s => (s.SourceIndex, s.SourceStartSec, s.SourceEndSec))];
+        IReadOnlyList<int> alternationSources = [.. spans
+            .Where(s => s.Purpose == AnchorResolvedSpanKinds.AlternationPurpose)
+            .Select(s => s.SourceIndex)
+            .Distinct()];
         if (windows.Count == 0)
             return null;
 
-        VideoAnalysisMedia canonical = VideoCompileStepExecutor.SelectCanonicalMedia(
+        VideoAnalysisMedia canonical = RunTimelinePlanner.SelectCanonicalMedia(
             artifact, [.. windows.Select(w => w.SourceIndex).Distinct()], windows[0].SourceIndex);
         (int Width, int Height)? fixedCanvas = SourceResolutionCanvas.CanvasFor(
-            config.OutputFormat, config.Mode == VideoCompileMode.Reencode ? chosenResolution : null, canonical);
+            config.OutputFormat, config.Mode == RunTimelineMode.Reencode ? chosenResolution : null, canonical);
         VideoAnalysisMedia canvas = fixedCanvas is { } fc ? canonical with { Width = fc.Width, Height = fc.Height } : canonical;
 
         SourceFitPlan plan = SourceFitPlanner.Plan(
@@ -39,6 +75,7 @@ public static class RunTimelineCanvasFit
             FollowSubjectExpander.ReframedSources(config, artifact));
         if (plan.ErrorCode is not null)
         {
+            errorCode = plan.ErrorCode;
             error = plan.ErrorMessage;
             return null;
         }
@@ -50,28 +87,15 @@ public static class RunTimelineCanvasFit
                 idx => fixedCanvas is not null && plan.FitOf(idx) != VideoOutputFit.Pad && plan.CropFocus.GetValueOrDefault(idx) is not { Pad: true });
             if (expansion.ErrorCode is not null)
             {
+                errorCode = expansion.ErrorCode;
                 error = expansion.ErrorMessage;
                 return null;
             }
         }
 
-        Dictionary<int, string>? requestedProfiles = inputProfiles is null && config.SourceInputProfiles is { Count: > 0 } named
-            ? new Dictionary<int, string>(named)
-            : null;
         Dictionary<int, AnchorSourceFit> sources = [];
         foreach (int idx in windows.Select(w => w.SourceIndex).Distinct())
         {
-            if (inputProfiles is null && requestedProfiles?.GetValueOrDefault(idx) is { Length: > 0 } requested)
-            {
-                if (!ReelBolt.Shared.Editing.Color.CameraProfiles.IsKnown(requested))
-                {
-                    error = requested.Equals(SourceCameraProfile.Auto, StringComparison.OrdinalIgnoreCase)
-                        ? $"The input colour profile of source {idx} is picked from the footage automatically; the run timeline cannot read it before the compile. Choose a named camera profile."
-                        : $"The input colour profile '{requested}' of source {idx} is not a known camera profile.";
-                    return null;
-                }
-            }
-
             VideoAnalysisMedia media = SourceMedia(artifact, idx);
             CropFocus focus = plan.CropFocus.GetValueOrDefault(idx, CropFocus.Centre);
             bool cover = fixedCanvas is not null && plan.CoverFit
@@ -82,7 +106,16 @@ public static class RunTimelineCanvasFit
             bool pads = !cover && (rect.OffsetX > 0.5 || rect.OffsetY > 0.5);
             sources[idx] = new AnchorSourceFit(
                 media.Width, media.Height, canvas.Width, canvas.Height, cover, focus.X, focus.Y, pads,
-                inputProfiles?.GetValueOrDefault(idx) ?? requestedProfiles?.GetValueOrDefault(idx));
+                inputProfiles?.GetValueOrDefault(idx));
+        }
+
+        foreach (int idx in alternationSources)
+        {
+            VideoAnalysisMedia media = SourceMedia(artifact, idx);
+            CanvasFitRect rect = CanvasFitGeometry.For(media.Width, media.Height, canvas.Width, canvas.Height, true, CropFocus.Centre.X, CropFocus.Centre.Y, false);
+            bool cover = rect.Width > canvas.Width + 1e-9 || rect.Height > canvas.Height + 1e-9;
+            sources[idx] = new AnchorSourceFit(
+                media.Width, media.Height, canvas.Width, canvas.Height, cover, CropFocus.Centre.X, CropFocus.Centre.Y, !cover && (rect.OffsetX > 0.5 || rect.OffsetY > 0.5));
         }
 
         return new AnchorCanvasFit(
@@ -92,6 +125,12 @@ public static class RunTimelineCanvasFit
             config.MuteSourceAudio,
             sources);
     }
+
+    /// <summary>The fit with the sound of each of <paramref name="mutedSources"/> dropped, as the compile drops a muted generated plate's own sound.</summary>
+    public static AnchorCanvasFit? WithMutedSources(AnchorCanvasFit? fit, IReadOnlySet<int> mutedSources) =>
+        fit is null || mutedSources.Count == 0
+            ? fit
+            : fit with { Sources = fit.Sources.ToDictionary(s => s.Key, s => mutedSources.Contains(s.Key) ? s.Value with { MuteAudio = true } : s.Value) };
 
     private static VideoAnalysisMedia SourceMedia(VideoAnalysisArtifact artifact, int sourceIndex) =>
         artifact.Sources?.FirstOrDefault(s => s.SourceIndex == sourceIndex)?.Media ?? artifact.Media;

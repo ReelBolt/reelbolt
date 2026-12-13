@@ -327,7 +327,6 @@ function stepData(overrides: Partial<StepData> = {}): StepData {
     parallelAgentIds: [],
     extractConfig: null,
     videoAnalyzeConfig: null,
-    videoCompileConfig: null,
     thumbnailGenerateConfig: null,
     videoGenerateConfig: null,
     voiceoverConfig: null,
@@ -662,6 +661,33 @@ describe('prependExecution', () => {
     expect(prependExecution([e('a'), e('b')], e('c')).map((x) => x.id)).toEqual(['c', 'a', 'b']);
     expect(prependExecution([e('c'), e('a')], e('c')).map((x) => x.id)).toEqual(['c', 'a']);
     expect(prependExecution(undefined, e('c')).map((x) => x.id)).toEqual(['c']);
+  });
+});
+
+describe('retired compile step config round trip through the workflow page mappings', () => {
+  const storedConfig = '{"mode":"Reencode","regionEffects":[{"kind":"blur","x":0.1,"y":0.2,"w":0.3,"h":0.4,"strength":12},{"kind":"pixelate","block":16}],"censor":true}';
+
+  it('keeps the stored config byte for byte through load then save', () => {
+    const [loaded] = mapWorkflowStepsToStepData(workflowWith([
+      {
+        id: 'step-1',
+        agentDefinitionId: 'vt-agent',
+        stepOrder: 1,
+        label: 'Compile',
+        stepType: 'VideoCompile',
+        videoCompileConfigJson: storedConfig,
+      } as WorkflowDefinition['steps'][number],
+    ]));
+
+    const request = stepDataToCreateRequest(loaded, 1);
+
+    expect(request.videoCompileConfigJson).toBe(storedConfig);
+  });
+
+  it('sends null for a step that never had a compile config', () => {
+    const request = stepDataToCreateRequest(stepData({ stepType: 'TimelineRender' }), 1);
+
+    expect(request.videoCompileConfigJson).toBeNull();
   });
 });
 

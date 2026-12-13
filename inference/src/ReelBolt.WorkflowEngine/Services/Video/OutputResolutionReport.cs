@@ -116,7 +116,7 @@ public static class SourceResolutionCanvas
     /// with a choice — the canonical clip scaled to the choice, else null (source-sized).
     /// </summary>
     public static (int Width, int Height)? CanvasFor(VideoOutputFormat format, int? shortSide, VideoAnalysisMedia canonical) =>
-        VideoCompileStepExecutor.FixedCanvasSize(format, shortSide)
+        RunTimelinePlanner.FixedCanvasSize(format, shortSide)
         ?? (format == VideoOutputFormat.Source ? For(canonical.Width, canonical.Height, shortSide) : null);
 
     private static int Even(double value) => (int)Math.Round(value / 2.0, MidpointRounding.AwayFromZero) * 2;

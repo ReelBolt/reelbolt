@@ -534,7 +534,7 @@ func TestGatewayFixturesDriveTheWorker(t *testing.T) {
 				return
 			}
 			time.Sleep(50 * time.Millisecond)
-			c.sendJob(t, protocol.TypeAssign, testJobID, testSessionID, assignPayload(protocol.JobVideoCompile, 1, testSessionID))
+			c.sendJob(t, protocol.TypeAssign, testJobID, testSessionID, assignPayload(protocol.JobMediaProcess, 1, testSessionID))
 			if tc.reject {
 				reject, err := protocol.DecodePayload[protocol.RejectPayload](c.nextOf(t, protocol.TypeReject).env)
 				if err != nil {

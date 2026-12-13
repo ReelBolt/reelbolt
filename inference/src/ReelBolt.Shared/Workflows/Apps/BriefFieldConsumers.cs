@@ -81,10 +81,10 @@ public static class BriefFieldConsumers
                 return Reviewer;
             case StepType.VideoAnalyze:
                 return Set(SourceLanguage);
-            case StepType.VideoCompile:
-                // Brand overrides exist on the compile step (docs/design/workflow-apps.md 3.8), and the
-                // compile binds the brief's card-sound choice (docs/design/picture-overlay.md 8.1).
-                // The pace is read by every compile: the run's pace turns the dynamic edit on for a re-encoding compile that
+            case StepType.ResolveRunTimeline:
+                // Brand overrides exist on the render plan step (docs/design/workflow-apps.md 3.8), and the
+                // plan step binds the brief's card-sound choice (docs/design/picture-overlay.md 8.1).
+                // The pace is read by every plan step: the run's pace turns the dynamic edit on for a re-encoding render that
                 // did not set it itself (RunStyleOverrides), and a stream copy ignores it (docs/design/dynamic-edit.md).
                 return Set(LengthSec, Tone, Format, Resolution, StylePreset, DesignSystem, OverlayCardAudio, Pace);
             case StepType.DesignSystem:
@@ -137,10 +137,10 @@ public static class BriefFieldConsumers
                 "code" => step.StepType == StepType.Agent
                     && step.AgentType is AgentType.CodeStructureAnalyzer or AgentType.DependencyAnalyzer
                         or AgentType.ComponentInventoryAnalyzer or AgentType.RouteAndApiAnalyzer or AgentType.StyleAndThemeExtractor,
-                "music" or "sfx" => step.StepType == StepType.VideoCompile
+                "music" or "sfx" => step.StepType == StepType.ResolveRunTimeline
                     || (step.StepType == StepType.Agent && step.AgentType is AgentType.MusicSupervisor or AgentType.SoundDesigner),
                 "image" => step.StepType is StepType.PinInsert or StepType.ExtractFrame || step.TakesBriefImageFiles,
-                "insertContent" => step.StepType == StepType.VideoCompile,
+                "insertContent" => step.StepType == StepType.ResolveRunTimeline,
                 "overlay" => step.StepType == StepType.VideoAnalyze && step.TakesOverlayFile,
                 "document" => step.StepType == StepType.Agent && step.AgentType == AgentType.FileSummarizerAgent,
                 _ => false

@@ -30,7 +30,7 @@ public class ManifestFilmClockTests
             Version: 1, Media: new VideoAnalysisMedia(60, 30, 1, 1920, 1080), Shots: [], SilenceSpans: [],
             Segments: [new VideoAnalysisSegment("seg-1", null, 7.0, 8.0, "hello there")], Words: [], OfferedIds: [],
             Provenance: new VideoAnalysisProvenance(VideoTranscriptionMode.Off, false, false));
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan> { new(0, 10, 0, 10, 0, 300) };
+        var spans = new List<ResolvedSpan> { new(0, 10, 0, 10, 0, 300) };
         OutputTimeline timeline = OutputTimeline.Build(spans, []);
         var overlay = new ResolvedOverlay("p1", "Title", "Hi", "", 2000, "Normal", 2, 4, new VideoAnalysisRect(0, 0.33, 1, 0.33), "Light");
         var censor = new ResolvedCensorRegion("r0", "plate", 3, 5,
@@ -84,7 +84,7 @@ public class ManifestFilmClockTests
     public void A_censored_stretch_stays_censored_in_the_lineage_seed_when_the_film_has_a_cold_open()
     {
         TimelineManifest m = AddSource(Film(coldOpen: true));
-        var level = new LineageLevel(Guid.NewGuid(), m, new VideoCompileStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2), AnalysisStepOrder: 1));
+        var level = new LineageLevel(Guid.NewGuid(), m, new RunTimelineStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2), AnalysisStepOrder: 1));
 
         SeededTimeline? seeded = LineageSeeder.TrySeed([level], Guid.NewGuid(),
             s => s.ProjectFileId is { } id ? new AssetRef(AssetRefKind.ProjectFile, id) : null, _ => true, _ => null, null);

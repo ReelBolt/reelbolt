@@ -1,46 +1,50 @@
 using System.Text.Json.Nodes;
-using Microsoft.Extensions.Configuration;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Editing;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Shared.Workflows.Apps;
 
-/// <summary>A run that cannot take its snapshot under the switch as it is: it ends Failed before its first step with this code and a plain sentence.</summary>
+/// <summary>A run that cannot take its snapshot as it is: it ends Failed before its first step with this code and a plain sentence.</summary>
 public sealed class NewEngineNotSupportedException(string code, string message) : InvalidOperationException(message)
 {
     public string Code { get; } = code;
 }
 
 /// <summary>
-/// The new engine switch: one setting, <c>Engine:TimelineRender:Enabled</c> (env <c>ENGINE_TIMELINE_RENDER_ENABLED</c>, default false).
-/// Off, a run is exactly what it was. On, a run starting now has its film made by <see cref="StepType.TimelineRender"/> of the run
+/// The new engine: a run has its film made by <see cref="StepType.TimelineRender"/> of the run
 /// timeline instead of the compile's own render, under the same recipe key, name, gallery entry and page. A recipe whose film the new
-/// engine cannot make yet is refused at run start (<see cref="RefusalCode"/>), never run on the old one in silence.
-/// The run's engine is a fact of its snapshot (<see cref="RunsOnNewEngine"/>), so Retry, Resume and change requests never read the setting.
+/// engine makes the same way is converted: every recipe with a compile has its film made from the run timeline.
+/// The run's engine is a fact of its snapshot (<see cref="RunsOnNewEngine"/>), so Retry, Resume and change requests read nothing else.
 /// The API's run-start refusal and the engine's snapshot both go through <see cref="Assess"/> and <see cref="Apply"/>, so they cannot disagree.
+/// <para>
+/// Branch shapes: every compile becomes a cut-only resolve step, a plan resolve step and a <see cref="StepType.TimelineRender"/> directly after
+/// it. When two compiles can run on one path, each render carries <see cref="TimelineRenderStepConfig.ScopeStepIds"/> (its pair's step ids) and
+/// renders ONLY that compile's batches (plus the batches of steps that are no compile's) folded onto the run timeline's seed, so a second
+/// compile renders its own film and not both compiles' cuts. A run whose compiles never share a path keeps the plain render of the whole run
+/// timeline, with no scope member. A branch or loop that jumps to the step right after a compile lands after the compile's render too (the
+/// renumbering moves the reference with the step), so it skips the pair exactly as it skipped the compile.
+/// </para>
 /// </summary>
 public static class NewEngine
 {
-    /// <summary>The configuration key of the switch.</summary>
-    public const string EnabledKey = "Engine:TimelineRender:Enabled";
-
-    /// <summary>The code of the refusal at run start.</summary>
-    public const string RefusalCode = "RENDER_NOT_SUPPORTED_YET";
-
     /// <summary>The recipes whose whole film the new engine makes, and the internal steps each one runs on.</summary>
     private static readonly IReadOnlyDictionary<string, string> Covered = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
-        [WorkflowTemplateCatalog.SoundEffectsTemplateKey] = TimelineRenderEditions.SoundEffectsKey,
-        [WorkflowTemplateCatalog.SubtitlesTemplateKey] = TimelineRenderEditions.SubtitlesKey,
-        ["lean-context-promo"] = TimelineRenderEditions.PromoKey,
-        [WorkflowTemplateCatalog.StarterTemplateKey] = TimelineRenderEditions.QuickWinPromoKey,
-        [WorkflowTemplateCatalog.QuickWinPromoDsTemplateKey] = TimelineRenderEditions.QuickWinPromoDsKey,
-        ["quick-win-promo-plates"] = TimelineRenderEditions.QuickWinPromoPlatesKey,
-        [WorkflowTemplateCatalog.QuickWinPromoPlatesDsTemplateKey] = TimelineRenderEditions.QuickWinPromoPlatesDsKey,
-        [VideoAppTemplates.LanguagesKey] = VideoAppTemplates.LanguagesTimelineKey,
-        [VideoAppTemplates.EditMyVideoKey] = VideoAppTemplates.EditMyVideoTimelineKey,
-        [VideoAppTemplates.EffectsOnAClipKey] = VideoAppTemplates.EffectsOnAClipTimelineKey,
+        [WorkflowTemplateCatalog.SoundEffectsTemplateKey] = WorkflowTemplateCatalog.SoundEffectsTemplateKey,
+        [WorkflowTemplateCatalog.SubtitlesTemplateKey] = WorkflowTemplateCatalog.SubtitlesTemplateKey,
+        ["lean-context-promo"] = "lean-context-promo",
+        [WorkflowTemplateCatalog.StarterTemplateKey] = WorkflowTemplateCatalog.StarterTemplateKey,
+        [WorkflowTemplateCatalog.QuickWinPromoDsTemplateKey] = WorkflowTemplateCatalog.QuickWinPromoDsTemplateKey,
+        ["quick-win-promo-plates"] = "quick-win-promo-plates",
+        [WorkflowTemplateCatalog.QuickWinPromoPlatesDsTemplateKey] = WorkflowTemplateCatalog.QuickWinPromoPlatesDsTemplateKey,
+        [VideoAppTemplates.LanguagesKey] = VideoAppTemplates.LanguagesKey,
+        [VideoAppTemplates.EditMyVideoKey] = VideoAppTemplates.EditMyVideoKey,
+        [VideoAppTemplates.EffectsOnAClipKey] = VideoAppTemplates.EffectsOnAClipKey,
     };
+
+    /// <summary>The key a recipe converted from each compile's own config is assessed under.</summary>
+    public const string CustomFilmKey = "custom-film";
 
     /// <summary>The step types that make a film outside the run timeline; a recipe with one that is not covered is refused.</summary>
     private static readonly StepType[] FilmSteps =
@@ -57,40 +61,19 @@ public static class NewEngine
     private static readonly StepType[] MediaFeedSteps = [StepType.VideoEnhance, StepType.AudioCleanup];
 
     /// <summary>
-    /// What the new engine does with one recipe: <see cref="EditionKey"/> set means rewrite, unset and supported means nothing to rewrite.
-    /// <see cref="Custom"/> is set when the recipe has no matching edition and <see cref="Apply"/> builds one render from each compile's own
-    /// config; such an assessment carries <see cref="TimelineRenderEditions.CustomFilmKey"/> so a caller that already treats a non-null
-    /// edition key as "convertible" keeps working.
+    /// What the new engine does with one recipe: <see cref="EditionKey"/> set means rewrite, unset means nothing to rewrite (the run starts as
+    /// stored). <see cref="Custom"/> is set when the recipe has no matching edition and <see cref="Apply"/> builds one render from each compile's
+    /// own config; such an assessment carries <see cref="CustomFilmKey"/> so a caller that already treats a non-null
+    /// edition key as "convertible" keeps working. <see cref="UnreadableSetting"/> names the setting of a compile's config that could not be
+    /// read: not a conversion, refused with <see cref="UnreadableCode"/>. <see cref="MissingPlanStep"/> names the scriptwriter or author a promo lost when it has no compile to film from either: its plan cannot be made, refused with <see cref="PlanMissingCode"/>.
     /// </summary>
-    public sealed record Assessment(
-        bool Supported, string? EditionKey, StepType? UncoveredStep, bool Custom = false, bool UnreadableConfig = false, string? Reason = null);
+    public sealed record Assessment(string? EditionKey, bool Custom = false, string? UnreadableSetting = null, string? MissingPlanStep = null)
+    {
+        public bool UnreadableConfig => UnreadableSetting is not null;
+    }
 
     /// <summary>The renderer value a converted run records (the new engine's run timeline).</summary>
     public const string RunTimelineRenderer = "run_timeline";
-
-    /// <summary>The renderer value a run records when it runs on the previous renderer (the compile's own render).</summary>
-    public const string PreviousRenderer = "video_compile";
-
-    /// <summary>The stable codes that name why a run starts on the previous renderer (recorded on the run, read by support).</summary>
-    public static class PreviousRendererReasons
-    {
-        public const string BranchShape = "branch_shape";
-        public const string PromoMissingAgents = "promo_missing_agents";
-        public const string RoomWithoutCompile = "room_without_compile";
-        public const string MediaBesideFilm = "media_beside_film";
-        public const string Uncovered = "uncovered";
-    }
-
-    /// <summary>
-    /// The reason code of an assessment that starts on the previous renderer, or null when it does not. The code is decided where the
-    /// decline is decided; a decline that names none is <see cref="PreviousRendererReasons.Uncovered"/>.
-    /// </summary>
-    public static string? PreviousRendererReason(Assessment assessment) =>
-        FallsBackToPreviousRenderer(assessment) ? assessment.Reason ?? PreviousRendererReasons.Uncovered : null;
-
-    /// <summary>Whether the switch is on; unset or unreadable is off.</summary>
-    public static bool IsEnabled(IConfiguration configuration) =>
-        bool.TryParse(configuration[EnabledKey], out bool on) && on;
 
     /// <summary>The recipe keys the new engine covers (for tests and docs).</summary>
     public static IReadOnlyCollection<string> CoveredKeys => [.. Covered.Keys];
@@ -99,77 +82,68 @@ public static class NewEngine
     public static bool IsFilmStep(StepType type) => FilmSteps.Contains(type);
 
     /// <summary>
-    /// Can the new engine make this recipe's film, and from which internal steps. Judged on the ACTUAL steps: a covered recipe key counts only
+    /// How the new engine makes this recipe's film, and from which internal steps. Judged on the ACTUAL steps: a covered recipe key counts only
     /// while its film-producing steps are exactly the template's (an edited recipe is judged as the recipe it now is), and a TimelineRender step
-    /// never makes a recipe supported by being there. Pure: the same inputs always answer the same.
+    /// never counts by being there. Every other recipe with a compile converts as a custom film from each compile's own config; a recipe with no
+    /// compile has no film to convert and is left as stored. Only a compile config that cannot be read is not converted. Pure: the same inputs
+    /// always answer the same.
     /// </summary>
     public static Assessment Assess(string? templateKey, IEnumerable<WorkflowStep> steps, IReadOnlyDictionary<Guid, AgentType>? agentTypes = null)
     {
         List<WorkflowStep> ordered = [.. steps.OrderBy(s => s.StepOrder)];
-        List<StepType> film = [.. ordered.Select(s => s.StepType).Where(FilmSteps.Contains)];
+        List<StepType> film = [.. ordered.Select(StoredFilmType).Where(FilmSteps.Contains)];
         if (templateKey is not null && Covered.TryGetValue(templateKey, out string? edition)
             && WorkflowTemplateCatalog.GetByKey(templateKey) is { } template)
         {
-            List<StepType> expected = [.. template.Steps.Select(s => s.StepType).Where(FilmSteps.Contains)];
-            if (film.SequenceEqual(expected))
+            List<StepType> expected = [.. template.Steps.Select(StoredFilmType).Where(FilmSteps.Contains)];
+            bool lostPromoAgents = agentTypes is not null && NeedsPromoAgents(template)
+                && !HasAgents(ordered, agentTypes, AgentType.ScriptwriterAgent, AgentType.AuthorAgent);
+            if (lostPromoAgents && !film.Contains(StepType.VideoCompile))
+                return new Assessment(null, MissingPlanStep: MissingPromoAgent(ordered, agentTypes!));
+            if (film.SequenceEqual(expected) && !lostPromoAgents)
             {
-                StepType? mediaFeed = ordered.Select(s => (StepType?)s.StepType).FirstOrDefault(t => MediaFeedSteps.Contains(t!.Value));
-                // A recipe whose branches each end in a film gets a render after each compile: that only works when no two compiles can both
-                // run on one path and no branch jumps over a compile's render. Anything else is refused by name, never run without a render.
-                bool perCompile = RendersFollowCompiles(WorkflowTemplateCatalog.GetEditionByKey(edition));
-                if (perCompile && HasUnsupportedBranchShape(steps))
-                    return new Assessment(false, null, StepType.VideoCompile, Reason: PreviousRendererReasons.BranchShape);
-                // A covered promo needs its scriptwriter and author: its plan on the run timeline is written from them. Judged when the agents
-                // are known (the engine's snapshot and the API's start check); a recipe that lost one is refused by name, never run without its plan.
-                if (agentTypes is not null && NeedsPromoAgents(template)
-                    && !HasAgents(steps, agentTypes, AgentType.ScriptwriterAgent, AgentType.AuthorAgent))
-                    return new Assessment(false, null, StepType.Agent, Reason: PreviousRendererReasons.PromoMissingAgents);
-                if (film.Count == 0)
-                    return mediaFeed is null ? new Assessment(true, edition, null) : new Assessment(true, null, null);
-                return mediaFeed is null ? new Assessment(true, edition, null) : new Assessment(false, null, mediaFeed, Reason: PreviousRendererReasons.MediaBesideFilm);
+                bool mediaFeed = ordered.Any(s => MediaFeedSteps.Contains(s.StepType));
+                return film.Count == 0 && mediaFeed ? new Assessment(null) : new Assessment(edition);
             }
         }
 
-        return AssessCustom(ordered, film, templateKey, agentTypes);
+        return AssessCustom(ordered, film);
     }
 
     /// <summary>
-    /// Any recipe whose film steps are compiles (and optionally rooms) converts through <see cref="Apply"/>'s per-compile render, whatever its
-    /// template key. Two shapes decline by name: a branch shape one render per compile cannot serve, and a promo whose scriptwriter or author
-    /// is gone (when the agents are known). A compile is required: rooms alone decide an edit and make no film.
+    /// Any recipe whose film steps include a compile converts through <see cref="Apply"/>'s per-compile render, whatever its template key,
+    /// its branches and loops, its media steps and the agents it kept. Rooms alone decide an edit and make no film, so a recipe with rooms and no
+    /// compile has nothing to rewrite.
     /// </summary>
-    private static Assessment AssessCustom(
-        List<WorkflowStep> ordered, List<StepType> film, string? templateKey, IReadOnlyDictionary<Guid, AgentType>? agentTypes)
+    private static Assessment AssessCustom(List<WorkflowStep> ordered, List<StepType> film)
     {
-        if (film.Count == 0)
-            return new Assessment(true, null, null);
-        StepType? feed = ordered.Select(s => (StepType?)s.StepType).FirstOrDefault(t => MediaFeedSteps.Contains(t!.Value));
-        if (feed is not null)
-            return new Assessment(false, null, feed, Reason: PreviousRendererReasons.MediaBesideFilm);
         if (!film.Contains(StepType.VideoCompile))
-            return new Assessment(false, null, film[0], Reason: PreviousRendererReasons.RoomWithoutCompile);
-        foreach (WorkflowStep compile in ordered.Where(s => s.StepType == StepType.VideoCompile))
+            return new Assessment(null);
+        foreach (WorkflowStep compile in ordered.Where(IsStoredCompile))
         {
-            if (!ReelBolt.Shared.Editing.VideoCompileParityInventory.TryMembersSet(compile.VideoCompileConfigJson, out _))
-                return new Assessment(false, null, StepType.VideoCompile, UnreadableConfig: true);
+            if (StoredCompileConfigReader.UnreadableSetting(compile.PlanConfigJson) is { } setting)
+                return new Assessment(null, UnreadableSetting: setting);
         }
-        if (HasUnsupportedBranchShape(ordered))
-            return new Assessment(false, null, StepType.VideoCompile, Reason: PreviousRendererReasons.BranchShape);
-        if (agentTypes is not null && templateKey is not null && WorkflowTemplateCatalog.GetByKey(templateKey) is { } template
-            && NeedsPromoAgents(template) && !HasAgents(ordered, agentTypes, AgentType.ScriptwriterAgent, AgentType.AuthorAgent))
-            return new Assessment(false, null, StepType.Agent, Reason: PreviousRendererReasons.PromoMissingAgents);
 
-        return new Assessment(true, TimelineRenderEditions.CustomFilmKey, null, Custom: true);
+        return new Assessment(CustomFilmKey, Custom: true);
     }
 
-    /// <summary>
-    /// Whether an unsupported recipe starts on the previous renderer instead of being refused, with its reason recorded: every residual shape
-    /// does (a branch one render per compile cannot serve, a promo missing its scriptwriter or author, rooms with no compile), except a media
-    /// step beside a film, whose output the new engine would drop (a correctness refusal, not a shape the run can fall back from).
-    /// </summary>
-    public static bool FallsBackToPreviousRenderer(Assessment assessment) =>
-        !assessment.Supported && !assessment.UnreadableConfig
-        && assessment.UncoveredStep is not (StepType.VideoEnhance or StepType.AudioCleanup);
+    private static string MissingPromoAgent(IEnumerable<WorkflowStep> steps, IReadOnlyDictionary<Guid, AgentType> agentTypes) =>
+        HasAgents(steps, agentTypes, AgentType.ScriptwriterAgent) ? "author step" : "scriptwriter step";
+
+    /// <summary>Whether a stored step is a compile: a stored <see cref="StepType.VideoCompile"/> or the render plan step that stands in for one.</summary>
+    public static bool IsStoredCompile(WorkflowStep step) => IsStoredCompile(step.StepType, step.PlanConfigJson);
+
+    /// <summary>The same check on the type and the config column of one stored step.</summary>
+    public static bool IsStoredCompile(StepType stepType, string? planConfigJson) =>
+        stepType == StepType.VideoCompile || RenderPlanStep.Is(stepType, planConfigJson);
+
+    private static StepType StoredFilmType(WorkflowStep step) => RenderPlanStep.Is(step) ? StepType.VideoCompile : step.StepType;
+
+    private static StepType StoredFilmType(WorkflowTemplateStepDefinition step) =>
+        RenderPlanStep.Is(step.StepType, step.PlanConfigJson) ? StepType.VideoCompile : step.StepType;
+
+    private static bool IsStoredCompile(WorkflowTemplateStepDefinition step) => IsStoredCompile(step.StepType, step.PlanConfigJson);
 
     private static bool NeedsPromoAgents(WorkflowTemplateDefinition template) =>
         template.Steps.Any(s => s.AgentType == AgentType.ScriptwriterAgent) && template.Steps.Any(s => s.AgentType == AgentType.AuthorAgent);
@@ -180,24 +154,11 @@ public static class NewEngine
         return needed.All(present.Contains);
     }
 
-    /// <summary>The switch as the host read it once at startup (<see cref="Configure"/>), for the save checks that have no configuration of their own. Nothing else changes it.</summary>
-    public static bool SwitchOn { get; private set; }
-
-    /// <summary>Records the switch from <paramref name="configuration"/> for the save checks. Called once by each host at startup.</summary>
-    public static void Configure(IConfiguration configuration) => SwitchOn = IsEnabled(configuration);
-
-    /// <summary>
-    /// Whether these steps are the new engine's own: a render of the run timeline or a compile that only plans. Such steps may not be saved
-    /// or started while the switch is off, so the switch cannot be bypassed by a stored recipe.
-    /// </summary>
-    public static bool UsesNewEngineSteps(IEnumerable<WorkflowStep> steps) =>
-        steps.Any(s => UsesNewEngineConfig(s.StepType, s.TimelineRenderConfigJson, s.VideoCompileConfigJson));
-
     /// <summary>The same check on the two config columns of one step (the save paths).</summary>
-    public static bool UsesNewEngineConfig(StepType stepType, string? timelineRenderConfigJson, string? videoCompileConfigJson) =>
-        (stepType == StepType.ResolveRunTimeline && !string.IsNullOrWhiteSpace(videoCompileConfigJson))
+    public static bool UsesNewEngineConfig(StepType stepType, string? timelineRenderConfigJson, string? planConfigJson) =>
+        (stepType == StepType.ResolveRunTimeline && !string.IsNullOrWhiteSpace(planConfigJson))
         || (stepType == StepType.TimelineRender && HasTrue(timelineRenderConfigJson, "useRunTimeline"))
-        || (stepType == StepType.VideoCompile && HasTrue(videoCompileConfigJson, "shadowOnly"));
+        || (stepType == StepType.VideoCompile && HasTrue(planConfigJson, "shadowOnly"));
 
     /// <summary>
     /// Whether these steps already hold the new engine's film: any render of the run timeline (<c>useRunTimeline</c>), wherever it sits among
@@ -205,12 +166,6 @@ public static class NewEngine
     /// </summary>
     public static bool IsConverted(IEnumerable<WorkflowStep> steps) =>
         steps.Any(s => s.StepType == StepType.TimelineRender && HasTrue(s.TimelineRenderConfigJson, "useRunTimeline"));
-
-    /// <summary>The refusal of a save or start while the switch is off.</summary>
-    public const string OffCode = "RENDER_SETTING_UNAVAILABLE";
-
-    /// <summary>The save error's text.</summary>
-    public const string OffMessage = OffCode + ": this setting is not available.";
 
     private static bool HasTrue(string? json, string member)
     {
@@ -232,56 +187,64 @@ public static class NewEngine
 
     /// <summary>
     /// The refusal of a run start (Execute, Retry, Resume, the assistant and MCP starts), or null. <paramref name="hasSnapshot"/> is whether
-    /// the run has an engine-taken snapshot: such a run is judged by that snapshot alone, never by the switch. A run with no snapshot yet has
-    /// never run: it takes the switch's value at its first snapshot, so this and the engine's snapshot use the same rules. On: a recipe
-    /// the new engine cannot make is refused (<see cref="RefusalCode"/>). Off: a stored recipe holding the new engine's own steps is refused
-    /// (<see cref="OffCode"/>).
+    /// the run has an engine-taken snapshot: such a run is judged by that snapshot alone. A run with no snapshot yet has
+    /// never run, so this and the engine's snapshot use the same rules: a recipe
+    /// the new engine cannot read a compile's settings for is refused (<see cref="UnreadableCode"/>).
     /// </summary>
-    public static StartRefusal? CheckStart(bool enabled, bool hasSnapshot, string? templateKey, IReadOnlyList<WorkflowStep> steps) =>
-        CheckStart(enabled, hasSnapshot, templateKey, steps, (IReadOnlyDictionary<Guid, AgentType>?)null);
+    public static StartRefusal? CheckStart(bool hasSnapshot, string? templateKey, IReadOnlyList<WorkflowStep> steps) =>
+        CheckStart(hasSnapshot, templateKey, steps, (IReadOnlyDictionary<Guid, AgentType>?)null);
 
     /// <summary>
-    /// <see cref="CheckStart(bool, bool, string?, IReadOnlyList{WorkflowStep})"/> with the agent type of each step's agent (by agent definition id), which
+    /// <see cref="CheckStart(bool, string?, IReadOnlyList{WorkflowStep})"/> with the agent type of each step's agent (by agent definition id), which
     /// <see cref="Assess"/> needs to refuse a covered promo that lost its scriptwriter or author. Every start surface and the snapshot pass them.
     /// </summary>
-    public static StartRefusal? CheckStart(bool enabled, bool hasSnapshot, string? templateKey, IReadOnlyList<WorkflowStep> steps, IReadOnlyDictionary<Guid, AgentType>? agentTypes)
+    public static StartRefusal? CheckStart(bool hasSnapshot, string? templateKey, IReadOnlyList<WorkflowStep> steps, IReadOnlyDictionary<Guid, AgentType>? agentTypes)
     {
         if (hasSnapshot)
             return null;
-        if (!enabled)
-            return UsesNewEngineSteps(steps) ? new StartRefusal(OffCode, "This recipe uses a setting that is not available.") : null;
         Assessment assessment = Assess(templateKey, steps, agentTypes);
-        if (assessment.Supported)
-            return null;
-        return assessment.UnreadableConfig
-            ? new StartRefusal(OffCode, UnreadableMessage)
-            : new StartRefusal(RefusalCode, RefusalMessage(assessment.UncoveredStep!.Value));
+        if (assessment.UnreadableSetting is { } setting)
+            return new StartRefusal(UnreadableCode, UnreadableMessage(setting));
+        return assessment.MissingPlanStep is { } missing ? new StartRefusal(PlanMissingCode, PlanMissingMessage(missing)) : null;
     }
 
     /// <summary>
-    /// The start check with the compile settings judged too: <see cref="CheckStart(bool, bool, string?, IReadOnlyList{WorkflowStep})"/>, then every
+    /// The start check with the compile settings judged too: <see cref="CheckStart(bool, string?, IReadOnlyList{WorkflowStep})"/>, then every
     /// compile step's config as the compile will read it (<paramref name="steps"/> are already bound to the run's app input values, and
-    /// <paramref name="context"/> adds what the run's style and brief set). With the switch on, a setting the run timeline does not carry
-    /// yet (an open member of the parity inventory) that is set away from its default is refused with <see cref="OffCode"/>, and a config that
-    /// cannot be read is refused the same way: nothing unread counts as unset.
+    /// <paramref name="context"/> names the compiles the run can reach). A config that cannot be read is refused with <see cref="UnreadableCode"/>,
+    /// and a codec or encoder speed the render cannot take is refused with <see cref="TimelineEncodeCarry.CodecNotAllowedCode"/>: nothing unread
+    /// counts as unset.
     /// </summary>
-    public static StartRefusal? CheckStart(bool enabled, bool hasSnapshot, string? templateKey, IReadOnlyList<WorkflowStep> steps, RunSettingContext? context) =>
-        CheckStart(enabled, hasSnapshot, templateKey, steps, context, null);
+    public static StartRefusal? CheckStart(bool hasSnapshot, string? templateKey, IReadOnlyList<WorkflowStep> steps, RunSettingContext? context) =>
+        CheckStart(hasSnapshot, templateKey, steps, context, null);
 
     /// <summary>The start check with the compile settings judged and the agent types known (see the overload without them).</summary>
     public static StartRefusal? CheckStart(
-        bool enabled, bool hasSnapshot, string? templateKey, IReadOnlyList<WorkflowStep> steps, RunSettingContext? context, IReadOnlyDictionary<Guid, AgentType>? agentTypes)
+        bool hasSnapshot, string? templateKey, IReadOnlyList<WorkflowStep> steps, RunSettingContext? context, IReadOnlyDictionary<Guid, AgentType>? agentTypes)
     {
-        if (CheckStart(enabled, hasSnapshot, templateKey, steps, agentTypes) is { } refusal)
+        if (CheckStart(hasSnapshot, templateKey, steps, agentTypes) is { } refusal)
             return refusal;
-        if (hasSnapshot || !enabled)
+        if (hasSnapshot)
             return null;
-        UnavailableSet open = UnavailableSettingsBySource(steps, context, out bool unreadable);
-        if (!open.IsEmpty)
-            return new StartRefusal(OffCode, UnavailableMessage(open));
-        if (unreadable)
-            return new StartRefusal(OffCode, UnreadableMessage);
-        return null;
+        IReadOnlySet<int>? reachable = context?.ReachableStepOrders;
+        bool unreadable = false;
+        foreach (WorkflowStep step in steps.Where(s => IsStoredCompile(s) && (reachable is null || reachable.Contains(s.StepOrder))))
+        {
+            if (!StoredCompileConfigReader.TryMembersSet(step.PlanConfigJson, out _))
+            {
+                unreadable = true;
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(step.PlanConfigJson)
+                && System.Text.Json.JsonSerializer.Deserialize<RunTimelineStepConfig>(step.PlanConfigJson, StoredCompileConfigReader.ConfigJson) is { } parsed
+                && TimelineEncodeCarry.InvalidWordMessage(parsed) is { } invalid)
+                return new StartRefusal(TimelineEncodeCarry.CodecNotAllowedCode, invalid);
+        }
+
+        return unreadable
+            ? new StartRefusal(UnreadableCode, UnreadableMessage(FirstUnreadableSetting(steps) ?? StoredCompileConfigReader.WholeConfig))
+            : null;
     }
 
     /// <summary>
@@ -334,93 +297,19 @@ public static class NewEngine
     }
 
     /// <summary>
-    /// The refusal at render time: the compiles of this run (those in <paramref name="ran"/>, or every compile when null) that set a member the
-    /// inventory marks Open, in words, or null.
-    /// </summary>
-    public static string? RenderTimeRefusal(IEnumerable<WorkflowStep> steps, IReadOnlySet<Guid>? ran)
-    {
-        List<string> members = [];
-        foreach (WorkflowStep step in steps.Where(x => x.StepType == StepType.VideoCompile && (ran is null || ran.Contains(x.Id))))
-        {
-            if (!ReelBolt.Shared.Editing.VideoCompileParityInventory.TryMembersSet(step.VideoCompileConfigJson, out IReadOnlyList<string> set))
-                return UnreadableMessage;
-            members.AddRange(ReelBolt.Shared.Editing.VideoCompileParityInventory.OpenOnly(set));
-            if (!string.IsNullOrWhiteSpace(step.VideoCompileConfigJson)
-                && System.Text.Json.JsonSerializer.Deserialize<VideoCompileStepConfig>(step.VideoCompileConfigJson, ReelBolt.Shared.Editing.VideoCompileParityInventory.ConfigJson) is { } parsed)
-                members.AddRange(TimelineEncodeCarry.RefusedMembers(parsed));
-        }
-
-        return members.Count == 0 ? null : UnavailableMessage([.. members.Distinct(StringComparer.Ordinal).OrderBy(m => m, StringComparer.Ordinal)]);
-    }
-
-    /// <summary>The open settings of a start, by where they live: the saved recipe, the run's chosen style, the run's brief, the run's chosen output format.</summary>
-    public sealed record UnavailableSet(IReadOnlyList<string> Recipe, IReadOnlyList<string> Style, IReadOnlyList<string> Brief, IReadOnlyList<string>? Chosen = null)
-    {
-        public IReadOnlyList<string> Format => Chosen ?? [];
-
-        public bool IsEmpty => Recipe.Count == 0 && Style.Count == 0 && Brief.Count == 0 && Format.Count == 0;
-    }
-
-    /// <summary>
-    /// The compile settings these steps set away from their defaults (the recipe), and those the run's own choices set (its style, its brief),
-    /// that the render of the run timeline does not carry yet (the open members of the parity inventory), in name order.
-    /// <paramref name="unreadable"/> is true when a step's config could not be read. Moving a member to parity lifts its refusal.
-    /// </summary>
-    public static UnavailableSet UnavailableSettingsBySource(IEnumerable<WorkflowStep> steps, RunSettingContext? context, out bool unreadable)
-    {
-        unreadable = false;
-        List<string> recipe = [], style = [], brief = [], format = [];
-        IReadOnlySet<int>? reachable = context?.ReachableStepOrders;
-        foreach (WorkflowStep step in steps.Where(s => s.StepType == StepType.VideoCompile && (reachable is null || reachable.Contains(s.StepOrder))))
-        {
-            if (!ReelBolt.Shared.Editing.VideoCompileParityInventory.TryMembersSet(step.VideoCompileConfigJson, out IReadOnlyList<string> set))
-            {
-                unreadable = true;
-                continue;
-            }
-
-            recipe.AddRange(ReelBolt.Shared.Editing.VideoCompileParityInventory.OpenOnly(set));
-            VideoCompileStepConfig? parsed = string.IsNullOrWhiteSpace(step.VideoCompileConfigJson)
-                ? null
-                : System.Text.Json.JsonSerializer.Deserialize<VideoCompileStepConfig>(
-                    step.VideoCompileConfigJson, ReelBolt.Shared.Editing.VideoCompileParityInventory.ConfigJson);
-            if (parsed is not null)
-                recipe.AddRange(TimelineEncodeCarry.RefusedMembers(parsed));
-            if (context is not null && !string.IsNullOrWhiteSpace(step.VideoCompileConfigJson))
-            {
-                VideoCompileStepConfig? config = parsed;
-                if (config is not null)
-                {
-                    foreach ((string member, RunSettingContext.Source from) in context.OpenSettingsSetBy(config))
-                        (from == RunSettingContext.Source.Style ? style : from == RunSettingContext.Source.Format ? format : brief).Add(member);
-                }
-            }
-        }
-
-        static IReadOnlyList<string> Sorted(List<string> l) => [.. l.Distinct(StringComparer.Ordinal).OrderBy(m => m, StringComparer.Ordinal)];
-        return new UnavailableSet(Sorted(recipe), Sorted(style), Sorted(brief), Sorted(format));
-    }
-
-    /// <summary>The members of <see cref="UnavailableSettingsBySource"/> in one list, in name order.</summary>
-    public static IReadOnlyList<string> UnavailableSettings(IEnumerable<WorkflowStep> steps, RunSettingContext? context, out bool unreadable)
-    {
-        UnavailableSet set = UnavailableSettingsBySource(steps, context, out unreadable);
-        return [.. set.Recipe.Concat(set.Style).Concat(set.Brief).Concat(set.Format).Distinct(StringComparer.Ordinal).OrderBy(m => m, StringComparer.Ordinal)];
-    }
-
-    /// <summary>
     /// Lays each compile's encoder and delivery settings onto the run-timeline render that serves it (N18), by
     /// <see cref="TimelineEncodeCarry"/>: the render's Encode contract, its output name and its registration. A render
-    /// served by compiles that disagree on a mapped member carries none of them and returns those members, so the
-    /// caller refuses the run by name rather than ignoring one compile's settings.
+    /// served by compiles that disagree on a mapped member is replaced by one render per compile, each scoped to its compile
+    /// (<see cref="TimelineRenderStepConfig.ScopeStepIds"/>) and carrying that compile's own settings, so every compile's film is
+    /// made as that compile set it.
     /// </summary>
-    public static IReadOnlyList<string> CarryEncodeSettings(IList<WorkflowStep> steps, string? runFileName)
+    public static void CarryEncodeSettings(IList<WorkflowStep> steps, string? runFileName)
     {
-        List<string> uncarried = [];
+        List<(List<WorkflowStep> Compiles, WorkflowStep Render)> groups = [];
         List<WorkflowStep> compiles = [];
         foreach (WorkflowStep step in steps.OrderBy(s => s.StepOrder))
         {
-            if (step.StepType == StepType.VideoCompile)
+            if (IsStoredCompile(step))
             {
                 compiles.Add(step);
                 continue;
@@ -429,33 +318,56 @@ public static class NewEngine
             if (step.StepType != StepType.TimelineRender || !HasTrue(step.TimelineRenderConfigJson, "useRunTimeline") || compiles.Count == 0)
                 continue;
 
-            List<WorkflowStepConfig> configs = [.. compiles.Select(c => new WorkflowStepConfig(VideoCompileConfig(c), RenderConfig(step)))];
+            groups.Add(([.. compiles], step));
+            compiles.Clear();
+        }
+
+        foreach ((List<WorkflowStep> group, WorkflowStep render) in groups.OrderByDescending(g => g.Render.StepOrder))
+        {
+            List<WorkflowStepConfig> configs = [.. group.Select(c => new WorkflowStepConfig(c, RunTimelineConfig(c), RenderConfig(render)))];
             TimelineRenderEncodeStage? stage = GroupStage([.. configs.Select(c => c.Compile.EncodeStage)]);
             List<JsonObject> carried = [.. configs.Select(c => TimelineEncodeCarry.Carry(c.Compile, c.Render, runFileName, stage))];
             if (carried.All(x => JsonNode.DeepEquals(x, carried[0])))
             {
-                step.TimelineRenderConfigJson = carried[0].ToJsonString();
-            }
-            else
-            {
-                uncarried.AddRange(configs.SelectMany(c => VideoCompileParityInventory.MembersSet(c.Compile))
-                    .Where(m => TimelineEncodeCarry.MappedMembers.Contains(m)));
+                render.TimelineRenderConfigJson = carried[0].ToJsonString();
+                continue;
             }
 
-            compiles.Clear();
+            SplitPerCompile(steps, render, configs, runFileName);
         }
 
-        return [.. uncarried.Distinct(StringComparer.Ordinal).OrderBy(m => m, StringComparer.Ordinal)];
-
-        static VideoCompileStepConfig VideoCompileConfig(WorkflowStep step) =>
-            string.IsNullOrWhiteSpace(step.VideoCompileConfigJson)
-                ? System.Text.Json.JsonSerializer.Deserialize<VideoCompileStepConfig>("{}", VideoCompileParityInventory.ConfigJson)!
-                : System.Text.Json.JsonSerializer.Deserialize<VideoCompileStepConfig>(step.VideoCompileConfigJson, VideoCompileParityInventory.ConfigJson)!;
+        static RunTimelineStepConfig RunTimelineConfig(WorkflowStep step) =>
+            string.IsNullOrWhiteSpace(step.PlanConfigJson)
+                ? System.Text.Json.JsonSerializer.Deserialize<RunTimelineStepConfig>("{}", StoredCompileConfigReader.ConfigJson)!
+                : System.Text.Json.JsonSerializer.Deserialize<RunTimelineStepConfig>(step.PlanConfigJson, StoredCompileConfigReader.ConfigJson)!;
 
         static JsonObject RenderConfig(WorkflowStep step) =>
             string.IsNullOrWhiteSpace(step.TimelineRenderConfigJson)
                 ? new JsonObject()
                 : JsonNode.Parse(step.TimelineRenderConfigJson)!.AsObject();
+    }
+
+    private static void SplitPerCompile(IList<WorkflowStep> steps, WorkflowStep render, List<WorkflowStepConfig> configs, string? runFileName)
+    {
+        steps.Remove(render);
+        foreach (WorkflowStepConfig config in configs.OrderByDescending(c => c.Step.StepOrder))
+        {
+            JsonObject own = TimelineEncodeCarry.Carry(config.Compile, config.Render, runFileName, GroupStage([config.Compile.EncodeStage]));
+            JsonArray scope = [];
+            if (steps.FirstOrDefault(s => s.StepType == StepType.ResolveRunTimeline && !IsStoredCompile(s) && s.StepOrder == config.Step.StepOrder - 1) is { } resolve)
+                scope.Add(resolve.Id.ToString());
+            scope.Add(config.Step.Id.ToString());
+            own["scopeStepIds"] = scope;
+            StepRenumbering.InsertAfter(steps, config.Step.StepOrder, new WorkflowStep
+            {
+                Id = Guid.NewGuid(),
+                WorkflowDefinitionId = render.WorkflowDefinitionId,
+                AgentDefinitionId = render.AgentDefinitionId,
+                Label = render.Label,
+                StepType = StepType.TimelineRender,
+                TimelineRenderConfigJson = own.ToJsonString(),
+            });
+        }
     }
 
     /// <summary>
@@ -468,57 +380,31 @@ public static class NewEngine
         : stages.Any(s => s != CompileEncodeStage.Plan) ? TimelineRenderEncodeStage.Final
         : TimelineRenderEncodeStage.Plan;
 
-    private sealed record WorkflowStepConfig(VideoCompileStepConfig Compile, JsonObject Render);
+    private sealed record WorkflowStepConfig(WorkflowStep Step, RunTimelineStepConfig Compile, JsonObject Render);
 
-    private static string Named(IReadOnlyList<string> members)
-    {
-        List<string> labels = [.. members.Select(ReelBolt.Shared.Editing.VideoCompileParityInventory.LabelOf).Distinct(StringComparer.Ordinal)];
-        return string.Join(", ", labels.Take(8)) + (labels.Count > 8 ? $" and {labels.Count - 8} more" : string.Empty);
-    }
+    /// <summary>The code of the refusal of a recipe whose video edit steps no longer match the edition they were judged against.</summary>
+    public const string RecipeShapeCode = "RENDER_RECIPE_SHAPE";
 
-    /// <summary>The refusal's text for settings of the saved recipe, in the customer's words: at most eight, then how many more.</summary>
-    public static string UnavailableMessage(IReadOnlyList<string> members) =>
-        members.Select(ReelBolt.Shared.Editing.VideoCompileParityInventory.LabelOf).Distinct(StringComparer.Ordinal).Count() == 1
-            ? $"This recipe uses a setting that is not available yet: {Named(members)}. Reset it to the default, or pick another recipe."
-            : $"This recipe uses settings that are not available yet: {Named(members)}. Reset them to the defaults, or pick another recipe.";
+    /// <summary>The refusal's text for <see cref="RecipeShapeCode"/>.</summary>
+    public const string RecipeShapeMessage = "This recipe's video edit steps changed while it was being prepared, so its film could not be planned. Run it again, or pick another recipe.";
 
-    /// <summary>
-    /// The refusal's text: each source says which choice to change. The saved recipe's settings are reset in the recipe; the run's style and
-    /// the run's brief are changed in the run.
-    /// </summary>
-    public static string UnavailableMessage(UnavailableSet set)
-    {
-        List<string> parts = [];
-        if (set.Recipe.Count > 0)
-            parts.Add(UnavailableMessage(set.Recipe));
-        if (set.Style.Count > 0)
-            parts.Add($"The editing style you chose for this run needs {Named(set.Style)}, which this recipe cannot make yet. Choose another style, or run without one.");
-        if (set.Brief.Count > 0)
-            parts.Add($"What you asked for in this run's brief needs {Named(set.Brief)}, which this recipe cannot make yet. Remove it from the brief, or pick another recipe.");
-        if (set.Format.Count > 0)
-            parts.Add($"The output format you chose for this run needs {Named(set.Format)}, which this recipe cannot make yet. Choose the original format, or pick another recipe.");
-        return string.Join(" ", parts);
-    }
+    /// <summary>The code of the refusal of a promo whose scriptwriter or author is gone and that has no video edit step to film from.</summary>
+    public const string PlanMissingCode = "RENDER_PLAN_MISSING";
 
-    /// <summary>The refusal's text when a compile step's settings cannot be read.</summary>
-    public const string UnreadableMessage = "This recipe's video edit settings could not be read, so it cannot run. Reset them to the defaults, or pick another recipe.";
+    /// <summary>The refusal's text for <see cref="PlanMissingCode"/>, naming the missing step.</summary>
+    public static string PlanMissingMessage(string step) =>
+        $"This recipe has no {step}, so its film cannot be planned. Put the {step} back, or pick another recipe.";
 
-    /// <summary>The refusal's text: the step in plain words.</summary>
-    public static string RefusalMessage(StepType step) =>
-        $"This recipe cannot run yet because of its {Describe(step)}. Pick another recipe, or remove that step from your copy of it.";
+    /// <summary>The code of the refusal of a compile step's config that cannot be read.</summary>
+    public const string UnreadableCode = "RENDER_SETTING_UNREADABLE";
 
-    private static string Describe(StepType step) => step switch
-    {
-        StepType.VideoCompile => "video edit step",
-        StepType.EditRoom => "edit room step",
-        StepType.GraphicsRoom => "graphics room step",
-        StepType.ColorGradeRoom => "colour grade room step",
-        StepType.DailiesRoom => "dailies room step",
-        StepType.VideoEnhance => "video enhance step",
-        StepType.Agent => "script or author step",
-        StepType.AudioCleanup => "audio cleanup step",
-        _ => "step",
-    };
+    /// <summary>The refusal's text when a compile step's config cannot be read: the unreadable setting is named.</summary>
+    public static string UnreadableMessage(string setting) =>
+        $"This recipe's video edit step has a setting that could not be read: {setting}. Reset it to the default, or pick another recipe.";
+
+    /// <summary>The first compile step's unreadable setting, named for the customer, or null when every compile config reads.</summary>
+    public static string? FirstUnreadableSetting(IEnumerable<WorkflowStep> steps) =>
+        steps.Where(IsStoredCompile).Select(s => StoredCompileConfigReader.UnreadableSetting(s.PlanConfigJson)).FirstOrDefault(n => n is not null);
 
     /// <summary>
     /// Rewrites <paramref name="steps"/> (a run's own copy of the recipe's steps) for the new engine when <paramref name="assessment"/> names an
@@ -526,9 +412,18 @@ public static class NewEngine
     /// is added. An edition with one trailing render gets it last on <paramref name="renderAgentId"/>; an edition whose branches each end in a
     /// film (a render after each compile) gets one render directly after each film-producing compile, every later step and reference renumbered
     /// by <see cref="StepRenumbering"/>. Only the edition's render steps are ever taken from it: every other step of the run stays the run's own
-    /// (its binding and permission checks have already been applied to it). Returns whether anything changed.
+    /// (its binding and permission checks have already been applied to it). Each compile that only plans (<c>shadowOnly</c>) ends as a plan-mode
+    /// <see cref="StepType.ResolveRunTimeline"/> at its own order and id (<see cref="RenderPlanStep"/>). Returns whether anything changed.
     /// </summary>
     public static bool Apply(Assessment assessment, IList<WorkflowStep> steps, Guid renderAgentId)
+    {
+        bool changed = Rewrite(assessment, steps, renderAgentId);
+        if (changed)
+            RenderPlanStep.Retire(steps);
+        return changed;
+    }
+
+    private static bool Rewrite(Assessment assessment, IList<WorkflowStep> steps, Guid renderAgentId)
     {
         if (assessment.EditionKey is not { } key || steps.Count == 0)
             return false;
@@ -536,14 +431,12 @@ public static class NewEngine
             return false; // already rewritten (a converted saved workflow): never a second render
         if (assessment.Custom)
             return ApplyCustom(steps, renderAgentId);
-        if (WorkflowTemplateCatalog.GetEditionByKey(key) is not { } edition)
+        if (WorkflowTemplateCatalog.GetByKey(key) is not { } edition)
             return false;
-        // A branch shape this edition was not assessed for is refused here too, with the code Assess gives, before anything is changed.
         if (RendersFollowCompiles(edition)
-            && (HasUnsupportedBranchShape(steps) || steps.Count(s => s.StepType == StepType.VideoCompile) != edition.Steps.Count(s => s.StepType == StepType.VideoCompile)))
-            throw new NewEngineNotSupportedException(RefusalCode, RefusalMessage(StepType.VideoCompile));
-        bool shadow = edition.Steps.Any(s => s.StepType == StepType.VideoCompile
-            && s.VideoCompileConfigJson is { } json && JsonNode.Parse(json)?["shadowOnly"]?.GetValue<bool>() == true);
+            && steps.Count(s => s.StepType == StepType.VideoCompile) != edition.Steps.Count(IsStoredCompile))
+            throw new NewEngineNotSupportedException(RecipeShapeCode, RecipeShapeMessage);
+        bool shadow = edition.Steps.Any(IsStoredCompile);
         if (shadow)
             MarkShadow(steps);
 
@@ -554,10 +447,11 @@ public static class NewEngine
             AgentDefinitionId = renderAgentId,
             Label = render.Label,
             StepType = StepType.TimelineRender,
-            TimelineRenderConfigJson = render.TimelineRenderConfigJson,
+            TimelineRenderConfigJson = WithoutScopeOrders(render.TimelineRenderConfigJson),
         };
 
-        AddResolveSteps(steps);
+        bool scoped = CompilesShareAPath(steps);
+        IReadOnlyDictionary<Guid, Guid> resolveOf = AddResolveSteps(steps);
 
         if (!RendersFollowCompiles(edition))
         {
@@ -572,14 +466,20 @@ public static class NewEngine
         int seen = 0;
         for (int i = 0; i < edition.Steps.Count; i++)
         {
-            if (edition.Steps[i].StepType == StepType.VideoCompile)
+            if (IsStoredCompile(edition.Steps[i]))
                 seen++;
             else if (edition.Steps[i].StepType == StepType.TimelineRender)
                 pairs.Add((seen - 1, edition.Steps[i]));
         }
 
         foreach ((int compile, WorkflowTemplateStepDefinition render) in pairs)
-            StepRenumbering.InsertAfter(steps, compiles[compile].StepOrder, NewRender(render));
+        {
+            WorkflowStep inserted = NewRender(render);
+            if (scoped)
+                inserted.TimelineRenderConfigJson = Scoped(inserted.TimelineRenderConfigJson, compiles[compile].Id, resolveOf);
+            StepRenumbering.InsertAfter(steps, compiles[compile].StepOrder, inserted);
+        }
+
         return true;
     }
 
@@ -587,20 +487,18 @@ public static class NewEngine
     {
         foreach (WorkflowStep step in steps.Where(s => s.StepType == StepType.VideoCompile))
         {
-            JsonObject config = JsonNode.Parse(step.VideoCompileConfigJson ?? "{}")!.AsObject();
+            JsonObject config = JsonNode.Parse(step.PlanConfigJson ?? "{}")!.AsObject();
             config["shadowTimeline"] = true;
             config["shadowOnly"] = true;
-            step.VideoCompileConfigJson = config.ToJsonString();
+            step.PlanConfigJson = config.ToJsonString();
         }
     }
 
     private static bool ApplyCustom(IList<WorkflowStep> steps, Guid renderAgentId)
     {
-        if (HasUnsupportedBranchShape(steps))
-            throw new NewEngineNotSupportedException(RefusalCode, RefusalMessage(StepType.VideoCompile));
-
+        bool scoped = CompilesShareAPath(steps);
         MarkShadow(steps);
-        AddResolveSteps(steps);
+        IReadOnlyDictionary<Guid, Guid> resolveOf = AddResolveSteps(steps);
 
         List<WorkflowStep> compiles = [.. steps.Where(s => s.StepType == StepType.VideoCompile).OrderByDescending(s => s.StepOrder)];
         Guid definitionId = steps[0].WorkflowDefinitionId;
@@ -613,23 +511,43 @@ public static class NewEngine
                 AgentDefinitionId = renderAgentId,
                 Label = CustomRenderLabel,
                 StepType = StepType.TimelineRender,
-                TimelineRenderConfigJson = CustomRenderConfig(compile.VideoCompileConfigJson),
+                TimelineRenderConfigJson = CustomRenderConfig(compile.PlanConfigJson),
             };
+            if (scoped)
+                render.TimelineRenderConfigJson = Scoped(render.TimelineRenderConfigJson, compile.Id, resolveOf);
             StepRenumbering.InsertAfter(steps, compile.StepOrder, render);
         }
 
         return true;
     }
 
+    private static string? Scoped(string? renderConfigJson, Guid compileId, IReadOnlyDictionary<Guid, Guid> resolveOf)
+    {
+        JsonObject render = JsonNode.Parse(renderConfigJson ?? "{}")!.AsObject();
+        render["scopeStepIds"] = new JsonArray(resolveOf[compileId].ToString(), compileId.ToString());
+        return render.ToJsonString();
+    }
+
     private const string CustomRenderLabel = "Render the film from the run timeline";
+
+    /// <summary>The render config that carries a plan step's encode settings (the render of a template's film).</summary>
+    internal static string RenderConfigFor(string? planConfigJson) => CustomRenderConfig(planConfigJson);
+
+    private static string? WithoutScopeOrders(string? renderConfigJson)
+    {
+        if (string.IsNullOrWhiteSpace(renderConfigJson) || JsonNode.Parse(renderConfigJson) is not JsonObject config || !config.ContainsKey("scopeStepOrders"))
+            return renderConfigJson;
+        config.Remove("scopeStepOrders");
+        return config.ToJsonString();
+    }
 
     private static string CustomRenderConfig(string? compileConfigJson)
     {
-        JsonObject render = JsonNode.Parse(TimelineRenderEditions.DefaultRenderConfigJson)!.AsObject();
+        JsonObject render = JsonNode.Parse(TemplateRenders.DefaultRenderConfigJson)!.AsObject();
         if (string.IsNullOrWhiteSpace(compileConfigJson))
             return render.ToJsonString();
-        VideoCompileStepConfig? config = System.Text.Json.JsonSerializer.Deserialize<VideoCompileStepConfig>(
-            compileConfigJson, VideoCompileParityInventory.ConfigJson);
+        RunTimelineStepConfig? config = System.Text.Json.JsonSerializer.Deserialize<RunTimelineStepConfig>(
+            compileConfigJson, StoredCompileConfigReader.ConfigJson);
         return config is null
             ? render.ToJsonString()
             : TimelineEncodeCarry.Carry(config, render, runFileName: null, stage: GroupStage([config.EncodeStage])).ToJsonString();
@@ -640,9 +558,10 @@ public static class NewEngine
     /// carrying the compile's cut-planning config. Running before the compile makes its <c>Replace</c> batch commit first, so the fold replays
     /// the cut prefix before the compile's suffix; every reference to a moved step moves with <see cref="StepRenumbering"/>.
     /// </summary>
-    internal static void AddResolveSteps(IList<WorkflowStep> steps)
+    internal static IReadOnlyDictionary<Guid, Guid> AddResolveSteps(IList<WorkflowStep> steps, IEnumerable<WorkflowStep>? only = null)
     {
-        List<WorkflowStep> compiles = [.. steps.Where(s => s.StepType == StepType.VideoCompile).OrderByDescending(s => s.StepOrder)];
+        Dictionary<Guid, Guid> resolveOf = [];
+        List<WorkflowStep> compiles = [.. (only ?? steps.Where(IsStoredCompile)).OrderByDescending(s => s.StepOrder)];
         foreach (WorkflowStep compile in compiles)
         {
             int order = compile.StepOrder;
@@ -653,18 +572,22 @@ public static class NewEngine
                     step.StepOrder++;
             }
 
+            Guid resolveId = Guid.NewGuid();
+            resolveOf[compile.Id] = resolveId;
             steps.Insert(steps.IndexOf(compile), new WorkflowStep
             {
-                Id = Guid.NewGuid(),
+                Id = resolveId,
                 WorkflowDefinitionId = compile.WorkflowDefinitionId,
                 AgentDefinitionId = compile.AgentDefinitionId,
                 Label = ResolveStepLabel,
                 StepOrder = order,
                 StepType = StepType.ResolveRunTimeline,
-                VideoCompileConfigJson = ResolveStepConfig(compile.VideoCompileConfigJson),
+                PlanConfigJson = ResolveStepConfig(compile.PlanConfigJson),
                 InputMappingJson = ResolveStepLanesJson,
             });
         }
+
+        return resolveOf;
     }
 
     private const string ResolveStepLabel = "Resolve run timeline";
@@ -701,7 +624,7 @@ public static class NewEngine
             return false;
         for (int i = 0; i < edition.Steps.Count; i++)
         {
-            if (edition.Steps[i].StepType == StepType.TimelineRender && (i == 0 || edition.Steps[i - 1].StepType != StepType.VideoCompile))
+            if (edition.Steps[i].StepType == StepType.TimelineRender && (i == 0 || !IsStoredCompile(edition.Steps[i - 1])))
                 throw new InvalidOperationException($"A timeline edition's render must directly follow the compile it renders, or be the one last step ({edition.Key}).");
         }
 
@@ -709,12 +632,15 @@ public static class NewEngine
     }
 
     /// <summary>
-    /// True when these steps cannot take one render after each film-producing compile: a compile can run after another compile on one path (its
-    /// film would be rendered from a run timeline holding both), or a branch or loop jumps to the step right after a compile, over its render.
+    /// True when a compile can run after another compile on one path. Each compile of the run becomes a cut-only resolve step, a plan resolve
+    /// step and a render of ONLY that compile's batches (<see cref="TimelineRenderStepConfig.ScopeStepIds"/>), folded onto the run timeline's
+    /// seed, so a second compile on one path renders its own film and not both compiles' cuts. A run whose compiles never share a path keeps
+    /// the plain render of the whole run timeline (no scope member). A branch or loop that jumps to the step right after a compile lands after
+    /// the compile's render as well (the renumbering moves it with the step), so it skips the pair exactly as it skipped the compile.
     /// Control flow as the engine reads it: a Conditional with no expression takes its true branch; any other takes either; a ReviewLoop
     /// continues or loops back.
     /// </summary>
-    private static bool HasUnsupportedBranchShape(IEnumerable<WorkflowStep> steps)
+    internal static bool CompilesShareAPath(IEnumerable<WorkflowStep> steps)
     {
         List<WorkflowStep> ordered = [.. steps.OrderBy(s => s.StepOrder)];
         int end = ordered.Count;
@@ -725,8 +651,7 @@ public static class NewEngine
             return int.TryParse(branch, out int order) && ordered.FindIndex(s => s.StepOrder == order) is var at and >= 0 ? at : fallThrough;
         }
 
-        List<(int From, int To)> jumps = [];
-        int[][] BuildNext(IReadOnlyDictionary<string, bool>? decided, bool recordJumps)
+        int[][] BuildNext(IReadOnlyDictionary<string, bool>? decided)
         {
             int[][] next = new int[end][];
             for (int i = 0; i < end; i++)
@@ -739,18 +664,10 @@ public static class NewEngine
                     bool alwaysTrue = string.IsNullOrWhiteSpace(step.ConditionExpression) && string.IsNullOrWhiteSpace(step.ConditionalConfigJson);
                     bool? fixedValue = step.ConditionExpression is { } expression && decided is not null && decided.TryGetValue(expression, out bool v) && !StaticBranchResolver.DecidesByModel(step.ConditionalConfigJson) ? v : null;
                     next[i] = alwaysTrue ? [whenTrue] : fixedValue is { } taken ? [taken ? whenTrue : whenFalse] : [whenTrue, whenFalse];
-                    if (recordJumps)
-                    {
-                        jumps.Add((i, whenTrue));
-                        if (!alwaysTrue)
-                            jumps.Add((i, whenFalse));
-                    }
                 }
                 else if (step.StepType == StepType.ReviewLoop && step.LoopTargetStepOrder is { } loop && ordered.FindIndex(x => x.StepOrder == loop) is var target and >= 0)
                 {
                     next[i] = [i + 1, target];
-                    if (recordJumps)
-                        jumps.Add((i, target));
                 }
                 else
                 {
@@ -761,7 +678,6 @@ public static class NewEngine
             return next;
         }
 
-        BuildNext(null, true);
         List<string> inputDecided =
         [
             .. ordered.Where(s => s.StepType == StepType.Conditional && !StaticBranchResolver.DecidesByModel(s.ConditionalConfigJson) && !string.IsNullOrWhiteSpace(s.ConditionExpression) && StaticBranchResolver.IsInputDecided(s.ConditionExpression))
@@ -770,18 +686,12 @@ public static class NewEngine
         if (inputDecided.Count > MaxInputDecidedConditions)
             inputDecided = [];
 
-        for (int c = 0; c < end; c++)
-        {
-            if (ordered[c].StepType == StepType.VideoCompile && jumps.Any(j => j.To == c + 1 && j.From != c && j.To < end && j.To != j.From + 1))
-                return true;
-        }
-
         for (long mask = 0; mask < (1L << inputDecided.Count); mask++)
         {
             Dictionary<string, bool> decided = [];
             for (int bit = 0; bit < inputDecided.Count; bit++)
                 decided[inputDecided[bit]] = (mask & (1L << bit)) != 0;
-            if (CompileFollowsCompile(ordered, BuildNext(decided, false), end))
+            if (CompileFollowsCompile(ordered, BuildNext(decided), end))
                 return true;
         }
 
@@ -805,7 +715,7 @@ public static class NewEngine
 
         for (int c = 0; c < end; c++)
         {
-            if (ordered[c].StepType != StepType.VideoCompile || !started.Contains(c))
+            if (!IsStoredCompile(ordered[c]) || !started.Contains(c))
                 continue;
             HashSet<int> seen = [];
             Stack<int> pending = new(next[c]);
@@ -814,7 +724,7 @@ public static class NewEngine
                 int at = Math.Clamp(pending.Pop(), 0, end);
                 if (at == end || !seen.Add(at))
                     continue;
-                if (at != c && ordered[at].StepType == StepType.VideoCompile)
+                if (at != c && IsStoredCompile(ordered[at]))
                     return true;
                 foreach (int to in next[at])
                     pending.Push(to);
@@ -844,8 +754,8 @@ public static class NewEngine
     /// the dispatch seam and for the replay builders that must see the converted steps before they plan. <paramref name="templateKey"/>
     /// may be null (a deleted source workflow): the edition is then resolved by the steps' full signature. <paramref name="filmStepOrder"/>,
     /// when given, names the step that made a replay's film; <see cref="StoredRunConversion.FilmRenderStepOrder"/> is the render that now
-    /// makes it. Throws <see cref="NewEngineNotSupportedException"/> for a shape the new engine cannot make, or a setting it does not carry;
-    /// the dispatch seam catches it and leaves the run on the previous renderer.
+    /// makes it. Throws <see cref="NewEngineNotSupportedException"/> for a compile setting that cannot be read or one the run timeline does not carry;
+    /// the run then ends Failed with that code and sentence.
     /// </summary>
     public static StoredRunConversion ConvertStoredRun(
         string? templateKey,
@@ -856,14 +766,18 @@ public static class NewEngine
         string? runFileName,
         int? filmStepOrder = null)
     {
-        if (steps.Count == 0 || IsConverted(steps))
+        if (steps.Count == 0)
             return StoredRunConversion.None;
+        if (IsConverted(steps))
+            return RenderPlanStep.Retire(steps)
+                ? new StoredRunConversion(true, null, null, steps.ToDictionary(s => s.StepOrder, s => s.StepOrder))
+                : StoredRunConversion.None;
         List<StepType> film = FilmTypes(steps);
         if (templateKey is null && film.Count == 0)
             return StoredRunConversion.None;
 
         string resolvedKey = templateKey ?? ResolveKeyByStepSequence(steps, agentTypes);
-        if (CheckStart(enabled: true, hasSnapshot: false, resolvedKey, steps, context, agentTypes) is { } refusal)
+        if (CheckStart(hasSnapshot: false, resolvedKey, steps, context, agentTypes) is { } refusal)
             throw new NewEngineNotSupportedException(refusal.Code, refusal.Message);
         Assessment assessment = Assess(resolvedKey, steps, agentTypes);
         if (assessment.EditionKey is null)
@@ -873,14 +787,13 @@ public static class NewEngine
 
         Dictionary<Guid, int> before = steps.ToDictionary(s => s.Id, s => s.StepOrder);
         HashSet<Guid> beforeIds = [.. before.Keys];
-        Guid? filmStepId = filmStepOrder is { } order ? steps.FirstOrDefault(s => s.StepOrder == order)?.Id : null;
+        WorkflowStep? filmStep = filmStepOrder is { } order ? steps.FirstOrDefault(s => s.StepOrder == order) : null;
+        Guid? filmStepId = filmStep is not null && IsFilmStep(filmStep.StepType) ? filmStep.Id : null;
 
         Apply(assessment, steps, renderAgentId);
         if (!IsConverted(steps))
             return StoredRunConversion.None;
-        IReadOnlyList<string> uncarried = CarryEncodeSettings(steps, runFileName);
-        if (uncarried.Count > 0)
-            throw new NewEngineNotSupportedException(OffCode, UnavailableMessage(uncarried));
+        CarryEncodeSettings(steps, runFileName);
 
         Dictionary<int, int> map = [];
         foreach (WorkflowStep step in steps.Where(s => before.ContainsKey(s.Id)))
@@ -903,9 +816,8 @@ public static class NewEngine
     {
         List<WorkflowStep> ordered = [.. steps.OrderBy(s => s.StepOrder)];
         bool typesKnown = agentTypes is not null && ordered.All(s => agentTypes.ContainsKey(s.AgentDefinitionId));
-        StepType named = ordered.FirstOrDefault(s => IsFilmStep(s.StepType))?.StepType ?? StepType.VideoCompile;
         if (!typesKnown)
-            throw new NewEngineNotSupportedException(RefusalCode, RefusalMessage(named));
+            return null;
         List<(StepType Type, AgentType Agent)> actual = [.. ordered.Select(s => (s.StepType, agentTypes![s.AgentDefinitionId]))];
         List<string> matches = [.. Covered.Keys.Where(key =>
             WorkflowTemplateCatalog.GetByKey(key) is { } template

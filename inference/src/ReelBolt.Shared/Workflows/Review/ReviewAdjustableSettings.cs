@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Shared.Workflows.Review;
 
@@ -85,30 +86,30 @@ public static class ReviewAdjustableSettings
     /// <summary>Every adjustable setting, in the order the reviewer is shown them.</summary>
     public static IReadOnlyList<ReviewAdjustableSetting> All { get; } =
     [
-        new(StepType.VideoCompile, "overlayFontSizePct", ReviewAdjustableValueKind.Integer, 3, 12, [],
+        new(StepType.ResolveRunTimeline, "overlayFontSizePct", ReviewAdjustableValueKind.Integer, 3, 12, [],
             "height of text the compile draws itself, in % of the frame height (no effect on a title rendered as a picture)"),
         // The legibility floor of overlay text AND rendered graphics; the graphics step reads it from the compile step's
         // config in the run snapshot, which is exactly where an adjustment lands. Use it for a title rendered as a picture.
-        new(StepType.VideoCompile, "minOverlayCapHeightPct", ReviewAdjustableValueKind.Number, 1, 12, [],
+        new(StepType.ResolveRunTimeline, "minOverlayCapHeightPct", ReviewAdjustableValueKind.Number, 1, 12, [],
             "smallest capital-letter height of any title, overlay text or rendered graphic, in % of the frame height"),
-        new(StepType.VideoCompile, "overlayBoxHeightPct", ReviewAdjustableValueKind.Integer, 10, 30, [],
+        new(StepType.ResolveRunTimeline, "overlayBoxHeightPct", ReviewAdjustableValueKind.Integer, 10, 30, [],
             "height of the box behind a title or overlay, in % of the frame height"),
-        new(StepType.VideoCompile, "maxSfxCueSeconds", ReviewAdjustableValueKind.Number, 0.5, 4, [],
+        new(StepType.ResolveRunTimeline, "maxSfxCueSeconds", ReviewAdjustableValueKind.Number, 0.5, 4, [],
             "longest any single sound effect plays, in seconds (shorter cues stop overlapping)"),
-        new(StepType.VideoCompile, "targetDurationSec", ReviewAdjustableValueKind.Integer, 1, 3600, [],
+        new(StepType.ResolveRunTimeline, "targetDurationSec", ReviewAdjustableValueKind.Integer, 1, 3600, [],
             "the length the cut aims for, in seconds",
             ReviewAdjustableBound.AroundTargetLength),
-        new(StepType.VideoCompile, "minSegmentMs", ReviewAdjustableValueKind.Integer, 300, 3000, [],
+        new(StepType.ResolveRunTimeline, "minSegmentMs", ReviewAdjustableValueKind.Integer, 300, 3000, [],
             "shortest kept piece, in milliseconds (higher = fewer flash cuts)"),
-        new(StepType.VideoCompile, "outputFit", ReviewAdjustableValueKind.Choice, 0, 0, ["Crop", "Pad", "Subject"],
+        new(StepType.ResolveRunTimeline, "outputFit", ReviewAdjustableValueKind.Choice, 0, 0, ["Crop", "Pad", "Subject"],
             "how a source of another shape fills the frame"),
-        new(StepType.VideoCompile, "subjectSafeArea", ReviewAdjustableValueKind.Number, 0, 0.15, [],
+        new(StepType.ResolveRunTimeline, "subjectSafeArea", ReviewAdjustableValueKind.Number, 0, 0.15, [],
             "margin kept around the subject when outputFit is Subject, as a fraction of the frame"),
-        new(StepType.VideoCompile, "captionFontSizePct", ReviewAdjustableValueKind.Integer, 3, 12, [],
+        new(StepType.ResolveRunTimeline, "captionFontSizePct", ReviewAdjustableValueKind.Integer, 3, 12, [],
             "caption text height, in % of the frame height (4 = automatic size)"),
-        new(StepType.VideoCompile, "musicGainDb", ReviewAdjustableValueKind.Number, -20, 0, [],
+        new(StepType.ResolveRunTimeline, "musicGainDb", ReviewAdjustableValueKind.Number, -20, 0, [],
             "background music level, in dB (0 = as mixed, lower = quieter)"),
-        new(StepType.VideoCompile, "transitionPolicy", ReviewAdjustableValueKind.Choice, 0, 0, ["Off", "AudioOnly", "Auto", "Expressive"],
+        new(StepType.ResolveRunTimeline, "transitionPolicy", ReviewAdjustableValueKind.Choice, 0, 0, ["Off", "AudioOnly", "Auto", "Expressive"],
             "how cuts are treated (Off = hard cuts)"),
         new(StepType.VideoAnalyze, "maxOutputChars", ReviewAdjustableValueKind.Integer, 8000, 120000, [],
             "size budget of the analysis the editors read; too small drops placements and detail"),
@@ -186,6 +187,12 @@ public static class ReviewAdjustableSettings
     /// <summary>The settings of <paramref name="stepType"/>, in display order.</summary>
     public static IReadOnlyList<ReviewAdjustableSetting> For(StepType stepType) => [.. All.Where(s => s.StepType == stepType)];
 
+    /// <summary>The settings of <paramref name="step"/>, in display order; none for a cut-only resolve step, which plans no film.</summary>
+    public static IReadOnlyList<ReviewAdjustableSetting> For(WorkflowStep step) => RenderPlanStep.IsCutOnly(step) ? [] : For(step.StepType);
+
+    /// <summary>The setting of <paramref name="step"/> named <paramref name="name"/>, or null; never one for a cut-only resolve step.</summary>
+    public static ReviewAdjustableSetting? Find(WorkflowStep step, string? name) => RenderPlanStep.IsCutOnly(step) ? null : Find(step.StepType, name);
+
     /// <summary>Why <paramref name="name"/> is never adjustable, or null when nothing forbids it by name.</summary>
     public static string? ForbiddenReason(string? name)
     {
@@ -202,33 +209,25 @@ public static class ReviewAdjustableSettings
     }
 
     /// <summary>The config JSON of <paramref name="step"/> for an adjustable step type, or null.</summary>
-    public static string? ConfigJson(WorkflowStep step) => step.StepType switch
-    {
-        StepType.VideoCompile => step.VideoCompileConfigJson,
-        StepType.VideoAnalyze => step.VideoAnalyzeConfigJson,
-        _ => null
-    };
+    public static string? ConfigJson(WorkflowStep step) => RenderPlanStep.Is(step)
+        ? step.PlanConfigJson
+        : step.StepType == StepType.VideoAnalyze ? step.VideoAnalyzeConfigJson : null;
 
     /// <summary>Writes <paramref name="json"/> to the config column of <paramref name="step"/> (adjustable step types only).</summary>
     public static void SetConfigJson(WorkflowStep step, string json)
     {
-        switch (step.StepType)
-        {
-            case StepType.VideoCompile:
-                step.VideoCompileConfigJson = json;
-                break;
-            case StepType.VideoAnalyze:
-                step.VideoAnalyzeConfigJson = json;
-                break;
-            default:
-                throw new InvalidOperationException($"Step type {step.StepType} has no adjustable settings.");
-        }
+        if (step.StepType == StepType.ResolveRunTimeline)
+            step.PlanConfigJson = json;
+        else if (step.StepType == StepType.VideoAnalyze)
+            step.VideoAnalyzeConfigJson = json;
+        else
+            throw new InvalidOperationException($"Step type {step.StepType} has no adjustable settings.");
     }
 
     /// <summary>The config record type of an adjustable step type.</summary>
     public static Type? ConfigType(StepType stepType) => stepType switch
     {
-        StepType.VideoCompile => typeof(VideoCompileStepConfig),
+        StepType.ResolveRunTimeline => typeof(RunTimelineStepConfig),
         StepType.VideoAnalyze => typeof(VideoAnalyzeStepConfig),
         _ => null
     };
@@ -399,7 +398,7 @@ public static class ReviewAdjustableSettings
 
     private static IReadOnlyList<string> Errors(object? config) => config switch
     {
-        VideoCompileStepConfig compile => compile.Validate(),
+        RunTimelineStepConfig compile => compile.Validate(),
         _ => []
     };
 }

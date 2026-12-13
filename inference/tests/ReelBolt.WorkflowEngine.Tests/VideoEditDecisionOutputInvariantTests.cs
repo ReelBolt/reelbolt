@@ -11,7 +11,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// Guards the single most important invariant in the video-editing feature (plan §4.2/§4.3):
 /// the story-editor agent's structured output must be structurally incapable of expressing a
 /// timestamp, duration, or frame number. The model contributes only opaque ids drawn from a set
-/// VideoAnalyzeStepExecutor actually offered it; VideoCompileStepExecutor alone resolves those
+/// VideoAnalyzeStepExecutor actually offered it; RunTimelinePlanner alone resolves those
 /// ids to frame-accurate times from the full analysis artifact. If a future change adds e.g.
 /// a numeric StartSec/DurationMs/TimeSpan/DateTime property here, this test must fail.
 /// </summary>

@@ -10,7 +10,28 @@ export interface WorkflowDefinition {
   requiresUserInput: boolean;
 }
 
-export type StepType = 'Agent' | 'Conditional' | 'ForEach' | 'ReviewLoop' | 'Parallel' | 'Extract' | 'VideoAnalyze' | 'VideoCompile' | 'VideoGenerate' | 'EditRoom' | 'GraphicsRoom' | 'ColorGradeRoom' | 'Voiceover' | 'ThumbnailGenerate' | 'Revise' | 'DesignGraphic' | 'DailiesRoom' | 'TimelineRender' | 'DesignSystem' | 'ExtractFrame' | 'AudioGenerate' | 'PinInsert' | 'AudioCleanup' | 'VideoEnhance' | 'ImageGenerate';
+/** Stored step type of the retired compile step: old runs and saved workflows still carry it, shown read-only. */
+export const RETIRED_COMPILE_STEP_TYPE = 'VideoCompile';
+
+/** Stored step type the server converts a saved compile step into: it resolves a run's timeline, runs as usual and is shown read-only. */
+export const RESOLVE_RUN_TIMELINE_STEP_TYPE = 'ResolveRunTimeline';
+
+export type StepType = 'Agent' | 'Conditional' | 'ForEach' | 'ReviewLoop' | 'Parallel' | 'Extract' | 'VideoAnalyze' | typeof RETIRED_COMPILE_STEP_TYPE | typeof RESOLVE_RUN_TIMELINE_STEP_TYPE | 'VideoGenerate' | 'EditRoom' | 'GraphicsRoom' | 'ColorGradeRoom' | 'Voiceover' | 'ThumbnailGenerate' | 'Revise' | 'DesignGraphic' | 'DailiesRoom' | 'TimelineRender' | 'DesignSystem' | 'ExtractFrame' | 'AudioGenerate' | 'PinInsert' | 'AudioCleanup' | 'VideoEnhance' | 'ImageGenerate';
+
+/** The catalogue key a step type's labels live under; the retired compile step has its own neutral one. */
+export function stepCatalogKey(stepType: string): string {
+  return stepType === RETIRED_COMPILE_STEP_TYPE ? 'retiredStep' : stepType;
+}
+
+/** True for a step the server converted from a saved compile step; its settings are managed for it and shown read-only. */
+export function isResolveRunTimelineStepType(stepType: string | null | undefined): boolean {
+  return stepType === RESOLVE_RUN_TIMELINE_STEP_TYPE;
+}
+
+/** True for a step of the retired compile type, which is shown read-only. */
+export function isRetiredStepType(stepType: string | null | undefined): boolean {
+  return stepType === RETIRED_COMPILE_STEP_TYPE;
+}
 export type StepStatus = 'Pending' | 'Running' | 'Completed' | 'Failed' | 'Skipped';
 export type AgentInputContextMode =
   | 'FullWorkflow'
@@ -44,7 +65,7 @@ export interface WorkflowStep {
   extractConfigJson?: string | null;
   /** JSON-serialized VideoAnalyzeStepConfig (VideoAnalyze step type only). Deserialize with JSON.parse. */
   videoAnalyzeConfigJson?: string | null;
-  /** JSON-serialized VideoCompileStepConfig (VideoCompile step type only). Deserialize with JSON.parse. */
+  /** JSON-serialized config of the retired compile step; kept on the wire only. */
   videoCompileConfigJson?: string | null;
   /** JSON-serialized VideoGenerateStepConfig (VideoGenerate step type only). Deserialize with JSON.parse. */
   videoGenerateConfigJson?: string | null;
@@ -117,7 +138,7 @@ export interface CreateWorkflowStepRequest {
   extractConfigJson?: string | null;
   /** JSON-serialized VideoAnalyzeStepConfig (VideoAnalyze step type only). */
   videoAnalyzeConfigJson?: string | null;
-  /** JSON-serialized VideoCompileStepConfig (VideoCompile step type only). */
+  /** JSON-serialized config of the retired compile step; kept on the wire only. */
   videoCompileConfigJson?: string | null;
   /** JSON-serialized VideoGenerateStepConfig (VideoGenerate step type only). */
   videoGenerateConfigJson?: string | null;
@@ -220,9 +241,9 @@ export interface WorkflowExecution {
   designSystemWarnings?: string[] | null;
   /** The run's chosen output resolution (`720p`, `1080p`, `2160p`), or null for Auto. */
   outputResolution?: string | null;
-  /** Which renderer made the film (`run_timeline` | `video_compile`), recorded by the engine at the snapshot; null when none was recorded. */
+  /** Which renderer made the film (`run_timeline`, or the code of an earlier renderer on old runs), recorded by the engine at the snapshot; null when none was recorded. */
   renderer?: string | null;
-  /** For a `video_compile` run, the stable code naming why the previous renderer was used; never shown as is. */
+  /** For a run made by an earlier renderer, the stable code naming why the previous renderer was used; never shown as is. */
   rendererReason?: string | null;
 }
 
@@ -257,7 +278,7 @@ export interface WorkflowStepResult {
   iterationNumber?: number | null;
   completedAt?: string | null;
   outputStorageKey?: string | null;
-  /** Storage key of a large step artifact (e.g. a VideoAnalyze full analysis JSON or a VideoCompile EDL), separate from outputStorageKey so the execution UI never tries to play it as a video. */
+  /** Storage key of a large step artifact (e.g. a VideoAnalyze full analysis JSON or a legacy compile EDL), separate from outputStorageKey so the execution UI never tries to play it as a video. */
   artifactStorageKey?: string | null;
   /** Persisted JSON array of tool-call records, same shape as the live 'step.tool-called' SSE event's data (toolName, argumentsPreview, resultPreview, sequence, ...). Populated once the step completes — see `hydrateHistoricalStepEvents`. */
   toolCallsJson?: string | null;
@@ -390,9 +411,9 @@ export interface ExtractStepConfig {
 }
 
 /**
- * Video editing step configuration. Mirrors the backend `VideoSource.cs`, `VideoAnalyzeStepConfig.cs`,
- * `VideoCompileStepConfig.cs` (ReelBolt.Shared/Workflows/) and the `VideoEditDecisionOutput` schema
- * (ReelBolt.Shared/Data/OutputSchemas.cs) field-for-field in camelCase. Enum values are PascalCase
+ * Video editing step configuration. Mirrors the backend `VideoSource.cs` and `VideoAnalyzeStepConfig.cs`
+ * (ReelBolt.Shared/Workflows/) and the `VideoEditDecisionOutput` schema
+ * (ReelBolt.Engine.Core/Data/OutputSchemas.cs) field-for-field in camelCase. Enum values are PascalCase
  * string literals matching the C# member names exactly (see `ExtractOperation` above for precedent —
  * commit 8e4b6a5a fixed exactly this casing mismatch for Extract).
  */
@@ -620,8 +641,6 @@ export interface VideoAnalyzeStepConfig {
   segmentationTimeoutSeconds?: number;
 }
 
-export type VideoCompileMode = 'Reencode' | 'StreamCopy';
-
 /**
  * The `RoomDecisionMode` members — the SINGLE SOURCE OF TRUTH for this enum on the web side.
  * Mirrors the backend `RoomDecisionMode` enum on the shared `IRoomStepConfig` surface
@@ -649,316 +668,13 @@ export const ROOM_DECISION_MODES = ['Off', 'Questions', 'Adaptive'] as const;
  */
 export type RoomDecisionMode = (typeof ROOM_DECISION_MODES)[number];
 
-/**
- * How the background-music bed behaves relative to dialogue. Mirrors the backend
- * `MusicDuckingMode` enum. `SpeechEnvelope` lifts the music during non-speech windows via a
- * deterministic keyframed volume envelope computed from the analysis artifact; `Off` is a constant
- * ducked bed throughout.
- */
-export type MusicDuckingMode = 'Off' | 'SpeechEnvelope';
-
-/** How a music track's own duration relates to the compiled edit's. Mirrors the backend `MusicFit` enum. */
-export type MusicFit = 'LoopToFit' | 'PlayOnce';
-
-/**
- * How much transition treatment VideoCompile applies between cuts. `Off` reproduces today's exact
- * hard-cut behavior byte-for-byte. `AudioOnly` applies a short audio declick at every splice with
- * no visual change. `Auto` lets the compile step pick a treatment per cut from measured shot data.
- * `Expressive` allows more noticeable transitions (dissolves/dip-to-black) where warranted.
- * `Editor` lets the story editor name each seam's transition preset and speed by word.
- */
-export type VideoTransitionPolicy = 'Off' | 'AudioOnly' | 'Auto' | 'Expressive' | 'Editor';
-
-export interface VideoCompileExpectation {
-  minOutputSeconds?: number | null;
-  maxOutputSeconds?: number | null;
-  minRetainedRatio?: number | null;
-  maxRetainedRatio?: number | null;
-}
-
-export interface VideoCompileStepConfig {
-  version: number;
-  /** Only `from: 'Previous'` or `from: 'Step'` are valid here (validated server-side). Reuses ExtractInputRef verbatim. */
-  decision: ExtractInputRef;
-  /** Which VideoAnalyze step's full artifact to resolve ids against. */
-  analysisStepOrder: number;
-  /** Cross-execution override: resolve a prior run's artifact instead of this execution's. */
-  analysisStepResultId?: string | null;
-  mode: VideoCompileMode;
-  prePaddingMs: number;
-  postPaddingMs: number;
-  minSegmentMs: number;
-  maxSegments: number;
-  /** Required=true whenever mode is StreamCopy. */
-  allowKeyframeSnapping: boolean;
-  outputFileName: string;
-  // Allowlisted at execution time (argv-injection surface) — constrain to selects in the UI, never free text.
-  videoCodec: string;
-  audioCodec: string;
-  crf: number;
-  preset: string;
-  /** Optional rate control for the video; absent keeps the plain CRF encode. */
-  rateControl?: TimelineRenderRateControl | null;
-  /** 200..100000; required with `Capped` or `Average`, forbidden otherwise. */
-  videoBitrateKbps?: number | null;
-  registerProjectFile: boolean;
-  // -- Phase 3: optional motion-graphics overlays (see docs/video-editing.md
-  //    "Motion graphics (Phase 3)"). enableGraphics=false (default) is byte-identical to the
-  //    pre-Phase-3 compile path. --
-  /** Which step's resolved MotionGraphicsPlanOutput to apply. `null` = no graphics plan looked up. Only `from: 'Previous'` or `from: 'Step'` are valid, same as `decision`. */
-  graphicsPlan?: ExtractInputRef | null;
-  enableGraphics: boolean;
-  maxOverlays: number;
-  overlayShortMs: number;
-  overlayMediumMs: number;
-  overlayHoldMs: number;
-  overlayFadeMs: number;
-  /** Percent of frame height, clamped 2..12 server-side. */
-  overlayFontSizePct: number;
-  // Allowlisted at execution time, same discipline as videoCodec/audioCodec/preset above.
-  overlayFontColor: string;
-  overlayBoxColor: string;
-  maxOverlayTextChars: number;
-  maxOverlaySubtextChars: number;
-  // -- Program open/close fades (deterministic, no transition treatment required) --
-  programFadeInMs?: number | null;
-  programFadeOutMs?: number | null;
-  programAudioFadeInMs?: number | null;
-  programAudioFadeOutMs?: number | null;
-  /** Allowlisted ('black' | 'white'), same discipline as videoCodec/audioCodec/preset above — constrain to a Select in the UI, never free text. */
-  programFadeColor?: string | null;
-  // -- Seam transitions between cuts. transitionPolicy='Off' (default) is byte-identical to the
-  //    pre-transitions compile path; the remaining knobs only take effect for non-Off policies. --
-  transitionPolicy?: VideoTransitionPolicy | null;
-  audioSeamRampMs?: number | null;
-  softCutMs?: number | null;
-  dissolveMs?: number | null;
-  dipToBlackMs?: number | null;
-  dipCutMs?: number | null;
-  maxTransitionMs?: number | null;
-  maxTransitionRatioPct?: number | null;
-  maxTransitionSegments?: number | null;
-  sectionBreakGapMs?: number | null;
-  // -- Background music (see docs/video-editing.md "Background music"). enableMusic=false
-  //    (default) is byte-identical to the pre-music compile path. --
-  /** Which step's resolved MotionGraphicsPlanOutput-style `MusicPlanOutput` to apply (a MusicSupervisor agent step). Only `from: 'Previous'` or `from: 'Step'` are valid. */
-  musicPlan?: ExtractInputRef | null;
-  /** Deterministic no-agent path: a project file id used as the music bed directly, no MusicSupervisor step needed. */
-  musicTrackProjectFileId?: string | null;
-  enableMusic?: boolean;
-  musicDucking?: MusicDuckingMode;
-  musicFitPolicy?: MusicFit;
-  musicFadeInMs?: number;
-  musicFadeOutMs?: number;
-  // -- Phase 5: tracked screen inserts. Requires mode='Reencode' and a configured graphicsPlan
-  //    (overlays and inserts arrive in the same MotionGraphicsPlanOutput). --
-  enableInserts?: boolean;
-  /** Tracks below this confidence are dropped rather than composited badly (0..1). */
-  minInsertConfidence?: number;
-  maxInserts?: number;
-  /** Outward expansion of the tracked quad before compositing (0..0.1). Matted inserts use at least 0.1. */
-  insertOverscan?: number;
-  /** Flat corner pin, curved mesh warp, or decide from the measured curvature. */
-  insertSurface?: InsertSurfaceMode;
-  /** Clip the insert to the plate's keyed silhouette (rounded corners, notch, occluders). */
-  enableInsertMatte?: boolean;
-  /**
-   * Deterministic insert content: a video/image project file composited into every confident
-   * tracked plate — no motion-graphics plan needed. The file is CONTENT, never an edit source.
-   */
-  insertContentProjectFileId?: string | null;
-  /** How insert content is shaped to the plate before the warp. */
-  insertFit?: InsertContentFit;
-  /** Labels of tracked objects to obscure ("*" = every tracked object). */
-  censorLabels?: string[] | null;
-  censorStyle?: CensorStyle;
-  /** Outward growth of each tracked region before obscuring (0..1). */
-  censorPadding?: number;
-  /** Seconds the first/last position is held around each track (0..3). */
-  censorHoldSec?: number;
-  /** Ignore `decision` and keep every analyzed source whole, in order. */
-  keepWholeSources?: boolean;
-  // -- Colour grading (see docs/video-editing.md "Color grading"). Requires mode='Reencode'. --
-  /** Which step's resolved `ColorGradePlanOutput` to apply — a solo Colorist agent step or a ColorGradeRoom step, interchangeably. */
-  colorGradePlan?: ExtractInputRef | null;
-  enableColorGrade?: boolean;
-  // -- Sound effects (see docs/video-editing.md "Sound effects"). Requires mode='Reencode' and a
-  //    non-copy audio codec. There is deliberately no deterministic no-agent fallback field. --
-  /** Which step's resolved `SfxPlanOutput` to apply (a SoundDesigner agent step). */
-  sfxPlan?: ExtractInputRef | null;
-  enableSfx?: boolean;
-  maxSfxCues?: number;
-  maxSfxCueSeconds?: number;
-  // -- Generated clips (see docs/video-generation.md). enableGeneratedClips=false (default) is
-  //    byte-identical to the pre-wave compile path. Requires mode='Reencode'
-  //    (GENERATED_CLIPS_REQUIRE_REENCODE). Appended AFTER maxSfxCueSeconds in the C# record, so the
-  //    order here matches. There is deliberately no per-purpose placement list: placement derives
-  //    from each planned shot's own `purpose`, exactly as graphics/inserts derive from their own
-  //    plan's items. --
-  /** Which step's generated-clip manifest to place — the VideoGenerate step, whose per-clip manifest is written to that step result's ArtifactStorageKey. `null` = no manifest looked for. Only `from: 'Previous'` or `from: 'Step'` are valid, same as `decision`. */
-  generatedClips?: ExtractInputRef | null;
-  enableGeneratedClips?: boolean;
-  maxGeneratedClips?: number;
-  /** Longest stretch of a SeamBridge clip spliced between beats (ms). Default 3000. */
-  maxSeamBridgeMs?: number;
-  /** Fill beside an aspect-mismatched clip: black bars (default) or a blurred copy. */
-  canvasFill?: 'Black' | 'Blur';
-  // -- Output format (docs/video-editing.md "Output format"). Appended after canvasFill in the C#
-  //    record. 'Source' (default) sizes the canvas from the largest analysed source. --
-  /** Aspect ratio / target platform: 'Vertical' 1080x1920, 'Square' 1080x1080, 'Landscape' 1920x1080, 'Portrait' 1080x1350. */
-  outputFormat?: VideoOutputFormat;
-  /** How a clip of a different aspect fills a fixed format: centre 'Crop' (default) or 'Pad'. */
-  outputFit?: VideoOutputFit;
-  /** Requested program length in seconds; 0 = no target. Reported, warned on a >20% miss. */
-  targetDurationSec?: number;
-  expect?: VideoCompileExpectation | null;
-  // -- Voiceover (see docs/voiceover.md). enableVoiceover=false (default) is byte-identical to the
-  //    pre-voiceover compile path. Requires mode='Reencode'. --
-  /** Mixes the lines a Voiceover step synthesized over the program during the same encode. */
-  enableVoiceover?: boolean;
-  /** The 1-based order of the Voiceover step whose lines to mix. `null` = none looked for. */
-  voiceoverStepOrder?: number | null;
-  // -- Burned captions (see docs/voiceover.md "Captions"). enableCaptions=false (default) is
-  //    byte-identical. Cut from the Voiceover step's own sanitized, actually-synthesized text and
-  //    measured word timings — never from the narration plan's raw text. --
-  enableCaptions?: boolean;
-  captionStyle?: CaptionStyle;
-  captionFontSizePct?: number;
-  captionFontColor?: string;
-  captionBoxColor?: string;
-  captionHighlightColor?: string;
-  captionMaxCharsPerCue?: number;
-  maxCaptionCues?: number;
-  // -- Dialogue under narration (see docs/voiceover.md "Pickups and dubs"). OverMusic (default)
-  //    is byte-identical to the phase-1 mix. --
-  voiceoverMode?: VoiceoverMode;
-  voiceoverDuckDb?: number;
-  voiceoverDuckRampMs?: number;
-  // -- Pickups (see docs/voiceover.md "Pickups"). enablePickups=false (default) is byte-identical. --
-  enablePickups?: boolean;
-  /** The 1-based order of the pickup-sourced Voiceover step whose lines are spliced over the takes they repair. */
-  pickupVoiceoverStepOrder?: number | null;
-  // -- Caption typography (docs/voiceover.md "Captions"). Appended after targetDurationSec in the
-  //    C# record. captionFontSizePct 0 or 4 (the old default) means the automatic size. --
-  /** Burned-caption typeface; 'Auto' (default) uses the style's own font. Only bundled fonts. */
-  captionFont?: CaptionFont;
-  /** Where captions sit; 'Auto' (default) = lower third for Subtitle/Karaoke, centre for Punch. */
-  captionPosition?: CaptionPosition;
-  /** Drop the clips' own sound: only music, narration and sound effects are heard. Default false. */
-  muteSourceAudio?: boolean;
-  // -- Story order (docs/video-editing.md "Playing spans in the editor's order"). Appended after
-  //    muteSourceAudio in the C# record. 'SourceOrder' (default) is byte-identical. --
-  /** 'AsListed' plays every kept span in the editor's order, even within one clip. */
-  keepOrder?: VideoKeepOrder;
-  // -- Several insert contents and insert-content dips (docs/video-editing.md "Inserting an
-  //    existing video"). Appended after keepOrder in the C# record. --
-  /** Different content per source clip / tracked region; insertContentProjectFileId is the fallback. */
-  insertContents?: VideoInsertContentAssignment[] | null;
-  /** Near-black dips in project-file insert video: 'Freeze' (default), 'Cut' or 'Keep'. */
-  insertContentDips?: InsertContentDipMode;
-  /** Snap every cut to the music's beat or bar (docs/video-editing.md "Cutting to the beat"). 'Off' (default). */
-  beatSync?: VideoBeatSync;
-  /** Bring the finished video to a platform loudness (docs/video-editing.md "Program loudness"). 'Off' (default). */
-  loudnessTarget?: ProgramLoudness;
-  /**
-   * Which step's `TakeSelectionOutput` (a DailiesRoom step) picks ONE generated take per planned
-   * shot when the generation step made several (`takes` > 1). Null means every delivered take flows
-   * exactly as before. Appended LAST in the C# record, after loudnessTarget (issue #93 phase 4).
-   */
-  takeSelection?: ExtractInputRef | null;
-  // -- Sound from an inserted clip (docs/video-editing.md "Sound from an inserted clip"). Appended
-  //    after takeSelection in the C# record: mixInsertAudio=false (default) is byte-identical to
-  //    the silent-insert compile path. Requires enableInserts and audioCodec other than 'copy'. --
-  /** Mixes the sound an inserted clip carries in while its picture is on screen. A clip with no sound stays silent. */
-  mixInsertAudio?: boolean;
-  /** Volume applied to the inserted clip's own sound, in dB (−24..12). Only read while mixInsertAudio is on. */
-  insertAudioGainDb?: number;
-  // -- Keyframed reframing, per-source fits, subject safe area and insert content by reference
-  //    (docs/video-editing.md "Keyframed reframing"). Appended last in the C# record. All null = byte-identical. --
-  /** Keyframed zoom/pan over stretches of source clips. Needs `mode: 'Reencode'`. Edited as JSON; the server validates. */
-  reframes?: VideoReframe[] | null;
-  /** Per-source override of `outputFit`, keyed by 0-based source index. */
-  sourceFits?: Record<string, VideoOutputFit> | null;
-  /** `outputFit: 'Subject'` only: frame-edge margin text is kept inside (0..0.25 of the canvas). */
-  subjectSafeArea?: number | null;
-  /** Insert content by reference — the fallback for a plate no `insertContents` entry matches. */
-  insertContentRef?: InsertContentRef | null;
-  // -- Prompted region effects: apply a filter to just one tracked object (plan §4/§5). Appended
-  //    AFTER DesignSystemFonts in the C# record, so it is last here too. Absent/null is
-  //    byte-identical to the pre-feature compile path; any entry requires mode='Reencode'. --
-  /** Filters applied to tracked objects, at most 8. Each target is a segmentation track id or prompt. */
-  regionEffects?: VideoRegionEffect[] | null;
-}
-
-/** Mirrors `ReframeEasing` in VideoReframe.cs — APPEND ONLY. */
-export type ReframeEasing = 'Linear' | 'EaseIn' | 'EaseOut' | 'EaseInOut' | 'Hold';
-
-/** Mirrors `ReframeKeyframe`. */
-export interface ReframeKeyframe {
-  atSec: number;
-  zoom?: number;
-  centerX?: number;
-  centerY?: number;
-  easing?: ReframeEasing;
-}
-
-/** Mirrors `VideoReframe`. */
-export interface VideoReframe {
-  sourceIndex: number;
-  fromSec?: number | null;
-  toSec?: number | null;
-  keyframes: ReframeKeyframe[];
-}
-
 /** Mirrors `InsertContentRef` (T-106). `from` is `ProjectFile`, `Step` or `StepResult`, with exactly its own id field. */
 export interface InsertContentRef {
   from: 'ProjectFile' | 'Step' | 'StepResult';
   projectFileId?: string | null;
   stepOrder?: number | null;
   stepResultId?: string | null;
-  // -- Prompted region effects: apply a filter to just one tracked object (plan §4/§5). Appended
-  //    AFTER DesignSystemFonts in the C# record, so it is last here too. Absent/null is
-  //    byte-identical to the pre-feature compile path; any entry requires mode='Reencode'. --
-  /** Filters applied to tracked objects, at most 8. Each target is a segmentation track id or prompt. */
-  regionEffects?: VideoRegionEffect[] | null;
 }
-
-/** Mirrors `VideoBeatSync` in VideoCompileStepConfig.cs — APPEND ONLY. */
-export type VideoBeatSync = 'Off' | 'Beat' | 'Bar';
-
-/** Mirrors `ProgramLoudness` in VideoCompileStepConfig.cs (append-only, persisted by name). */
-export type ProgramLoudness = 'Off' | 'Social' | 'Web' | 'Broadcast';
-
-/** Mirrors `VideoInsertContentAssignment` in VideoCompileStepConfig.cs. */
-export interface VideoInsertContentAssignment {
-  projectFileId: string;
-  /** 0-based source clip of the analyze step; null = any clip. */
-  sourceIndex?: number | null;
-  /** A tracked region id (`r{n}`); null = any region. */
-  regionId?: string | null;
-  /** This content's own fit; null = the step's insertFit. */
-  fit?: InsertContentFit | null;
-  /** Names the content by reference instead of `projectFileId` (which may then be empty). */
-  insertContentRef?: InsertContentRef | null;
-}
-
-/** Mirrors `InsertContentDipMode` in VideoCompileStepConfig.cs — APPEND ONLY. */
-export type InsertContentDipMode = 'Freeze' | 'Cut' | 'Keep';
-
-/** Mirrors `VideoKeepOrder` in VideoCompileStepConfig.cs — APPEND ONLY. */
-export type VideoKeepOrder = 'SourceOrder' | 'AsListed';
-
-/** Mirrors `CaptionStyle` in VideoCompileStepConfig.cs — APPEND ONLY. */
-export type CaptionStyle = 'Subtitle' | 'Karaoke' | 'Punch' | 'Bold';
-
-/** Mirrors `CaptionFont` in VideoCompileStepConfig.cs — APPEND ONLY. Every member but 'Auto' is a font bundled in the workflow-engine image. */
-export type CaptionFont = 'Auto' | 'Inter' | 'Montserrat' | 'Poppins' | 'BebasNeue' | 'Anton' | 'DejaVuSans';
-
-/** Mirrors `CaptionPosition` in VideoCompileStepConfig.cs — APPEND ONLY. */
-export type CaptionPosition = 'Auto' | 'Bottom' | 'Center' | 'Top';
-
-/** Mirrors `VoiceoverMode` in VideoCompileStepConfig.cs — APPEND ONLY. */
-export type VoiceoverMode = 'OverMusic' | 'DuckDialogue' | 'ReplaceDialogue';
 
 /** Corners in 0..1 of the source frame, TL/TR/BL/BR like every insert quad. */
 export interface QuadCorners01 {
@@ -1009,47 +725,15 @@ export interface ObjectTrackTarget {
   matchScope?: ObjectMatchScope;
 }
 
-/** Mirrors `CensorStyle` in VideoCompileStepConfig.cs. */
-export type CensorStyle = 'Blur' | 'Pixelate' | 'Fill';
-
 /**
  * The `RegionEffect` members — the SINGLE SOURCE OF TRUTH for this enum on the web side. Mirrors
- * `RegionEffect` in `ReelBolt.Shared/Workflows/VideoCompileStepConfig.cs` member-for-member
- * (append-only, persisted by name); `effect` in the schema registry spreads this list rather than
+ * the backend `RegionEffect` member-for-member (append-only, persisted by name); `effect` in the schema registry spreads this list rather than
  * re-typing it.
  *
- * Each member maps to one first-party ffmpeg filter chain on the compile side — the enum never
+ * Each member maps to one first-party ffmpeg filter chain on the render side — the enum never
  * carries a filter string, and the target never reaches argv.
  */
 export const REGION_EFFECTS = ['Blur', 'Pixelate', 'Highlight', 'Spotlight', 'ColorPop', 'Outline'] as const;
-
-/** What a `VideoRegionEffect` does to its object. See `REGION_EFFECTS`. */
-export type RegionEffect = (typeof REGION_EFFECTS)[number];
-
-/**
- * Mirrors `VideoRegionEffect` in VideoCompileStepConfig.cs: ONE effect applied to ONE object found by
- * the analyse step, for as long as that object is on screen. Optional members carry the C# record's
- * own defaults, exactly like `VideoInsertContentAssignment` above.
- */
-export interface VideoRegionEffect {
-  /** A segmentation track id (`g1`) or the segmentation prompt, matched case-insensitively. Never a path. */
-  target: string;
-  effect: RegionEffect;
-  /** Apply the effect to everything EXCEPT the object. */
-  invert?: boolean;
-  /** 0..2 — per-effect strength (blur radius, pixelate block size, brighten gain). */
-  strength?: number;
-  /** 0..64 px of edge softness at output resolution; 0 = a crisp mask edge. */
-  featherPx?: number;
-  /** 0..1 mask alpha. */
-  opacity?: number;
-}
-
-/** Mirrors `InsertSurfaceMode` in VideoCompileStepConfig.cs. */
-export type InsertSurfaceMode = 'Auto' | 'Planar' | 'Mesh';
-
-/** Mirrors `InsertContentFit` in VideoCompileStepConfig.cs. */
-export type InsertContentFit = 'Auto' | 'Stretch' | 'Contain' | 'Cover';
 
 /**
  * How a VideoGenerate step obtains its prompt. Serialized as a string (JsonStringEnumConverter),
@@ -1273,7 +957,7 @@ export interface ThumbnailGenerateStepConfig {
    * from could only ever produce an arbitrary frame.
    */
   analysisStepOrder: number;
-  /** Cross-execution override: a prior run's analysis artifact instead of this execution's, exactly as VideoCompile's. */
+  /** Cross-execution override: a prior run's analysis artifact instead of this execution's, exactly as the render step's. */
   analysisStepResultId: string | null;
   selection: ThumbnailSelection;
   /** Seconds on the selected source's own timeline. Ignored unless `selection` is `AtTime`. */
@@ -1307,7 +991,7 @@ export interface ThumbnailGenerateStepConfig {
   overlayFontSizePct: number;
   /** `drawtext` font colour — allowlisted at execution time, because it reaches ffmpeg's filter string. */
   overlayFontColor: string;
-  /** `drawbox` colour behind the text, or `"none"` for no box — allowlisted exactly like VideoCompile's. */
+  /** `drawbox` colour behind the text, or `"none"` for no box — allowlisted like the render step's. */
   overlayBoxColor: string;
   /** Longest overlay text accepted, in characters. Clamped 1..400 at execution time. */
   maxOverlayChars: number;

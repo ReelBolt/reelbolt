@@ -310,6 +310,9 @@ type statusReport struct {
 	ImageOrigin    string `json:"runtimeImageSource"`
 	KeyStore       string `json:"keyStore"`
 	Version        string `json:"version"`
+	// AuthenticodeSkipped is true only in a build linked to skip the Windows
+	// Authenticode check on updates.
+	AuthenticodeSkipped bool `json:"authenticodeSkipped"`
 	// Limits and Schedule are the resolved governor configuration, so a user
 	// can see what a job will be given without opening runner.json.
 	Limits   governor.Limits   `json:"limits"`
@@ -362,22 +365,23 @@ func cmdStatus(args []string) error {
 	mem, _ := caps.SystemFacts(e.cfg.ScratchRoot)
 	limits := e.cfg.Limits.Resolve(governor.Host{NumCPU: runtime.NumCPU(), MemTotalBytes: mem})
 	rep := statusReport{
-		ConfigPath:     e.cfgPath,
-		Paired:         e.cfg.IsPaired(),
-		DeviceID:       e.cfg.DeviceID,
-		DeviceName:     e.cfg.DeviceName,
-		OrganizationID: e.cfg.OrganizationID,
-		GatewayURL:     e.cfg.GatewayURL,
-		Slots:          e.cfg.Slots,
-		RuntimeImage:   img.Ref,
-		ImageOrigin:    img.Origin,
-		KeyStore:       e.keys.Describe(),
-		Version:        Version,
-		Limits:         limits,
-		Schedule:       e.cfg.Schedule,
-		UpdateChannel:  e.cfg.UpdateChannelOr(),
-		AutoUpdate:     e.cfg.UpdatesEnabled(),
-		TrustedKeys:    trustedKeyNames(),
+		ConfigPath:          e.cfgPath,
+		Paired:              e.cfg.IsPaired(),
+		DeviceID:            e.cfg.DeviceID,
+		DeviceName:          e.cfg.DeviceName,
+		OrganizationID:      e.cfg.OrganizationID,
+		GatewayURL:          e.cfg.GatewayURL,
+		Slots:               e.cfg.Slots,
+		RuntimeImage:        img.Ref,
+		ImageOrigin:         img.Origin,
+		KeyStore:            e.keys.Describe(),
+		Version:             Version,
+		AuthenticodeSkipped: update.AuthenticodeSkipped(),
+		Limits:              limits,
+		Schedule:            e.cfg.Schedule,
+		UpdateChannel:       e.cfg.UpdateChannelOr(),
+		AutoUpdate:          e.cfg.UpdatesEnabled(),
+		TrustedKeys:         trustedKeyNames(),
 	}
 	rep.FolderSync = readFolderSync(e)
 	if c, err := controlChannel(); err == nil {
@@ -412,6 +416,9 @@ func cmdStatus(args []string) error {
 	printFolderSyncStatus(rep.FolderSync)
 	fmt.Printf("updates     %s channel, auto-update %s, keys %s\n",
 		rep.UpdateChannel, onOff(rep.AutoUpdate), rep.TrustedKeys)
+	if rep.AuthenticodeSkipped {
+		fmt.Printf("updates     %s\n", update.AuthenticodeSkippedNotice)
+	}
 	return nil
 }
 
@@ -795,23 +802,24 @@ func newUpdateFlags(o *updateFlags) *flag.FlagSet {
 
 // updateReport is the machine-readable form of "update".
 type updateReport struct {
-	ConfigPath     string `json:"configPath"`
-	Channel        string `json:"channel"`
-	Host           string `json:"updateHost"`
-	TrustedKeys    string `json:"trustedKeys"`
-	CurrentVersion string `json:"currentVersion"`
-	InstallPath    string `json:"installPath,omitempty"`
-	Action         string `json:"action"`
-	ReleaseVersion string `json:"releaseVersion,omitempty"`
-	Reason         string `json:"reason"`
-	Applied        bool   `json:"applied,omitempty"`
-	RestartNeeded  bool   `json:"restartRequired,omitempty"`
-	Backup         string `json:"backupPath,omitempty"`
-	Notify         string `json:"notify,omitempty"`
-	StopTakingJobs bool   `json:"stopTakingJobs,omitempty"`
-	RolloutBucket  int    `json:"rolloutBucket,omitempty"`
-	RolloutPercent int    `json:"rolloutPercent,omitempty"`
-	RolledBack     bool   `json:"rolledBack,omitempty"`
+	ConfigPath          string `json:"configPath"`
+	Channel             string `json:"channel"`
+	Host                string `json:"updateHost"`
+	TrustedKeys         string `json:"trustedKeys"`
+	CurrentVersion      string `json:"currentVersion"`
+	InstallPath         string `json:"installPath,omitempty"`
+	Action              string `json:"action"`
+	ReleaseVersion      string `json:"releaseVersion,omitempty"`
+	Reason              string `json:"reason"`
+	Applied             bool   `json:"applied,omitempty"`
+	RestartNeeded       bool   `json:"restartRequired,omitempty"`
+	Backup              string `json:"backupPath,omitempty"`
+	Notify              string `json:"notify,omitempty"`
+	AuthenticodeSkipped bool   `json:"authenticodeSkipped,omitempty"`
+	StopTakingJobs      bool   `json:"stopTakingJobs,omitempty"`
+	RolloutBucket       int    `json:"rolloutBucket,omitempty"`
+	RolloutPercent      int    `json:"rolloutPercent,omitempty"`
+	RolledBack          bool   `json:"rolledBack,omitempty"`
 }
 
 func cmdUpdate(args []string) error {
@@ -915,6 +923,7 @@ func cmdUpdate(args []string) error {
 		rep.RestartNeeded = out.RestartRequired
 		rep.Backup = out.Backup
 		rep.Notify = out.Notify
+		rep.AuthenticodeSkipped = out.AuthenticodeSkipped
 		return printUpdateReport(rep, o.asJSON)
 	}
 
@@ -954,6 +963,9 @@ func printUpdateReport(rep updateReport, asJSON bool) error {
 	fmt.Printf("%s\n", rep.Reason)
 	if rep.Notify != "" {
 		fmt.Printf("%s\n", rep.Notify)
+	}
+	if rep.AuthenticodeSkipped {
+		fmt.Println(update.AuthenticodeSkippedNotice)
 	}
 	if rep.Applied && rep.RestartNeeded {
 		fmt.Println("restart the runner to run the new version")

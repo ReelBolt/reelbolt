@@ -4,6 +4,9 @@ using ReelBolt.Shared.Editing;
 
 namespace ReelBolt.Shared.Workflows.RunTimeline;
 
+/// <summary>A rendered graphic the compile composited: the placement it answers, its project file, and the rectangle of the canvas it was drawn into.</summary>
+public sealed record GraphicAssetPlacement(string Id, Guid FileId, OverlayBox Box);
+
 /// <summary>
 /// The drawn graphics of a timeline-edition compile, kept in the compile's own output so every later fold of the run (a resume, a
 /// change, a replay) places and draws them as the compile did: each graphic's program window and its look. Written only by a
@@ -19,31 +22,39 @@ public static class RunTimelineGraphics
     /// <summary>The compile output member listing each drawn graphic's look: <c>[{id, look}]</c>.</summary>
     public const string LooksMember = "graphicLooks";
 
+    /// <summary>The compile output member listing each rendered graphic's project file: <c>[{id, fileId, x, y, width, height}]</c>.</summary>
+    public const string AssetsMember = "graphicAssets";
+
     /// <summary>The compile output member the compile writes when it drew graphics at all.</summary>
     public const string GraphicsMember = "graphics";
 
     /// <summary>
-    /// The render's failure when a compile output has graphics but not their windows and looks. A gap of the platform found after the run
-    /// was held, not a setting of the customer's, so it is the refunded part-unsupported code.
+    /// The render's failure when a compile output has graphics but not their windows and looks. A stored output made before those members existed
+    /// is refused with the outdated-output code, and the customer is told to run the video step again.
     /// </summary>
-    public const string MissingCode = "RENDER_PART_UNSUPPORTED";
+    public const string MissingCode = RenderInputRefusals.OutputOutdated;
 
     /// <summary>The plain sentence of that refusal; it names the graphics.</summary>
     public const string MissingMessage =
-        "The graphics (titles and lower thirds) of this run were made before the timeline kept them, so the film was not rendered from it. Run the compile step again.";
+        "The graphics (titles and lower thirds) of this run were made before the timeline kept them, so the film was not rendered from it. Run the video step again.";
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 
     /// <summary>Writes both members (possibly empty) into <paramref name="output"/>.</summary>
     public static void Write(
-        JsonObject output, IEnumerable<(string Id, double StartSec, double EndSec)> windows, IEnumerable<(string Id, AnchorTitleLook Look)> looks)
+        JsonObject output, IEnumerable<(string Id, double StartSec, double EndSec)> windows, IEnumerable<(string Id, AnchorTitleLook Look)> looks,
+        IEnumerable<GraphicAssetPlacement>? assets = null)
     {
+        output[AssetsMember] = new JsonArray([.. (assets ?? []).Select(a => (JsonNode)new JsonObject { ["id"] = a.Id, ["fileId"] = a.FileId.ToString(), ["x"] = a.Box.X, ["y"] = a.Box.Y, ["width"] = a.Box.Width, ["height"] = a.Box.Height })]);
         output[WindowsMember] = new JsonArray([.. windows.Select(w => (JsonNode)new JsonObject { ["id"] = w.Id, ["startSec"] = w.StartSec, ["endSec"] = w.EndSec })]);
         output[LooksMember] = new JsonArray([.. looks.Select(l => (JsonNode)new JsonObject { ["id"] = l.Id, ["look"] = JsonSerializer.SerializeToNode(l.Look, Options) })]);
     }
 
     /// <summary>What a compile output keeps: the windows and looks, or null when it has neither member (or is unreadable).</summary>
-    public sealed record Kept(IReadOnlyList<(string Id, double StartSec, double EndSec)> Windows, IReadOnlyList<(string Id, AnchorTitleLook Look)> Looks);
+    public sealed record Kept(IReadOnlyList<(string Id, double StartSec, double EndSec)> Windows, IReadOnlyList<(string Id, AnchorTitleLook Look)> Looks)
+    {
+        public IReadOnlyList<GraphicAssetPlacement> Assets { get; init; } = [];
+    }
 
     /// <summary>Reads the kept graphics of a compile output; null when the members are absent. A malformed entry is skipped.</summary>
     public static Kept? Read(string? outputJson)
@@ -71,8 +82,24 @@ public static class RunTimelineGraphics
             }
         }
 
-        return new Kept(w, l);
+        List<GraphicAssetPlacement> a = [];
+        if (o[AssetsMember] is JsonArray assets)
+        {
+            foreach (JsonNode? n in assets)
+            {
+                if (n is JsonObject e && IdOf(e) is { Length: > 0 } id && e["fileId"] is JsonValue f && f.TryGetValue(out string? text)
+                    && Guid.TryParse(text, out Guid fileId) && fileId != Guid.Empty
+                    && Fraction(e, "x") is { } x && Fraction(e, "y") is { } y && Fraction(e, "width") is { } boxW && Fraction(e, "height") is { } boxH
+                    && boxW > 0 && boxH > 0 && x + boxW <= 1 + 1e-9 && y + boxH <= 1 + 1e-9)
+                    a.Add(new GraphicAssetPlacement(id, fileId, new OverlayBox(x, y, boxW, boxH)));
+            }
+        }
+
+        return new Kept(w, l) { Assets = a };
     }
+
+    private static double? Fraction(JsonObject e, string name) =>
+        e[name] is JsonValue v && v.TryGetValue(out double value) && double.IsFinite(value) && value is >= 0 and <= 1 ? value : null;
 
     private static string? IdOf(JsonObject e) => e["id"] is JsonValue v && v.TryGetValue(out string? id) ? id : null;
 

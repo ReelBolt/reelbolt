@@ -431,9 +431,9 @@ it is not obvious from the outside:
 
 | Need | Already exists | Where |
 |---|---|---|
-| Extract a frame at time *t* at a capped width | `IKeyframeExtractor.ExtractKeyframeAsync(workspace, in, out, atSec, maxWidth)` | `Services/Video/IKeyframeExtractor.cs` |
+| Extract a frame at time *t* at a capped width | `IKeyframeExtractor.ExtractKeyframeAsync(workspace, in, out, atSec, maxWidth)` | `ReelBolt.Engine.Core/Services/Video/IKeyframeExtractor.cs` |
 | Extract N frames as a contact sheet | `IKeyframeExtractor.ExtractContactSheetAsync` | same file |
-| Shot boundaries, pacing, per-shot visual descriptors, **take quality**, sharpness, duplicate grouping, look grouping | `FrameGridAnalyzer` (pure, no ffmpeg) | `Services/Video/FrameGridAnalyzer.cs` |
+| Shot boundaries, pacing, per-shot visual descriptors, **take quality**, sharpness, duplicate grouping, look grouping | `FrameGridAnalyzer` (pure, no ffmpeg) | `ReelBolt.Engine.Core/Services/Video/FrameGridAnalyzer.cs` |
 | "Where is this subject?" | `IObjectLocator` / `VisionObjectLocator` - boxes on a 0-1000 grid from a **Vision** provider | `Services/Video/Tracking/VisionObjectLocator.cs` |
 | Run all of it **on a runner** instead of the engine host | `IMediaWorkspace` (D9a) + `RemoteMediaWorkspace` (D11) | `Services/Compute/` |
 | Verify a produced artefact before promoting it | `IOutputVerifier` (D12) | `Services/Compute/` |

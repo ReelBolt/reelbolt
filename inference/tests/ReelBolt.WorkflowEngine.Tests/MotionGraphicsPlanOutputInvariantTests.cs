@@ -14,7 +14,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// output must be structurally incapable of expressing a timestamp, duration, frame number, or
 /// pixel coordinate. The model contributes only an opaque placement id drawn from a set
 /// <c>VideoAnalyzeStepExecutor</c> actually offered it, plus enum-word choices (Duration/
-/// Emphasis) that <c>VideoCompileStepExecutor</c> alone resolves to concrete values. If a future
+/// Emphasis) that <c>RunTimelinePlanner</c> alone resolves to concrete values. If a future
 /// change adds e.g. a numeric X/Y/DurationMs/TimeSpan/DateTime property here, this test must fail.
 /// </summary>
 public class MotionGraphicsPlanOutputInvariantTests
@@ -48,7 +48,7 @@ public class MotionGraphicsPlanOutputInvariantTests
     /// single easiest place in the codebase to accidentally violate the rushcut invariant: a
     /// motion-tracking transform is inherently per-frame numeric data (positions, corners, times),
     /// and every one of those numbers must come from deterministic C# (<c>ChromaQuadTracker</c> /
-    /// <c>VideoCompileStepExecutor</c>) — never the model. If a future change adds e.g. a corner
+    /// <c>RunTimelinePlanner</c>) — never the model. If a future change adds e.g. a corner
     /// coordinate, scale, or per-frame value "to give the model more control", this test fails
     /// the build.
     /// </summary>
@@ -102,7 +102,7 @@ public class MotionGraphicsPlanOutputInvariantTests
     /// on its own; only the numeric/time-bearing CLR types in <see cref="BannedPropertyTypes"/>
     /// do), but this test locks in the exact property name/type/default so a future rename is a
     /// visible test failure rather than a silent JSON-shape break for
-    /// <c>VideoCompileStepExecutor.ResolveGraphicsAsync</c>, which reads this field by name.
+    /// <c>RunTimelinePlanner.ResolveGraphicsAsync</c>, which reads this field by name.
     /// </summary>
     [Fact]
     public void MotionGraphicsOverlay_RenderedAssetStorageKey_is_a_string_that_defaults_to_empty()

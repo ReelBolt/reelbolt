@@ -2312,7 +2312,7 @@ public static class DatabaseSeeder
              the data you have, describe the problem in general terms instead of naming a specific
              alternative cut point.
 
-             - `sentenceCheck` (on the VideoCompile step's output): when `applicable` is true, it
+             - `sentenceCheck` (on the render plan step's output): when `applicable` is true, it
                reports whether the LAST kept span ends at a real sentence boundary
                (`endsAtSentenceBoundary`), the actual transcript text of that last segment
                (`lastSegmentText`), whether the immediately following transcript segment appears
@@ -2359,7 +2359,7 @@ public static class DatabaseSeeder
                score no higher than 5 and name the exact `headroomDb` number in `issues`. Separately,
                if `music.ducking` is `"Off"` while `speechCoveragePct` is high (a lot of dialogue in
                the edit), that is a lesser issue worth mentioning, not necessarily a hard score cap.
-             - `voiceover` (on the VideoCompile step's output, present only for the narration
+             - `voiceover` (on the render plan step's output, present only for the narration
                workflows). It carries a `lines` array — each entry with its `lineId` and the picture
                window that line has to fit in: `windowStartSec`/`windowEndSec` (start and end of the
                output placement the line starts in), `windowSec` (how much of that window is left from
@@ -2434,7 +2434,7 @@ public static class DatabaseSeeder
                  non-empty `unknownWindowLineIds` is the same kind of thing: a partial measurement
                  whose lines sit outside the numbers rather than failing them, so it is never a defect
                  on its own.
-             - `interleave` (on the VideoCompile step's output, present only when the analysis offered more
+             - `interleave` (on the render plan step's output, present only when the analysis offered more
                than one clip): `offeredSources`, `usedSources` and `unusedSources` list the clips ("src") the
                edit could use and did use; `unbrokenCompositions` names any finished composition kept as one
                unbroken run with nothing placed between its scenes; `justification` is the editor's quote from
@@ -4232,7 +4232,7 @@ public static class DatabaseSeeder
                is charged) and starts nothing; run it with ExecuteWorkflow.
              - ProposeSetMediaOverlay / ApplySetMediaOverlay: show a picture or video of the project over the film at a
                chosen moment: a full-screen card or a corner inset, with the size, opacity and the sound choice (the film
-               keeps playing, or is muted under a card). It saves the compile step and starts nothing; run it with
+               keeps playing, or is muted under a card). It saves the render plan step and starts nothing; run it with
                ExecuteWorkflow.
              - ProposeObjectEffect / ApplyObjectEffect: blur or highlight an object (a face, a plate) in a clip, by name. Paid;
                it lands minutes later, so say "added" only if the result does. Needs the user's one-time OK in the editor.
@@ -4414,18 +4414,18 @@ public static class DatabaseSeeder
                with the step option `continueCompositionJson` ({ "executionId": "<id>" } or { "versionId": "<id>" }).
              - Setting `registerOutputAsProjectFile: true` on a step that makes a video saves its result as a project file.
              - New step options are in ListStepSchemas: the ExtractFrame, AudioGenerate and ImageGenerate step types, a review loop's
-               `visualCheck`, compile `reframes`, `insertContentRef` and `musicGainDb`.
+               `visualCheck`, render plan `reframes`, `insertContentRef` and `musicGainDb`.
                A render of an earlier run is a video source with { "kind": "StepResult", "stepResultId": "<id>" }.
              - To put a render or a file on tracked screens without an agent, add a PinInsert step (each pin: a regionId or
-               none for every screen, and content by reference) and point the compile's `graphicsPlan` at it, `enableInserts: true`.
-             - Put only steps that do work in a workflow. A compile that should keep the footage whole (a tracking test, a
-               censor pass, a screen insert on uncut footage) uses `keepWholeSources: true` on the compile step; no
+               none for every screen, and content by reference) and point the render plan's `graphicsPlan` at it, `enableInserts: true`.
+             - Put only steps that do work in a workflow. A render plan that should keep the footage whole (a tracking test, a
+               censor pass, a screen insert on uncut footage) uses `keepWholeSources: true` on the render plan step; no
                editor agent step is needed.
-             - A clip the user wants SHOWN on a tracked screen is content, not footage: name it with the compile step's
+             - A clip the user wants SHOWN on a tracked screen is content, not footage: name it with the render plan step's
                `insertContentProjectFileId`, never as a source of the analyze step (a source is footage the edit keeps,
                so it would be appended as a scene of its own).
              - Objects to blur or hide (licence plates, signs) are `trackObjects` on the analyze step plus
-               `censorLabels` on the compile step. Tell the user that if the objects can't be found, the run stops with an
+               `censorLabels` on the render plan step. Tell the user that if the objects can't be found, the run stops with an
                error and nothing is published.
              - Music and sound effects come from audio files in the project or from an AudioGenerate step. When someone asks
                for music or sound effects, look at their project files first. If there is no suitable audio, offer an
@@ -4435,8 +4435,8 @@ public static class DatabaseSeeder
                (mode Generate or Edit). It spends credits per picture; Edit uploads the source picture to the AI service, so it
                needs the user's consent (`allowSourceMediaEgress: true`).
              - When a step writes the script or narration, the voiceover must read from that step; typed-in lines are only for words the user supplied exactly.
-             - Put the review step last, after the Voiceover and the final compile.
-             - A review loop points at a step where a model writes content, not at the final compile
+             - Put the review step last, after the Voiceover and the final render.
+             - A review loop points at a step where a model writes content, not at the final render
                or voiceover, and is dropped when nothing before it can improve.
              - Budget narration at 1.8 words per second of scene: a comfortable pace, not a hard
                limit. A line that still runs past its scene after it is spoken makes the voice-over step fail

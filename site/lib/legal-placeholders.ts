@@ -11,16 +11,12 @@ import { TRADEMARK_SYMBOL } from './trademark.ts';
 // doc, log or fixture may contain the literal; tests assert shape through this import.
 
 export const OPEN_BETA = process.env.NEXT_PUBLIC_OPEN_BETA === 'true';
-export const OPEN_BETA_DECISION_MARKER = '[OPERATOR TO DECIDE';
 export const OPEN_BETA_LEGAL_VERSION = '2026-12-07';
 export const OPEN_BETA_LEGAL_DATE = 'December 7th, 2026';
 export const OPEN_BETA_LEGAL_DATE_IT = '7 dicembre 2026';
 
 export const BETA_OPERATOR_STATEMENT =
-  'ReelBolt is operated by Tommaso Celano. [OPERATOR TO DECIDE: how the operator is named in the free beta. ' +
-  'Option A: keep the current line, an individual trader at the registered address with the Partita IVA. ' +
-  'Option B: name and registered address, without the Partita IVA. ' +
-  'Option C: name and a contact email only. A professional confirms what a free, non-commercial service must show.]';
+  'ReelBolt is operated by Tommaso Celano. Contact: hello@reelbolt.ai.';
 export const BETA_FREE_NOTICE =
   'ReelBolt is a free open beta. There are no fees, no paid plans and no payments. There is no service level ' +
   'agreement: we do not commit to any uptime, response time or support level. The beta, or any part of it, may ' +
@@ -37,16 +33,9 @@ export const BETA_PROVIDER_KEYS_NOTICE =
   'and any cost it charges, is between you and the provider, not us.';
 export const BETA_NO_PAYMENTS_NOTICE =
   'We take no payments and sell nothing in the open beta, so there is nothing to cancel and nothing to refund. ' +
-  'You can stop using the Service and delete your account at any time. ' +
-  '[OPERATOR TO DECIDE: what we say to people who paid before the beta (refund of the current period, no refund, ' +
-  'or case by case on request). A professional confirms the withdrawal-right wording.]';
-export const BETA_LIABILITY_CAP =
-  '[OPERATOR TO DECIDE: the liability cap for a free service. Option A: a fixed sum, for example EUR 100. ' +
-  'Option B: keep the existing wording, which for a free service reduces to nothing and may not hold against a ' +
-  'consumer. A professional confirms.]';
-export const BETA_BILLING_RECORDS_NOTICE =
-  'We take no new payments. For payments made before the open beta, we keep the billing and invoice records for ' +
-  'the period the law requires, and no longer. [OPERATOR TO DECIDE: the retention period, confirmed by a professional.]';
+  'You can stop using the Service and delete your account at any time.';
+const CURRENT_LIABILITY_CAP = 'the fees paid in the twelve (12) months preceding the event giving rise to liability';
+export const BETA_LIABILITY_CAP = CURRENT_LIABILITY_CAP;
 
 export const COMPANY_LEGAL_NAME = 'ReelBolt';
 export const CONTROLLER_NAME = 'Tommaso Celano';
@@ -56,7 +45,7 @@ export const COMPANY_REGISTRATION_NUMBER = '';
 export const PARTITA_IVA = 'IT02862070030';
 // The one formatter for the legal identity: 'P.IVA IT02862070030', or '' while PARTITA_IVA is empty
 // so callers render nothing rather than a bare label.
-export const PARTITA_IVA_LABEL = PARTITA_IVA ? `P.IVA ${PARTITA_IVA}` : '';
+export const PARTITA_IVA_LABEL = PARTITA_IVA && !OPEN_BETA ? `P.IVA ${PARTITA_IVA}` : '';
 export const GENERAL_EMAIL = 'hello@reelbolt.ai';
 export const SUPPORT_EMAIL = 'support@reelbolt.ai';
 export const PRIVACY_EMAIL = 'privacy@reelbolt.ai';
@@ -161,7 +150,7 @@ export const PENDING_SUBSCRIPTION_PERIOD = '30 days';
 export const MARKETING_CONSENT_RETENTION_PERIOD = '3 years';
 export const LIABILITY_CAP = OPEN_BETA
   ? BETA_LIABILITY_CAP
-  : 'the fees paid in the twelve (12) months preceding the event giving rise to liability';
+  : CURRENT_LIABILITY_CAP;
 export const SERVICE_AGREEMENT_REFERENCE = 'these Terms';
 export const TRANSFER_MECHANISM = 'the European Commission Standard Contractual Clauses';
 export const RESPONSE_TIME_SLA = 'best effort; no committed response time';

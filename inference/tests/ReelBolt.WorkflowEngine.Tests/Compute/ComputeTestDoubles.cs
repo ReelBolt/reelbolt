@@ -113,7 +113,7 @@ internal static class ComputeTestFactory
         Guid jobId,
         Guid? sessionId = null,
         string status = "Queued",
-        string jobType = "video.compile",
+        string jobType = "media.process",
         string target = "CloudPool",
         int attempt = 1,
         int maxAttempts = 2,
@@ -171,7 +171,7 @@ internal static class ComputeTestFactory
     }
 
     /// <summary>The three v1 job types, for a runner that advertises everything.</summary>
-    public static string[] AllJobTypes => ["remotion.workspace-session", "video.compile", "video.analyze.extract"];
+    public static string[] AllJobTypes => ["remotion.workspace-session", "media.process", "video.analyze.extract"];
 
     public static HttpResponseMessage Json(string body, System.Net.HttpStatusCode status = System.Net.HttpStatusCode.OK)
         => new(status) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
