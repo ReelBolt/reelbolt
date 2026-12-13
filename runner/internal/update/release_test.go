@@ -285,7 +285,7 @@ func TestExtractBundleStripsTheTopFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(filepath.Join(dest, "run"))
-	if err != nil || info.Mode().Perm() != 0o755 {
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o755) {
 		t.Fatalf("run: %v %v", info, err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(dest, "ui", "link")); string(b) != "h" {

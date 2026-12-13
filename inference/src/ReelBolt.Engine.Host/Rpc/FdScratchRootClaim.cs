@@ -175,6 +175,11 @@ internal sealed class FdScratchRootClaim : ScratchRootClaim
 
     public override void Dispose()
     {
+        if (marker.CanRead)
+        {
+            LinuxDirectory.Unlock((int)marker.SafeFileHandle.DangerousGetHandle());
+        }
+
         marker.Dispose();
         LinuxDirectory.Close(rootFd);
     }
@@ -236,6 +241,7 @@ internal sealed class FdScratchRootClaim : ScratchRootClaim
         }
         catch
         {
+            LinuxDirectory.Unlock(markerFd);
             if (stream is not null)
             {
                 stream.Dispose();

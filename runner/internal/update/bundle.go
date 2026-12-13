@@ -61,12 +61,18 @@ func extractBundle(archive, dest string, lim bundleLimits) error {
 	if err := os.Mkdir(dest, 0o755); err != nil {
 		return fmt.Errorf("update: create %s: %w", dest, err)
 	}
+	root, err := os.OpenRoot(dest)
+	if err != nil {
+		return fmt.Errorf("update: open %s: %w", dest, err)
+	}
+	defer func() { _ = root.Close() }()
 	tr := tar.NewReader(gz)
 	var (
 		top      string
 		entries  int
 		written  int64
 		symlinks = map[string]string{}
+		links    []bundleLink
 		names    = map[string]string{}
 	)
 	for {
@@ -107,17 +113,20 @@ func extractBundle(archive, dest string, lim bundleLimits) error {
 				return fmt.Errorf("%w: %q is below a link", ErrUnsafeArchive, hdr.Name)
 			}
 		}
-		target := filepath.Join(dest, filepath.FromSlash(rel))
+		target, err := localBundlePath(rel)
+		if err != nil {
+			return err
+		}
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o755); err != nil {
+			if err := root.MkdirAll(target, 0o755); err != nil {
 				return fmt.Errorf("update: %w", err)
 			}
 		case tar.TypeReg:
 			if hdr.Size < 0 || hdr.Size > lim.bytes-written {
 				return fmt.Errorf("%w: the archive expands past %d bytes", ErrUnsafeArchive, lim.bytes)
 			}
-			n, err := writeBundleFile(target, tr, hdr)
+			n, err := writeBundleFile(root, target, tr, hdr)
 			written += n
 			if err != nil {
 				return err
@@ -126,13 +135,8 @@ func extractBundle(archive, dest string, lim bundleLimits) error {
 			if err := checkBundleLink(rel, hdr.Linkname); err != nil {
 				return err
 			}
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return fmt.Errorf("update: %w", err)
-			}
-			if err := os.Symlink(hdr.Linkname, target); err != nil {
-				return fmt.Errorf("update: %w", err)
-			}
 			symlinks[foldKey(rel)] = hdr.Linkname
+			links = append(links, bundleLink{path: target, target: filepath.FromSlash(hdr.Linkname)})
 		default:
 			return fmt.Errorf("%w: %q is a %q entry, not a file, folder or link", ErrUnsafeArchive, hdr.Name, string(hdr.Typeflag))
 		}
@@ -145,7 +149,38 @@ func extractBundle(archive, dest string, lim bundleLimits) error {
 			return err
 		}
 	}
+	if err := createBundleLinks(root, links); err != nil {
+		return err
+	}
 	return verifyExtracted(dest)
+}
+
+type bundleLink struct {
+	path   string
+	target string
+}
+
+func createBundleLinks(root *os.Root, links []bundleLink) error {
+	for _, l := range links {
+		if !filepath.IsLocal(filepath.Join(filepath.Dir(l.path), l.target)) {
+			return fmt.Errorf("%w: link %q -> %q leaves the folder", ErrUnsafeArchive, l.path, l.target)
+		}
+		if err := root.MkdirAll(filepath.Dir(l.path), 0o755); err != nil {
+			return fmt.Errorf("update: %w", err)
+		}
+		if err := root.Symlink(l.target, l.path); err != nil {
+			return fmt.Errorf("update: %w", err)
+		}
+	}
+	return nil
+}
+
+func localBundlePath(rel string) (string, error) {
+	p := filepath.Clean(filepath.FromSlash(rel))
+	if !filepath.IsLocal(p) {
+		return "", fmt.Errorf("%w: %q is not inside the folder", ErrUnsafeArchive, rel)
+	}
+	return p, nil
 }
 
 // foldKey is how a case-insensitive or normalising filesystem sees a path:
@@ -261,18 +296,18 @@ func checkBundleLink(rel, link string) error {
 		return fmt.Errorf("%w: link %q -> %q", ErrUnsafeArchive, rel, link)
 	}
 	resolved := path.Clean(path.Join(path.Dir(rel), link))
-	if resolved == ".." || strings.HasPrefix(resolved, "../") || resolved == "." {
+	if resolved == "." || !filepath.IsLocal(filepath.FromSlash(resolved)) {
 		return fmt.Errorf("%w: link %q -> %q leaves the folder", ErrUnsafeArchive, rel, link)
 	}
 	return nil
 }
 
-func writeBundleFile(target string, r io.Reader, hdr *tar.Header) (int64, error) {
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+func writeBundleFile(root *os.Root, target string, r io.Reader, hdr *tar.Header) (int64, error) {
+	if err := root.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return 0, fmt.Errorf("update: %w", err)
 	}
 	perm := os.FileMode(hdr.Mode).Perm()&0o755 | 0o600
-	out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
+	out, err := root.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
 	if err != nil {
 		return 0, fmt.Errorf("%w: %q: %w", ErrUnsafeArchive, hdr.Name, err)
 	}
