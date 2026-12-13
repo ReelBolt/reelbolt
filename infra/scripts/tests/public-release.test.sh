@@ -174,7 +174,7 @@ rc=1
 if [ "$linux_tags" = release ]; then
   (cd "$here/../../../runner" && go build -tags "$linux_tags" -ldflags "$linux_ldflags" -o "$root/reelbolt-runner" ./cmd/reelbolt-runner) >"$root/out" 2>&1 \
     && env HOME="$root/home" XDG_CONFIG_HOME="$root/home" REELBOLT_UPDATE_TRUST_KEY="dev:$(printf 'ab%.0s' {1..32})" "$root/reelbolt-runner" update --check >"$root/out" 2>&1
-  grep -q 'no release public key' "$root/out" && env HOME="$root/home" "$root/reelbolt-runner" version | grep -q '1\.2\.3' && rc=0
+  grep -q 'no release public key' "$root/out" && version="$(env HOME="$root/home" "$root/reelbolt-runner" version)" && grep -q '1\.2\.3' <<<"$version" && rc=0
 fi
 if [ "$rc" -eq 0 ]; then
   check "build-linux builds with the release tag, and that build ignores a development update key" ok

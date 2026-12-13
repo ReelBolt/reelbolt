@@ -26,7 +26,7 @@ for h in 'X-Content-Type-Options "nosniff"' 'X-Frame-Options "DENY"' 'Referrer-P
 done
 grep -qF 'include /etc/nginx/conf.d/hsts*.inc;' "$SNIP" || { echo "FAIL security-headers.conf does not include the FORCE_HTTPS-only hsts file"; E=1; }
 # Nothing enforcing for the CSP or COEP, ever, in this snippet.
-grep -Ev '^[[:space:]]*#' "$SNIP" | grep -Eq 'add_header[[:space:]]+(Content-Security-Policy|Cross-Origin-Embedder-Policy)[[:space:]]' \
+grep -Ev '^[[:space:]]*#' "$SNIP" | grep -E 'add_header[[:space:]]+(Content-Security-Policy|Cross-Origin-Embedder-Policy)[[:space:]]' >/dev/null \
     && { echo "FAIL security-headers.conf enforces the CSP or COEP (only the -Report-Only forms are allowed)"; E=1; }
 # The upstream's copies of every header nginx owns are hidden (http level); the CSP itself is NOT hidden.
 for h in X-Content-Type-Options X-Frame-Options Referrer-Policy Permissions-Policy Strict-Transport-Security \
@@ -37,7 +37,7 @@ done
 grep -Eq '^[[:space:]]*proxy_hide_header[[:space:]]+Content-Security-Policy;' "$NC" \
     && { echo "FAIL nginx.conf hides the upstream Content-Security-Policy (the API's own CSP on file responses must pass)"; E=1; }
 # The policy: report-only strings only, the required directives, no upgrade-insecure-requests.
-csp=$(grep -E 'default "default-src' "$NC" | head -1)
+csp=$(grep -E 'default "default-src' "$NC" | sed -n '1p')
 for d in "default-src 'self'" "object-src 'none'" "base-uri 'self'" "form-action 'self'" "frame-ancestors 'none'" \
          'report-uri /api/v1/telemetry/csp-report; report-to csp-endpoint' \
          'https://challenges.cloudflare.com' 'https://*.paddle.com' 'https://www.googletagmanager.com' 'worker-src'; do
@@ -46,7 +46,7 @@ done
 case "$csp" in *upgrade-insecure-requests*) echo "FAIL the CSP has upgrade-insecure-requests (plain-http local and e2e stacks)"; E=1 ;; esac
 # HSTS: includeSubDomains, no preload, only inside the FORCE_HTTPS branch; the preload caveat is written down.
 grep -qF 'max-age=31536000; includeSubDomains" always;' "$RC" || { echo "FAIL render-config.sh HSTS is not max-age=31536000; includeSubDomains"; E=1; }
-grep -v '^[[:space:]]*#' "$RC" | grep -qi 'preload' && { echo "FAIL render-config.sh sends preload"; E=1; }
+grep -v '^[[:space:]]*#' "$RC" | grep -i 'preload' >/dev/null && { echo "FAIL render-config.sh sends preload"; E=1; }
 grep -qi 'do NOT$' "$RC" || grep -qi 'do NOT submit' "$RC" || { echo "FAIL render-config.sh lost the comment that we do not submit to the preload list"; E=1; }
 grep -qF 'security-headers.conf' "$DIR/Dockerfile" || { echo "FAIL the Dockerfile does not COPY security-headers.conf"; E=1; }
 grep -qF 'security-headers.conf' "$RC" || { echo "FAIL render-config.sh does not copy security-headers.conf from the source mount"; E=1; }
@@ -194,8 +194,8 @@ crpost() {
     out=$(docker exec "$NGX" sh -c 'curl -s -o /tmp/crbody -D /tmp/crhdr -w "%{http_code}" "$@"; echo " size=$(wc -c < /tmp/crbody | tr -d " ")"; tr -d "\r" < /tmp/crhdr' sh "$@")
     ok=1
     case "$out" in "204 size=0"*) ;; *) ok=0 ;; esac
-    printf '%s\n' "$out" | grep -qi '^set-cookie:' && ok=0
-    if [ "$want_echo" != - ]; then printf '%s\n' "$out" | grep -qiF "x-echo: $want_echo" || ok=0; fi
+    printf '%s\n' "$out" | grep -i '^set-cookie:' >/dev/null && ok=0
+    if [ "$want_echo" != - ]; then printf '%s\n' "$out" | grep -iF "x-echo: $want_echo" >/dev/null || ok=0; fi
     [ "$ok" = 1 ] && echo "ok   $label -> 204, empty" || { echo "FAIL $label -> $out"; FAIL=1; }
 }
 crpost "POST a report" 'auth=[] cookie=[]' -X POST -H 'Content-Type: application/csp-report' -d '{"csp-report":{"blocked-uri":"x"}}' "$CR"
@@ -204,7 +204,7 @@ crpost "GET is 204 and never reaches the upstream" - "$CR"
 crpost "an oversized body (over 16k) is 204" - -X POST -d "$(head -c 20000 /dev/zero | tr '\0' a)" "$CR"
 # The access log has no query, referer or body.
 docker exec "$NGX" curl -s -o /dev/null -X POST -H 'Referer: https://secret.example/page?t=zzz' -d '{"csp-report":{"document-uri":"https://secret.example/p?tok=zzz"}}' "$CR?tok=qqq"
-if docker logs "$NGX" 2>&1 | grep -E 'zzz|qqq|secret\.example' | grep -q .; then echo "FAIL the csp-report access log leaks a query, referer or body"; FAIL=1
+if docker logs "$NGX" 2>&1 | grep -E 'zzz|qqq|secret\.example' | grep . >/dev/null; then echo "FAIL the csp-report access log leaks a query, referer or body"; FAIL=1
 else echo "ok   the csp-report access log carries no query, referer or body"; fi
 # A flood: every answer stays 204, and the upstream stops being reached once the zone (30r/m, burst 20) is spent.
 start_nginx -e FORCE_HTTPS=false

@@ -206,7 +206,7 @@ jobs:
 
       - name: Add the engine and the editor to the desktop packages
         run: |
-          deb="$(find in/packages -name '*.deb' | head -n 1)"
+          deb="$(find in/packages -name '*.deb' | sed -n '1p')"
           test -n "$deb" || { echo "::error::the Linux build produced no .deb"; exit 1; }
           bash infra/scripts/assemble-runner-linux.sh \
             --deb "$deb" \
@@ -214,7 +214,7 @@ jobs:
             --ui in/editor-ui \
             --version "$VERSION" \
             --out out
-          daemon="$(find in/packages -name "reelbolt-runner-${VERSION}-linux-amd64.tar.gz" | head -n 1)"
+          daemon="$(find in/packages -name "reelbolt-runner-${VERSION}-linux-amd64.tar.gz" | sed -n '1p')"
           test -n "$daemon" || { echo "::error::the Linux build produced no daemon archive"; exit 1; }
           cp "$daemon" out/
           cp in/sources/* out/

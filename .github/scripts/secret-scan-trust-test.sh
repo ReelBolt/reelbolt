@@ -11,13 +11,13 @@ git init -q -b main; git config user.email t@example.invalid; git config user.na
 echo base > README.md; git add .; git commit -qm base
 base="$(git rev-parse HEAD)"
 # GitHub PAT shape, assembled at runtime from fragments.
-tok="ghp_$(printf 'aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5' | head -c 36)"
+tok="ghp_$(printf 'aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5' | cut -c1-36)"
 printf 'GITHUB_TOKEN=%s\n' "$tok" > config.env
 git add config.env; git commit -qm "pr: leak" 
 leak="$(git rev-parse HEAD)"
 # Fingerprint = commit:file:rule:line, taken from the real finding.
 rule="$("$GITLEAKS_BIN" git --no-banner --log-level error -r "$tmp/r.json" -f json --exit-code 0 "$repo" >/dev/null; \
-  grep -o '"RuleID": *"[^"]*"' "$tmp/r.json" | head -1 | sed 's/.*: *"//;s/"//')"
+  grep -o '"RuleID": *"[^"]*"' "$tmp/r.json" | sed -n '1p' | sed 's/.*: *"//;s/"//')"
 [ -n "$rule" ] || { echo "setup: planted secret not detected"; exit 1; }
 echo "$leak:config.env:$rule:1" > .gitleaksignore
 printf '[extend]\nuseDefault = true\n[allowlist]\npaths = ["config.env"]\nregexes = ["ghp_.*"]\n' > .gitleaks.toml

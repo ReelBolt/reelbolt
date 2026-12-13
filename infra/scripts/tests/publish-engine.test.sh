@@ -174,7 +174,7 @@ fi
 echo "1. artifact"
 if [ -x "$bin" ]; then ok "binary is executable"; else ko "binary is executable" "$bin"; fi
 archive_dir="$(dirname "$(dirname "$bin")")"
-archive="$(ls "$archive_dir"/reelbolt-engine_*_linux-x64.tar.gz 2>/dev/null | head -n 1)"
+archive="$(ls "$archive_dir"/reelbolt-engine_*_linux-x64.tar.gz 2>/dev/null | sed -n '1p')"
 if [ -n "$archive" ] && (cd "$archive_dir" && sha256sum -c "$(basename "$archive").sha256" >/dev/null 2>&1); then
   ok "archive sha256 file verifies"
 else

@@ -909,6 +909,9 @@ jobs:
       - name: Public release scripts self-test
         run: bash infra/scripts/tests/public-release.test.sh
 
+      - name: No pipe into an early-exiting reader in shipped shell scripts
+        run: bash infra/scripts/tests/no-pipe-into-quiet-reader.test.sh
+
       - name: Image publication gate, source bundle and pin self-tests
         # Fake docker: the gate fails on each missing label, licence file, non-free ffmpeg, drifted pin and bundle.
         run: |

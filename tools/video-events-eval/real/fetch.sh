@@ -23,7 +23,7 @@ while IFS=$'\t' read -r id url ss dur; do
   [ -s "$OUT/$id.mp4" ] && [ -n "$(ffprobe -v error -select_streams v -show_entries stream=codec_name -of csv=p=0 "$OUT/$id.mp4")" ] && { echo "skip $id"; continue; }
   echo "== $id $url" >> "$LOG"
   # source fps capped at 30
-  fps=$(ffprobe -v error -protocol_whitelist https,tls,tcp,crypto -user_agent "$UA" -select_streams v:0 -show_entries stream=avg_frame_rate -of csv=p=0 "$url" 2>>"$LOG" | head -1)
+  fps=$(ffprobe -v error -protocol_whitelist https,tls,tcp,crypto -user_agent "$UA" -select_streams v:0 -show_entries stream=avg_frame_rate -of csv=p=0 "$url" 2>>"$LOG" | sed -n '1p')
   fps=$(python3 -c "
 import sys
 a=sys.argv[1].split('/')

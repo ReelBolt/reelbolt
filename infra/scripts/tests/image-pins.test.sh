@@ -13,7 +13,7 @@ ko() { printf '  FAIL %s\n' "$1"; failed=$((failed + 1)); }
 # shellcheck disable=SC1091
 . "$repo/infra/image-pins.env"
 
-arg_default() { sed -n "s/^ARG $2=//p" "$repo/$1" | head -n 1; }
+arg_default() { sed -n "s/^ARG $2=//p" "$repo/$1" | sed -n '1p'; }
 check_arg() { # <Dockerfile> <ARG> <expected>
   local v; v="$(arg_default "$1" "$2")"
   if [ "$v" = "$3" ]; then ok "$1 $2 = $3"; else ko "$1 $2 is '$v', infra/image-pins.env says '$3'"; fi
@@ -25,7 +25,7 @@ check_arg inference/src/ReelBolt.Inference.Api/Dockerfile FFMPEG_ALPINE_VERSION 
 check_arg inference/src/ReelBolt.ImportWorker/Dockerfile POPPLER_ALPINE_VERSION "$POPPLER_ALPINE_VERSION"
 check_arg sandbox/Dockerfile COMPOSITOR_SHA256_LINUX_X64_GNU '"'"$COMPOSITOR_SHA256_LINUX_X64_GNU"'"'
 check_arg sandbox/Dockerfile COMPOSITOR_SHA256_LINUX_ARM64_GNU '"'"$COMPOSITOR_SHA256_LINUX_ARM64_GNU"'"'
-rv="$(sed -n 's/.*"remotion": "\([^"]*\)".*/\1/p' "$repo/sandbox/template/package.json" | head -n 1)"
+rv="$(sed -n 's/.*"remotion": "\([^"]*\)".*/\1/p' "$repo/sandbox/template/package.json" | sed -n '1p')"
 [ "$rv" = "$REMOTION_VERSION" ] && ok "REMOTION_VERSION equals sandbox/template/package.json" || ko "REMOTION_VERSION $REMOTION_VERSION != template $rv"
 
 # every Dockerfile of a published image (the CI docker matrix) copies the licence files

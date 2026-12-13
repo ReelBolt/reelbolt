@@ -155,7 +155,7 @@ sign() {
 verify() {
 	for f in "$@"; do
 		res=$(osslsigncode verify -in "$f" 2>&1 || true)
-		echo "$res" | grep -q "Number of verified signatures: [1-9]" || {
+		echo "$res" | grep "Number of verified signatures: [1-9]" >/dev/null || {
 			echo "$res" | tail -5 >&2
 			echo "package.sh: $f is not validly signed; it must not be published" >&2
 			exit 1
@@ -172,7 +172,7 @@ verify() {
 # signature, so running this twice (or on a signed tree) cannot stack signatures.
 if [ "$signing" != none ]; then
 	for f in reelbolt-runner.exe reelbolt-runner-desktop.exe ffmpeg.exe ffprobe.exe; do
-		if ! osslsigncode verify -in "$dist/$f" 2>&1 | grep -q "No signature found"; then
+		if ! osslsigncode verify -in "$dist/$f" 2>&1 | grep "No signature found" >/dev/null; then
 			echo "package.sh: $dist/$f already carries a signature (or cannot be read); run build-binaries.sh again to get unsigned inputs" >&2
 			exit 1
 		fi
@@ -203,10 +203,10 @@ msibuild "$tmp/runner.msi" -i "$tmp/Environment.idt"
 msiinfo export "$tmp/runner.msi" InstallExecuteSequence >"$tmp/seq.idt"
 printf 'RemoveEnvironmentStrings\t\t3300\nWriteEnvironmentStrings\t\t5200\n' >>"$tmp/seq.idt"
 msibuild "$tmp/runner.msi" -i "$tmp/seq.idt"
-msiinfo export "$tmp/runner.msi" Environment | grep -q 'RunnerPathEntry' || { echo "package.sh: PATH entry missing from the MSI" >&2; exit 1; }
-msiinfo export "$tmp/runner.msi" InstallExecuteSequence | grep -q '^WriteEnvironmentStrings' || { echo "package.sh: WriteEnvironmentStrings missing from the MSI" >&2; exit 1; }
+msiinfo export "$tmp/runner.msi" Environment | grep 'RunnerPathEntry' >/dev/null || { echo "package.sh: PATH entry missing from the MSI" >&2; exit 1; }
+msiinfo export "$tmp/runner.msi" InstallExecuteSequence | grep '^WriteEnvironmentStrings' >/dev/null || { echo "package.sh: WriteEnvironmentStrings missing from the MSI" >&2; exit 1; }
 for f in reelbolt-runner.exe reelbolt-runner-desktop.exe reelbolt-engine.exe PAYLOAD.sha256 index.html ffmpeg.exe ffprobe.exe; do
-	msiinfo export "$tmp/runner.msi" File | grep -q "$f" || { echo "package.sh: $f missing from the MSI" >&2; exit 1; }
+	msiinfo export "$tmp/runner.msi" File | grep "$f" >/dev/null || { echo "package.sh: $f missing from the MSI" >&2; exit 1; }
 done
 sh "$here/verify-package.sh" "$tmp/runner.msi" >&2 || { echo "package.sh: PACKAGE_INCOMPLETE: the MSI failed verify-package.sh" >&2; exit 1; }
 cp "$tmp/runner.msi" "$msi"

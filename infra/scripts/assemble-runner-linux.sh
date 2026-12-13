@@ -41,9 +41,9 @@ runner_dir="$root/opt/reelbolt/runner"
 
 mkdir "$work/engine"
 tar -xzf "$engine" -C "$work/engine"
-engine_bin="$(find "$work/engine" -type f -name reelbolt-engine | head -n 1)"
+engine_bin="$(find "$work/engine" -type f -name reelbolt-engine | sed -n '1p')"
 [ -n "$engine_bin" ] || fail "$engine holds no reelbolt-engine" 1
-engine_license="$(find "$work/engine" -type f -name LICENSE | head -n 1)"
+engine_license="$(find "$work/engine" -type f -name LICENSE | sed -n '1p')"
 
 install -m 0755 "$engine_bin" "$runner_dir/reelbolt-engine"
 mkdir "$runner_dir/editor-ui"

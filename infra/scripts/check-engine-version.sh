@@ -14,7 +14,7 @@ expected="$2"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT INT TERM
 tar -xzf "$archive" -C "$work"
-binary="$(find "$work" -type f -name reelbolt-engine | head -n 1)"
+binary="$(find "$work" -type f -name reelbolt-engine | sed -n '1p')"
 [ -n "$binary" ] || fail "$archive holds no reelbolt-engine"
 chmod 755 "$binary"
 reported="$("$binary" version)"

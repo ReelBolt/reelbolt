@@ -54,7 +54,7 @@ case "$ref" in *[!A-Za-z0-9._-]*) ref="image" ;; esac
 in_image() { docker run --rm --entrypoint sh "$image" -c "$1"; }
 
 os_release="$(in_image 'cat /etc/os-release')" || die "cannot read /etc/os-release in the image"
-os_field() { printf '%s\n' "$os_release" | sed -n "s/^$1=//p" | head -n 1 | tr -d '"'; }
+os_field() { printf '%s\n' "$os_release" | sed -n "s/^$1=//p" | sed -n '1p' | tr -d '"'; }
 os_id="$(os_field ID)"
 os_ver="$(os_field VERSION_ID)"
 os_codename="$(os_field VERSION_CODENAME)"
@@ -126,7 +126,7 @@ if [ -f "$exempt_file" ]; then
     fi
     if [ "$os_id" = alpine ]; then
       # Alpine: the evidence is the licence the package database declares for it; it must equal the entry's.
-      lic_img="$(in_image 'apk list -I' | awk -v p="$bpkg" '{ nv=$1; if (match(nv, /-[0-9][^-]*-r[0-9]+$/) && substr(nv, 1, RSTART-1) == p && match($0, /\(.*\) \[/)) print substr($0, RSTART+1, RLENGTH-4) }' | head -n 1)"
+      lic_img="$(in_image 'apk list -I' | awk -v p="$bpkg" '{ nv=$1; if (match(nv, /-[0-9][^-]*-r[0-9]+$/) && substr(nv, 1, RSTART-1) == p && match($0, /\(.*\) \[/)) print substr($0, RSTART+1, RLENGTH-4) }' | sed -n '1p')"
       [ "$lic_img" = "$lic" ] || die "$bpkg is listed as exempt ($lic) but the image's package database declares '$lic_img'"
       cr="x"; note=no-copyright-file
     else

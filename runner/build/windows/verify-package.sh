@@ -31,9 +31,9 @@ case "$input" in
 		reelbolt-engine.exe) code=ENGINE_MISSING ;;
 		*) code=PACKAGE_FILE_MISSING ;;
 		esac
-		printf '%s\n' "$files" | grep -q "$f" || fail "$code" "$f is not in the MSI file table"
+		printf '%s\n' "$files" | grep "$f" >/dev/null || fail "$code" "$f is not in the MSI file table"
 	done
-	printf '%s\n' "$files" | grep -qF ENGINE_LICENSE.txt || fail ENGINE_LICENSE_MISSING "ENGINE_LICENSE.txt is not in the MSI file table"
+	printf '%s\n' "$files" | grep -F ENGINE_LICENSE.txt >/dev/null || fail ENGINE_LICENSE_MISSING "ENGINE_LICENSE.txt is not in the MSI file table"
 	for f in $REQUIRED_FONTS; do
 		printf '%s\n' "$files" | grep -qF "${f##*/}" || fail FONTS_MISSING "fonts/$f is not in the MSI file table"
 	done

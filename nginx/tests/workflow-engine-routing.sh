@@ -24,12 +24,12 @@ health="$(block 'location = /api/v1/workflow-engine/health {')"
 [ -n "$prefix" ] && ok "the prefix location exists" || ko "location /api/v1/workflow-engine/ is missing"
 [ -n "$health" ] && ok "the exact health location exists" || ko "location = /api/v1/workflow-engine/health is missing"
 
-echo "$prefix" | grep -q 'proxy_pass \$inference_api;' && ok "the prefix goes to the Inference API" || ko "the prefix must proxy to \$inference_api"
-echo "$prefix" | grep -q 'workflow_engine' && ko "the prefix must not name the engine upstream" || ok "the prefix never names the engine upstream"
-echo "$prefix" | grep -q 'proxy_set_header Authorization \$auth_header;' && ok "the prefix translates the session cookie" || ko "the prefix must set Authorization \$auth_header"
+echo "$prefix" | grep 'proxy_pass \$inference_api;' >/dev/null && ok "the prefix goes to the Inference API" || ko "the prefix must proxy to \$inference_api"
+echo "$prefix" | grep 'workflow_engine' >/dev/null && ko "the prefix must not name the engine upstream" || ok "the prefix never names the engine upstream"
+echo "$prefix" | grep 'proxy_set_header Authorization \$auth_header;' >/dev/null && ok "the prefix translates the session cookie" || ko "the prefix must set Authorization \$auth_header"
 
-echo "$health" | grep -q 'proxy_pass \$workflow_engine;' && ok "health goes to the engine" || ko "health must proxy to \$workflow_engine"
-echo "$health" | grep -q 'Authorization' && ko "health must not forward a credential to the engine" || ok "health forwards no credential to the engine"
+echo "$health" | grep 'proxy_pass \$workflow_engine;' >/dev/null && ok "health goes to the engine" || ko "health must proxy to \$workflow_engine"
+echo "$health" | grep 'Authorization' >/dev/null && ko "health must not forward a credential to the engine" || ok "health forwards no credential to the engine"
 
 # Nothing else may send a request to the engine.
 n="$(grep -c 'proxy_pass \$workflow_engine;' "$conf")"

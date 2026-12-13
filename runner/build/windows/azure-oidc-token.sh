@@ -58,7 +58,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "${tmp:?}"' EXIT INT TERM
 
 # extract "key":"value" from a flat JSON response (JWTs contain no quotes).
-jget() { sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" | head -n 1; }
+jget() { sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" | sed -n '1p'; }
 
 # 1. the GitHub OIDC token. The bearer goes through a curl config file, not argv.
 sep='?'
@@ -95,7 +95,7 @@ status=$(curl -sS --retry 2 -K "$tmp/token.cfg" -o "$tmp/token.json" -w '%{http_
 token=$(jget access_token <"$tmp/token.json")
 if [ "$status" != 200 ] || [ -z "$token" ]; then
 	# error / error_description are safe to show; the body can echo nothing secret.
-	echo "::error::azure-oidc-token.sh: Entra refused the exchange (HTTP $status): $(jget error <"$tmp/token.json") $(jget error_description <"$tmp/token.json" | head -c 300)"
+	echo "::error::azure-oidc-token.sh: Entra refused the exchange (HTTP $status): $(jget error <"$tmp/token.json") $(jget error_description <"$tmp/token.json" | cut -c1-300)"
 	exit 1
 fi
 echo "::add-mask::$token"

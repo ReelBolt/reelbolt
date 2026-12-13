@@ -87,6 +87,18 @@ no hosted measurement yet.
 | `stripe-catalog-sync` | `tools/stripe-catalog-sync/**`, `e2e/stripe-mock/**`, `inference/src/ReelBolt.Inference.Api/Billing/plans.catalog.json` | `node --test` in the dependency-free Stripe catalog sync tool, then `node --test e2e/stripe-mock/server.test.mjs` for the e2e Stripe fake (no `npm ci`, no network beyond loopback, no Stripe call). The tool tests cover the promotion-target SQL and the founder window. Path filter `stripe-catalog`: on a PR it runs only when the tool, the fake or the plan catalog they read changed; skipped otherwise, which the `ci` aggregate accepts. See [`tools/stripe-catalog-sync/README.md`](../tools/stripe-catalog-sync/README.md) |
 | `ci` | — | Aggregate gate. Point branch protection at this single check rather than the matrix legs |
 
+## No pipe into an early-exiting reader
+
+Under `pipefail`, `a | grep -q x` can fail although `x` matched: the reader exits at the first match, `a` gets SIGPIPE
+and the pipeline reports its status. ShellCheck reports only some forms (SC2337), so `infra-lint` runs
+`infra/scripts/tests/no-pipe-into-quiet-reader.test.sh`. It fails on a pipe into `grep`/`egrep`/`fgrep`/`zgrep` with
+`-q`, `-l`, `-L`, `-m` or their long forms, `head`, `sed` with `q` or `awk` with `exit`, across line breaks, in every
+shell script that ships in the public tree (with or without `pipefail`) and in every exported workflow `run:` block
+run by `bash` or with no `shell:` (actionlint lints those with `pipefail`). Run it locally with `bash infra/scripts/tests/no-pipe-into-quiet-reader.test.sh` (needs `python3`).
+
+Write instead: `grep -q x <<<"$value"` (bash), capture the output first, `grep x >/dev/null` (reads all input, works
+in `sh`), or `sed -n '1p'` in place of `head -n 1`. A `head`, `sed` or `awk` pipeline followed by `|| true` is allowed.
+
 ## Releasing images
 
 The `Image release` workflow publishes the container images for a release. It is separate from the `docker-publish` job of `ci.yml`, which pushes the per-commit `:<sha>` images from the default branch.

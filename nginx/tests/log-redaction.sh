@@ -56,7 +56,7 @@ done
 grep -q 'log_uri_safe";' "$CONF" || true
 grep -q '"uri":"\$log_uri_safe"' "$CONF" || { echo "FAIL: log_format does not use \$log_uri_safe"; fail=1; }
 grep -q '"referrer":"\$log_referer_safe"' "$CONF" || { echo "FAIL: log_format does not use \$log_referer_safe"; fail=1; }
-if grep -E 'log_format analytics' -A4 "$CONF" | grep -qE '\$request[^_]|\$args|\$query_string|\$request_uri|\$http_referer'; then
+if grep -E 'log_format analytics' -A4 "$CONF" | grep -E '\$request[^_]|\$args|\$query_string|\$request_uri|\$http_referer' >/dev/null; then
   echo "FAIL: analytics log_format logs a query-bearing variable"; fail=1; fi
 
 grep -qE '^    root /usr/share/nginx/html;' "$CONF" || { echo "FAIL: http-level root missing (variable access_log path needs it)"; fail=1; }
@@ -68,12 +68,12 @@ src=$( { grep -rhoE '"/api/v1/[^"]*\{(token|userCode)\}[^"]*"' api/handlers 2>/d
          grep -l 'Route("api/v1/review-links/{token}")' inference/src/*/Controllers/*.cs >/dev/null 2>&1 && echo /api/v1/review-links/SECRET
        } | sort -u)
 for r in $src; do
-  echo "$ROUTES" | grep -qxF "$r" || { echo "FAIL: source route not in ROUTES (and so not proven redacted): $r"; fail=1; }
+  echo "$ROUTES" | grep -xF "$r" >/dev/null || { echo "FAIL: source route not in ROUTES (and so not proven redacted): $r"; fail=1; }
 done
 # public_api_log must never carry the Authorization header or a query-bearing variable.
 pal=$(grep -A2 'log_format public_api_log' "$CONF")
 [ -n "$pal" ] || { echo "FAIL: public_api_log format missing"; fail=1; }
-if printf '%s\n' "$pal" | grep -qE '\$http_authorization|\$request([^_]|$)|\$args|\$query_string|\$request_uri'; then
+if printf '%s\n' "$pal" | grep -E '\$http_authorization|\$request([^_]|$)|\$args|\$query_string|\$request_uri' >/dev/null; then
   echo "FAIL: public_api_log logs a query-bearing or Authorization variable"; fail=1; fi
 
 # Edge 429 on /api/public/ must be JSON with Retry-After.
@@ -81,7 +81,7 @@ L=nginx/locations.conf
 grep -q 'error_page 429 = @public_api_rate_limited;' "$L" || { echo "FAIL: public api 429 error_page missing"; fail=1; }
 blk=$(awk '/^location @public_api_rate_limited/ {on=1} on {print} on && /^}/ {exit}' "$L")
 for k in 'Retry-After 60 always' 'RateLimit-Reset 60 always' 'application/json' '"code":"rate_limited"' '"resetsAt":null'; do
-  printf '%s\n' "$blk" | grep -qF "$k" || { echo "FAIL: public api 429 block lacks $k"; fail=1; }
+  printf '%s\n' "$blk" | grep -F "$k" >/dev/null || { echo "FAIL: public api 429 block lacks $k"; fail=1; }
 done
 
 [ "$fail" -eq 0 ] && echo "log-redaction: ok ($(echo "$ROUTES" | grep -c SECRET) routes)"

@@ -22,7 +22,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$VERSION" ] && [ -n "$RELEASE_DIR" ] || usage
-if ! printf '%s' "$VERSION" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'; then
+if ! printf '%s' "$VERSION" | grep -E '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$' >/dev/null; then
   printf 'render.sh: version must be strict semver (X.Y.Z)\n' >&2
   exit 2
 fi
@@ -44,7 +44,7 @@ fi
 
 SHA="$(awk -v name="$ASSET" '$2 == name { print $1 }' "$SUMS")"
 [ -n "$SHA" ] || { printf 'render.sh: %s is not listed in SHA256SUMS\n' "$ASSET" >&2; exit 1; }
-printf '%s' "$SHA" | grep -Eq '^[0-9a-fA-F]{64}$' || { printf 'render.sh: checksum is not 64 hex characters\n' >&2; exit 1; }
+printf '%s' "$SHA" | grep -E '^[0-9a-fA-F]{64}$' >/dev/null || { printf 'render.sh: checksum is not 64 hex characters\n' >&2; exit 1; }
 SHA="$(printf '%s' "$SHA" | tr 'a-f' 'A-F')"
 URL="https://github.com/ReelBolt/reelbolt/releases/download/cli/v${VERSION}/${ASSET}"
 
