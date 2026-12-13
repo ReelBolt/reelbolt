@@ -47,8 +47,8 @@ check() { # name expected-exit mode extra-env...
 	if [ "$want" = 0 ]; then
 		grep -qx 'AZURE_TRUSTED_SIGNING_TOKEN=entra-secret-token' "$work/env" || got="env file wrong"
 		[ "$(stat -c %a "$work/tok")" = 600 ] || got="token file mode not 0600"
-		printf '%s' "$out" | grep -q 'add-mask::entra-secret-token' || got="token not masked"
-		printf '%s' "$out" | grep -v 'add-mask' | grep -q 'entra-secret-token' && got="token printed"
+		printf '%s' "$out" | grep 'add-mask::entra-secret-token' >/dev/null || got="token not masked"
+		printf '%s' "$out" | grep -v 'add-mask' | grep 'entra-secret-token' >/dev/null && got="token printed"
 	else
 		[ ! -s "$work/env" ] || got="token written on failure"
 	fi

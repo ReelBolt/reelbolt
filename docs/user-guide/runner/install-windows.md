@@ -28,4 +28,4 @@ If the checksum does not match, delete the file and do not install it.
 
 ## Update
 
-The unsigned Windows release can fetch updates itself: it accepts only files listed in a manifest signed with ReelBolt's release key whose SHA-256 matches. To update by hand instead, download the newer file and install it over the old one. See [Updates](updates.md).
+A Runner installed with the `.msi` updates itself: it installs the new version silently once the app is idle, then starts again. The zip does not: download the newer file and replace the old one by hand. See [Updates](updates.md).

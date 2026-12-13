@@ -48,6 +48,13 @@ const (
 	// bytes named here have to be the binary itself. A human-readable .tar.gz is
 	// published alongside it as a separate, non-manifest file.
 	FormatTarGz = "tarball"
+	// FormatDaemonBundle is the whole headless runner archive
+	// (reelbolt-runner-<v>-linux-<arch>.tar.gz): one top folder whose entries
+	// replace the same entries of a bundle install.
+	FormatDaemonBundle = "linux-bundle"
+	// FormatDesktopBundle is the whole desktop archive
+	// (reelbolt-runner-desktop_<v>_linux-<arch>.tar.gz), applied the same way.
+	FormatDesktopBundle = "linux-desktop-bundle"
 )
 
 // Artifact is one downloadable build.
@@ -171,7 +178,7 @@ func (a Artifact) validate() error {
 		if a.OS != OSWindows {
 			return fmt.Errorf("format %q is Windows-only", a.Format)
 		}
-	case FormatAppImage, FormatDeb, FormatTarGz:
+	case FormatAppImage, FormatDeb, FormatTarGz, FormatDaemonBundle, FormatDesktopBundle:
 		if a.OS != OSLinux {
 			return fmt.Errorf("format %q is Linux-only", a.Format)
 		}
@@ -221,6 +228,20 @@ func (m *Manifest) Artifact(goos, goarch string, preferred ...string) (Artifact,
 	for _, a := range m.Artifacts {
 		if a.OS == goos && a.Arch == goarch {
 			return a, true
+		}
+	}
+	return Artifact{}, false
+}
+
+// ArtifactExact returns the build for one platform in one of the named formats
+// and nothing else: an installation that can only apply a whole bundle or an
+// installer must never be handed a different format.
+func (m *Manifest) ArtifactExact(goos, goarch string, formats ...string) (Artifact, bool) {
+	for _, format := range formats {
+		for _, a := range m.Artifacts {
+			if a.OS == goos && a.Arch == goarch && a.Format == format {
+				return a, true
+			}
 		}
 	}
 	return Artifact{}, false

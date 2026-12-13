@@ -87,6 +87,18 @@ no hosted measurement yet.
 | `stripe-catalog-sync` | `tools/stripe-catalog-sync/**`, `e2e/stripe-mock/**`, `inference/src/ReelBolt.Inference.Api/Billing/plans.catalog.json` | `node --test` in the dependency-free Stripe catalog sync tool, then `node --test e2e/stripe-mock/server.test.mjs` for the e2e Stripe fake (no `npm ci`, no network beyond loopback, no Stripe call). The tool tests cover the promotion-target SQL and the founder window. Path filter `stripe-catalog`: on a PR it runs only when the tool, the fake or the plan catalog they read changed; skipped otherwise, which the `ci` aggregate accepts. See [`tools/stripe-catalog-sync/README.md`](../tools/stripe-catalog-sync/README.md) |
 | `ci` | — | Aggregate gate. Point branch protection at this single check rather than the matrix legs |
 
+## No pipe into an early-exiting reader
+
+Under `pipefail`, `a | grep -q x` can fail although `x` matched: the reader exits at the first match, `a` gets SIGPIPE
+and the pipeline reports its status. ShellCheck reports only some forms (SC2337), so `infra-lint` runs
+`infra/scripts/tests/no-pipe-into-quiet-reader.test.sh`. It fails on a pipe into `grep`/`egrep`/`fgrep`/`zgrep` with
+`-q`, `-l`, `-L`, `-m` or their long forms, `head`, `sed` with `q` or `awk` with `exit`, across line breaks, in every
+shell script that ships in the public tree (with or without `pipefail`) and in every exported workflow `run:` block
+run by `bash` or with no `shell:` (actionlint lints those with `pipefail`). Run it locally with `bash infra/scripts/tests/no-pipe-into-quiet-reader.test.sh` (needs `python3`).
+
+Write instead: `grep -q x <<<"$value"` (bash), capture the output first, `grep x >/dev/null` (reads all input, works
+in `sh`), or `sed -n '1p'` in place of `head -n 1`. A `head`, `sed` or `awk` pipeline followed by `|| true` is allowed.
+
 ## Releasing images
 
 The `Image release` workflow publishes the container images for a release. It is separate from the `docker-publish` job of `ci.yml`, which pushes the per-commit `:<sha>` images from the default branch.
@@ -111,7 +123,7 @@ cosign verify \
 
 ## Public releases
 
-Three workflows publish to the GitHub Releases of `ReelBolt/reelbolt`. They need no secret beyond `GITHUB_TOKEN`; integrity is `SHA256SUMS` plus a cosign keyless signature of it (`SHA256SUMS.sigstore.bundle`, GitHub OIDC).
+Three workflows publish to the GitHub Releases of `ReelBolt/reelbolt`. The command line and engine need no secret beyond `GITHUB_TOKEN` (the runner also needs its update signing keys, below); integrity is `SHA256SUMS` plus a cosign keyless signature of it (`SHA256SUMS.sigstore.bundle`, GitHub OIDC).
 
 | Tag | Workflow | Assets |
 |---|---|---|
@@ -121,9 +133,23 @@ Three workflows publish to the GitHub Releases of `ReelBolt/reelbolt`. They need
 
 The `runner-v*` workflow (`runner-release.yml`, R2 and the signed update manifest) is separate and unchanged.
 
+**Runner self-update.** `runner-github-release.yml` stamps its builds with the GitHub release download root and the update public keys, and publishes a signed update manifest to the rolling pre-releases `runner-update-stable` and `runner-update-beta` (a version with a `-` suffix goes to beta only, any other version to both). The feed never moves to an older version than a published manifest whose signature verifies; a manifest that does not verify is replaced. Which installs replace themselves is in [`runner/internal/update/README.md`](../runner/internal/update/README.md), "Updating from GitHub releases".
+
+| Name | Kind | Required on a tag push |
+| --- | --- | --- |
+| `RUNNER_RELEASE_PUBLIC_KEY_CURRENT` | repository variable | yes |
+| `RUNNER_RELEASE_PUBLIC_KEY_NEXT` | repository variable | no |
+| `RUNNER_MANIFEST_SIGNING_KEY` | secret of the environment `runner-release-github` | yes |
+| `RUNNER_RELEASE_PUBLIC_KEY_MLDSA` | repository variable | only together with the ML-DSA secret |
+| `RUNNER_MANIFEST_MLDSA_SIGNING_KEY` | secret of the environment `runner-release-github` | only together with the ML-DSA variable |
+
+Create the keys with `reelbolt-manifest gen-key` and `gen-mldsa-key`. A tag push fails early when a required name is missing. The `sign` job assembles the manifests over the published assets, signs them and verifies them with the public keys before anything is published.
+
+A `workflow_dispatch` dry run needs no secrets: it signs with throwaway keys. Dry runs and tag pushes both run the Linux update end to end (`runner/build/update-e2e.sh`), and, with two test MSIs signed with a throwaway certificate, the Windows update end to end (`runner/build/windows/update-e2e.ps1`) on `windows-latest`. `publish` runs only when both end-to-end jobs pass.
+
 Each workflow has the same jobs. The build jobs produce the assets with `contents: read`; `sign` is the only job with `id-token: write`: it refuses a tag whose commit is not reachable from `master` or `main`, writes `SHA256SUMS` over every asset, runs `cosign sign-blob --bundle`, then `cosign verify-blob` with the workflow identity regexp for the repository; `publish` has `contents: write`, creates the release with the GitHub CLI and `--verify-tag`, and marks it a pre-release for a `0.x` version or a version with a suffix. `publish` runs only on a tag push in `ReelBolt/reelbolt`. Running a workflow with `workflow_dispatch` (version input for the engine and runner) builds, signs and verifies without publishing; the signing identity in that run names the branch, and the verification uses it.
 
-Environments. The `sign` and `publish` jobs run in the environment `cli-release`, `engine-release` or `runner-release-github` on a tag push; a `workflow_dispatch` dry run uses `release-dry-run` (no reviewers, no secrets), so it needs no approval. The owner must create the three release environments with required reviewers, restrict them to the tag patterns `cli/v*`, `engine/v*` and `runner/v*`, and add tag rulesets for the same patterns so only maintainers can create them. None of them holds a secret.
+Environments. The `sign` and `publish` jobs run in the environment `cli-release`, `engine-release` or `runner-release-github` on a tag push; a `workflow_dispatch` dry run uses `release-dry-run` (no reviewers, no secrets), so it needs no approval. The owner must create the three release environments with required reviewers, restrict them to the tag patterns `cli/v*`, `engine/v*` and `runner/v*`, and add tag rulesets for the same patterns so only maintainers can create them. Only `runner-release-github` holds secrets, the runner update signing keys above.
 
 Signing identities. `infra/release-identities.txt` lists, per product, the workflow file and tag prefix. `release-tools.sh verify` pins `^https://github\.com/ReelBolt/reelbolt/\.github/workflows/<workflow>@refs/tags/<tag>$` (the tag must be the prefix plus a dotted version; a dry run pins its branch ref), the issuer `https://token.actions.githubusercontent.com`, the repository, and the trigger (`push` for a tag, `workflow_dispatch` for a dry run). `install.sh` and `install.ps1` pin the CLI identity the same way. `public-release.test.sh` fails when an installer, script, docs page or site string names a workflow and tag prefix that disagrees with that file.
 

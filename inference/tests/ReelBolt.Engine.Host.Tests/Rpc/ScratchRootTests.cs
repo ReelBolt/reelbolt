@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using ReelBolt.Engine.Host.Rpc;
 using AwesomeAssertions;
@@ -151,6 +153,46 @@ public sealed class ScratchRootTests
 
         response["result"].Should().NotBeNull(response.ToJsonString());
     }
+
+    [Fact]
+    public void Disposing_the_claim_unlocks_the_marker_even_while_a_forked_child_still_shares_it()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        var root = RpcFixtures.NewScratchRoot();
+        var first = FdScratchRootClaim.AcquireAt(root);
+        var shared = DuplicateDescriptorOf(Path.Combine(root, Marker));
+        try
+        {
+            first.Dispose();
+
+            using var next = FdScratchRootClaim.AcquireAt(root);
+
+            next.EngineId.Should().Be(first.EngineId);
+        }
+        finally
+        {
+            CloseDescriptor(shared);
+        }
+    }
+
+    private static int DuplicateDescriptorOf(string path)
+    {
+        var descriptor = Directory.EnumerateFileSystemEntries("/proc/self/fd")
+            .Single(entry => new FileInfo(entry).LinkTarget == path);
+        var duplicate = DuplicateDescriptor(int.Parse(Path.GetFileName(descriptor), CultureInfo.InvariantCulture));
+        duplicate.Should().BeGreaterThanOrEqualTo(0);
+        return duplicate;
+    }
+
+    [DllImport("libc", EntryPoint = "dup")]
+    private static extern int DuplicateDescriptor(int descriptor);
+
+    [DllImport("libc", EntryPoint = "close")]
+    private static extern int CloseDescriptor(int descriptor);
 
     [Fact]
     public async Task A_second_initialize_is_refused_and_leaves_the_first_one_working()

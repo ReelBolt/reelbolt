@@ -289,8 +289,8 @@ chmod 0755 "$out/ffmpeg$suffix" "$out/ffprobe$suffix"
 if [ "$cross_windows" = yes ]; then
 	# A Windows exe cannot run here. ffmpeg embeds its configure line and the
 	# library list in the binary, so the same GPL/libx264 check reads those.
-	strings -a "$out/ffmpeg$suffix" | grep -m1 -- "--enable-gpl" >"$out/ffmpeg-version.txt" || true
-	strings -a "$out/ffmpeg$suffix" | grep -m1 -i "x264" >>"$out/ffmpeg-version.txt" || true
+	strings -a "$out/ffmpeg$suffix" | grep -- "--enable-gpl" | sed -n '1p' >"$out/ffmpeg-version.txt" || true
+	strings -a "$out/ffmpeg$suffix" | grep -i "x264" | sed -n '1p' >>"$out/ffmpeg-version.txt" || true
 	echo "build.sh: cross-built windows binary not executed; licence read from embedded strings"
 else
 	"$out/ffmpeg$suffix" -hide_banner -version >"$out/ffmpeg-version.txt"
@@ -329,7 +329,7 @@ fi
 
 echo "build.sh: built $target"
 if [ "$cross_windows" = no ]; then
-	"$out/ffmpeg$suffix" -hide_banner -version | head -1
+	"$out/ffmpeg$suffix" -hide_banner -version | sed -n '1p'
 fi
 echo "  $(digest_of "$out/ffmpeg$suffix")  ffmpeg$suffix"
 echo "  $(digest_of "$out/ffprobe$suffix")  ffprobe$suffix"

@@ -232,6 +232,15 @@ mandatory, the option cannot be switched on at run time, and `version` and
 (`runner/build/README.md`, "Windows code signing"). A download is written to a `.part` file
 and renamed into place only when complete and correct.
 
+**Builds on the GitHub Releases update themselves** from the signed manifest on
+the rolling releases `runner-update-stable` and `runner-update-beta`: the Windows
+MSI (silently, once idle) and the Linux daemon and desktop `tar.gz` bundles. A
+headless Linux daemon stops after updating and needs a supervisor to start it
+again (for example a systemd user unit with `Restart=always`). The `.deb` and the
+Windows zip only notify. An install from a release without the update feed (0.6.x
+and earlier) is updated by hand once. See `docs/ci.md`, "Public releases", and
+`runner/internal/update/README.md`, "Updating from GitHub releases".
+
 **This tree holds no release key.** Both slots are empty in every build made
 from this source, so `status` and `doctor` report `keys none (this build
 refuses to update)` and every update is refused **before the network is

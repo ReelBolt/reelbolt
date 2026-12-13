@@ -343,10 +343,12 @@ func TestTheRunnerPublishesItsStateWhileItRuns(t *testing.T) {
 	go func() { served <- d.run(ctx, make(chan os.Signal, 1)) }()
 	waitFor(t, "the agent to start", func() bool { return factory.count() == 1 })
 
-	live, err := control.ReadLive()
-	if err != nil {
-		t.Fatalf("ReadLive: %v", err)
-	}
+	var live governor.Live
+	waitFor(t, "the live document to be published", func() bool {
+		l, err := control.ReadLive()
+		live = l
+		return err == nil
+	})
 	if live.PID != os.Getpid() || !live.Fresh(time.Now()) {
 		t.Fatalf("live = %+v", live)
 	}

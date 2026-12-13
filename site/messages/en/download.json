@@ -28,7 +28,7 @@
   },
   "runner": {
     "title": "Desktop runner",
-    "blurb": "A desktop app that renders on a computer you own. Rendering on your own computer uses no credits.",
+    "blurb": "A desktop app that renders on a computer you own. Rendering on your own computer uses no credits. The Windows installer and the Linux archives update themselves; the .deb and the Windows zip you update by hand. Version 0.6 and older: install a newer version by hand once.",
     "docsLinux": "Install on Linux",
     "docsWindows": "Install on Windows",
     "about": "About the runner",

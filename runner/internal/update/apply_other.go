@@ -31,3 +31,12 @@ func (u *Updater) applyMSI(_ context.Context, _ string, out Outcome) (Outcome, e
 func (u *Updater) verifyPlatformSignature(_ string, _ Artifact) error {
 	return platformUnsupported()
 }
+
+func (u *Updater) applyMSIRelease(_ context.Context, _ string, _ Decision, out Outcome) (Outcome, error) {
+	return out, platformUnsupported()
+}
+
+// RelaunchAfterExit is not available on this platform.
+func RelaunchAfterExit(_ []string) error { return platformUnsupported() }
+
+func (u *Updater) checkSiblings() error { return nil }

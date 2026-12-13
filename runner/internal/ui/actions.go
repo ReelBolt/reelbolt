@@ -429,11 +429,8 @@ func resumeMessage(v View) string {
 	return "Resumed. This computer is taking work again."
 }
 
-// CheckForUpdate runs the release check by hand.
-//
-// The daemon's own background check is deliberately not installed in the
-// desktop shell: it stops the process to swap the binary, which would make the
-// tray window vanish mid-click. The window offers the check instead.
+// CheckForUpdate runs the release check by hand. Installing is left to the
+// background check, which waits until no job or editor work is open.
 func (a *App) CheckForUpdate(ctx context.Context) error {
 	if a.shell.opts.ReleaseCheck == nil {
 		return say("This version can't check for updates by itself. Get the latest version from reelbolt.ai.")

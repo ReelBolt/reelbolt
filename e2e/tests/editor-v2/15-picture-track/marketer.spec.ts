@@ -50,7 +50,9 @@ test('R13.1 R13.2 R13.3 R13.9 a marketer makes a 1080x1350 post from a phone pho
 
   // Upload from the Pictures tab: the photo lands in the project's files and the editor opens on it.
   await page.goto(hubUrl(project.id));
-  await page.locator('input[type=file]').first().setInputFiles(photo);
+  await expect(page.getByText('No pictures yet', { exact: true }).filter({ visible: true })).toBeVisible({ timeout: 30_000 });
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), press(page.getByRole('button', { name: 'Upload a photo' }), phone)]);
+  await chooser.setFiles(photo);
   await expect(page).toHaveURL(/\/editor\/thumbnails\/[0-9a-f-]{36}\?project=/, { timeout: 90_000 });
   const docId = /thumbnails\/([0-9a-f-]{36})/.exec(page.url())![1];
   await expect(stageOf(page)).toBeVisible({ timeout: 60_000 });

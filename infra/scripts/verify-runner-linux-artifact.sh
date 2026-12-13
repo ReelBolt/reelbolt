@@ -68,7 +68,7 @@ else
   report "engine binary reelbolt-engine is missing: the runner cannot start the local editor without REELBOLT_ENGINE_PATH" no
 fi
 
-ui_index="$(find "$tree" -type f -path '*/editor/local/index.html' 2>/dev/null | head -n 1)"
+ui_index="$(find "$tree" -type f -path '*/editor/local/index.html' 2>/dev/null | sed -n '1p')"
 if [ -n "$ui_index" ]; then
   ui_root="${ui_index%/editor/local/index.html}"
   if [ -d "$ui_root/_next" ]; then

@@ -40,7 +40,7 @@ docker run -d --rm --name "$name" \
   postgres:16-alpine -c max_connections="$max_connections" >/dev/null
 started=1
 
-port="$(docker port "$name" 5432/tcp | head -n1 | sed 's/.*://')"
+port="$(docker port "$name" 5432/tcp | sed -n '1p' | sed 's/.*://')"
 if [[ -z "$port" ]]; then
   echo "run-postgres-tests: could not read the published port of ${name}" >&2
   exit 1

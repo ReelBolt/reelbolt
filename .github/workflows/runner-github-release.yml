@@ -27,18 +27,19 @@ jobs:
   prepare:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: ${{ github.event_name == 'push' && 'runner-release-github' || 'release-dry-run' }}
     env:
       EVENT_NAME: ${{ github.event_name }}
       REF_NAME: ${{ github.ref_name }}
       INPUT_VERSION: ${{ inputs.version }}
-      CURRENT_KEY: ${{ vars.RUNNER_RELEASE_PUBLIC_KEY_CURRENT }}
-      NEXT_KEY: ${{ vars.RUNNER_RELEASE_PUBLIC_KEY_NEXT }}
-      MLDSA_KEY: ${{ vars.RUNNER_RELEASE_PUBLIC_KEY_MLDSA }}
+      REPOSITORY: ${{ github.repository }}
     outputs:
       version: ${{ steps.version.outputs.version }}
+      mode: ${{ steps.trust.outputs.mode }}
+      current_key: ${{ steps.trust.outputs.current_key }}
+      mldsa_key: ${{ steps.trust.outputs.mldsa_key }}
       has_key: ${{ steps.stamp.outputs.has_key }}
       ldflags: ${{ steps.stamp.outputs.ldflags }}
-      tags: ${{ steps.stamp.outputs.tags }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,27 +58,75 @@ jobs:
           else
             version="$INPUT_VERSION"
           fi
-          if ! printf '%s' "$version" | grep -Exq '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?'; then
+          if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
             echo "::error::'$version' is not a dotted version (1.4.2 or 1.4.2-rc.1)"
             exit 1
           fi
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+      - name: Require the update keys of a release, or make a throwaway one for a dry run
+        id: trust
+        working-directory: runner
+        env:
+          CURRENT_KEY: ${{ vars.RUNNER_RELEASE_PUBLIC_KEY_CURRENT }}
+          NEXT_KEY: ${{ vars.RUNNER_RELEASE_PUBLIC_KEY_NEXT }}
+          MLDSA_KEY: ${{ vars.RUNNER_RELEASE_PUBLIC_KEY_MLDSA }}
+          HAS_SIGNING_KEY: ${{ secrets.RUNNER_MANIFEST_SIGNING_KEY != '' }}
+          HAS_MLDSA_SIGNING_KEY: ${{ secrets.RUNNER_MANIFEST_MLDSA_SIGNING_KEY != '' }}
+        run: |
+          if [ "$EVENT_NAME" = push ] && [ "$REPOSITORY" = ReelBolt/reelbolt ]; then
+            missing=0
+            if [ -z "$CURRENT_KEY" ]; then
+              echo "::error::the variable RUNNER_RELEASE_PUBLIC_KEY_CURRENT is not set: no runner release without self-update"
+              missing=1
+            fi
+            if [ "$HAS_SIGNING_KEY" != true ]; then
+              echo "::error::the secret RUNNER_MANIFEST_SIGNING_KEY of the environment runner-release-github is not set: no runner release without self-update"
+              missing=1
+            fi
+            if [ -n "$MLDSA_KEY" ] && [ "$HAS_MLDSA_SIGNING_KEY" != true ]; then
+              echo "::error::the variable RUNNER_RELEASE_PUBLIC_KEY_MLDSA is set without the secret RUNNER_MANIFEST_MLDSA_SIGNING_KEY: set both or neither"
+              missing=1
+            fi
+            if [ -z "$MLDSA_KEY" ] && [ "$HAS_MLDSA_SIGNING_KEY" = true ]; then
+              echo "::error::the secret RUNNER_MANIFEST_MLDSA_SIGNING_KEY is set without the variable RUNNER_RELEASE_PUBLIC_KEY_MLDSA: set both or neither"
+              missing=1
+            fi
+            [ "$missing" -eq 0 ] || { echo "::error::create them with 'reelbolt-manifest gen-key' and 'gen-mldsa-key' (runner/build/README.md)"; exit 1; }
+            {
+              echo "mode=release"
+              printf 'current_key=%s\nnext_key=%s\nmldsa_key=%s\n' "$CURRENT_KEY" "$NEXT_KEY" "$MLDSA_KEY"
+            } >> "$GITHUB_OUTPUT"
+          else
+            keydir="$(mktemp -d)"
+            go run ./cmd/reelbolt-manifest gen-key -out "$keydir/throwaway.key" -id dry-run > "$keydir/gen-key.txt"
+            stamp="$(sed -n 's/^ *RUNNER_RELEASE_PUBLIC_KEY_CURRENT = //p' "$keydir/gen-key.txt")"
+            shred -u "$keydir/throwaway.key"
+            rm -rf "$keydir"
+            test -n "$stamp" || { echo "::error::gen-key printed no public key"; exit 1; }
+            echo "::notice::dry run: the builds trust a throwaway key whose private half was discarded; nothing is published"
+            printf 'mode=dry-run\ncurrent_key=%s\nnext_key=\nmldsa_key=\n' "$stamp" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Stamp line for the build
         id: stamp
         working-directory: runner
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          CURRENT_KEY: ${{ steps.trust.outputs.current_key }}
+          NEXT_KEY: ${{ steps.trust.outputs.next_key }}
+          MLDSA_KEY: ${{ steps.trust.outputs.mldsa_key }}
         run: |
+          base=https://github.com/ReelBolt/reelbolt/releases/download
           if [ -n "${CURRENT_KEY:-}" ]; then
-            go run ./cmd/reelbolt-manifest ldflags -version "$VERSION" -release \
+            go run ./cmd/reelbolt-manifest ldflags -version "$VERSION" -release -release-download-base "$base" \
               -current-key "$CURRENT_KEY" ${NEXT_KEY:+-next-key} ${NEXT_KEY:+"$NEXT_KEY"} \
               ${MLDSA_KEY:+-mldsa-key} ${MLDSA_KEY:+"$MLDSA_KEY"} >> "$GITHUB_OUTPUT"
             echo "has_key=true" >> "$GITHUB_OUTPUT"
           else
-            go run ./cmd/reelbolt-manifest ldflags -version "$VERSION" -no-release-key >> "$GITHUB_OUTPUT"
+            go run ./cmd/reelbolt-manifest ldflags -version "$VERSION" -no-release-key -release-download-base "$base" >> "$GITHUB_OUTPUT"
             echo "has_key=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::RUNNER_RELEASE_PUBLIC_KEY_CURRENT is not set, so these builds carry no update trust root and do not self-update."
+            echo "::notice::no update key was given, so these builds carry no update trust root and do not self-update."
           fi
 
   build-linux:
@@ -86,7 +135,7 @@ jobs:
     timeout-minutes: 120
     env:
       LDFLAGS: ${{ needs.prepare.outputs.ldflags }}
-      TAGS: ${{ needs.prepare.outputs.tags }}
+      TAGS: release
       HAS_KEY: ${{ needs.prepare.outputs.has_key }}
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
@@ -207,7 +256,7 @@ jobs:
 
       - name: Add the engine and the editor to the desktop packages
         run: |
-          deb="$(find in/packages -name '*.deb' | head -n 1)"
+          deb="$(find in/packages -name '*.deb' | sed -n '1p')"
           test -n "$deb" || { echo "::error::the Linux build produced no .deb"; exit 1; }
           bash infra/scripts/assemble-runner-linux.sh \
             --deb "$deb" \
@@ -215,7 +264,7 @@ jobs:
             --ui in/editor-ui \
             --version "$VERSION" \
             --out out
-          daemon="$(find in/packages -name "reelbolt-runner-${VERSION}-linux-amd64.tar.gz" | head -n 1)"
+          daemon="$(find in/packages -name "reelbolt-runner-${VERSION}-linux-amd64.tar.gz" | sed -n '1p')"
           test -n "$daemon" || { echo "::error::the Linux build produced no daemon archive"; exit 1; }
           cp "$daemon" out/
           cp in/sources/* out/
@@ -305,6 +354,7 @@ jobs:
       TAGGED_SHA: ${{ github.sha }}
       RELEASE_REPO: ${{ github.repository }}
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - name: Refuse a signing run outside its own tag family
         env:
@@ -353,6 +403,53 @@ jobs:
       - name: Verify the signature against this workflow
         run: bash infra/scripts/release-tools.sh verify dist runner-github-release.yml "$FULL_REF"
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: runner/go.mod
+          cache: false
+
+      - name: Build the manifest tool
+        working-directory: runner
+        run: |
+          go build -o "$RUNNER_TEMP/bin/reelbolt-manifest" ./cmd/reelbolt-manifest
+          echo "REELBOLT_MANIFEST=$RUNNER_TEMP/bin/reelbolt-manifest" >> "$GITHUB_ENV"
+
+      - name: Assemble the update manifests over the published assets
+        run: bash infra/scripts/release-tools.sh feed-assemble dist feed "$VERSION" "runner/v$VERSION"
+
+      - name: Sign the update manifests with the release key
+        if: needs.prepare.outputs.mode == 'release'
+        env:
+          RUNNER_MANIFEST_SIGNING_KEY: ${{ secrets.RUNNER_MANIFEST_SIGNING_KEY }}
+          RUNNER_MANIFEST_MLDSA_SIGNING_KEY: ${{ secrets.RUNNER_MANIFEST_MLDSA_SIGNING_KEY }}
+          RUNNER_RELEASE_PUBLIC_KEY_CURRENT: ${{ needs.prepare.outputs.current_key }}
+          RUNNER_RELEASE_PUBLIC_KEY_MLDSA: ${{ needs.prepare.outputs.mldsa_key }}
+        run: bash infra/scripts/release-tools.sh feed-sign feed
+
+      - name: Sign the update manifests with a throwaway key (dry run)
+        if: needs.prepare.outputs.mode != 'release'
+        run: |
+          keydir="$(mktemp -d)"
+          trap 'shred -u "$keydir"/*.key 2>/dev/null; rm -rf "$keydir"' EXIT
+          "$REELBOLT_MANIFEST" gen-key -out "$keydir/ed25519.key" -id dry-run > "$keydir/ed25519.txt"
+          "$REELBOLT_MANIFEST" gen-mldsa-key -out "$keydir/mldsa.key" -id dry-run-mldsa > "$keydir/mldsa.txt"
+          ed_pub="$(sed -n 's/^ *RUNNER_RELEASE_PUBLIC_KEY_CURRENT = //p' "$keydir/ed25519.txt")"
+          mldsa_pub="$(awk 'f && NF { print $1; exit } /update.ReleaseMLDSAKeyHex/ { f=1 }' "$keydir/mldsa.txt")"
+          test -n "$ed_pub" && test -n "$mldsa_pub" || { echo "::error::the throwaway keys printed no public half"; exit 1; }
+          RUNNER_MANIFEST_SIGNING_KEY="$(cat "$keydir/ed25519.key")" \
+            RUNNER_MANIFEST_MLDSA_SIGNING_KEY="$(cat "$keydir/mldsa.key")" \
+            RUNNER_RELEASE_PUBLIC_KEY_CURRENT="$ed_pub" RUNNER_RELEASE_PUBLIC_KEY_MLDSA="$mldsa_pub" \
+            bash infra/scripts/release-tools.sh feed-sign feed
+          printf 'DRY_RUN_PUBLIC_KEY=%s\nDRY_RUN_MLDSA_PUBLIC_KEY=%s\n' "$ed_pub" "$mldsa_pub" >> "$GITHUB_ENV"
+
+      - name: Verify the update manifests with the public keys before anything is published
+        env:
+          RUNNER_RELEASE_PUBLIC_KEY_CURRENT: ${{ needs.prepare.outputs.mode == 'release' && needs.prepare.outputs.current_key || env.DRY_RUN_PUBLIC_KEY }}
+          RUNNER_RELEASE_PUBLIC_KEY_MLDSA: ${{ needs.prepare.outputs.mode == 'release' && needs.prepare.outputs.mldsa_key || env.DRY_RUN_MLDSA_PUBLIC_KEY }}
+        run: |
+          bash infra/scripts/release-tools.sh feed-verify dist feed "$VERSION"
+          find feed -type f | sort
+
       - name: Write the release notes
         run: |
           mkdir notes
@@ -370,19 +467,100 @@ jobs:
           path: notes/RELEASE_NOTES.md
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runner-update-feed
+          path: feed
+          if-no-files-found: error
+
+  e2e-linux:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: runner/go.mod
+          cache: false
+
+      - name: Update a Linux bundle install end to end, offline
+        run: bash runner/build/update-e2e.sh
+
+  e2e-windows-build:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build two test MSIs signed with a throwaway certificate
+        run: runner/build/windows/run-in-container.sh -- runner/build/windows/update-e2e-prepare.sh --out e2e-windows --port 18080
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runner-update-e2e-windows
+          path: e2e-windows
+          if-no-files-found: error
+          retention-days: 1
+
+  e2e-windows:
+    needs: e2e-windows-build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runner-update-e2e-windows
+          path: e2e-windows
+
+      - name: Update an MSI install end to end, offline
+        shell: powershell
+        run: |
+          $vars = @{}
+          Get-Content e2e-windows/e2e.env | ForEach-Object { $k, $v = $_ -split '=', 2; $vars[$k] = $v }
+          ./runner/build/windows/update-e2e.ps1 `
+            -MsiA "e2e-windows/reelbolt-runner-$($vars.VERSION_A)-windows-amd64.msi" `
+            -ServeRoot e2e-windows/serve `
+            -ExpectVersion $vars.VERSION_B `
+            -Port ([int]$vars.PORT) `
+            -Channel $vars.CHANNEL `
+            -TrustCertificate e2e-windows/update-test-signing.cer
+
   publish:
-    if: github.event_name == 'push' && github.repository == 'ReelBolt/reelbolt'
-    needs: sign
+    if: >-
+      needs.prepare.outputs.mode == 'release'
+      && needs.sign.result == 'success'
+      && needs.e2e-linux.result == 'success'
+      && needs.e2e-windows.result == 'success'
+    needs: [prepare, sign, e2e-linux, e2e-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: runner-release-github
+    concurrency:
+      group: runner-update-feed
+      cancel-in-progress: false
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
       TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: runner-release
@@ -393,15 +571,68 @@ jobs:
           name: runner-release-notes
           path: notes
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runner-update-feed
+          path: feed
+
       - name: Check every asset against SHA256SUMS
         working-directory: release
         run: sha256sum -c SHA256SUMS
 
       - name: Create the release and attach the assets
         run: |
-          version="${TAG#runner/v}"
-          flags=()
-          case "$version" in
-            0.* | *-*) flags+=(--prerelease) ;;
-          esac
-          gh release create "$TAG" release/* --title "reelbolt-runner $version" --notes-file notes/RELEASE_NOTES.md --verify-tag "${flags[@]}"
+          test "$TAG" = "runner/v$VERSION" || { echo "::error::$TAG is not runner/v$VERSION"; exit 1; }
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::notice::$TAG already exists (a re-run): uploading the same assets again"
+            gh release upload "$TAG" release/* --clobber
+          else
+            flags=()
+            case "$VERSION" in
+              0.* | *-*) flags+=(--prerelease) ;;
+            esac
+            gh release create "$TAG" release/* --title "reelbolt-runner $VERSION" --notes-file notes/RELEASE_NOTES.md --verify-tag "${flags[@]}"
+          fi
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: runner/go.mod
+          cache: false
+
+      - name: Build the manifest tool
+        working-directory: runner
+        run: |
+          go build -o "$RUNNER_TEMP/bin/reelbolt-manifest" ./cmd/reelbolt-manifest
+          echo "REELBOLT_MANIFEST=$RUNNER_TEMP/bin/reelbolt-manifest" >> "$GITHUB_ENV"
+
+      - name: Update the rolling update feed
+        env:
+          RUNNER_RELEASE_PUBLIC_KEY_CURRENT: ${{ needs.prepare.outputs.current_key }}
+          RUNNER_RELEASE_PUBLIC_KEY_MLDSA: ${{ needs.prepare.outputs.mldsa_key }}
+        run: |
+          for dir in feed/*/; do
+            channel="$(basename "$dir")"
+            feed_tag="runner-update-$channel"
+            if gh release view "$feed_tag" > /dev/null 2>&1; then
+              gh release edit "$feed_tag" --prerelease --latest=false > /dev/null
+            else
+              bash infra/scripts/release-tools.sh feed-notes "$channel" > "$RUNNER_TEMP/feed-notes.md"
+              gh release create "$feed_tag" --target "$GITHUB_SHA" --title "Runner update feed ($channel)" \
+                --notes-file "$RUNNER_TEMP/feed-notes.md" --prerelease --latest=false
+            fi
+            published="$RUNNER_TEMP/published-$channel.json"
+            rm -f "$published" "$published.sig" "$published.mldsa.sig"
+            assets="$(gh release view "$feed_tag" --json assets --jq '.assets[].name')"
+            for name in manifest.json manifest.json.sig manifest.json.mldsa.sig; do
+              if grep -qx "$name" <<<"$assets"; then
+                gh release download "$feed_tag" --pattern "$name" --output "$RUNNER_TEMP/published-$channel.${name#manifest.}"
+              fi
+            done
+            decision="$(bash infra/scripts/release-tools.sh feed-decision "$VERSION" "$published")"
+            if [ "$decision" = keep ]; then
+              echo "::warning::$feed_tag already offers a signed release newer than $VERSION; left as it is"
+              continue
+            fi
+            gh release upload "$feed_tag" "$dir"* --clobber
+            echo "$feed_tag now offers $VERSION"
+          done

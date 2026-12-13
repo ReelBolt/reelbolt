@@ -19,10 +19,9 @@ type SettingsPatch struct {
 	Slots *int `json:"slots,omitempty"`
 	// UpdateChannel is "stable" or "beta".
 	UpdateChannel *string `json:"updateChannel,omitempty"`
-	// AutoUpdate turns the background release check off. The daemon the DESKTOP
-	// shell runs never installs an updater (see shell.go), so this governs the
-	// headless runner; the window still shows it, because one machine has one
-	// configuration.
+	// AutoUpdate turns the background release check off, for the headless
+	// runner and, in a build that updates from GitHub releases, for the
+	// desktop app too (see RunDesktopUpdates).
 	AutoUpdate *bool `json:"autoUpdate,omitempty"`
 	// Autostart adds or removes the login item. It is not part of runner.json.
 	Autostart *bool `json:"autostart,omitempty"`

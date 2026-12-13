@@ -21,7 +21,7 @@
 #                                                  #  check its subject against the above)
 
 signer_subject() { # VERIFY_OUTPUT
-	printf '%s\n' "$1" | awk '/Signer.s certificate:/ {f=1} f && /Subject:/ {sub(/.*Subject: */, ""); print; exit}'
+	printf '%s\n' "$1" | awk '/Signer.s certificate:/ {f=1} f && !seen && /Subject:/ {sub(/.*Subject: */, ""); print; seen=1}'
 }
 
 # signer_thumbprints FILE SUBJECT: SHA-256 of every certificate embedded in FILE's

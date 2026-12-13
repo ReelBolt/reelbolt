@@ -287,7 +287,7 @@ wait_for_promotion() {
   fail "$container never finished recovery"
 }
 
-host_port() { docker port "$1" 5432/tcp | head -1 | sed 's/.*://'; }
+host_port() { docker port "$1" 5432/tcp | sed -n '1p' | sed 's/.*://'; }
 
 drill_dsn() { printf 'Host=127.0.0.1;Port=%s;Database=%s;Username=%s;Password=%s' "$1" "$pg_database" "$pg_user" "$pg_password"; }
 
@@ -641,7 +641,7 @@ verify_existing() {
   REELBOLT_DRILL_MODE=census REELBOLT_DRILL_VERIFY_DSN="$verify_dsn" REELBOLT_DRILL_STATE="$verify_state" \
     run_fact "Verify_restored_database_still_decrypts" "$work/verify-test.log"
   state_flag "$verify_state" || fail "the verify fact left no verifyOk flag; the drill tested nothing"
-  ok "$(sed -n 's/.*"verifyDetail": "\([^"]*\)".*/\1/p' "$verify_state" | head -1)"
+  ok "$(sed -n 's/.*"verifyDetail": "\([^"]*\)".*/\1/p' "$verify_state" | sed -n '1p')"
   checks=$((checks + 1))
 
   if [[ -n "$primary_remote" && -n "$backup_remote" ]]; then

@@ -60,8 +60,29 @@ func (e *editorHost) spawn(target string) error {
 	if previous != nil && previous.Process != nil {
 		_ = previous.Process.Kill()
 	}
-	go func() { _ = cmd.Wait() }()
+	go func() {
+		_ = cmd.Wait()
+		e.mu.Lock()
+		if e.child == cmd {
+			e.child = nil
+		}
+		e.mu.Unlock()
+	}()
 	return nil
+}
+
+func (e *editorHost) idle() bool {
+	e.mu.Lock()
+	open := e.child != nil
+	e.mu.Unlock()
+	if open {
+		return false
+	}
+	switch e.engine.State().Status {
+	case ui.EngineStarting, ui.EngineReady:
+		return false
+	}
+	return true
 }
 
 func (e *editorHost) close() {

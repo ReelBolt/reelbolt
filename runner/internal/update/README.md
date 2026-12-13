@@ -276,3 +276,60 @@ Until then an Ed25519-only manifest is still accepted, so a missing signature is
 - **Publish ordering.** `publish.sh` uploads `manifest.json.mldsa.sig` before `manifest.json`; a runner
   that fetches between the two sees a signature that does not match yet and refuses that check, then
   succeeds on its next poll.
+
+## Updating from GitHub releases
+
+A build stamped with
+
+```sh
+-X github.com/ReelBolt/reelbolt/runner/internal/update.ReleaseDownloadBase=https://github.com/ReelBolt/reelbolt/releases/download
+```
+
+(`reelbolt-manifest ldflags -release-download-base <that URL>`) updates from the
+repository's GitHub releases. Unstamped, nothing below applies and the runner
+behaves as described above.
+
+- **Manifest.** `<base>/runner-update-<channel>/manifest.json`, `.sig` and
+  (when an ML-DSA key is compiled in) `.mldsa.sig`: a rolling release per
+  channel holds the current manifest. `update.BaseURL` from the configuration is
+  not used.
+- **URLs.** Manifest and artifacts must be `https://github.com` (port 443),
+  path under `/ReelBolt/reelbolt/releases/download/`, clean, with no `..`,
+  query, fragment, escaped path or user information. Redirects are followed at
+  most 5 times, https only, to `github.com` or `*.githubusercontent.com`. A
+  non-release build also accepts loopback and named development hosts with the
+  same path, for the end-to-end test; a release build refuses them.
+- **Install kinds** (`update --check` prints `install kind`):
+
+  | Kind | Detected by | Format applied |
+  | --- | --- | --- |
+  | `msi` | executable in `%LOCALAPPDATA%\ReelBolt\Runner` | `msi` |
+  | `linux-bundle` | `.reelbolt-bundle` reading `daemon` next to the executable | `linux-bundle` (`reelbolt-runner-<v>-linux-<arch>.tar.gz`) |
+  | `linux-desktop-bundle` | `.reelbolt-bundle` reading `desktop` | `linux-desktop-bundle` (`reelbolt-runner-desktop_<v>_linux-<arch>.tar.gz`) |
+  | `package-managed`, `appimage`, `portable`, `unmarked` | `/usr`, `/opt/reelbolt`, `$APPIMAGE`, any other Windows folder, no marker | none: the user is told where the release is |
+
+  A self-updating kind takes exactly its own format; there is no fallback to
+  another format and never a single-binary swap.
+- **MSI.** The verified MSI (Authenticode per the build's policy) is handed to
+  a PowerShell helper that waits for this process, stops every other process
+  started from the install folder, runs `msiexec /i <msi> /qn /norestart /l*v`,
+  writes the exit code to `<cache>\ReelBolt\update\msi-result.txt` and starts
+  what was running again (the desktop app, or `reelbolt-runner run --headless`)
+  whether the install worked or not. `MajorUpgrade` with
+  `AllowSameVersionUpgrades` makes each release an upgrade (see
+  `build/windows/msi-version.sh`). Rollback is the previous release's MSI.
+- **Bundles.** The archive is extracted next to the install (no absolute
+  paths, no `..`, links only inside the folder, no hard links or devices, at
+  most 50 000 entries and 4 GiB), its single top folder stripped, its marker
+  checked against the install, and each top-level entry it contains swapped in
+  by rename. Replaced entries are kept in `.reelbolt-update-prev` and any
+  failure restores all of them; `update --rollback` restores them later. Other
+  files in the folder are never touched.
+- **No loops.** Before installing, `<cache>/update/attempt.json` records the
+  release and the running version. If the runner later still runs that version,
+  the same release is reported as `skip-attempted` and not tried again; a newer
+  one is. `<cache>/update/apply.lock` keeps two processes from applying at once.
+- **Desktop app.** With the stamp, the tray app runs the same check (first
+  after 90 s, then the configured interval), honours `autoUpdate` and the
+  channel, applies only when no job runs and no editor window or local engine
+  is open, then quits and comes back on the new version.

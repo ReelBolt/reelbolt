@@ -259,7 +259,7 @@ if [ "$tampered_code" -eq 0 ]; then
 	echo "local-release: a tampered artifact was accepted" >&2
 	exit 1
 fi
-if ! printf '%s' "$tampered" | grep -q "does not match the signed manifest"; then
+if ! printf '%s' "$tampered" | grep "does not match the signed manifest" >/dev/null; then
 	echo "local-release: the tampered artifact was refused for the wrong reason" >&2
 	exit 1
 fi
@@ -282,7 +282,7 @@ if [ "$foreign_code" -eq 0 ]; then
 	echo "local-release: a manifest signed by another key was accepted" >&2
 	exit 1
 fi
-if ! printf '%s' "$foreign" | grep -q "signature does not verify"; then
+if ! printf '%s' "$foreign" | grep "signature does not verify" >/dev/null; then
 	echo "local-release: the foreign signature was refused for the wrong reason" >&2
 	exit 1
 fi
@@ -301,7 +301,7 @@ if [ "$nokey_code" -eq 0 ]; then
 	echo "local-release: a build with no trust root did not refuse" >&2
 	exit 1
 fi
-if ! printf '%s' "$nokey" | grep -q "no release public key"; then
+if ! printf '%s' "$nokey" | grep "no release public key" >/dev/null; then
 	echo "local-release: the unkeyed build refused for the wrong reason" >&2
 	exit 1
 fi

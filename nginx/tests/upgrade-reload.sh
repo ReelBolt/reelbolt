@@ -19,11 +19,11 @@ fail() { echo "FAIL $*"; E=1; }
 echo "-- static"
 # Every include of a rendered conf.d file in nginx.conf must be a glob (tolerates the file being absent).
 if grep -Ev '^[[:space:]]*#' "$DIR/nginx.conf" | grep -E 'include[[:space:]]+/etc/nginx/conf\.d/' | grep -v '\*' \
-   | grep -vE 'conf\.d/(realip|http-server|https-server|runner-server)\.conf;' | grep -q .; then
+   | grep -vE 'conf\.d/(realip|http-server|https-server|runner-server)\.conf;' | grep . >/dev/null; then
     fail "nginx.conf includes a rendered conf.d file by exact name that the previous renderer does not write"
 fi
 grep -Eq 'include /etc/nginx/conf\.d/security-storage\*\.map;' "$DIR/nginx.conf" || fail "sh_csp_storage map lacks the glob include"
-sed -n '/map \$uri \$sh_csp_storage {/,/}/p' "$DIR/nginx.conf" | grep -Eq '^[[:space:]]*default[[:space:]]' \
+sed -n '/map \$uri \$sh_csp_storage {/,/}/p' "$DIR/nginx.conf" | grep -E '^[[:space:]]*default[[:space:]]' >/dev/null \
     && fail "nginx.conf gives sh_csp_storage a default (it comes from the rendered map)"
 # release.sh is part of the private deploy tooling: the public export does not carry it, so what depends on
 # it is skipped there (the reproduction and the static checks still run).
@@ -70,7 +70,7 @@ if docker exec "$NGX" /etc/nginx/reload-config.sh >"$W/plain.log" 2>&1; then fai
 grep -q 'nginx -t failed' "$W/plain.log" || { fail "plain reload did not fail at nginx -t"; cat "$W/plain.log"; }
 grep -q 'security-headers.conf' "$W/plain.log" || fail "failure is not the missing snippet"
 [ "$(docker exec "$NGX" sh -c 'cat /etc/nginx/nginx.conf | md5sum')" = "$BEFORE" ] || fail "rollback did not restore nginx.conf"
-docker exec "$NGX" curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1/health | grep -q 200 || fail "nginx stopped serving after the failed reload"
+docker exec "$NGX" curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1/health | grep 200 >/dev/null || fail "nginx stopped serving after the failed reload"
 
 if [ ! -f "$REL" ]; then
     echo "SKIP fix half (deliver_nginx_runtime, reload with the delivered snippet): infra/scripts/release.sh is not in this tree"
@@ -87,11 +87,11 @@ docker exec "$NGX" /etc/nginx/reload-config.sh >"$W/fix.log" 2>&1 || { fail "rel
 docker exec "$NGX" nginx -t >/dev/null 2>&1 || fail "nginx -t fails after delivery"
 H=$(docker exec "$NGX" curl -sk -o /dev/null -D - https://127.0.0.1/ | tr -d '\r' | tr 'A-Z' 'a-z')
 for h in content-security-policy-report-only x-frame-options cross-origin-opener-policy; do
-    printf '%s\n' "$H" | grep -q "^$h:" || fail "missing $h after the upgrade reload"
+    printf '%s\n' "$H" | grep "^$h:" >/dev/null || fail "missing $h after the upgrade reload"
 done
 [ "$(printf '%s\n' "$H" | grep -c '^x-content-type-options: nosniff')" = 1 ] || fail "nosniff not exactly once"
-printf '%s\n' "$H" | grep '^strict-transport-security:' | grep -q includesubdomains || fail "HSTS lacks includeSubDomains"
-printf '%s\n' "$H" | grep '^content-security-policy-report-only:' | grep -q "media-src 'self' blob: https://cdn.reelbolt.ai https://s3.example.com;" \
+printf '%s\n' "$H" | grep '^strict-transport-security:' | grep includesubdomains >/dev/null || fail "HSTS lacks includeSubDomains"
+printf '%s\n' "$H" | grep '^content-security-policy-report-only:' | grep "media-src 'self' blob: https://cdn.reelbolt.ai https://s3.example.com;" >/dev/null \
     || fail "MINIO_PUBLIC_ENDPOINT not in media-src via the .map"
 docker exec "$NGX" test -f /etc/nginx/conf.d/security-storage.map || fail "security-storage.map not rendered"
 

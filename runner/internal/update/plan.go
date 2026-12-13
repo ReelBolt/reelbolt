@@ -34,6 +34,10 @@ const (
 	// ActionRefuseUnsupportedPlatform means this platform has no self-update
 	// path at all (D26 ships Windows x64 and Linux x64/arm64 only).
 	ActionRefuseUnsupportedPlatform Action = "refuse-unsupported-platform"
+	// ActionSkipAttempted means this release was already installed once on this
+	// machine and the runner still runs the version it ran before. It is not
+	// tried again; a newer release is.
+	ActionSkipAttempted Action = "skip-attempted"
 )
 
 // Decision is the outcome of comparing a manifest with this build.
@@ -72,6 +76,9 @@ type Platform struct {
 	// wants the AppImage, a package-managed install wants to be told about the
 	// .deb), and empty means the platform default.
 	Formats []string
+	// ExactFormat matches Formats strictly, with no fallback to another format
+	// for the same os/arch.
+	ExactFormat bool
 }
 
 // CurrentPlatform describes this process.
@@ -178,6 +185,9 @@ func Decide(p Platform, m *Manifest) (Decision, error) {
 		return d, nil
 	}
 	a, ok := m.Artifact(p.GOOS, p.GOARCH, formats...)
+	if p.ExactFormat {
+		a, ok = m.ArtifactExact(p.GOOS, p.GOARCH, formats...)
+	}
 	if !ok {
 		d.Action = ActionRefuseNoArtifact
 		d.Reason = fmt.Sprintf("release %s publishes no build for %s/%s", m.Version, p.GOOS, p.GOARCH)

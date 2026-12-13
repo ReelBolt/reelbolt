@@ -5,16 +5,16 @@ fail=0
 ok() { echo "ok   $1"; }
 ko() { echo "FAIL $1"; fail=1; }
 
-line() { grep -n "$1" "$conf" | head -1 | cut -d: -f1; }
+line() { grep -n "$1" "$conf" | sed -n '1p' | cut -d: -f1; }
 block_at() { awk -v n="$1" 'NR > n && /^}/ { exit } NR > n { print }' "$conf"; }
 
 adm="$(line '^location ~ \^/api/v1/admin/(suspensions|signup-invites)')"
 catch="$(line '^location /api/v1/admin/ {')"
 [ -n "$adm" ] && [ -n "$catch" ] && [ "$adm" -lt "$catch" ] && ok "inference admin routes precede the admin catch-all" || ko "inference admin location must precede the catch-all"
 b="$(block_at "$adm")"
-echo "$b" | grep -q 'proxy_pass \$inference_api;' && ok "admin routes go to the Inference API" || ko "admin routes must proxy to \$inference_api"
-echo "$b" | grep -q 'Authorization \$auth_header' && ok "admin routes translate the session cookie" || ko "admin routes must set Authorization"
-block_at "$catch" | grep -q 'proxy_pass \$go_api;' && ok "the admin catch-all stays on the Go API" || ko "the admin catch-all must stay on \$go_api"
+echo "$b" | grep 'proxy_pass \$inference_api;' >/dev/null && ok "admin routes go to the Inference API" || ko "admin routes must proxy to \$inference_api"
+echo "$b" | grep 'Authorization \$auth_header' >/dev/null && ok "admin routes translate the session cookie" || ko "admin routes must set Authorization"
+block_at "$catch" | grep 'proxy_pass \$go_api;' >/dev/null && ok "the admin catch-all stays on the Go API" || ko "the admin catch-all must stay on \$go_api"
 
 dl_conf="$(cd "$(dirname "$0")/.." && pwd)/open-beta-downloads-locations.conf"
 zone_conf="$(cd "$(dirname "$0")/.." && pwd)/open-beta-downloads-zone.conf"
@@ -42,20 +42,20 @@ render "" "$work/off" && render false "$work/false" && render true "$work/on" ||
 for off in off false; do
   [ -z "$(ls "$work/$off/conf.d")" ] && ok "flag $off: nothing rendered, no limit_req_zone and no limit_req line" || ko "flag $off must render nothing"
 done
-[ -z "$(ls "$work/off/conf.d")" ] && cat "$conf" | grep -v 'open-beta-downloads-locations' | grep -q 'project_downloads' && ko "flag off: project_downloads must not appear" || ok "flag off: effective config has no project_downloads"
+[ -z "$(ls "$work/off/conf.d")" ] && cat "$conf" | grep -v 'open-beta-downloads-locations' | grep 'project_downloads' >/dev/null && ko "flag off: project_downloads must not appear" || ok "flag off: effective config has no project_downloads"
 cmp -s "$work/on/conf.d/open-beta-downloads-zone.conf" "$zone_conf" && cmp -s "$work/on/conf.d/open-beta-downloads-locations.conf" "$dl_conf" && ok "flag true: zone and locations rendered verbatim" || ko "flag true must render both files"
 
 on_conf="$work/on_effective.conf"
 cat "$conf" "$dl_conf" > "$on_conf"
 conf="$on_conf"
-line() { grep -n "$1" "$conf" | head -1 | cut -d: -f1; }
+line() { grep -n "$1" "$conf" | sed -n '1p' | cut -d: -f1; }
 block_at() { awk -v n="$1" 'NR > n && /^}/ { exit } NR > n { print }' "$conf"; }
 for pat in '^location ~\* \^/api/v1/projects/\[\^/\]+/(files/\[\^/\]+/download' '^location ~\* \^/api/v1/org/design-libraries'; do
   n="$(line "$pat")"
   [ -n "$n" ] || { ko "download location missing: $pat"; continue; }
   b="$(block_at "$n")"
-  echo "$b" | grep -q 'limit_req zone=project_downloads burst=30 nodelay;' && ok "limited with flag on: $pat" || ko "not limited: $pat"
-  echo "$b" | grep -q 'proxy_pass \$inference_api;' && echo "$b" | grep -q 'Authorization \$auth_header' && ok "proxied with auth: $pat" || ko "proxy/auth wrong: $pat"
+  echo "$b" | grep 'limit_req zone=project_downloads burst=30 nodelay;' >/dev/null && ok "limited with flag on: $pat" || ko "not limited: $pat"
+  echo "$b" | grep 'proxy_pass \$inference_api;' >/dev/null && echo "$b" | grep 'Authorization \$auth_header' >/dev/null && ok "proxied with auth: $pat" || ko "proxy/auth wrong: $pat"
 done
 list="$(dirname "$0")/streaming-routes.txt"
 ctl="$(cd "$(dirname "$0")/../.." && pwd)/inference/src/ReelBolt.Inference.Api/Controllers"
@@ -72,16 +72,16 @@ while IFS='|' read -r file route mode; do
   [ "$route" = "-" ] && continue
   hit=""
   while IFS="$(printf '\t')" read -r n _ pat; do
-    if printf '%s' "$route" | grep -Eiq -- "$pat"; then hit="$n"; break; fi
+    if printf '%s' "$route" | grep -Ei -- "$pat" >/dev/null; then hit="$n"; break; fi
   done <<EOT
 $regexes
 EOT
   if [ -z "$hit" ] && [ "$mode" = "open" ]; then ok "unlimited (default /api/v1/ proxy): $route"; continue; fi
   if [ -z "$hit" ]; then ko "no regex location matches $route ($file)"; continue; fi
   if [ "$mode" = "open" ]; then
-    block_at "$hit" | grep -q 'limit_req zone=project_downloads' && ko "editor route must not use the download limit: $route" || ok "not download-limited: $route"
+    block_at "$hit" | grep 'limit_req zone=project_downloads' >/dev/null && ko "editor route must not use the download limit: $route" || ok "not download-limited: $route"
   else
-    block_at "$hit" | grep -q 'limit_req zone=' && ok "limited: $route" || ko "matched location not rate limited: $route ($file)"
+    block_at "$hit" | grep 'limit_req zone=' >/dev/null && ok "limited: $route" || ko "matched location not rate limited: $route ($file)"
   fi
 done < "$list"
 [ "$fail" -eq 0 ]

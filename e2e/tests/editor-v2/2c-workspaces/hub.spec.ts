@@ -48,7 +48,7 @@ test('WS-002 the hub opens on the Videos list, Pictures is a tab, and the legacy
 
   await page.getByRole('tab', { name: 'Pictures' }).click();
   await expect(page).toHaveURL(/view=pictures/);
-  await expect(page.getByText('Start a picture')).toBeVisible();
+  await expect(page.getByText('Start a picture', { exact: true }).filter({ visible: true })).toBeVisible();
 
   // WS-027 /editor/{p}/timelines, WS-032 /editor/preview.
   await page.goto(`/app/editor/${seed.projectId}/timelines`);
@@ -274,7 +274,7 @@ test('WS-174 an OTIO exported from Deliver imports back as the same timeline; a 
 test('WS-023 Pictures: an image opens in the picture editor and opening it again reuses the same document', async ({ page, seed }) => {
   runOn('desktop', 'pixel7');
   await page.goto(`/app/editor?project=${seed.projectId}&view=pictures`);
-  await expect(page.getByText('Start a picture')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('Start a picture', { exact: true }).filter({ visible: true })).toBeVisible({ timeout: 30_000 });
   const picker = page.getByRole('combobox', { name: 'Start from one of your images' });
   await picker.click();
   // WS-022: the options are the project's editable images (still.png is one; the mp4/wav files are not).

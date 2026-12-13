@@ -22,6 +22,7 @@ internal static partial class LinuxDirectory
     private const uint BasicStats = 0x7ff;
     private const int LockExclusive = 2;
     private const int LockNonBlocking = 4;
+    private const int LockRelease = 8;
     private const int DirentNameOffset = 19;
 
     private static readonly bool ArmFlags = RuntimeInformation.ProcessArchitecture is Architecture.Arm64 or Architecture.Arm or Architecture.Armv6;
@@ -67,6 +68,8 @@ internal static partial class LinuxDirectory
         errno = rc < 0 ? Marshal.GetLastPInvokeError() : 0;
         return rc == 0;
     }
+
+    public static void Unlock(int fd) => _ = Flock(fd, LockRelease);
 
     public static void Close(int fd) => CloseFd(fd);
 

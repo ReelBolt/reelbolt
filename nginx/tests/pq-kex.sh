@@ -55,12 +55,12 @@ echo "---DEFAULT---"
 openssl s_client -connect 127.0.0.1:8443 -tls1_3 </dev/null 2>&1
 ' 2>&1)
 
-case "$OUT" in *NO_OPENSSL35*) echo "FAIL image OpenSSL is older than 3.5: $(echo "$OUT" | head -1)"; exit 1 ;; esac
+case "$OUT" in *NO_OPENSSL35*) echo "FAIL image OpenSSL is older than 3.5: $(echo "$OUT" | sed -n '1p')"; exit 1 ;; esac
 HYBRID_ONLY=${OUT%%---DEFAULT---*}
 DEFAULT_OFFER=${OUT#*---DEFAULT---}
-echo "$HYBRID_ONLY" | grep -Eq "Negotiated TLS1\.3 group: *$GROUP" \
+echo "$HYBRID_ONLY" | grep -E "Negotiated TLS1\.3 group: *$GROUP" >/dev/null \
     || { echo "FAIL shipped nginx image + template did not negotiate $GROUP when only it is offered"; echo "$HYBRID_ONLY" | tail -5; FAIL=1; }
-echo "$DEFAULT_OFFER" | grep -Eq "Negotiated TLS1\.3 group: *$GROUP" \
+echo "$DEFAULT_OFFER" | grep -E "Negotiated TLS1\.3 group: *$GROUP" >/dev/null \
     || { echo "FAIL shipped nginx image + template does not prefer $GROUP with the default client groups"; FAIL=1; }
-[ "$FAIL" -eq 0 ] && echo "pq-kex: ok ($(echo "$OUT" | grep -m1 '^NGINX'), $(echo "$OUT" | grep -m1 '^OPENSSL'))"
+[ "$FAIL" -eq 0 ] && echo "pq-kex: ok ($(echo "$OUT" | grep '^NGINX' | sed -n '1p'), $(echo "$OUT" | grep '^OPENSSL' | sed -n '1p'))"
 exit "$FAIL"

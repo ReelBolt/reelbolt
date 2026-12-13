@@ -682,7 +682,7 @@ function GeneralSection({ view, act, busy, save }: {
         />
         <Row
           label="Install updates automatically"
-          help="Updates only install when no job is running."
+          help="Updates only install when no job is running. In the desktop app they also wait until the editor is closed."
           control={
             <Switch
               checked={s.autoUpdate}

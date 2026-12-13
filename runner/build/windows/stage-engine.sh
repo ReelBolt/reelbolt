@@ -54,7 +54,7 @@ got=$(sha256sum "$zip" | awk '{print $1}')
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT INT TERM
 unzip -q "$zip" -d "$work" || refuse ENGINE_ARCHIVE_UNREADABLE "$zip_name cannot be unpacked"
-engine=$(find "$work" -type f -name reelbolt-engine.exe | head -n 1)
+engine=$(find "$work" -type f -name reelbolt-engine.exe | sed -n '1p')
 [ -n "$engine" ] && [ -s "$engine" ] || refuse ENGINE_BINARY_MISSING "$zip_name holds no reelbolt-engine.exe"
 [ "$(head -c 2 "$engine")" = MZ ] || refuse ENGINE_NOT_WINDOWS "reelbolt-engine.exe in $zip_name is not a Windows executable"
 

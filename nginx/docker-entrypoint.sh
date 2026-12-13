@@ -33,7 +33,7 @@ if command -v crond >/dev/null 2>&1; then
     echo "17 3 * * * find $LOG_DIR -name 'access-*.log' -type f -mtime +$NGINX_LOG_RETENTION_DAYS -delete" > /etc/crontabs/root
     crond -b -L /dev/stderr 2>/dev/null || true
     sleep 1
-    if ! pgrep -x crond >/dev/null 2>&1 && ! ps 2>/dev/null | grep -q '[c]rond'; then
+    if ! pgrep -x crond >/dev/null 2>&1 && ! ps 2>/dev/null | grep '[c]rond' >/dev/null; then
         echo "[nginx] WARN: crond is not running; access logs will NOT be pruned (see infra/README.md for the manual find)" >&2
     fi
 else

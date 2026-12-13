@@ -6,6 +6,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
+	"strconv"
+	"syscall"
 )
 
 // swapInstalled replaces the installed file with the verified copy.
@@ -54,3 +57,25 @@ func (u *Updater) verifyPlatformSignature(_ string, a Artifact) error {
 	}
 	return nil
 }
+
+func (u *Updater) applyMSIRelease(_ context.Context, _ string, _ Decision, out Outcome) (Outcome, error) {
+	return out, fmt.Errorf("%w: an MSI on linux", ErrFormatMismatch)
+}
+
+// RelaunchAfterExit starts argv once this process has exited, from a shell
+// detached from this process's session.
+func RelaunchAfterExit(argv []string) error {
+	if len(argv) == 0 {
+		return fmt.Errorf("update: nothing to relaunch")
+	}
+	script := `pid=$1; shift; i=0; while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 1200 ]; do sleep 0.5; i=$((i+1)); done; exec "$@"`
+	args := append([]string{"-c", script, "sh", strconv.Itoa(os.Getpid())}, argv...)
+	cmd := exec.CommandContext(context.Background(), "/bin/sh", args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("update: start the relaunch helper: %w", err)
+	}
+	return cmd.Process.Release()
+}
+
+func (u *Updater) checkSiblings() error { return nil }

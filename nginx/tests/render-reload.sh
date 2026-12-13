@@ -31,7 +31,7 @@ check() { # description, command...
 # The real Dockerfile needs the network (apk). Offline, reuse the tools layer of any locally built
 # ReelBolt nginx image and overlay this tree's files on it (the COPY lines are what is under test).
 if ! docker build -q -t "$IMG" nginx >/dev/null 2>&1; then
-  base="$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -- '-nginx:' | head -1)"
+  base="$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -- '-nginx:' | sed -n '1p')"
   [ -n "$base" ] || { echo "image build failed and no local nginx image to reuse"; exit 2; }
   echo "note: offline build, reusing $base for openssl/envsubst/curl"
   sed -e "s#^FROM .*#FROM $base#" -e '/apk add/d' nginx/Dockerfile >"$work/Dockerfile"

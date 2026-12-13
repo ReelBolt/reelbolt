@@ -4,12 +4,14 @@ package update
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -208,3 +210,91 @@ func verifyAuthenticode(path string) error {
 	}
 	return fmt.Errorf("WinVerifyTrust returned 0x%08X", uint32(ret))
 }
+
+const (
+	createNewProcessGroup = 0x00000200
+	detachedProcess       = 0x00000008
+)
+
+// applyMSIRelease hands the installer to a helper that outlives this process:
+// the MSI replaces files this process and its siblings hold open, so it can
+// only run once they are gone. The caller must exit for the update to happen.
+func (u *Updater) applyMSIRelease(ctx context.Context, staged string, d Decision, out Outcome) (Outcome, error) {
+	dir := filepath.Dir(staged)
+	root, err := u.stagingDir()
+	if err != nil {
+		return out, err
+	}
+	h := msiHelper{
+		PID:         os.Getpid(),
+		MSI:         staged,
+		InstallDir:  u.Install.Root,
+		Relaunch:    u.relaunchCommand(),
+		LogFile:     staged + ".log",
+		ResultFile:  filepath.Join(root, msiResultFile),
+		AttemptFile: filepath.Join(root, attemptFile),
+	}
+	if h.ActivityDir, err = ActivityDir(); err != nil {
+		return out, err
+	}
+	_ = os.Remove(h.ResultFile)
+	script := filepath.Join(dir, "install-"+sanitizeVersion(d.Version)+".ps1")
+	if err := os.WriteFile(script, h.file(), 0o600); err != nil {
+		return out, fmt.Errorf("update: write the installer helper: %w", err)
+	}
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+		"-WindowStyle", "Hidden", "-File", script)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNewProcessGroup | detachedProcess}
+	if err := cmd.Start(); err != nil {
+		return out, fmt.Errorf("update: start the installer helper: %w", err)
+	}
+	_ = cmd.Process.Release()
+	u.recordApplied(d.Version)
+	out.Applied = true
+	out.RestartRequired = true
+	out.RelaunchHandled = true
+	out.Reason = fmt.Sprintf("release %s is installed by the Windows installer as soon as this runner exits; it then starts again", d.Version)
+	u.logf("update: %s", out.Reason)
+	return out, nil
+}
+
+// RelaunchAfterExit is done by the installer helper on Windows.
+func RelaunchAfterExit(_ []string) error {
+	return fmt.Errorf("%w: the Windows installer helper restarts the runner", ErrUnsupportedPlatform)
+}
+
+// checkSiblings defers the update while another runner process started from
+// the installation folder is running a job or has not said that it is idle.
+func (u *Updater) checkSiblings() error {
+	dir, err := ActivityDir()
+	if err != nil {
+		return err
+	}
+	pids, err := installProcesses(u.Install.Root)
+	if err != nil {
+		return err
+	}
+	return errSiblingsBusy(busySiblings(dir, pids, os.Getpid()))
+}
+
+func installProcesses(root string) ([]int, error) {
+	script := "$p = [System.IO.Path]::GetFullPath(" + psQuote(root) + ").TrimEnd('\\') + '\\'; " +
+		"Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($p, [System.StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { $_.Id }"
+	cmd := exec.CommandContext(context.Background(), "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	raw, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errNoProcessList, err)
+	}
+	var pids []int
+	for _, line := range strings.Fields(string(raw)) {
+		pid, err := strconv.Atoi(line)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %q", errNoProcessList, line)
+		}
+		pids = append(pids, pid)
+	}
+	return pids, nil
+}
+
+var errNoProcessList = errors.New("update: the runner processes of this installation could not be listed")

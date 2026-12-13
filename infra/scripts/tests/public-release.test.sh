@@ -88,7 +88,7 @@ done
 [ -z "${notes_flags_missing:-}" ] && check "all notes carry the exact identity, issuer, repository and push trigger flags" ok || check "all notes carry the exact identity, issuer, repository and push trigger flags" no
 
 notes="$(bash "$scripts/release-tools.sh" notes runner runner/v1.2.3 runner-github-release.yml)"
-if grep -q 'UNSIGNED' <<<"$notes" && grep -q 'SmartScreen' <<<"$notes" && grep -q 'no macOS runner or engine' <<<"$notes" \
+if grep -q 'UNSIGNED' <<<"$notes" && grep -q 'SmartScreen' <<<"$notes" && grep -q 'no macOS runner or engine' <<<"$notes" && grep -q 'updates itself' <<<"$notes" && grep -q 'runner-update-stable' <<<"$notes" && ! grep -q 'does not update itself' <<<"$notes" \
   && grep -q 'sha256sum -c' <<<"$notes" && grep -q 'cosign verify-blob' <<<"$notes" && grep -q 'SHA256SUMS.sigstore.bundle' <<<"$notes"; then
   check "release notes state unsigned Windows, no macOS and both verification commands" ok
 else
@@ -138,6 +138,51 @@ done
 grep -q -- "--certificate-identity '" "$scripts/release-tools.sh" \
   && check "notes use an exact certificate identity" ok || check "notes use an exact certificate identity" no
 
+step_script() {
+  awk -v id="$2" '
+    $0 ~ "^ +id: " id "$" { found = 1; next }
+    found && /^ +run: \|$/ { match($0, /^ +/); indent = RLENGTH + 2; inside = 1; next }
+    inside && NF && match($0, /^ */) && RLENGTH < indent { exit }
+    inside { print substr($0, indent + 1) }
+  ' "$1"
+}
+
+outputs_are_well_formed() {
+  awk '
+    delimiter != "" { if ($0 == delimiter) delimiter = ""; next }
+    /^[A-Za-z_][A-Za-z0-9_-]*<<./ { delimiter = substr($0, index($0, "<<") + 2); next }
+    !/^[A-Za-z_][A-Za-z0-9_-]*=/ { bad = 1 }
+    END { exit (bad || delimiter != "" || NR == 0) ? 1 : 0 }
+  ' "$1"
+}
+
+step_script "$here/../../../.github/workflows/runner-github-release.yml" stamp >"$root/stamp.sh"
+: >"$root/github-output"
+(cd "$here/../../../runner" && env -u CURRENT_KEY -u NEXT_KEY -u MLDSA_KEY VERSION=1.2.3 GITHUB_OUTPUT="$root/github-output" bash -e "$root/stamp.sh") >"$root/out" 2>&1
+rc=$?
+if [ "$rc" -eq 0 ] && outputs_are_well_formed "$root/github-output" && grep -qx 'has_key=false' "$root/github-output" \
+  && grep -q '^ldflags=-X main.Version=1.2.3' "$root/github-output" && grep -q 'must not be published' "$root/out"; then
+  check "the runner stamp step without a release key writes only workflow outputs and keeps the warning in the log" ok
+else
+  cat "$root/out" "$root/github-output"
+  check "the runner stamp step without a release key writes only workflow outputs and keeps the warning in the log" no
+fi
+
+linux_tags="$(awk '/^  [a-z-]+:$/ { job=$1 } job == "build-linux:" && /^ +TAGS: / { print $2 }' "$here/../../../.github/workflows/runner-github-release.yml")"
+linux_ldflags="$(sed -n 's/^ldflags=//p' "$root/github-output")"
+rc=1
+if [ "$linux_tags" = release ]; then
+  (cd "$here/../../../runner" && go build -tags "$linux_tags" -ldflags "$linux_ldflags" -o "$root/reelbolt-runner" ./cmd/reelbolt-runner) >"$root/out" 2>&1 \
+    && env HOME="$root/home" XDG_CONFIG_HOME="$root/home" REELBOLT_UPDATE_TRUST_KEY="dev:$(printf 'ab%.0s' {1..32})" "$root/reelbolt-runner" update --check >"$root/out" 2>&1
+  grep -q 'no release public key' "$root/out" && version="$(env HOME="$root/home" "$root/reelbolt-runner" version)" && grep -q '1\.2\.3' <<<"$version" && rc=0
+fi
+if [ "$rc" -eq 0 ]; then
+  check "build-linux builds with the release tag, and that build ignores a development update key" ok
+else
+  cat "$root/out"
+  check "build-linux builds with the release tag, and that build ignores a development update key" no
+fi
+
 elf="$(command -v ls)"
 build_tree() {
   local dir="$1"
@@ -152,7 +197,8 @@ old="$root/old"
 build_tree "$old/DEB"
 mkdir -p "$old/DEB/DEBIAN"
 printf 'Package: reelbolt-runner\nVersion: 1.0.0\nArchitecture: amd64\nMaintainer: t <t@t>\nDescription: fake\n' > "$old/DEB/DEBIAN/control"
-dpkg-deb --root-owner-group -b "$old/DEB" "$root/runner.deb" >/dev/null
+printf '\n' > "$old/DEB/DEBIAN/conffiles"
+dpkg-deb --nocheck --root-owner-group -b "$old/DEB" "$root/runner.deb" >/dev/null 2>&1
 
 bash "$scripts/verify-runner-linux-artifact.sh" "$root/runner.deb" >"$root/out" 2>&1
 if [ "$?" -ne 0 ] && grep -q 'FAIL engine binary' "$root/out" && grep -q 'FAIL editor UI bundle' "$root/out" && grep -q 'ok   desktop binary' "$root/out"; then
@@ -221,7 +267,7 @@ signed_wf="$repo_root/.github/workflows/runner-release.yml"
 step_hits="$(awk '/^  [a-z-]+:$/ { job=$1 } /RUNNER_UNSIGNED_UPDATE: / { print job }' "$unsigned_wf" | sort -u | tr '\n' ' ')"
 tags_hits="$(awk '/^  [a-z-]+:$/ { job=$1 } /^ +TAGS: release$/ { print job }' "$unsigned_wf" | sort -u | tr '\n' ' ')"
 top_env="$(awk '/^env:/ { on=1; next } /^[a-z]/ { on=0 } on' "$unsigned_wf")"
-if [ "$step_hits" = "build-windows: " ] && [ "$tags_hits" = "build-windows: " ] && ! grep -q 'UNSIGNED\|TAGS' <<<"$top_env" \
+if [ "$step_hits" = "build-windows: " ] && [ "$tags_hits" = "build-linux: build-windows: " ] && ! grep -q 'UNSIGNED\|TAGS' <<<"$top_env" \
   && ! grep -q 'RUNNER_UNSIGNED_UPDATE' "$signed_wf" && grep -q -- '--signing none' "$unsigned_wf"; then
   check "the unsigned update policy is set only on the Windows build step and never in the signed runner workflow" ok
 else
@@ -272,5 +318,188 @@ for f in "${doc_files[@]}"; do
 done
 [ "$regexp_docs" -eq 0 ] && check "no doc, README or site string pins a cosign identity with a regexp or wildcard version" ok || check "no doc, README or site string pins a cosign identity with a regexp or wildcard version" no
 [ "$missing_flags" -eq 0 ] && check "every documented cosign verify command carries the issuer, repository and trigger flags" ok || check "every documented cosign verify command carries the issuer, repository and trigger flags" no
+
+tools="$scripts/release-tools.sh"
+[ "$(bash "$tools" channels 1.2.3)" = "stable beta" ] && [ "$(bash "$tools" channels 1.2.3-rc.1)" = beta ] \
+  && check "a release goes to stable and beta, a pre-release to beta only" ok || check "a release goes to stable and beta, a pre-release to beta only" no
+
+cmp_bad=0
+while read -r a b want; do
+  got="$(bash "$tools" version-cmp "$a" "$b")"
+  [ "$got" = "$want" ] || { printf '  version-cmp %s %s = %s, want %s\n' "$a" "$b" "$got" "$want"; cmp_bad=1; }
+done <<'PAIRS'
+1.2.3 1.2.3 0
+1.2.10 1.2.9 1
+1.10.0 1.9.9 1
+2.0.0 10.0.0 -1
+1.2.3 1.2.3-rc.1 1
+1.2.3-rc.1 1.2.3 -1
+1.2.3-rc.2 1.2.3-rc.10 -1
+1.2.3-rc.1 1.2.3-rc.1.1 -1
+1.2.3-1 1.2.3-alpha -1
+1.2.3-beta 1.2.3-alpha 1
+PAIRS
+[ "$cmp_bad" -eq 0 ] && check "version-cmp follows semantic version precedence" ok || check "version-cmp follows semantic version precedence" no
+bash "$tools" version-cmp 1.2 1.2.3 >/dev/null 2>&1
+[ "$?" -ne 0 ] && check "version-cmp refuses a version that is not dotted" ok || check "version-cmp refuses a version that is not dotted" no
+
+d_none="$(bash "$tools" feed-decision 1.2.0)"
+d_missing="$(bash "$tools" feed-decision 1.2.0 "$root/nothing.json")"
+[ "$d_none $d_missing" = "replace replace" ] && check "an empty feed is filled" ok || check "an empty feed is filled" no
+
+notes_feed="$(bash "$tools" feed-notes stable)"
+grep -q 'update feed, not a product release' <<<"$notes_feed" && grep -q 'manifest.json.sig' <<<"$notes_feed" \
+  && check "the rolling release notes say it is the update feed" ok || check "the rolling release notes say it is the update feed" no
+
+manifest_bin="$root/reelbolt-manifest"
+if (cd "$repo_root/runner" && go build -o "$manifest_bin" ./cmd/reelbolt-manifest) >"$root/out" 2>&1; then
+  export REELBOLT_MANIFEST="$manifest_bin"
+  "$manifest_bin" gen-key -out "$root/feed.key" -id test >"$root/feed-gen.txt"
+  "$manifest_bin" gen-key -out "$root/other.key" -id other >"$root/other-gen.txt"
+  "$manifest_bin" gen-mldsa-key -out "$root/feed-mldsa.key" >"$root/feed-mldsa-gen.txt"
+  feed_pub="$(sed -n 's/^ *RUNNER_RELEASE_PUBLIC_KEY_CURRENT = //p' "$root/feed-gen.txt")"
+  other_pub="$(sed -n 's/^ *RUNNER_RELEASE_PUBLIC_KEY_CURRENT = //p' "$root/other-gen.txt")"
+  mldsa_pub="$(awk 'f && NF { print $1; exit } /update.ReleaseMLDSAKeyHex/ { f=1 }' "$root/feed-mldsa-gen.txt")"
+  feed_key="$(cat "$root/feed.key")"
+  mldsa_key="$(cat "$root/feed-mldsa.key")"
+
+  make_dist() {
+    local dir="$1" v="$2"
+    mkdir -p "$dir"
+    printf 'daemon %s\n' "$v" >"$dir/reelbolt-runner-$v-linux-amd64.tar.gz"
+    printf 'desktop %s\n' "$v" >"$dir/reelbolt-runner-desktop_${v}_linux-amd64.tar.gz"
+    printf 'msi %s\n' "$v" >"$dir/reelbolt-runner-$v-windows-amd64-unsigned.msi"
+    printf 'deb %s\n' "$v" >"$dir/reelbolt-runner_${v}_amd64.deb"
+    bash "$tools" sums "$dir" >/dev/null
+  }
+
+  make_dist "$root/feed-dist" 1.4.2
+  bash "$tools" feed-assemble "$root/feed-dist" "$root/feed" 1.4.2 runner/v1.4.2 >/dev/null 2>"$root/out"
+  if [ -f "$root/feed/stable/manifest.json" ] && [ -f "$root/feed/beta/manifest.json" ] \
+    && jq -e '.artifacts | length == 3' "$root/feed/stable/manifest.json" >/dev/null \
+    && jq -e '[.artifacts[].url] | all(startswith("https://github.com/ReelBolt/reelbolt/releases/download/runner/v1.4.2/"))' "$root/feed/beta/manifest.json" >/dev/null \
+    && jq -e '.channel == "beta"' "$root/feed/beta/manifest.json" >/dev/null; then
+    check "feed-assemble writes a stable and a beta manifest over the published assets" ok
+  else
+    cat "$root/out"
+    check "feed-assemble writes a stable and a beta manifest over the published assets" no
+  fi
+
+  env -u RUNNER_MANIFEST_SIGNING_KEY RUNNER_RELEASE_PUBLIC_KEY_CURRENT="$feed_pub" bash "$tools" feed-sign "$root/feed" >/dev/null 2>&1
+  [ "$?" -ne 0 ] && check "feed-sign refuses to run without the signing key" ok || check "feed-sign refuses to run without the signing key" no
+  RUNNER_MANIFEST_SIGNING_KEY="$feed_key" RUNNER_RELEASE_PUBLIC_KEY_CURRENT="$other_pub" bash "$tools" feed-sign "$root/feed" >/dev/null 2>&1
+  [ "$?" -ne 0 ] && check "feed-sign refuses a signing key that is not the stamped public key" ok || check "feed-sign refuses a signing key that is not the stamped public key" no
+  RUNNER_MANIFEST_SIGNING_KEY="$feed_key" RUNNER_RELEASE_PUBLIC_KEY_CURRENT="$feed_pub" RUNNER_RELEASE_PUBLIC_KEY_MLDSA="$mldsa_pub" \
+    bash "$tools" feed-sign "$root/feed" >/dev/null 2>&1
+  [ "$?" -ne 0 ] && check "feed-sign refuses an ML-DSA public key without its signing key" ok || check "feed-sign refuses an ML-DSA public key without its signing key" no
+
+  RUNNER_MANIFEST_SIGNING_KEY="$feed_key" RUNNER_MANIFEST_MLDSA_SIGNING_KEY="$mldsa_key" RUNNER_RELEASE_PUBLIC_KEY_CURRENT="$feed_pub" \
+    RUNNER_RELEASE_PUBLIC_KEY_MLDSA="$mldsa_pub" bash "$tools" feed-sign "$root/feed" >"$root/sign-out" 2>&1
+  rc=$?
+  if [ "$rc" -eq 0 ] && [ -s "$root/feed/stable/manifest.json.sig" ] && [ -s "$root/feed/beta/manifest.json.mldsa.sig" ] \
+    && ! grep -qF "$feed_key" "$root/sign-out"; then
+    check "feed-sign signs every channel with both keys and prints neither" ok
+  else
+    cat "$root/sign-out"
+    check "feed-sign signs every channel with both keys and prints neither" no
+  fi
+
+  RUNNER_RELEASE_PUBLIC_KEY_CURRENT="$feed_pub" RUNNER_RELEASE_PUBLIC_KEY_MLDSA="$mldsa_pub" \
+    bash "$tools" feed-verify "$root/feed-dist" "$root/feed" 1.4.2 >"$root/out" 2>&1
+  [ "$?" -eq 0 ] && check "feed-verify accepts the manifests against the public keys and SHA256SUMS" ok || { cat "$root/out"; check "feed-verify accepts the manifests against the public keys and SHA256SUMS" no; }
+  RUNNER_RELEASE_PUBLIC_KEY_CURRENT="$other_pub" bash "$tools" feed-verify "$root/feed-dist" "$root/feed" 1.4.2 >/dev/null 2>&1
+  [ "$?" -ne 0 ] && check "feed-verify refuses a manifest signed by another key" ok || check "feed-verify refuses a manifest signed by another key" no
+  RUNNER_RELEASE_PUBLIC_KEY_CURRENT="$feed_pub" bash "$tools" feed-verify "$root/feed-dist" "$root/feed" 1.4.3 >/dev/null 2>&1
+  [ "$?" -ne 0 ] && check "feed-verify refuses a manifest of another version" ok || check "feed-verify refuses a manifest of another version" no
+  cp "$root/feed-dist/SHA256SUMS" "$root/sums.orig"
+  sed -i 's/^[0-9a-f]\{4\}\(.*-windows-amd64-unsigned.msi\)$/0000\1/' "$root/feed-dist/SHA256SUMS"
+  RUNNER_RELEASE_PUBLIC_KEY_CURRENT="$feed_pub" bash "$tools" feed-verify "$root/feed-dist" "$root/feed" 1.4.2 >"$root/out" 2>&1
+  if [ "$?" -ne 0 ] && grep -q 'SHA256SUMS says' "$root/out"; then
+    check "feed-verify refuses a manifest whose digest is not the published one" ok
+  else
+    check "feed-verify refuses a manifest whose digest is not the published one" no
+  fi
+  cp "$root/sums.orig" "$root/feed-dist/SHA256SUMS"
+  printf 'X' >>"$root/feed/stable/manifest.json"
+  RUNNER_RELEASE_PUBLIC_KEY_CURRENT="$feed_pub" bash "$tools" feed-verify "$root/feed-dist" "$root/feed" 1.4.2 >/dev/null 2>&1
+  [ "$?" -ne 0 ] && check "feed-verify refuses a tampered manifest" ok || check "feed-verify refuses a tampered manifest" no
+
+  make_dist "$root/pre-dist" 1.5.0-rc.1
+  bash "$tools" feed-assemble "$root/pre-dist" "$root/pre-feed" 1.5.0-rc.1 runner/v1.5.0-rc.1 >/dev/null 2>&1
+  [ -f "$root/pre-feed/beta/manifest.json" ] && [ ! -e "$root/pre-feed/stable" ] \
+    && check "a pre-release feed holds the beta manifest only" ok || check "a pre-release feed holds the beta manifest only" no
+  rm -rf "$root/missing-dist" && mkdir -p "$root/missing-dist" && printf 'deb\n' >"$root/missing-dist/reelbolt-runner_1.4.2_amd64.deb"
+  bash "$tools" feed-assemble "$root/missing-dist" "$root/missing-feed" 1.4.2 runner/v1.4.2 >/dev/null 2>&1
+  [ "$?" -ne 0 ] && check "feed-assemble refuses a release that lacks an updatable asset" ok || check "feed-assemble refuses a release that lacks an updatable asset" no
+  mkdir -p "$root/pub-dist" "$root/pub"
+  make_dist "$root/pub-dist" 1.3.0
+  bash "$tools" feed-assemble "$root/pub-dist" "$root/pub-feed" 1.3.0 runner/v1.3.0 >/dev/null 2>&1
+  RUNNER_MANIFEST_SIGNING_KEY="$feed_key" RUNNER_RELEASE_PUBLIC_KEY_CURRENT="$feed_pub" bash "$tools" feed-sign "$root/pub-feed" >/dev/null 2>&1
+  pub="$root/pub/published.json"
+  cp "$root/pub-feed/stable/manifest.json" "$pub"
+  cp "$root/pub-feed/stable/manifest.json.sig" "$pub.sig"
+  decide() { RUNNER_RELEASE_PUBLIC_KEY_CURRENT="$feed_pub" bash "$tools" feed-decision "$@" 2>"$root/decide.err"; }
+  d_older="$(decide 1.2.0 "$pub")"
+  grep -q '::warning::' "$root/decide.err" && older_warned=1
+  d_same="$(decide 1.3.0 "$pub")"
+  d_newer="$(decide 1.3.1 "$pub")"
+  d_pre="$(decide 1.3.0-rc.1 "$pub")"
+  if [ "$d_older $d_same $d_newer $d_pre" = "keep replace replace keep" ] && [ -n "${older_warned:-}" ]; then
+    check "the feed never moves back: an older version keeps the signed published manifest with a warning" ok
+  else
+    printf '  %s\n' "$d_older $d_same $d_newer $d_pre"
+    check "the feed never moves back: an older version keeps the signed published manifest with a warning" no
+  fi
+
+  mkdir -p "$root/planted"
+  printf '{"version":"999.0.0","channel":"stable"}' >"$root/planted/published.json"
+  d_unsigned="$(decide 1.2.0 "$root/planted/published.json")"
+  grep -q '::warning::.*does not verify' "$root/decide.err" && unsigned_warned=1
+  cp "$pub.sig" "$root/planted/published.json.sig"
+  d_badsig="$(decide 1.2.0 "$root/planted/published.json")"
+  d_otherkey="$(RUNNER_RELEASE_PUBLIC_KEY_CURRENT="$other_pub" bash "$tools" feed-decision 1.2.0 "$pub" 2>/dev/null)"
+  if [ "$d_unsigned $d_badsig $d_otherkey" = "replace replace replace" ] && [ -n "${unsigned_warned:-}" ]; then
+    check "a planted or unverifiable published manifest is replaced with a warning, never trusted" ok
+  else
+    printf '  %s\n' "$d_unsigned $d_badsig $d_otherkey"
+    check "a planted or unverifiable published manifest is replaced with a warning, never trusted" no
+  fi
+  env -u RUNNER_RELEASE_PUBLIC_KEY_CURRENT bash "$tools" feed-decision 1.2.0 "$pub" >/dev/null 2>&1
+  [ "$?" -ne 0 ] && check "feed-decision refuses to judge a published manifest without the public key" ok || check "feed-decision refuses to judge a published manifest without the public key" no
+  unset REELBOLT_MANIFEST
+else
+  cat "$root/out"
+  check "the manifest tool builds for the feed checks" no
+fi
+
+value_uses="$(grep -c 'secrets\.RUNNER_MANIFEST_SIGNING_KEY }}' "$unsigned_wf")"
+mldsa_uses="$(grep -c 'secrets\.RUNNER_MANIFEST_MLDSA_SIGNING_KEY }}' "$unsigned_wf")"
+sign_step="$(awk '/^      - name: Sign the update manifests with the release key$/ { f=1; next } f && /^      - / { exit } f' "$unsigned_wf")"
+if [ "$value_uses" -eq 1 ] && [ "$mldsa_uses" -eq 1 ] && grep -q 'secrets\.RUNNER_MANIFEST_SIGNING_KEY }}' <<<"$sign_step" \
+  && grep -q "if: needs.prepare.outputs.mode == 'release'" <<<"$sign_step"; then
+  check "the manifest signing key reaches one step, and only in a release run" ok
+else
+  check "the manifest signing key reaches one step, and only in a release run" no
+fi
+if grep -q -- '--prerelease' <<<"$(awk '/^      - name: Update the rolling update feed$/ { f=1; next } f && /^      - / { exit } f' "$unsigned_wf")" \
+  && grep -q -- '--clobber' "$unsigned_wf" && grep -q 'feed-decision' "$unsigned_wf"; then
+  check "the rolling feed release is a pre-release, uploaded with --clobber and never moved back" ok
+else
+  check "the rolling feed release is a pre-release, uploaded with --clobber and never moved back" no
+fi
+
+job_block() { awk -v j="  $2:" '$0 == j { f=1; print; next } f && /^  [a-z0-9-]+:$/ { exit } f' "$1"; }
+publish_job="$(job_block "$unsigned_wf" publish)"
+e2e_ok=1
+for j in e2e-linux e2e-windows-build e2e-windows; do
+  block="$(job_block "$unsigned_wf" "$j")"
+  [ -n "$block" ] || e2e_ok=0
+  grep -qE '^    if:|secrets\.|environment:' <<<"$block" && e2e_ok=0
+done
+for want in 'needs: \[prepare, sign, e2e-linux, e2e-windows\]' "needs.e2e-linux.result == 'success'" "needs.e2e-windows.result == 'success'" "needs.sign.result == 'success'"; do
+  grep -qE "$want" <<<"$publish_job" || e2e_ok=0
+done
+grep -qE 'always\(\)|!cancelled\(\)|failure\(\)' <<<"$publish_job" && e2e_ok=0
+[ "$e2e_ok" -eq 1 ] && check "publish waits for both update E2E jobs, which run on every event without secrets" ok || check "publish waits for both update E2E jobs, which run on every event without secrets" no
 
 [ "$failures" -eq 0 ]

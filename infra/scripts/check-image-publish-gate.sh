@@ -115,7 +115,7 @@ if [ -n "$post_push" ]; then
         varname="COMPOSITOR_SHA256_$(printf '%s' "${pkg#compositor-}" | tr 'a-z-' 'A-Z_')"
         hashes="$(pin "$varname")"
         [ -n "$hashes" ] || { fail "$varname is not pinned in $pins"; continue; }
-        ver="$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$d/package.json" 2>/dev/null | head -n 1)"
+        ver="$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$d/package.json" 2>/dev/null | sed -n '1p')"
         if [ -n "$ver" ] && [ "$ver" = "$(pin REMOTION_VERSION)" ]; then pass "compositor $ver equals pin REMOTION_VERSION ($platform)"
         else fail "compositor $pkg is '$ver', pin REMOTION_VERSION is '$(pin REMOTION_VERSION)'"; fi
         for e in $hashes; do
@@ -218,11 +218,11 @@ nonfree_ok() { # <path of the offending binary>
     *" ${path##*/} "*) ;;
     *) fail "$path reports libfdk-aac or --enable-nonfree and is not one of the pinned files of $pkg; the Remotion exception does not apply"; return ;;
   esac
-  ver="$(printf '%s\n' "$probe" | awk -v p="$d/package.json" '$1=="COMPOSITOR" && $2==p {print $3}' | head -n 1)"
+  ver="$(printf '%s\n' "$probe" | awk -v p="$d/package.json" '$1=="COMPOSITOR" && $2==p {print $3}' | sed -n '1p')"
   if [ -z "$ver" ] || [ "$ver" != "$(pin REMOTION_VERSION)" ]; then fail "$d is version '$ver', the exception covers only $(pin REMOTION_VERSION)"; return; fi
   for e in $hashes; do
     name="${e%%=*}"; want="${e#*=}"
-    have="$(printf '%s\n' "$probe" | awk -v p="$d/$name" '$1=="HASH" && $2==p {print $3}' | head -n 1)"
+    have="$(printf '%s\n' "$probe" | awk -v p="$d/$name" '$1=="HASH" && $2==p {print $3}' | sed -n '1p')"
     if [ "$have" != "$want" ]; then fail "$d/$name hash '${have:-missing}' differs from the pin ($want); the Remotion exception does not apply"; return; fi
   done
   pass "named exception: Remotion compositor $pkg $ver at pinned file hashes (libfdk-aac, non-free; documented)"
@@ -253,7 +253,7 @@ while read -r kind a _; do
   esac
 done <<<"$probe"
 
-pkg_ver() { printf '%s\n' "$probe" | awk -v p="$1" '$1=="PKG" && $2==p {print $3}' | head -n 1; }
+pkg_ver() { printf '%s\n' "$probe" | awk -v p="$1" '$1=="PKG" && $2==p {print $3}' | sed -n '1p'; }
 check_pin() { # <package> <pin variable>
   local have want; have="$(pkg_ver "$1")"; want="$(pin "$2")"
   [ -n "$have" ] || return 0

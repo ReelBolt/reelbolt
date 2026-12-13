@@ -72,6 +72,10 @@ type Host struct {
 	PQKeys PQKeySet
 	// RequirePQ refuses a manifest that carries no ML-DSA signature.
 	RequirePQ bool
+	// ReleaseBase, when set, is the GitHub release download root (see
+	// ReleaseDownloadBase). It replaces BaseURL and narrows every URL and
+	// redirect to that repository's release assets.
+	ReleaseBase string
 }
 
 var errNotFound = errors.New("update: not found")
@@ -81,6 +85,13 @@ const AllowedHost = "downloads.reelbolt.ai"
 
 // ManifestURL is the document this host serves for the configured channel.
 func (h *Host) ManifestURL() (string, error) {
+	if h.releaseMode() {
+		channel, err := ParseChannel(h.Channel)
+		if err != nil {
+			return "", err
+		}
+		return h.releaseManifestURL(channel)
+	}
 	base := strings.TrimSpace(h.BaseURL)
 	if base == "" {
 		base = DefaultHostBase
@@ -103,6 +114,9 @@ func (h *Host) ManifestURL() (string, error) {
 // checkURL enforces the scheme and host rules on both the base and every
 // artifact the manifest names.
 func (h *Host) checkURL(u *url.URL) error {
+	if h.releaseMode() {
+		return h.checkReleaseURL(u)
+	}
 	switch u.Scheme {
 	case "https":
 	case "http":
@@ -150,10 +164,16 @@ func isLoopbackHost(host string) bool {
 }
 
 func (h *Host) client() *http.Client {
-	if h.HTTPClient != nil {
-		return h.HTTPClient
+	c := h.HTTPClient
+	if c == nil {
+		c = &http.Client{Timeout: 5 * time.Minute}
 	}
-	return &http.Client{Timeout: 5 * time.Minute}
+	if !h.releaseMode() {
+		return c
+	}
+	guarded := *c
+	guarded.CheckRedirect = h.checkRedirect
+	return &guarded
 }
 
 // FetchManifest downloads manifest.json and its detached signature and verifies

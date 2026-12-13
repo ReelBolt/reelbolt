@@ -224,7 +224,7 @@ func New(opts Options) (*Daemon, error) {
 		now:             time.Now,
 		startedAt:       time.Now(),
 		shutdownTimeout: defaultShutdownTimeout,
-		act:             &activity{},
+		act:             &activity{onChange: publishActivity},
 		onJob:           opts.OnJob,
 		onJobFailure:    opts.OnJobFailure,
 		updater:         opts.Updater,

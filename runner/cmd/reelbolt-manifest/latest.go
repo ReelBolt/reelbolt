@@ -116,6 +116,10 @@ func artifactLabel(os, format string) string {
 		return "Linux package (.deb)"
 	case update.FormatTarGz:
 		return "Linux executable (update payload)"
+	case update.FormatDaemonBundle:
+		return "Linux runner archive (.tar.gz)"
+	case update.FormatDesktopBundle:
+		return "Linux desktop app archive (.tar.gz)"
 	default:
 		return os + " " + format
 	}

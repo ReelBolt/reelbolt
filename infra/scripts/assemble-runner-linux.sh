@@ -41,9 +41,9 @@ runner_dir="$root/opt/reelbolt/runner"
 
 mkdir "$work/engine"
 tar -xzf "$engine" -C "$work/engine"
-engine_bin="$(find "$work/engine" -type f -name reelbolt-engine | head -n 1)"
+engine_bin="$(find "$work/engine" -type f -name reelbolt-engine | sed -n '1p')"
 [ -n "$engine_bin" ] || fail "$engine holds no reelbolt-engine" 1
-engine_license="$(find "$work/engine" -type f -name LICENSE | head -n 1)"
+engine_license="$(find "$work/engine" -type f -name LICENSE | sed -n '1p')"
 
 install -m 0755 "$engine_bin" "$runner_dir/reelbolt-engine"
 mkdir "$runner_dir/editor-ui"
@@ -63,6 +63,13 @@ export REELBOLT_ENGINE_PATH REELBOLT_EDITOR_UI_DIR
 exec /opt/reelbolt/runner/reelbolt-runner-desktop "$@"
 WRAPPER
 chmod 0755 "$root/usr/bin/reelbolt-runner-desktop"
+
+conffiles="$root/DEBIAN/conffiles"
+if [ -f "$conffiles" ]; then
+  sed -i '/^[[:space:]]*$/d' "$conffiles"
+  [ -s "$conffiles" ] || rm -f "$conffiles"
+fi
+(cd "$root" && find . -type f ! -path './DEBIAN/*' -printf '%P\0' | sort -z | xargs -0 md5sum -- >DEBIAN/md5sums)
 
 deb_out="$out/reelbolt-runner_${version}_amd64.deb"
 dpkg-deb --root-owner-group -b "$root" "$deb_out" >/dev/null
@@ -84,6 +91,7 @@ export REELBOLT_ENGINE_PATH REELBOLT_EDITOR_UI_DIR PATH
 exec "$here/reelbolt-runner-desktop" "$@"
 LAUNCHER
 chmod 0755 "$work/$folder/start-desktop.sh"
+printf 'desktop\n' >"$work/$folder/.reelbolt-bundle"
 tar --owner=0 --group=0 --numeric-owner -C "$work" -czf "$out/${folder}.tar.gz" "$folder"
 
 printf '%s\n%s\n' "$deb_out" "$out/${folder}.tar.gz"

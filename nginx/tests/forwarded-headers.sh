@@ -193,11 +193,11 @@ grep -Eq '^[[:space:]]*location[[:space:]]+=[[:space:]]+/api/v1/marketing/' "$DI
 # variant fall through to /api/v1/ and skip the zone (S-05).
 tel="$(awk 'index($0, "location ~* ^/api/v1/telemetry/ {") { on = 1 }
             on { print } on && /\}/ { exit }' "$DIR/locations.conf")"
-printf '%s\n' "$tel" | grep -qF 'proxy_set_header Authorization $auth_header;' \
+printf '%s\n' "$tel" | grep -F 'proxy_set_header Authorization $auth_header;' >/dev/null \
     || { echo "FAIL locations.conf: telemetry location does not translate the session cookie"; RL=1; }
-printf '%s\n' "$tel" | grep -qF 'include /etc/nginx/proxy-client-headers.conf;' \
+printf '%s\n' "$tel" | grep -F 'include /etc/nginx/proxy-client-headers.conf;' >/dev/null \
     || { echo "FAIL locations.conf: telemetry location drops the client-address headers"; RL=1; }
-printf '%s\n' "$tel" | grep -qF 'proxy_pass $inference_api;' \
+printf '%s\n' "$tel" | grep -F 'proxy_pass $inference_api;' >/dev/null \
     || { echo "FAIL locations.conf: telemetry location is not proxied to the Inference API"; RL=1; }
 grep -Eq '^[[:space:]]*location[[:space:]]+=[[:space:]]+/api/v1/telemetry/' "$DIR/locations.conf" \
     && { echo "FAIL locations.conf: exact-match telemetry location (case/trailing-slash variants bypass its limit)"; RL=1; }
@@ -212,19 +212,19 @@ for mp in 'location ~* ^/api/v1/public/marketplace/recipes/[^/]+/(preview|poster
     [ -n "$mb" ] || { echo "FAIL locations.conf: no [$mp]"; RL=1; continue; }
     for need in 'auth_basic off;' 'proxy_set_header Authorization "";' 'proxy_set_header Cookie "";' \
                 'limit_except GET HEAD { deny all; }' 'include /etc/nginx/proxy-client-headers.conf;' 'proxy_pass $inference_api;'; do
-        printf '%s\n' "$mb" | grep -qF "$need" || { echo "FAIL locations.conf: [$mp] lacks [$need]"; RL=1; }
+        printf '%s\n' "$mb" | grep -F "$need" >/dev/null || { echo "FAIL locations.conf: [$mp] lacks [$need]"; RL=1; }
     done
-    printf '%s\n' "$mb" | grep -Eq 'proxy_hide_header|proxy_ignore_headers|expires|add_header' \
+    printf '%s\n' "$mb" | grep -E 'proxy_hide_header|proxy_ignore_headers|expires|add_header' >/dev/null \
         && { echo "FAIL locations.conf: [$mp] touches the upstream cache headers"; RL=1; }
 done
 # The anonymous prefix always carries /public/: the authenticated /api/v1/marketplace/ never matches it.
-grep -E '^location .*marketplace' "$DIR/locations.conf" | grep -vq '/api/v1/public/marketplace/' \
+grep -E '^location .*marketplace' "$DIR/locations.conf" | grep -v '/api/v1/public/marketplace/' >/dev/null \
     && { echo "FAIL locations.conf: a marketplace location outside the anonymous /public/ prefix"; RL=1; }
 # The visit beacon stays anonymous and keeps the client address headers now that it also sets Host.
 vis="$(awk 'index($0, "location ~* ^/api/v1/telemetry/visit(/|$) {") == 1 { on = 1 } on { print } on && /^\}/ { exit }' "$DIR/locations.conf")"
 for need in 'proxy_set_header Host $host;' 'proxy_set_header Authorization "";' 'auth_basic off;' \
             'include /etc/nginx/proxy-client-headers.conf;' 'client_max_body_size 2k;' 'proxy_pass $inference_api;'; do
-    printf '%s\n' "$vis" | grep -qF "$need" || { echo "FAIL locations.conf: the visit beacon location lacks [$need]"; RL=1; }
+    printf '%s\n' "$vis" | grep -F "$need" >/dev/null || { echo "FAIL locations.conf: the visit beacon location lacks [$need]"; RL=1; }
 done
 # Tracked links (docs/design/new-user-funnel.md): /l/{code} -> the Inference API's /api/v1/l/{code}. Own zone
 # per address; anonymous (no basic auth, Authorization and Cookie blanked), GET/HEAD only, client address
@@ -266,14 +266,14 @@ rv="$(awk '/^function siteRelayVerified\(/ { on = 1 } on { print } on && /^\}/ {
 [ -n "$rv" ] || { echo "FAIL auth.js: no siteRelayVerified"; RL=1; }
 for need in 'process.env.SITE_FORWARD_TOKEN' "r.headersIn['X-ReelBolt-Site-Token']" "if (!expected || !sent) return '';" \
             "return sameSecret(sent, expected) ? '1' : '';"; do
-    printf '%s\n' "$rv" | grep -qF "$need" || { echo "FAIL auth.js: siteRelayVerified lacks [$need]"; RL=1; }
+    printf '%s\n' "$rv" | grep -F "$need" >/dev/null || { echo "FAIL auth.js: siteRelayVerified lacks [$need]"; RL=1; }
 done
-printf '%s\n' "$rv" | grep -Eq '===[[:space:]]*expected|expected[[:space:]]*===|indexOf|startsWith' \
+printf '%s\n' "$rv" | grep -E '===[[:space:]]*expected|expected[[:space:]]*===|indexOf|startsWith' >/dev/null \
     && { echo "FAIL auth.js: siteRelayVerified compares the secret with an early-exit comparison"; RL=1; }
 grep -Eq '^export default \{.*siteRelayVerified.*\};' "$AJ" \
     || { echo "FAIL auth.js: siteRelayVerified is not exported"; RL=1; }
 # The token header is read by the two maps and by nothing else: a log format naming it would record the secret.
-grep -v '^[[:space:]]*#' "$NC" | grep 'http_x_reelbolt_site_token' | grep -vq '^[[:space:]]*map ' \
+grep -v '^[[:space:]]*#' "$NC" | grep 'http_x_reelbolt_site_token' | grep -v '^[[:space:]]*map ' >/dev/null \
     && { echo "FAIL nginx.conf: \$http_x_reelbolt_site_token is used outside the two maps (a log format would record the secret)"; RL=1; }
 
 lkp='location ~* "^/(?:api/v1/)?l/(?<link_code>[a-z0-9][a-z0-9-]{1,39})/?$" {'
@@ -285,9 +285,9 @@ for need in 'limit_req zone=link_redirect burst=40 nodelay;' 'limit_req zone=lin
             'include /etc/nginx/proxy-client-headers.conf;' 'proxy_intercept_errors on;' \
             'proxy_connect_timeout 2s;' 'proxy_send_timeout 5s;' 'proxy_read_timeout 5s;' \
             'access_log off;' 'error_page 429 500 502 503 504 = @link_home;' 'proxy_pass $inference_api/api/v1/l/$link_code;'; do
-    printf '%s\n' "$lk" | grep -qF "$need" || { echo "FAIL locations.conf: [$lkp] lacks [$need]"; RL=1; }
+    printf '%s\n' "$lk" | grep -F "$need" >/dev/null || { echo "FAIL locations.conf: [$lkp] lacks [$need]"; RL=1; }
 done
-printf '%s\n' "$lk" | grep -Eq 'proxy_set_header[[:space:]]+Host|\$1|access_log[[:space:]]+[^o]|\$is_args|\$args' \
+printf '%s\n' "$lk" | grep -E 'proxy_set_header[[:space:]]+Host|\$1|access_log[[:space:]]+[^o]|\$is_args|\$args' >/dev/null \
     && { echo "FAIL locations.conf: [$lkp] sets Host, uses a positional capture, forwards the query or turns the access log on"; RL=1; }
 # Everything else under /l/ and /api/v1/l/ redirects home, in any letter case. It is a regex AFTER the code
 # location (nginx takes the first regex that matches); `^~` would stop nginx trying the code regex at all.
@@ -297,18 +297,18 @@ lj='location ~* ^/(?:api/v1/)?l/ {'
 jb="$(awk -v pat="$lj" 'index($0, pat) == 1 { on = 1 } on { print } on && /^\}/ { exit }' "$DIR/locations.conf")"
 [ -n "$jb" ] || { echo "FAIL locations.conf: no [$lj]"; RL=1; }
 for need in 'auth_basic off;' 'absolute_redirect off;' 'return 302 /;'; do
-    printf '%s\n' "$jb" | grep -qF "$need" || { echo "FAIL locations.conf: [$lj] lacks [$need]"; RL=1; }
+    printf '%s\n' "$jb" | grep -F "$need" >/dev/null || { echo "FAIL locations.conf: [$lj] lacks [$need]"; RL=1; }
 done
-printf '%s\n' "$jb" | grep -q 'proxy_pass' && { echo "FAIL locations.conf: [$lj] reaches an upstream"; RL=1; }
-code_line=$(grep -nF "$lkp" "$DIR/locations.conf" | head -1 | cut -d: -f1)
-junk_line=$(grep -nF "$lj" "$DIR/locations.conf" | head -1 | cut -d: -f1)
+printf '%s\n' "$jb" | grep 'proxy_pass' >/dev/null && { echo "FAIL locations.conf: [$lj] reaches an upstream"; RL=1; }
+code_line=$(grep -nF "$lkp" "$DIR/locations.conf" | sed -n '1p' | cut -d: -f1)
+junk_line=$(grep -nF "$lj" "$DIR/locations.conf" | sed -n '1p' | cut -d: -f1)
 [ -n "$code_line" ] && [ -n "$junk_line" ] && [ "$code_line" -lt "$junk_line" ] \
     || { echo "FAIL locations.conf: the tracked-link code location must come before the catch-all (first matching regex wins)"; RL=1; }
 # The fallback keeps the link: the code travels as utm_content, which joins the visit to the link without the API.
 hb="$(awk -v pat='location @link_home {' 'index($0, pat) == 1 { on = 1 } on { print } on && /^\}/ { exit }' "$DIR/locations.conf")"
 [ -n "$hb" ] || { echo "FAIL locations.conf: no [location @link_home {]"; RL=1; }
 for need in 'auth_basic off;' 'absolute_redirect off;' 'add_header Cache-Control "no-store" always;' 'return 302 /?utm_content=$link_code;'; do
-    printf '%s\n' "$hb" | grep -qF "$need" || { echo "FAIL locations.conf: [location @link_home {] lacks [$need]"; RL=1; }
+    printf '%s\n' "$hb" | grep -F "$need" >/dev/null || { echo "FAIL locations.conf: [location @link_home {] lacks [$need]"; RL=1; }
 done
 # No other location may claim a tracked-link path: a second one is how the two paths drifted apart before.
 others=$(grep -E '^location ' "$DIR/locations.conf" | grep -E '/l[/( ]' | grep -vF "$lkp" | grep -vF "$lj" || true)
@@ -335,7 +335,7 @@ block_of() {
 check_block() {
     block=$1; label=$2; shift 2
     for want in "$@"; do
-        printf '%s\n' "$block" | grep -qF "$want" \
+        printf '%s\n' "$block" | grep -F "$want" >/dev/null \
             || { echo "FAIL locations.conf: $label lacks: $want"; K=1; }
     done
 }
@@ -344,15 +344,15 @@ check_block "$SSE" "the global SSE feed location" \
     'proxy_pass $go_api;' 'proxy_http_version 1.1;' 'proxy_buffering off;' 'proxy_cache off;' \
     'proxy_read_timeout 1h;' 'proxy_send_timeout 1h;' 'proxy_set_header Authorization $auth_header;' \
     'include /etc/nginx/proxy-client-headers.conf;'
-printf '%s\n' "$SSE" | grep -qF 'auth_basic off;' \
+printf '%s\n' "$SSE" | grep -F 'auth_basic off;' >/dev/null \
     && { echo "FAIL locations.conf: the global SSE feed opts out of the staging basic-auth front door"; K=1; }
 # gzip at the origin: JSON/css/js/plain/xml/svg, never the SSE stream.
 GZ="$(grep -E '^[[:space:]]*gzip_types ' "$NC")"
 for t in application/json text/css text/plain application/javascript application/xml image/svg+xml; do
-    printf '%s\n' "$GZ" | grep -qF "$t" \
+    printf '%s\n' "$GZ" | grep -F "$t" >/dev/null \
         || { echo "FAIL nginx.conf: gzip_types does not include $t"; K=1; }
 done
-printf '%s\n' "$GZ" | grep -qF 'text/event-stream' \
+printf '%s\n' "$GZ" | grep -F 'text/event-stream' >/dev/null \
     && { echo "FAIL nginx.conf: gzip_types compresses text/event-stream"; K=1; }
 grep -qF 'gzip on;' "$NC" || { echo "FAIL nginx.conf: gzip is off"; K=1; }
 [ "$K" -eq 0 ] && echo "ok   static: global SSE feed is exact-match and unbuffered; origin gzips JSON but not the event stream"
@@ -379,13 +379,13 @@ for spec in 'location ~* ^/api/v1/billing/webhooks/paddle(/|$) {=client_max_body
     [ -n "$b" ] || { echo "FAIL locations.conf: no [$pat]"; E=1; continue; }
     for n in "$need" 'proxy_set_header Authorization "";' 'auth_basic off;' \
              'include /etc/nginx/proxy-client-headers.conf;' 'proxy_pass $inference_api;'; do
-        printf '%s\n' "$b" | grep -qF "$n" || { echo "FAIL locations.conf: [$pat] lacks [$n]"; E=1; }
+        printf '%s\n' "$b" | grep -F "$n" >/dev/null || { echo "FAIL locations.conf: [$pat] lacks [$n]"; E=1; }
     done
 done
 # The visit beacon must stay ahead of the telemetry ingest regex: the first matching regex wins.
-v_line=$(grep -nF 'location ~* ^/api/v1/telemetry/visit(/|$) {' "$LC" | head -1 | cut -d: -f1)
-t_line=$(grep -nF 'location ~* ^/api/v1/telemetry/ {' "$LC" | head -1 | cut -d: -f1)
-c_line=$(grep -nF 'location ~* ^/api/v1/telemetry/csp-report/?$ {' "$LC" | head -1 | cut -d: -f1)
+v_line=$(grep -nF 'location ~* ^/api/v1/telemetry/visit(/|$) {' "$LC" | sed -n '1p' | cut -d: -f1)
+t_line=$(grep -nF 'location ~* ^/api/v1/telemetry/ {' "$LC" | sed -n '1p' | cut -d: -f1)
+c_line=$(grep -nF 'location ~* ^/api/v1/telemetry/csp-report/?$ {' "$LC" | sed -n '1p' | cut -d: -f1)
 [ -n "$c_line" ] && [ -n "$t_line" ] && [ "$c_line" -lt "$t_line" ] \
     || { echo "FAIL locations.conf: the csp-report location must come before the telemetry ingest regex"; E=1; }
 [ -n "$v_line" ] && [ -n "$t_line" ] && [ "$v_line" -lt "$t_line" ] \
@@ -395,7 +395,7 @@ c_line=$(grep -nF 'location ~* ^/api/v1/telemetry/csp-report/?$ {' "$LC" | head 
 grep -Eq '^error_log /dev/stderr warn;' "$NC" \
     || { echo "FAIL nginx.conf: error_log is no longer at warn (limit_req_log_level info relies on it)"; E=1; }
 for pat in 'location ~* ^/api/v1/output-links/ {' 'location ~* ^/api/v1/review-links/ {' 'location ^~ /app/review/g/ {'; do
-    loc_block "$pat" | grep -Eq '^[[:space:]]*limit_req_log_level info;' \
+    loc_block "$pat" | grep -E '^[[:space:]]*limit_req_log_level info;' >/dev/null \
         || { echo "FAIL locations.conf: [$pat] lacks limit_req_log_level info (its token reaches the error log on a 429)"; E=1; }
 done
 # EDGE-11: nginx's own slot signal is blanked for every proxied request.
@@ -408,7 +408,7 @@ for n in 'proxy_set_header X-Real-IP $remote_addr;' 'proxy_set_header X-Forwarde
          'proxy_set_header X-ReelBolt-Slot-Fallback "";'; do
     grep -qF "$n" "$PV" || { echo "FAIL private-server.conf.template lacks [$n]"; E=1; }
 done
-grep -v '^[[:space:]]*#' "$PV" | grep -Eq 'proxy_add_x_forwarded_for|proxy_set_header[[:space:]]+Authorization' \
+grep -v '^[[:space:]]*#' "$PV" | grep -E 'proxy_add_x_forwarded_for|proxy_set_header[[:space:]]+Authorization' >/dev/null \
     && { echo "FAIL private-server.conf.template appends to a caller-supplied X-Forwarded-For or touches Authorization"; E=1; }
 # EDGE-04: the security header snippet (nginx/security-headers.conf: nosniff, framing, referrer,
 # permissions, report-only CSP/COEP, COOP, CORP, and HSTS only when FORCE_HTTPS=true). add_header is
@@ -473,12 +473,12 @@ grep -qF 'limit_req_zone $client_ip_key zone=mcp:10m rate=600r/m;' "$NC" \
 mcpb="$(loc_block 'location /mcp {')"
 for n in 'limit_req zone=mcp burst=200 nodelay;' 'client_max_body_size 1m;' 'proxy_set_header Authorization $auth_header;' \
          'include /etc/nginx/proxy-client-headers.conf;' 'proxy_buffering off;' 'proxy_pass $mcp;'; do
-    printf '%s\n' "$mcpb" | grep -qF "$n" || { echo "FAIL locations.conf: [location /mcp {] lacks [$n]"; E=1; }
+    printf '%s\n' "$mcpb" | grep -F "$n" >/dev/null || { echo "FAIL locations.conf: [location /mcp {] lacks [$n]"; E=1; }
 done
 # The metadata prefix reaches the same MCP server on GET: same zone, same body cap.
 wkb="$(loc_block 'location /.well-known/oauth-protected-resource {')"
 for n in 'limit_except GET { deny all; }' 'limit_req zone=mcp burst=200 nodelay;' 'client_max_body_size 1m;'; do
-    printf '%s\n' "$wkb" | grep -qF "$n" \
+    printf '%s\n' "$wkb" | grep -F "$n" >/dev/null \
         || { echo "FAIL locations.conf: [location /.well-known/oauth-protected-resource {] lacks [$n]"; E=1; }
 done
 [ "$E" -eq 0 ] && echo "ok   static: Inference webhook and beacon locations are case-insensitive regexes; token paths log limit_req at info; slot header blanked; private listener overwrites the client address; nosniff everywhere, HSTS only with FORCE_HTTPS; /mcp limited and capped"
@@ -876,8 +876,8 @@ for p in /api/v1/output-links/SECRETFLOODTOKEN1 /api/v1/Review-Links/SECRETFLOOD
     case "$out" in *429*) echo "ok   $p was limited ($(count "$out" 429) of 90 refused)" ;;
                    *) echo "FAIL $p was never limited, so the log check below proves nothing: $out"; FAIL=1 ;; esac
 done
-if docker logs "$NGX" 2>&1 | grep -q 'SECRETFLOODTOKEN'; then
-    echo "FAIL a token on a rate-limited request reached the nginx logs:"; docker logs "$NGX" 2>&1 | grep 'SECRETFLOODTOKEN' | head -3; FAIL=1
+if docker logs "$NGX" 2>&1 | grep 'SECRETFLOODTOKEN' >/dev/null; then
+    echo "FAIL a token on a rate-limited request reached the nginx logs:"; docker logs "$NGX" 2>&1 | grep 'SECRETFLOODTOKEN' | sed -n '1,3p'; FAIL=1
 else
     echo "ok   no token of a rate-limited request is in the nginx logs"
 fi
@@ -968,13 +968,13 @@ probe "/api/v1/marketing/unsubscribe (auth_basic off)" "$CLIENT" http://127.0.0.
 # Anonymous output links: reachable without the basic-auth front door, upstream sees the real
 # client address, and the token never reaches the container's log output (stdout).
 probe "/api/v1/output-links/{token} (auth_basic off)" "$UPSTREAM" http://127.0.0.1/api/v1/Output-Links/SECRETTOKEN123.sig
-if docker logs "$NGX" 2>&1 | grep -q 'SECRETTOKEN123'; then
+if docker logs "$NGX" 2>&1 | grep 'SECRETTOKEN123' >/dev/null; then
     echo "FAIL output-links token reached the nginx logs"; FAIL=1
 else
     echo "ok   output-links token is not in the nginx logs"
 fi
 probe "/api/v1/review-links/{token} (auth_basic off)" "$UPSTREAM" http://127.0.0.1/api/v1/Review-Links/SECRETREVIEWTOKEN123/media
-if docker logs "$NGX" 2>&1 | grep -q 'SECRETREVIEWTOKEN123'; then
+if docker logs "$NGX" 2>&1 | grep 'SECRETREVIEWTOKEN123' >/dev/null; then
     echo "FAIL review-links token reached the nginx logs"; FAIL=1
 else
     echo "ok   review-links token is not in the nginx logs"
@@ -1007,7 +1007,7 @@ WANT_AUTH="Basic $(printf '%s' 't015:t015pw' | base64)" \
 
 # The guest review PAGE carries the same token in its path: its own log format keeps it out of stdout.
 curl -s -o /dev/null http://127.0.0.1/app/review/g/SECRETPAGETOKEN123 || true
-if docker logs "$NGX" 2>&1 | grep -q 'SECRETPAGETOKEN123'; then
+if docker logs "$NGX" 2>&1 | grep 'SECRETPAGETOKEN123' >/dev/null; then
     echo "FAIL review page token reached the nginx logs"; FAIL=1
 else
     echo "ok   review page token is not in the nginx logs"

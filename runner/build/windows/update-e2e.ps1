@@ -1,0 +1,282 @@
+<#
+.SYNOPSIS
+  End-to-end check of the Windows MSI self-update on a disposable machine
+  (windows-latest, run as an administrator).
+
+.DESCRIPTION
+  Serves release B and its signed manifest on http://127.0.0.1:<Port>, then,
+  as a throwaway local user whose name holds a non-ASCII letter and a
+  typographic apostrophe (so %LOCALAPPDATA%, the install folder, the update
+  cache, the configuration and the installer log all live below such a path):
+
+    1. installs release A from its MSI;
+    2. starts the desktop app from the install folder, as an idle sibling;
+    3. runs "reelbolt-runner update --apply" and waits for the installer
+       helper to record msiexec exit code 0;
+    4. asserts the installed runner reports B, B offers no further update,
+       and the desktop app is running again, started after the install.
+
+  The inputs are prepared on Linux:
+
+    1. Build A and B WITHOUT -tags release, each stamped with
+         reelbolt-manifest ldflags -version <v> -current-key <test key> \
+           -release-download-base http://127.0.0.1:<Port>/ReelBolt/reelbolt/releases/download
+       (a release build refuses a loopback host; a non-release build keeps the
+       Authenticode check, so the MSIs must be signed by a certificate this
+       machine trusts: pass its public part as -TrustCertificate).
+    2. Package both MSIs, sign them, then lay out -ServeRoot exactly as the URLs:
+         <ServeRoot>/ReelBolt/reelbolt/releases/download/runner/v<B>/<B msi>
+         <ServeRoot>/ReelBolt/reelbolt/releases/download/runner-update-<Channel>/manifest.json
+         <ServeRoot>/ReelBolt/reelbolt/releases/download/runner-update-<Channel>/manifest.json.sig
+       with manifest.json from "reelbolt-manifest assemble-release" (or
+       assemble) using -url-base http://127.0.0.1:<Port>/ReelBolt/reelbolt/releases/download/runner/v<B>,
+       signed with "reelbolt-manifest sign".
+
+.PARAMETER MsiA
+  The MSI of the older release, installed first.
+
+.PARAMETER ServeRoot
+  The directory served at http://127.0.0.1:<Port>/, laid out as above.
+
+.PARAMETER ExpectVersion
+  The version B reports ("reelbolt-runner version").
+
+.PARAMETER Port
+  The port A and B were stamped with.
+
+.PARAMETER Channel
+  stable (default) or beta.
+
+.PARAMETER TrustCertificate
+  Optional .cer of the test code-signing certificate; imported into the
+  machine's Root and TrustedPublisher stores so WinVerifyTrust accepts the MSIs.
+
+.PARAMETER TimeoutSeconds
+  How long to wait for the helper to install B. Default 300.
+
+.PARAMETER AsUser
+  The local user the install runs as; created and removed by the script.
+  Default "Zo" + U+00E9 + U+2019 + "e2e". Pass "" to run as the current user instead.
+
+.PARAMETER SkipRelaunch
+  Do not start the desktop app before the update, for a machine with no
+  interactive session to show it in.
+
+.EXAMPLE
+  powershell -File runner/build/windows/update-e2e.ps1 -MsiA a.msi -ServeRoot serve -ExpectVersion 1.1.0 -Port 18080 -TrustCertificate test.cer
+#>
+param(
+  [Parameter(Mandatory = $true)][string]$MsiA,
+  [Parameter(Mandatory = $true)][string]$ServeRoot,
+  [Parameter(Mandatory = $true)][string]$ExpectVersion,
+  [Parameter(Mandatory = $true)][int]$Port,
+  [string]$Channel = 'stable',
+  [string]$TrustCertificate = '',
+  [int]$TimeoutSeconds = 300,
+  [string]$AsUser = ('Zo' + [char]0x00E9 + [char]0x2019 + 'e2e'),
+  [switch]$SkipRelaunch,
+  [switch]$Inner,
+  [string]$ResultPath = ''
+)
+
+$ErrorActionPreference = 'Stop'
+
+function Step([string]$message) { Write-Host "update-e2e: $message" }
+
+function Invoke-Native([string]$exe, [string[]]$arguments) {
+  $saved = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    $lines = & $exe @arguments 2>&1 | ForEach-Object { [string]$_ }
+    $code = $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $saved
+  }
+  [pscustomobject]@{ Output = ($lines -join [Environment]::NewLine); ExitCode = $code }
+}
+
+function Invoke-Install {
+  $installDir = $null
+  try {
+    if ($AsUser -and $env:LOCALAPPDATA -notmatch '[^\x00-\x7F]') { throw "the profile path $env:LOCALAPPDATA is plain ASCII" }
+    Step "profile $env:LOCALAPPDATA"
+
+    Step "install A"
+    $logA = Join-Path $env:LOCALAPPDATA 'reelbolt-e2e-install-a.log'
+    $p = Start-Process -FilePath msiexec.exe -ArgumentList @('/i', "`"$MsiA`"", '/qn', '/norestart', '/l*v', "`"$logA`"") -Wait -PassThru
+    if ($p.ExitCode -ne 0) { throw "msiexec A exited $($p.ExitCode); see $logA" }
+
+    $installDir = Join-Path $env:LOCALAPPDATA 'ReelBolt\Runner'
+    $runner = Join-Path $installDir 'reelbolt-runner.exe'
+    $desktop = Join-Path $installDir 'reelbolt-runner-desktop.exe'
+    if (-not (Test-Path -LiteralPath $runner)) { throw "$runner was not installed" }
+    $before = (Invoke-Native $runner @('version')).Output.Trim()
+    Step "A reports: $before"
+    if ($before -match [regex]::Escape($ExpectVersion)) { throw "A already reports $ExpectVersion" }
+
+    if (-not $SkipRelaunch) {
+      Step "start the desktop app as an idle sibling"
+      Start-Process -FilePath $desktop -ArgumentList '--background' -WorkingDirectory $installDir | Out-Null
+      $activityDir = Join-Path $env:LOCALAPPDATA 'ReelBolt\update\activity'
+      $deadline = (Get-Date).AddSeconds(60)
+      while (-not (Get-ChildItem -LiteralPath $activityDir -ErrorAction SilentlyContinue)) {
+        if ((Get-Date) -gt $deadline) { throw "the desktop app did not publish that it is idle" }
+        Start-Sleep -Milliseconds 500
+      }
+    }
+
+    $result = Join-Path $env:LOCALAPPDATA 'ReelBolt\update\msi-result.txt'
+    Remove-Item -LiteralPath $result -Force -ErrorAction SilentlyContinue
+
+    Step "check, then apply"
+    $check = (Invoke-Native $runner @('update', '--check')).Output
+    Write-Host $check
+    if ($check -notmatch 'install kind msi') { throw "the MSI install was not recognised" }
+    $apply = Invoke-Native $runner @('update', '--apply')
+    Write-Host $apply.Output
+    if ($apply.ExitCode -ne 0) { throw "update --apply exited $($apply.ExitCode)" }
+
+    Step "wait for the installer helper"
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    while (-not (Test-Path -LiteralPath $result)) {
+      if ((Get-Date) -gt $deadline) { throw "the helper wrote no result within $TimeoutSeconds s" }
+      Start-Sleep -Seconds 2
+    }
+    $installedAt = (Get-Item -LiteralPath $result).LastWriteTime
+    $code = ([string](Get-Content -LiteralPath $result -Raw)).Trim()
+    if ($code -ne '0') { throw "msiexec exit code $code" }
+
+    $after = (Invoke-Native $runner @('version')).Output.Trim()
+    Step "installed runner reports: $after"
+    if ($after -notmatch [regex]::Escape($ExpectVersion)) { throw "B is not installed" }
+    $again = (Invoke-Native $runner @('update', '--check')).Output
+    if ($again -notmatch 'up-to-date') { throw "B still offers an update: $again" }
+
+    if (-not $SkipRelaunch) {
+      Step "the desktop app is started again on B"
+      $deadline = (Get-Date).AddSeconds(60)
+      $relaunched = $null
+      while (-not $relaunched) {
+        $relaunched = Get-Process -Name 'reelbolt-runner-desktop' -ErrorAction SilentlyContinue |
+          Where-Object { $_.Path -ieq $desktop -and $_.StartTime -ge $installedAt.AddSeconds(-5) } | Select-Object -First 1
+        if (-not $relaunched -and (Get-Date) -gt $deadline) { throw "the desktop app was not started again" }
+        if (-not $relaunched) { Start-Sleep -Seconds 1 }
+      }
+      if ((Get-Item -LiteralPath $desktop).LastWriteTime -gt $relaunched.StartTime) { throw "the relaunched desktop app predates the new binary" }
+    }
+    Step "PASS"
+    return 0
+  } catch {
+    Write-Host "update-e2e: FAIL: $_"
+    return 1
+  } finally {
+    if ($installDir) {
+      Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($installDir, [System.StringComparison]::OrdinalIgnoreCase) } |
+        Stop-Process -Force -ErrorAction SilentlyContinue
+    }
+  }
+}
+
+if ($Inner) {
+  Start-Transcript -LiteralPath "$ResultPath.log" -Force | Out-Null
+  $code = Invoke-Install
+  Stop-Transcript | Out-Null
+  Set-Content -LiteralPath $ResultPath -Value $code -Encoding ASCII
+  exit $code
+}
+
+$MsiA = (Resolve-Path -LiteralPath $MsiA).Path
+$ServeRoot = (Resolve-Path -LiteralPath $ServeRoot).Path
+$manifestPath = Join-Path $ServeRoot "ReelBolt\reelbolt\releases\download\runner-update-$Channel\manifest.json"
+foreach ($required in @($manifestPath, "$manifestPath.sig")) {
+  if (-not (Test-Path -LiteralPath $required)) { Write-Host "update-e2e: FAIL: $required is missing"; exit 1 }
+}
+
+if ($TrustCertificate) {
+  Step "trust the test signing certificate"
+  $TrustCertificate = (Resolve-Path -LiteralPath $TrustCertificate).Path
+  Import-Certificate -FilePath $TrustCertificate -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+  Import-Certificate -FilePath $TrustCertificate -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
+}
+
+Step "serve $ServeRoot on 127.0.0.1:$Port"
+$server = Start-Job -ArgumentList $ServeRoot, $Port -ScriptBlock {
+  param($root, $port)
+  $listener = [System.Net.HttpListener]::new()
+  $listener.Prefixes.Add("http://127.0.0.1:$port/")
+  $listener.Start()
+  while ($listener.IsListening) {
+    $ctx = $listener.GetContext()
+    $rel = [System.Uri]::UnescapeDataString($ctx.Request.Url.AbsolutePath).TrimStart('/').Replace('/', '\')
+    $file = Join-Path $root $rel
+    if ($rel -notmatch '\.\.' -and (Test-Path -LiteralPath $file -PathType Leaf)) {
+      $bytes = [System.IO.File]::ReadAllBytes($file)
+      $ctx.Response.ContentLength64 = $bytes.Length
+      $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length)
+    } else {
+      $ctx.Response.StatusCode = 404
+    }
+    $ctx.Response.Close()
+  }
+}
+
+$exitCode = 1
+$shared = Join-Path $env:ProgramData 'reelbolt-update-e2e'
+try {
+  $deadline = (Get-Date).AddSeconds(30)
+  while ($true) {
+    try {
+      Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$Port/ReelBolt/reelbolt/releases/download/runner-update-$Channel/manifest.json" | Out-Null
+      break
+    } catch {
+      if ((Get-Date) -gt $deadline) { throw "the local release server did not start" }
+      Start-Sleep -Milliseconds 300
+    }
+  }
+
+  if (-not $AsUser) {
+    $exitCode = Invoke-Install
+  } else {
+    Step "run as the local user $AsUser"
+    $password = 'Rb!' + [guid]::NewGuid().ToString('N') + 'x9'
+    $secure = ConvertTo-SecureString $password -AsPlainText -Force
+    Remove-LocalUser -Name $AsUser -ErrorAction SilentlyContinue
+    $user = New-LocalUser -Name $AsUser -Password $secure -PasswordNeverExpires -AccountNeverExpires
+    Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $user -ErrorAction SilentlyContinue
+
+    New-Item -ItemType Directory -Force -Path $shared | Out-Null
+    $acl = Get-Acl -LiteralPath $shared
+    $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($user.SID, 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+    Set-Acl -LiteralPath $shared -AclObject $acl
+    $msiCopy = Join-Path $shared 'a.msi'
+    $scriptCopy = Join-Path $shared 'update-e2e.ps1'
+    Copy-Item -LiteralPath $MsiA -Destination $msiCopy -Force
+    Copy-Item -LiteralPath $PSCommandPath -Destination $scriptCopy -Force
+    $resultFile = Join-Path $shared 'result.txt'
+    Remove-Item -LiteralPath $resultFile, "$resultFile.log" -Force -ErrorAction SilentlyContinue
+
+    $credential = [System.Management.Automation.PSCredential]::new("$env:COMPUTERNAME\$AsUser", $secure)
+
+    $innerArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$scriptCopy`"", '-Inner',
+      '-MsiA', "`"$msiCopy`"", '-ServeRoot', "`"$ServeRoot`"", '-ExpectVersion', $ExpectVersion, '-Port', $Port,
+      '-Channel', $Channel, '-TimeoutSeconds', $TimeoutSeconds, '-ResultPath', "`"$resultFile`"")
+    if ($SkipRelaunch) { $innerArgs += '-SkipRelaunch' }
+    $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $inner = Start-Process -FilePath $powershell -Credential $credential -LoadUserProfile -WorkingDirectory $shared -ArgumentList $innerArgs -Wait -PassThru
+    if (Test-Path -LiteralPath "$resultFile.log") { Get-Content -LiteralPath "$resultFile.log" | Write-Host }
+    if (Test-Path -LiteralPath $resultFile) { $exitCode = [int]([string](Get-Content -LiteralPath $resultFile -Raw)).Trim() }
+    else { Write-Host "update-e2e: FAIL: the run as $AsUser wrote no result (exit code $($inner.ExitCode))" }
+  }
+} catch {
+  Write-Host "update-e2e: FAIL: $_"
+  $exitCode = 1
+} finally {
+  Stop-Job $server -ErrorAction SilentlyContinue
+  Remove-Job $server -Force -ErrorAction SilentlyContinue
+  if ($AsUser) {
+    Get-Process -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.UserName -like "*\$AsUser" } |
+      Stop-Process -Force -ErrorAction SilentlyContinue
+    Remove-LocalUser -Name $AsUser -ErrorAction SilentlyContinue
+  }
+}
+exit $exitCode

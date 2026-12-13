@@ -140,17 +140,29 @@ func (s sessions) count(f agent.Factory, ctx context.Context, job *agent.Job) (a
 // activity is the number of jobs in flight, safe for concurrent use because
 // jobs are dispatched from the agent's read loop and ended from their own
 // goroutines.
-type activity struct{ n atomic.Int64 }
-
-func (a *activity) begin() {
-	if a != nil {
-		a.n.Add(1)
-	}
+type activity struct {
+	n        atomic.Int64
+	mu       sync.Mutex
+	onChange func(busy bool)
 }
 
-func (a *activity) end() {
-	if a != nil {
-		a.n.Add(-1)
+func (a *activity) begin() { a.add(1) }
+
+func (a *activity) end() { a.add(-1) }
+
+func (a *activity) add(delta int64) {
+	if a == nil {
+		return
+	}
+	if a.onChange == nil {
+		a.n.Add(delta)
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	n := a.n.Add(delta)
+	if n == 0 || (n == 1 && delta > 0) {
+		a.onChange(n > 0)
 	}
 }
 

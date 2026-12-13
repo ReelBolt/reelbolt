@@ -64,9 +64,7 @@ type Options struct {
 	// ScratchRoot and WorkspaceRoot override where the cache screen measures.
 	// Empty means what the daemon uses.
 	ScratchRoot string
-	// UpdateCheck, when set, is what the release check reports. The shell does
-	// not check on its own: the daemon already does, on its own interval, and
-	// a second checker would be a second truth.
+	// ReleaseCheck, when set, is what the "Check for updates" action reports.
 	ReleaseCheck func(ctx context.Context) (UpdateView, error)
 
 	// Telemetry is the crash reporter (E11). Nil means the shell builds its
@@ -452,10 +450,6 @@ func (s *Shell) startRunner(parent context.Context) {
 		OnJobFailure:   daemon.JobFailureObserverFunc(s.observeJobFailure),
 		UpdateInterval: cfg.UpdateInterval(),
 	}
-	// The updater is deliberately NOT installed here. The daemon's background
-	// update stops the process to swap the binary, which is right for a service
-	// and wrong for a shell a person is looking at: the tray window would
-	// vanish. The Settings screen checks and applies by hand instead.
 	d, err := daemon.New(opts)
 	if err != nil {
 		if errors.Is(err, daemon.ErrNotPaired) {
