@@ -29,7 +29,7 @@ public class GraphicsRefoldFromOutputTests
     private static readonly TranslatorAuthor Author = new(Guid.Parse("11111111-1111-1111-1111-111111111111"));
     private static readonly Guid SourceFile = Guid.Parse("aaaaaaaa-0000-4000-8000-000000000001");
 
-    private static readonly VideoCompileStepConfig Config = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with
+    private static readonly RunTimelineStepConfig Config = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with
     {
         EnableGraphics = true,
         ShadowOnly = true,
@@ -126,7 +126,7 @@ public class GraphicsRefoldFromOutputTests
     [Fact]
     public void The_failure_names_the_graphics_is_refunded_and_is_not_retried()
     {
-        RunTimelineGraphics.MissingCode.Should().Be("RENDER_PART_UNSUPPORTED");
+        RunTimelineGraphics.MissingCode.Should().Be("RENDER_OUTPUT_OUTDATED");
         ReelBolt.WorkflowEngine.Services.Billing.CreditGate.IsRefundable(
             ReelBolt.WorkflowEngine.Services.Billing.FailureClassifier.ForCode(RunTimelineGraphics.MissingCode)).Should().BeTrue("the gap is the platform's, found after the hold");
         RunTimelineGraphics.MissingMessage.Should().Contain("graphics");

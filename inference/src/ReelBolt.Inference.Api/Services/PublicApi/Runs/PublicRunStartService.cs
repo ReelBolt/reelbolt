@@ -79,7 +79,7 @@ public sealed class PublicRunStartService(
     Microsoft.Extensions.Options.IOptions<Services.ApiKeys.PublicApiOptions>? publicApiOptions = null,
     TimeProvider? timeProvider = null,
     AppInputValueValidator? appInputs = null,
-    bool? newEngineEnabled = null)
+    Microsoft.Extensions.Configuration.IConfiguration? configuration = null)
 {
     public const string MediaEgressOAuthRefusedCode = "media_egress_not_available_for_oauth";
 
@@ -104,7 +104,7 @@ public sealed class PublicRunStartService(
     {
         RunStartGate gate = new(db, currentUser, planGate!, costEstimator!,
             designBuildGate ?? new DesignBuildEstimateGate(db, costEstimator, null),
-            sourceGate ?? new VideoSourceGate(db, VideoSourceLimits.Default), lintGate: lintGate);
+            sourceGate ?? new VideoSourceGate(db, VideoSourceLimits.Default), lintGate: lintGate, configuration: configuration);
 
         RunStartAuthorization authority = await gate.AuthorizeAsync(projectAccess, projectId, ct);
         if (authority.Failure is { } denied) return RunStartOutcome.Refused(denied);
@@ -124,12 +124,10 @@ public sealed class PublicRunStartService(
 
         if (await gate.RefuseStaleProfileAsync(projectId, workflowId, ct) is { } outdated) return RunStartOutcome.Refused(outdated);
 
-        // The new engine switch (the same check and message as every other start), before any credit check, hold or queueing.
         WorkflowDefinition? stored = await db.WorkflowDefinitions.AsNoTracking().Include(w => w.Steps).FirstOrDefaultAsync(w => w.Id == workflowId && w.ProjectId == projectId, ct);
-        bool engineOn = newEngineEnabled ?? ReelBolt.Shared.Workflows.Apps.NewEngine.SwitchOn;
         if (stored is not null
             && await ReelBolt.Inference.Api.Services.Workflows.NewEngineStartCheck.CheckAsync(
-                db, currentUser.OrganizationId, engineOn, false, stored, null, ct) is { } engineRefusal)
+                db, currentUser.OrganizationId, false, stored, null, ct) is { } engineRefusal)
         {
             return RunStartOutcome.Refused(PublicApiEnvelope.Result(StatusCodes.Status400BadRequest, engineRefusal.Code, engineRefusal.Message));
         }
@@ -172,7 +170,7 @@ public sealed class PublicRunStartService(
         // The settings check on the steps as the run will have them (inputs bound, style and brief applied), before any hold.
         if (stored is not null
             && await NewEngineStartCheck.CheckAsync(
-                db, currentUser.OrganizationId, newEngineEnabled ?? ReelBolt.Shared.Workflows.Apps.NewEngine.SwitchOn, false, stored,
+                db, currentUser.OrganizationId, false, stored,
                 ReelBolt.Inference.Api.Services.Workflows.NewEngineStartCheck.StartSettings.From(choices.Choices), ct) is { } boundRefusal)
         {
             return RunStartOutcome.Refused(PublicApiEnvelope.Result(StatusCodes.Status400BadRequest, boundRefusal.Code, boundRefusal.Message));
@@ -202,7 +200,7 @@ public sealed class PublicRunStartService(
                     // half-start (a run row, no run-rate event, no queue hand-off) is worse than an uncancellable save.
                     started = await executionService.ExecuteAsync(
                         projectId, workflowId, currentUser.UserId, brief.Text, ExecutionInitiator.Api, CancellationToken.None,
-                        regenerateVideoClips: false, choices.Choices, new ExecutionOrigin(apiKeyId, correlationId));
+                        regenerateVideoClips: false, RunChoices.WithTimelinePins(choices.Choices, runStartDecision.TimelinePins), new ExecutionOrigin(apiKeyId, correlationId));
                     if (onStarted is not null && started is not null) await onStarted(started.Id, CancellationToken.None);
                     return started?.Id;
                 }

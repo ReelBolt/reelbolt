@@ -271,7 +271,7 @@ func (p *toolkitProber) Probe(context.Context, daemon.ProbeRequest) (daemon.Prob
 		Candidate: runtime.Candidate{Kind: runtime.KindDocker, Binary: "docker"},
 		Usable:    true, Failure: runtime.FailImageMissing,
 	}
-	jobs := []string{protocol.JobVideoCompile}
+	jobs := []string{protocol.JobMediaProcess}
 	if pulled {
 		rep.Failure, rep.RemotionReady = "", true
 		jobs = append(jobs, protocol.JobRemotionWorkspace)

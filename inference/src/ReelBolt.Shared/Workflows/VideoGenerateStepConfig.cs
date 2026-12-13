@@ -101,8 +101,8 @@ public enum VideoPlannedSubjects
         "Optional: up to three avatars (people who consented or objects, one person at most) and the permission to send media"],
     "The generated shots, several takes each",
     ReelBolt.Shared.Workflows.Apps.AppCostClass.UsesCreditsAndAiShots,
-    ReadableBy = ["DailiesRoom", "VideoAnalyze", "VideoCompile"],
-    PairsWith = ["DailiesRoom: chooses between the takes", "VideoCompile: places the chosen take"])]
+    ReadableBy = ["DailiesRoom", "VideoAnalyze", "ResolveRunTimeline"],
+    PairsWith = ["DailiesRoom: chooses between the takes", "ResolveRunTimeline: places the take"])]
 public class VideoGenerateStepConfig
 {
     /// <summary>
@@ -135,7 +135,7 @@ public class VideoGenerateStepConfig
     /// </summary>
     /// <remarks>
     /// Reuses <see cref="ExtractInputRef"/> verbatim — the house convention documented on
-    /// <c>VideoCompileStepConfig</c> — rather than inventing a second step-reference type, so the
+    /// <c>RunTimelineStepConfig</c> — rather than inventing a second step-reference type, so the
     /// frontend's existing input-ref picker and TS mirror already understand it. Only
     /// <c>From = Previous</c> or <c>From = Step</c> are meaningful; the executor resolves them
     /// through <c>StepExecutionContext.StepOutputHistory</c> exactly like every other

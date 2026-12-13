@@ -16,6 +16,7 @@ using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Tenancy;
 using ReelBolt.Shared.Workflows.Apps;
 using ReelBolt.Shared.Workflows.Lint;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Inference.Api.Agents.Tools;
 
@@ -712,7 +713,7 @@ public sealed partial class AssistantWorkflowPatchTools
     {
         StepType.Extract => (s.ExtractConfigJson, nameof(s.ExtractConfigJson)),
         StepType.VideoAnalyze => (s.VideoAnalyzeConfigJson, nameof(s.VideoAnalyzeConfigJson)),
-        StepType.VideoCompile => (s.VideoCompileConfigJson, nameof(s.VideoCompileConfigJson)),
+        StepType.ResolveRunTimeline when RenderPlanStep.Is(type, s.PlanConfigJson) => (s.PlanConfigJson, ReelBolt.Shared.Editing.StoredCompileConfigReader.LegacyPropertyName),
         StepType.EditRoom => (s.EditRoomConfigJson, nameof(s.EditRoomConfigJson)),
         StepType.GraphicsRoom => (s.GraphicsRoomConfigJson, nameof(s.GraphicsRoomConfigJson)),
         StepType.ColorGradeRoom => (s.ColorGradeRoomConfigJson, nameof(s.ColorGradeRoomConfigJson)),
@@ -738,7 +739,7 @@ public sealed partial class AssistantWorkflowPatchTools
     {
         StepType.Extract => s with { ExtractConfigJson = json },
         StepType.VideoAnalyze => s with { VideoAnalyzeConfigJson = json },
-        StepType.VideoCompile => s with { VideoCompileConfigJson = json },
+        StepType.ResolveRunTimeline when RenderPlanStep.Is(type, s.PlanConfigJson) => s with { PlanConfigJson = json },
         StepType.EditRoom => s with { EditRoomConfigJson = json },
         StepType.GraphicsRoom => s with { GraphicsRoomConfigJson = json },
         StepType.ColorGradeRoom => s with { ColorGradeRoomConfigJson = json },

@@ -41,7 +41,7 @@ const project = { id: 'p1', name: 'Reel' } as Project;
 function take(id: string, at: string, extra: Partial<OutputVideo> = {}): OutputVideo {
   return {
     stepResultId: id, workflowExecutionId: `e-${id}`, workflowStepId: 'compile', storageKey: `k-${id}`, fileName: `${id}.mp4`,
-    producedAt: at, workflowDefinitionId: 'wf', workflowName: '15s reel', takeGroupKey: 'wf:3:VideoCompile', ...extra,
+    producedAt: at, workflowDefinitionId: 'wf', workflowName: '15s reel', takeGroupKey: 'wf:3:TimelineRender', ...extra,
   };
 }
 
@@ -79,7 +79,7 @@ describe('Renders — takes', () => {
     expect(api.pruneOutputTakes).not.toHaveBeenCalled();
     expect(await screen.findByText(/deletes 1 earlier version of this video\. The latest version and pinned versions stay\./)).toBeTruthy();
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(api.pruneOutputTakes).toHaveBeenCalledWith('p1', 'wf:3:VideoCompile'));
+    await waitFor(() => expect(api.pruneOutputTakes).toHaveBeenCalledWith('p1', 'wf:3:TimelineRender'));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
 

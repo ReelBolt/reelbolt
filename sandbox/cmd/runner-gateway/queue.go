@@ -429,6 +429,7 @@ func (s *PostgresJobStore) Close() { s.pool.Close() }
 
 // CreateJob inserts a job, or returns the one that already carries the key.
 func (s *PostgresJobStore) CreateJob(ctx context.Context, p CreateJobParams) (Job, bool, error) {
+	p.JobType = protocol.NormalizeJobType(p.JobType)
 	if p.IdempotencyKey == "" {
 		p.IdempotencyKey = IdempotencyKey(p.ExecutionID, p.StepID, 0, p.JobType)
 	}
@@ -1111,13 +1112,13 @@ func requeueDecision(job Job) (requeue bool, status string) {
 // rules reserve rather than as a session whose ops it cannot route.
 var sessionJobTypes = map[string]struct{}{
 	protocol.JobRemotionWorkspace: {},
-	protocol.JobVideoCompile:      {},
+	protocol.JobMediaProcess:      {},
 	protocol.JobVideoAnalyzeEx:    {},
 }
 
 // isSessionJobType reports whether a job type is a v1 session.
 func isSessionJobType(jobType string) bool {
-	_, ok := sessionJobTypes[jobType]
+	_, ok := sessionJobTypes[protocol.NormalizeJobType(jobType)]
 	return ok
 }
 

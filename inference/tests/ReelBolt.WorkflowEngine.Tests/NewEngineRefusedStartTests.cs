@@ -25,7 +25,7 @@ using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
-/// <summary>A start the new engine refuses (a covered film with a media step beside it) holds, writes and queues nothing.</summary>
+/// <summary>A start the new engine refuses (a compile whose settings cannot be read) holds, writes and queues nothing; a media step beside a covered film starts.</summary>
 public class NewEngineRefusedStartTests
 {
     private sealed record Rig(InferenceApiDbContext Db, WorkflowsController Controller, Mock<IPublishEndpoint> Bus, Project Project, WorkflowDefinition Workflow) : IDisposable
@@ -38,12 +38,12 @@ public class NewEngineRefusedStartTests
         InferenceApiDbContext db = new(new DbContextOptionsBuilder<InferenceApiDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         Guid owner = Guid.NewGuid();
         Project project = new() { Id = Guid.NewGuid(), Name = "p", OwnerId = owner, OrganizationId = TestTenancy.OrgOf(owner), CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
-        WorkflowTemplateDefinition sfx = WorkflowTemplateCatalog.GetByKey(WorkflowTemplateCatalog.SoundEffectsTemplateKey)!;
+        WorkflowTemplateDefinition sfx = RecipeSteps.LegacyByKey(WorkflowTemplateCatalog.SoundEffectsTemplateKey)!;
         Guid workflowId = Guid.NewGuid();
         List<WorkflowStep> steps = [.. sfx.Steps.Select((s, i) => new WorkflowStep
         {
             Id = Guid.NewGuid(), WorkflowDefinitionId = workflowId, StepOrder = i + 2, StepType = s.StepType, Label = s.Label,
-            VideoCompileConfigJson = s.VideoCompileConfigJson, TimelineRenderConfigJson = s.TimelineRenderConfigJson,
+            PlanConfigJson = s.PlanConfigJson, TimelineRenderConfigJson = s.TimelineRenderConfigJson,
         })];
         steps.Insert(0, new WorkflowStep { Id = Guid.NewGuid(), WorkflowDefinitionId = workflowId, StepOrder = 1, StepType = media, Label = "media" });
         WorkflowDefinition workflow = new()
@@ -63,12 +63,11 @@ public class NewEngineRefusedStartTests
 
         FakeCurrentUser user = new(owner);
         Mock<IPublishEndpoint> bus = new();
-        IConfiguration on = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { [NewEngine.EnabledKey] = "true" }).Build();
         WorkflowsController controller = new(
             db, user, TestTenancy.Access(db, user), bus.Object,
             new WorkflowTemplateProvisioningService(db, NullLogger<WorkflowTemplateProvisioningService>.Instance, new ConfigurationBuilder().Build()),
             new WorkflowExecutionService(db, bus.Object, NullLogger<WorkflowExecutionService>.Instance),
-            NullLogger<WorkflowsController>.Instance, configuration: on);
+            NullLogger<WorkflowsController>.Instance);
         return new Rig(db, controller, bus, project, workflow);
     }
 
@@ -89,37 +88,28 @@ public class NewEngineRefusedStartTests
     [Theory]
     [InlineData(StepType.VideoEnhance)]
     [InlineData(StepType.AudioCleanup)]
-    public async Task Execute_refused_for_a_media_step_beside_a_covered_film_creates_no_run_hold_or_message(StepType media)
+    public async Task A_media_step_beside_a_covered_film_is_not_refused_at_start(StepType media)
     {
         using Rig rig = await RigAsync(media);
 
-        ActionResult<WorkflowExecutionResponse> result = await rig.Controller.Execute(rig.Project.Id, rig.Workflow.Id, new ExecuteWorkflowRequest(), CancellationToken.None);
+        NewEngine.StartRefusal? refusal = await NewEngineStartCheck.CheckAsync(
+            rig.Db, rig.Project.OrganizationId, hasSnapshot: false, rig.Workflow, settings: null, CancellationToken.None);
 
-        CodeOf(result).Should().Be(NewEngine.RefusalCode);
+        refusal.Should().BeNull();
         await AssertNothingHeldAsync(rig, 0);
     }
 
-    [Theory]
-    [InlineData(StepType.VideoEnhance)]
-    [InlineData(StepType.AudioCleanup)]
-    public async Task Retry_refused_for_a_media_step_beside_a_covered_film_leaves_the_run_unchanged_and_holds_nothing(StepType media)
+    [Fact]
+    public async Task A_video_edit_step_whose_settings_cannot_be_read_is_refused_by_name_and_holds_nothing()
     {
-        using Rig rig = await RigAsync(media);
-        WorkflowExecution run = new()
-        {
-            Id = Guid.NewGuid(),
-            ProjectId = rig.Project.Id,
-            OrganizationId = rig.Project.OrganizationId,
-            WorkflowDefinitionId = rig.Workflow.Id,
-            Status = ExecutionStatus.Failed
-        };
-        rig.Db.WorkflowExecutions.Add(run);
+        using Rig rig = await RigAsync(StepType.VideoEnhance);
+        WorkflowStep compile = rig.Workflow.Steps.First(s => s.StepType == StepType.VideoCompile);
+        compile.PlanConfigJson = "{\"captionStyle\": [1]}";
         await rig.Db.SaveChangesAsync();
 
-        ActionResult<WorkflowExecutionResponse> result = await rig.Controller.RetryExecution(rig.Project.Id, rig.Workflow.Id, run.Id, null, CancellationToken.None);
+        ActionResult<WorkflowExecutionResponse> result = await rig.Controller.Execute(rig.Project.Id, rig.Workflow.Id, new ExecuteWorkflowRequest(), CancellationToken.None);
 
-        CodeOf(result).Should().Be(NewEngine.RefusalCode);
-        (await rig.Db.WorkflowExecutions.AsNoTracking().SingleAsync()).Status.Should().Be(ExecutionStatus.Failed);
-        await AssertNothingHeldAsync(rig, 1);
+        CodeOf(result).Should().Be(NewEngine.UnreadableCode);
+        await AssertNothingHeldAsync(rig, 0);
     }
 }

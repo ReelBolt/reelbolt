@@ -48,7 +48,7 @@ function lastConfig(handleChange: Mock): VideoGenerateStepConfigValue {
   return calls[calls.length - 1][0] as VideoGenerateStepConfigValue;
 }
 
-/** Minimal StepData (same shape VideoCompileStepConfig.test.tsx builds). */
+/** Minimal StepData (the shape the step-config tests build). */
 function createTestStep(id: string, stepType: string = 'Agent'): StepData {
   return {
     id,
@@ -69,7 +69,6 @@ function createTestStep(id: string, stepType: string = 'Agent'): StepData {
     parallelAgentIds: [],
     extractConfig: null,
     videoAnalyzeConfig: null,
-    videoCompileConfig: null,
     thumbnailGenerateConfig: null,
     videoGenerateConfig: null,
     voiceoverConfig: null,

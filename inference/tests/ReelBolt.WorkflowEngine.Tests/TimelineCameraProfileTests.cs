@@ -433,7 +433,7 @@ public sealed class TimelineCameraProfileTests : IDisposable
     private async Task<TimelineRenderResult> RealRender(EditTimeline doc)
     {
         FfmpegVideoToolRunner runner = new(
-            Options.Create(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }),
+            new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 },
             NullLogger<FfmpegVideoToolRunner>.Instance);
         string scratch = Path.Combine(_work, "scratch-" + Guid.NewGuid().ToString("N"));
         string output = Path.Combine(_work, "out-" + Guid.NewGuid().ToString("N") + ".mp4");

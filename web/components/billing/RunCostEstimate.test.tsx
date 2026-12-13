@@ -43,7 +43,7 @@ const estimate = (over: Partial<WorkflowCostEstimate> = {}): WorkflowCostEstimat
   affordable: true,
   steps: [
     { stepOrder: 1, stepType: 'Agent', agentDefinitionId: null, label: 'Writes the script', lowCredits: 10, highCredits: 20, requiredCredits: 20, basis: 'History' },
-    { stepOrder: 2, stepType: 'VideoCompile', agentDefinitionId: null, label: null, lowCredits: 20, highCredits: 32, requiredCredits: 32, basis: 'Default' },
+    { stepOrder: 2, stepType: 'TimelineRender', agentDefinitionId: null, label: null, lowCredits: 20, highCredits: 32, requiredCredits: 32, basis: 'Default' },
   ],
   ...over,
 });
@@ -212,7 +212,7 @@ describe('RunCostEstimate (an older backend, without the typical figure)', () =>
 
     expect(screen.getByText('Writes the script: ≈ 10–20 credits (from your own past runs of this step)')).toBeTruthy();
     // A cold-start step is named as a default rather than dressed up as this workspace's own number.
-    expect(screen.getByText('VideoCompile: ≈ 20–32 credits (a typical figure, not your own history)')).toBeTruthy();
+    expect(screen.getByText('TimelineRender: ≈ 20–32 credits (a typical figure, not your own history)')).toBeTruthy();
   });
 
   it('renders nothing at all on a deployment without billing', () => {

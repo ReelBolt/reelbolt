@@ -670,8 +670,8 @@ public class StepChangeRequestServiceTests
         created.Status.Should().Be("Queued");
         created.ItemIds.Should().Equal("vo0");
         created.Replay!.Steps.Select(s => (s.StepOrder, s.Disposition)).Should().Equal(
-            (1, "Reuse"), (2, "Reuse"), (3, "Revise"), (4, "Reuse"), (5, "Run"), (6, "Run"));
-        created.Plan.Should().Be(new StepChangePlanSummaryResponse(3, 3, 0));
+            (1, "Reuse"), (2, "Reuse"), (3, "Revise"), (4, "Reuse"), (5, "Run"), (6, "Run"), (7, "Run"), (8, "Run"));
+        created.Plan.Should().Be(new StepChangePlanSummaryResponse(5, 3, 0));
         created.SourceWorkflowDefinitionId.Should().Be(f.Run.WorkflowDefinitionId, "the source run opens under its own workflow, not the hidden snapshot");
         created.SourceWorkflowDefinitionId.Should().NotBe(created.WorkflowDefinitionId);
 
@@ -689,7 +689,7 @@ public class StepChangeRequestServiceTests
         queued.UserRequest.Should().Be("A reel");
 
         List<WorkflowStep> clones = await f.Db.WorkflowSteps.Where(s => s.WorkflowDefinitionId == row.WorkflowDefinitionId).OrderBy(s => s.StepOrder).ToListAsync();
-        clones.Select(s => s.StepOrder).Should().Equal(1, 2, 3, 4, 5, 6);
+        clones.Select(s => s.StepOrder).Should().Equal(1, 2, 3, 4, 5, 6, 7, 8);
         clones.Single(s => s.StepOrder == 3).CacheMode.Should().Be(StepCacheMode.Never);
         clones.Where(s => s.StepOrder != 3).Select(s => s.CacheMode).Should().OnlyContain(m => m == null, "every other step is cloned untouched");
         (await f.Db.WorkflowDefinitions.SingleAsync(w => w.Id == row.WorkflowDefinitionId)).Kind.Should().Be(WorkflowDefinitionKind.CompositionReplay);
@@ -746,7 +746,7 @@ public class StepChangeRequestServiceTests
 
         result.StatusCode.Should().Be(200);
         result.Preview!.Estimate.Should().NotBeNull();
-        result.Preview.Replay.Steps.Should().HaveCount(6);
+        result.Preview.Replay.Steps.Should().HaveCount(8, "the stored run is read as the engine runs it: the run timeline and render steps stand around the compile");
         (await f.Db.StepChangeRequests.CountAsync()).Should().Be(0);
         (await f.Db.WorkflowDefinitions.CountAsync(w => w.Kind == WorkflowDefinitionKind.CompositionReplay)).Should().Be(0);
         (await f.Db.WorkflowExecutions.CountAsync()).Should().Be(1);
@@ -765,15 +765,13 @@ public class StepChangeRequestServiceTests
     [Fact]
     public async Task The_estimate_prices_exactly_the_revise_and_run_steps_and_the_402_requires_the_same_figure()
     {
-        // Fake estimator: 1 credit low / 3 high / 3 required per priced step. Plan: 3 Revise, 5 Run, 6 Run;
-        // 1, 2, 4 Reuse. So exactly three steps are priced: low 3, high 9, required 9.
         using Fixture f = new(new Estimator());
         StepChangeEstimateResponse estimate =
             (await f.Service.EstimateAsync(f.Project, f.Run.Id, f.Project.OrganizationId, Fixture.Voice(), CancellationToken.None)).Preview!.Estimate!;
 
-        estimate.LowCredits.Should().Be(3);
-        estimate.HighCredits.Should().Be(9);
-        estimate.RequiredCredits.Should().Be(9);
+        estimate.LowCredits.Should().Be(5);
+        estimate.HighCredits.Should().Be(15);
+        estimate.RequiredCredits.Should().Be(15);
 
         using Fixture refused = new(new Estimator(refuse: true));
         StepChangeRequestResult result = await refused.Request();
@@ -966,7 +964,7 @@ public class StepChangeRequestServiceTests
         StepChangeRequestResponse item = list.Requests.Should().ContainSingle().Subject;
         item.Status.Should().Be("Passed");
         item.CostCredits.Should().Be(1.5);
-        item.Plan.Should().Be(new StepChangePlanSummaryResponse(3, 3, 0));
+        item.Plan.Should().Be(new StepChangePlanSummaryResponse(5, 3, 0));
         item.SourceWorkflowDefinitionId.Should().Be(f.Run.WorkflowDefinitionId);
         own2.Requests.Single().SourceWorkflowDefinitionId.Should().Be(f.Run.WorkflowDefinitionId);
         own2.Requests.Should().ContainSingle("a request is also listed from its own run");

@@ -33,7 +33,7 @@ public class TeamWorkflowTests
     private static List<TeamNode> Nodes() =>
     [
         new(0, StepType.Team), new(1, StepType.VideoAnalyze), new(2, StepType.Conditional, "3", "4"),
-        new(3, StepType.Agent), new(4, StepType.Agent), new(5, StepType.Voiceover), new(6, StepType.VideoCompile)
+        new(3, StepType.Agent), new(4, StepType.Agent), new(5, StepType.Voiceover), new(6, StepType.TimelineRender)
     ];
 
     [Fact]
@@ -189,7 +189,7 @@ public class TeamWorkflowTests
             new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.VideoAnalyze, Label = "Analyze" },
             new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.Agent },
             new() { Id = Guid.NewGuid(), StepOrder = 5, StepType = StepType.Voiceover, Label = "Voice", ConditionExpression = "saved" },
-            new() { Id = Guid.NewGuid(), StepOrder = 6, StepType = StepType.VideoCompile, Label = "Final cut" }
+            new() { Id = Guid.NewGuid(), StepOrder = 6, StepType = StepType.TimelineRender, Label = "Final cut" }
         ];
         if (extra is not null)
             steps.AddRange(extra);
@@ -272,7 +272,7 @@ public class TeamWorkflowTests
     public async Task Fixed_analysis_runs_before_and_the_render_after_and_a_committed_one_is_skipped()
     {
         Exec analyze = new(StepType.VideoAnalyze);
-        Exec compile = new(StepType.VideoCompile);
+        Exec compile = new(StepType.TimelineRender);
         var (broker, store, _, _) = Broker([analyze, compile], [new StationRow(1, 0, "done earlier")]);
         await broker.RunFixedBeforeAsync(CancellationToken.None);
         Assert.Equal(0, analyze.Runs);
@@ -593,7 +593,7 @@ public class TeamWorkflowTests
     public async Task A_failed_fixed_station_is_reported_so_the_step_fails()
     {
         Exec bad = new(StepType.VideoAnalyze, _ => new StepExecutionResult { Output = "", NextStepIndex = 1, Status = StepStatus.Failed, ErrorDetails = "x" });
-        Exec badRender = new(StepType.VideoCompile, _ => new StepExecutionResult { Output = "", NextStepIndex = 1, Status = StepStatus.Failed, ErrorDetails = "x" });
+        Exec badRender = new(StepType.TimelineRender, _ => new StepExecutionResult { Output = "", NextStepIndex = 1, Status = StepStatus.Failed, ErrorDetails = "x" });
         var (broker, _, _, _) = Broker([bad, badRender]);
         Assert.StartsWith("FIXED_STATION_FAILED", await broker.RunFixedBeforeAsync(CancellationToken.None));
         Assert.StartsWith("FIXED_STATION_FAILED", await broker.RunFinalRenderAsync(CancellationToken.None));
@@ -666,7 +666,7 @@ public class TeamWorkflowTests
         WorkflowStep Node(int order, StepType type) => new() { Id = Guid.NewGuid(), StepOrder = order, StepType = type, AgentDefinitionId = agent };
         WorkflowStep team = Node(0, StepType.Team);
         team.TeamConfigJson = JsonSerializer.Serialize(Cfg());
-        WorkflowStep[] steps = [team, Node(1, StepType.Agent), Node(2, StepType.Agent), Node(3, StepType.Voiceover), Node(4, StepType.VideoCompile)];
+        WorkflowStep[] steps = [team, Node(1, StepType.Agent), Node(2, StepType.Agent), Node(3, StepType.Voiceover), Node(4, StepType.TimelineRender)];
         // RunCreditHolds.Plan is the one plan both the API's pre-run check and the engine's reservation read.
         ReelBolt.Shared.Metering.RunHoldPlan plan = ReelBolt.Shared.Metering.RunCreditHolds.Plan(
             steps, new ReelBolt.Shared.Metering.StepCreditEstimator([]), null,

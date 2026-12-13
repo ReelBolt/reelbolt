@@ -6,14 +6,14 @@ using Xunit;
 namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
-/// <c>VideoCompileStepConfig.MusicGainDb</c> (docs/video-editing.md "Background music"): an absolute
+/// <c>RunTimelineStepConfig.MusicGainDb</c> (docs/video-editing.md "Background music"): an absolute
 /// track gain that bypasses the -6 dB clamp, the sole-soundtrack level and the narration-gap lift.
 /// Unset must reproduce the pre-feature bed levels exactly.
 /// </summary>
 public class MusicGainPolicyTests
 {
-    private const int Sole = VideoCompileStepExecutor.SoleSoundtrackMusicDb;
-    private const int Lift = VideoCompileStepExecutor.NarrationGapLiftDb;
+    private const int Sole = RunTimelinePlanner.SoleSoundtrackMusicDb;
+    private const int Lift = RunTimelinePlanner.NarrationGapLiftDb;
 
     private static MusicBedLevel Resolve(double? absolute, int intensityDb, bool sole = false, bool narration = false) =>
         MusicGainPolicy.Resolve(absolute, intensityDb, sole, Sole, narration, Lift);

@@ -12,6 +12,7 @@ using ReelBolt.Shared.Styles;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.Apps;
 using ReelBolt.Shared.Workflows.Lint;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Inference.Api.Services.Workflows;
 
@@ -100,7 +101,7 @@ public sealed class AppManifestOrphanSource(InferenceApiDbContext db) : IAppMani
         AppManifest? manifest = await ManifestAsync(request, ct);
 
         return AppManifestValidator.FindOrphans(
-            manifest, [.. request.Steps.Select(s => AppStepFacts.From(s.StepType, s.AgentDefinition?.AgentType, s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.VideoCompileConfigJson, s.ImageGenerateConfigJson))]);
+            manifest, [.. request.Steps.Select(s => AppStepFacts.From(s.StepType, s.AgentDefinition?.AgentType, s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.PlanConfigJson, s.ImageGenerateConfigJson))]);
     }
 }
 
@@ -889,9 +890,9 @@ public sealed partial class WorkflowLinter(
                 if (Bool(config, "emitOverlayOffers"))
                     await NeedAsync(step, RunBriefFileRole.Overlay);
             }
-            else if (step.StepType == StepType.VideoCompile)
+            else if (RenderPlanStep.Is(step))
             {
-                JsonObject? config = Json(step.VideoCompileConfigJson);
+                JsonObject? config = Json(step.PlanConfigJson);
                 if (Bool(config, "enableMusic"))
                     await SlotAsync(step, Guid(config, "musicTrackProjectFileId"), "a music track", "musicTrack", LintSeverity.Warning);
                 await SlotAsync(step, Guid(config, "insertContentProjectFileId"), "the file to insert", "insert");
@@ -1101,9 +1102,9 @@ public sealed partial class WorkflowLinter(
                         ids.Add(id);
                 }
             }
-            else if (step.StepType == StepType.VideoCompile)
+            else if (RenderPlanStep.Is(step))
             {
-                JsonObject? config = Json(step.VideoCompileConfigJson);
+                JsonObject? config = Json(step.PlanConfigJson);
                 if (Guid(config, "musicTrackProjectFileId") is { } music)
                     ids.Add(music);
                 if (Guid(config, "insertContentProjectFileId") is { } insert)
@@ -1323,7 +1324,7 @@ public sealed partial class WorkflowLinter(
             ParallelAgentIdsJson = r.ParallelAgentIdsJson,
             ExtractConfigJson = r.ExtractConfigJson,
             VideoAnalyzeConfigJson = r.VideoAnalyzeConfigJson,
-            VideoCompileConfigJson = r.VideoCompileConfigJson,
+            PlanConfigJson = r.PlanConfigJson,
             VideoGenerateConfigJson = r.VideoGenerateConfigJson,
             EditRoomConfigJson = r.EditRoomConfigJson,
             GraphicsRoomConfigJson = r.GraphicsRoomConfigJson,

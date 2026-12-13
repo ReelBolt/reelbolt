@@ -331,8 +331,8 @@ public class ScreenInsertPrescaleTests
             return new VideoInsertQuadKeyframe(i / fps, 0.2, 0.2, 0.2 + w, 0.2, 0.2, 0.6, 0.2 + w, 0.6);
         }).ToList();
         var track = new VideoInsertRegionTrack("r0", null, 0, n / fps, keyframes, 1.0, 0.3, 1.7, "Static", "green");
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan> { new(0, n / fps, 0, n / fps, 0, n) };
-        OutputTimeline timeline = OutputTimeline.Build(spans, VideoCompileStepExecutor.BuildHardCutSeamsForFallback(spans.Count));
+        var spans = new List<ResolvedSpan> { new(0, n / fps, 0, n / fps, 0, n) };
+        OutputTimeline timeline = OutputTimeline.Build(spans, RunTimelinePlanner.BuildHardCutSeamsForFallback(spans.Count));
         (double Start, double End) window = timeline.MapWindowToOutput(0, n / fps, 0)!.Value;
         var fit = SourceCanvasFit.Identity(media);
 

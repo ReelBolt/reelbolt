@@ -121,7 +121,7 @@ internal static class LegacyRateCardSeed
     /// USD of compute per 720p media second. B0's researched anchor is an 8 vCPU VM at $0.25/hour with
     /// 2 vCPU effective per run, i.e. about $1.7e-5 per run-second ("Compute | ... | researched"). The
     /// conversion B0 does NOT supply is run-seconds to output-seconds; this reads the anchor at one output
-    /// second per run-second at 720p, which is the conservative (upper) end — measured <c>VideoCompile</c>
+    /// second per run-second at 720p, which is the conservative (upper) end — measured the render plan
     /// wall clock (p50 14.3 s) runs faster than realtime. <b>ESTIMATED conversion, not measured.</b>
     /// </summary>
     public const decimal ComputeRenderUsdPerSecond = 0.000017m;

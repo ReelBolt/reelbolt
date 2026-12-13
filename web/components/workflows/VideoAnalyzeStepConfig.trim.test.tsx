@@ -61,8 +61,6 @@ describe('VideoAnalyzeStepConfig — the music\'s beat', () => {
     const props = STEP_CONFIG_SCHEMAS.VideoAnalyze.properties as Record<string, Record<string, unknown>>;
     expect(props.analyzeMusicBeats.type).toEqual(['boolean', 'null']);
     expect(props.maxBeatAnalyzedTracks.maximum).toBe(20);
-    const compile = STEP_CONFIG_SCHEMAS.VideoCompile.properties as Record<string, Record<string, unknown>>;
-    expect(compile.beatSync.enum).toEqual(['Off', 'Beat', 'Bar', null]);
   });
 });
 

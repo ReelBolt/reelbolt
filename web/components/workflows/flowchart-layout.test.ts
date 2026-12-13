@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { deriveFlowGraph, type FlowGraphUIState } from './flowchart-layout';
 import type { StepData } from './WorkflowStepList';
-import type { StepType } from '@/lib/types/workflow';
+import { RETIRED_COMPILE_STEP_TYPE, type StepType } from '@/lib/types/workflow';
 
 // Helper to create a minimal StepData for testing
 function createTestStep(id: string, stepType: string = 'Agent'): StepData {
@@ -24,7 +24,6 @@ function createTestStep(id: string, stepType: string = 'Agent'): StepData {
     parallelAgentIds: [],
     extractConfig: null,
     videoAnalyzeConfig: null,
-    videoCompileConfig: null,
     thumbnailGenerateConfig: null,
     voiceoverConfig: null,
     videoGenerateConfig: null,
@@ -32,6 +31,18 @@ function createTestStep(id: string, stepType: string = 'Agent'): StepData {
 }
 
 describe('deriveFlowGraph', () => {
+  it('lays out a stored step of the retired type as one generic node', () => {
+    const steps = [createTestStep('step-1'), createTestStep('step-2', RETIRED_COMPILE_STEP_TYPE)];
+    const result = deriveFlowGraph(steps, { expandedStepId: null, pinnedStepIds: new Set() });
+    expect(result.nodes.map((n) => n.type)).toEqual(['agent', 'retiredStep']);
+  });
+
+  it('lays out a converted timeline step as its own node', () => {
+    const steps = [createTestStep('step-1'), createTestStep('step-2', 'ResolveRunTimeline')];
+    const result = deriveFlowGraph(steps, { expandedStepId: null, pinnedStepIds: new Set() });
+    expect(result.nodes.map((n) => n.type)).toEqual(['agent', 'resolveRunTimeline']);
+  });
+
   it('should create nodes with dagre-computed positions when no positions override', () => {
     const steps = [createTestStep('step-1'), createTestStep('step-2'), createTestStep('step-3')];
     const ui: FlowGraphUIState = {

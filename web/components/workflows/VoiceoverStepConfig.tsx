@@ -43,7 +43,7 @@ interface VoiceoverStepConfigProps {
 
 /**
  * Configuration form for a Voiceover step.
- * Mirrors the VideoCompile/VideoAnalyze config editor patterns with Mantine v8 conventions.
+ * Mirrors the VideoAnalyze config editor pattern with Mantine v8 conventions.
  */
 export function VoiceoverStepConfig({
   config, onChange, allSteps = [], currentStepIndex = 0, projectId,

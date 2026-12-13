@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Observability;
 using ReelBolt.Inference.Api.Services.Auth;
@@ -12,6 +13,7 @@ using ReelBolt.Shared.Briefs;
 using ReelBolt.Shared.Metering;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.Workflows.Apps;
 
 namespace ReelBolt.Inference.Api.Services.Workflows;
 
@@ -28,7 +30,7 @@ public sealed record GateStepResult<T>(GateOutcome Outcome, T? Value) where T : 
 /// A run start's closed verdict: <see cref="GateOutcome.Allow"/> with no refusal, or a refusal whose
 /// <see cref="Outcome"/> is Denied or Unavailable. There is no null-means-allow and no bool-means-allow.
 /// </summary>
-public sealed record RunStartDecision(GateOutcome Outcome, ActionResult? Refusal)
+public sealed record RunStartDecision(GateOutcome Outcome, ActionResult? Refusal, IReadOnlyList<TimelinePin>? TimelinePins = null)
 {
     public static RunStartDecision Allow { get; } = new(GateOutcome.Allow, null);
 }
@@ -37,7 +39,7 @@ public sealed record RunStartDecision(GateOutcome Outcome, ActionResult? Refusal
 /// The existing run a Retry or Resume re-queues: the estimate gate then judges the run's OWN engine-taken snapshot (the steps that
 /// will run), not the workflow as it is now. Null for Execute, which runs (and snapshots) the live workflow.
 /// </summary>
-public sealed record RunStartRun(Guid ExecutionId, Guid? SnapshotDefinitionId);
+public sealed record RunStartRun(Guid ExecutionId, Guid? SnapshotDefinitionId, IReadOnlyList<TimelinePin>? TimelinePins = null);
 
 /// <summary>
 /// What a run start is priced on: the workflow as saved (Execute: the B7 preflight loads it, and a workflow that
@@ -87,7 +89,8 @@ public sealed class RunStartGate(
     VideoSourceGate sourceGate,
     IProductHealthSignalDetector? signals = null,
     WorkflowLintGate? lintGate = null,
-    IProjectHistoryService? history = null)
+    IProjectHistoryService? history = null,
+    IConfiguration? configuration = null)
 {
     private readonly IProjectHistoryService? _history = history;
 
@@ -139,6 +142,31 @@ public sealed class RunStartGate(
         Guid? apiKeyId = null,
         bool? runHasPace = null)
     {
+        List<(WorkflowStep Step, string? ConfigJson)> laidOn = [];
+        try
+        {
+            return await RefuseCoreAsync(project, workflowId, outputResolution, pricing, acceptEstimateCredits, ct, run, brief, apiKeyId, runHasPace, laidOn);
+        }
+        finally
+        {
+            foreach ((WorkflowStep step, string? configJson) in laidOn)
+                step.VideoAnalyzeConfigJson = configJson;
+        }
+    }
+
+    private async Task<RunStartDecision> RefuseCoreAsync(
+        Project project,
+        Guid workflowId,
+        int? outputResolution,
+        RunStartPricing pricing,
+        double? acceptEstimateCredits,
+        CancellationToken ct,
+        RunStartRun? run,
+        RunBrief? brief,
+        Guid? apiKeyId,
+        bool? runHasPace,
+        List<(WorkflowStep Step, string? ConfigJson)> laidOn)
+    {
         if (planGate is null)
             return Unavailable(project, "plan");
         if (costEstimator is null)
@@ -155,6 +183,14 @@ public sealed class RunStartGate(
         // A restore of this project is rewriting it: no run starts until it is done.
         if (await RestoreRunGate.IsHeldAsync(db, project.Id, ct))
             return Denied(RestoreRunGate.Refusal(), project, ProjectHistoryRestoreCodes.RestoreInProgress, "A project restore is in progress.");
+        IReadOnlyList<WorkflowStep> sinkCandidates = await TimelineSinkCandidatesAsync(project, workflowId, pricing, ct);
+        if (RefuseTimelineSink(sinkCandidates) is { } sinkRefusal)
+            return Denied(sinkRefusal, project, AppsOnTimeline.SinkNotAvailableCode, AppsOnTimeline.SinkNotAvailableMessage);
+        TimelineSourcePinning.Start timelineVerdict = await JudgeTimelineSourceAsync(project, workflowId, pricing, run, laidOn, ct);
+        if (timelineVerdict.Refusal is { } timelineRefusal)
+            return Denied(timelineRefusal.Result, project, timelineRefusal.Code, timelineRefusal.Message);
+        if (timelineVerdict.PricedSteps is { } pinnedSteps)
+            pricing = pricing with { Steps = pinnedSteps };
         // An app's chosen agent models price the run as it will run (docs/design/app-inputs.md 8.5); null = no scope change.
         using IDisposable chosenModels = AppAgentModelAmbient.Enter(pricing.AgentModels, pricing.StepModels);
 
@@ -233,7 +269,7 @@ public sealed class RunStartGate(
             // 10 s timeout and swallows every failure, so a version can never stop the run.
             await ProjectHistoryAutoCapture.TryCaptureAsync(
                 _history, project.Id, ProjectVersionCause.BeforeRun, currentUser.UserId, ct);
-            return RunStartDecision.Allow;
+            return timelineVerdict.Pins is { Count: > 0 } ? new RunStartDecision(GateOutcome.Allow, null, timelineVerdict.Pins) : RunStartDecision.Allow;
         }
 
         return Denied(new ObjectResult(new
@@ -293,6 +329,25 @@ public sealed class RunStartGate(
         Refused(refusal, project, outcome.Code);
         return new RunStartDecision(outcome, refusal);
     }
+
+    private bool TimelineSourceEnabled => configuration is not null && AppsOnTimeline.IsEnabled(configuration);
+
+    private async Task<TimelineSourcePinning.Start> JudgeTimelineSourceAsync(
+        Project project, Guid workflowId, RunStartPricing pricing, RunStartRun? run, List<(WorkflowStep Step, string? ConfigJson)> laidOn, CancellationToken ct) =>
+        await new TimelineSourcePinning(db).StartAsync(project.Id, workflowId, pricing, run, TimelineSourceEnabled, laidOn, ct);
+
+    private async Task<IReadOnlyList<WorkflowStep>> TimelineSinkCandidatesAsync(Project project, Guid workflowId, RunStartPricing pricing, CancellationToken ct) =>
+        pricing.Steps
+        ?? await db.WorkflowSteps.AsNoTracking()
+            .Where(s => s.WorkflowDefinitionId == workflowId && s.WorkflowDefinition.ProjectId == project.Id && s.StepType == StepType.TimelineChangeSet)
+            .ToListAsync(ct);
+
+    /// <summary>The refusal of a run whose steps include one that sinks onto a timeline, whatever the switch says; null when none does.</summary>
+    public static ObjectResult? RefuseTimelineSink(IEnumerable<WorkflowStep> steps) =>
+        steps.Any(step => step.StepType == StepType.TimelineChangeSet)
+            ? new ObjectResult(new { code = AppsOnTimeline.SinkNotAvailableCode, message = AppsOnTimeline.SinkNotAvailableMessage })
+            { StatusCode = StatusCodes.Status400BadRequest }
+            : null;
 
     /// <summary>The refusal of a run a gate denied, carrying the stable code and a reason.</summary>
     private RunStartDecision Denied(ActionResult refusal, Project project, string? code, string reason)

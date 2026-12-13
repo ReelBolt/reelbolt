@@ -2,7 +2,7 @@
 title: Installare la riga di comando
 sidebar_position: 2
 description: Installa reelbolt su Linux, macOS o Windows con una riga, scegli una versione, controlla il download, accedi, aggiorna e disinstalla.
-i18n_source_sha: bdddf2b87dda9afeb8e174c21e6dde8327c42eac
+i18n_source_sha: 98d15f3d84da2c45915eef3519eadeab701840b9
 ---
 
 # Installare la riga di comando {#install-the-command-line}
@@ -26,7 +26,11 @@ Lo script installa l'ultima versione di `reelbolt` per il tuo computer (Intel o 
 - Linux e macOS: `~/.local/bin/reelbolt`. Se quella cartella non è nel tuo `PATH`, lo script ti dice la riga da aggiungere.
 - Windows: `%LOCALAPPDATA%\Programs\reelbolt\reelbolt.exe`.
 
-I file arrivano dalle [versioni pubbliche di ReelBolt su GitHub](https://github.com/ReelBolt/reelbolt/releases). Ogni versione ha un elenco `SHA256SUMS` firmato con la chiave di rilascio di ReelBolt (`SHA256SUMS.sig`). Lo script controlla la firma, poi il checksum SHA-256 del file, e non installa nulla se uno dei due controlli fallisce. Serve `ssh-keygen`, che c'è su Linux, macOS e Windows 10 o successivo (il client OpenSSH).
+I file arrivano dalle [versioni pubbliche di ReelBolt su GitHub](https://github.com/ReelBolt/reelbolt/releases) (tag `cli/vX.Y.Z`, file `reelbolt_<versione>_<os>_<arch>.tar.gz`, o `.zip` su Windows). Ogni versione ha un elenco `SHA256SUMS`. Lo script verifica con cosign la firma di quell'elenco, poi controlla il tuo file con l'elenco, e non installa nulla se un controllo fallisce. Puoi fare gli stessi controlli tu: vedi [Controlla tu il download](#check-the-download-yourself).
+
+Le release `engine/v*` e `runner/v*` non esistono finché non sono pubblicate, quindi quegli elenchi restano vuoti fino ad allora. Le release esistenti `cli/v0.6.0` e `runner-v0.6.0` hanno solo la firma precedente e nessun bundle cosign, quindi gli installer non possono verificarle. Installa la versione successiva (per esempio `cli/v0.6.1`); finché non esiste, gli installer non possono verificare un download.
+
+La prima versione pubblica include la riga di comando per macOS, Linux e Windows; il motore locale solo per Linux (`linux-x64`, `linux-arm64`, `linux-musl-x64`); e il runner desktop per Linux e Windows. Il runner Windows è solo il runner di calcolo ed è non firmato. Non ci sono un runner o un motore per macOS, e il motore locale e l'editor locale sono prima di tutto per Linux.
 
 ### Leggi prima lo script {#read-the-script-first}
 
@@ -79,6 +83,8 @@ reelbolt auth status
 
 `reelbolt auth logout` ti fa uscire.
 
+Se usi anche il motore locale, un target locale non richiede l'accesso: l'unica credenziale è il token del motore. Vedi [Esegui il motore locale, il runner e l'editor locale](../local-editor.md) e [Esegui ReelBolt sulla tua macchina](../local-engine.md).
+
 ## Primi comandi da provare {#first-commands-to-try}
 
 ```sh
@@ -91,22 +97,29 @@ reelbolt doctor
 
 ## Controlla tu il download {#check-the-download-yourself}
 
-Un checksum mostra che il file non si è danneggiato lungo la strada. La firma mostra chi l'ha pubblicato: è fatta con la chiave di rilascio di ReelBolt e lo script contiene la chiave pubblica corrispondente.
+Un checksum mostra che il file non si è rovinato durante il download. La firma mostra chi lo ha pubblicato: `SHA256SUMS.sigstore.bundle` è una firma [Sigstore](https://docs.sigstore.dev/) fatta dalla build pubblica di ReelBolt su GitHub, senza nessuna chiave da custodire.
 
 ### Verifica la firma a mano {#verify-the-signature-by-hand}
 
-Scarica `SHA256SUMS` e `SHA256SUMS.sig` dalla pagina della versione, e `release-signing.pub` dalla cartella `cli` del repository del codice sorgente. Poi esegui:
+Scarica `SHA256SUMS` e `SHA256SUMS.sigstore.bundle` dalla pagina della versione. La firma è stata fatta dal workflow di rilascio con cosign, senza una chiave conservata. Con [cosign](https://docs.sigstore.dev/cosign/installation/) installato, esegui (sostituisci `X.Y.Z` con la versione che hai scaricato):
+
+Sostituisci `X.Y.Z` con il numero di versione della release che hai scaricato.
 
 ```sh
-ssh-keygen -Y verify -f release-signing.pub -I release@reelbolt.ai -n reelbolt-release \
-  -s SHA256SUMS.sig < SHA256SUMS
+cosign verify-blob \
+  --bundle SHA256SUMS.sigstore.bundle \
+  --certificate-identity 'https://github.com/ReelBolt/reelbolt/.github/workflows/cli-release.yml@refs/tags/cli/vX.Y.Z' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-repository ReelBolt/reelbolt \
+  --certificate-github-workflow-trigger push \
+  SHA256SUMS
 ```
 
-Stampa "Good signature" quando l'elenco è autentico. Poi controlla il tuo file rispetto all'elenco: `sha256sum -c --ignore-missing SHA256SUMS` su Linux, `shasum -a 256 -c --ignore-missing SHA256SUMS` su macOS.
+Stampa "Verified OK" quando l'elenco è autentico. Poi controlla il tuo file con l'elenco: `sha256sum -c --ignore-missing SHA256SUMS` su Linux, `shasum -a 256 -c --ignore-missing SHA256SUMS` su macOS.
 
-### Se non puoi verificare la firma {#if-you-cannot-verify-the-signature}
+### Senza cosign {#without-cosign}
 
-Se una versione non ha una firma valida, o manca `ssh-keygen`, lo script non installa nulla. Se accetti il rischio e vuoi solo il controllo del checksum, aggiungi `--insecure-skip-signature` (Linux e macOS) oppure, in PowerShell, imposta `$env:REELBOLT_INSECURE_SKIP_SIGNATURE='1'` prima della riga di installazione.
+Lo script di installazione ha bisogno di [cosign](https://docs.sigstore.dev/cosign/installation/) per verificare la firma di `SHA256SUMS` e controlla sempre lo SHA-256 del download con quell'elenco. Senza cosign, o con una firma mancante o non valida, non installa nulla. Se accetti consapevolmente di controllare solo lo SHA-256, aggiungi `--insecure-skip-signature` (Linux e macOS), `-InsecureSkipSignature` (PowerShell), oppure imposta `REELBOLT_INSECURE_SKIP_SIGNATURE=1` (`$env:REELBOLT_INSECURE_SKIP_SIGNATURE='1'` in PowerShell). Lo script stampa un avviso quando lo fai.
 
 ## Altri modi per installare {#other-ways-to-install}
 
@@ -122,7 +135,7 @@ Se una versione non ha una firma valida, o manca `ssh-keygen`, lo script non ins
 
 ## Avviso su Windows {#windows-warning}
 
-Il programma per Windows **non è firmato**. La prima volta che lo avvii, Windows può mostrare "Windows ha protetto il PC". È normale per un programma senza firma dell'editore e di per sé non significa che qualcosa non vada. I controlli di firma e checksum qui sopra sono il modo per confermare che il file sia quello pubblicato.
+Il programma per Windows **non è firmato**. La prima volta che lo avvii, Windows può mostrare "Windows ha protetto il PC". È normale per un programma senza firma dell'editore e di per sé non significa che qualcosa non vada. I controlli di firma e checksum qui sopra, e il checksum che fa lo script di installazione, sono il modo per confermare che il file sia quello pubblicato.
 
 ## Aggiorna {#update}
 

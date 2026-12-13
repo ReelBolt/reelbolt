@@ -62,7 +62,7 @@ internal static class GoldenParityTooling
         string? pathVariable = Environment.GetEnvironmentVariable("PATH");
         if (!string.IsNullOrEmpty(pathVariable))
         {
-            foreach (string directory in pathVariable.Split(Path.PathSeparator))
+            foreach (string directory in pathVariable.Split(Path.PathSeparator).Select(d => d.Trim().Trim('"')))
             {
                 if (string.IsNullOrWhiteSpace(directory))
                 {
@@ -75,7 +75,7 @@ internal static class GoldenParityTooling
                     string fullPath = Path.Combine(directory, candidate);
                     if (File.Exists(fullPath))
                     {
-                        return fullPath;
+                        return Path.GetFullPath(fullPath);
                     }
                 }
             }
@@ -96,12 +96,12 @@ internal static class GoldenParityTooling
     /// </remarks>
     public static FfmpegVideoToolRunner CreateRunner(string ffmpegPath, string ffprobePath) =>
         new(
-            Options.Create(new VideoEditingOptions
+            new VideoEditingOptions
             {
                 FfmpegPath = ffmpegPath,
                 FfprobePath = ffprobePath,
                 MaxConcurrentJobs = 1
-            }),
+            },
             NullLogger<FfmpegVideoToolRunner>.Instance);
 
     /// <summary>
@@ -199,11 +199,6 @@ internal static class GoldenParityTooling
 
     private static IEnumerable<string> CandidateFileNames(string executableName)
     {
-        yield return executableName;
-
-        if (OperatingSystem.IsWindows())
-        {
-            yield return executableName + ".exe";
-        }
+        yield return OperatingSystem.IsWindows() ? executableName + ".exe" : executableName;
     }
 }

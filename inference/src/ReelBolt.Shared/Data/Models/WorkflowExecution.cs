@@ -60,7 +60,7 @@ public class WorkflowExecution
 
     /// <summary>
     /// The output shape chosen when this run was started, overriding <c>OutputFormat</c> on every
-    /// <c>VideoCompile</c> step of the run. Null means no override (<see cref="RunOutputFormat.Original"/>
+    /// the render plan step of the run. Null means no override (<see cref="RunOutputFormat.Original"/>
     /// is normalized to null). See docs/editing-styles.md "Quick format switch".
     /// </summary>
     public RunOutputFormat? OutputFormatOverride { get; set; }
@@ -145,14 +145,14 @@ public class WorkflowExecution
     public string? AgentSnapshotJson { get; set; }
 
     /// <summary>
-    /// Which renderer made this run's film: <c>run_timeline</c> (the new engine) or <c>video_compile</c> (the previous one).
+    /// Which renderer made this run's film: <c>run_timeline</c> (the new engine) or the previous renderer's code.
     /// Written once, when the engine takes the run's snapshot, and kept by Retry and Resume. Null while nothing has decided it
     /// (a hidden system run, or a run from before snapshots recorded it). Engine migration <c>AddExecutionRenderer</c>.
     /// </summary>
     public string? Renderer { get; set; }
 
     /// <summary>
-    /// For a <see cref="Renderer"/> of <c>video_compile</c>, the stable code naming why the previous renderer was used
+    /// For a <see cref="Renderer"/> of the previous renderer's code, the stable code naming why the previous renderer was used
     /// (<see cref="ReelBolt.Shared.Workflows.Apps.NewEngine.PreviousRendererReasons"/>); null when the run converted or the switch
     /// was off. Engine migration <c>AddExecutionRenderer</c>.
     /// </summary>

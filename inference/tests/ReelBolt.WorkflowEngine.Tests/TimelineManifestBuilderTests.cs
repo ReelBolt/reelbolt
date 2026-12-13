@@ -69,7 +69,7 @@ public class TimelineManifestBuilderTests
             new VideoAnalysisSourceInfo(1, "scratch/still-1.mp4", media, StepResultId: render),
             new VideoAnalysisSourceInfo(2, "sources/old.mp4", media)
         ]);
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>();
+        var spans = new List<ResolvedSpan>();
 
         var manifest = TimelineManifestBuilder.Build(
             Guid.NewGuid(), Guid.NewGuid(), artifact, spans,
@@ -95,7 +95,7 @@ public class TimelineManifestBuilderTests
         var executionId = Guid.NewGuid();
         var artifact = CreateMinimalArtifact();
 
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>();
+        var spans = new List<ResolvedSpan>();
         var timeline = OutputTimeline.Build(spans, Array.Empty<SeamPlan>());
 
         // Act
@@ -166,7 +166,7 @@ public class TimelineManifestBuilderTests
 
         var artifact = CreateMinimalArtifact(durationSec: 120.0, shots: shots, lookGroups: lookGroups);
 
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             new(RequestedStart: 0.0, RequestedEnd: 5.0, SnappedStart: 0.0, SnappedEnd: 5.0, StartFrame: 0, EndFrame: 150, SourceIndex: 0, OriginKeepFromIds: new[] { "shot-1" }),
             new(RequestedStart: 10.0, RequestedEnd: 15.0, SnappedStart: 10.0, SnappedEnd: 15.0, StartFrame: 300, EndFrame: 450, SourceIndex: 0, OriginKeepFromIds: new[] { "shot-2" }),
@@ -252,7 +252,7 @@ public class TimelineManifestBuilderTests
         // Arrange
         var artifact = CreateMinimalArtifact(durationSec: 120.0);
 
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             // Duplicate where only the SECOND entry carries a reason -> the later one must win.
             new(RequestedStart: 0.0, RequestedEnd: 5.0, SnappedStart: 0.0, SnappedEnd: 5.0, StartFrame: 0, EndFrame: 150, SourceIndex: 0, OriginKeepFromIds: new[] { "shot-1" }),
@@ -313,7 +313,7 @@ public class TimelineManifestBuilderTests
         // Arrange
         var artifact = CreateMinimalArtifact(durationSec: 120.0);
 
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             new(RequestedStart: 0.0, RequestedEnd: 5.0, SnappedStart: 0.0, SnappedEnd: 5.0, StartFrame: 0, EndFrame: 150, SourceIndex: 0, OriginKeepFromIds: new[] { "shot-1" }),
             new(RequestedStart: 10.0, RequestedEnd: 15.0, SnappedStart: 10.0, SnappedEnd: 15.0, StartFrame: 300, EndFrame: 450, SourceIndex: 0, OriginKeepFromIds: new[] { string.Empty }),
@@ -368,7 +368,7 @@ public class TimelineManifestBuilderTests
         // Arrange
         var artifact = CreateMinimalArtifact(durationSec: 120.0);
 
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             new(RequestedStart: 0.0, RequestedEnd: 5.0, SnappedStart: 0.0, SnappedEnd: 5.0, StartFrame: 0, EndFrame: 150, SourceIndex: 0, OriginKeepFromIds: new[] { "shot-1" }),
             new(RequestedStart: 10.0, RequestedEnd: 15.0, SnappedStart: 10.0, SnappedEnd: 15.0, StartFrame: 300, EndFrame: 450, SourceIndex: 0, OriginKeepFromIds: new[] { "shot-2" }),
@@ -424,7 +424,7 @@ public class TimelineManifestBuilderTests
 
         var artifact = CreateMinimalArtifact(durationSec: 100.0, sources: sources);
 
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             new(0, 5, 0, 5, 0, 300, 0),
             new(10, 15, 10, 15, 240, 360, 1),
@@ -514,7 +514,7 @@ public class TimelineManifestBuilderTests
             segments: segments,
             insertRegions: insertRegions);
 
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             new(0.0, 10.0, 0.0, 10.0, 0, 300, 0),
         };
@@ -789,7 +789,7 @@ public class TimelineManifestBuilderTests
             OfferedIds: Array.Empty<string>(),
             Provenance: new VideoAnalysisProvenance(VideoTranscriptionMode.Off, false, false));
 
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             new(0.0, 5.0, 0.0, 5.0, 0, 150, 0),
         };
@@ -822,7 +822,7 @@ public class TimelineManifestBuilderTests
     {
         // Arrange
         var artifact = CreateMinimalArtifact();
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             new(0.0, 10.0, 0.0, 10.0, 0, 300, 0),
         };
@@ -870,7 +870,7 @@ public class TimelineManifestBuilderTests
     {
         // Arrange
         var artifact = CreateMinimalArtifact();
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             new(0.0, 5.0, 0.0, 5.0, 0, 150, 0),
         };
@@ -934,7 +934,7 @@ public class TimelineManifestBuilderTests
     public void Build_CarriesTheCompiledMeshMatteAndReflectionsOnTheInsertItem()
     {
         var artifact = CreateMinimalArtifact();
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>();
+        var spans = new List<ResolvedSpan>();
         InsertMeshPlan mesh = new(2, 2,
         [
             new InsertMeshFrame(0, PixelGrid(0)),
@@ -982,7 +982,7 @@ public class TimelineManifestBuilderTests
     public void Build_WithNoInserts_AddsNoInsertsTrack()
     {
         var artifact = CreateMinimalArtifact();
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             new(0.0, 10.0, 0.0, 10.0, 0, 300, 0),
         };
@@ -999,7 +999,7 @@ public class TimelineManifestBuilderTests
     public void Build_WithOnlyPlateGuards_AddsNoInsertsTrack()
     {
         var artifact = CreateMinimalArtifact();
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             new(0.0, 10.0, 0.0, 10.0, 0, 300, 0),
         };

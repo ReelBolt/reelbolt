@@ -70,6 +70,7 @@ services:
       OpenBeta__Enabled: ${OPEN_BETA_ENABLED:-false}
       OpenBeta__ComputeSecondsPerDay: ${OPEN_BETA_COMPUTE_SECONDS_PER_DAY:-7200}
       OpenBeta__UploadBytesPerDay: ${OPEN_BETA_UPLOAD_BYTES_PER_DAY:-5368709120}
+      WorkflowEngine__Guardrails__Screener__MaxModelCallsPerOrganizationPerDay: ${GUARDRAIL_SCREENER_MAX_CALLS_PER_ORG_PER_DAY:-0}
       Providers__PlatformServesCustomers: ${PLATFORM_PROVIDERS_FOR_CUSTOMERS:-true}
       Providers__PlatformOrgAllowlist: ${PLATFORM_PROVIDER_ORG_ALLOWLIST:-}
       # ── Observability (blank endpoint = nothing exported).

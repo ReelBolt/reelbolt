@@ -59,7 +59,6 @@ function step(id: string, stepType: StepType, label: string): StepData {
     parallelAgentIds: [],
     extractConfig: null,
     videoAnalyzeConfig: null,
-    videoCompileConfig: null,
     thumbnailGenerateConfig: null,
     videoGenerateConfig: null,
     voiceoverConfig: null,

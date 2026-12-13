@@ -93,8 +93,8 @@ func TestAnOfferCarriesTheDisplayNames(t *testing.T) {
 	r := qg.newQueueRunner(t, testOrgA)
 	view := qg.createJob(t, map[string]any{
 		"orgId": testOrgA, "executionId": testExecA, "stepId": testStepID,
-		"jobType": protocol.JobVideoCompile, "target": targetOrgRunner,
-		"purpose": "video.compile",
+		"jobType": protocol.JobMediaProcess, "target": targetOrgRunner,
+		"purpose": "media.process",
 		"spec":    map[string]any{"executionId": testExecA, "stepId": testStepID, "mode": "Reencode"},
 	})
 	ws, _ := qg.handshake(t, r)

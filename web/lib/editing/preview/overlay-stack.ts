@@ -21,7 +21,7 @@ export interface OverlayRun {
 
 /** True for every layer the 2D overlay raster draws (everything but a media clip and an adjustment clip, which the compositor applies to the picture below). */
 export function isOverlayLayer(layer: ActiveLayer): boolean {
-  return layer.item.type !== 'mediaClip' && layer.item.type !== 'adjustmentClip' && !(layer.item.type === 'insertClip' && layer.item.assetRef);
+  return layer.item.type !== 'mediaClip' && layer.item.type !== 'adjustmentClip' && !(layer.item.type === 'insertClip' && (layer.item.assetRef || layer.item.contentFill));
 }
 
 /**

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Synthetic fixtures for VideoCompileMediaOverlayRealFfmpegTests (ticket T-012).
+# Synthetic fixtures for RenderPlanMediaOverlayRealFfmpegTests (ticket T-012).
 # Deterministic and offline: ffmpeg only, no network, no customer media, no fonts.
 # Re-running this script rewrites the two committed files.
 set -euo pipefail

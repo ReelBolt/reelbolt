@@ -12,24 +12,6 @@ public enum RunBriefVoiceMode
     Narrated
 }
 
-/// <summary>What a group of source files is for. <b>APPEND ONLY</b> - persisted by name.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<RunBriefFileRole>))]
-public enum RunBriefFileRole
-{
-    Video,
-    Code,
-    Music,
-    Sfx,
-    Image,
-    Document,
-
-    /// <summary>What goes on a tracked screen (green-screen app): one picture or video. Appended.</summary>
-    InsertContent,
-
-    /// <summary>Pictures or videos to show over the film (transitional overlay): at most four. Appended.</summary>
-    Overlay
-}
-
 /// <summary>The brief's voice choice: <see cref="Mode"/> plus, when narrated, which voice (at most one id).</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RunBriefVoice(
@@ -132,15 +114,25 @@ public sealed record StoredRunBrief(
     /// </summary>
     string? AllowMediaEgressBy = null,
     /// <summary>How busy the dynamic edit is (calm, medium, fast); overrides the style's dynamics. Appended.</summary>
-    string? Pace = null)
+    string? Pace = null,
+    /// <summary>
+    /// The timeline revision and frames the run start pinned for each TimelineRange source of a VideoAnalyze step
+    /// (docs/design/apps-on-timeline.md). The snapshot applies them onto its copy of the steps; the saved workflow is never
+    /// written, and Retry and Resume read them from here. Appended; absent is byte-identical.
+    /// </summary>
+    IReadOnlyList<TimelinePin>? TimelinePins = null)
 {
     /// <summary>True when no stored field is set (nothing worth a column value).</summary>
     [JsonIgnore]
     public bool IsEmpty =>
         Language is null && SourceLanguage is null && LengthSec is null && DesignSystem is null
         && Voice is null && (SourceFiles is null || SourceFiles.Count == 0)
-        && OverlayCardAudio is null && Avatar?.AvatarId is null && (Inputs is null || Inputs.Count == 0) && Pace is null;
+        && OverlayCardAudio is null && Avatar?.AvatarId is null && (Inputs is null || Inputs.Count == 0) && Pace is null
+        && (TimelinePins is null || TimelinePins.Count == 0);
 }
+
+/// <summary>One pinned TimelineRange source: where it sits (step order, index among the step's sources) and what it was pinned to.</summary>
+public sealed record TimelinePin(int StepOrder, int SourceIndex, Guid TimelineId, int Revision, long InFrame, long OutFrame);
 
 /// <summary>The one JSON shape a run brief is stored and echoed in.</summary>
 public static class RunBriefJson

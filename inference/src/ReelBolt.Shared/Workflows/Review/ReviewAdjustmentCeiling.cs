@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Workflows.ChangeRequests;
 using ReelBolt.Shared.Workflows.Replay;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Shared.Workflows.Review;
 
@@ -55,7 +56,7 @@ public static class ReviewAdjustmentCeiling
 
     /// <summary>True when a review may change <paramref name="step"/> (an allowlisted setting, or a change request).</summary>
     public static bool Changeable(WorkflowStep step, AgentType? agent) =>
-        ReviewAdjustableSettings.For(step.StepType).Count > 0 || StepChangeCapabilities.For(step.StepType, agent).Supported;
+        ReviewAdjustableSettings.For(step).Count > 0 || StepChangeCapabilities.For(step.StepType, agent).Supported;
 
     /// <summary>True when the ReviewLoop step's config turns adjustments on (absent or unreadable = off).</summary>
     public static bool AllowsAdjustments(WorkflowStep step)

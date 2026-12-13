@@ -12,6 +12,7 @@ using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.Apps;
 using ReelBolt.WorkflowEngine.Tests.AppInputs;
 using Xunit;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
@@ -29,16 +30,16 @@ public class NewEngineRecipeEditionsTests
 
     private static StoredRunBrief Brief(params (string Id, string Raw)[] inputs) => new() { Inputs = AppInputsTestKit.Values(inputs) };
 
-    private static NewEngine.StartRefusal? Start(string key, bool enabled, params (string Id, string Raw)[] inputs) =>
-        Start(Recipe(key).Steps, key, enabled, inputs);
+    private static NewEngine.StartRefusal? Start(string key, params (string Id, string Raw)[] inputs) =>
+        Start(Recipe(key).Steps, key, inputs);
 
-    private static NewEngine.StartRefusal? Start(List<WorkflowStep> steps, string key, bool enabled, params (string Id, string Raw)[] inputs)
+    private static NewEngine.StartRefusal? Start(List<WorkflowStep> steps, string key, params (string Id, string Raw)[] inputs)
     {
         AppManifest manifest = Recipe(key).Manifest;
         StoredRunBrief brief = Brief(inputs);
         IReadOnlyList<WorkflowStep> bound = NewEngine.BoundCopy(steps, manifest, brief);
         RunSettingContext context = new(null, brief) { ReachableStepOrders = NewEngine.ReachableStepOrders(manifest, bound, brief) };
-        return NewEngine.CheckStart(enabled, false, key, bound, context);
+        return NewEngine.CheckStart(false, key, bound, context);
     }
 
     private static List<WorkflowStep> Walk(List<WorkflowStep> steps, AppManifest manifest, params (string Id, string Raw)[] inputs)
@@ -72,8 +73,8 @@ public class NewEngineRecipeEditionsTests
     }
 
     [Theory]
-    [InlineData(VideoAppTemplates.EditMyVideoKey, VideoAppTemplates.EditMyVideoTimelineKey, 2)]
-    [InlineData(VideoAppTemplates.EffectsOnAClipKey, VideoAppTemplates.EffectsOnAClipTimelineKey, 3)]
+    [InlineData(VideoAppTemplates.EditMyVideoKey, VideoAppTemplates.EditMyVideoKey, 2)]
+    [InlineData(VideoAppTemplates.EffectsOnAClipKey, VideoAppTemplates.EffectsOnAClipKey, 3)]
     public void The_recipe_is_covered_and_applying_it_puts_one_render_directly_after_each_compile(string key, string editionKey, int renders)
     {
         NewEngine.CoveredKeys.Should().Contain(key);
@@ -82,36 +83,39 @@ public class NewEngineRecipeEditionsTests
 
         NewEngine.Assessment assessment = NewEngine.Assess(key, run);
 
-        assessment.Supported.Should().BeTrue("the real step list has a shape one render per compile can serve");
+        assessment.UnreadableConfig.Should().BeFalse("the real step list has a shape one render per compile can serve");
         assessment.EditionKey.Should().Be(editionKey);
         NewEngine.Apply(assessment, run, Guid.NewGuid()).Should().BeTrue();
-        int compiles = run.Count(s => s.StepType == StepType.VideoCompile);
+        int compiles = run.Count(RenderPlanStep.Is);
         run.Should().HaveCount(before + renders + compiles, "one render after each compile and one resolve step before it");
+        run.Should().NotContain(s => s.StepType == StepType.VideoCompile);
         run.Count(s => s.StepType == StepType.TimelineRender).Should().Be(renders);
-        run.Count(s => s.StepType == StepType.ResolveRunTimeline).Should().Be(compiles);
+        run.Count(RenderPlanStep.IsCutOnly).Should().Be(compiles);
         for (int i = 0; i < run.Count; i++)
         {
-            if (run[i].StepType == StepType.VideoCompile)
+            if (RenderPlanStep.Is(run[i]))
             {
                 run[i + 1].StepType.Should().Be(StepType.TimelineRender);
-                run[i - 1].StepType.Should().Be(StepType.ResolveRunTimeline, "the cut is resolved before the compile it stands in for");
-                JsonNode.Parse(run[i].VideoCompileConfigJson!)!["shadowOnly"]!.GetValue<bool>().Should().BeTrue();
+                RenderPlanStep.IsCutOnly(run[i - 1]).Should().BeTrue("the cut is resolved before the compile it stands in for");
+                JsonNode.Parse(run[i].PlanConfigJson!)!["shadowOnly"]!.GetValue<bool>().Should().BeTrue();
             }
         }
 
-        WorkflowTemplateCatalog.GetByKey(key)!.Steps.Should().OnlyContain(s => s.StepType != StepType.TimelineRender, "the catalogue recipe is never edited");
+        RecipeSteps.LegacyByKey(key)!.Steps.Should().OnlyContain(s => s.StepType != StepType.TimelineRender, "the catalogue recipe is never edited");
     }
 
     [Fact]
-    public void A_lite_run_that_could_fall_through_into_the_full_compile_is_not_a_shape_one_render_per_compile_can_serve()
+    public void A_lite_run_that_could_fall_through_into_the_full_compile_converts_with_a_scoped_render_for_each_compile()
     {
         List<WorkflowStep> steps = RecipeSteps.Of(VideoAppTemplates.EditMyVideoKey);
         steps.First(s => s.StepType == StepType.Conditional && s.TrueBranchStepOrder == "end").TrueBranchStepOrder = null;
 
         NewEngine.Assessment assessment = NewEngine.Assess(VideoAppTemplates.EditMyVideoKey, steps);
 
-        assessment.Supported.Should().BeFalse();
-        assessment.UncoveredStep.Should().Be(StepType.VideoCompile);
+        assessment.UnreadableConfig.Should().BeFalse();
+        NewEngine.Apply(assessment, steps, Guid.NewGuid()).Should().BeTrue();
+        steps.Where(s => s.StepType == StepType.TimelineRender).Should().HaveCount(2)
+            .And.OnlyContain(s => s.TimelineRenderConfigJson!.Contains("scopeStepIds"));
     }
 
     [Theory]
@@ -124,7 +128,7 @@ public class NewEngineRecipeEditionsTests
 
         List<WorkflowStep> path = Walk(steps, manifest, (input, raw));
 
-        List<WorkflowStep> compile = [.. path.Where(s => s.StepType == StepType.VideoCompile)];
+        List<WorkflowStep> compile = [.. path.Where(RenderPlanStep.Is)];
         compile.Should().HaveCount(compiles);
         compile[0].Label.Should().Be(label);
         path.Where(s => s.StepType == StepType.TimelineRender).Should().ContainSingle()
@@ -141,9 +145,9 @@ public class NewEngineRecipeEditionsTests
 
         List<WorkflowStep> path = Walk(steps, manifest, ("quickMode", quickMode));
 
-        int compile = path.FindIndex(s => s.StepType == StepType.VideoCompile);
+        int compile = path.FindIndex(RenderPlanStep.Is);
         compile.Should().BeGreaterThan(0, "the branch reaches the compile");
-        path[compile - 1].StepType.Should().Be(StepType.ResolveRunTimeline,
+        RenderPlanStep.IsCutOnly(path[compile - 1]).Should().BeTrue(
             "a branch that names a compile lands on the resolve inserted before it, so the cut runs first");
     }
 
@@ -180,7 +184,7 @@ public class NewEngineRecipeEditionsTests
 
         List<WorkflowStep> path = Walk(steps, manifest, extraId.Length == 0 ? [("effect", $"\"{effect}\"")] : [("effect", $"\"{effect}\""), (extraId, extraRaw)]);
 
-        List<WorkflowStep> compile = [.. path.Where(s => s.StepType == StepType.VideoCompile)];
+        List<WorkflowStep> compile = [.. path.Where(RenderPlanStep.Is)];
         compile.Select(s => s.Label).Should().Equal([label]);
         path.Where(s => s.StepType == StepType.TimelineRender).Should().ContainSingle()
             .Which.StepOrder.Should().Be(compile[0].StepOrder + 1);
@@ -191,8 +195,7 @@ public class NewEngineRecipeEditionsTests
     [InlineData("false")]
     public void Edit_my_video_starts_in_both_modes_now_that_its_room_is_a_decision_source(string quickMode)
     {
-        Start(VideoAppTemplates.EditMyVideoKey, true, ("quickMode", quickMode)).Should().BeNull();
-        Start(VideoAppTemplates.EditMyVideoKey, false, ("quickMode", quickMode)).Should().BeNull("with the switch off nothing is judged");
+        Start(VideoAppTemplates.EditMyVideoKey, ("quickMode", quickMode)).Should().BeNull();
     }
 
     [Fact]
@@ -227,8 +230,8 @@ public class NewEngineRecipeEditionsTests
 
         List<WorkflowStep> room = RecipeSteps.Of(VideoAppTemplates.EditMyVideoKey);
         foreach (WorkflowStep compile in room.Where(s => s.StepType == StepType.VideoCompile))
-            compile.VideoCompileConfigJson = room.First(s => s.StepType == StepType.VideoCompile).VideoCompileConfigJson;
-        NewEngine.CheckStart(true, false, VideoAppTemplates.EditMyVideoKey, room, new RunSettingContext(null, null)).Should().BeNull();
+            compile.PlanConfigJson = room.First(s => s.StepType == StepType.VideoCompile).PlanConfigJson;
+        NewEngine.CheckStart(false, VideoAppTemplates.EditMyVideoKey, room, new RunSettingContext(null, null)).Should().BeNull();
     }
 
     [Fact]
@@ -236,37 +239,35 @@ public class NewEngineRecipeEditionsTests
     {
         List<WorkflowStep> steps = RecipeSteps.Of(VideoAppTemplates.LanguagesKey);
         List<WorkflowStep> compiles = [.. steps.Where(s => s.StepType == StepType.VideoCompile)];
-        compiles[1].VideoCompileConfigJson = """{"version":1,"regionEffects":[{"target":"x","effect":"Blur"}]}""";
+        compiles[1].PlanConfigJson = """{"version":1,"regionEffects":[{"target":"x","effect":"Blur"}]}""";
 
-        NewEngine.RenderTimeRefusal(steps, new HashSet<Guid> { compiles[0].Id }).Should().BeNull();
-        NewEngine.RenderTimeRefusal(steps, new HashSet<Guid> { compiles[1].Id }).Should().BeNull();
-        NewEngine.RenderTimeRefusal(steps, null).Should().BeNull();
+        NewEngine.CheckStart(false, VideoAppTemplates.LanguagesKey, steps, new RunSettingContext(null, null)).Should().BeNull();
     }
 
     [Fact]
     public void The_follow_and_blur_branches_are_not_refused_because_they_are_on_the_run_timeline()
     {
-        NewEngine.StartRefusal? follow = Start(VideoAppTemplates.EffectsOnAClipKey, true, ("effect", "\"follow\""), ("followTarget", "\"the dancer\""));
+        NewEngine.StartRefusal? follow = Start(VideoAppTemplates.EffectsOnAClipKey, ("effect", "\"follow\""), ("followTarget", "\"the dancer\""));
         follow.Should().BeNull();
-        NewEngine.StartRefusal? blur = Start(VideoAppTemplates.EffectsOnAClipKey, true, ("effect", "\"blur\""), ("hideTarget", "\"the plate\""));
+        NewEngine.StartRefusal? blur = Start(VideoAppTemplates.EffectsOnAClipKey, ("effect", "\"blur\""), ("hideTarget", "\"the plate\""));
         blur.Should().BeNull();
     }
 
     [Fact]
     public void The_screen_branch_of_effects_on_a_clip_starts_on_the_new_engine()
     {
-        Start(VideoAppTemplates.EffectsOnAClipKey, true, ("effect", "\"screen\"")).Should().BeNull();
+        Start(VideoAppTemplates.EffectsOnAClipKey, ("effect", "\"screen\"")).Should().BeNull();
     }
 
     [Fact]
     public void A_screen_insert_whose_content_is_an_earlier_steps_output_starts_on_the_new_engine()
     {
         List<WorkflowStep> steps = Recipe(VideoAppTemplates.EffectsOnAClipKey).Steps;
-        WorkflowStep compile = steps.Single(s => s.StepType == StepType.VideoCompile && s.VideoCompileConfigJson.Contains("\"enableInserts\":true", StringComparison.Ordinal));
-        compile.VideoCompileConfigJson =
+        WorkflowStep compile = steps.Single(s => s.StepType == StepType.VideoCompile && s.PlanConfigJson.Contains("\"enableInserts\":true", StringComparison.Ordinal));
+        compile.PlanConfigJson =
             """{"version":1,"decision":{"from":"Step","stepOrder":2},"analysisStepOrder":2,"keepWholeSources":true,"mode":"Reencode","enableInserts":true,"insertContentRef":{"from":"Step","stepOrder":2}}""";
 
-        Start(steps, VideoAppTemplates.EffectsOnAClipKey, true, ("effect", "\"screen\"")).Should().BeNull();
+        Start(steps, VideoAppTemplates.EffectsOnAClipKey, ("effect", "\"screen\"")).Should().BeNull();
     }
 
     [Fact]
@@ -275,10 +276,9 @@ public class NewEngineRecipeEditionsTests
         (List<WorkflowStep> steps, AppManifest manifest) = Recipe(VideoAppTemplates.EditMyVideoKey);
         WorkflowStep lite = steps.Single(s => s.StepType == StepType.VideoCompile && s.StepOrder < 8);
         WorkflowStep full = steps.Last(s => s.StepType == StepType.VideoCompile);
-        full.VideoCompileConfigJson = lite.VideoCompileConfigJson;
+        full.PlanConfigJson = lite.PlanConfigJson;
 
-        Start(steps, VideoAppTemplates.EditMyVideoKey, true, ("quickMode", "false"), ("colourLook", "\"natural\"")).Should().BeNull();
-        Start(steps, VideoAppTemplates.EditMyVideoKey, false, ("quickMode", "false"), ("colourLook", "\"natural\"")).Should().BeNull();
+        Start(steps, VideoAppTemplates.EditMyVideoKey, ("quickMode", "false"), ("colourLook", "\"natural\"")).Should().BeNull();
     }
 
     [Theory]
@@ -289,30 +289,29 @@ public class NewEngineRecipeEditionsTests
         List<WorkflowStep> steps = RecipeSteps.Of(key);
         foreach (WorkflowStep compile in steps.Where(s => s.StepType == StepType.VideoCompile))
         {
-            JsonObject config = JsonNode.Parse(compile.VideoCompileConfigJson ?? "{}")!.AsObject();
+            JsonObject config = JsonNode.Parse(compile.PlanConfigJson ?? "{}")!.AsObject();
             config["regionEffects"] = JsonNode.Parse("""[{"target":"the plate","effect":"Blur"}]""");
-            compile.VideoCompileConfigJson = config.ToJsonString();
+            compile.PlanConfigJson = config.ToJsonString();
         }
 
         if (!steps.Any(s => s.StepType == StepType.VideoCompile))
             return;
-        NewEngine.CheckStart(true, false, key, steps, new RunSettingContext(null, null)).Should().BeNull();
-        NewEngine.CheckStart(false, false, key, steps, new RunSettingContext(null, null)).Should().BeNull();
+        NewEngine.CheckStart(false, key, steps, new RunSettingContext(null, null)).Should().BeNull();
     }
 
-    [Fact]
-    public void Region_effects_became_a_parity_member_of_the_inventory()
-    {
-        VideoCompileParityInventory.Entries["RegionEffects"].Status.Should().Be(ParityStatus.Parity);
-    }
 
     [Fact]
     public void A_model_decided_conditional_takes_both_branches_whatever_its_expression_says()
     {
         List<WorkflowStep> steps = RecipeSteps.Of(VideoAppTemplates.EditMyVideoKey);
-        NewEngine.Assess(VideoAppTemplates.EditMyVideoKey, steps).Supported.Should().BeTrue();
+        NewEngine.Assess(VideoAppTemplates.EditMyVideoKey, steps).UnreadableConfig.Should().BeFalse();
         steps.Single(s => s.Label == "Lite mode?").ConditionalConfigJson = """{"mode":"Decision"}""";
 
-        NewEngine.Assess(VideoAppTemplates.EditMyVideoKey, steps).Supported.Should().BeFalse("the model may send a rerun into either compile");
+        NewEngine.Assessment assessment = NewEngine.Assess(VideoAppTemplates.EditMyVideoKey, steps);
+
+        assessment.UnreadableConfig.Should().BeFalse("the model may send a rerun into either compile, and each films through its own scoped render");
+        NewEngine.Apply(assessment, steps, Guid.NewGuid()).Should().BeTrue();
+        steps.Where(s => s.StepType == StepType.TimelineRender).Should().OnlyContain(s => s.TimelineRenderConfigJson!.Contains("scopeStepIds"));
     }
+
 }

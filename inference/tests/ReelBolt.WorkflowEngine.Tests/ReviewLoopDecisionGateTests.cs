@@ -37,7 +37,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 public class ReviewLoopDecisionGateTests
 {
     /// <summary>
-    /// A realistic <c>VideoCompile</c> step output — the step a video-editing ReviewLoop follows —
+    /// A realistic the render plan step output — the step a video-editing ReviewLoop follows —
     /// carrying the deterministic facts <c>VideoReviewAgent</c>'s prompt consumes, plus the raw
     /// fields the projection must NOT forward.
     /// </summary>
@@ -58,7 +58,7 @@ public class ReviewLoopDecisionGateTests
 
     /// <summary>
     /// The compile node for narration that was DECLARED and NOT APPLIED — shape S1, the
-    /// all-lines-lost arm <c>VideoCompileStepExecutor.Finish()</c> emits when
+    /// all-lines-lost arm <c>RunTimelinePlanner.Finish()</c> emits when
     /// <c>declaredLineCount &gt; 0 &amp;&amp; resolved.Count == 0 &amp;&amp; !amixUnavailable</c>
     /// (<c>reason: "all_lines_unavailable"</c>, <c>lineCount</c> the DECLARED count). Carries the
     /// deterministic facts too, so it exercises the early stop's real state projection rather than
@@ -163,7 +163,7 @@ public class ReviewLoopDecisionGateTests
             Step = step,
             AllSteps = [loopTarget, step],
             AccumulatedOutput = accumulatedOutput,
-            StepOutputHistory = [new StepOutputHistoryEntry(2, "VideoCompile", accumulatedOutput)],
+            StepOutputHistory = [new StepOutputHistoryEntry(2, nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), accumulatedOutput)],
             CurrentStepIndex = 1,
             IterationCount = iterationCount,
             CorrelationId = "test",

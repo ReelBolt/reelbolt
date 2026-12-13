@@ -34,23 +34,7 @@ public class TargetLengthPlannerTests
         TargetLengthPlanner.Plan([6.0, 5.0, 2.0], [4.5, 0, 0], 6).Should().Equal(4.5, 1.0, 2.0);
     }
 
-    [Fact]
-    public async Task The_compile_trims_a_long_cut_to_the_target_and_reports_it()
-    {
-        // s0 [0,2.5) · s2 [3.5,6.5) · s4 [7.5,11): 9 s kept against a 6 s target. The last span is
-        // kept whole; s0 and s2 share the 2.5 s to lose under one ceiling of 1.25 s.
-        var fixture = new ReelCompileFixture(ReelCompileFixture.ShotsArtifact(2.5, 1.0, 3.0, 1.0, 3.5));
-        fixture.Config = c => c with { TargetDurationSec = 6, PrePaddingMs = 0, PostPaddingMs = 0 };
 
-        StepExecutionResult result = await fixture.RunAsync(ReelCompileFixture.DecisionJson("s0", "s2", "s4"));
-
-        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
-        fixture.FilterGraph.Should().StartWith("[0:v]fps=30/1:start_time=0,tpad=stop=-1:stop_mode=clone,trim=end=11.066667,select='gte(t,0)*lt(t,1.2666666666666666)+gte(t,3.5)*lt(t,4.766666666666667)+gte(t,7.5)*lt(t,11)'", "cuts snap to whole frames at 30 fps");
-        JsonObject length = fixture.Output!["length"]!.AsObject();
-        length["met"]!.GetValue<bool>().Should().BeTrue();
-        length["fitted"]!["trimmedSec"]!.GetValue<double>().Should().BeApproximately(3.0, 1e-6);
-        length["fitted"]!["trimmedSpans"]!.GetValue<int>().Should().Be(2);
-    }
 }
 
 public class NarrationToleranceTests
@@ -122,13 +106,13 @@ public class EditorTransitionTests
     [Fact]
     public void The_planner_takes_the_editors_choice_for_the_span_after_the_seam()
     {
-        var spans = new List<ReelBolt.WorkflowEngine.Execution.StepExecutors.VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             new(0, 3, 0, 3, 0, 90, 0, ["s0"]),
             new(5, 8, 5, 8, 150, 240, 0, ["s2"]),
             new(10, 13, 10, 13, 300, 390, 0, ["s4"]),
         };
-        var config = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with { TransitionPolicy = VideoTransitionPolicy.Editor };
+        var config = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with { TransitionPolicy = VideoTransitionPolicy.Editor };
         var choices = new List<EditorTransitionCatalog.Choice?>
         {
             null,
@@ -206,28 +190,5 @@ public class CaptionOverDesignedTextTests
 
 public class NarrationCarryAnchorTests
 {
-    [Fact]
-    public async Task A_line_may_not_carry_over_the_shot_the_next_line_was_written_for_even_when_that_line_is_pushed_back()
-    {
-        // s0 [0,2.5) · s2 [3.5,6.5) · s4 [7.5,11) kept: output placements [0,2.5) [2.5,5.5) [5.5,9).
-        // vo0 (anchored to s0) speaks 7 s; vo1 is anchored to s2 but pushed back to 7.0 (inside the
-        // third shot) so the two do not overlap. vo1's audio starting in the third shot must not let
-        // vo0 claim the second one, which is the picture vo1 was written for.
-        var fixture = new ReelCompileFixture(ReelCompileFixture.ShotsArtifact(2.5, 1.0, 3.0, 1.0, 3.5));
-        fixture.Voiceover = ReelCompileFixture.VoiceoverJson(("vo0", 0, 7.0, "s0", "Una."), ("vo1", 7.0, 1.0, "s2", "Due."));
-        fixture.Config = c => c with
-        {
-            EnableVoiceover = true,
-            VoiceoverStepOrder = VideoCompileReelFeatureTests.VoiceoverStepOrder,
-            PrePaddingMs = 0,
-            PostPaddingMs = 0
-        };
 
-        StepExecutionResult result = await fixture.RunAsync(ReelCompileFixture.DecisionJson("s0", "s2", "s4"));
-
-        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
-        JsonObject vo0 = fixture.Edl!["voiceover"]!["lines"]!.AsArray().OfType<JsonObject>().Single(l => l["lineId"]!.GetValue<string>() == "vo0");
-        vo0["windowEndSec"]!.GetValue<double>().Should().BeApproximately(2.5, 1e-9, "the next shot belongs to vo1");
-        vo0["fits"]!.GetValue<bool>().Should().BeFalse();
-    }
 }

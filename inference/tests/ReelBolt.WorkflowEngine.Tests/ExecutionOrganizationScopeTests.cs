@@ -20,7 +20,7 @@ using Xunit;
 namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
-/// A9a: provider resolution is organization-scoped, and several callers (VideoAnalyze, VideoCompile,
+/// A9a: provider resolution is organization-scoped, and several callers (VideoAnalyze, the render plan,
 /// Voiceover, VideoGenerate, the decision gate, the context selector, the guardrail screeners)
 /// resolve providers outside any agent scope. The only thing that gives them the execution's
 /// organization is the OUTER scope <c>WorkflowExecutorService</c> opens for the whole run, so every
@@ -72,7 +72,6 @@ public class ExecutionOrganizationScopeTests
     {
         Guid organizationId = Guid.NewGuid();
         Guid projectId = Guid.NewGuid();
-        Guid executionId = Guid.NewGuid();
 
         DbContextOptions<WorkflowEngineDbContext> options = new DbContextOptionsBuilder<WorkflowEngineDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -87,40 +86,41 @@ public class ExecutionOrganizationScopeTests
         services.AddSingleton<IWorkflowExecutionContextAccessor>(contextAccessor);
         IServiceScopeFactory scopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
 
-        // One step per step type: a new StepType added without an executor observing the scope is
-        // caught here, because the workflow reaches it through the same dispatch.
-        StepType[] stepTypes = Enum.GetValues<StepType>();
-        AgentDefinition agent = new() { Id = Guid.NewGuid(), Name = "Stub", AgentType = AgentType.VideoTransform, SystemPrompt = "" };
-        List<WorkflowStep> steps = stepTypes
-            .Select((type, i) => new WorkflowStep
+        StepType[] stepTypes = [.. Enum.GetValues<StepType>().Where(type => type != StepType.TimelineChangeSet)];
+        AgentDefinition agent = new() { Id = Guid.NewGuid(), Name = "Stub", AgentType = AgentType.VideoTransform, IsBuiltIn = true, SystemPrompt = "" };
+        db.AgentDefinitions.Add(agent);
+        List<Guid> executionIds = [];
+        foreach (StepType type in stepTypes)
+        {
+            WorkflowStep step = new()
             {
                 Id = Guid.NewGuid(),
-                StepOrder = i + 1,
+                StepOrder = 1,
                 StepType = type,
                 AgentDefinitionId = agent.Id,
                 AgentDefinition = agent
-            })
-            .ToList();
+            };
+            WorkflowDefinition definition = new()
+            {
+                Id = Guid.NewGuid(),
+                Name = "org-scope-" + type,
+                ProjectId = projectId,
+                Steps = [step]
+            };
+            WorkflowExecution execution = new()
+            {
+                Id = Guid.NewGuid(),
+                WorkflowDefinitionId = definition.Id,
+                ProjectId = projectId,
+                OrganizationId = organizationId,
+                Status = ExecutionStatus.Queued,
+                WorkflowDefinition = definition
+            };
+            db.WorkflowDefinitions.Add(definition);
+            db.WorkflowExecutions.Add(execution);
+            executionIds.Add(execution.Id);
+        }
 
-        WorkflowDefinition definition = new()
-        {
-            Id = Guid.NewGuid(),
-            Name = "org-scope",
-            ProjectId = projectId,
-            Steps = steps
-        };
-        WorkflowExecution execution = new()
-        {
-            Id = executionId,
-            WorkflowDefinitionId = definition.Id,
-            ProjectId = projectId,
-            OrganizationId = organizationId,
-            Status = ExecutionStatus.Queued,
-            WorkflowDefinition = definition
-        };
-        db.AgentDefinitions.Add(agent);
-        db.WorkflowDefinitions.Add(definition);
-        db.WorkflowExecutions.Add(execution);
         await db.SaveChangesAsync();
 
         List<Observation> observations = [];
@@ -137,10 +137,12 @@ public class ExecutionOrganizationScopeTests
             hardeningOptions: Options.Create(new WorkflowHardeningOptions()),
             cancellationRegistry: new ExecutionCancellationRegistry());
 
-        await service.ExecuteAsync(executionId, "corr-org", CancellationToken.None);
+        foreach (Guid id in executionIds)
+            await service.ExecuteAsync(id, "corr-org", CancellationToken.None);
 
-        observations.Select(o => o.StepType).Should().BeEquivalentTo(stepTypes,
-            "every step type must have been dispatched exactly once");
+        StepType[] dispatchedStepTypes = stepTypes.Where(t => t != StepType.VideoCompile).ToArray();
+        observations.Select(o => o.StepType).Distinct().Should().BeEquivalentTo(dispatchedStepTypes,
+            "every step type except the render plan must have been dispatched: a render plan step is converted to run-timeline steps before dispatch and is never handed to an executor");
         observations.Should().OnlyContain(o => o.ContextOrganizationId == organizationId);
         observations.Should().OnlyContain(o => o.TenantOrganizationId == organizationId,
             "the resolver's tenant accessor must see the execution's organization in every executor");

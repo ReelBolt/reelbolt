@@ -106,20 +106,20 @@ internal static class PlatesStepRun
             AnalyzeTimeoutSeconds = 600,
             CompileTimeoutSeconds = 600
         });
-        var real = new FfmpegVideoToolRunner(options, NullLogger<FfmpegVideoToolRunner>.Instance);
+        var real = new FfmpegVideoToolRunner(options.Value, NullLogger<FfmpegVideoToolRunner>.Instance);
         IVideoToolRunner runner = ForwardingProxy.Create<IVideoToolRunner>(real, out ToolCallRecorder recorder);
-        var realSampler = new FfmpegFrameGridSampler(runner, options, NullLogger<FfmpegFrameGridSampler>.Instance);
+        var realSampler = new FfmpegFrameGridSampler(runner, options.Value, NullLogger<FfmpegFrameGridSampler>.Instance);
         IFrameGridSampler sampler = ForwardingProxy.Create<IFrameGridSampler>(realSampler, out ToolCallRecorder samplerRecorder);
-        var probe = new FfprobeMediaProbe(runner, options, NullLogger<FfprobeMediaProbe>.Instance);
+        var probe = new FfprobeMediaProbe(runner, options.Value, NullLogger<FfprobeMediaProbe>.Instance);
 
         var executor = new VideoAnalyzeStepExecutor(
             probe,
-            new FfmpegSilenceDetector(runner, options, NullLogger<FfmpegSilenceDetector>.Instance),
-            new FfmpegShotDetector(runner, options, NullLogger<FfmpegShotDetector>.Instance),
-            new FfmpegAudioExtractor(runner, options, NullLogger<FfmpegAudioExtractor>.Instance),
+            new FfmpegSilenceDetector(runner, options.Value, NullLogger<FfmpegSilenceDetector>.Instance),
+            new FfmpegShotDetector(runner, options.Value, NullLogger<FfmpegShotDetector>.Instance),
+            new FfmpegAudioExtractor(runner, options.Value, NullLogger<FfmpegAudioExtractor>.Instance),
             sampler,
-            new FfmpegKeyframeExtractor(runner, options, NullLogger<FfmpegKeyframeExtractor>.Instance),
-            new FfmpegSharpnessSampler(runner, options, NullLogger<FfmpegSharpnessSampler>.Instance),
+            new FfmpegKeyframeExtractor(runner, options.Value, NullLogger<FfmpegKeyframeExtractor>.Instance),
+            new FfmpegSharpnessSampler(runner, options.Value, NullLogger<FfmpegSharpnessSampler>.Instance),
             new Mock<IShotCaptioner>().Object,
             projectFiles.Object,
             new Mock<ITranscriptionClientFactory>().Object,

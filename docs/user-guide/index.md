@@ -96,5 +96,6 @@ These are the pieces you will meet everywhere in ReelBolt. Each is explained in 
 - [The timeline editor](./editor/index.md): open an edit as a timeline, play it, cut and move clips, add markers, undo and go back to earlier versions. The video editor and the [picture editor](./editor/thumbnails.md) are available as an Early preview.
 - Apps: step-by-step guides such as [choosing an app](./recipes/choose-a-recipe.md), [a promo from your code](./recipes/promo-from-code.md), [derushing and editing footage](./recipes/derush-edit.md), [a tracked screen insert](./recipes/tracked-screen-insert.md) and [subtitles for a video](./recipes/subtitles.md).
 - Administration: [users](./admin/users.md), [inference providers](./admin/inference-providers.md), [semantic search](./admin/semantic-search.md) and [decision models](./admin/decision-models.md).
+- [Run the local engine, the runner and the local editor](./local-editor.md): what to download from the public releases, how to check it, how to start the engine and open the local editor, and what stays on your machine.
 - [Desktop runner](./account/desktop-runner.md): pairing a computer you own to make ReelBolt videos on it, installing and running it, its settings, and what runs where and what data leaves the machine.
 - [Troubleshooting](./troubleshooting.md): common error messages and what to do about them.

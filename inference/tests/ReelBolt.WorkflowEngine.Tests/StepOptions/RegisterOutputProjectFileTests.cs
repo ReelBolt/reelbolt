@@ -320,6 +320,8 @@ public sealed class RegisterOutputProjectFileTests : IDisposable
         if (!await _db.Projects.AnyAsync(p => p.Id == _projectId))
             _db.Projects.Add(new Project { Id = _projectId, OrganizationId = _organizationId, Name = "Launch" });
         _db.AgentDefinitions.Add(agent);
+        if (!await _db.AgentDefinitions.AnyAsync(a => a.IsBuiltIn && a.AgentType == AgentType.VideoTransform))
+            _db.AgentDefinitions.Add(new AgentDefinition { Id = Guid.NewGuid(), Name = "Render", AgentType = AgentType.VideoTransform, IsBuiltIn = true, SystemPrompt = "" });
         _db.WorkflowDefinitions.Add(definition);
         _db.WorkflowExecutions.Add(execution);
         await _db.SaveChangesAsync();
@@ -343,13 +345,13 @@ public sealed class RegisterOutputProjectFileTests : IDisposable
             scopeFactory: new Scopes(provider),
             eventPublisher: Mock.Of<IWorkflowEventPublisher>(),
             logger: _log,
-            executors: [new FixedResultExecutor(stepType, outputKey, artifactKey)],
+            executors: [new FixedResultExecutor(stepType, outputKey, artifactKey), .. ConvertedFilmStubs.ForTheStepsTheEngineAddsAroundAFilmStep([new FixedResultExecutor(stepType, outputKey, artifactKey)])],
             rabbitHelper: new RabbitMqHelper(new ConfigurationBuilder().Build()),
             hardeningOptions: Options.Create(new WorkflowHardeningOptions()),
             cancellationRegistry: new ExecutionCancellationRegistry());
 
         await service.ExecuteAsync(execution.Id, "corr", CancellationToken.None);
 
-        return await _db.WorkflowStepResults.SingleAsync(r => r.WorkflowExecutionId == execution.Id);
+        return await _db.WorkflowStepResults.SingleAsync(r => r.WorkflowExecutionId == execution.Id && r.OutputStorageKey == outputKey);
     }
 }

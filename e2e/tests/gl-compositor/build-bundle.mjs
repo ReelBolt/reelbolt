@@ -31,6 +31,7 @@ await build({
     'process.env.NEXT_PUBLIC_TELEMETRY_ENABLED': JSON.stringify('false'),
     'process.env.NEXT_PUBLIC_EDITOR_PERF_TELEMETRY_RATE': 'undefined',
     'process.env': '{}',
+    'import.meta.url': 'document.baseURI',
   },
   build: {
     outDir,

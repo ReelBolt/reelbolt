@@ -46,7 +46,7 @@ steps and before the render, and it has to own the kept-data format as well as t
 | One step or one per lane? | **One step, all lanes**, the same `ShadowTimelineFamilies.All` order inside it | Lanes share inputs (the analysis, the cut, the voice lines) and must be committed in one fold order; separate steps would re-download and re-probe the same data and could interleave batches |
 | Does it encode? | **No.** It writes batches and the kept-data members only | The film is the render's job; the resolving step is planning, like the shadow compile's plan stage |
 | Who owns the kept-data output? | The **resolve step's own `Output`**, same member names and same writer types (`RunTimelineGraphics`, `RunTimelineMediaOverlays`, `RunTimelineProgramPlan`, `RunTimelineVoiceMix`, `RunTimelineResolvedSpans`, the censor members) | Both readers (`FootageAnchorsPart`, `TimelineRenderStepExecutor`) keep their parsing code and change only where they select the output from |
-| What happens on a partial timeline? | The step **fails with a named code**: `RENDER_PART_UNSUPPORTED` for a deterministic gap (refunded, not retried) or `RENDER_NOT_WRITTEN` for a missing or transient write | Today's shadow silently drops a family; on the new engine a partial timeline must never be rendered or delivered as the film |
+| What happens on a partial timeline? | The step **fails with a named code**: `RENDER_PART_UNPLACEABLE` for a deterministic gap (refunded, not retried) or `RENDER_NOT_WRITTEN` for a missing or transient write | Today's shadow silently drops a family; on the new engine a partial timeline must never be rendered or delivered as the film |
 | Can the step be cached? | **Never**: it has side effects (timeline writes) and declares lanes | A cache hit would skip the only writer of the run timeline; the existing lane rule already refuses such a step |
 | How do slices land? | **One family at a time**: the resolve step writes the moved families, the shadow compile keeps writing the rest until its list is empty | No big-bang; each slice has its own parity proof and can be rolled back on its own |
 
@@ -81,8 +81,8 @@ from a compile's output:
 - **The step's own config**: in the first slice the cut-planning members of
   `VideoCompileStepConfig` are carried on the resolve step's config, so the shared cut planner
   is called with the same values. As a lane moves, its settings move to the brief, the style or
-  the decision output; no setting is dropped silently, and anything not carried yet is refused at
-  run start with `RENDER_SETTING_UNAVAILABLE`, by name.
+  the decision output; no setting is dropped silently, and every setting is carried by the render; a start is refused only for
+  an invalid value (`CODEC_NOT_ALLOWED`) or an unreadable config (`RENDER_SETTING_UNREADABLE`).
 
 The non-pure work the compile holds today (artifact download, seam-bridge probes, the beat-sync
 music probe, generated-clip resolution) moves behind a shared `RunTimelineInputResolver` service
@@ -114,12 +114,11 @@ stages; this is the I/O half of the same seam, and it is the first slice's real 
 ### Failure semantics
 
 - A deterministic gap (a family refused by the fold or the validator, or an action the fold could
-  not place) fails the step with `RENDER_PART_UNSUPPORTED`, class `PlatformInternal`: refunded,
+  not place) fails the step with `RENDER_PART_UNPLACEABLE`, class `PlatformInternal`: refunded,
   not retried, because the same drop comes again.
 - A missing writer, a write that could not be committed, or a transient store failure fails with
   `RENDER_NOT_WRITTEN` and is retried. Exhausted retries refund through the ordinary classifier.
-- A recipe that sets a lane setting the step does not carry yet is refused at run start with
-  `RENDER_SETTING_UNAVAILABLE`, naming the setting.
+- A recipe that sets a lane value the step cannot take is refused at run start with the code of that value, naming it.
 - A censoring run whose resolved timeline is not whole fails before the render; the render's own
   `CENSOR_NOT_CARRIED` guard stays as the last line of defence.
 - The step never publishes a successful result over a partial timeline. It commits what
@@ -130,21 +129,10 @@ stages; this is the I/O half of the same seam, and it is the first slice's real 
 The new engine's refusals are how a run the timeline cannot make is stopped before it is
 charged. The resolving step inherits them and must not weaken any:
 
-- **Reach scoping.** `NewEngine.CheckStart` computes the step orders a run can reach
-  (`StrictReachableStepOrders`) from the bound steps, the brief and the app manifest, and refuses
-  a room the run can reach with `RENDER_NOT_SUPPORTED_YET`. A reach that cannot be read is judged
-  as "every room", never as "none". The snapshot binds the same reach the API's start check used,
-  so the two cannot disagree.
-- **The room guard.** A reachable edit, graphics, colour-grade or dailies room is still a film
-  producer the new engine refuses. `RENDER_NOT_SUPPORTED_YET` is `PlatformInternal` in
-  `FailureClassifier`, so a hold taken before the refusal is refunded. The rooms slice lifts this
-  only by making the rooms lane writers the resolve step reads.
+- **Reach scoping.** `NewEngine.CheckStart` computes the step orders a run can reach (`StrictReachableStepOrders`) from the bound steps, the brief and the app manifest. A reach that cannot be read is judged as "every room", never as "none". The snapshot binds the same reach the API's start check used, so the two cannot disagree. No room is refused: every room writes its lane for the resolve step to read.
 - **Region effects.** `RegionEffects` stays `Open` in `VideoCompileParityInventory` until the
   labelled-region (censoring) slice carries it: the resolve step writes the blur, pixelate and
-  cover masks and the render draws them. Until then a run that sets `RegionEffects` is refused
-  at start with `RENDER_SETTING_UNAVAILABLE`, naming the member. After the shadow compile
-  retires, `NewEngine.RenderTimeRefusal` reads the resolving step's config and output instead of
-  the compile steps, so a film can never render without its blur.
+  cover masks and the render draws them. The render carries `RegionEffects`, so a film can never render without its blur.
 - Any other `Open` inventory member the run sets is refused the same way; a member moves to
   `Parity` only with the test that proves the timeline draws it.
 
@@ -236,7 +224,7 @@ After the last slice the compile's shadow list is empty, the conversion no longe
    fresh `Guid`, and no timestamp enters an action. The batch id may be fresh because `Replace`
    keys on the step. A test runs the same inputs twice and requires a byte-identical head
    document; a Resume re-runs the step and replaces its batch.
-3. **Snapshot binding.** The step exists only in a snapshot made with the switch on. An old
+3. **Snapshot binding.** The step exists only in a snapshot made by the new engine. An old
    snapshot keeps its `shadowOnly` compile and no resolve step, and the readers' fallback keeps
    it working. A snapshot is never rewritten after it is taken, so a saved workflow edited later
    cannot change a run that already started.
@@ -251,26 +239,25 @@ After the last slice the compile's shadow list is empty, the conversion no longe
    still holds a compile: Retry and Resume run that snapshot's steps. D2 needs either the
    old-run converter (X1) at Retry/Resume/revision, or a read-only compile kept for old
    snapshots. The two shadow switches (`ShadowTimeline`, `ShadowOnly`) leave the inventory only
-   with the step that reads them, and the switch itself (`ENGINE_TIMELINE_RENDER_ENABLED`) is
-   removed last, only when no snapshot and no saved workflow references the compile.
-7. **Admission is byte-identical with the switch off.** `NewEngine.UsesNewEngineConfig` must
-   refuse a recipe that holds the step type when the switch is off, exactly as it refuses
-   `useRunTimeline` and `shadowOnly` today. Every slice keeps the existing switch-off golden
+   with the step that reads them, and the new-engine switch has been removed; the compile
+   itself goes last, only when no snapshot and no saved workflow references the compile.
+7. **Admission.** `NewEngine.UsesNewEngineConfig` must
+   recognise a step that holds the step type, exactly as it recognises
+   `useRunTimeline` and `shadowOnly`. Every slice keeps the existing golden
    tests unchanged.
 
 ## Test plan for the first slice (cut)
 
 1. **Step contract** (`ResolveRunTimelineStepExecutorTests`): reads the artifact and the decision
    by type; writes one `Replace` batch keyed to the step; a retry replaces rather than stacks; a
-   missing artifact fails with `RENDER_PART_UNSUPPORTED`; no writer registered fails with
+   missing artifact fails with `RENDER_PART_UNPLACEABLE`; no writer registered fails with
    `RENDER_NOT_WRITTEN`; the step is not cacheable; the output carries `resolvedSpans` and
    `timelineDrops`.
 2. **Kept-data source** (`KeptDataSourceTests`): `FootageAnchorsPart` and
    `TimelineRenderStepExecutor` read `resolvedSpans` from the resolve step, then from a compile
    when there is none; a mixed run reads each member from the step that wrote it.
-3. **Switch-off is byte-identical**: the existing compile golden tests and the
-   `NewEngine` conversion tests pass unchanged; a saved recipe with a resolve step is refused
-   with `RENDER_SETTING_UNAVAILABLE` when the switch is off.
+3. **Conversion is stable**: the existing compile golden tests and the
+   `NewEngine` conversion tests pass unchanged.
 4. **Real-ffmpeg parity from a two-compile baseline**: the same run's decision is rendered twice,
    once by `VideoCompile` and once by `TimelineRender`, and compared on the parity report's bounds
    (SSIM at least 0.97, PSNR at least 35 dB, loudness within 0.5 LU, every planned cue onset

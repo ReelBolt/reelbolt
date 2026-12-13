@@ -1,0 +1,47 @@
+{
+  "mediaRef": "file:7d3c2b1a-0f9e-4d8c-b7a6-5f4e3d2c1b01",
+  "kinds": {
+    "silence": {
+      "state": "none",
+      "reason": null,
+      "requestId": null,
+      "updatedAt": null,
+      "summary": null
+    },
+    "shots": {
+      "state": "none",
+      "reason": null,
+      "requestId": null,
+      "updatedAt": null,
+      "summary": null
+    },
+    "motion": {
+      "state": "none",
+      "reason": null,
+      "requestId": null,
+      "updatedAt": null,
+      "summary": null
+    },
+    "transcript": {
+      "state": "none",
+      "reason": null,
+      "requestId": null,
+      "updatedAt": null,
+      "summary": null
+    },
+    "beats": {
+      "state": "none",
+      "reason": null,
+      "requestId": null,
+      "updatedAt": null,
+      "summary": null
+    },
+    "events": {
+      "state": "none",
+      "reason": null,
+      "requestId": null,
+      "updatedAt": null,
+      "summary": null
+    }
+  }
+}

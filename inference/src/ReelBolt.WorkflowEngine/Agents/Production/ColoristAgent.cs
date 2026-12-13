@@ -9,7 +9,7 @@ namespace ReelBolt.WorkflowEngine.Agents.Production;
 /// <summary>
 /// Picks ONE whole-program colour-grade treatment for a compiled edit, as enum WORDS only, from a
 /// bounded <c>VideoAnalyze</c> view's measured per-shot colour facts (see docs/video-editing.md
-/// "Color grading"). Entirely optional: <c>VideoCompileStepConfig.EnableColorGrade</c> defaults
+/// "Color grading"). Entirely optional: <c>RunTimelineStepConfig.EnableColorGrade</c> defaults
 /// off, and even when on, a plan whose <c>Look</c> is <c>"None"</c> is a valid decision to apply
 /// no grade at all.
 ///
@@ -18,7 +18,7 @@ namespace ReelBolt.WorkflowEngine.Agents.Production;
 /// <c>ColorGradePlanOutputInvariantTests</c>) — so this agent is physically incapable of emitting
 /// an RGB value, a curve point, a gamma/gain/contrast number, a percentage, or a timestamp. It
 /// can only choose among a fixed set of named looks and strength/tone words that
-/// <c>VideoCompileStepExecutor</c> alone resolves to concrete ffmpeg filter parameters from
+/// <c>RunTimelinePlanner</c> alone resolves to concrete ffmpeg filter parameters from
 /// first-party tables (<c>ColorGradeFilterBuilder</c>).
 /// </summary>
 public class ColoristAgent : ReelBoltAgentBase

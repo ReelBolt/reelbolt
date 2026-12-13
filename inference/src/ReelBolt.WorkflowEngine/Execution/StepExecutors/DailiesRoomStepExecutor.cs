@@ -21,7 +21,7 @@ namespace ReelBolt.WorkflowEngine.Execution.StepExecutors;
 /// MULTI-SOURCE <c>VideoAnalyze</c> view — one analyzed source per generated take, each named by
 /// its <c>v{n}t{k}</c> clip id in <c>view.sources[].clipId</c> — then the director emits ONE
 /// schema-validated <see cref="TakeSelectionOutput"/> in a normal structured call OUTSIDE the chat
-/// loop. <see cref="VideoCompileStepExecutor"/>'s <c>TakeSelection</c> resolution consumes it to
+/// loop. <see cref="RunTimelinePlanner"/>'s <c>TakeSelection</c> resolution consumes it to
 /// place only the chosen take of each planned shot. See docs/video-generation.md "Dailies:
 /// choosing between takes".
 ///
@@ -88,8 +88,6 @@ public class DailiesRoomStepExecutor : RoomStepExecutorBase<TakeSelectionOutput>
     }
 
     public override StepType StepType => StepType.DailiesRoom;
-
-    protected override bool RunsAsDecisionSourceOnNewEngine => true;
 
     protected override string RoomKind => "DailiesRoom";
 

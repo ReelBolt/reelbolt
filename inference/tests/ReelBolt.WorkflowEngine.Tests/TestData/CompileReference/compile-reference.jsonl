@@ -1,0 +1,18 @@
+{"channels": 2, "compileLength": 1.8, "key": "film|mono|1|DipToBlack", "kind": "film", "layout": "stereo", "length": 1.8, "windows": [{"channel": 0, "from": 0.1, "level": -36.2, "to": 0.5}, {"channel": 0, "from": 1.3, "level": -36.1, "to": 1.7}, {"channel": 1, "from": 0.1, "level": -36.2, "to": 0.5}, {"channel": 1, "from": 1.3, "level": -36.1, "to": 1.7}]}
+{"channels": 2, "compileLength": 1.8, "key": "film|mono|1|Fade", "kind": "film", "layout": "stereo", "length": 1.8, "windows": [{"channel": 0, "from": 0.1, "level": -36.2, "to": 0.5}, {"channel": 0, "from": 1.3, "level": -36.1, "to": 1.7}, {"channel": 1, "from": 0.1, "level": -36.2, "to": 0.5}, {"channel": 1, "from": 1.3, "level": -36.1, "to": 1.7}]}
+{"channels": 6, "compileLength": 6.016, "key": "film|surround|6|", "kind": "film", "layout": "5.1", "length": 2.4, "windows": [{"channel": 0, "from": 0.1, "level": -33.3, "to": 0.5}, {"channel": 0, "from": 1.9, "level": -33.3, "to": 2.3}, {"channel": 1, "from": 0.1, "level": -39.2, "to": 0.5}, {"channel": 1, "from": 1.9, "level": -39.2, "to": 2.3}, {"channel": 2, "from": 0.1, "level": -36.2, "to": 0.5}, {"channel": 2, "from": 1.9, "level": -36.2, "to": 2.3}, {"channel": 3, "from": 0.1, "level": -91, "to": 0.5}, {"channel": 3, "from": 1.9, "level": -91, "to": 2.3}, {"channel": 4, "from": 0.1, "level": -43.6, "to": 0.5}, {"channel": 4, "from": 1.9, "level": -43.6, "to": 2.3}, {"channel": 5, "from": 0.1, "level": -43.6, "to": 0.5}, {"channel": 5, "from": 1.9, "level": -43.6, "to": 2.3}]}
+{"channels": 2, "compileLength": 1.8, "key": "film|surround|6|Fade", "kind": "film", "layout": "stereo", "length": 1.8, "windows": [{"channel": 0, "from": 0.1, "level": -28.5, "to": 0.5}, {"channel": 0, "from": 1.3, "level": -28.7, "to": 1.7}, {"channel": 1, "from": 0.1, "level": -31.5, "to": 0.5}, {"channel": 1, "from": 1.3, "level": -31.5, "to": 1.7}]}
+{"channels": 2, "key": "layout|dualmono|Off", "kind": "delivered", "layout": "stereo", "lufs": -30.95, "truePeak": -27.97}
+{"channels": 1, "key": "layout|mono|Off", "kind": "delivered", "layout": "mono", "lufs": -33.89, "truePeak": -28.15}
+{"channels": 1, "key": "layout|mono|Social", "kind": "delivered", "layout": "mono", "lufs": -14.03, "truePeak": -8.27}
+{"channels": 2, "key": "layout|stereo|Off", "kind": "delivered", "layout": "stereo", "lufs": -32.96, "truePeak": -28.23}
+{"channels": 2, "key": "layout|stereo|Social", "kind": "delivered", "layout": "stereo", "lufs": -14.05, "truePeak": -9.29}
+{"channels": 6, "key": "layout|surround|Off", "kind": "delivered", "layout": "5.1", "lufs": -31, "truePeak": -28.52}
+{"channels": 6, "key": "layout|surround|Social", "kind": "delivered", "layout": "5.1", "lufs": -13.82, "truePeak": -9.94}
+{"audioRampSkipped": true, "channels": 1, "key": "many-seams", "kind": "delivered", "layout": "mono", "lufs": -33.89, "truePeak": -28.15}
+{"channels": 2, "key": "music-bed", "kind": "delivered", "layout": "stereo", "lufs": -16, "truePeak": -13.04}
+{"channels": 2, "key": "seam|forced-segmented-hard-cuts", "kind": "delivered", "layout": "stereo", "lufs": -33.96, "truePeak": -30.98}
+{"channels": 1, "key": "seam|mono|AudioOnly|1|mono", "kind": "delivered", "layout": "mono", "lufs": -34.07, "truePeak": -24.18}
+{"channels": 2, "key": "seam|mono|Auto|2|stereo", "kind": "delivered", "layout": "stereo", "lufs": -34.33, "truePeak": -30.98}
+{"channels": 6, "key": "seam|surround|AudioOnly|6|5.1", "kind": "delivered", "layout": "5.1", "lufs": -31.14, "truePeak": -28.52}
+{"channels": 2, "key": "voiceover", "kind": "delivered", "layout": "stereo", "lufs": -33.41, "truePeak": -26.66}

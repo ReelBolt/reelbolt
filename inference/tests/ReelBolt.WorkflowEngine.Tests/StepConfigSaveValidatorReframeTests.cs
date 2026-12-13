@@ -24,9 +24,16 @@ public sealed class StepConfigSaveValidatorReframeTests
         {
             ["stepOrder"] = 3,
             ["label"] = "Compile",
-            ["stepType"] = nameof(StepType.VideoCompile),
-            ["videoCompileConfigJson"] = config.ToJsonString()
+            ["stepType"] = nameof(StepType.ResolveRunTimeline),
+            ["videoCompileConfigJson"] = WithPlanFlag(config).ToJsonString()
         }.ToJsonString(), WebJson)!;
+
+    private static JsonObject WithPlanFlag(JsonObject config)
+    {
+        config["shadowOnly"] = true;
+        config["shadowTimeline"] = true;
+        return config;
+    }
 
     private static JsonObject Config(JsonArray? reframes = null, double? safeArea = null)
     {
@@ -90,7 +97,7 @@ public sealed class StepConfigSaveValidatorReframeTests
 
         IReadOnlyList<string> errors = StepConfigSaveValidator.ValidateStep(CompileStep(Config(Reframes(17))));
 
-        errors.Should().ContainSingle().Which.Should().StartWith("Step 3 (VideoCompile): REFRAME_TOO_MANY_REFRAMES:");
+        errors.Should().ContainSingle().Which.Should().StartWith("Step 3 (ResolveRunTimeline): REFRAME_TOO_MANY_REFRAMES:");
         StepConfigSaveValidator.FormatMessage(errors).Should().Be(errors.Single());
     }
 
@@ -111,7 +118,7 @@ public sealed class StepConfigSaveValidatorReframeTests
         JsonObject config = Config();
         config["reframes"] = "lots";
         StepConfigSaveValidator.ValidateStep(CompileStep(config)).Single()
-            .Should().StartWith("Step 3 (VideoCompile): VideoCompileConfigJson is not a valid compile config:");
+            .Should().StartWith($"Step 3 (ResolveRunTimeline): {ReelBolt.Shared.Editing.StoredCompileConfigReader.LegacyPropertyName} is not a valid compile config:");
     }
 
     [Theory]

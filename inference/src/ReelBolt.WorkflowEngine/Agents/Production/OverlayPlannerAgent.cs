@@ -14,7 +14,7 @@ namespace ReelBolt.WorkflowEngine.Agents.Production;
 ///
 /// The rushcut invariant, extended to pictures: <see cref="MediaOverlayPlanOutput"/> carries no
 /// timestamp and no coordinate — every choice is an opaque id drawn from the set the agent was
-/// actually offered plus enum words that <c>VideoCompileStepExecutor</c> alone resolves to
+/// actually offered plus enum words that <c>RunTimelinePlanner</c> alone resolves to
 /// concrete geometry, timing and ffmpeg filter strings. <see cref="MediaOverlayChoice.OpacityPercent"/>
 /// is the single documented numeric exemption: a bounded 0..100 render constant with no temporal
 /// or spatial meaning, which the compile clamps regardless. Guarded by

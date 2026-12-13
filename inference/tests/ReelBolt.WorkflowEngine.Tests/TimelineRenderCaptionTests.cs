@@ -221,7 +221,7 @@ public sealed class TimelineRenderCaptionTests : IDisposable
 
     private async Task<string> RenderTo(EditTimeline doc, Dictionary<AssetRef, LocalAsset> assets, TimelineRenderCaptions mode)
     {
-        FfmpegVideoToolRunner runner = new(Options.Create(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }), NullLogger<FfmpegVideoToolRunner>.Instance);
+        FfmpegVideoToolRunner runner = new(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }, NullLogger<FfmpegVideoToolRunner>.Instance);
         string output = Path.Combine(_work, "out-" + Guid.NewGuid().ToString("N") + ".mp4");
         TimelineRenderEnvironment env = new(runner, Path.Combine(_work, "s-" + Guid.NewGuid().ToString("N")), DejaVu, TimeSpan.FromMinutes(2), 2, NullRegionCache.Instance, ProjectId) { Clearance = ReelBolt.WorkflowEngine.Tests.StoredClearance.For(doc) };
         TimelineRenderStepConfig config = new(doc.Id, Preset: TimelineRenderPreset.Master, Captions: mode);

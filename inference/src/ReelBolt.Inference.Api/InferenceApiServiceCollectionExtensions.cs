@@ -169,8 +169,6 @@ public static class InferenceApiServiceCollectionExtensions
 
     public static IServiceCollection AddInferenceApiServices(this IServiceCollection services, IConfiguration configuration)
     {
-        ReelBolt.Shared.Workflows.Apps.NewEngine.Configure(configuration);
-        StepCatalog.UseCompileRetiredSwitch(() => StepCatalog.IsCompileRetired(configuration));
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
@@ -700,7 +698,7 @@ public static class InferenceApiServiceCollectionExtensions
         services.AddScoped<IAppInputSpendPricer, AppInputSpendPricer>();
         services.AddScoped(sp => new VideoSourceGate(
             sp.GetRequiredService<ReelBolt.Inference.Api.Data.InferenceApiDbContext>(),
-            ReelBolt.Shared.Workflows.VideoSourceLimits.From(sp.GetRequiredService<IConfiguration>()),
+            ReelBolt.Shared.Workflows.VideoSourceLimitsConfiguration.From(sp.GetRequiredService<IConfiguration>()),
             sp.GetRequiredService<IConfiguration>().GetValue<int?>("VideoSources:MaxTooDemandingFailuresPerDay")
                 ?? VideoSourceGate.DefaultMaxTooDemandingPerDay,
             sp.GetService<ILogger<VideoSourceGate>>()));

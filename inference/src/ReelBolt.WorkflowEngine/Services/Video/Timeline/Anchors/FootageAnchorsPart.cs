@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Storage;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.Workflows.Apps;
 using ReelBolt.Shared.Workflows.RunTimeline;
 using ReelBolt.WorkflowEngine.Data;
 using ReelBolt.WorkflowEngine.Execution.Caching;
@@ -67,37 +68,33 @@ public class FootageAnchorsPart(IServiceScopeFactory scopes, ILogger<FootageAnch
 
         // The run's latest timeline-edition compile keeps its graphics' windows and looks in its own output: they join the anchors so
         // every fold draws them as the compile did.
-        var compile = await db.WorkflowStepResults.AsNoTracking()
+        var planningResults = await db.WorkflowStepResults.AsNoTracking()
             .Where(r => r.WorkflowExecutionId == executionId
                 && r.Status == StepStatus.Completed
                 && r.SupersededAt == null
-                && r.WorkflowStep.StepType == StepType.VideoCompile
+                && (r.WorkflowStep.StepType == StepType.VideoCompile || r.WorkflowStep.StepType == StepType.ResolveRunTimeline)
                 && r.OutputJson != null)
             .OrderByDescending(r => r.ExecutedAt)
-            .Select(r => new { r.Id, r.OutputJson })
-            .FirstOrDefaultAsync(ct);
+            .Select(r => new { r.Id, r.OutputJson, r.WorkflowStep.StepType, r.WorkflowStep.PlanConfigJson })
+            .ToListAsync(ct);
+        var compile = planningResults.FirstOrDefault(r => NewEngine.IsStoredCompile(r.StepType, r.PlanConfigJson));
         RunTimelineGraphics.Kept? kept = RunTimelineGraphics.Read(compile?.OutputJson);
         IReadOnlyList<AnchorMediaOverlay>? keptOverlays = RunTimelineMediaOverlays.Read(compile?.OutputJson);
         IReadOnlyList<AnchorInsert>? keptInserts = RunTimelineInserts.Read(compile?.OutputJson);
         AnchorProgramPlan? keptPlan = RunTimelineProgramPlan.Read(compile?.OutputJson);
         AnchorVoiceMix? keptVoice = RunTimelineVoiceMix.Read(compile?.OutputJson);
         IReadOnlyList<AnchorWindow>? keptSilenceMute = RunTimelineSilenceMute.Read(compile?.OutputJson);
-        var resolve = await db.WorkflowStepResults.AsNoTracking()
-            .Where(r => r.WorkflowExecutionId == executionId
-                && r.Status == StepStatus.Completed
-                && r.SupersededAt == null
-                && r.WorkflowStep.StepType == StepType.ResolveRunTimeline
-                && r.OutputJson != null)
-            .OrderByDescending(r => r.ExecutedAt)
-            .Select(r => new { r.Id, r.OutputJson })
-            .FirstOrDefaultAsync(ct);
+        var resolve = planningResults.FirstOrDefault(r => r.StepType == StepType.ResolveRunTimeline && !NewEngine.IsStoredCompile(r.StepType, r.PlanConfigJson));
         IReadOnlyList<AnchorResolvedSpan>? resolveSpans = RunTimelineResolvedSpans.Read(resolve?.OutputJson);
         IReadOnlyList<AnchorResolvedSpan>? keptSpans = resolveSpans ?? RunTimelineResolvedSpans.Read(compile?.OutputJson);
+        AnchorCanvasFit? keptCanvasFit = resolveSpans is not null ? RunTimelineCanvasFit.Read(resolve?.OutputJson) : RunTimelineCanvasFit.Read(compile?.OutputJson);
         AnchorSoundMix? keptSound = RunTimelineSoundMix.Read(compile?.OutputJson);
+        AnchorCanvasFit? keptCanvas = resolveSpans is not null ? RunTimelineCanvasFit.Read(resolve?.OutputJson) : RunTimelineCanvasFit.Read(compile?.OutputJson);
         AnchorCaptionLook? keptCaptionLook = RunTimelineCaptionLook.Read(compile?.OutputJson);
         IReadOnlyList<AnchorRegionEffect>? keptRegionEffects = RunTimelineRegionEffects.Read(compile?.OutputJson);
         Guid keptFrom = kept is null && keptOverlays is null && keptInserts is null && keptPlan is null && keptVoice is null && keptSpans is null
             && keptSound is null && keptCaptionLook is null && keptRegionEffects is null && keptSilenceMute is null
+            && keptCanvasFit is null
             ? Guid.Empty
             : resolveSpans is not null ? resolve!.Id : compile!.Id;
 
@@ -110,7 +107,7 @@ public class FootageAnchorsPart(IServiceScopeFactory scopes, ILogger<FootageAnch
             FootageAnchors? anchors = artifact is null ? null : FootageAnchors.TryCreate(artifact, null, logger);
             if (anchors is not null)
             {
-                ApplyKept(anchors, kept, keptOverlays, keptPlan, keptVoice, keptSpans, keptSound, keptCaptionLook, keptInserts, keptRegionEffects, keptSilenceMute);
+                ApplyKept(anchors, kept, keptOverlays, keptPlan, keptVoice, keptSpans, keptSound, keptCaptionLook, keptInserts, keptRegionEffects, keptSilenceMute, keptCanvasFit);
                 Remember((executionId, analysis.Id), anchors, keptFrom);
             }
 
@@ -132,7 +129,7 @@ public class FootageAnchorsPart(IServiceScopeFactory scopes, ILogger<FootageAnch
             IProjectFileWorkspace files = services.GetRequiredService<IProjectFileWorkspace>();
             await files.DownloadStorageKeyToFileAsync(projectId, storageKey, path, MaxArtifactBytes, ct);
             string json = await File.ReadAllTextAsync(path, ct);
-            return JsonSerializer.Deserialize<VideoAnalysisArtifact>(json, VideoCompileStepExecutor.ArtifactJsonOptions);
+            return JsonSerializer.Deserialize<VideoAnalysisArtifact>(json, RunTimelinePlanner.ArtifactJsonOptions);
         }
         finally
         {
@@ -141,9 +138,12 @@ public class FootageAnchorsPart(IServiceScopeFactory scopes, ILogger<FootageAnch
     }
 
     /// <summary>Adds a compile's kept graphic windows and looks, and its kept media overlays, to <paramref name="anchors"/> (nothing when it kept none).</summary>
-    internal static void ApplyKept(FootageAnchors anchors, RunTimelineGraphics.Kept? kept, IReadOnlyList<AnchorMediaOverlay>? overlays = null, AnchorProgramPlan? plan = null, AnchorVoiceMix? voice = null, IReadOnlyList<AnchorResolvedSpan>? spans = null, AnchorSoundMix? sound = null, AnchorCaptionLook? captionLook = null, IReadOnlyList<AnchorInsert>? inserts = null, IReadOnlyList<AnchorRegionEffect>? regionEffects = null, IReadOnlyList<AnchorWindow>? silenceMute = null)
+    internal static void ApplyKept(FootageAnchors anchors, RunTimelineGraphics.Kept? kept, IReadOnlyList<AnchorMediaOverlay>? overlays = null, AnchorProgramPlan? plan = null, AnchorVoiceMix? voice = null, IReadOnlyList<AnchorResolvedSpan>? spans = null, AnchorSoundMix? sound = null, AnchorCaptionLook? captionLook = null, IReadOnlyList<AnchorInsert>? inserts = null, IReadOnlyList<AnchorRegionEffect>? regionEffects = null, IReadOnlyList<AnchorWindow>? silenceMute = null, AnchorCanvasFit? canvasFit = null)
     {
+        if (canvasFit is not null) anchors.SetCanvasFit(canvasFit);
         if (sound is not null) anchors.SetSoundMix(sound);
+        if (sound?.Music is { TrackFileId: Guid musicFile } bed && anchors.Asset(bed.TrackId)?.DurationSec is null)
+            anchors.AddAsset(bed.TrackId, new AnchorAsset(new ReelBolt.Shared.Editing.AssetRef(AssetRefKind.ProjectFile, musicFile), bed.TrackDurationSec));
         if (captionLook is not null) anchors.SetCaptionLook(captionLook);
         if (regionEffects is not null) anchors.SetRegionEffects(regionEffects);
         if (spans is not null) anchors.SetResolvedSpans(spans);
@@ -155,6 +155,7 @@ public class FootageAnchorsPart(IServiceScopeFactory scopes, ILogger<FootageAnch
         if (kept is null) return;
         foreach ((string id, double start, double end) in kept.Windows) anchors.AddSpan(id, new AnchorSpan(AnchorDomain.Program, start, end));
         foreach ((string id, AnchorTitleLook look) in kept.Looks) anchors.AddTitleLook(id, look);
+        foreach (GraphicAssetPlacement graphic in kept.Assets) anchors.AddGraphicAsset(graphic);
     }
 
     private void Remember((Guid Execution, Guid Result) key, FootageAnchors anchors, Guid keptFrom)

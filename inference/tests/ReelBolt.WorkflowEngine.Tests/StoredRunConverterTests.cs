@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.Apps;
+using ReelBolt.Shared.Workflows.RunTimeline;
 using ReelBolt.WorkflowEngine.Data;
 using ReelBolt.WorkflowEngine.Execution.Snapshots;
 using Xunit;
@@ -34,14 +35,16 @@ public class StoredRunConverterTests
         db.ChangeTracker.Clear();
 
         WorkflowExecution run = await ReloadAsync(db, executionId);
-        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, run, CancellationToken.None, newEngine: true);
+        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, run, CancellationToken.None);
 
         NewEngine.IsConverted(plan.Steps).Should().BeTrue();
         plan.Steps.Should().Contain(s => s.StepType == StepType.ResolveRunTimeline);
         plan.Steps.Should().Contain(s => s.StepType == StepType.TimelineRender);
-        plan.Steps.Should().Contain(s => s.StepType == StepType.VideoCompile);
-        plan.Steps.Where(s => s.StepType == StepType.VideoCompile)
-            .Should().OnlyContain(s => NewEngine.UsesNewEngineConfig(StepType.VideoCompile, null, s.VideoCompileConfigJson));
+        plan.Steps.Should().NotContain(s => s.StepType == StepType.VideoCompile);
+        WorkflowStep planStep = plan.Steps.Should().ContainSingle(s => RenderPlanStep.Is(s)).Which;
+        planStep.Id.Should().Be(compile.Id);
+        planStep.StepOrder.Should().Be(compile.StepOrder + 1);
+        NewEngine.UsesNewEngineConfig(planStep.StepType, null, planStep.PlanConfigJson).Should().BeTrue();
         run.SnapshotDefinitionId.Should().Be(snapshotId);
 
         db.ChangeTracker.Clear();
@@ -57,19 +60,21 @@ public class StoredRunConverterTests
         await using WorkflowEngineDbContext hold = db;
 
         WorkflowExecution run = await ReloadAsync(db, executionId);
-        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, run, CancellationToken.None, newEngine: true);
+        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, run, CancellationToken.None);
 
         NewEngine.IsConverted(plan.Steps).Should().BeTrue();
         plan.Steps.Should().Contain(s => s.StepType == StepType.ColorGradeRoom);
-        plan.Steps.Count(s => s.StepType == StepType.VideoCompile).Should().Be(2);
-        plan.Steps.Count(s => s.StepType == StepType.ResolveRunTimeline).Should().Be(2);
+        plan.Steps.Count(s => s.StepType == StepType.VideoCompile).Should().Be(0);
+        plan.Steps.Count(RenderPlanStep.IsCutOnly).Should().Be(2);
+        plan.Steps.Count(RenderPlanStep.Is).Should().Be(2);
         plan.Steps.Count(s => s.StepType == StepType.TimelineRender).Should().Be(2);
 
         db.ChangeTracker.Clear();
         List<WorkflowStep> rows = await db.WorkflowSteps.AsNoTracking().Where(s => s.WorkflowDefinitionId == snapshotId).OrderBy(s => s.StepOrder).ToListAsync();
         rows.Count(s => s.StepType == StepType.TimelineRender).Should().Be(2);
-        rows.Where(s => s.StepType == StepType.VideoCompile)
-            .Should().OnlyContain(s => NewEngine.UsesNewEngineConfig(StepType.VideoCompile, null, s.VideoCompileConfigJson));
+        rows.Where(RenderPlanStep.Is)
+            .Should().HaveCount(2).And.OnlyContain(s => NewEngine.UsesNewEngineConfig(s.StepType, null, s.PlanConfigJson));
+        rows.Should().NotContain(s => s.StepType == StepType.VideoCompile);
     }
 
     [Fact]
@@ -79,7 +84,7 @@ public class StoredRunConverterTests
         await using WorkflowEngineDbContext hold = db;
 
         WorkflowExecution run = await ReloadAsync(db, executionId);
-        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, run, CancellationToken.None, newEngine: true);
+        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, run, CancellationToken.None);
 
         NewEngine.IsConverted(plan.Steps).Should().BeTrue();
         plan.Steps.Should().NotContain(s => s.StepType == StepType.VideoCompile);
@@ -94,31 +99,15 @@ public class StoredRunConverterTests
         (WorkflowEngineDbContext db, Guid executionId, Guid snapshotId) = await SeedOldSnapshotAsync(WorkflowTemplateCatalog.SoundEffectsTemplateKey);
         await using WorkflowEngineDbContext hold = db;
 
-        ExecutionRunPlan first = await ExecutionSnapshotter.PrepareAsync(db, await ReloadAsync(db, executionId), CancellationToken.None, newEngine: true);
+        ExecutionRunPlan first = await ExecutionSnapshotter.PrepareAsync(db, await ReloadAsync(db, executionId), CancellationToken.None);
         db.ChangeTracker.Clear();
         int persisted = await db.WorkflowSteps.CountAsync(s => s.WorkflowDefinitionId == snapshotId);
 
-        ExecutionRunPlan second = await ExecutionSnapshotter.PrepareAsync(db, await ReloadAsync(db, executionId), CancellationToken.None, newEngine: true);
+        ExecutionRunPlan second = await ExecutionSnapshotter.PrepareAsync(db, await ReloadAsync(db, executionId), CancellationToken.None);
         db.ChangeTracker.Clear();
 
         second.Steps.Select(Signature).Should().Equal(first.Steps.Select(Signature));
         (await db.WorkflowSteps.CountAsync(s => s.WorkflowDefinitionId == snapshotId)).Should().Be(persisted);
-    }
-
-    [Fact]
-    public async Task With_the_feature_off_a_stored_old_run_is_left_exactly_as_it_was()
-    {
-        (WorkflowEngineDbContext db, Guid executionId, Guid snapshotId) = await SeedOldSnapshotAsync(WorkflowTemplateCatalog.SoundEffectsTemplateKey);
-        await using WorkflowEngineDbContext hold = db;
-
-        List<WorkflowStep> before = await db.WorkflowSteps.AsNoTracking().Where(s => s.WorkflowDefinitionId == snapshotId).OrderBy(s => s.StepOrder).ToListAsync();
-        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, await ReloadAsync(db, executionId), CancellationToken.None, newEngine: false);
-
-        NewEngine.IsConverted(plan.Steps).Should().BeFalse();
-        plan.Steps.Should().NotContain(s => s.StepType == StepType.ResolveRunTimeline);
-        plan.Steps.Select(Signature).Should().Equal(before.Select(Signature));
-        db.ChangeTracker.Clear();
-        (await db.WorkflowSteps.CountAsync(s => s.WorkflowDefinitionId == snapshotId)).Should().Be(before.Count);
     }
 
     [Fact]
@@ -132,7 +121,7 @@ public class StoredRunConverterTests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, await ReloadAsync(db, executionId), CancellationToken.None, newEngine: true);
+        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, await ReloadAsync(db, executionId), CancellationToken.None);
 
         NewEngine.IsConverted(plan.Steps).Should().BeTrue();
         plan.Steps.Count(s => s.StepType == StepType.TimelineRender).Should().Be(2);
@@ -149,7 +138,7 @@ public class StoredRunConverterTests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, await ReloadAsync(db, executionId), CancellationToken.None, newEngine: true);
+        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, await ReloadAsync(db, executionId), CancellationToken.None);
 
         NewEngine.IsConverted(plan.Steps).Should().BeTrue();
         plan.Steps.Should().Contain(s => s.StepType == StepType.ResolveRunTimeline);
@@ -178,7 +167,7 @@ public class StoredRunConverterTests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, await ReloadAsync(db, executionId), CancellationToken.None, newEngine: true);
+        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, await ReloadAsync(db, executionId), CancellationToken.None);
 
         NewEngine.IsConverted(plan.Steps).Should().BeTrue();
         plan.Steps.Should().Contain(s => s.StepType == StepType.ResolveRunTimeline);
@@ -208,7 +197,7 @@ public class StoredRunConverterTests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, await ReloadAsync(db, executionId), CancellationToken.None, newEngine: true);
+        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, await ReloadAsync(db, executionId), CancellationToken.None);
 
         NewEngine.IsConverted(plan.Steps).Should().BeFalse();
         plan.Steps.Select(Signature).Should().Equal(steps.OrderBy(s => s.StepOrder).Select(Signature));
@@ -240,7 +229,7 @@ public class StoredRunConverterTests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        await ExecutionSnapshotter.PrepareAsync(db, await ReloadAsync(db, executionId), CancellationToken.None, newEngine: true);
+        await ExecutionSnapshotter.PrepareAsync(db, await ReloadAsync(db, executionId), CancellationToken.None);
 
         db.ChangeTracker.Clear();
         (await db.WorkflowStepResults.SingleAsync(r => r.Id == filmResultId)).SupersededAt.Should().NotBeNull();
@@ -249,28 +238,56 @@ public class StoredRunConverterTests
     }
 
     [Fact]
-    public void A_snapshot_with_no_template_key_and_no_agent_types_is_refused_by_name()
+    public async Task A_stored_old_run_of_a_compile_after_compile_recipe_converts_on_dispatch_with_a_scoped_render_per_compile()
     {
-        List<WorkflowStep> steps = RecipeSteps.Of(WorkflowTemplateCatalog.SoundEffectsTemplateKey);
+        (WorkflowEngineDbContext db, Guid executionId, Guid snapshotId) = await SeedOldSnapshotAsync("video-derush-edit");
+        await using WorkflowEngineDbContext hold = db;
 
-        Action convert = () => NewEngine.ConvertStoredRun(
-            templateKey: null, steps, agentTypes: null, context: null, renderAgentId: Guid.NewGuid(), runFileName: null);
+        WorkflowExecution run = await ReloadAsync(db, executionId);
+        ExecutionRunPlan plan = await ExecutionSnapshotter.PrepareAsync(db, run, CancellationToken.None);
 
-        NewEngineNotSupportedException refusal = convert.Should().Throw<NewEngineNotSupportedException>().Which;
-        refusal.Code.Should().Be(NewEngine.RefusalCode);
+        NewEngine.IsConverted(plan.Steps).Should().BeTrue();
+        plan.Steps.Should().NotContain(s => s.StepType == StepType.VideoCompile);
+        List<WorkflowStep> renders = [.. plan.Steps.Where(s => s.StepType == StepType.TimelineRender)];
+        renders.Should().HaveCount(2);
+        HashSet<Guid> stepIds = [.. plan.Steps.Select(s => s.Id)];
+        foreach (WorkflowStep render in renders)
+        {
+            ReelBolt.Shared.Workflows.TimelineRenderStepConfig config = System.Text.Json.JsonSerializer.Deserialize<ReelBolt.Shared.Workflows.TimelineRenderStepConfig>(
+                render.TimelineRenderConfigJson!, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } })!;
+            config.IsScoped.Should().BeTrue();
+            config.ScopeStepIds.Should().OnlyContain(id => stepIds.Contains(id));
+        }
+
+        db.ChangeTracker.Clear();
+        (await db.WorkflowSteps.CountAsync(s => s.WorkflowDefinitionId == snapshotId && s.StepType == StepType.TimelineRender)).Should().Be(2);
     }
 
     [Fact]
-    public void A_snapshot_with_no_template_key_and_a_partially_missing_agent_type_map_is_refused_by_name()
+    public void A_snapshot_with_no_template_key_and_no_agent_types_converts_as_a_custom_film()
+    {
+        List<WorkflowStep> steps = RecipeSteps.Of(WorkflowTemplateCatalog.SoundEffectsTemplateKey);
+
+        NewEngine.StoredRunConversion conversion = NewEngine.ConvertStoredRun(
+            templateKey: null, steps, agentTypes: null, context: null, renderAgentId: Guid.NewGuid(), runFileName: null);
+
+        conversion.Converted.Should().BeTrue();
+        conversion.EditionKey.Should().Be(NewEngine.CustomFilmKey);
+        NewEngine.IsConverted(steps).Should().BeTrue();
+        steps.Should().NotContain(s => s.StepType == StepType.VideoCompile);
+    }
+
+    [Fact]
+    public void A_snapshot_with_no_template_key_and_a_partially_missing_agent_type_map_converts_as_a_custom_film()
     {
         List<WorkflowStep> steps = RecipeSteps.Of(WorkflowTemplateCatalog.SoundEffectsTemplateKey);
         Dictionary<Guid, AgentType> partial = steps.Skip(1).ToDictionary(s => s.AgentDefinitionId, _ => AgentType.VideoTransform);
 
-        Action convert = () => NewEngine.ConvertStoredRun(
+        NewEngine.StoredRunConversion conversion = NewEngine.ConvertStoredRun(
             templateKey: null, steps, partial, context: null, renderAgentId: Guid.NewGuid(), runFileName: null);
 
-        NewEngineNotSupportedException refusal = convert.Should().Throw<NewEngineNotSupportedException>().Which;
-        refusal.Code.Should().Be(NewEngine.RefusalCode);
+        conversion.Converted.Should().BeTrue();
+        conversion.EditionKey.Should().Be(NewEngine.CustomFilmKey);
     }
 
     private static string Signature(WorkflowStep step) =>
@@ -287,7 +304,7 @@ public class StoredRunConverterTests
 
     private static async Task<(WorkflowEngineDbContext Db, Guid ExecutionId, Guid SnapshotId)> SeedOldSnapshotAsync(string templateKey)
     {
-        WorkflowTemplateDefinition template = WorkflowTemplateCatalog.GetByKey(templateKey)!;
+        WorkflowTemplateDefinition template = RecipeSteps.Legacy(WorkflowTemplateCatalog.GetByKey(templateKey)!);
         List<WorkflowStep> steps = RecipeSteps.Of(template);
         Guid workflowId = Guid.NewGuid(), projectId = Guid.NewGuid(), executionId = Guid.NewGuid(), organizationId = Guid.NewGuid();
         List<AgentDefinition> agents = [];
@@ -322,9 +339,25 @@ public class StoredRunConverterTests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
+        WorkflowDefinition snapshot = new()
+        {
+            Id = Guid.NewGuid(),
+            Name = "w",
+            ProjectId = projectId,
+            Kind = WorkflowDefinitionKind.ExecutionSnapshot,
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        };
+        db.WorkflowDefinitions.Add(snapshot);
+        db.Entry(snapshot).Property(WorkflowEngineDbContext.SnapshotOfExecutionIdColumn).CurrentValue = executionId;
+        foreach (WorkflowStep step in steps)
+            db.WorkflowSteps.Add(ReelBolt.Shared.Workflows.Replay.WorkflowStepCloner.Clone(step, snapshot.Id));
         WorkflowExecution run = await ReloadAsync(db, executionId);
-        await ExecutionSnapshotter.PrepareAsync(db, run, CancellationToken.None, newEngine: false);
-        Guid snapshotId = run.SnapshotDefinitionId!.Value;
+        run.SnapshotDefinitionId = snapshot.Id;
+        run.AgentSnapshotJson = AgentSnapshot.Capture(agents).Serialize();
+        run.Renderer = "previous_renderer";
+        await db.SaveChangesAsync();
+        Guid snapshotId = snapshot.Id;
         db.ChangeTracker.Clear();
         return (db, executionId, snapshotId);
     }

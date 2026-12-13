@@ -11,7 +11,7 @@ namespace ReelBolt.WorkflowEngine.Services.Video;
 public sealed record MusicBedLevel(double BedDb, bool Limit, string Source, string Basis, double? ClampedFromDb);
 
 /// <summary>
-/// The music bed level: <c>VideoCompileStepConfig.MusicGainDb</c> as an absolute track gain, or the
+/// The music bed level: <c>RunTimelineStepConfig.MusicGainDb</c> as an absolute track gain, or the
 /// intensity-driven bed the compile has always used (clamped to -40..-6 dB, replaced by the
 /// sole-soundtrack level when music is the whole programme, lifted in narration gaps). <b>Pure.</b>
 /// </summary>

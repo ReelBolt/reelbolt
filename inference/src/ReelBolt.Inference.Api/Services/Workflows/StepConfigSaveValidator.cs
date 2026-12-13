@@ -7,6 +7,7 @@ using ReelBolt.Inference.Api.Data;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Storage;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.Workflows.RunTimeline;
 using ReelBolt.Shared.Workflows.Apps;
 
 namespace ReelBolt.Inference.Api.Services.Workflows;
@@ -19,11 +20,11 @@ namespace ReelBolt.Inference.Api.Services.Workflows;
 /// <para>
 /// Every step type that carries a config blob must carry one. The executors hard-fail a step whose
 /// config JSON is missing or blank (<c>ExtractStepExecutor</c> and <c>VideoAnalyzeStepExecutor</c>
-/// both return CONFIG_INVALID, <c>VideoCompileStepExecutor</c> returns "no VideoCompileConfigJson
-/// configured", and the three room executors likewise), so such a step is guaranteed to fail at
+/// both return CONFIG_INVALID, <c>RunTimelinePlanner</c> returns CONFIG_INVALID for a
+/// missing plan config, and the three room executors likewise), so such a step is guaranteed to fail at
 /// execution time and must be rejected here instead. The workflow builder already upholds this by
 /// writing a default config the moment a step is added; the assistant's propose/apply path did not,
-/// and a workflow whose VideoCompile step had no config ran through ~82 minutes of analysis before
+/// and a workflow whose compile step had no config ran through ~82 minutes of analysis before
 /// dying on its final step.
 /// </para>
 ///
@@ -122,27 +123,7 @@ public static class StepConfigSaveValidator
     /// VideoGenerate's own domain rules.
     /// </summary>
     public static IReadOnlyList<string> ValidateStep(CreateWorkflowStepRequest step, bool allowSeededTargets = false) =>
-        ValidateStep(step, allowSeededTargets, NewEngine.SwitchOn);
-
-    /// <summary>
-    /// <see cref="ValidateStep(CreateWorkflowStepRequest, bool)"/> with the new engine switch passed in, so a test (or a caller that already holds
-    /// the setting) never depends on, or changes, the process-wide value the host read at startup.
-    /// </summary>
-    public static IReadOnlyList<string> ValidateStep(CreateWorkflowStepRequest step, bool allowSeededTargets, bool newEngineEnabled) =>
-        [.. StepOptionsSaveValidator.ValidateShape(step), .. ValidateStepConfig(step, allowSeededTargets), .. ValidateNewEngineSwitch(step, newEngineEnabled)];
-
-    /// <summary>
-    /// With the new engine switched off, a step that is the new engine's own (a render of the run timeline, a compile that only plans)
-    /// cannot be saved, so a saved, cloned or copied recipe can never carry the new rendering in past the switch.
-    /// </summary>
-    private static IReadOnlyList<string> ValidateNewEngineSwitch(CreateWorkflowStepRequest step, bool newEngineEnabled)
-    {
-        if (newEngineEnabled || !TryParseStepType(step.StepType, out StepType type))
-            return [];
-        return NewEngine.UsesNewEngineConfig(type, step.TimelineRenderConfigJson, step.VideoCompileConfigJson)
-            ? [$"Step {step.StepOrder} ({type}): {NewEngine.OffMessage}"]
-            : [];
-    }
+        [.. StepOptionsSaveValidator.ValidateShape(step), .. ValidateStepConfig(step, allowSeededTargets)];
 
     /// <summary>
     /// A tapped target (<c>seedPoint</c>, or <c>noWords</c>) is refunded when it finds nothing and is capped only on the hidden
@@ -173,11 +154,49 @@ public static class StepConfigSaveValidator
         return [];
     }
 
+    /// <summary>The refusal of a save that names the retired compile step type.</summary>
+    public const string RetiredStepTypeMessage =
+        "this step type is retired and cannot be saved; plan the film with a ResolveRunTimeline step (shadowOnly) followed by a TimelineRender step.";
+
+    private static List<string> ValidatePlanStepConfig(CreateWorkflowStepRequest step)
+    {
+        JsonElement root;
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(step.PlanConfigJson!);
+            root = doc.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+
+        string prefix = $"Step {step.StepOrder} ({step.StepType}): ";
+        if (MusicNeedsReencode(root) is { } musicRefusal)
+        {
+            return [prefix + musicRefusal];
+        }
+
+        return SetsPlanConstraints(root)
+            ? [.. ValidatePlanReframing(step.PlanConfigJson!).Select(error => prefix + error)]
+            : [];
+    }
+
     private static IReadOnlyList<string> ValidateStepConfig(CreateWorkflowStepRequest step, bool allowSeededTargets)
     {
         if (step.StepType == null || !Enum.TryParse<StepType>(step.StepType, out var stepType))
         {
             return [];
+        }
+
+        if (stepType == StepType.TimelineChangeSet)
+        {
+            return [$"Step {step.StepOrder} ({StepType.TimelineChangeSet}): {AppsOnTimeline.SinkNotAvailableCode}: {AppsOnTimeline.SinkNotAvailableMessage}"];
+        }
+
+        if (stepType == StepType.VideoCompile)
+        {
+            return [$"Step {step.StepOrder} ({stepType}): {RetiredStepTypeMessage}"];
         }
 
         // VideoGenerate keeps its deeper, domain-aware validation (missing/blank, invalid JSON, a
@@ -278,6 +297,11 @@ public static class StepConfigSaveValidator
                 .ToList();
         }
 
+        if (RenderPlanStep.Is(stepType, step.PlanConfigJson) && ValidatePlanStepConfig(step) is { Count: > 0 } planErrors)
+        {
+            return planErrors;
+        }
+
         (string? configJson, string propertyName) = ConfigJsonFor(step, stepType);
         if (propertyName.Length == 0)
         {
@@ -318,21 +342,6 @@ public static class StepConfigSaveValidator
                     .ToList();
             }
 
-            // Keyframed reframing / subject safe area / absolute music gain: the same checks the compile
-            // re-runs before it builds a graph (VideoReframe.CheckConfig for caps and ranges,
-            // VideoCompileStepConfig.Validate for MusicGainDb's -40..+6 range). Only a config that sets
-            // one of these is deserialized, so no older stored config starts failing.
-            if (stepType == StepType.VideoCompile && MusicNeedsReencode(doc.RootElement) is { } musicRefusal)
-            {
-                // The compile executor refuses the same combination, but only after the paid steps before it ran.
-                return [$"Step {step.StepOrder} ({stepType}): {musicRefusal}"];
-            }
-            if (stepType == StepType.VideoCompile && SetsCompileConstraints(doc.RootElement))
-            {
-                return ValidateVideoCompileReframing(configJson)
-                    .Select(error => $"Step {step.StepOrder} ({stepType}): {error}")
-                    .ToList();
-            }
 
             // T-010: a StepResult source must carry its id. Only that kind is checked, so no stored
             // config of any older kind starts failing here.
@@ -361,7 +370,7 @@ public static class StepConfigSaveValidator
         return [];
     }
 
-    private static readonly JsonSerializerOptions VideoCompileJsonOptions = new(JsonSerializerDefaults.Web)
+    private static readonly JsonSerializerOptions RunTimelineConfigJsonOptions = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter() }
     };
@@ -390,7 +399,7 @@ public static class StepConfigSaveValidator
         return [];
     }
 
-    private static bool SetsCompileConstraints(JsonElement root) =>
+    private static bool SetsPlanConstraints(JsonElement root) =>
         root.EnumerateObject().Any(p =>
             (string.Equals(p.Name, "reframes", StringComparison.OrdinalIgnoreCase) ||
              string.Equals(p.Name, "followSubject", StringComparison.OrdinalIgnoreCase) ||
@@ -423,8 +432,8 @@ public static class StepConfigSaveValidator
                 music = true;
             else if (string.Equals(p.Name, "mode", StringComparison.OrdinalIgnoreCase))
                 streamCopy = p.Value.ValueKind == JsonValueKind.String
-                    ? string.Equals(p.Value.GetString(), nameof(VideoCompileMode.StreamCopy), StringComparison.OrdinalIgnoreCase)
-                    : p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out int mode) && mode == (int)VideoCompileMode.StreamCopy;
+                    ? string.Equals(p.Value.GetString(), nameof(RunTimelineMode.StreamCopy), StringComparison.OrdinalIgnoreCase)
+                    : p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out int mode) && mode == (int)RunTimelineMode.StreamCopy;
             else if (string.Equals(p.Name, "audioCodec", StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.String)
                 copyAudio = string.Equals(p.Value.GetString(), "copy", StringComparison.OrdinalIgnoreCase);
         }
@@ -440,19 +449,19 @@ public static class StepConfigSaveValidator
     /// <summary>
     /// The raw (unprefixed) compile-config errors: <c>CODE: message</c> from
     /// <see cref="VideoReframe.CheckConfig"/>, and every entry of
-    /// <see cref="VideoCompileStepConfig.Validate()"/> (QA-P1-19 item 1: MusicGainDb's range), or a shape
+    /// <see cref="RunTimelineStepConfig.Validate()"/> (QA-P1-19 item 1: MusicGainDb's range), or a shape
     /// error when it does not deserialize.
     /// </summary>
-    public static IReadOnlyList<string> ValidateVideoCompileReframing(string configJson)
+    public static IReadOnlyList<string> ValidatePlanReframing(string configJson)
     {
-        VideoCompileStepConfig? config;
+        RunTimelineStepConfig? config;
         try
         {
-            config = JsonSerializer.Deserialize<VideoCompileStepConfig>(configJson, VideoCompileJsonOptions);
+            config = JsonSerializer.Deserialize<RunTimelineStepConfig>(configJson, RunTimelineConfigJsonOptions);
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
         {
-            return [$"VideoCompileConfigJson is not a valid compile config: {ex.Message}"];
+            return [$"{ReelBolt.Shared.Editing.StoredCompileConfigReader.LegacyPropertyName} is not a valid compile config: {ex.Message}"];
         }
 
         if (config is null)
@@ -715,10 +724,10 @@ public static class StepConfigSaveValidator
                 continue;
             }
 
-            // T-106: a VideoCompile step's insert content may name a step result of an earlier run.
-            if (stepType == StepType.VideoCompile)
+            // T-106: a render plan step's insert content may name a step result of an earlier run.
+            if (RenderPlanStep.Is(stepType, step.PlanConfigJson))
             {
-                foreach (InsertContentRef reference in InsertContentRefSaveValidator.RefsOf(step.VideoCompileConfigJson))
+                foreach (InsertContentRef reference in InsertContentRefSaveValidator.RefsOf(step.PlanConfigJson))
                 {
                     if (reference is { Kind: InsertContentRef.StepResultKind, StepResultId: { } insertResultId } && reference.Validate() is null)
                         yield return (step, insertResultId);
@@ -787,7 +796,7 @@ public static class StepConfigSaveValidator
 
     /// <summary>
     /// The step orders whose config names a step result of some run: every StepResult source
-    /// (<see cref="StepResultReferences"/>) plus the <c>analysisStepResultId</c> a ThumbnailGenerate or VideoCompile
+    /// (<see cref="StepResultReferences"/>) plus the <c>analysisStepResultId</c> a ThumbnailGenerate or render plan
     /// step may carry. Those ids are rows of the workflow's own project, so a copy in another project cannot use them.
     /// </summary>
     internal static IEnumerable<int> StepResultBoundStepOrders(IReadOnlyCollection<CreateWorkflowStepRequest> steps)
@@ -795,7 +804,7 @@ public static class StepConfigSaveValidator
         IEnumerable<int> analysisIds = steps.Where(step =>
             TryParseStepType(step.StepType, out StepType type)
             && (type == StepType.ThumbnailGenerate ? HasGuidProperty(step.ThumbnailGenerateConfigJson, "analysisStepResultId")
-                : type == StepType.VideoCompile && HasGuidProperty(step.VideoCompileConfigJson, "analysisStepResultId")))
+                : RenderPlanStep.Is(type, step.PlanConfigJson) && HasGuidProperty(step.PlanConfigJson, "analysisStepResultId")))
             .Select(step => step.StepOrder);
         return StepResultReferences(steps).Select(r => r.Step.StepOrder).Union(analysisIds);
     }
@@ -914,10 +923,10 @@ public static class StepConfigSaveValidator
     {
         // The type as the save path stores it (any spelling), so the wording names the step the way the caller sees it.
         string label = TryParseStepType(step.StepType, out StepType stepType) ? stepType.ToString() : step.StepType;
-        // QA-P0-21: the step types whose run-time resolver takes stills (allowImages: true): VideoCompile's
+        // QA-P0-21: the step types whose run-time resolver takes stills (allowImages: true): the render plan step's
         // and PinInsert's insert content, and VideoAnalyze's own source. ExtractFrame and ThumbnailGenerate
         // resolve with allowImages: false, so an image is still refused for them.
-        bool takesStills = stepType is StepType.VideoCompile or StepType.PinInsert or StepType.VideoAnalyze;
+        bool takesStills = RenderPlanStep.Is(stepType, step.PlanConfigJson) || stepType is StepType.PinInsert or StepType.VideoAnalyze;
         // AudioCleanup takes one audio file or one video, so an audio result is a usable source for it alone.
         bool takesAudio = stepType == StepType.AudioCleanup;
         return verdict switch
@@ -944,7 +953,7 @@ public static class StepConfigSaveValidator
         {
             StepType.Extract => (step.ExtractConfigJson, nameof(CreateWorkflowStepRequest.ExtractConfigJson)),
             StepType.VideoAnalyze => (step.VideoAnalyzeConfigJson, nameof(CreateWorkflowStepRequest.VideoAnalyzeConfigJson)),
-            StepType.VideoCompile => (step.VideoCompileConfigJson, nameof(CreateWorkflowStepRequest.VideoCompileConfigJson)),
+            StepType.ResolveRunTimeline when RenderPlanStep.Is(stepType, step.PlanConfigJson) => (step.PlanConfigJson, ReelBolt.Shared.Editing.StoredCompileConfigReader.LegacyPropertyName),
             StepType.EditRoom => (step.EditRoomConfigJson, nameof(CreateWorkflowStepRequest.EditRoomConfigJson)),
             StepType.GraphicsRoom => (step.GraphicsRoomConfigJson, nameof(CreateWorkflowStepRequest.GraphicsRoomConfigJson)),
             StepType.ColorGradeRoom => (step.ColorGradeRoomConfigJson, nameof(CreateWorkflowStepRequest.ColorGradeRoomConfigJson)),
@@ -1479,7 +1488,7 @@ public enum StepResultSourceVerdict
     NotVideo,
 
     /// <summary>
-    /// A completed result of the workflow's project holding an image at an addressable output key: usable as VideoCompile
+    /// A completed result of the workflow's project holding an image at an addressable output key: usable as render plan step
     /// insert content (which takes stills), not as a VideoAnalyze source.
     /// </summary>
     Image,

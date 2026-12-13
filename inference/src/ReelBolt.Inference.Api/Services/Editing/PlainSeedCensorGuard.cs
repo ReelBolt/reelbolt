@@ -5,6 +5,8 @@ using ReelBolt.Inference.Api.Data;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Editing;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.Workflows.Apps;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Inference.Api.Services.Editing;
 
@@ -71,19 +73,19 @@ public static class PlainSeedCensorGuard
             return await RenderedDocumentVerdictAsync(db, projectId, executionId, step.TimelineRenderConfigJson, ct);
         }
 
-        if (step.StepType != StepType.VideoCompile)
+        if (!NewEngine.IsStoredCompile(step))
         {
             return PlainSeedCensorVerdict.Seeds;
         }
 
-        if (step.VideoCompileConfigJson is not { Length: > 0 } json)
+        if (step.PlanConfigJson is not { Length: > 0 } json)
         {
             return OpenWithWarning(PlainSeedWarningReason.NoTimeline, "the old-engine compile has no settings to judge the effects it applied");
         }
 
         try
         {
-            VideoCompileStepConfig? config = JsonSerializer.Deserialize<VideoCompileStepConfig>(json, ConfigJson);
+            RunTimelineStepConfig? config = JsonSerializer.Deserialize<RunTimelineStepConfig>(json, ConfigJson);
             return config?.RegionEffects is { Count: > 0 }
                 ? new PlainSeedCensorVerdict(PlainSeedVerdict.HidesPicture, "the run's compile applies region effects the plain seed cannot carry")
                 : PlainSeedCensorVerdict.Seeds;

@@ -16,7 +16,7 @@ using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
-/// <summary>log-footage-color T-013: per-source camera profile for VideoCompile and VideoAnalyze.</summary>
+/// <summary>log-footage-color T-013: per-source camera profile for the render plan and VideoAnalyze.</summary>
 public class SourceCameraProfileTests
 {
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
@@ -27,7 +27,7 @@ public class SourceCameraProfileTests
 
     private static MediaProbeResult PlainProbe() => new(10, 30, 1, 1920, 1080, "h264", "aac", 48000);
 
-    private static VideoCompileStepConfig Compile(IReadOnlyDictionary<int, string>? profiles = null) =>
+    private static RunTimelineStepConfig Compile(IReadOnlyDictionary<int, string>? profiles = null) =>
         new(1, new ExtractInputRef(ExtractInputSource.Previous), 1) { SourceInputProfiles = profiles };
 
     [Fact]
@@ -48,12 +48,12 @@ public class SourceCameraProfileTests
     [Fact]
     public void A_config_without_the_field_deserialises_to_null_and_round_trips_the_map()
     {
-        VideoCompileStepConfig old = JsonSerializer.Deserialize<VideoCompileStepConfig>(
+        RunTimelineStepConfig old = JsonSerializer.Deserialize<RunTimelineStepConfig>(
             "{\"version\":1,\"decision\":{\"from\":\"Previous\"},\"analysisStepOrder\":1}", Web)!;
         old.SourceInputProfiles.Should().BeNull();
 
         string json = JsonSerializer.Serialize(Compile(new Dictionary<int, string> { [2] = "auto" }), Web);
-        JsonSerializer.Deserialize<VideoCompileStepConfig>(json, Web)!.SourceInputProfiles.Should().Equal(new Dictionary<int, string> { [2] = "auto" });
+        JsonSerializer.Deserialize<RunTimelineStepConfig>(json, Web)!.SourceInputProfiles.Should().Equal(new Dictionary<int, string> { [2] = "auto" });
     }
 
     [Fact]
@@ -94,8 +94,8 @@ public class SourceCameraProfileTests
     [Fact]
     public void A_step_without_profiles_records_the_same_resolved_input_and_a_profile_adds_only_its_recipe()
     {
-        MethodInfo method = typeof(VideoCompileStepExecutor).GetMethod(
-            "BuildResolvedInputDescriptor", BindingFlags.NonPublic | BindingFlags.Static, [typeof(VideoCompileStepConfig), typeof(VideoEditDecisionOutput), typeof(IReadOnlyList<(int, SourceCameraProfile.Choice)>)])!;
+        MethodInfo method = typeof(RunTimelinePlanner).GetMethod(
+            "BuildResolvedInputDescriptor", BindingFlags.NonPublic | BindingFlags.Static, [typeof(RunTimelineStepConfig), typeof(VideoEditDecisionOutput), typeof(IReadOnlyList<(int, SourceCameraProfile.Choice)>)])!;
         var decision = new VideoEditDecisionOutput();
         string without = (string)method.Invoke(null, [Compile(), decision, null])!;
         without.Should().Be("{\"analysisStepOrder\":1,\"analysisStepResultId\":null,\"decisionFrom\":\"Previous\",\"keepSpanCount\":0}");

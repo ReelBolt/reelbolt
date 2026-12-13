@@ -21,16 +21,16 @@ func rawURL(s string) string { return base64.RawURLEncoding.EncodeToString([]byt
 // vector so a change to the way the components are joined — the thing the .NET
 // engine client (D6) must agree with byte for byte — cannot pass unnoticed.
 func TestIdempotencyKeyIsTheSpecifiedDigest(t *testing.T) {
-	got := IdempotencyKey("exec-1", "step-1", 2, "video.compile")
-	const want = "b53f9706565bd638c0c6b030b2b1fa5e998ecf6366e9d602007684304ca60e2c"
+	got := IdempotencyKey("exec-1", "step-1", 2, "media.process")
+	const want = "d1ddf199cbe4c03152702f9efa84d073ca07faf308243f284dd41acba5d8bd98"
 	if got != want {
-		t.Fatalf("IdempotencyKey = %q, want %q (sha256 of \"exec-1|step-1|2|video.compile\")", got, want)
+		t.Fatalf("IdempotencyKey = %q, want %q (sha256 of \"exec-1|step-1|2|media.process\")", got, want)
 	}
 	// Each component matters.
 	for _, other := range []string{
-		IdempotencyKey("exec-2", "step-1", 2, "video.compile"),
-		IdempotencyKey("exec-1", "step-2", 2, "video.compile"),
-		IdempotencyKey("exec-1", "step-1", 3, "video.compile"),
+		IdempotencyKey("exec-2", "step-1", 2, "media.process"),
+		IdempotencyKey("exec-1", "step-2", 2, "media.process"),
+		IdempotencyKey("exec-1", "step-1", 3, "media.process"),
 		IdempotencyKey("exec-1", "step-1", 2, "video.analyze.extract"),
 	} {
 		if other == got {
@@ -56,48 +56,48 @@ func TestRequiredCapsSatisfiedBy(t *testing.T) {
 		mutate  func(*protocol.Capabilities)
 		want    bool
 	}{
-		{name: "nothing required", caps: RequiredCaps{}, jobType: protocol.JobVideoCompile, want: true},
+		{name: "nothing required", caps: RequiredCaps{}, jobType: protocol.JobMediaProcess, want: true},
 		{name: "job type not advertised", caps: RequiredCaps{}, jobType: "video.unknown", want: false},
 		{
-			name: "matching digest", jobType: protocol.JobVideoCompile,
+			name: "matching digest", jobType: protocol.JobMediaProcess,
 			caps: RequiredCaps{RuntimeImageDigest: digestA}, want: true,
 		},
 		{
-			name: "different digest", jobType: protocol.JobVideoCompile,
+			name: "different digest", jobType: protocol.JobMediaProcess,
 			caps: RequiredCaps{RuntimeImageDigest: digestB}, want: false,
 		},
 		{
-			name: "digest required but the runner has none", jobType: protocol.JobVideoCompile,
+			name: "digest required but the runner has none", jobType: protocol.JobMediaProcess,
 			caps: RequiredCaps{RuntimeImageDigest: digestA}, want: false,
 			mutate: func(c *protocol.Capabilities) { c.RuntimeImageDigest = nil },
 		},
 		{
-			name: "container mismatch", jobType: protocol.JobVideoCompile,
+			name: "container mismatch", jobType: protocol.JobMediaProcess,
 			caps: RequiredCaps{Container: protocol.ContainerPodman}, want: false,
 		},
 		{
-			name: "ffmpeg major is sufficient", jobType: protocol.JobVideoCompile,
+			name: "ffmpeg major is sufficient", jobType: protocol.JobMediaProcess,
 			caps: RequiredCaps{FfmpegMajor: 7}, want: true,
 		},
 		{
-			name: "ffmpeg major is too low", jobType: protocol.JobVideoCompile,
+			name: "ffmpeg major is too low", jobType: protocol.JobMediaProcess,
 			caps: RequiredCaps{FfmpegMajor: 8}, want: false,
 		},
 		{
-			name: "ffmpeg version unparseable fails closed", jobType: protocol.JobVideoCompile,
+			name: "ffmpeg version unparseable fails closed", jobType: protocol.JobMediaProcess,
 			caps: RequiredCaps{FfmpegMajor: 1}, want: false,
 			mutate: func(c *protocol.Capabilities) { c.FfmpegVersion = "git" },
 		},
 		{
-			name: "fontset tag must match", jobType: protocol.JobVideoCompile,
+			name: "fontset tag must match", jobType: protocol.JobMediaProcess,
 			caps: RequiredCaps{FontsetVersion: "2"}, want: false,
 		},
 		{
-			name: "output cap is large enough", jobType: protocol.JobVideoCompile,
+			name: "output cap is large enough", jobType: protocol.JobMediaProcess,
 			caps: RequiredCaps{MinOutputBytes: 1 << 31}, want: true,
 		},
 		{
-			name: "output cap is too small", jobType: protocol.JobVideoCompile,
+			name: "output cap is too small", jobType: protocol.JobMediaProcess,
 			caps: RequiredCaps{MinOutputBytes: 1 << 40}, want: false,
 		},
 		{
@@ -402,10 +402,10 @@ func TestConnOfferAndRejectionBookkeeping(t *testing.T) {
 
 func TestSupportsAllAndSplitList(t *testing.T) {
 	caps := defaultCapabilities()
-	if !supportsAll(caps, []string{protocol.JobVideoCompile}) {
+	if !supportsAll(caps, []string{protocol.JobMediaProcess}) {
 		t.Error("a capability the runner advertises was reported missing")
 	}
-	if supportsAll(caps, []string{protocol.JobVideoCompile, "video.unknown"}) {
+	if supportsAll(caps, []string{protocol.JobMediaProcess, "video.unknown"}) {
 		t.Error("an unknown job type was reported as supported")
 	}
 	if got := splitList(" a , b ,, c "); len(got) != 3 || got[0] != "a" || got[2] != "c" {
@@ -415,7 +415,7 @@ func TestSupportsAllAndSplitList(t *testing.T) {
 
 func TestJobViewsCarryNoSecret(t *testing.T) {
 	job := Job{
-		ID: "7d1c2e0a-5b7e-4a43-9d57-3f0c1a9b2e11", Status: jobRunning, JobType: protocol.JobVideoCompile,
+		ID: "7d1c2e0a-5b7e-4a43-9d57-3f0c1a9b2e11", Status: jobRunning, JobType: protocol.JobMediaProcess,
 		Target: targetOrgRunner, OrganizationID: testOrgA, SpecJSON: `{"executionId":"x"}`,
 		ResultJSON: `{"result":{"ok":true}}`, Attempt: 1, MaxAttempts: 2, LeaseEpoch: 3,
 	}
@@ -448,5 +448,56 @@ func TestExpiredJobReportsSessionLost(t *testing.T) {
 	}
 	if jobToView(Job{ID: "x", Status: jobFailed}, false).SessionLost {
 		t.Error("a Failed job reports sessionLost")
+	}
+}
+
+func TestLegacyJobTypeRoutesToANormalizedRunner(t *testing.T) {
+	// Given a runner that advertised only the old name, normalized at the hello
+	caps := protocol.Capabilities{
+		Container: protocol.ContainerNone,
+		JobTypes:  []string{"video.compile"},
+	}.Normalized()
+
+	// When a job is requested under either name
+	// Then it is routable to that runner
+	for _, jobType := range []string{"video.compile", protocol.JobMediaProcess} {
+		if !(RequiredCaps{}).SatisfiedBy(jobType, caps) {
+			t.Errorf("%q job not routable to a runner that advertised the legacy name", jobType)
+		}
+	}
+	if caps.JobTypes[0] != protocol.JobMediaProcess {
+		t.Errorf("normalized job types = %v, want media.process", caps.JobTypes)
+	}
+}
+
+func TestLegacyTypedRowExpiresInsteadOfBeingRequeued(t *testing.T) {
+	if !isSessionJobType("video.compile") {
+		t.Fatal("a row stored under the legacy name is not treated as a session")
+	}
+	job := Job{JobType: "video.compile", Attempt: 1, MaxAttempts: 3}
+	requeue, status := requeueDecision(job)
+	if requeue || status != jobExpired {
+		t.Errorf("requeueDecision = %v, %q; want false, %q", requeue, status, jobExpired)
+	}
+}
+
+func TestEveryRunnerVersionIsOfferedTheNameItAdvertised(t *testing.T) {
+	for _, engineName := range []string{"video.compile", protocol.JobMediaProcess} {
+		for _, runner := range []struct {
+			name       string
+			advertised []string
+			want       string
+		}{
+			{"old runner", []string{"video.compile"}, "video.compile"},
+			{"new runner", []string{protocol.JobMediaProcess}, protocol.JobMediaProcess},
+		} {
+			caps := protocol.Capabilities{JobTypes: runner.advertised}
+			if !(RequiredCaps{}).SatisfiedBy(engineName, caps.Normalized()) {
+				t.Errorf("%s: a %q job is not routable", runner.name, engineName)
+			}
+			if got := protocol.WireJobType(engineName, caps.AdvertisesLegacyMediaProcess()); got != runner.want {
+				t.Errorf("%s with a %q job: sent %q, want %q", runner.name, engineName, got, runner.want)
+			}
+		}
 	}
 }

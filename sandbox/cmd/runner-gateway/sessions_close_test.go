@@ -39,7 +39,7 @@ func opRefuse(code string) func(protocol.OpRequestPayload) (protocol.OpResponseP
 func TestClosingASessionFinishesTheJob(t *testing.T) {
 	qg := newQueueGateway(t, nil)
 	r := qg.newQueueRunner(t, testOrgA)
-	session := claimSession(t, qg, r, protocol.JobVideoCompile)
+	session := claimSession(t, qg, r, protocol.JobMediaProcess)
 	runner := startFakeRunner(t, session.ws, session.token, session.epoch, opEcho("{}"))
 
 	status, body, _ := postOp(t, qg, session.sessionID,
@@ -90,7 +90,7 @@ func TestClosingASessionFinishesTheJob(t *testing.T) {
 func TestAFailedCloseDoesNotFinishTheJob(t *testing.T) {
 	qg := newQueueGateway(t, nil)
 	r := qg.newQueueRunner(t, testOrgA)
-	session := claimSession(t, qg, r, protocol.JobVideoCompile)
+	session := claimSession(t, qg, r, protocol.JobMediaProcess)
 	startFakeRunner(t, session.ws, session.token, session.epoch, opRefuse(protocol.ErrCodeUnsupportedOp))
 
 	status, body, _ := postOp(t, qg, session.sessionID,
@@ -124,7 +124,7 @@ func TestAFailedCloseDoesNotFinishTheJob(t *testing.T) {
 func TestAClosedSessionRefusesFurtherOps(t *testing.T) {
 	qg := newQueueGateway(t, nil)
 	r := qg.newQueueRunner(t, testOrgA)
-	session := claimSession(t, qg, r, protocol.JobVideoCompile)
+	session := claimSession(t, qg, r, protocol.JobMediaProcess)
 	startFakeRunner(t, session.ws, session.token, session.epoch, opEcho("{}"))
 
 	status, body, _ := postOp(t, qg, session.sessionID,

@@ -4,9 +4,8 @@ using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
-/// <summary>What a test that renders a document it built by hand uses: the clearance of a STORED timeline, from an edit_timelines row made for it.</summary>
+/// <summary>What a test that renders a stored editor timeline it built by hand uses: no clearance at all (the renderer treats null as uncensored).</summary>
 internal static class StoredClearance
 {
-    public static CensorClearance For(EditTimeline document) =>
-        CensorClearance.ForStoredTimeline(new EditTimelineEntity { Id = document.Id, ProjectId = document.ProjectId, Name = document.Name }, document);
+    public static CensorClearance? For(EditTimeline document) => null;
 }

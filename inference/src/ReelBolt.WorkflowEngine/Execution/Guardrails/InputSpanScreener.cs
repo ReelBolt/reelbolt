@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ReelBolt.Shared.Inference;
+using ReelBolt.Shared.Metering;
 using ReelBolt.WorkflowEngine.Execution.Decision;
 
 namespace ReelBolt.WorkflowEngine.Execution.Guardrails;
@@ -127,12 +128,14 @@ public sealed class InputSpanScreener : IInputSpanScreener
     private readonly IDecisionClientFactory _clientFactory;
     private readonly GuardrailConfig _guardrails;
     private readonly ILogger<InputSpanScreener> _logger;
+    private readonly IScreenerCallBudget? _budget;
 
     public InputSpanScreener(
         IInferenceProviderResolver resolver,
         IDecisionClientFactory clientFactory,
         IOptions<GuardrailConfig> options,
-        ILogger<InputSpanScreener> logger)
+        ILogger<InputSpanScreener> logger,
+        IScreenerCallBudget? budget = null)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -141,6 +144,7 @@ public sealed class InputSpanScreener : IInputSpanScreener
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
         _guardrails = options.Value;
+        _budget = budget;
     }
 
     /// <inheritdoc />
@@ -164,7 +168,10 @@ public sealed class InputSpanScreener : IInputSpanScreener
 
             IDecisionClient client = _clientFactory.Get(provider);
 
-            return await ScreenChunkedAsync(client, spans, config ?? new DecisionGateConfig(), ct);
+            using (_budget?.BeginScreeningScope(ScreenerSurface.Span))
+            {
+                return await ScreenChunkedAsync(client, spans, config ?? new DecisionGateConfig(), ct);
+            }
         }
         catch (Exception ex)
         {
@@ -198,8 +205,16 @@ public sealed class InputSpanScreener : IInputSpanScreener
 
         var probabilities = new double?[spans.Count];
 
+        Guid? organizationId = UsageScope.Current?.OrganizationId;
+
         foreach (IReadOnlyList<int> chunk in ChunkIndices(states, stateMaxChars))
         {
+            if (_budget is not null
+                && !await _budget.TryAdmitAsync(ScreenerSurface.Span, organizationId, ct))
+            {
+                break;
+            }
+
             try
             {
                 await ScreenChunkAsync(client, spans, states, chunk, probabilities, ct);

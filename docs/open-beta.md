@@ -38,10 +38,13 @@ and suspension controls work in every mode.
 |---|---|---|---|
 | `OPEN_BETA_COMPUTE_SECONDS_PER_DAY` | `7200` | `7200` | Seconds of render, encode and media analysis one organization may use per UTC day. Past it a run start answers `429 COMPUTE_QUOTA_EXCEEDED` and a step is refused with the same code. `0` turns it off. |
 | `OPEN_BETA_UPLOAD_BYTES_PER_DAY` | `5368709120` | `5368709120` | Bytes one organization may upload per UTC day (generated outputs do not count). Past it an upload answers `413 UPLOAD_DAILY_LIMIT_EXCEEDED`. `0` turns it off. |
+| `GUARDRAIL_SCREENER_MAX_CALLS_PER_ORG_PER_DAY` | `0` | set once usage is known | Model calls the safety screeners may make per organization per UTC day (engine). Past it the model check is skipped, the call is allowed and `SCREENER_CAP_REACHED` is logged; hard rules still run first. `0` turns it off. |
 | `SIGNUP_INVITE_ONLY` | `false` | `true` the first week | Signup needs an invite code. Without a valid one `POST /api/v1/auth/signup` answers `403 invite_required` and writes nothing. A team invite link still works. Provider sign-in opens existing accounts only. |
 | `ABUSE_MX_CHECK` | `false` | `true` | The signup email domain must have a mail server. |
 | `TURNSTILE_SECRET`, `TURNSTILE_SITE_KEY` | empty | both set once signup is open | Cloudflare Turnstile on signup and resend. |
 | `ABUSE_BLOCK_DISPOSABLE` | `true` | `true` | Disposable email domains are refused. |
+
+The screener cap fails open on purpose. The model check on tool calls and input spans is a defence-in-depth layer: sandbox containment and the hard-rule denylist are the real bounds, and failing closed would hard-break beta workspaces. Over the cap, tool calls and spans are not model-screened until the next UTC day, while hard rules still run first and still block. Operators who cannot accept that leave the cap unset or set it high.
 
 Per-IP signup caps (3 an hour, 10 a day) and the storage quota of the free plan (10 GB, `413 STORAGE_QUOTA_EXCEEDED`)
 are always on. The free plan also holds 2 concurrent runs and 1080p, with no 4K. Nothing is deleted by any of these.

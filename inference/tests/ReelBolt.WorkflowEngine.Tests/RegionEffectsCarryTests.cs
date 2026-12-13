@@ -50,7 +50,7 @@ public class RegionEffectsCarryTests
 
     private static TimelineAction RegionAction() =>
         new(TimelineActionKind.ApplyRegionEffect, TimelineLane.Effects, ["re0"],
-            new Dictionary<string, string> { ["effect"] = "blur" }, "", "", "VideoCompile", Guid.NewGuid());
+            new Dictionary<string, string> { ["effect"] = "blur" }, "", "", nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), Guid.NewGuid());
 
     private static TimelineFoldResult Fold(EditTimeline seed, ITimelineAnchors anchors, params TimelineAction[] actions)
     {
@@ -89,7 +89,7 @@ public class RegionEffectsCarryTests
     {
         TimelineFoldResult folded = Fold(Seed(Asset), new CarryAnchors(Asset, null), RegionAction());
 
-        folded.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.NoParity);
+        folded.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.PartMissing);
         folded.Document.Tracks.SelectMany(t => t.Items).OfType<MediaClip>().Single().RegionEffects.Should().BeNull();
     }
 
@@ -107,13 +107,13 @@ public class RegionEffectsCarryTests
     [Fact]
     public void The_compile_kept_effects_carry_every_number_the_fold_needs()
     {
-        VideoCompileStepExecutor.ResolvedRegionMask mask = new(
+        RunTimelinePlanner.ResolvedRegionMask mask = new(
             "g1", "cat", 0, null, [new RegionMaskWindow(0.2, 0.8, 0.2, 0.8, 0.2, null)],
             "/tmp/mask.mkv", "projects/p/agentFiles/segmentation-g1.mkv", "abc", 0.5, 0, 0, 5, 20, 30, 30.0);
-        VideoCompileStepExecutor.ResolvedRegionEffect effect = new(
+        ResolvedRegionEffect effect = new(
             "cat", [0], RegionEffect.Blur, true, 1.5, 6, 0.75, new RegionEffectWindow(0.2, 0.8));
 
-        IReadOnlyList<AnchorRegionEffect> kept = VideoCompileStepExecutor.BuildAnchorRegionEffects([effect], [mask], Analysis);
+        IReadOnlyList<AnchorRegionEffect> kept = RunTimelinePlanner.BuildAnchorRegionEffects([effect], [mask], Analysis);
 
         AnchorRegionEffect entry = kept.Should().ContainSingle().Subject;
         entry.Key.Should().Be("re0");
@@ -193,7 +193,7 @@ public class RegionEffectsCarryTests
     public void The_censor_window_still_withholds_the_picture_a_carried_effect_would_cover()
     {
         TimelineAction withhold = new(TimelineActionKind.WithholdPicture, TimelineLane.Effects, ["w0"],
-            new Dictionary<string, string>(), "", "", "VideoCompile", Guid.NewGuid());
+            new Dictionary<string, string>(), "", "", nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), Guid.NewGuid());
 
         TimelineFoldResult folded = Fold(Seed(Asset), new CarryAnchors(Asset, [BlurCarried()]), RegionAction(), withhold);
 
@@ -235,7 +235,7 @@ public class RegionEffectsCarryTests
 
         anchors.RegionEffectsTrusted.Should().BeFalse("g9 is not one of the analysis's tracks");
         TimelineFoldResult folded = Fold(Seed(Asset), anchors, RegionAction());
-        folded.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.NoParity);
+        folded.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.PartMissing);
     }
 
     private sealed class UntrustedAnchors(AssetRef asset, IReadOnlyList<AnchorRegionEffect> effects) : ITimelineAnchors
@@ -254,7 +254,7 @@ public class RegionEffectsCarryTests
         ((ITimelineAnchors)new NoTimelineAnchors()).RegionEffectsTrusted.Should().BeFalse("an implementation that did no artifact check is not trusted");
 
         TimelineFoldResult folded = Fold(Seed(Asset), new UntrustedAnchors(Asset, [BlurCarried()]), RegionAction());
-        folded.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.NoParity, "an unchecked carry may not lay an anonymising mask");
+        folded.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.PartMissing, "an unchecked carry may not lay an anonymising mask");
     }
 
     [Fact]

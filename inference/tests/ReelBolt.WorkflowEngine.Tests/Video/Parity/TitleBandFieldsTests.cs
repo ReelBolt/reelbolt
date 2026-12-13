@@ -16,7 +16,7 @@ namespace ReelBolt.WorkflowEngine.Tests.Video.Parity;
 /// <summary>The band title fields: absent they serialize as before; the compile's look maps to them; the validator bounds them.</summary>
 public class TitleBandFieldsTests
 {
-    private static readonly VideoCompileStepConfig Config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 1);
+    private static readonly RunTimelineStepConfig Config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 1);
 
     [Fact]
     public void A_title_without_the_new_fields_serializes_byte_for_byte_as_before()
@@ -41,7 +41,7 @@ public class TitleBandFieldsTests
     public void The_compiles_look_maps_colours_box_band_edge_size_and_fade()
     {
         ResolvedOverlay o = new("p1", "LowerThird", "Text", "Sub", 2000, "Strong", 1, 3, new VideoAnalysisRect(0, 0.6, 1, 0.4), "white", PlacementRegion: "LowerThird", Anchor: "Top");
-        VideoCompileStepConfig c = Config with { OverlayFontColor = "yellow", OverlayBoxColor = "white@0.4", OverlayBoxWidthPct = 70, OverlayBoxHeightPct = 20, OverlayFadeMs = 450 };
+        RunTimelineStepConfig c = Config with { OverlayFontColor = "yellow", OverlayBoxColor = "white@0.4", OverlayBoxWidthPct = 70, OverlayBoxHeightPct = 20, OverlayFadeMs = 450 };
         (string id, ReelBolt.Shared.Workflows.RunTimeline.AnchorTitleLook look) = Single(c, o);
         id.Should().Be("p1");
         look.Color.Should().Be("#FFFF00");
@@ -59,7 +59,7 @@ public class TitleBandFieldsTests
         GraphicsTranslator.TitleLooks([o with { RenderedAssetLocalPath = "/x.webm" }], Config, 1920, 1080).Should().BeEmpty();
     }
 
-    private static (string, ReelBolt.Shared.Workflows.RunTimeline.AnchorTitleLook) Single(VideoCompileStepConfig c, ResolvedOverlay o)
+    private static (string, ReelBolt.Shared.Workflows.RunTimeline.AnchorTitleLook) Single(RunTimelineStepConfig c, ResolvedOverlay o)
     {
         var list = GraphicsTranslator.TitleLooks([o], c, 1920, 1080);
         list.Should().ContainSingle();

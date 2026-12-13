@@ -231,6 +231,10 @@ The transfer curves and gamut matrices behind the camera log profiles are implem
 
 No manufacturer LUT file is included. Product names are trademarks of their owners and are used descriptively.
 
+## WebView2 COM wrappers in the desktop runner
+
+`runner/cmd/reelbolt-runner-desktop/internal/webview2` is a trimmed and patched copy of the `internal/webview2` packages of [Wails](https://github.com/wailsapp/wails) v3.0.0-beta.28 (generated COM wrappers, `combridge` and the WebView2 loader). Wails is licensed under the MIT licence, copyright (c) 2018-Present Lea Anthony. The loader derives from OpenWebView2Loader (ISC licence), copyright (c) 2020 John Chadwick and (c) 2022 Wails Project Developers. The full licence texts are kept next to the code in `LICENSE.wails` and `LICENSE.webviewloader`. The copy is used by the Windows editor window host.
+
 ## Trademarks
 
 "ReelBolt", the ReelBolt logo and the artwork in `brand/` are not licensed for reuse by this repository's licence. Other names (Remotion, FFmpeg, Docker, PostgreSQL, and so on) belong to their owners.

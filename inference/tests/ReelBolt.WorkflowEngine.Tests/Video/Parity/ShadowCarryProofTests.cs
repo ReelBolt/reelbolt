@@ -22,7 +22,7 @@ namespace ReelBolt.WorkflowEngine.Tests.Video.Parity;
 public class ShadowCarryProofTests
 {
     private static readonly TranslatorAuthor Author = ShadowTimelineTests.Author;
-    private static readonly VideoCompileStepConfig Config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0);
+    private static readonly RunTimelineStepConfig Config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0);
 
     private static TimelineAction Keep(string from, string to) =>
         new(TimelineActionKind.KeepSpans, TimelineActionKinds.DefaultLane(TimelineActionKind.KeepSpans) ?? TimelineLane.Notes, [from, to], new Dictionary<string, string>(), "", "test", "agent", Author.Step);
@@ -73,15 +73,16 @@ public class ShadowCarryProofTests
     public void Every_resolved_caption_line_is_a_caption_with_its_words_in_its_window()
     {
         FootageAnchors anchors = ShadowTimelineTests.EditMyVideoAnchors();
-        anchors.AddSpan("c2", new AnchorSpan(AnchorDomain.Program, 4, 5));
         ResolvedCaptionCue[] cues =
         [
             new("vo0", 0, "hello", 1, 2), new("vo0", 1, "world", 2, 3),
             new("c2", 0, "second line", 4, 5)
         ];
+        foreach (ResolvedCaptionCue cue in cues)
+            anchors.AddSpan(CaptionsTranslator.CueAnchorId(cue), new AnchorSpan(AnchorDomain.Program, cue.OutputStartSec, cue.OutputEndSec));
         List<Caption> captions = Items(Folded(anchors, Inputs(captions: cues), "captions"), "Captions").Cast<Caption>().OrderBy(c => c.RecordIn).ToList();
-        captions.Select(c => c.Text).Should().Equal("hello world", "second line");
-        captions.Select(c => (c.RecordIn, c.RecordOut)).Should().Equal((30L, 90L), (120L, 150L));
+        captions.Select(c => c.Text).Should().Equal("hello", "world", "second line");
+        captions.Select(c => (c.RecordIn, c.RecordOut)).Should().Equal((30L, 60L), (60L, 90L), (120L, 150L));
         Items(Folded(anchors, Inputs(captions: cues.Take(1).ToArray()), "captions"), "Captions").Should().HaveCount(1);
         Items(Folded(anchors, Inputs(), "captions"), "Captions").Should().BeEmpty();
     }
@@ -89,7 +90,7 @@ public class ShadowCarryProofTests
     private static ResolvedOverlay Overlay(string id, string text, string subtext, double start, double end) =>
         new(id, "LowerThird", text, subtext, (int)((end - start) * 1000), "Normal", start, end, new VideoAnalysisRect(0, 0.6, 1, 0.4), "white", PlacementRegion: "LowerThird");
 
-    private static FootageAnchors AnchorsWithGraphics(IReadOnlyList<ResolvedOverlay> overlays, VideoCompileStepConfig config)
+    private static FootageAnchors AnchorsWithGraphics(IReadOnlyList<ResolvedOverlay> overlays, RunTimelineStepConfig config)
     {
         FootageAnchors anchors = ShadowTimelineTests.EditMyVideoAnchors();
         foreach ((string id, double start, double end) in GraphicsTranslator.ProgramWindows(overlays))
@@ -115,7 +116,7 @@ public class ShadowCarryProofTests
         ["MinOverlayCapHeightPct"], ["ClampedMinOverlayCapHeightPct"]
     ];
 
-    private static VideoCompileStepConfig WithMember(string member) => member switch
+    private static RunTimelineStepConfig WithMember(string member) => member switch
     {
         "OverlayFontColor" => Config with { OverlayFontColor = "yellow" },
         "OverlayBoxColor" => Config with { OverlayBoxColor = "black@0.35" },
@@ -132,7 +133,7 @@ public class ShadowCarryProofTests
     public void A_graphics_setting_changes_the_title_the_folded_document_draws(string member)
     {
         ResolvedOverlay[] overlays = [Overlay("g1", "Opening", "Sub", 1, 2.5)];
-        TitleClip Drawn(VideoCompileStepConfig config)
+        TitleClip Drawn(RunTimelineStepConfig config)
         {
             FootageAnchors anchors = AnchorsWithGraphics(overlays, config);
             return (TitleClip)Items(Folded(anchors, Inputs(overlays: overlays, anchors: anchors), "graphics"), "Titles").Single();

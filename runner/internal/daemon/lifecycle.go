@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -76,12 +77,19 @@ func (d *Daemon) Run(ctx context.Context) error {
 // test process.
 func (d *Daemon) run(ctx context.Context, sigCh <-chan os.Signal) error {
 	lifeCtx, stopBackground := context.WithCancel(context.Background())
-	defer stopBackground()
-
-	go d.gov.Start(lifeCtx)
-	go d.watchControl(lifeCtx)
-	go d.publishLive(lifeCtx)
-	defer func() { _ = d.control.RemoveLive() }()
+	var background sync.WaitGroup
+	for _, loop := range []func(context.Context){d.gov.Start, d.watchControl, d.publishLive} {
+		background.Add(1)
+		go func(loop func(context.Context)) {
+			defer background.Done()
+			loop(lifeCtx)
+		}(loop)
+	}
+	defer func() {
+		stopBackground()
+		background.Wait()
+		_ = d.control.RemoveLive()
+	}()
 
 	return d.serve(ctx, sigCh)
 }

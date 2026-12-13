@@ -25,7 +25,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// <para>
 /// Both halves matter. The exclusion is what makes the tag meaningful — a cached OrgRunner result
 /// would replay one customer's machine-produced bytes into a later run that never verified them —
-/// and its NARROWNESS is what keeps the deliberate <c>VideoGenerate</c>/<c>VideoCompile</c>
+/// and its NARROWNESS is what keeps the deliberate <c>VideoGenerate</c>/render plan
 /// cacheability (a repeat run must not pay twice) intact for our own workers.
 /// </para>
 /// </summary>
@@ -183,7 +183,7 @@ public class StepCacheRunnerExclusionTests
     public async Task A_cloud_pool_result_is_verified_but_still_cached()
     {
         // Precise, not blanket: CloudPool is OUR hardware. Excluding it would silently delete the
-        // "an identical re-run does not pay twice" property VideoGenerate and VideoCompile are
+        // "an identical re-run does not pay twice" property VideoGenerate and the render plan are
         // deliberately cacheable for.
         (WorkflowStepResult row, RecordingCache cache) = await RunAsync(ComputeTargetKind.CloudPool);
 

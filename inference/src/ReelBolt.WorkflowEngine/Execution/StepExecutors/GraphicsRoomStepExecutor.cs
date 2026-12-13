@@ -21,7 +21,7 @@ namespace ReelBolt.WorkflowEngine.Execution.StepExecutors;
 /// <see cref="AgentType.MotionGraphicsDirector"/> moderator converse in a live group chat over the
 /// same offered <c>view.placements</c> candidates (<c>p{n}</c> ids) a solo planner would see, then
 /// the director emits ONE schema-validated <see cref="MotionGraphicsPlanOutput"/> in a normal
-/// structured call OUTSIDE the chat loop. <see cref="VideoCompileStepExecutor"/>'s
+/// structured call OUTSIDE the chat loop. <see cref="RunTimelinePlanner"/>'s
 /// <c>GraphicsPlan</c> resolution needs ZERO changes — it already consumes
 /// <see cref="MotionGraphicsPlanOutput"/> from whichever step the compile config points at, and
 /// its deserialization skips the additive <c>"room"</c> metadata key exactly as it does for the
@@ -161,8 +161,6 @@ public class GraphicsRoomStepExecutor : RoomStepExecutorBase<MotionGraphicsPlanO
 
     public override StepType StepType => StepType.GraphicsRoom;
 
-    protected override bool RunsAsDecisionSourceOnNewEngine => true;
-
     protected override string RoomKind => "GraphicsRoom";
 
     protected override string RoomDisplayName => "Graphics room";
@@ -213,7 +211,7 @@ public class GraphicsRoomStepExecutor : RoomStepExecutorBase<MotionGraphicsPlanO
     /// Unlike the edit room (where a view with nothing to keep is a genuine upstream error), a
     /// video whose analysis offered zero overlay-placement candidates AND zero tracked insert
     /// regions legitimately warrants zero graphics — the same graceful outcome the solo planner's "output an empty overlays list"
-    /// rule and <c>VideoCompileStepExecutor</c>'s no-graphics degrade already model. Completing
+    /// rule and <c>RunTimelinePlanner</c>'s no-graphics degrade already model. Completing
     /// with an empty plan (rather than failing) keeps a graphics-room workflow runnable on such
     /// footage.
     /// </summary>
@@ -310,7 +308,7 @@ public class GraphicsRoomStepExecutor : RoomStepExecutorBase<MotionGraphicsPlanO
     // -----------------------------------------------------------------
     // Deterministic validation — never trust the model: any overlay whose PlacementId isn't in the
     // offered p{n} set is dropped (recorded in the output's room.droppedSpanCount), the identical
-    // discipline VideoCompileStepExecutor applies again at compile time (unknown_placement).
+    // discipline RunTimelinePlanner applies again at compile time (unknown_placement).
     // -----------------------------------------------------------------
 
     protected override RoomFilterResult FilterToOfferedIds(MotionGraphicsPlanOutput decision, HashSet<string> offeredIds, JsonNode? viewRoot)
@@ -328,7 +326,7 @@ public class GraphicsRoomStepExecutor : RoomStepExecutorBase<MotionGraphicsPlanO
 
         // viewRoot is the node ExtractOfferedIds was just built from, so it is non-null on every
         // live path; the fallback keeps the pre-inserts behavior for overlays rather than dropping
-        // a whole valid plan, and drops inserts, which VideoCompileStepExecutor would reject as
+        // a whole valid plan, and drops inserts, which RunTimelinePlanner would reject as
         // unknown_region_id anyway.
         if (viewRoot is null)
             placementIds = offeredIds;

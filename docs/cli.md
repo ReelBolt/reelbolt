@@ -14,7 +14,7 @@ pages are under [`user-guide/cli/`](user-guide/cli/index.md).
 - The `build` job has read-only permissions. It runs GoReleaser (`cli/.goreleaser.yaml`) with publishing
   and signing skipped, and uploads `dist/` as a workflow artifact.
 - The `release` job is the only one with `contents: write` and `id-token: write`. It signs `SHA256SUMS`
-  with cosign keyless (`SHA256SUMS.sigstore.json`) and creates the GitHub release with the assets.
+  with cosign keyless (`SHA256SUMS.sigstore.bundle`) and creates the GitHub release with the assets.
 - Archives: `reelbolt_<version>_<os>_<arch>.tar.gz` (Linux and macOS, amd64 and arm64) and `.zip` (Windows amd64),
   plus `.deb` and `.rpm` from nfpm. Builds use `-trimpath` and stamp
   `internal/version.Version`.
@@ -58,48 +58,31 @@ install from the public GitHub releases of `ReelBolt/reelbolt`. They are served 
 - Downloads use https only (TLS 1.2 or later). Nothing is installed until every check has passed.
 
 ## How a release is verified
-Locally published releases are signed with an SSH ed25519 key, not with cosign. The release carries
-`SHA256SUMS` and `SHA256SUMS.sig`. The scripts fail closed:
-
-1. They embed the pinned public key (`cli/release-signing.pub`, one `allowed_signers` line, principal
-   `release@reelbolt.ai`, namespace `reelbolt-release`) and run
-   `ssh-keygen -Y verify -f allowed_signers -I release@reelbolt.ai -n reelbolt-release -s SHA256SUMS.sig < SHA256SUMS`
-   before trusting any line of `SHA256SUMS`. `ssh-keygen` ships with macOS, Linux and the Windows 10 OpenSSH client.
-2. They then check the SHA-256 of the archive against `SHA256SUMS`. This check is mandatory and fatal.
-3. A missing `SHA256SUMS.sig`, a signature that does not verify, a missing `ssh-keygen` or any download error
-   installs nothing and exits non-zero. While `cli/release-signing.pub` still holds the placeholder, the
-   installers refuse with "this build of the installer has no signing key".
-4. The only way around the signature is the explicit opt-out `--insecure-skip-signature` (`-InsecureSkipSignature`,
-   or `REELBOLT_INSECURE_SKIP_SIGNATURE=1`), which prints a warning that only the checksum was checked.
-
-The tests replace the pinned key with `REELBOLT_TEST_ALLOWED_SIGNERS`, honoured only when
-`REELBOLT_RELEASE_BASE` is a local directory. `sh cli/test/install_test.sh` and `pwsh cli/test/install_ps1_test.ps1`
-run against fake release directories with throwaway keys.
-
-The Actions-built release (`cli-release.yml`) is separate: it signs `SHA256SUMS` with cosign keyless
-(`SHA256SUMS.sigstore.json`, identity
+Releases are built and signed by the `cli-release.yml` workflow on the public repository, with no stored signing key.
+The release carries `SHA256SUMS` (every asset) and `SHA256SUMS.sigstore.bundle`, a cosign keyless signature of
+`SHA256SUMS` (GitHub OIDC, identity
 `https://github.com/ReelBolt/reelbolt/.github/workflows/cli-release.yml@refs/tags/cli/vX.Y.Z`, issuer
-`https://token.actions.githubusercontent.com`). The install scripts do not use it; verify it by hand with
-`cosign verify-blob` if you want that trail.
+`https://token.actions.githubusercontent.com`). The install scripts fail closed:
 
-## Local release path
-GitHub Actions on the private repository can be unavailable, so a release can be built and published by hand.
+1. They require `cosign`: they download the bundle and run `cosign verify-blob` with that identity and issuer
+   pinned for the version being installed. A missing `cosign`, a missing bundle or a signature that does not verify
+   installs nothing and exits non-zero, with a message on how to install cosign.
+2. They then check the SHA-256 of the archive against `SHA256SUMS`. This check is mandatory and fatal.
+3. The only way around the signature check is the explicit `--insecure-skip-signature` (`-InsecureSkipSignature`, or
+   `REELBOLT_INSECURE_SKIP_SIGNATURE=1`), which prints a warning that only the checksum was checked.
 
-1. Put the real public key into `cli/release-signing.pub` and into the constant at the top of both install scripts
-   (same line), then run `sh cli/scripts/check-release-key.sh`; it fails while the placeholder is present.
-2. Run `sh cli/scripts/release-local.sh --version X.Y.Z --signing-key PATH_TO_PRIVATE_KEY --out DIR`.
-   The key must live outside the repository and is never printed or copied. The script runs GoReleaser v2.20.4
-   (installed, or the `goreleaser/goreleaser:v2.20.4` Docker image) with publishing and signing skipped, copies
-   `install.sh` and `install.ps1` into `DIR` and into `SHA256SUMS`, signs `SHA256SUMS` into `SHA256SUMS.sig`,
-   verifies that signature against `cli/release-signing.pub`, runs `sha256sum -c`, and lists the files.
-   `--unsigned-dry-run` builds without signing for a test; never publish its output.
-3. The repository root has no `LICENSE` (the public repository adds it). The script copies one in for the build only when
-   it is missing, from `--license PATH` or from the public repository, and removes it again; GoReleaser reads it from
-   `cli/LICENSE`, which a build hook copies and git ignores.
-4. Publish the files in `DIR` as a pre-release tagged `cli/vX.Y.Z` on `ReelBolt/reelbolt` with the GitHub CLI.
+`REELBOLT_RELEASE_BASE` (a release directory or URL read instead of GitHub) is for tests and does not change the
+pinned identity. `sh cli/test/install_test.sh` and `pwsh cli/test/install_ps1_test.ps1` run the installers against
+fake release directories with a fake `cosign`.
+
+## Releasing
+Push a tag `cli/vX.Y.Z` on a commit that is on the default branch. `cli-release.yml` builds with GoReleaser,
+checksums every asset, signs `SHA256SUMS` with cosign, verifies the signature, and creates the release (a pre-release
+for a `0.x` version or a version with a suffix). Running the workflow by hand (`workflow_dispatch`) does the same
+without publishing. See `docs/ci.md`, "Public releases".
 
 Assets: `reelbolt_X_{linux,darwin}_{amd64,arm64}.tar.gz`, `reelbolt_X_windows_amd64.zip`, `.deb` and `.rpm` for
-Linux, `SHA256SUMS`, `SHA256SUMS.sig`, `install.sh`, `install.ps1`. macOS builds are cross-compiled with
+Linux, `SHA256SUMS`, `SHA256SUMS.sigstore.bundle`, `install.sh`, `install.ps1`. macOS builds are cross-compiled with
 `CGO_ENABLED=0` and are not notarized.
 
 ## winget manifests

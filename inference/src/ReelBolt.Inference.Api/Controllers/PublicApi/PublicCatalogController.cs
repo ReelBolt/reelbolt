@@ -36,7 +36,7 @@ public sealed class PublicCatalogController(StepConfigSchemaExporter schemas) : 
     {
         Dictionary<string, StepConfigSchemaResult> all = schemas.GetAllSchemas();
         List<PublicStepSchemaView> result = [];
-        foreach (StepType stepType in Enum.GetValues<StepType>())
+        foreach (StepType stepType in Enum.GetValues<StepType>().Where(t => !StepCatalog.IsHidden(t)))
         {
             string name = stepType.ToString();
             StepConfigSchemaResult schema = all[name];

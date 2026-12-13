@@ -21,7 +21,7 @@ public class PlatformDocsMetadataTests
         title: Compile cards
         kb:
           kind: step-card
-          stepTypes: [VideoCompile, "ForEach"]
+          stepTypes: [VideoAnalyze, "ForEach"]
           costClass: credits
           goals:
             - make a promo video
@@ -29,7 +29,7 @@ public class PlatformDocsMetadataTests
         ---
         # Compile cards
 
-        ## VideoCompile
+        ## VideoAnalyze
 
         Renders the final cut. Used by quick-win-promo-ds and by quick-win-promo.
 
@@ -45,10 +45,10 @@ public class PlatformDocsMetadataTests
 
         first.Title.Should().Be("Compile cards");
         first.Meta.Kind.Should().Be("step-card");
-        first.Meta.StepTypes.Should().BeEquivalentTo("ForEach", "VideoCompile");
+        first.Meta.StepTypes.Should().BeEquivalentTo("ForEach", "VideoAnalyze");
         first.Meta.CostClass.Should().Be("credits");
         first.Meta.Goals.Should().Equal("make a promo video", "cut my footage");
-        first.Meta.HeadingPath.Should().Be("# Compile cards > ## VideoCompile");
+        first.Meta.HeadingPath.Should().Be("# Compile cards > ## VideoAnalyze");
         first.Meta.Locale.Should().Be("en");
         first.Meta.DocVersion.Should().HaveLength(12);
         first.Audience.Should().Be(PlatformDocsAudience.Developer);
@@ -81,12 +81,12 @@ public class PlatformDocsMetadataTests
     [Fact]
     public void An_unknown_declared_kind_or_cost_class_is_dropped_not_stored()
     {
-        const string md = "---\nkb:\n  kind: banana\n  costClass: huge\n  stepTypes: [NotAStep, VideoCompile]\n---\n# T\n\nbody";
+        const string md = "---\nkb:\n  kind: banana\n  costClass: huge\n  stepTypes: [NotAStep, VideoAnalyze]\n---\n# T\n\nbody";
         PlatformDocsChunk c = PlatformDocsCorpus.ChunkDocument("assistant-kb/t.md", md, 2400).Single();
 
         c.Meta.Kind.Should().Be("concept");
         c.Meta.CostClass.Should().BeNull();
-        c.Meta.StepTypes.Should().Equal("VideoCompile");
+        c.Meta.StepTypes.Should().Equal("VideoAnalyze");
     }
 
     [Fact]
@@ -147,13 +147,13 @@ public class PlatformDocsMetadataTests
     [Fact]
     public void Front_matter_comments_are_stripped_and_declared_lists_merge_with_the_section_scan()
     {
-        const string md = "---\nkb:\n  kind: recipe # note\n  stepTypes: [VideoCompile] # page level\n  goals:\n    - cut it # why\n---\n# T\n\n## One\n\nUses ForEach.\n\n## Two\n\nNothing special.";
+        const string md = "---\nkb:\n  kind: recipe # note\n  stepTypes: [VideoAnalyze] # page level\n  goals:\n    - cut it # why\n---\n# T\n\n## One\n\nUses ForEach.\n\n## Two\n\nNothing special.";
         List<PlatformDocsChunk> chunks = PlatformDocsCorpus.ChunkDocument("assistant-kb/t.md", md, 2400).ToList();
 
         chunks[0].Meta.Kind.Should().Be("recipe");
         chunks[0].Meta.Goals.Should().Equal("cut it");
-        chunks[0].Meta.StepTypes.Should().BeEquivalentTo("ForEach", "VideoCompile");
-        chunks[1].Meta.StepTypes.Should().BeEquivalentTo("VideoCompile");
+        chunks[0].Meta.StepTypes.Should().BeEquivalentTo("ForEach", "VideoAnalyze");
+        chunks[1].Meta.StepTypes.Should().BeEquivalentTo("VideoAnalyze");
     }
 
     [Fact]
@@ -193,7 +193,7 @@ public class PlatformDocsHybridQueryTests
     public void Hybrid_request_has_two_same_filter_prefetches_fused_by_rrf()
     {
         var o = new PlatformDocsHybridOptions();
-        Filter? must = PlatformDocsQueryBuilder.MustFilter(new PlatformDocsSearchOptions { StepType = "VideoCompile", Kind = "recipe" });
+        Filter? must = PlatformDocsQueryBuilder.MustFilter(new PlatformDocsSearchOptions { StepType = "VideoAnalyze", Kind = "recipe" });
 
         QueryPoints q = PlatformDocsQueryBuilder.Hybrid("col", [0.1f, 0.2f], "compile the video", must, o);
 
@@ -213,9 +213,9 @@ public class PlatformDocsHybridQueryTests
     [Fact]
     public void Without_explicit_filters_no_filter_is_sent_and_hints_never_filter()
     {
-        var options = new PlatformDocsSearchOptions { Hints = PlatformDocsHints.FromText("use VideoCompile with quick-win-promo") };
+        var options = new PlatformDocsSearchOptions { Hints = PlatformDocsHints.FromText("use VideoAnalyze with quick-win-promo") };
 
-        options.Hints.StepTypes.Should().Equal("VideoCompile");
+        options.Hints.StepTypes.Should().Equal("VideoAnalyze");
         options.Hints.TemplateKeys.Should().Equal("quick-win-promo");
         PlatformDocsQueryBuilder.MustFilter(options).Should().BeNull();
 
@@ -237,9 +237,9 @@ public class PlatformDocsHybridQueryTests
     [Fact]
     public void Tool_filters_are_canonicalised_and_unknown_values_are_reported()
     {
-        AssistantKnowledgeTools.TryBuildDocsFilters("videocompile", "RECIPE", null, "Credits", out PlatformDocsSearchOptions ok, out string? error).Should().BeTrue();
+        AssistantKnowledgeTools.TryBuildDocsFilters("videoanalyze", "RECIPE", null, "Credits", out PlatformDocsSearchOptions ok, out string? error).Should().BeTrue();
         error.Should().BeNull();
-        ok.StepType.Should().Be("VideoCompile");
+        ok.StepType.Should().Be("VideoAnalyze");
         ok.Kind.Should().Be("recipe");
         ok.CostClass.Should().Be("credits");
 
@@ -308,10 +308,10 @@ public class PlatformDocsStageATests
     [Fact]
     public void An_exact_step_or_template_match_with_the_open_workflow_outranks_a_small_score_lead()
     {
-        var hints = new PlatformDocsHints { StepTypes = ["VideoCompile"], TemplateKeys = ["quick-win-promo"] };
+        var hints = new PlatformDocsHints { StepTypes = ["VideoAnalyze"], TemplateKeys = ["quick-win-promo"] };
         var hits = new[]
         {
-            Hit("generic", "d1", 0.60f), Hit("step", "d2", 0.55f, steps: ["VideoCompile"]), Hit("tpl", "d3", 0.54f, templates: ["quick-win-promo"])
+            Hit("generic", "d1", 0.60f), Hit("step", "d2", 0.55f, steps: ["VideoAnalyze"]), Hit("tpl", "d3", 0.54f, templates: ["quick-win-promo"])
         };
 
         Ids(PlatformDocsStageA.Apply(hits, new PlatformDocsSearchOptions { Hints = hints }, 2, 20)).Should().Equal("tpl", "step", "generic");
@@ -369,13 +369,13 @@ public class PlatformDocsStageATests
             ["kind"] = "recipe",
             ["costClass"] = "voice",
             ["prevId"] = "a.md#0",
-            ["stepTypes"] = new Value { ListValue = new ListValue { Values = { new Value { StringValue = "VideoCompile" } } } }
+            ["stepTypes"] = new Value { ListValue = new ListValue { Values = { new Value { StringValue = "VideoAnalyze" } } } }
         };
 
         PlatformDocsHit hit = QdrantPlatformDocsIndex.MapPayload(payload, 0.4f);
         hit.ChunkId.Should().Be("a.md#1");
         hit.Meta!.Kind.Should().Be("recipe");
-        hit.Meta.StepTypes.Should().Equal("VideoCompile");
+        hit.Meta.StepTypes.Should().Equal("VideoAnalyze");
         hit.Meta.CostClass.Should().Be("voice");
         hit.Meta.PrevId.Should().Be("a.md#0");
 
@@ -393,9 +393,9 @@ public class PlatformDocsStageATests
         { Ranked = true });
         var builder = new PlatformDocsContextBuilder(spy, Options.Create(new PlatformDocsOptions()), NullLogger<PlatformDocsContextBuilder>.Instance);
 
-        string? block = await builder.BuildAsync("how do I use VideoCompile?", CancellationToken.None);
+        string? block = await builder.BuildAsync("how do I use VideoAnalyze?", CancellationToken.None);
 
-        spy.Options!.Hints.StepTypes.Should().Equal("VideoCompile");
+        spy.Options!.Hints.StepTypes.Should().Equal("VideoAnalyze");
         spy.Options.MinScore.Should().Be(0.35f);
         spy.Options.HasMustFilter.Should().BeFalse();
         block!.IndexOf("Low", StringComparison.Ordinal).Should().BeLessThan(block.IndexOf("High", StringComparison.Ordinal), "a Ranked result is trusted as-is");

@@ -1,0 +1,13 @@
+{
+  "gate": {
+    "needsCloud": "Richiede ReelBolt cloud o le tue chiavi",
+    "unavailable": "Non è stato possibile verificare questa funzione sul motore locale"
+  },
+  "page": {
+    "loading": "Connessione al motore locale",
+    "missingTimeline": "Questo link non indica né progetto né timeline. Apri una timeline dall'app.",
+    "capabilitiesTitle": "Il motore locale non ha risposto",
+    "capabilitiesBody": "Codice errore {code}. {detail}",
+    "retry": "Riprova"
+  }
+}

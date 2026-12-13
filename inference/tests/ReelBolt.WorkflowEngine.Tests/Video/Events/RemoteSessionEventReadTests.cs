@@ -65,7 +65,7 @@ public class RemoteSessionEventReadTests
     {
         var files = new Dictionary<string, byte[]>();
         Mock<IMediaWorkspace> workspace = RemoteSession(files, _ => new byte[FrameSignalSampler.FrameBytes * 3]);
-        var sampler = new FrameSignalSampler(Options(), NullLogger<FrameSignalSampler>.Instance);
+        var sampler = new FrameSignalSampler(Options().Value, NullLogger<FrameSignalSampler>.Instance);
         var consumer = new NullConsumer();
 
         FrameSignalInfo info = await sampler.SampleAsync(workspace.Object, "source.mp4", 30, 1, 10, consumer, CancellationToken.None);
@@ -82,8 +82,8 @@ public class RemoteSessionEventReadTests
         Mock<IMediaWorkspace> workspace = RemoteSession(files, output => output.StartsWith("events-pcm-")
             ? new byte[SpectralFluxBeatDetector.SampleRate * 2 * 2]
             : new byte[FrameSignalSampler.FrameBytes * 3]);
-        var sampler = new FrameSignalSampler(Options(), NullLogger<FrameSignalSampler>.Instance);
-        var detector = new VideoEventDetector(sampler, new Mock<ISilenceDetector>().Object, Options(), NullLogger<VideoEventDetector>.Instance);
+        var sampler = new FrameSignalSampler(Options().Value, NullLogger<FrameSignalSampler>.Instance);
+        var detector = new VideoEventDetector(sampler, new Mock<ISilenceDetector>().Object, Options().Value, NullLogger<VideoEventDetector>.Instance);
         var probe = new MediaProbeResult(2.0, 30, 1, 320, 180, "h264", "aac", null, "yuv420p");
 
         VideoEventSet set = await detector.DetectAsync(

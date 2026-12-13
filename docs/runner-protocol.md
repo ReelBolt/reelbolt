@@ -11,7 +11,7 @@ A **runner** is a process that dials out to a **gateway** over a WebSocket, adve
 - **CloudPool**: our own worker VMs, authenticated by a pool credential, serving any organisation's jobs with `target=CloudPool`.
 - **Desktop** (OrgRunner): a customer's machine, authenticated by a per-device Ed25519 key, serving only jobs of the organisation it was paired to.
 
-Three job types exist in v1: `remotion.workspace-session`, `video.compile` and `video.analyze.extract`. All three are **sessions**: the engine opens a job, then sends a stream of **ops** (write a file, run ffmpeg, publish an object) and reads each result before deciding the next op. Binary data never travels over the socket; it moves through presigned object-store URLs.
+Three job types exist in v1: `remotion.workspace-session`, `media.process` and `video.analyze.extract`. All three are **sessions**: the engine opens a job, then sends a stream of **ops** (write a file, run ffmpeg, publish an object) and reads each result before deciding the next op. Binary data never travels over the socket; it moves through presigned object-store URLs.
 
 Everything else (model calls, provider selection, ASR, vision captioning, billing) stays in the engine and Inference API. The protocol states three invariants that hold in every section:
 
@@ -143,13 +143,13 @@ Rules that apply to both:
 | `runtimeImageDigest` | string or null | Digest of the Remotion runtime image the runner has pulled; null when `container` is `none`. |
 | `ffmpegVersion` | string | Version of the ffmpeg the runner will execute. |
 | `fontsetVersion` | string | Version tag of the bundled font set used by drawtext overlays. |
-| `jobTypes` | string array | Subset of `remotion.workspace-session`, `video.compile`, `video.analyze.extract`. |
+| `jobTypes` | string array | Subset of `remotion.workspace-session`, `media.process`, `video.analyze.extract`. |
 | `maxOutputBytes` | integer | Largest single object the runner is willing to publish. |
 | `localLlm` | object, optional | `{enabled, serverKind, models, maxConcurrent}`: the runner shares a model server of its owner's. At most 100 model names of at most 200 characters. Never carries a URL or credential. Absent or `enabled:false` means the runner serves no `llm.*` requests. See [`local-llm-gateway.md`](local-llm-gateway.md). |
 
 Rules:
 
-- A runner with `container: "none"` MUST advertise only `video.compile` and `video.analyze.extract`. `remotion.workspace-session` requires a verified container runtime (Docker Engine 24+ or Podman 4.6+, with a live-probed internal no-egress network).
+- A runner with `container: "none"` MUST advertise only `media.process` and `video.analyze.extract`. `remotion.workspace-session` requires a verified container runtime (Docker Engine 24+ or Podman 4.6+, with a live-probed internal no-egress network).
 - The gateway MUST NOT assign a job whose `requires` are not met: `jobType` in `jobTypes`, `runtimeImageDigest` equal to the digest the engine requires for Remotion, `fontsetVersion` at least the minimum for compile, and `maxOutputBytes` at least the job's expected output cap.
 - Capabilities are self-reported and therefore untrusted. A runner that lies about them can only fail its own jobs or receive work it then rejects; it gains nothing, and its outputs are verified regardless.
 
@@ -159,11 +159,11 @@ All v1 job types are sessions. The gateway creates one `runner_sessions` row per
 
 **`remotion.workspace-session`.** Interactive and long-lived, one per workflow execution. The runner keeps a workspace (a copy of the Remotion template) inside a no-egress container. `assign.spec` holds `{executionId, template: {name, version}}`. The op set is in "Remotion workspace ops".
 
-**`video.compile`.** One VideoCompile step. A media session whose ops are only ffmpeg-level (see "Media session ops and argv validation"). `assign.spec` holds `{executionId, stepId, mode}` where `mode` is `Reencode` or `StreamCopy`.
+**`media.process`.** One MediaProcess step. A media session whose ops are only ffmpeg-level (see "Media session ops and argv validation"). `assign.spec` holds `{executionId, stepId, mode}` where `mode` is `Reencode` or `StreamCopy`.
 
 **`video.analyze.extract`.** The extraction phase of one VideoAnalyze step: probe, silence and shot detection, WAV extraction, frame grid, keyframes, chroma tracking inputs. Same media op set. ASR transcription, vision captioning, the derush pre-pass and input screening are not job types; they run in the engine because they need provider credentials. Object tracking (`TrackObjects`) is platform-only in v1.
 
-**Why sessions rather than one-shot plans.** The executors decide each next step from the previous result. `VideoCompileStepExecutor` (about 9,500 lines) probes files after producing them, at roughly ten call sites, and builds the next argv from the probe; `VideoAnalyzeStepExecutor` (about 4,500 lines) picks which shots to caption and which keyframes to extract from C# analysis of an earlier ffmpeg pass; the Remotion agent loop writes, builds, reads errors and edits. Precomputing a plan would mean rewriting those executors as a plan compiler and interpreter. A session keeps control flow in the engine and moves only the execution of each primitive to the runner. A one-shot job type (a single request, a single result, requeue on loss) is reserved by the lifecycle rules but none is defined in v1.
+**Why sessions rather than one-shot plans.** The executors decide each next step from the previous result. `the compile step executor` (about 9,500 lines) probes files after producing them, at roughly ten call sites, and builds the next argv from the probe; `VideoAnalyzeStepExecutor` (about 4,500 lines) picks which shots to caption and which keyframes to extract from C# analysis of an earlier ffmpeg pass; the Remotion agent loop writes, builds, reads errors and edits. Precomputing a plan would mean rewriting those executors as a plan compiler and interpreter. A session keeps control flow in the engine and moves only the execution of each primitive to the runner. A one-shot job type (a single request, a single result, requeue on loss) is reserved by the lifecycle rules but none is defined in v1.
 
 **Session limits.** `assign.timeoutSec` is the maximum session lifetime (default: the execution's remaining budget, at most 14,400). `limits.idleTimeoutSec` (default 1,800) closes a session with no op for that long. The engine closes a session explicitly with the `close` op; the gateway closes it on engine execution end, on timeout and on idle.
 
@@ -215,7 +215,7 @@ Container requirements: read-only root filesystem, all capabilities dropped, `no
 
 ## Media session ops and argv validation
 
-These ops are valid in `video.compile` and `video.analyze.extract` sessions. Every path is a session-relative **virtual path** inside a per-session directory; the worker maps it to a real directory it creates and deletes.
+These ops are valid in `media.process` and `video.analyze.extract` sessions. Every path is a session-relative **virtual path** inside a per-session directory; the worker maps it to a real directory it creates and deletes.
 
 | Op | `args` | `result` |
 |---|---|---|
@@ -288,7 +288,7 @@ A runner's op cache dies with the process. It makes a retry safe on the SAME ses
 
 **When a session is replaced.** On `410 session_lost` — and on `op_expired`, which is the same thing from the engine's side — the engine releases the execution's session slot, re-resolves the target through `IComputeTarget` (so an organization set to `RunnerOnly` whose runner has gone away is refused with its own failure code and never silently moved to cloud billing), creates a NEW job under a DIFFERENT `purpose` (a repeated idempotency key would return the expired job), and hydrates the new workspace from the journal before retrying the failed op once. `404 session_not_found` is deliberately NOT recovered: the protocol says the engine must not retry it.
 
-**When a session is parked.** An execution has one session slot (`runner_sessions` allows one open session per execution), so before a runner-backed `video.compile`/`video.analyze.extract` job of the same execution is created, the engine PARKS its `remotion.workspace-session`: it sends `close` (the workspace is destroyed and the gateway ends the job as `Succeeded`), reads the job until it is terminal — cancelling it and waiting out the cancel grace window when the close did not end it — and only then lets the media job be created. Nothing new is asked of a runner: a parked session is an ordinary closed one. The journal is not sealed, and the next workspace op is served by a NEW job under a new `purpose` whose workspace is rebuilt with one `hydrate`, exactly as after a session loss. See [`compute-fabric.md`](compute-fabric.md) "Parking the workspace session before a media step".
+**When a session is parked.** An execution has one session slot (`runner_sessions` allows one open session per execution), so before a runner-backed `media.process`/`video.analyze.extract` job of the same execution is created, the engine PARKS its `remotion.workspace-session`: it sends `close` (the workspace is destroyed and the gateway ends the job as `Succeeded`), reads the job until it is terminal — cancelling it and waiting out the cancel grace window when the close did not end it — and only then lets the media job be created. Nothing new is asked of a runner: a parked session is an ordinary closed one. The journal is not sealed, and the next workspace op is served by a NEW job under a new `purpose` whose workspace is rebuilt with one `hydrate`, exactly as after a session loss. See [`compute-fabric.md`](compute-fabric.md) "Parking the workspace session before a media step".
 
 **What `hydrate` receives.** One entry per path that still exists at the end of the run — a delete removes its path and everything beneath it, and the last write of a path wins — each `{path, sha256, url}` with a presigned GET minted when the op is issued and never stored. A runner may skip a path whose digest already matches; on a fresh container nothing will.
 
@@ -442,6 +442,25 @@ The envelope field `v` is the **major** version. `hello.protocolVersion` is `"ma
 `welcome.protocolVersion` is the version the gateway will speak on this connection (the highest minor both sides support). The gateway MAY include `minAgentVersion` in `welcome`; a runner older than that SHOULD show a clear update message and MUST NOT take jobs.
 
 Enum-like string values (op names, reject reasons, job types, error codes) are open sets: an unrecognised value MUST be handled as an unknown case, not as a parse error.
+
+### The `video.compile` name
+
+`media.process` was named `video.compile` before the rename. A runner installed on a customer's computer is not upgraded with the platform, so both names stay valid on the wire until the old runners are gone:
+
+- **Hello.** The gateway accepts either name in `capabilities.jobTypes`, stores and compares names in their current form, and remembers which name the runner advertised.
+- **Assign.** `assign.jobType` carries the name the runner advertised: `video.compile` for a runner that advertised only that name, `media.process` otherwise. Current runners never advertise the old name. They accept it in `assign` and treat it as `media.process`.
+- **Listing.** `GET /internal/v1/runners` lists both names for a runner that can run the job, so an engine that only knows the old name still sees the runner online. The `caps` filter accepts either name.
+- **Jobs.** A job created under either name is the same job: the gateway stores the current name before it computes the idempotency key. A queued or leased row that still carries the old name is handled as a session, so on lease expiry it ends as `Expired` rather than being requeued.
+- **Engine.** The engine reads either name from the gateway and from the stored job type, and sends the current name.
+- **Fixtures.** `assign.video-compile-legacy.json` is the old-name assign; `assign.media-process.json` is the current one.
+
+Rollout order, each step safe on its own:
+
+1. Deploy the gateway. It speaks both names, so every runner and engine in the field keeps working.
+2. Release the runner. Runners advertise `media.process` and accept both names in `assign`.
+3. Deploy the engine. It reads both names and sends `media.process`.
+
+The old name may be dropped once the gateway's `reelbolt_runner_connected` data and the runner version telemetry show no runner older than the first release that advertises `media.process`, and no `runner_jobs` row is still stored under `video.compile`. Dropping it means removing `NormalizeJobType`, `WireJobType` and `ListedJobTypes` in the gateway and protocol package, `LegacyMediaProcess` in the engine, and the legacy fixture, and it needs a `minAgentVersion` in `welcome` so a runner that still advertises the old name is told to update.
 
 ## Fixtures and contract tests
 

@@ -48,7 +48,7 @@ public enum VideoEnhanceDenoiseStrength
     "An enhanced MP4 of the same length with the source's own audio, optionally saved as a project file",
     ReelBolt.Shared.Workflows.Apps.AppCostClass.UsesCredits,
     ReadableBy = ["Later steps", "The project's files"],
-    PairsWith = ["VideoAnalyze: the enhanced video can be analysed", "VideoCompile: the enhanced video can be the source"])]
+    PairsWith = ["VideoAnalyze: the enhanced video can be analysed", "ResolveRunTimeline: the enhanced video can be the source"])]
 public sealed record VideoEnhanceStepConfig(
     [property: Description("What to do: Upscale, Interpolate, Denoise, MotionBlur or Extend (Extend is hosted only).")]
     VideoEnhanceOp Op,

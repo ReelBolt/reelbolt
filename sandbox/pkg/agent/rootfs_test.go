@@ -335,7 +335,7 @@ func TestProbeWithRuntimeButNoImage(t *testing.T) {
 	if caps.Supports(protocol.JobRemotionWorkspace) {
 		t.Fatal("the Remotion job type was advertised without a pinned image")
 	}
-	if !caps.Supports(protocol.JobVideoCompile) {
+	if !caps.Supports(protocol.JobMediaProcess) {
 		t.Fatal("the media job types were not advertised")
 	}
 }

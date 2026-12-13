@@ -217,7 +217,7 @@ export function VideoGenerateStepConfig({
   const maxSpendError = isValidMaxSpendCredits(config.maxSpendCredits) || gpuBudgeted ? undefined : MAX_SPEND_ERROR;
 
   // Only earlier steps can source a plan (the backend resolves a ref against the step output
-  // history), built exactly like the sibling VideoCompileStepConfig's pickers. `StepData` carries
+  // history), built like the other steps' pickers. `StepData` carries
   // no agent identity (only an agentDefinitionId), so every prior step is offered rather than
   // filtering to ShotDirector steps.
   const priorStepOptions = allSteps

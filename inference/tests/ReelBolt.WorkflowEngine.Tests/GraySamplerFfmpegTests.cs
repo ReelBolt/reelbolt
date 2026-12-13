@@ -25,7 +25,7 @@ public class GraySamplerFfmpegTests : IDisposable
     public GraySamplerFfmpegTests()
     {
         Directory.CreateDirectory(_dir);
-        _runner = new FfmpegVideoToolRunner(_options, NullLogger<FfmpegVideoToolRunner>.Instance);
+        _runner = new FfmpegVideoToolRunner(_options.Value, NullLogger<FfmpegVideoToolRunner>.Instance);
     }
 
     public void Dispose()
@@ -69,7 +69,7 @@ public class GraySamplerFfmpegTests : IDisposable
     {
         string clip = await RenderAsync("honest.mp4", 4);
         LocalMediaWorkspace workspace = LocalMediaWorkspace.CreateAt(_dir, _runner);
-        FfmpegFrameGridSampler sampler = new(_runner, _options, NullLogger<FfmpegFrameGridSampler>.Instance);
+        FfmpegFrameGridSampler sampler = new(_runner, _options.Value, NullLogger<FfmpegFrameGridSampler>.Instance);
 
         // 4 s at 12 fps: 48 frames, well inside a cap of 3,000.
         FrameGridResult gray = await sampler.SampleGrayAsync(workspace, clip, 12.0, 160, 90, 4.0, 3000, CancellationToken.None);
@@ -91,7 +91,7 @@ public class GraySamplerFfmpegTests : IDisposable
         // The caller believes the clip lasts one second and allows 30 frames; the file runs for ten.
         string clip = await RenderAsync("long.mp4", 10);
         LocalMediaWorkspace workspace = LocalMediaWorkspace.CreateAt(_dir, _runner);
-        FfmpegFrameGridSampler sampler = new(_runner, _options, NullLogger<FfmpegFrameGridSampler>.Instance);
+        FfmpegFrameGridSampler sampler = new(_runner, _options.Value, NullLogger<FfmpegFrameGridSampler>.Instance);
 
         FrameGridResult gray = await sampler.SampleGrayAsync(workspace, clip, 30.0, 160, 90, 1.0, 30, CancellationToken.None);
 
@@ -121,7 +121,7 @@ public class GraySamplerFfmpegTests : IDisposable
     {
         string clip = await RenderAsync("honest.mp4", 4);
         LocalMediaWorkspace workspace = LocalMediaWorkspace.CreateAt(_dir, _runner);
-        FfmpegFrameGridSampler sampler = new(_runner, _options, NullLogger<FfmpegFrameGridSampler>.Instance);
+        FfmpegFrameGridSampler sampler = new(_runner, _options.Value, NullLogger<FfmpegFrameGridSampler>.Instance);
 
         // 4 s at 12 fps: 48 frames, well inside a cap of 3,000.
         FrameGridResult grid = await sampler.SampleAsync(workspace, clip, 12.0, 160, 90, 4.0, 3000, chroma, CancellationToken.None);
@@ -143,7 +143,7 @@ public class GraySamplerFfmpegTests : IDisposable
         // The caller believes the clip lasts one second and allows 30 frames; the file runs for ten.
         string clip = await RenderAsync("long.mp4", 10);
         LocalMediaWorkspace workspace = LocalMediaWorkspace.CreateAt(_dir, _runner);
-        FfmpegFrameGridSampler sampler = new(_runner, _options, NullLogger<FfmpegFrameGridSampler>.Instance);
+        FfmpegFrameGridSampler sampler = new(_runner, _options.Value, NullLogger<FfmpegFrameGridSampler>.Instance);
 
         FrameGridResult grid = await sampler.SampleAsync(workspace, clip, 30.0, 160, 90, 1.0, 30, CancellationToken.None);
 
@@ -163,7 +163,7 @@ public class GraySamplerFfmpegTests : IDisposable
         await File.WriteAllTextAsync(Path.Combine(_dir, name), "ffconcat version 1.0\nfile 'honest.mp4'\n");
         await RenderAsync("honest.mp4", 1);
         LocalMediaWorkspace workspace = LocalMediaWorkspace.CreateAt(_dir, _runner);
-        FfmpegFrameGridSampler sampler = new(_runner, _options, NullLogger<FfmpegFrameGridSampler>.Instance);
+        FfmpegFrameGridSampler sampler = new(_runner, _options.Value, NullLogger<FfmpegFrameGridSampler>.Instance);
 
         Func<Task> act = () => sampler.SampleGrayAsync(workspace, name, 12.0, 160, 90, 1.0, 100, CancellationToken.None);
 

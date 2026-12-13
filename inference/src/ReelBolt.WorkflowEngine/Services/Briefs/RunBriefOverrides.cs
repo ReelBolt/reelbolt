@@ -38,10 +38,10 @@ public static class RunBriefOverrides
     /// <summary>True when the brief says the film is not narrated (<c>voice.mode: none</c>).</summary>
     public static bool IsSilent(RunBriefState? brief) => brief?.Voice?.Mode == RunBriefVoiceMode.None;
 
-    /// <summary>VideoCompile: <c>lengthSec</c> fills <see cref="VideoCompileStepConfig.TargetDurationSec"/> when it is 0; the mode stays as authored.</summary>
-    public static VideoCompileStepConfig ApplyToCompile(VideoCompileStepConfig config, RunBriefState? brief)
+    /// <summary>the render plan: <c>lengthSec</c> fills <see cref="RunTimelineStepConfig.TargetDurationSec"/> when it is 0; the mode stays as authored.</summary>
+    public static RunTimelineStepConfig ApplyToCompile(RunTimelineStepConfig config, RunBriefState? brief)
     {
-        VideoCompileStepConfig result = brief?.LengthSec is { } length && config.TargetDurationSec == 0
+        RunTimelineStepConfig result = brief?.LengthSec is { } length && config.TargetDurationSec == 0
             ? config with { TargetDurationSec = length }
             : config;
 

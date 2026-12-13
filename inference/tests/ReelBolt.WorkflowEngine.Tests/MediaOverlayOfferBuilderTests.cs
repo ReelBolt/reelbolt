@@ -388,16 +388,4 @@ public class MediaOverlayOfferRevisionTests
         DeterministicStepRevisions.For(StepType.VideoAnalyze, """{"emitOverlayOffers":true}""")
             .Should().Be(baseline + "+view-budget-1+media-overlay-offers-1");
     }
-
-    [Fact]
-    public void Beat_sync_suffix_is_added_only_for_a_compile_that_cuts_to_the_beat()
-    {
-        string baseline = DeterministicStepRevisions.For(StepType.VideoCompile);
-
-        DeterministicStepRevisions.For(StepType.VideoCompile, null).Should().Be(baseline);
-        DeterministicStepRevisions.For(StepType.VideoCompile, """{"beatSync":"Off"}""").Should().Be(baseline);
-        DeterministicStepRevisions.For(StepType.VideoCompile, """{"beatSync":"Beat"}""").Should().Be(baseline + "+beat-sync-target-1+beat-grid-read-1");
-        DeterministicStepRevisions.For(StepType.VideoCompile, """{"beatSync":2}""").Should().Be(baseline + "+beat-sync-target-1+beat-grid-read-1");
-        DeterministicStepRevisions.For(StepType.VideoAnalyze, """{"beatSync":"Beat"}""").Should().Be(DeterministicStepRevisions.For(StepType.VideoAnalyze));
-    }
 }

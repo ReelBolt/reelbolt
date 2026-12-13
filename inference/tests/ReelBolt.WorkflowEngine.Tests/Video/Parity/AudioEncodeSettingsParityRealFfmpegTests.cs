@@ -112,7 +112,7 @@ public sealed class AudioEncodeSettingsParityRealFfmpegTests : IDisposable
     [FfmpegFact]
     public async Task An_audio_only_preset_ignores_mp3_with_a_warning_and_encodes_aac()
     {
-        VideoCompileStepExecutor.SanitizeOutputFileName("film.m4a").Should().Be("film.mp4", "the compile's delivery is always the .mp4 container, which holds MP3");
+        RunTimelinePlanner.SanitizeOutputFileName("film.m4a").Should().Be("film.mp4", "the compile's delivery is always the .mp4 container, which holds MP3");
 
         TimelineRenderStepConfig audioOnlyMp3 = new(Guid.NewGuid(), Preset: TimelineRenderPreset.AudioOnly,
             Encode: new TimelineRenderEncodeSettings(AudioCodec: TimelineRenderAudioCodec.Mp3));
@@ -197,7 +197,7 @@ public sealed class AudioEncodeSettingsParityRealFfmpegTests : IDisposable
         string scratch = Path.Combine(_work, "scratch-" + Guid.NewGuid().ToString("N"));
         string output = Path.Combine(_work, "out-" + Guid.NewGuid().ToString("N") + target.Extension);
         FfmpegVideoToolRunner runner = new(
-            Options.Create(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }),
+            new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 },
             NullLogger<FfmpegVideoToolRunner>.Instance);
         TimelineRenderEnvironment env = new(runner, scratch, "/fonts/missing.ttf", TimeSpan.FromMinutes(2), 2, NullRegionCache.Instance, ProjectId)
         {

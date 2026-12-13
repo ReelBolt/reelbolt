@@ -28,7 +28,7 @@ public static class TimelineManifestBuilder
         Guid projectId,
         Guid executionId,
         VideoAnalysisArtifact artifact,
-        IReadOnlyList<VideoCompileStepExecutor.ResolvedSpan> resolvedSpans,
+        IReadOnlyList<ResolvedSpan> resolvedSpans,
         OutputTimeline timeline,
         string outputStorageKey,
         int width,
@@ -194,7 +194,7 @@ public static class TimelineManifestBuilder
     private static TimelineTrack? BuildVideoTrack(
         int trackIndex,
         VideoAnalysisArtifact artifact,
-        IReadOnlyList<VideoCompileStepExecutor.ResolvedSpan> resolvedSpans,
+        IReadOnlyList<ResolvedSpan> resolvedSpans,
         OutputTimeline timeline,
         VideoEditDecisionOutput? decision,
         ColorGradePlanOutput? colorGrade,

@@ -32,7 +32,7 @@ type Document = protocol.Capabilities
 const (
 	ProtocolVersion    = protocol.ProtocolVersion
 	JobRemotion        = protocol.JobRemotionWorkspace
-	JobVideoCompile    = protocol.JobVideoCompile
+	JobMediaProcess    = protocol.JobMediaProcess
 	JobVideoAnalyzeExt = protocol.JobVideoAnalyzeEx
 )
 
@@ -80,7 +80,7 @@ func Build(in Inputs) Document {
 		JobTypes:        []string{},
 	}
 	if in.FfmpegVersion != "" {
-		d.JobTypes = append(d.JobTypes, JobVideoCompile, JobVideoAnalyzeExt)
+		d.JobTypes = append(d.JobTypes, JobMediaProcess, JobVideoAnalyzeExt)
 	}
 	if r := in.Runtime; r != nil && r.Usable {
 		d.Container = string(r.Candidate.Kind)

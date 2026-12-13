@@ -624,7 +624,7 @@ export function createLivePreviewSession(options: LiveSessionOptions): PreviewSe
         continue;
       }
       // An insert with media is decoded like a layer and warped into its keyframed quad (it has no transform, crop or fades).
-      const insert = layer.item.type === 'insertClip' && layer.item.assetRef ? layer.item : null;
+      const insert = layer.item.type === 'insertClip' && (layer.item.assetRef || layer.item.contentFill) ? layer.item : null;
       if (layer.item.type !== 'mediaClip' && !insert) {
         const run = overlayRuns.get(layer);
         const overlayLayer = run && overlayCtx ? overlayLayerFor(run) : null;
@@ -707,6 +707,11 @@ export function createLivePreviewSession(options: LiveSessionOptions): PreviewSe
         if (cut.matte.kind === 'maskVideo') cut.matte.sourceWidth = options.sourceWidthFor?.(clip) ?? undefined;
         regionEffects = [...(regionEffects ?? []), cut];
         layerMatte = undefined;
+      }
+      if (insert && !insert.assetRef && insert.contentFill) {
+        const fillImage = solidImageFor(insert.contentFill);
+        draws.push({ layerId: laneId, contentKey: `${clip.id}\u0000fill:${insert.contentFill}`, image: fillImage, opacity: shownOpacity, transform: geometry, grade, richGrade, keyer, fxSeed: target, effects: shownEffects, aspectPolicy, pin, xfade: layer.xfade, blendMode });
+        continue;
       }
       const url = (options.pictureUrlFor ?? options.proxyUrlFor)(clip);
       if (!url) {
@@ -1195,7 +1200,7 @@ export function createLivePreviewSession(options: LiveSessionOptions): PreviewSe
       if (!layer) return 0;
       const rx = (x / Math.max(1, doc.settings.width)) * renderWidth;
       const ry = (y / Math.max(1, doc.settings.height)) * renderHeight;
-      if (layer.item.type === 'mediaClip' || (layer.item.type === 'insertClip' && layer.item.assetRef)) {
+      if (layer.item.type === 'mediaClip' || (layer.item.type === 'insertClip' && (layer.item.assetRef || layer.item.contentFill))) {
         const draw = hitDraws.find((d) => d.layerId === laneIdOf(layer.track.id, itemId));
         return draw ? compositor!.sampleAlpha(draw, rx, ry) : null;
       }
@@ -1250,6 +1255,24 @@ export function createLivePreviewSession(options: LiveSessionOptions): PreviewSe
 /** `fps|url`; a clip with a source rotation adds `@deg` to the fps part so a rotation edit opens a fresh lane. */
 export function joinAssetKey(url: string, fps: number, rotation?: number | null): string {
   return rotation ? `${fps}@${rotation}|${url}` : `${fps}|${url}`;
+}
+
+const SOLID_SIZE = 16;
+const solidImages = new Map<string, HTMLCanvasElement>();
+
+function solidImageFor(color: string): HTMLCanvasElement {
+  const held = solidImages.get(color);
+  if (held) return held;
+  const canvas = document.createElement('canvas');
+  canvas.width = SOLID_SIZE;
+  canvas.height = SOLID_SIZE;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, SOLID_SIZE, SOLID_SIZE);
+  }
+  solidImages.set(color, canvas);
+  return canvas;
 }
 
 /**

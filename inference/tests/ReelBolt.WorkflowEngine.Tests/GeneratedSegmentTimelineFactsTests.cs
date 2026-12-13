@@ -35,7 +35,7 @@ public class GeneratedSegmentTimelineFactsTests
             Words: [],
             OfferedIds: [],
             Provenance: new VideoAnalysisProvenance(VideoTranscriptionMode.Off, false, false));
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             new(0, 10, 0, 10, 0, 300),
             new(20, 27.65, 20, 27.65, 600, 830),

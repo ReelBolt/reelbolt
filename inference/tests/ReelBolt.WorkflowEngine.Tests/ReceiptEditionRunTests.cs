@@ -59,11 +59,11 @@ public class ReceiptEditionRunTests
     /// <summary>What a fake agent was handed and what the ambient scopes gave the agent it stands for.</summary>
     private sealed record AgentSeen(AgentType Type, string Input, string[] Tools, string Prompt);
 
-    private sealed class Run(IReadOnlyList<AgentSeen> agents, List<int> reached, ExecutionStatus status, WorkflowExecution execution, Exception? error)
+    private sealed class Run(IReadOnlyList<AgentSeen> agents, List<StepType> reached, ExecutionStatus status, WorkflowExecution execution, Exception? error)
     {
         public Exception? Error => error;
         public IReadOnlyList<AgentSeen> Agents => agents;
-        public List<int> Reached => reached;
+        public List<StepType> Reached => reached;
         public ExecutionStatus Status => status;
         public WorkflowExecution Execution => execution;
     }
@@ -87,7 +87,7 @@ public class ReceiptEditionRunTests
 
         Guid projectId = Guid.NewGuid(), definitionId = Guid.NewGuid(), executionId = Guid.NewGuid();
         Dictionary<AgentType, AgentDefinition> agents = edition.Steps.Select(s => s.AgentType).Distinct()
-            .ToDictionary(t => t, t => new AgentDefinition { Id = Guid.NewGuid(), Name = t.ToString(), AgentType = t, SystemPrompt = "" });
+            .ToDictionary(t => t, t => new AgentDefinition { Id = Guid.NewGuid(), Name = t.ToString(), AgentType = t, IsBuiltIn = t == AgentType.VideoTransform, SystemPrompt = "" });
         List<WorkflowStep> steps = [.. edition.Steps.Select((d, i) => new WorkflowStep
         {
             Id = Guid.NewGuid(), WorkflowDefinitionId = definitionId, StepOrder = i + 1, StepType = d.StepType, Label = d.Label,
@@ -105,7 +105,7 @@ public class ReceiptEditionRunTests
         await context.SaveChangesAsync();
 
         List<AgentSeen> seen = [];
-        List<int> reached = [];
+        List<StepType> reached = [];
         Mock<IAgentRegistry> registry = new();
         foreach (AgentType type in agents.Keys)
         {
@@ -137,17 +137,19 @@ public class ReceiptEditionRunTests
             StepType captured = type;
             executors.Add(new FakeExecutor(type, c =>
             {
-                reached.Add(c.Step.StepOrder);
+                reached.Add(captured);
                 bool stop = captured == stopAt;
                 return new StepExecutionResult
                 {
                     Output = captured == StepType.VideoAnalyze ? ReceiptEnvelope : "{\"ok\":true}",
-                    NextStepIndex = stop ? steps.Count : c.CurrentStepIndex + 1,
+                    NextStepIndex = stop ? c.AllSteps.Count : c.CurrentStepIndex + 1,
                     NewIterationCount = c.IterationCount,
                     Status = StepStatus.Completed
                 };
             }));
         }
+
+        executors.AddRange(ConvertedFilmStubs.ForTheStepsTheEngineAddsAroundAFilmStep([.. executors]).Where(stub => executors.All(e => e.StepType != stub.StepType)));
 
         WorkflowExecutorService service = new(
             scopeFactory: root.GetRequiredService<IServiceScopeFactory>(),
@@ -176,13 +178,11 @@ public class ReceiptEditionRunTests
     [InlineData(ReceiptEditions.SoundEffectsKey)]
     public async Task A_footage_edition_runs_through_the_executor_hands_its_agents_the_receipt_and_the_read_tools_and_reaches_the_compile(string key)
     {
-        Run run = await RunEditionAsync(key, (_, _) => "{\"keep\":[],\"editRationale\":\"x\"}", StepType.VideoCompile);
+        Run run = await RunEditionAsync(key, (_, _) => "{\"keep\":[],\"editRationale\":\"x\"}", StepType.ResolveRunTimeline);
 
         run.Error.Should().BeNull();
         run.Status.Should().Be(ExecutionStatus.Passed, because: run.Execution.ErrorMessage);
-        WorkflowTemplateDefinition edition = WorkflowTemplateCatalog.GetByKey(key)!;
-        int firstCompile = edition.Steps.ToList().FindIndex(s => s.StepType == StepType.VideoCompile) + 1;
-        run.Reached.Should().Contain(firstCompile, "the run reached the compile");
+        run.Reached.Should().Contain(StepType.ResolveRunTimeline, "the run reached the compile");
         run.Agents.Should().NotBeEmpty();
         AgentSeen first = run.Agents[0];
         first.Input.Should().Contain("\"has\"").And.NotContain("\"receipt\"", "the agent is handed the receipt view, not meta.receipt");

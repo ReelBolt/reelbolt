@@ -155,7 +155,7 @@ public sealed class ExecutionResumeRouteTests : IDisposable
     private sealed record Seeded(Guid Owner, Project Project, WorkflowDefinition Workflow, WorkflowDefinition Snapshot, WorkflowExecution Run);
 
     /// <summary>
-    /// A project with a two-step workflow (Agent, VideoCompile), the run's snapshot of it, and a run whose first
+    /// A project with a two-step workflow (Agent, the render plan), the run's snapshot of it, and a run whose first
     /// step completed and whose second failed.
     /// </summary>
     private async Task<Seeded> SeedAsync(
@@ -171,10 +171,10 @@ public sealed class ExecutionResumeRouteTests : IDisposable
         AgentDefinition agent = new() { Id = Guid.NewGuid(), Name = "AuthorAgent", Description = "d", SystemPrompt = "p", AgentType = AgentType.AuthorAgent, IsBuiltIn = true, CreatedAt = DateTime.UtcNow };
         WorkflowDefinition workflow = new() { Id = Guid.NewGuid(), Name = "w", ProjectId = project.Id, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
         workflow.Steps.Add(new WorkflowStep { Id = Guid.NewGuid(), WorkflowDefinitionId = workflow.Id, StepOrder = 1, StepType = StepType.Agent, AgentDefinitionId = agent.Id });
-        workflow.Steps.Add(new WorkflowStep { Id = Guid.NewGuid(), WorkflowDefinitionId = workflow.Id, StepOrder = 2, StepType = StepType.VideoCompile, AgentDefinitionId = agent.Id });
+        workflow.Steps.Add(new WorkflowStep { Id = Guid.NewGuid(), WorkflowDefinitionId = workflow.Id, StepOrder = 2, StepType = StepType.TimelineRender, AgentDefinitionId = agent.Id });
         WorkflowDefinition snapshot = new() { Id = Guid.NewGuid(), Name = "w (run snapshot)", ProjectId = project.Id, Kind = WorkflowDefinitionKind.ExecutionSnapshot, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
         WorkflowStep first = new() { Id = Guid.NewGuid(), WorkflowDefinitionId = snapshot.Id, StepOrder = 1, StepType = StepType.Agent, AgentDefinitionId = agent.Id };
-        WorkflowStep second = new() { Id = Guid.NewGuid(), WorkflowDefinitionId = snapshot.Id, StepOrder = 2, StepType = StepType.VideoCompile, AgentDefinitionId = agent.Id };
+        WorkflowStep second = new() { Id = Guid.NewGuid(), WorkflowDefinitionId = snapshot.Id, StepOrder = 2, StepType = StepType.TimelineRender, AgentDefinitionId = agent.Id };
         snapshot.Steps.Add(first);
         snapshot.Steps.Add(second);
 

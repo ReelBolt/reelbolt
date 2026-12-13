@@ -15,7 +15,7 @@ namespace ReelBolt.WorkflowEngine.Services.Compute;
 /// <param name="ProjectId">The project whose object store the session stages from and publishes to.</param>
 /// <param name="StepId">The workflow step this attempt belongs to. It is also part of the job idempotency key.</param>
 /// <param name="StepOrder">The step's order, for the log lines and the job purpose.</param>
-/// <param name="JobType">Which media job type this is: <c>video.compile</c> or <c>video.analyze.extract</c>.</param>
+/// <param name="JobType">Which media job type this is: <c>media.process</c> or <c>video.analyze.extract</c>.</param>
 /// <param name="Purpose">The purpose component of the idempotency key. Must be stable across retries of one attempt.</param>
 /// <param name="Iteration">The loop iteration. Part of the idempotency key; 0 outside a loop.</param>
 /// <param name="RunnerEligible">
@@ -151,7 +151,7 @@ public interface IMediaWorkspaceFactory
 /// directory, so the argv, the paths and the bytes are unchanged.
 /// <para>
 /// With <c>Fabric</c> the answer comes from <see cref="IComputeTarget"/> and, for a runner-backed one,
-/// a <c>video.compile</c>/<c>video.analyze.extract</c> job is created through
+/// a <c>media.process</c>/<c>video.analyze.extract</c> job is created through
 /// <see cref="RunnerGatewayClient.OpenJobAsync"/> - which takes the execution's single session slot in
 /// the same call, after <see cref="ISandboxSessionRegistry.ParkExecutionAsync"/> has made the execution's
 /// workspace session give it up - and the attempt waits for a runner to be assigned before it returns. A session that

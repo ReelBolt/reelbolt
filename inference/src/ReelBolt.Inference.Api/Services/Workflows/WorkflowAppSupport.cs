@@ -22,7 +22,7 @@ public static class WorkflowAppSupport
         List<WorkflowStep> ordered = steps.OrderBy(s => s.StepOrder).ToList();
         Dictionary<Guid, AgentType> types = await AgentTypesAsync(db, ordered.Select(s => s.AgentDefinitionId), ct);
         return ordered.Select(s => AppStepFacts.From(
-            s.StepType, types.TryGetValue(s.AgentDefinitionId, out AgentType t) ? t : null, s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.VideoCompileConfigJson, s.ImageGenerateConfigJson)).ToList();
+            s.StepType, types.TryGetValue(s.AgentDefinitionId, out AgentType t) ? t : null, s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.PlanConfigJson, s.ImageGenerateConfigJson)).ToList();
     }
 
     /// <summary>The facts of the steps of a create or update request.</summary>
@@ -34,7 +34,7 @@ public static class WorkflowAppSupport
         return ordered.Select(s => AppStepFacts.From(
             Enum.TryParse(s.StepType, out StepType stepType) ? stepType : StepType.Agent,
             types.TryGetValue(s.AgentDefinitionId, out AgentType t) ? t : null,
-            s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.VideoCompileConfigJson, s.ImageGenerateConfigJson)).ToList();
+            s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.PlanConfigJson, s.ImageGenerateConfigJson)).ToList();
     }
 
     /// <summary>
@@ -88,7 +88,7 @@ public static class WorkflowAppSupport
         List<AppStepFacts> facts = ordered.Select(s => AppStepFacts.From(
             Enum.TryParse(s.StepType, out StepType stepType) ? stepType : StepType.Agent,
             types.TryGetValue(s.AgentDefinitionId, out AgentType t) ? t : null,
-            s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.VideoCompileConfigJson, s.ImageGenerateConfigJson)).ToList();
+            s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.PlanConfigJson, s.ImageGenerateConfigJson)).ToList();
         return AppManifestValidator.FindOrphans(AppManifestJson.TryParse(stored), facts).Select(o => o.Message).ToList();
     }
 

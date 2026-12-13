@@ -3,8 +3,8 @@
 /**
  * The ONE place an editor panel learns which footage analysis belongs to a timeline (top-10 #4).
  *
- * A timeline is seeded from a **VideoCompile** step result. That result's artifact is the compile's
- * edit decision list (`VideoCompileStepExecutor.BuildEdl`): segments, codec, and a pointer back to
+ * A timeline is seeded from an earlier compile step result. That result's artifact is the compile's
+ * edit decision list: segments, codec, and a pointer back to
  * the analysis it cut from — `analysisStepResultId` (set only for a cross-run recompile) and
  * `analysisArtifactStorageKey` (always set). It carries no silence, words, shots or duplicate
  * groups, so a panel that reads the seed artifact directly is always empty. This module follows the

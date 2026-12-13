@@ -68,19 +68,8 @@ public sealed class TimelineSilenceMuteCarryTests : IDisposable
     }
 
     private static TimelineAction MuteAction() =>
-        new(TimelineActionKind.SetDialogueMutes, TimelineLane.Sound, [], new Dictionary<string, string>(), "", "", "VideoCompile", Guid.NewGuid());
+        new(TimelineActionKind.SetDialogueMutes, TimelineLane.Sound, [], new Dictionary<string, string>(), "", "", nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), Guid.NewGuid());
 
-    [Fact]
-    public void The_mix_family_emits_the_dialogue_mute_action_when_the_anchors_keep_mute_spans()
-    {
-        VideoCompileStepConfig config = System.Text.Json.JsonSerializer.Deserialize<VideoCompileStepConfig>("{}", VideoCompileParityInventory.ConfigJson)!;
-
-        TranslationResult translated = AudioParityTranslator.Translate(new TranslatorAuthor(Guid.NewGuid()), config, null, new MuteAnchors([new AnchorWindow(1.0, 1.5)]));
-        TranslationResult none = AudioParityTranslator.Translate(new TranslatorAuthor(Guid.NewGuid()), config, null, new MuteAnchors(null));
-
-        translated.Actions.Select(a => a.Kind).Should().Contain(TimelineActionKind.SetDialogueMutes);
-        none.Actions.Select(a => a.Kind).Should().NotContain(TimelineActionKind.SetDialogueMutes);
-    }
 
     [Fact]
     public void The_fold_lays_the_compiles_mute_spans_on_the_dialogue_track()
@@ -149,7 +138,7 @@ public sealed class TimelineSilenceMuteCarryTests : IDisposable
         const string plannedEmpty = """{"silenceTrim":{"applied":false,"muteSpansPlanned":true,"muteSpans":[]}}""";
 
         (string Code, string Message) refusal = RunTimelineSilenceMute.RefusalFor(muteConfig, oldOutput)!.Value;
-        refusal.Code.Should().Be("RENDER_SETTING_UNAVAILABLE");
+        refusal.Code.Should().Be("RENDER_OUTPUT_OUTDATED");
         refusal.Message.Should().Contain("silence trimming");
 
         RunTimelineSilenceMute.RefusalFor(muteConfig, plannedEmpty).Should().BeNull("a Mute that planned nothing is legitimate");
@@ -247,7 +236,7 @@ public sealed class TimelineSilenceMuteCarryTests : IDisposable
         EditTimeline doc = new(Guid.NewGuid(), ProjectId, "d", Settings, [video, audio], []);
 
         string output = Path.Combine(_work, "out.mp4");
-        FfmpegVideoToolRunner runner = new(Options.Create(new VideoEditingOptions { ScratchPath = Path.Combine(_work, "scratch"), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }), NullLogger<FfmpegVideoToolRunner>.Instance);
+        FfmpegVideoToolRunner runner = new(new VideoEditingOptions { ScratchPath = Path.Combine(_work, "scratch"), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }, NullLogger<FfmpegVideoToolRunner>.Instance);
         TimelineRenderEnvironment env = new(runner, Path.Combine(_work, "s-" + Guid.NewGuid().ToString("N")), DejaVu, TimeSpan.FromMinutes(2), 2, NullRegionCache.Instance, ProjectId)
         {
             Clearance = StoredClearance.For(doc)
@@ -333,5 +322,17 @@ public sealed class TimelineSilenceMuteCarryTests : IDisposable
         string stderr = process.StandardError.ReadToEnd();
         process.WaitForExit(120_000);
         process.ExitCode.Should().Be(0, $"{tool} failed: {stderr}");
+    }
+
+    [Fact]
+    public void The_mix_family_emits_the_dialogue_mute_action_when_the_anchors_keep_mute_spans()
+    {
+        RunTimelineStepConfig config = System.Text.Json.JsonSerializer.Deserialize<RunTimelineStepConfig>("{}", ReelBolt.Shared.Editing.StoredCompileConfigReader.ConfigJson)!;
+
+        TranslationResult translated = AudioParityTranslator.Translate(new TranslatorAuthor(Guid.NewGuid()), config, null, new MuteAnchors([new AnchorWindow(1.0, 1.5)]));
+        TranslationResult none = AudioParityTranslator.Translate(new TranslatorAuthor(Guid.NewGuid()), config, null, new MuteAnchors(null));
+
+        translated.Actions.Select(a => a.Kind).Should().Contain(TimelineActionKind.SetDialogueMutes);
+        none.Actions.Select(a => a.Kind).Should().NotContain(TimelineActionKind.SetDialogueMutes);
     }
 }

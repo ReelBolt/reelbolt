@@ -255,7 +255,7 @@ public class InsertIntentTests
     {
         Mock<IVideoToolRunner> runner = new();
         runner.Setup(r => r.RunFfmpegAsync(It.IsAny<IReadOnlyList<string>>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new VideoToolResult(0, " perspective alphamerge ", string.Empty, false));
+            .ReturnsAsync(new VideoToolResult(0, " perspective alphamerge xfade acrossfade ", string.Empty, false));
         return runner.Object;
     }
 
@@ -288,10 +288,10 @@ public class InsertIntentTests
     private static async Task<ResolvedScreenInsert> CompileResolveAsync(InsertIntent intent, VideoAnalysisArtifact artifact)
     {
         VideoInsertRegionTrack track = artifact.InsertRegions!.Single();
-        VideoCompileStepExecutor.ResolvedSpan span = new(
+        ResolvedSpan span = new(
             track.StartSec, track.EndSec, track.StartSec, track.EndSec, 6, 54, track.SourceIndex);
         OutputTimeline timeline = OutputTimeline.Build([span], []);
-        VideoCompileStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0)
+        RunTimelineStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0)
         {
             EnableInserts = true,
             MaxInserts = 1,
@@ -308,6 +308,40 @@ public class InsertIntentTests
         ScreenInsertResolution resolution = await Resolver().ResolveAsync(
             new ScreenInsertResolutionRequest(
                 config, artifact, timeline, Workspace(), artifact.Media, ProjectId, ExecutionId, 1, [],
+                null, null, ScreenInsertPlanOrigin.Plan, false),
+            CancellationToken.None);
+        return resolution.Inserts.Single();
+    }
+
+    private static async Task<ResolvedScreenInsert> CompileResolveHeldAsync(
+        InsertIntent intent, VideoAnalysisArtifact artifact, double heldSourceSec)
+    {
+        VideoInsertRegionTrack track = artifact.InsertRegions!.Single();
+        VideoAnalysisArtifact heldArtifact = artifact with
+        {
+            InsertRegions = [track with { Keyframes = [ScreenInsertGeometry.QuadAt(track, heldSourceSec)] }],
+        };
+        VideoInsertRegionTrack heldTrack = heldArtifact.InsertRegions!.Single();
+        ResolvedSpan span = new(
+            heldTrack.StartSec, heldTrack.EndSec, heldTrack.StartSec, heldTrack.EndSec, 6, 54, heldTrack.SourceIndex);
+        OutputTimeline timeline = OutputTimeline.Build([span], []);
+        RunTimelineStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0)
+        {
+            EnableInserts = true,
+            MaxInserts = 1,
+            MinInsertConfidence = intent.MinConfidence,
+            InsertOverscan = intent.Overscan,
+            InsertSurface = intent.Surface == "flat" ? InsertSurfaceMode.Planar : intent.Surface == "mesh" ? InsertSurfaceMode.Mesh : InsertSurfaceMode.Auto,
+            MinInsertCurvature = intent.MinCurvature,
+            InsertMeshTolerancePx = intent.MeshTolerancePx,
+            MaxInsertMeshCells = intent.MaxMeshCells,
+            EnableInsertMatte = intent.Matte != "none",
+            InsertReflections = intent.Reflections != "none",
+            InsertContents = [new VideoInsertContentAssignment(Guid.Empty, intent.SourceIndex, intent.RegionId, null, intent.Content)]
+        };
+        ScreenInsertResolution resolution = await Resolver().ResolveAsync(
+            new ScreenInsertResolutionRequest(
+                config, heldArtifact, timeline, Workspace(), heldArtifact.Media, ProjectId, ExecutionId, 1, [],
                 null, null, ScreenInsertPlanOrigin.Plan, false),
             CancellationToken.None);
         return resolution.Inserts.Single();
@@ -644,5 +678,186 @@ public class InsertIntentTests
             message.Should().NotContain(ContentFile.ToString());
             message.Should().NotContain(ExecutionId.ToString());
         }
+    }
+
+    [Fact]
+    public async Task The_in_process_insert_cap_is_enforced()
+    {
+        InsertContentRef content = new(InsertContentRef.ProjectFileKind, ProjectFileId: ContentFile);
+        var tracks = Enumerable.Range(0, 17)
+            .Select(i => VideoTrack(new InsertClip(Guid.NewGuid(), $"insert-{i}", 0, 45,
+                InsertIntent: new InsertIntent("m0", $"r{i}", content))))
+            .ToList();
+        EditTimeline document = Document([.. tracks]);
+
+        Func<Task> act = () => InsertIntentStage.ApplyAsync(
+            document, resolver: null, RenderContext(CurvedArtifact()), CancellationToken.None);
+
+        InsertIntentException failure = (await act.Should().ThrowAsync<InsertIntentException>()).Which;
+        failure.Code.Should().Be(InsertIntentStage.InvalidWireCode);
+        failure.Field.Should().Be("insertResolutions");
+    }
+
+    [Fact]
+    public async Task The_total_keyframe_cap_is_enforced()
+    {
+        InsertContentRef content = new(InsertContentRef.ProjectFileKind, ProjectFileId: ContentFile);
+        var tracks = new List<Track>();
+        var wires = new Dictionary<string, InsertResolutionWire>();
+        for (int i = 0; i < 9; i++)
+        {
+            InsertIntent intent = new("m0", $"r{i}", content);
+            InsertClip insert = new(Guid.NewGuid(), $"insert-{i}", 0, 200_000, InsertIntent: intent);
+            tracks.Add(VideoTrack(insert));
+            var corners = Enumerable.Range(0, 5000)
+                .Select(f => new InsertQuadFrameWire(f, 10, 10, 20, 10, 10, 20, 20, 20))
+                .ToList();
+            var meshFrames = Enumerable.Range(0, 5000)
+                .Select(f => new InsertMeshFrameWire(f, [[0, 0], [1, 0], [0, 1], [1, 1]]))
+                .ToList();
+            wires[InsertIntentKey.For(intent)] = new InsertResolutionWire(
+                corners,
+                new InsertMeshWire(1, 1, meshFrames),
+                CanvasWidth: W,
+                CanvasHeight: H);
+        }
+
+        EditTimeline document = Document([.. tracks]);
+        InsertIntentRenderContext context = RenderContext(CurvedArtifact()) with { WireResolutions = wires };
+
+        Func<Task> act = () => InsertIntentStage.ApplyAsync(document, resolver: null, context, CancellationToken.None);
+
+        InsertIntentException failure = (await act.Should().ThrowAsync<InsertIntentException>()).Which;
+        failure.Code.Should().Be(InsertIntentStage.InvalidWireCode);
+        failure.Field.Should().Be("insertResolutions");
+    }
+
+    [Fact]
+    public async Task A_wire_resolution_reproduces_the_hosted_insert()
+    {
+        VideoAnalysisArtifact artifact = CurvedArtifact();
+        InsertIntent intent = ValidIntent();
+        ResolvedScreenInsert compile = await CompileResolveAsync(intent, artifact);
+        InsertResolutionWire wire = InsertResolutionWire.From(compile, W, H);
+
+        InsertClip insert = IntentInsert(intent, 6, 54);
+        EditTimeline document = Document(VideoTrack(HeldClip(0, false)), VideoTrack(insert));
+
+        InsertIntentStage.Outcome hosted = await InsertIntentStage.ApplyAsync(
+            document, Resolver(), RenderContext(artifact), CancellationToken.None);
+        InsertIntentRenderContext wireContext = RenderContext(artifact) with
+        {
+            WireResolutions = new Dictionary<string, InsertResolutionWire> { [InsertIntentKey.For(intent)] = wire },
+        };
+        InsertIntentStage.Outcome wired = await InsertIntentStage.ApplyAsync(
+            document, resolver: null, wireContext, CancellationToken.None);
+
+        InsertClip hostedClip = hosted.Document.Tracks.SelectMany(t => t.Items ?? []).OfType<InsertClip>().Single();
+        InsertClip wiredClip = wired.Document.Tracks.SelectMany(t => t.Items ?? []).OfType<InsertClip>().Single();
+
+        wiredClip.InsertIntent.Should().BeNull();
+        wiredClip.AssetRef.Should().Be(hostedClip.AssetRef);
+        wiredClip.Quad.Should().BeEquivalentTo(hostedClip.Quad);
+        wiredClip.Surface.Should().BeEquivalentTo(hostedClip.Surface);
+        wiredClip.Matte.Should().Be(hostedClip.Matte);
+        wiredClip.ContentFit.Should().Be(hostedClip.ContentFit);
+        wired.Fingerprints[insert.Id].Should().Be(hosted.Fingerprints[insert.Id]);
+    }
+
+    [Fact]
+    public async Task A_held_wire_resolution_matches_the_hosted_insert_at_a_later_source_in()
+    {
+        VideoAnalysisArtifact artifact = CurvedArtifact();
+        InsertIntent intent = ValidIntent();
+        const long sourceIn = 30;
+        InsertResolutionWire wire = InsertResolutionWire.From(
+            await CompileResolveHeldAsync(intent, artifact, sourceIn / (double)Fps), W, H);
+        InsertClip insert = IntentInsert(intent, 6, 54);
+        EditTimeline document = Document(VideoTrack(HeldClip(sourceIn, true)), VideoTrack(insert));
+
+        InsertIntentStage.Outcome hosted = await InsertIntentStage.ApplyAsync(
+            document, Resolver(), RenderContext(artifact), CancellationToken.None);
+        InsertIntentRenderContext wireContext = RenderContext(artifact) with
+        {
+            WireResolutions = new Dictionary<string, InsertResolutionWire> { [InsertIntentKey.For(intent)] = wire },
+        };
+        InsertIntentStage.Outcome wired = await InsertIntentStage.ApplyAsync(
+            document, resolver: null, wireContext, CancellationToken.None);
+
+        InsertClip hostedClip = hosted.Document.Tracks.SelectMany(t => t.Items ?? []).OfType<InsertClip>().Single();
+        InsertClip wiredClip = wired.Document.Tracks.SelectMany(t => t.Items ?? []).OfType<InsertClip>().Single();
+
+        wiredClip.Quad.Should().BeEquivalentTo(hostedClip.Quad);
+        wiredClip.Surface.Should().BeEquivalentTo(hostedClip.Surface);
+        wiredClip.Matte.Should().Be(hostedClip.Matte);
+        wired.Fingerprints[insert.Id].Should().Be(hosted.Fingerprints[insert.Id]);
+    }
+
+    [Fact]
+    public async Task A_wire_resolution_can_come_from_the_lazy_callback()
+    {
+        VideoAnalysisArtifact artifact = CurvedArtifact();
+        InsertIntent intent = ValidIntent();
+        InsertResolutionWire wire = InsertResolutionWire.From(await CompileResolveAsync(intent, artifact), W, H);
+        InsertClip insert = IntentInsert(intent, 6, 54);
+        EditTimeline document = Document(VideoTrack(HeldClip(0, false)), VideoTrack(insert));
+        InsertIntentRenderContext context = RenderContext(artifact) with
+        {
+            ResolveInsert = (asked, _) => Task.FromResult<InsertResolutionWire?>(asked == intent ? wire : null),
+        };
+
+        InsertIntentStage.Outcome wired = await InsertIntentStage.ApplyAsync(document, resolver: null, context, CancellationToken.None);
+
+        wired.Document.Tracks.SelectMany(t => t.Items ?? []).OfType<InsertClip>().Single().InsertIntent.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_missing_wire_resolution_is_refused_by_name()
+    {
+        InsertIntent intent = ValidIntent();
+        InsertClip insert = IntentInsert(intent, 6, 54);
+        EditTimeline document = Document(VideoTrack(HeldClip(0, false)), VideoTrack(insert));
+
+        Func<Task> act = () => InsertIntentStage.ApplyAsync(
+            document, resolver: null, RenderContext(CurvedArtifact()), CancellationToken.None);
+
+        InsertIntentException failure = (await act.Should().ThrowAsync<InsertIntentException>()).Which;
+        failure.Code.Should().Be(InsertIntentStage.UnresolvedWireCode);
+    }
+
+    [Fact]
+    public async Task An_out_of_bounds_wire_resolution_is_refused_by_name()
+    {
+        InsertIntent intent = ValidIntent();
+        InsertClip insert = IntentInsert(intent, 6, 54);
+        EditTimeline document = Document(VideoTrack(HeldClip(0, false)), VideoTrack(insert));
+        var wire = new InsertResolutionWire(
+            [new InsertQuadFrameWire(0, 1_000_000, 0, 1, 0, 0, 1, 1, 1)],
+            CanvasWidth: W,
+            CanvasHeight: H);
+        InsertIntentRenderContext context = RenderContext(CurvedArtifact()) with
+        {
+            WireResolutions = new Dictionary<string, InsertResolutionWire> { [InsertIntentKey.For(intent)] = wire },
+        };
+
+        Func<Task> act = () => InsertIntentStage.ApplyAsync(document, resolver: null, context, CancellationToken.None);
+
+        InsertIntentException failure = (await act.Should().ThrowAsync<InsertIntentException>()).Which;
+        failure.Code.Should().Be(InsertIntentStage.InvalidWireCode);
+    }
+
+    [Fact]
+    public async Task ResolveWire_produces_the_payload_the_hosted_resolve_builds()
+    {
+        VideoAnalysisArtifact artifact = CurvedArtifact();
+        InsertIntent intent = ValidIntent();
+        EditTimeline document = Document(VideoTrack(IntentInsert(intent, 6, 54)));
+
+        IReadOnlyDictionary<string, InsertResolutionWire> wires = await InsertIntentStage.ResolveWireAsync(
+            document, Resolver(), RenderContext(artifact), CancellationToken.None);
+
+        wires.Should().ContainKey(InsertIntentKey.For(intent));
+        wires[InsertIntentKey.For(intent)].Should().BeEquivalentTo(
+            InsertResolutionWire.From(await CompileResolveAsync(intent, artifact), W, H));
     }
 }

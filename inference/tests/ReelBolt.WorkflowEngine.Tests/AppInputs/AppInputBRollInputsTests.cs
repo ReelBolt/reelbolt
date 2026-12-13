@@ -41,21 +41,21 @@ public class AppInputBRollInputsTests
         StepType = type,
         AgentDefinitionId = Guid.NewGuid(),
         VideoGenerateConfigJson = type == StepType.VideoGenerate ? config : null,
-        VideoCompileConfigJson = type == StepType.VideoCompile ? config : null
+        PlanConfigJson = type == StepType.ResolveRunTimeline ? config : null
     };
 
     [Fact]
     public void Most_clips_beat_mute_and_music_are_bound_onto_the_run_snapshot()
     {
         AppInputGateResult gate = AppInputValueValidator.Evaluate(App,
-            [Step(1, StepType.VideoGenerate, Generate), Step(2, StepType.VideoCompile, Compile)],
+            [Step(1, StepType.VideoGenerate, Generate), Step(2, StepType.ResolveRunTimeline, Compile)],
             Values(("mostClips", "6"), ("takes", "2"), ("beat", "\"Bar\""), ("mute", "true"), ("music", "true")), null);
 
         gate.Refused.Should().BeFalse(gate.Message);
         using JsonDocument generate = JsonDocument.Parse(gate.BoundSteps![0].VideoGenerateConfigJson!);
         generate.RootElement.GetProperty("maxClips").GetInt32().Should().Be(6, "the estimate and the hold read the bound ceiling");
         generate.RootElement.GetProperty("takes").GetInt32().Should().Be(2);
-        using JsonDocument compile = JsonDocument.Parse(gate.BoundSteps[1].VideoCompileConfigJson!);
+        using JsonDocument compile = JsonDocument.Parse(gate.BoundSteps[1].PlanConfigJson!);
         compile.RootElement.GetProperty("beatSync").GetString().Should().Be("Bar");
         compile.RootElement.GetProperty("muteSourceAudio").GetBoolean().Should().BeTrue();
         compile.RootElement.GetProperty("enableMusic").GetBoolean().Should().BeTrue();
@@ -74,11 +74,11 @@ public class AppInputBRollInputsTests
     [Fact]
     public void A_music_switch_on_a_stream_copy_compile_is_refused_at_the_gate_not_after_the_paid_shots()
     {
-        string copy = """{"mode":"StreamCopy","allowKeyframeSnapping":true,"appInputs":{"enableMusic":"music"}}""";
+        string copy = """{"mode":"StreamCopy","allowKeyframeSnapping":true,"shadowTimeline":true,"shadowOnly":true,"appInputs":{"enableMusic":"music"}}""";
 
-        AppInputGateResult on = AppInputValueValidator.Evaluate(App, [Step(1, StepType.VideoGenerate, Generate), Step(2, StepType.VideoCompile, copy)],
+        AppInputGateResult on = AppInputValueValidator.Evaluate(App, [Step(1, StepType.VideoGenerate, Generate), Step(2, StepType.ResolveRunTimeline, copy)],
             Values(("music", "true")), null);
-        AppInputGateResult off = AppInputValueValidator.Evaluate(App, [Step(1, StepType.VideoGenerate, Generate), Step(2, StepType.VideoCompile, copy)],
+        AppInputGateResult off = AppInputValueValidator.Evaluate(App, [Step(1, StepType.VideoGenerate, Generate), Step(2, StepType.ResolveRunTimeline, copy)],
             Values(("music", "false")), null);
 
         on.Code.Should().Be(AppInputValueProblem.Invalid);
@@ -103,7 +103,7 @@ public class AppInputBRollInputsTests
     public void The_new_settings_and_the_spend_cap_are_on_the_allowlist_and_file_ids_and_egress_are_not()
     {
         string[] generate = StepCatalog.BindableFieldsOf(StepType.VideoGenerate).Select(f => f.Path).ToArray();
-        string[] compile = StepCatalog.BindableFieldsOf(StepType.VideoCompile).Select(f => f.Path).ToArray();
+        string[] compile = StepCatalog.BindableFieldsOf(StepType.ResolveRunTimeline).Select(f => f.Path).ToArray();
 
         generate.Should().Contain("maxClips").And.Contain("takes").And.Contain("@model")
             .And.Contain("maxSpendCredits").And.NotContain("allowSourceMediaEgress");
@@ -290,13 +290,13 @@ public class AppInputBRollInputsTests
     {
         AppManifest manifest = AppManifestJson.TryParse(System.IO.File.ReadAllText(ExamplePath()))!;
         manifest.Should().NotBeNull();
-        AppStepFacts[] facts = [new(StepType.VideoAnalyze, TakesProjectVideoFile: true), new(StepType.VideoGenerate), new(StepType.VideoCompile)];
+        AppStepFacts[] facts = [new(StepType.VideoAnalyze, TakesProjectVideoFile: true), new(StepType.VideoGenerate), new(StepType.ResolveRunTimeline)];
         AppBindingStep[] steps =
         [
             new(1, StepType.VideoGenerate,
                 """{"planSource":"Inline","inlinePrompt":"x","takes":1,"maxClips":4,"maxSpendCredits":833,"appInputs":{"maxClips":"mostClips","maxSpendCredits":"mostCredits","takes":"takes","@model":"videoModel"}}""",
                 null, null, null, null, null, "g"),
-            new(2, StepType.VideoCompile, Compile, null, null, null, null, null, "c")
+            new(2, StepType.ResolveRunTimeline, Compile, null, null, null, null, null, "c")
         ];
 
         AppManifestValidator.Validate(AppManifestValidator.Sanitize(manifest), facts, steps).Should().BeEmpty();

@@ -25,9 +25,11 @@ The AI thinking, model calls, transcription and billing always stay on ReelBolt.
 
 ## The steps
 
-1. Download the installer from [reelbolt.ai/download](https://reelbolt.ai/download) or from the [ReelBolt releases on GitHub](https://github.com/ReelBolt/reelbolt/releases) (releases tagged `runner-vX.Y.Z`).
+1. Download the installer from [reelbolt.ai/download](https://reelbolt.ai/download) or from the [ReelBolt releases on GitHub](https://github.com/ReelBolt/reelbolt/releases) (releases tagged `runner/vX.Y.Z`).
 2. Install it: [Windows](install-windows.md) or [Linux](install-linux.md).
 3. [Pair it](pairing.md) with your workspace.
-4. Leave it running. The current builds do not update themselves yet: to get a newer version, [download and install it](updates.md).
+4. Leave it running. A Windows build made as an unsigned release can fetch updates itself from a signed manifest; otherwise [download and install the newer version](updates.md).
 
 Other pages: [verify a download](verify-download.md), [privacy](privacy.md), [troubleshooting](troubleshooting.md) and [uninstall](uninstall.md).
+
+If you want to work without the dashboard, or point an MCP client at your own footage, see [Run ReelBolt on your own machine](../local-engine.md). The paired Runner and the local engine are different: the Runner executes the media steps of a hosted run, while the local engine keeps its own project index and timelines on your computer.

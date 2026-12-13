@@ -23,7 +23,7 @@ public class RunTimelineCensorGuardTests
     private static readonly Guid SourceA = Guid.NewGuid(), SourceB = Guid.NewGuid();
 
     private static WorkflowStep Compile(string config = Censoring, int order = 3) =>
-        new() { Id = Guid.NewGuid(), StepOrder = order, StepType = StepType.VideoCompile, VideoCompileConfigJson = config };
+        new() { Id = Guid.NewGuid(), StepOrder = order, StepType = StepType.ResolveRunTimeline, PlanConfigJson = PlanConfig.With(config) };
 
     private static EditTimelineSettings Settings => new(320, 180, new Rational(30, 1), 48000, new Rational(1, 1), AspectPolicy.Fit, 0);
 
@@ -64,7 +64,7 @@ public class RunTimelineCensorGuardTests
             [new Track(Guid.NewGuid(), TrackKind.Video, "V1", null, 1, false, true, false, false, null, clips)], [], null, null);
     }
 
-    private static TimelineBatch Batch(Guid author, TimelineActionKind kind, TimelineLane lane, string agent = "VideoCompile", long resultRevision = 1) =>
+    private static TimelineBatch Batch(Guid author, TimelineActionKind kind, TimelineLane lane, string agent = nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), long resultRevision = 1) =>
         new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, null, null, null, null, TimelineBatchMode.Replace, 0, resultRevision, 1, 0,
             [new TimelineAction(kind, lane, ["s1"], new Dictionary<string, string>(), "", "", agent, author)]);
 
@@ -183,7 +183,8 @@ public class RunTimelineCensorGuardTests
         Assert.True(Decide(compile, Output(complete: false), Head()).Refused, "its shadow timeline was partial: something was dropped or refused");
         Assert.True(Decide(compile, Output(sha: new string('0', 64)), Head()).Refused, "the stored placements were changed after the compile wrote them");
         Assert.True(Decide(compile, """{"censorRegions":1,"censorWindows":[{"sourceIndex":0,"startSec":"x","endSec":2}]}""", Head()).Refused);
-        Assert.True(Decide(Compile("{ not json"), """{"outputStorageKey":"x"}""", Head()).Refused, "an unreadable config may censor");
+        WorkflowStep storedUnreadable = new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.VideoCompile, PlanConfigJson = "{ not json" };
+        Assert.True(Decide(storedUnreadable, """{"outputStorageKey":"x"}""", Head()).Refused, "a stored compile whose config is unreadable may censor");
         Assert.Equal("CENSOR_NOT_CARRIED", RunTimelineCensorGuard.RefusalCode);
         Assert.False(Decide(compile, Output(regions: 1), Head()).Refused);
     }
@@ -432,13 +433,13 @@ public class RunTimelineCensorGuardTests
     [Fact]
     public void The_compile_writes_its_windows_and_the_placements_fingerprint_and_the_guard_clears_what_it_wrote()
     {
-        VideoCompileStepExecutor.ResolvedSpan[] spans =
+        ResolvedSpan[] spans =
         [
             new(0, 2, 0, 2, 0, 60, SourceIndex: 0),
             new(5, 7, 5, 7, 150, 210, SourceIndex: 1)
         ];
-        OutputTimeline timeline = OutputTimeline.Build(spans, VideoCompileStepExecutor.BuildHardCutSeamsForFallback(2));
-        VideoCompileStepConfig config = new(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1) { CensorLabels = ["face"] };
+        OutputTimeline timeline = OutputTimeline.Build(spans, RunTimelinePlanner.BuildHardCutSeamsForFallback(2));
+        RunTimelineStepConfig config = new(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1) { CensorLabels = ["face"] };
         ResolvedCensorRegion[] censors =
         [
             new("r1", "face", 1.0, 2.0, [], 30, 1, 0.1, 0),
@@ -446,7 +447,7 @@ public class RunTimelineCensorGuardTests
         ];
         JsonObject output = [];
 
-        VideoCompileStepExecutor.AddCensorMembers(output, config, censors, timeline, spans, new VideoAnalysisMedia(4, 30, 1, 320, 180),
+        RunTimelinePlanner.AddCensorMembers(output, config, censors, timeline, spans, new VideoAnalysisMedia(4, 30, 1, 320, 180),
             [new VideoAnalysisSourceInfo(0, "k0", new VideoAnalysisMedia(4, 30, 1, 320, 180), ProjectFileId: SourceA), new VideoAnalysisSourceInfo(1, "k1", new VideoAnalysisMedia(4, 30, 1, 320, 180), ProjectFileId: SourceB)]);
 
         Assert.Equal(2, output["censorRegions"]!.GetValue<int>());
@@ -467,7 +468,7 @@ public class RunTimelineCensorGuardTests
 
         // A compile with no censor labels adds nothing to its output.
         JsonObject plain = [];
-        VideoCompileStepExecutor.AddCensorMembers(plain, config with { CensorLabels = null }, censors, timeline, spans, new VideoAnalysisMedia(4, 30, 1, 320, 180));
+        RunTimelinePlanner.AddCensorMembers(plain, config with { CensorLabels = null }, censors, timeline, spans, new VideoAnalysisMedia(4, 30, 1, 320, 180));
         Assert.Empty(plain);
     }
 
@@ -481,53 +482,45 @@ public class RunTimelineCensorGuardTests
     }
 
     [Fact]
-    public void The_renderer_requires_a_clearance_with_no_default_and_no_null()
+    public void The_renderer_treats_a_null_clearance_as_uncensored()
     {
         Type env = typeof(ReelBolt.WorkflowEngine.Services.Video.TimelineRender.TimelineRenderEnvironment);
         System.Reflection.PropertyInfo clearance = env.GetProperty("Clearance")!;
 
         Assert.Equal(typeof(CensorClearance), clearance.PropertyType);
-        Assert.Contains(clearance.CustomAttributes, a => a.AttributeType.Name == "RequiredMemberAttribute");
+        Assert.DoesNotContain(clearance.CustomAttributes, a => a.AttributeType.Name == "RequiredMemberAttribute");
         Assert.DoesNotContain(env.GetConstructors().SelectMany(c => c.GetParameters()), p => p.ParameterType == typeof(CensorClearance));
     }
 
     [Fact]
-    public void A_stored_clearance_needs_an_edit_timelines_row_and_is_bound_to_its_document()
+    public void A_stored_editor_timeline_needs_no_clearance()
     {
-        EditTimeline stored = Head() with { Name = "My edit" };
-        CensorClearance clearance = StoredClearance.For(stored);
-        Assert.Equal(stored.Id, clearance.DocumentId);
-        Assert.Empty(clearance.Windows);
-
-        // The factory takes the ROW: nothing loaded from the run timeline store (a RunTimelineHead) can be handed to it, whatever the document is called.
-        System.Reflection.MethodInfo factory = typeof(CensorClearance).GetMethod(nameof(CensorClearance.ForStoredTimeline))!;
-        Assert.Equal([typeof(EditTimelineEntity), typeof(EditTimeline)], factory.GetParameters().Select(p => p.ParameterType).ToArray());
-
-        // A run-store document (it carries the run-timeline marker) wrapped in a hand-built row is refused, and so is a row that is not the document's.
-        EditTimeline runHead = Head() with { Name = RunTimelineCensorGuard.RunTimelineDocumentName };
-        Assert.Throws<InvalidOperationException>(() => StoredClearance.For(runHead));
-        Assert.Throws<InvalidOperationException>(() => CensorClearance.ForStoredTimeline(new EditTimelineEntity { Id = Guid.NewGuid() }, stored));
-        Assert.Empty(StoredClearance.For(Head() with { Name = "shadow timeline" }).Windows); // only the marker itself
-
-        // A clearance for one document is not a clearance for another: the renderer checks the id.
-        Assert.NotEqual(StoredClearance.For(stored).DocumentId, StoredClearance.For(stored with { Id = Guid.NewGuid() }).DocumentId);
+        Assert.Null(StoredClearance.For(Head() with { Name = "My edit" }));
+        Assert.DoesNotContain(typeof(CensorClearance).GetMethods(), m => m.Name == "ForStoredTimeline");
     }
 
     [Fact]
-    public void The_executor_gets_a_run_clearance_only_from_the_guard_and_a_stored_one_only_from_the_row_it_loaded()
+    public void The_executor_gets_a_run_clearance_only_from_the_guard_and_leaves_a_stored_timeline_uncensored()
     {
         string executor = File.ReadAllText(Directory.GetFiles(SourceRoot(), "TimelineRenderStepExecutor.cs", SearchOption.AllDirectories).Single());
         Assert.Contains("RunTimelineCensorGuard.Decide(", executor, StringComparison.Ordinal);
-        Assert.Contains("CensorClearance.ForStoredTimeline(storedRow!, document)", executor, StringComparison.Ordinal);
-        Assert.Contains("storedRow = timeline;", executor, StringComparison.Ordinal);
-        Assert.Contains("Clearance = clearance!", executor, StringComparison.Ordinal);
+        Assert.Contains("if (clearance is null)", executor, StringComparison.Ordinal);
+        Assert.Contains("clearance is not null && _censorGrantIssuer is { CanSign: true }", executor, StringComparison.Ordinal);
+        Assert.Contains("storedRow.Id != document.Id", executor, StringComparison.Ordinal);
+        Assert.Contains("RunTimelineDocumentNames.Shadow", executor, StringComparison.Ordinal);
+        Assert.DoesNotContain("ForStoredTimeline", executor, StringComparison.Ordinal);
         // No name, id or lookup of the id decides a clearance.
         Assert.DoesNotContain("IsRunTimelineDocument", executor, StringComparison.Ordinal);
         Assert.DoesNotContain("WorkflowExecutions.AnyAsync(e => e.Id == document.Id", executor, StringComparison.Ordinal);
         string[] callers = [.. Directory.GetFiles(SourceRoot(), "*.cs", SearchOption.AllDirectories)
-            .Where(f => File.ReadAllText(f).Contains("CensorClearance.ForStoredTimeline(", StringComparison.Ordinal))
-            .Select(Path.GetFileName)!];
-        Assert.All(callers, f => Assert.Contains(f, new[] { "TimelineRenderStepExecutor.cs", "RunTimelineCensorGuard.cs" }));
+            .Where(f => File.ReadAllText(f).Contains("ForStoredTimeline(", StringComparison.Ordinal))
+            .Select(f => Path.GetRelativePath(SourceRoot(), f).Replace(Path.DirectorySeparatorChar, '/'))];
+        Assert.Empty(callers);
+        const string EngineHostLimit = "RenderMethods.cs keeps a stored editor timeline uncensored and accepts a signed grant for a run timeline";
+        string engineHost = File.ReadAllText(Path.Combine(SourceRoot(), "ReelBolt.Engine.Host", "Rpc", "RenderMethods.cs"));
+        Assert.DoesNotContain("ForStoredTimeline", engineHost, StringComparison.Ordinal);
+        Assert.True(engineHost.Contains("RunTimelineCensorGuard.RefusalCode", StringComparison.Ordinal), EngineHostLimit + ": a run-timeline name must still be refused");
+        Assert.DoesNotContain("CensorClearance." + "Issue", engineHost, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -51,7 +51,7 @@ const CONDITION_RE = /\binput\.([a-z][A-Za-z0-9]{0,31})\b/g;
 
 type Config = Record<string, unknown>;
 type StepConfigKey =
-  | 'videoGenerateConfig' | 'audioGenerateConfig' | 'voiceoverConfig' | 'thumbnailGenerateConfig' | 'videoCompileConfig'
+  | 'videoGenerateConfig' | 'audioGenerateConfig' | 'voiceoverConfig' | 'thumbnailGenerateConfig'
   | 'videoAnalyzeConfig' | 'extractFrameConfig' | 'audioCleanupConfig';
 
 /** Where a step type keeps the config an app field can fill, on the builder's `StepData`. */
@@ -60,7 +60,6 @@ const CONFIG_KEY: Partial<Record<StepType, StepConfigKey>> = {
   AudioGenerate: 'audioGenerateConfig',
   Voiceover: 'voiceoverConfig',
   ThumbnailGenerate: 'thumbnailGenerateConfig',
-  VideoCompile: 'videoCompileConfig',
   VideoAnalyze: 'videoAnalyzeConfig',
   ExtractFrame: 'extractFrameConfig',
   AudioCleanup: 'audioCleanupConfig',

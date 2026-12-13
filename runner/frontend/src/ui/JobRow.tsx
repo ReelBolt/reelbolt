@@ -8,7 +8,7 @@ import { Chip, Meter } from "./kit";
 // by shape before it is read.
 function jobIcon(type: string) {
   if (type.startsWith("remotion.")) return IconMovie;
-  if (type === "video.compile") return IconStack2;
+  if (type === "media.process") return IconStack2;
   if (type.startsWith("video.analyze")) return IconScan;
   return IconCpu;
 }

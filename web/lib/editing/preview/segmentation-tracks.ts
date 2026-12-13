@@ -148,7 +148,7 @@ export function segmentationAnalysesOf(doc: EditTimeline): string[] {
 
 /**
  * Whether the render may bind the mask to the clip, by the ONE rule the API validator and the render share,
- * `SegmentationMaskBinding.Check` (inference/src/ReelBolt.Shared/Editing/SegmentationMaskBinding.cs:73-82):
+ * `SegmentationMaskBinding.Check` (inference/src/ReelBolt.Engine.Core/Editing/SegmentationMaskBinding.cs:73-82):
  * for EVERY named track, the clip's whole source span must end no later than the track's coverage plus one
  * frame. With `fps` the timeline rate, `rate = playbackRate > 0 ? playbackRate : 1`,
  * `start = sourceIn / fps`, `end = start + (hold ? 1 / fps : (recordOut - recordIn) * rate / fps)`, a track

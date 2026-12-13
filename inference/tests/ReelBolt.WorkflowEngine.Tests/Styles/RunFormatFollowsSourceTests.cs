@@ -156,9 +156,9 @@ public class RunFormatFollowsSourceTests
     [Fact]
     public void The_compile_path_is_unchanged_when_the_run_format_is_Original()
     {
-        VideoCompileStepConfig config = new(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1, OutputFormat: VideoOutputFormat.Source);
+        RunTimelineStepConfig config = new(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1, OutputFormat: VideoOutputFormat.Source);
 
-        VideoCompileStepConfig result = RunStyleOverrides.ApplyToCompile(config, Execution(RunOutputFormat.Original), out IReadOnlyList<string> applied);
+        RunTimelineStepConfig result = RunStyleOverrides.ApplyToCompile(config, Execution(RunOutputFormat.Original), out IReadOnlyList<string> applied);
 
         result.Should().BeSameAs(config);
         applied.Should().BeEmpty();

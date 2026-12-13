@@ -1,0 +1,1441 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/schemas/timeline-change-set.1.json",
+  "title": "ReelBoltChangeSet.1",
+  "description": "A proposed, ordered set of edits to one OTIO timeline, with provenance and digests. See otio-change-sets.md.",
+  "type": "object",
+  "properties": {
+    "OTIO_SCHEMA": {
+      "enum": [
+        "ReelBoltChangeSet.1",
+        "TimelineChangeSet.1"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "metadata": {
+      "type": "object"
+    },
+    "id": {
+      "$ref": "#/$defs/stableId"
+    },
+    "base": {
+      "type": "object",
+      "properties": {
+        "digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "digest"
+      ],
+      "additionalProperties": false
+    },
+    "author": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "agent",
+            "human"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "rationale": {
+      "type": "string"
+    },
+    "scope": {
+      "type": "object",
+      "description": "The span the author worked on; informational, never a limit on what ops may touch.",
+      "properties": {
+        "range": {
+          "$ref": "#/$defs/timeRange"
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ref"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ops": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "title": "insert_child",
+            "description": "Insert an item into a track or stack at a child index, shifting later children.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "insert_child"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "parent": {
+                "$ref": "#/$defs/ref"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "item": {
+                "$ref": "#/$defs/otioObject"
+              }
+            },
+            "required": [
+              "op",
+              "parent",
+              "index",
+              "item"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "append_child",
+            "description": "Append an item at the end of a track.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "append_child"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "parent": {
+                "$ref": "#/$defs/ref"
+              },
+              "item": {
+                "$ref": "#/$defs/otioObject"
+              }
+            },
+            "required": [
+              "op",
+              "parent",
+              "item"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "place_child",
+            "description": "Place an item at its own range in a track when that range is free; never ripples.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "place_child"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "parent": {
+                "$ref": "#/$defs/ref"
+              },
+              "item": {
+                "$ref": "#/$defs/otioObject"
+              }
+            },
+            "required": [
+              "op",
+              "parent",
+              "item"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "replace_child",
+            "description": "Overwrite the target with another item, replacing its content and range.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "replace_child"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "target": {
+                "$ref": "#/$defs/ref"
+              },
+              "item": {
+                "$ref": "#/$defs/otioObject"
+              }
+            },
+            "required": [
+              "op",
+              "target",
+              "item"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "replace_content",
+            "description": "Swap the content of the target for another item's content, keeping the target's identity and range.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "replace_content"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "target": {
+                "$ref": "#/$defs/ref"
+              },
+              "item": {
+                "$ref": "#/$defs/otioObject"
+              }
+            },
+            "required": [
+              "op",
+              "target",
+              "item"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "remove_child",
+            "description": "Remove the target. mode lift leaves a gap of the same duration; mode ripple closes it.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "remove_child"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "target": {
+                "$ref": "#/$defs/ref"
+              },
+              "mode": {
+                "enum": [
+                  "lift",
+                  "ripple"
+                ]
+              }
+            },
+            "required": [
+              "op",
+              "target",
+              "mode"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "trim",
+            "description": "Move one edge of the target.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "trim"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "target": {
+                "$ref": "#/$defs/ref"
+              },
+              "edge": {
+                "enum": [
+                  "in",
+                  "out"
+                ]
+              },
+              "mode": {
+                "enum": [
+                  "ripple",
+                  "roll",
+                  "slip",
+                  "slide"
+                ]
+              },
+              "delta": {
+                "$ref": "#/$defs/rationalTime"
+              }
+            },
+            "required": [
+              "op",
+              "target",
+              "edge",
+              "mode",
+              "delta"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "split",
+            "description": "Split the target at a time into two items; the right half gets new_id.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "split"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "target": {
+                "$ref": "#/$defs/ref"
+              },
+              "at": {
+                "$ref": "#/$defs/rationalTime"
+              },
+              "new_id": {
+                "$ref": "#/$defs/stableId"
+              }
+            },
+            "required": [
+              "op",
+              "target",
+              "at",
+              "new_id"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "merge_with_next",
+            "description": "Merge the target with the item that continues it exactly (the inverse of split).",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "merge_with_next"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "target": {
+                "$ref": "#/$defs/ref"
+              }
+            },
+            "required": [
+              "op",
+              "target"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "remove_gap",
+            "description": "Remove the gap that covers a time on a track.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "remove_gap"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "parent": {
+                "$ref": "#/$defs/ref"
+              },
+              "at": {
+                "$ref": "#/$defs/rationalTime"
+              }
+            },
+            "required": [
+              "op",
+              "parent",
+              "at"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "close_gaps",
+            "description": "Remove every gap on a track.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "close_gaps"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "parent": {
+                "$ref": "#/$defs/ref"
+              }
+            },
+            "required": [
+              "op",
+              "parent"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "move_child",
+            "description": "Move the target to a track at a start time.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "move_child"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "target": {
+                "$ref": "#/$defs/ref"
+              },
+              "to_parent": {
+                "$ref": "#/$defs/ref"
+              },
+              "to_start": {
+                "$ref": "#/$defs/rationalTime"
+              }
+            },
+            "required": [
+              "op",
+              "target",
+              "to_parent",
+              "to_start"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "nudge",
+            "description": "Move the target along its own track by a signed non-zero offset.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "nudge"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "target": {
+                "$ref": "#/$defs/ref"
+              },
+              "delta": {
+                "$ref": "#/$defs/rationalTime"
+              }
+            },
+            "required": [
+              "op",
+              "target",
+              "delta"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "fit_to_range",
+            "description": "Re-span the target to a new range and scale its rate so the same source range fills it.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "fit_to_range"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "target": {
+                "$ref": "#/$defs/ref"
+              },
+              "range": {
+                "$ref": "#/$defs/timeRange"
+              }
+            },
+            "required": [
+              "op",
+              "target",
+              "range"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "set_rate",
+            "description": "Set the playback rate of the target and the resulting record-side duration.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "set_rate"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "target": {
+                "$ref": "#/$defs/ref"
+              },
+              "rate": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "duration": {
+                "$ref": "#/$defs/rationalTime"
+              }
+            },
+            "required": [
+              "op",
+              "target",
+              "rate",
+              "duration"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "set_property",
+            "description": "Set one named property of the target (item, track or timeline).",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "set_property"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "target": {
+                "$ref": "#/$defs/ref"
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {}
+            },
+            "required": [
+              "op",
+              "target",
+              "key",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "set_properties",
+            "description": "Set several named properties of the target at once.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "set_properties"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "target": {
+                "$ref": "#/$defs/ref"
+              },
+              "values": {
+                "type": "object",
+                "minProperties": 1
+              }
+            },
+            "required": [
+              "op",
+              "target",
+              "values"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "add_marker",
+            "description": "Add a marker to the timeline or to an item.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "add_marker"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "target": {
+                "$ref": "#/$defs/ref"
+              },
+              "marker": {
+                "$ref": "#/$defs/otioObject"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "op",
+              "target",
+              "marker"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "set_marker",
+            "description": "Patch fields of a marker.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "set_marker"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "marker": {
+                "$ref": "#/$defs/ref"
+              },
+              "patch": {
+                "type": "object",
+                "minProperties": 1
+              }
+            },
+            "required": [
+              "op",
+              "marker",
+              "patch"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "remove_marker",
+            "description": "Remove a marker.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "remove_marker"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "marker": {
+                "$ref": "#/$defs/ref"
+              }
+            },
+            "required": [
+              "op",
+              "marker"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "add_track",
+            "description": "Add a track to the timeline at an index.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "add_track"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "track": {
+                "$ref": "#/$defs/otioObject"
+              }
+            },
+            "required": [
+              "op",
+              "index",
+              "track"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "remove_track",
+            "description": "Remove a track and its children.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "remove_track"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "target": {
+                "$ref": "#/$defs/ref"
+              }
+            },
+            "required": [
+              "op",
+              "target"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "move_track",
+            "description": "Move a track to a new index.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "move_track"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "target": {
+                "$ref": "#/$defs/ref"
+              },
+              "to_index": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "op",
+              "target",
+              "to_index"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "set_keyframe",
+            "description": "Set a keyframe on a parameter of an item or track.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "set_keyframe"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "target": {
+                "$ref": "#/$defs/ref"
+              },
+              "param": {
+                "type": "string",
+                "minLength": 1
+              },
+              "time": {
+                "$ref": "#/$defs/rationalTime"
+              },
+              "value": {
+                "type": "number"
+              },
+              "interpolation": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "op",
+              "target",
+              "param",
+              "time",
+              "value",
+              "interpolation"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "remove_keyframe",
+            "description": "Remove the keyframe at a time.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "remove_keyframe"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "target": {
+                "$ref": "#/$defs/ref"
+              },
+              "param": {
+                "type": "string",
+                "minLength": 1
+              },
+              "time": {
+                "$ref": "#/$defs/rationalTime"
+              }
+            },
+            "required": [
+              "op",
+              "target",
+              "param",
+              "time"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "move_keyframe",
+            "description": "Move a keyframe to another time.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "move_keyframe"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "target": {
+                "$ref": "#/$defs/ref"
+              },
+              "param": {
+                "type": "string",
+                "minLength": 1
+              },
+              "time": {
+                "$ref": "#/$defs/rationalTime"
+              },
+              "to_time": {
+                "$ref": "#/$defs/rationalTime"
+              }
+            },
+            "required": [
+              "op",
+              "target",
+              "param",
+              "time",
+              "to_time"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "add_transition",
+            "description": "Add a transition at the cut after the target, with the overlap on each side.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "add_transition"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "after": {
+                "$ref": "#/$defs/ref"
+              },
+              "transition": {
+                "$ref": "#/$defs/otioObject"
+              },
+              "in_offset": {
+                "$ref": "#/$defs/rationalTime"
+              },
+              "out_offset": {
+                "$ref": "#/$defs/rationalTime"
+              }
+            },
+            "required": [
+              "op",
+              "after",
+              "transition",
+              "in_offset",
+              "out_offset"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "remove_transition",
+            "description": "Remove a transition and restore the cut at a time.",
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "remove_transition"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "transition": {
+                "$ref": "#/$defs/ref"
+              },
+              "cut_time": {
+                "$ref": "#/$defs/rationalTime"
+              }
+            },
+            "required": [
+              "op",
+              "transition",
+              "cut_time"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "extension",
+            "description": "A vendor operation. The name is x-<namespace>.<name>; a reader that does not know the namespace refuses the whole change set (UNSUPPORTED_OP).",
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "pattern": "^x-[a-z0-9]+\\.[a-z0-9_]+$"
+              },
+              "id": {
+                "$ref": "#/$defs/opId"
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "target": {
+                "$ref": "#/$defs/ref"
+              },
+              "params": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "op",
+              "params"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string"
+          },
+          "rationale": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "uniqueItems": true
+    },
+    "after": {
+      "type": "object",
+      "properties": {
+        "digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "digest"
+      ],
+      "additionalProperties": false
+    },
+    "status": {
+      "enum": [
+        "pending",
+        "accepted",
+        "partially_accepted",
+        "rejected",
+        "refused",
+        "expired"
+      ]
+    },
+    "decisions": {
+      "type": "array",
+      "description": "Per-group outcome; present once status is not pending.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "accepted",
+              "rejected"
+            ]
+          },
+          "decided_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "group",
+          "decision"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "refusal": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "enum": [
+            "BASE_MISMATCH",
+            "TARGET_NOT_FOUND",
+            "OP_INVALID",
+            "UNSUPPORTED_OP",
+            "AFTER_MISMATCH",
+            "NOT_PENDING"
+          ]
+        },
+        "op_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "additionalProperties": false
+    },
+    "inverse_of": {
+      "$ref": "#/$defs/stableId"
+    }
+  },
+  "required": [
+    "OTIO_SCHEMA",
+    "id",
+    "base",
+    "author",
+    "ops",
+    "status"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "accepted",
+              "partially_accepted"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "after"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "refused"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "refusal"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "partially_accepted"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "decisions",
+          "groups"
+        ]
+      }
+    }
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "stableId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "opId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "rationalTime": {
+      "type": "object",
+      "properties": {
+        "OTIO_SCHEMA": {
+          "const": "RationalTime.1"
+        },
+        "rate": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "value": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "OTIO_SCHEMA",
+        "rate",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "timeRange": {
+      "type": "object",
+      "properties": {
+        "OTIO_SCHEMA": {
+          "const": "TimeRange.1"
+        },
+        "start_time": {
+          "$ref": "#/$defs/rationalTime"
+        },
+        "duration": {
+          "$ref": "#/$defs/rationalTime"
+        }
+      },
+      "required": [
+        "OTIO_SCHEMA",
+        "start_time",
+        "duration"
+      ],
+      "additionalProperties": false
+    },
+    "otioObject": {
+      "type": "object",
+      "properties": {
+        "OTIO_SCHEMA": {
+          "type": "string",
+          "pattern": "^[A-Za-z]+\\.[0-9]+$"
+        }
+      },
+      "required": [
+        "OTIO_SCHEMA"
+      ]
+    },
+    "ref": {
+      "type": "object",
+      "description": "Stable id (metadata.timeline_change.id on the OTIO object) or a JSON Pointer from the timeline root. When both are present the id wins; if the id is unknown the op is refused.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^(/[^/]*)*$"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "id"
+          ]
+        },
+        {
+          "required": [
+            "path"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    }
+  }
+}

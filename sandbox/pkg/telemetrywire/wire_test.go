@@ -14,7 +14,7 @@ const crash = `{"schema":"reelbolt.telemetry/1","kind":"crash","id":"0123456789a
 
 const jobFailure = `{"schema":"reelbolt.telemetry/1","kind":"job_failure","id":"0123456789abcdef","at":"2026-10-11T09:00:00Z",
 "runnerVersion":"1.4.2","os":"windows","arch":"amd64","go":"go1.27.0",
-"jobType":"video.compile","failureClass":"runner","failureCode":"container_unavailable"}`
+"jobType":"media.process","failureClass":"runner","failureCode":"container_unavailable"}`
 
 func TestTheTwoShapesTheRunnerSendsAreAccepted(t *testing.T) {
 	for name, doc := range map[string]string{"crash": crash, "job_failure": jobFailure} {
@@ -36,7 +36,7 @@ func TestAnythingOutsideTheAllowlistIsRefusedWhole(t *testing.T) {
 		"an unknown kind":              strings.Replace(jobFailure, `"job_failure"`, `"render"`, 1),
 		"a path for a file":            strings.Replace(crash, `"daemon.go"`, `"/home/sam/daemon.go"`, 1),
 		"free text as a code":          strings.Replace(jobFailure, `"container_unavailable"`, `"could not open /tmp/x"`, 1),
-		"a project name as a job type": strings.Replace(jobFailure, `"video.compile"`, `"My Launch Video"`, 1),
+		"a project name as a job type": strings.Replace(jobFailure, `"media.process"`, `"My Launch Video"`, 1),
 		"an id that is a sentence":     strings.Replace(jobFailure, `"0123456789abcdef"`, `"device of sam@example.com"`, 1),
 		"a bad time":                   strings.Replace(jobFailure, `2026-10-11T09:00:00Z`, `yesterday`, 1),
 		"an unknown runtime":           strings.Replace(crash, `"docker"`, `"lxc"`, 1),

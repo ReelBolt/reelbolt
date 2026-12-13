@@ -40,21 +40,24 @@ public sealed class TimelineRenderSeamAdapter : ITimelineRenderSeam
     private readonly string _scratchRoot;
     private readonly TimeSpan _timeout;
     private readonly FfprobeMediaProbe _probe;
+    private readonly string _fontFilePath;
     private int _runs;
 
     public TimelineRenderSeamAdapter(
         IVideoToolRunner runner,
         Func<AssetRef, string> resolveAssetPath,
         string scratchRoot,
-        TimeSpan timeout)
+        TimeSpan timeout,
+        string? fontFilePath = null)
     {
+        _fontFilePath = fontFilePath ?? new VideoEditingOptions().FontFilePath;
         _runner = runner;
         _resolveAssetPath = resolveAssetPath;
         _scratchRoot = scratchRoot;
         _timeout = timeout;
         _probe = new FfprobeMediaProbe(
             runner,
-            Microsoft.Extensions.Options.Options.Create(new VideoEditingOptions()),
+            new VideoEditingOptions(),
             NullLogger<FfprobeMediaProbe>.Instance);
     }
 
@@ -97,7 +100,7 @@ public sealed class TimelineRenderSeamAdapter : ITimelineRenderSeam
         TimelineRenderEnvironment env = new(
             Runner: _runner,
             ScratchDirectory: scratch,
-            FontFilePath: new VideoEditingOptions().FontFilePath,
+            FontFilePath: _fontFilePath,
             Timeout: _timeout,
             Threads: 2,
             Cache: NullRegionCache.Instance,

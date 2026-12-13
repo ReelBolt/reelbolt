@@ -52,7 +52,6 @@ describe('ExtractNode', () => {
         agentDefinitionId: '',
         extractConfig: { version: 1 } as ExtractStepConfigValue, // Partial config missing 'operation' - simulates JSON deserialization with incomplete data
         videoAnalyzeConfig: null,
-        videoCompileConfig: null,
         thumbnailGenerateConfig: null,
         voiceoverConfig: null,
         videoGenerateConfig: null,
@@ -123,7 +122,6 @@ describe('ExtractNode', () => {
           expect: null,
         },
         videoAnalyzeConfig: null,
-        videoCompileConfig: null,
         thumbnailGenerateConfig: null,
         voiceoverConfig: null,
         videoGenerateConfig: null,

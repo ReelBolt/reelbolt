@@ -171,7 +171,7 @@ public class LargeSourceFootageEngineTests
     {
         VideoEditingOptions options = new() { FfmpegPath = "sleep", FfprobePath = "sleep" };
         FfmpegVideoToolRunner runner = new(
-            Microsoft.Extensions.Options.Options.Create(options),
+            Microsoft.Extensions.Options.Options.Create(options).Value,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegVideoToolRunner>.Instance);
 
         VideoToolResult result = await runner
@@ -187,7 +187,7 @@ public class LargeSourceFootageEngineTests
     {
         VideoEditingOptions options = new() { FfmpegPath = "sleep" };
         FfmpegVideoToolRunner runner = new(
-            Microsoft.Extensions.Options.Options.Create(options),
+            Microsoft.Extensions.Options.Options.Create(options).Value,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<FfmpegVideoToolRunner>.Instance);
         using CancellationTokenSource cts = new(TimeSpan.FromMilliseconds(200));
 

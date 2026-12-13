@@ -191,11 +191,11 @@ public class RegionEffectFilterBuilderTests
         var boxes = Enumerable.Range(1, 10).Select(i => new VideoSegmentationBoxFrame(i * 0.1, 0.1, 0.1, 0.9, i * 0.05)).ToList();
         var track = new VideoSegmentationTrack("g0", 0, "face", 0, 4, 120, 30, 0.1, 0.9, "k", "h", "m", BoxKeyframes: boxes);
 
-        double? size = ReelBolt.WorkflowEngine.Execution.StepExecutors.VideoCompileStepExecutor.ObjectSizeOnCanvas(track, source, canvas, fitted: true, cover: true);
+        double? size = ReelBolt.WorkflowEngine.Execution.StepExecutors.RunTimelinePlanner.ObjectSizeOnCanvas(track, source, canvas, fitted: true, cover: true);
 
         // p90 = 9th of 10 = 0.45 * 720 = 324 source px; cover scale = max(1080/1280, 1920/720) = 2.6667.
         size.Should().BeApproximately(864, 0.1);
-        ReelBolt.WorkflowEngine.Execution.StepExecutors.VideoCompileStepExecutor.ObjectSizeOnCanvas(track with { BoxKeyframes = null }, source, canvas, true, true)
+        ReelBolt.WorkflowEngine.Execution.StepExecutors.RunTimelinePlanner.ObjectSizeOnCanvas(track with { BoxKeyframes = null }, source, canvas, true, true)
             .Should().BeNull();
     }
 

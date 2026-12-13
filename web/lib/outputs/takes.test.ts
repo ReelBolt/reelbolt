@@ -5,7 +5,7 @@ import { earlierTakeStorageKeys, groupTakes, takeKey } from './takes';
 function render(id: string, at: string, extra: Partial<OutputVideo> = {}): OutputVideo {
   return {
     stepResultId: id, workflowExecutionId: `e-${id}`, workflowStepId: 'compile', storageKey: `k-${id}`,
-    fileName: `${id}.mp4`, producedAt: at, workflowDefinitionId: 'wf', takeGroupKey: 'wf:3:VideoCompile', ...extra,
+    fileName: `${id}.mp4`, producedAt: at, workflowDefinitionId: 'wf', takeGroupKey: 'wf:3:TimelineRender', ...extra,
   };
 }
 

@@ -51,11 +51,11 @@ public class ReviewAdjustableSettingsTests
     {
         ReviewAdjustableSettings.All.Select(s => $"{s.StepType}.{s.Name}").Should().BeEquivalentTo(
         [
-            "VideoCompile.overlayFontSizePct", "VideoCompile.overlayBoxHeightPct", "VideoCompile.maxSfxCueSeconds",
-            "VideoCompile.targetDurationSec", "VideoCompile.minSegmentMs", "VideoCompile.outputFit", "VideoCompile.subjectSafeArea",
-            "VideoCompile.captionFontSizePct", "VideoCompile.musicGainDb", "VideoCompile.transitionPolicy",
+            "ResolveRunTimeline.overlayFontSizePct", "ResolveRunTimeline.overlayBoxHeightPct", "ResolveRunTimeline.maxSfxCueSeconds",
+            "ResolveRunTimeline.targetDurationSec", "ResolveRunTimeline.minSegmentMs", "ResolveRunTimeline.outputFit", "ResolveRunTimeline.subjectSafeArea",
+            "ResolveRunTimeline.captionFontSizePct", "ResolveRunTimeline.musicGainDb", "ResolveRunTimeline.transitionPolicy",
             "VideoAnalyze.maxOutputChars", "VideoAnalyze.maxSubShotsPerShot",
-            "VideoCompile.minOverlayCapHeightPct",
+            "ResolveRunTimeline.minOverlayCapHeightPct",
         ]);
     }
 
@@ -64,7 +64,7 @@ public class ReviewAdjustableSettingsTests
     {
         foreach (StepType type in ReviewAdjustableSettings.NeverAdjustableStepTypes)
             ReviewAdjustableSettings.For(type).Should().BeEmpty();
-        ReviewAdjustableSettings.All.Select(s => s.StepType).Distinct().Should().BeEquivalentTo([StepType.VideoCompile, StepType.VideoAnalyze]);
+        ReviewAdjustableSettings.All.Select(s => s.StepType).Distinct().Should().BeEquivalentTo([StepType.ResolveRunTimeline, StepType.VideoAnalyze]);
     }
 
     [Theory]
@@ -99,7 +99,7 @@ public class ReviewAdjustableSettingsTests
     [InlineData("minSegmentMs", "abc", false)]
     public void Values_are_parsed_and_range_checked(string name, string raw, bool ok)
     {
-        ReviewAdjustableSetting setting = ReviewAdjustableSettings.Find(StepType.VideoCompile, name)!;
+        ReviewAdjustableSetting setting = ReviewAdjustableSettings.Find(StepType.ResolveRunTimeline, name)!;
         ReviewAdjustmentValue parsed = ReviewAdjustableSettings.Parse(setting, JsonValue.Create(raw), baseLengthSec: null);
         (parsed.Refused is null).Should().Be(ok, parsed.Refused);
     }
@@ -107,7 +107,7 @@ public class ReviewAdjustableSettingsTests
     [Fact]
     public void A_target_length_moves_at_most_a_quarter_around_its_base_and_needs_one()
     {
-        ReviewAdjustableSetting setting = ReviewAdjustableSettings.Find(StepType.VideoCompile, "targetDurationSec")!;
+        ReviewAdjustableSetting setting = ReviewAdjustableSettings.Find(StepType.ResolveRunTimeline, "targetDurationSec")!;
         ReviewAdjustableSettings.Parse(setting, JsonValue.Create(37), 30).Refused.Should().BeNull();
         ReviewAdjustableSettings.Parse(setting, JsonValue.Create(38), 30).Refused.Should().NotBeNull();
         ReviewAdjustableSettings.Parse(setting, JsonValue.Create(23), 30).Refused.Should().BeNull();
@@ -118,7 +118,7 @@ public class ReviewAdjustableSettingsTests
     [Fact]
     public void Apply_writes_one_member_and_keeps_every_other()
     {
-        ReviewAdjustableSetting setting = ReviewAdjustableSettings.Find(StepType.VideoCompile, "overlayFontSizePct")!;
+        ReviewAdjustableSetting setting = ReviewAdjustableSettings.Find(StepType.ResolveRunTimeline, "overlayFontSizePct")!;
         const string config = """{"version":1,"enableGraphics":true,"OverlayFontSizePct":5,"minSegmentMs":800}""";
 
         string json = ReviewAdjustableSettings.Apply(setting, config, JsonValue.Create(9))!;
@@ -134,7 +134,7 @@ public class ReviewAdjustableSettingsTests
     [Fact]
     public void An_unset_optional_member_reads_as_unset()
     {
-        ReviewAdjustableSetting setting = ReviewAdjustableSettings.Find(StepType.VideoCompile, "musicGainDb")!;
+        ReviewAdjustableSetting setting = ReviewAdjustableSettings.Find(StepType.ResolveRunTimeline, "musicGainDb")!;
         ReviewAdjustableSettings.Display(ReviewAdjustableSettings.ReadCurrent(setting, "{}")).Should().Be("unset");
     }
 }

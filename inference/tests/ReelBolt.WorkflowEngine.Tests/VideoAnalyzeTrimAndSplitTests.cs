@@ -318,38 +318,7 @@ public class VideoAnalyzeTrimAndSplitTests
         run.FfmpegCalls.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task Beat_facts_reach_the_editor_on_offered_tracks_and_on_the_track_the_edit_is_cut_to()
-    {
-        var run = new Run { Shots = [(0.0, 4.0)], MusicWav = BeatSyncTests.Wav(MusicBeatAnalyzerTests.ClickTrack(128, 0.1, 20)) };
-        StepExecutionResult result = await run.ExecuteAsync(c => c with
-        {
-            AnalyzeVisuals = false,
-            OfferMusicTracks = true,
-            AnalyzeMusicBeats = true,
-            MusicBeatTrackProjectFileId = Run.MusicId
-        });
 
-        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
-        JsonNode view = JsonNode.Parse(result.Output)!["view"]!;
-        JsonNode offered = view["musicTracks"]![0]!["beat"]!;
-        offered["bpm"]!.GetValue<double>().Should().BeApproximately(128, 0.5);
-        offered["tempo"]!.GetValue<string>().Should().Be("fast");
-        offered["barSec"]!.GetValue<double>().Should().BeApproximately(1.875, 0.01);
-        view["music"]!["name"]!.GetValue<string>().Should().Be("the-last-point.mp3");
-        run.Artifact!["music"]!["beat"]!["bpm"]!.GetValue<double>().Should().BeApproximately(128, 0.5);
-    }
-
-    [Fact]
-    public async Task Without_AnalyzeMusicBeats_offered_tracks_carry_no_beat()
-    {
-        var run = new Run { Shots = [(0.0, 4.0)], MusicWav = BeatSyncTests.Wav(MusicBeatAnalyzerTests.ClickTrack(128, 0.1, 20)) };
-        StepExecutionResult result = await run.ExecuteAsync(c => c with { AnalyzeVisuals = false, OfferMusicTracks = true });
-
-        JsonNode view = JsonNode.Parse(result.Output)!["view"]!;
-        view["musicTracks"]![0]!.AsObject().ContainsKey("beat").Should().BeFalse();
-        view.AsObject().ContainsKey("music").Should().BeFalse();
-    }
 
     [Fact]
     public void The_cut_keeps_audio_when_there_is_any_and_re_encodes_frame_accurately()
@@ -517,5 +486,38 @@ public class VideoAnalyzeTrimAndSplitTests
                 CancellationToken = CancellationToken.None
             });
         }
+    }
+
+    [Fact]
+    public async Task Beat_facts_reach_the_editor_on_offered_tracks_and_on_the_track_the_edit_is_cut_to()
+    {
+        var run = new Run { Shots = [(0.0, 4.0)], MusicWav = BeatSyncTests.Wav(MusicBeatAnalyzerTests.ClickTrack(128, 0.1, 20)) };
+        StepExecutionResult result = await run.ExecuteAsync(c => c with
+        {
+            AnalyzeVisuals = false,
+            OfferMusicTracks = true,
+            AnalyzeMusicBeats = true,
+            MusicBeatTrackProjectFileId = Run.MusicId
+        });
+
+        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
+        JsonNode view = JsonNode.Parse(result.Output)!["view"]!;
+        JsonNode offered = view["musicTracks"]![0]!["beat"]!;
+        offered["bpm"]!.GetValue<double>().Should().BeApproximately(128, 0.5);
+        offered["tempo"]!.GetValue<string>().Should().Be("fast");
+        offered["barSec"]!.GetValue<double>().Should().BeApproximately(1.875, 0.01);
+        view["music"]!["name"]!.GetValue<string>().Should().Be("the-last-point.mp3");
+        run.Artifact!["music"]!["beat"]!["bpm"]!.GetValue<double>().Should().BeApproximately(128, 0.5);
+    }
+
+    [Fact]
+    public async Task Without_AnalyzeMusicBeats_offered_tracks_carry_no_beat()
+    {
+        var run = new Run { Shots = [(0.0, 4.0)], MusicWav = BeatSyncTests.Wav(MusicBeatAnalyzerTests.ClickTrack(128, 0.1, 20)) };
+        StepExecutionResult result = await run.ExecuteAsync(c => c with { AnalyzeVisuals = false, OfferMusicTracks = true });
+
+        JsonNode view = JsonNode.Parse(result.Output)!["view"]!;
+        view["musicTracks"]![0]!.AsObject().ContainsKey("beat").Should().BeFalse();
+        view.AsObject().ContainsKey("music").Should().BeFalse();
     }
 }

@@ -61,7 +61,7 @@ public sealed class FfprobePromoFilmLength(IMediaWorkspaceFactory workspaces, IM
                     ProjectId: execution.ProjectId,
                     StepId: step.Id,
                     StepOrder: step.StepOrder,
-                    JobType: RunnerJobType.VideoCompile,
+                    JobType: RunnerJobType.MediaProcess,
                     Purpose: $"promo.timeline-film:{step.StepOrder.ToString(CultureInfo.InvariantCulture)}",
                     Iteration: 0,
                     RunnerEligible: false),

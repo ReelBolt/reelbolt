@@ -50,7 +50,7 @@ program fades, loudness, screen inserts and output fit have landed (section 5). 
 a later section disagree, the later section is current.
 
 The matrix was read from the code at `71660d027`, not from earlier documentation. The
-sources are `inference/src/ReelBolt.Shared/Editing/*.cs`, the run-timeline and timeline
+sources are `inference/src/ReelBolt.Engine.Core/Editing/*.cs`, the run-timeline and timeline
 fold sources under `inference/src/ReelBolt.Shared/Workflows/RunTimeline/`,
 `inference/src/ReelBolt.Inference.Api/Services/Assistant/McpTimeline*.cs`, the editor
 components under `web/components/editor/` and `web/lib/editing/`, and the controllers

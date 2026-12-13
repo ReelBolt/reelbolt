@@ -1,3 +1,5 @@
+using ReelBolt.Shared.Workflows;
+
 namespace ReelBolt.Shared.Data.Models;
 
 /// <summary>
@@ -46,10 +48,12 @@ public class WorkflowStep
     public string? VideoAnalyzeConfigJson { get; set; }
 
     /// <summary>
-    /// JSON configuration for StepType.VideoCompile. Deserialised to VideoCompileStepConfig.
-    /// Null for every other step type.
+    /// JSON configuration of a render plan step, deserialised to RunTimelineStepConfig; null for every other step type.
+    /// Stored in the column and sent on the wire under the names <see cref="ReelBolt.Shared.Editing.StoredCompileConfigReader"/> keeps.
     /// </summary>
-    public string? VideoCompileConfigJson { get; set; }
+    [System.ComponentModel.DataAnnotations.Schema.Column(ReelBolt.Shared.Editing.StoredCompileConfigReader.ColumnName)]
+    [System.Text.Json.Serialization.JsonPropertyName(ReelBolt.Shared.Editing.StoredCompileConfigReader.WireName)]
+    public string? PlanConfigJson { get; set; }
 
     /// <summary>
     /// JSON configuration for StepType.VideoGenerate. Deserialised to VideoGenerateStepConfig.

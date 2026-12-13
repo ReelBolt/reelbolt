@@ -7,6 +7,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLivePreviewSession } from '../live-session';
+import { pinInverseColumnMajor } from '../live-geometry';
 import { __resetImageSourceCacheForTests } from '../image-source';
 import type { DecodedFrame, FrameSource } from '../decoder-pool';
 import { previewBadge, viewerNotice, PREPARING_PREVIEW } from '../honesty';
@@ -83,6 +84,9 @@ function fakeGl(recorder: Recorder): WebGL2RenderingContext {
     },
     uniform3f: (name, r, g, b) => {
       if (name === 'uKeyColor') recorder.events.push(`key:${r},${g},${b}`);
+    },
+    uniformMatrix3fv: (name, _transpose, value) => {
+      if (name === 'uInv') recorder.events.push(`pin:${Array.from(value as Float32Array).join(',')}`);
     },
     uniform2f: (name, x, y) => {
       if (name === 'uScale') recorder.events.push(`scale:${x},${y}`);
@@ -991,6 +995,54 @@ describe('an insert with a chroma matte', () => {
   });
   it('an opaque insert runs no keyer', async () => {
     expect(await keyEventsFor(null)).toEqual([]);
+  });
+});
+
+describe('a solid-fill insert', () => {
+  const quad = { topLeft: { x: 0.1, y: 0.1 }, topRight: { x: 0.9, y: 0.1 }, bottomRight: { x: 0.9, y: 0.9 }, bottomLeft: { x: 0.1, y: 0.9 } };
+  async function eventsFor(extra: Record<string, unknown>): Promise<string[]> {
+    const insert = { id: 'i1', name: 'Guard', type: 'insertClip', recordIn: 0, recordOut: 30, contentFill: '#102030', enabled: true, quad: { value: quad }, ...extra };
+    const withInsert = doc([track('v1', 'video', [insert as never])]);
+    const recorder: Recorder = { events: [] };
+    const session = createLivePreviewSession({
+      canvas: fakeCanvas(recorder),
+      getDoc: () => withInsert,
+      flags,
+      proxyUrlFor: () => null,
+      openSource: () => Promise.reject(new Error('no file')),
+      audioContext: null,
+      requestFrame: () => 1,
+      cancelFrame: () => undefined,
+      now: () => 0,
+    })!;
+    session.seek(5);
+    await flush();
+    session.dispose();
+    return recorder.events;
+  }
+
+  it('is drawn warped into its quad without opening any file', async () => {
+    vi.stubGlobal('document', {
+      createElement: () => {
+        const canvas = { width: 0, height: 0, tag: 'blank' };
+        const ctx = {
+          set fillStyle(color: string) {
+            canvas.tag = `fill:${color}`;
+          },
+          fillRect: () => undefined,
+        };
+        return Object.assign(canvas, { getContext: () => ctx });
+      },
+    });
+    const events = await eventsFor({});
+    const inverse = pinInverseColumnMajor([[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]]);
+    expect(inverse).not.toBeNull();
+    const warp = `pin:${Array.from(inverse as Float32Array).join(',')}`;
+    expect(events).toContain('draw:fill:#102030');
+    expect(events).toContain(warp);
+  });
+  it('is keyed with its matte like an insert with media', async () => {
+    expect(await eventsFor({ matte: { color: '#00ff00' } })).toContain('key:0,1,0');
   });
 });
 

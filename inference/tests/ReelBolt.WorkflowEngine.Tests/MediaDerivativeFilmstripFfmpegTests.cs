@@ -294,7 +294,7 @@ public class MediaDerivativeFilmstripFfmpegTests
             VideoEditingOptions options = MediaDerivativeFfmpegFixture.BuildOptions(directory);
             var counting = new CountingVideoToolRunner(MediaDerivativeFfmpegFixture.BuildRunner(options));
             var probe = new FfprobeMediaProbe(
-                counting, Options.Create(options), NullLogger<FfprobeMediaProbe>.Instance);
+                counting, options, NullLogger<FfprobeMediaProbe>.Instance);
             var service = new MediaDerivativeService(
                 counting, probe, Options.Create(options), NullLogger<MediaDerivativeService>.Instance);
 

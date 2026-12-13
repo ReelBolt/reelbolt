@@ -5,7 +5,7 @@ using ReelBolt.WorkflowEngine.Execution;
 namespace ReelBolt.WorkflowEngine.Services.Video;
 
 /// <summary>
-/// T-206: how a <c>VideoCompile</c> treats a graphics plan written by a <c>PinInsert</c> step. That plan is built by
+/// T-206: how a render plan step treats a graphics plan written by a <c>PinInsert</c> step. That plan is built by
 /// first-party C# from references the server resolved itself (a project file id, or the stored output of an earlier
 /// step or step result of THIS project), so its insert keys are not re-anchored to this run's render prefix the way
 /// a model-written plan's are — they may legitimately name an earlier run's output. They are still checked: inside

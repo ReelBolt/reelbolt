@@ -19,7 +19,7 @@ public class WorkflowTemplateSoundEffectsTests
     };
 
     private static WorkflowTemplateDefinition Template() =>
-        WorkflowTemplateCatalog.GetByKey(WorkflowTemplateCatalog.SoundEffectsTemplateKey)
+        RecipeSteps.LegacyByKey(WorkflowTemplateCatalog.SoundEffectsTemplateKey)
         ?? throw new Xunit.Sdk.XunitException("the sound effects template is not registered");
 
     [Fact]
@@ -57,10 +57,10 @@ public class WorkflowTemplateSoundEffectsTests
     [Fact]
     public void The_compile_keeps_the_whole_video_and_only_adds_the_planned_sounds()
     {
-        VideoCompileStepConfig compile = JsonSerializer.Deserialize<VideoCompileStepConfig>(Template().Steps[2].VideoCompileConfigJson!, ConfigJsonOptions)!;
+        RunTimelineStepConfig compile = JsonSerializer.Deserialize<RunTimelineStepConfig>(Template().Steps[2].PlanConfigJson!, ConfigJsonOptions)!;
 
         compile.KeepWholeSources.Should().BeTrue("a finished edit is never trimmed");
-        compile.Mode.Should().Be(VideoCompileMode.Reencode);
+        compile.Mode.Should().Be(RunTimelineMode.Reencode);
         compile.EnableSfx.Should().BeTrue();
         compile.SfxPlan!.StepOrder.Should().Be(2, "the sound designer is step 2");
         compile.AnalysisStepOrder.Should().Be(1);
@@ -96,7 +96,7 @@ public class WorkflowTemplateSoundEffectsTests
         RecipeFit.Describe(template).Needs.Should().Contain("video clips").And.NotContain("sound-effect files");
 
         // A recipe that offers only the project's own sound files still asks for them.
-        WorkflowTemplateDefinition ownFilesOnly = WorkflowTemplateCatalog.GetByKey("video-derush-edit-sfx")!;
+        WorkflowTemplateDefinition ownFilesOnly = RecipeSteps.LegacyByKey("video-derush-edit-sfx")!;
         RecipeFit.Describe(ownFilesOnly).Needs.Should().Contain("sound-effect files");
         RecipeFit.Evaluate(ownFilesOnly, onlyTheVideo).Missing.Select(m => m.Need).Should().Contain("sfx");
     }
@@ -111,7 +111,7 @@ public class WorkflowTemplateSoundEffectsTests
         manifest.Category.Should().Be("footage");
 
         // "add sound effects to my finished video" must land here, not on the recipe that cuts the footage down first
-        RecipeFitInfo Info(string key) => RecipeFit.Describe(WorkflowTemplateCatalog.GetByKey(key)!);
+        RecipeFitInfo Info(string key) => RecipeFit.Describe(RecipeSteps.LegacyByKey(key)!);
         const string goal = "add sound effects to my finished video without cutting it";
         RecipeFit.GoalScore(Info(WorkflowTemplateCatalog.SoundEffectsTemplateKey), goal)
             .Should().BeGreaterThan(RecipeFit.GoalScore(Info("video-derush-edit-sfx"), goal));

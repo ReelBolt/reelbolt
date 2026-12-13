@@ -25,7 +25,7 @@ namespace ReelBolt.WorkflowEngine.Tests.Agents.Tools;
 
 /// <summary>
 /// QA-P1-11 (T-113 item 4): <see cref="ReactRemotionSandboxTools.StageGeneratedClips"/> refuses a
-/// screen-content composition — a step whose own render a LATER <c>VideoCompile</c> of the same run
+/// screen-content composition — a step whose own render a LATER render plan step of the same run
 /// pins as insert content (<c>insertContentRef</c> from=Step naming it). That compile composites the
 /// RENDER, so a staged generated clip would never appear; staging one is the footgun the guard
 /// stops. The allowed cases (a compile pinning some OTHER step, or no persisted step result in
@@ -53,7 +53,7 @@ public class InsertScreenContentStagingGuardTests
     /// <summary>
     /// One execution: a VideoGenerate step with a deliverable clip, an Author step whose persisted
     /// result <paramref name="scopeNamesAuthorStep"/> puts in the tool's scope, and — when
-    /// <paramref name="pinStepOrder"/> is set — a later VideoCompile whose <c>insertContentRef</c>
+    /// <paramref name="pinStepOrder"/> is set — a later render plan step whose <c>insertContentRef</c>
     /// (from=Step) names that step order.
     /// </summary>
     private async Task<ReactRemotionSandboxTools> BuildAsync(int? pinStepOrder, bool scopeNamesAuthorStep)
@@ -117,7 +117,7 @@ public class InsertScreenContentStagingGuardTests
                     WorkflowDefinitionId = _definitionId,
                     StepType = StepType.VideoCompile,
                     StepOrder = compileOrder,
-                    VideoCompileConfigJson = JsonSerializer.Serialize(new
+                    PlanConfigJson = JsonSerializer.Serialize(new
                     {
                         version = 1,
                         decision = new { from = "Previous" },

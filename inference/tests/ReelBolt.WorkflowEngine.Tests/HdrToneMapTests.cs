@@ -146,7 +146,7 @@ public sealed class HdrToneMapTests : IDisposable
     {
         HdrToneMap.RecipeToken("hlg").Should().Be("hdr-tonemap-v3:hlg:mobius");
         List<string> args = [];
-        VideoCompileStepExecutor.AddOutputVideoArgs(args, "libx264", 20, "veryfast", tagBt709: true);
+        RunTimelinePlanner.AddOutputVideoArgs(args, "libx264", 20, "veryfast", tagBt709: true);
         args.Should().ContainInOrder("-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709");
     }
 
@@ -287,7 +287,7 @@ public sealed class HdrToneMapTests : IDisposable
     private async Task<(TimelineRenderResult Result, string Output)> Render(EditTimeline doc, IHdrToneMapCapability capability)
     {
         FfmpegVideoToolRunner runner = new(
-            Microsoft.Extensions.Options.Options.Create(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }),
+            new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 },
             NullLogger<FfmpegVideoToolRunner>.Instance);
         string scratch = Path.Combine(_work, "scratch-" + Guid.NewGuid().ToString("N"));
         string output = Path.Combine(_work, "out-" + Guid.NewGuid().ToString("N") + ".mp4");

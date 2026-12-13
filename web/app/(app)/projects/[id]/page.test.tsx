@@ -349,7 +349,7 @@ describe('Project page computer folders', () => {
 describe('Project page Files — earlier versions', () => {
   const render2 = (id: string, key: string, at: string, runNumber: number) => ({
     stepResultId: id, workflowExecutionId: `e${id}`, workflowStepId: 'compile', storageKey: key, fileName: `${id}.mp4`,
-    producedAt: at, workflowDefinitionId: 'wf', takeGroupKey: 'wf:3:VideoCompile', runNumber, executionStatus: 'Passed',
+    producedAt: at, workflowDefinitionId: 'wf', takeGroupKey: 'wf:3:TimelineRender', runNumber, executionStatus: 'Passed',
   });
   const file = (name: string, key: string) => ({ id: name, originalFileName: name, storageKey: key, category: 'outputFiles' });
 

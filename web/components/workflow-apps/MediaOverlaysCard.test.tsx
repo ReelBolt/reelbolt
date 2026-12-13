@@ -34,7 +34,7 @@ beforeAll(() => {
 });
 
 const withOverlays = (mediaOverlays: unknown): Pick<WorkflowStepResult, 'stepType' | 'outputJson' | 'output' | 'status'> => ({
-  stepType: 'VideoCompile',
+  stepType: 'TimelineRender',
   status: 'Completed',
   output: '',
   outputJson: JSON.stringify({ video: {}, mediaOverlays }),
@@ -130,8 +130,8 @@ describe('findMediaOverlays', () => {
   it('takes the last completed compile report and ignores failed or unparseable steps', () => {
     const results = [
       withOverlays({ items: [{ media: 'old.png', form: 'Card' }] }),
-      { stepType: 'VideoCompile', status: 'Failed' as const, output: '', outputJson: JSON.stringify({ mediaOverlays: { items: [] } }) },
-      { stepType: 'VideoCompile', status: 'Completed' as const, output: 'not json', outputJson: 'not json' },
+      { stepType: 'TimelineRender', status: 'Failed' as const, output: '', outputJson: JSON.stringify({ mediaOverlays: { items: [] } }) },
+      { stepType: 'TimelineRender', status: 'Completed' as const, output: 'not json', outputJson: 'not json' },
       withOverlays(NODE),
     ];
     expect(findMediaOverlays(results)?.items).toHaveLength(2);
@@ -147,5 +147,17 @@ describe('findMediaOverlays', () => {
     };
 
     expect(findMediaOverlays([forged])).toBeNull();
+  });
+});
+
+describe('MediaOverlaysCard on an old compile run', () => {
+  it('still lists the applied overlays from a run whose step type was the old compile type', () => {
+    render(
+      <MantineProvider>
+        <MediaOverlaysCard stepResults={[{ ...withOverlays(NODE), stepType: 'VideoCompile' }]} />
+      </MantineProvider>,
+    );
+
+    expect(screen.getByRole('region', { name: 'Pictures over the film' })).toBeTruthy();
   });
 });

@@ -363,8 +363,8 @@ public class TimelineRenderTests
     [InlineData(0, 18, 192, "timeline-render.mp4", "editTimelineId is required.")]
     [InlineData(1, 60, 192, "timeline-render.mp4", "encode.crf must be between 0 and 51, found 60.")]
     [InlineData(1, 18, 32, "timeline-render.mp4", "encode.audioBitrateKbps must be between 64 and 320, found 32.")]
-    [InlineData(1, 18, 192, "../escape.mp4", "outputFileName may only contain letters, digits, '.', '_', '-' and spaces, must start with a letter or digit, and may not contain '..'.")]
-    [InlineData(1, 18, 192, "out;rm -rf.mp4", "outputFileName may only contain letters, digits, '.', '_', '-' and spaces, must start with a letter or digit, and may not contain '..'.")]
+    [InlineData(1, 18, 192, "../escape.mp4", "outputFileName may only contain letters, digits, '.', '_', '-', spaces, '(', ')' and ',', must start with a letter or digit, and may not contain '..'.")]
+    [InlineData(1, 18, 192, "out;rm -rf.mp4", "outputFileName may only contain letters, digits, '.', '_', '-', spaces, '(', ')' and ',', must start with a letter or digit, and may not contain '..'.")]
     [InlineData(1, 18, 192, "", "outputFileName is required.")]
     public void Hostile_config_numbers_and_names_die_at_the_validator(int idKind, int crf, int audioKbps, string fileName, string expected)
     {

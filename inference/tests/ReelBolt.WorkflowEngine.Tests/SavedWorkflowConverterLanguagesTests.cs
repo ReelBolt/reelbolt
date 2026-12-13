@@ -34,9 +34,9 @@ public class SavedWorkflowConverterLanguagesTests
         SavedWorkflowConverter.Analyze(VideoAppTemplates.LanguagesKey, saved).Status.Should().Be(SavedWorkflowConversionStatus.AlreadyConverted);
 
         List<int> orders = [.. saved.Select(s => s.StepOrder)];
-        NewEngine.CheckStart(true, false, VideoAppTemplates.LanguagesKey, saved).Should().BeNull("a converted languages workflow starts on the new engine");
+        NewEngine.CheckStart(false, VideoAppTemplates.LanguagesKey, saved).Should().BeNull("a converted languages workflow starts on the new engine");
         NewEngine.Assessment atRun = NewEngine.Assess(VideoAppTemplates.LanguagesKey, saved);
-        atRun.Supported.Should().BeTrue();
+        atRun.UnreadableConfig.Should().BeFalse();
         NewEngine.Apply(atRun, saved, Guid.NewGuid()).Should().BeFalse("the snapshot of a converted workflow is not rewritten again");
         saved.Select(s => s.StepOrder).Should().Equal(orders);
         saved.Count(s => s.StepType == StepType.TimelineRender).Should().Be(3);

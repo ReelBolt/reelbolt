@@ -89,14 +89,14 @@ public sealed class ComputeOnlyHoldTests
     {
         StepCreditEstimator history = new(
         [
-            new StepCreditSample(StepType.VideoCompile, null, 10_000),
-            new StepCreditSample(StepType.VideoCompile, null, 20_000),
-            new StepCreditSample(StepType.VideoCompile, null, 30_000)
+            new StepCreditSample(StepType.TimelineRender, null, 10_000),
+            new StepCreditSample(StepType.TimelineRender, null, 20_000),
+            new StepCreditSample(StepType.TimelineRender, null, 30_000)
         ]);
 
-        StepCreditEstimate estimate = history.Estimate(StepType.VideoCompile, null, computeOnly: true);
+        StepCreditEstimate estimate = history.Estimate(StepType.TimelineRender, null, computeOnly: true);
 
         estimate.Basis.Should().Be(CreditEstimateBasis.StepTypeHistory);
-        estimate.HoldMillis.Should().BeGreaterThan(StepCreditDefaults.MillisFor(StepType.VideoCompile).Low);
+        estimate.HoldMillis.Should().BeGreaterThan(StepCreditDefaults.MillisFor(StepType.TimelineRender).Low);
     }
 }

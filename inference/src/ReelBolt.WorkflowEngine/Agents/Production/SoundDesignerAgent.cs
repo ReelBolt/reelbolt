@@ -17,7 +17,7 @@ namespace ReelBolt.WorkflowEngine.Agents.Production;
 /// The rushcut invariant, extended: <see cref="SfxPlanOutput"/>/<see cref="SfxCue"/> have no
 /// numeric or time-bearing property at all — every property is a plain string (guarded by
 /// <c>SfxPlanOutputInvariantTests</c>) — so this agent is physically incapable of emitting a
-/// timestamp, a millisecond offset, a dB value, or a duration. <c>VideoCompileStepExecutor</c>
+/// timestamp, a millisecond offset, a dB value, or a duration. <c>RunTimelinePlanner</c>
 /// alone resolves each anchor id to an output-timeline moment (through the same
 /// <c>OutputTimeline</c> mapping graphics overlays and music ducking use) and each word to a
 /// concrete gain/offset. Unlike background music, there is deliberately no deterministic

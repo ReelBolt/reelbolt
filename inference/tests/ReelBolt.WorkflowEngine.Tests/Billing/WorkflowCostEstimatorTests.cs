@@ -128,7 +128,7 @@ public sealed class WorkflowCostEstimatorTests
         WorkflowCostEstimate estimate = WorkflowCostEstimator.EstimateFrom([], [
             Step(1, StepType.Agent),
             Step(2, StepType.Agent),
-            Step(3, StepType.VideoCompile)
+            Step(3, StepType.TimelineRender)
         ]);
 
         estimate.HasHistory.Should().BeFalse();
@@ -580,11 +580,11 @@ public sealed class WorkflowCostEstimatorTests
             .ThrowsAsync(new UnpricedUsageException(UsageKind.EncodeOutputSeconds, InferenceProviderKind.OpenAICompatible, "1080p"));
 
         WorkflowCostEstimate estimate = await ApiEstimator(db, resolver.Object, rates.Object).EstimateAsync(
-            Guid.NewGuid(), [Step(1, StepType.Agent), Step(2, StepType.VideoCompile)], CancellationToken.None);
+            Guid.NewGuid(), [Step(1, StepType.Agent), Step(2, StepType.TimelineRender)], CancellationToken.None);
 
         long agentSeed = StepUsageProfiles.For(StepType.Agent, null).Quantities
             .Sum(q => StepUsageProfiles.SeedFallbackMillis(q.Kind, q.Quantity));
-        long compileSeed = StepUsageProfiles.For(StepType.VideoCompile, null).Quantities
+        long compileSeed = StepUsageProfiles.For(StepType.TimelineRender, null).Quantities
             .Sum(q => StepUsageProfiles.SeedFallbackMillis(q.Kind, q.Quantity));
 
         estimate.Steps[0].TypicalMillis.Should().Be(agentSeed).And.BePositive();

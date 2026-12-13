@@ -413,7 +413,7 @@ public class DerushBudgetDropOrderTests
     public void Drop_order_helper_drops_the_lowest_scored_item_then_the_earliest_unscored_one()
     {
         // Offered order is shots, then silence gaps, then transcript segments (BuildOfferedItems).
-        List<VideoAnalyzeStepExecutor.OfferedItem> offered = OfferedOrder(3, 2, 1);
+        List<OfferedItem> offered = OfferedOrder(3, 2, 1);
         var pKeep = new Dictionary<string, double>(StringComparer.Ordinal)
         {
             ["s0"] = 0.15,
@@ -448,7 +448,7 @@ public class DerushBudgetDropOrderTests
         // The exact artefact R1 corrects: a HIGH-pKeep scored item must still be preferred over an
         // unscored gap, because "no evidence" is not "evidence of low value". The old rule sorted an
         // unscored id at double.NegativeInfinity and so dropped it first, every time.
-        List<VideoAnalyzeStepExecutor.OfferedItem> offered = OfferedOrder(1, 3, 1);
+        List<OfferedItem> offered = OfferedOrder(1, 3, 1);
         var pKeep = new Dictionary<string, double>(StringComparer.Ordinal)
         {
             ["s0"] = 0.99,
@@ -462,7 +462,7 @@ public class DerushBudgetDropOrderTests
     [Fact]
     public void Drop_order_helper_keeps_todays_trailing_rule_when_there_is_no_map_to_sort_on()
     {
-        List<VideoAnalyzeStepExecutor.OfferedItem> offered = OfferedOrder(2, 1, 1);
+        List<OfferedItem> offered = OfferedOrder(2, 1, 1);
 
         VideoAnalyzeStepExecutor.IndexOfNextDrop(offered, null)
             .Should().Be(offered.Count - 1, "no map => today's rule, byte-for-byte");
@@ -478,7 +478,7 @@ public class DerushBudgetDropOrderTests
     [Fact]
     public void Drop_order_helper_prefers_the_earliest_of_a_tied_pair()
     {
-        List<VideoAnalyzeStepExecutor.OfferedItem> offered = OfferedOrder(3, 1, 0);
+        List<OfferedItem> offered = OfferedOrder(3, 1, 0);
         var pKeep = new Dictionary<string, double>(StringComparer.Ordinal) { ["s0"] = 0.5, ["s1"] = 0.5, ["s2"] = 0.9 };
 
         VideoAnalyzeStepExecutor.IndexOfNextDrop(offered, pKeep)
@@ -554,8 +554,8 @@ public class DerushBudgetDropOrderTests
     [Fact]
     public void Coverage_drop_thins_the_interior_and_keeps_both_ends()
     {
-        List<VideoAnalyzeStepExecutor.OfferedItem> offered = Enumerable.Range(0, 10)
-            .Select(i => new VideoAnalyzeStepExecutor.OfferedItem(
+        List<OfferedItem> offered = Enumerable.Range(0, 10)
+            .Select(i => new OfferedItem(
                 "segment", $"t{i}", null, null, new VideoAnalysisSegment($"t{i}", null, i, i + 0.5, "w")))
             .ToList();
 
@@ -566,10 +566,10 @@ public class DerushBudgetDropOrderTests
             .Should().OnlyContain(gap => gap <= 4);
     }
 
-    private static List<VideoAnalyzeStepExecutor.OfferedItem> OfferedOrder(int shots, int silences, int segments)
+    private static List<OfferedItem> OfferedOrder(int shots, int silences, int segments)
     {
         var shape = new FixtureShape(shots, silences, segments);
-        return shape.AllIds.Select(id => new VideoAnalyzeStepExecutor.OfferedItem(KindOf(shape, id), id, null, null, null)).ToList();
+        return shape.AllIds.Select(id => new OfferedItem(KindOf(shape, id), id, null, null, null)).ToList();
 
         static string KindOf(FixtureShape shape, string id) =>
             shape.ShotIds.Contains(id) ? "shot" : shape.SilenceIds.Contains(id) ? "silence" : "segment";

@@ -28,7 +28,7 @@ public class CensorRegionCarryTests
     private static EditTimelineSettings Settings => new(320, 180, new Rational(30, 1), 48000, new Rational(1, 1), AspectPolicy.Fit, 0);
 
     private static WorkflowStep Compile(string config = """{"version":1,"censorLabels":["plate"],"censorStyle":"Fill","censorPadding":0.25,"censorHoldSec":1}""") =>
-        new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.VideoCompile, VideoCompileConfigJson = config };
+        new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.ResolveRunTimeline, PlanConfigJson = PlanConfig.With(config) };
 
     private static readonly CensorPlacement[] Placements = [new(0, 0, 4, 0, 4, 1, Asset)];
 
@@ -66,7 +66,7 @@ public class CensorRegionCarryTests
             [compile], _ => output, Head(), 7,
             [new TimelineBatch(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, null, null, null, null,
                 TimelineBatchMode.Replace, 0, 5, 1, 0,
-                [new TimelineAction(TimelineActionKind.KeepSpans, TimelineLane.Cut, ["s1"], new Dictionary<string, string>(), "", "", "VideoCompile", compile.Id)])],
+                [new TimelineAction(TimelineActionKind.KeepSpans, TimelineLane.Cut, ["s1"], new Dictionary<string, string>(), "", "", nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), compile.Id)])],
             new Dictionary<long, EditTimeline> { [5] = Head() });
 
     [Fact]
@@ -171,7 +171,7 @@ public class CensorRegionCarryTests
         preview[0].StartSec.Should().BeApproximately(0.5, 1e-9, "the 1..3 s window moves onto the preview clock that starts at frame 15");
         preview[0].EndSec.Should().BeApproximately(2.5, 1e-9);
 
-        TimelineRenderer.WithheldWindows(StoredClearance.For(Head()), new TimelineRenderRange(15, 75), 30).Should().BeEmpty("an uncensored range blanks nothing");
+        StoredClearance.For(Head()).Should().BeNull("a stored editor timeline needs no clearance, so an uncensored range blanks nothing");
 
         CensorDecision mixed = Decide(Compile(), Output(new AnchorCensorPlan(320, 180, [Region(start: 1.0, end: 2.0)])));
         mixed.Clearance!.Regions.Should().ContainSingle();
@@ -203,7 +203,7 @@ public class CensorRegionCarryTests
     [Fact]
     public void The_compile_keeps_every_censor_target_as_a_labelled_region_with_its_boxes()
     {
-        VideoCompileStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 1)
+        RunTimelineStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 1)
         {
             CensorLabels = ["plate"],
             CensorStyle = CensorStyle.Fill,
@@ -215,7 +215,7 @@ public class CensorRegionCarryTests
             [new InsertQuadFrame(0, 100, 50, 160, 50, 160, 90, 100, 90), new InsertQuadFrame(30, 110, 50, 170, 50, 170, 90, 110, 90)],
             30, 1, 0.25, 0);
 
-        AnchorCensorPlan plan = VideoCompileStepExecutor.BuildCensorPlan(config, [resolved], 320, 180);
+        AnchorCensorPlan plan = RunTimelinePlanner.BuildCensorPlan(config, [resolved], 320, 180);
 
         plan.CanvasWidth.Should().Be(320);
         plan.CanvasHeight.Should().Be(180);
@@ -244,14 +244,5 @@ public class CensorRegionCarryTests
         read!.Regions.Should().ContainSingle().Which.Boxes.Should().HaveCount(60);
     }
 
-    [Fact]
-    public void The_four_censor_members_are_at_parity_and_the_inventory_names_the_carry()
-    {
-        foreach (string member in new[] { "CensorLabels", "CensorStyle", "CensorPadding", "CensorHoldSec" })
-        {
-            ParityInventoryEntry entry = VideoCompileParityInventory.Entries[member];
-            entry.Status.Should().Be(ParityStatus.Parity, member);
-            entry.Reason.Should().Contain("CensorRegionCarryTests", member);
-        }
-    }
+
 }

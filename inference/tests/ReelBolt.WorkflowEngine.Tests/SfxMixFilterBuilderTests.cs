@@ -8,7 +8,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// <summary>
 /// Exact-filter-string tests for <see cref="SfxMixFilterBuilder"/> (the
 /// <see cref="MusicMixFilterBuilderTests"/> precedent): every number in a cue branch was computed
-/// server-side by <c>VideoCompileStepExecutor.ResolveSfxAsync</c>, so the branch/mix strings are
+/// server-side by <c>RunTimelinePlanner.ResolveSfxAsync</c>, so the branch/mix strings are
 /// fully deterministic and assertable char-for-char.
 /// </summary>
 public class SfxMixFilterBuilderTests

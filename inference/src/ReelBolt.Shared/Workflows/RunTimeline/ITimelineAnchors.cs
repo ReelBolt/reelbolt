@@ -25,7 +25,7 @@ public sealed record AnchorAsset(AssetRef Ref, double? DurationSec);
 /// Turns ids into places and files. The VideoAnalyze artifact backs it in the engine, so every number the fold writes
 /// comes from the artifact and the fold's tables, never from the action.
 /// </summary>
-public interface ITimelineAnchors
+public interface ITimelineAnchors : ITimelineAnchorsCarry
 {
     /// <summary>The program settings the shadow document starts with; null keeps the document's own.</summary>
     EditTimelineSettings? Settings { get; }
@@ -47,6 +47,9 @@ public interface ITimelineAnchors
 
     /// <summary>How the compile placed the picture or video an offered id names over the film (its form, box words, border, audio and window), or null.</summary>
     AnchorMediaOverlay? MediaOverlay(string id) => null;
+
+    /// <summary>Where and how large the compile composited the rendered graphic an offered id names, or null.</summary>
+    GraphicAssetPlacement? GraphicAsset(string id) => null;
 
     /// <summary>The screen insert the compile composited for an offered id (its window, tracked quad, matte, reflections, surface and sound), or null.</summary>
     AnchorInsert? Insert(string id) => null;
@@ -91,11 +94,12 @@ public interface ITimelineAnchors
 /// <summary>
 /// One analysis source's fit into the program canvas, as the compile resolved it: the source's own size, the canvas,
 /// whether the picture covers the canvas (crop) or is padded into it, where a subject crop sits, and the camera profile
-/// the compile laid on it. Written by first-party code only, from the compile's own fit plan.
+/// the compile laid on it, and whether the compile dropped this source's own sound (a generated plate under <c>Mute</c>).
+/// Written by first-party code only, from the compile's own fit plan.
 /// </summary>
 public sealed record AnchorSourceFit(
     int SourceWidth, int SourceHeight, int CanvasWidth, int CanvasHeight,
-    bool Cover, double FocusX, double FocusY, bool Pad, string? InputProfile = null);
+    bool Cover, double FocusX, double FocusY, bool Pad, string? InputProfile = null, bool MuteAudio = false);
 
 /// <summary>
 /// The program canvas the compile encoded at and each source's fit into it, plus what fills the bars beside a padded
@@ -154,11 +158,13 @@ public sealed record AnchorSfxCue(string SfxId, string AnchorId, double GainDb, 
 /// <summary>
 /// The music bed as the compile resolved it: the bed level and the dipped level under speech in dB (the bed plays at the dipped level except over the
 /// <see cref="LiftWindows"/>, with a linear ramp of <see cref="RampSec"/> at each edge), the fades, how long it plays, whether the track loops to fill
-/// the program, and the shift of its start (positive delays it, negative trims its head), all in seconds.
+/// the program, and the shift of its start (positive delays it, negative trims its head), all in seconds, and whether it is the whole soundtrack and so plays through a peak limiter.
+/// <see cref="TrackFileId"/> and <see cref="TrackDurationSec"/> name the project file the bed plays and its length, so a fold that rebuilds the
+/// anchors from the kept mix lays the same file the compile mixed.
 /// </summary>
 public sealed record AnchorMusicBed(
     string TrackId, double BedGainDb, double DuckGainDb, double RampSec, double FadeInSec, double FadeOutSec, double PlayEndSec,
-    bool Loop, double StartShiftSec, IReadOnlyList<AnchorWindow> LiftWindows);
+    bool Loop, double StartShiftSec, IReadOnlyList<AnchorWindow> LiftWindows, bool Limit = false, Guid? TrackFileId = null, double? TrackDurationSec = null);
 
 /// <summary>What the compile resolved for the sound it mixed in: the sound-effect cues, each keyed by its sound and anchor ids, and the music bed.</summary>
 public sealed record AnchorSoundMix(IReadOnlyList<AnchorSfxCue> Sfx, AnchorMusicBed? Music = null);
@@ -187,7 +193,8 @@ public sealed record AnchorResolvedSpan(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AnchorId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<AnchorSpanFlash>? Flashes = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? SafePadScale = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<AnchorSpanWhip>? Whips = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<AnchorSpanWhip>? Whips = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Reason = null);
 
 /// <summary>
 /// One duration-neutral whip on a resolved span's edge as the compile resolved it: <see cref="Side"/> <c>in</c> covers
@@ -237,6 +244,12 @@ public static class AnchorResolvedSpanKinds
 
     /// <summary>A generated clip routed to the tracked-insert path; it is carried as an insert clip, never a generated span.</summary>
     public const string ScreenContent = "screenContent";
+
+    /// <summary>
+    /// The <see cref="AnchorResolvedSpan.Purpose"/> of a footage span cut from a generated clip a dynamics alternation names: its
+    /// <see cref="AnchorResolvedSpan.FileId"/> is the clip, it is picture only and cover-fit, as the compile lays it.
+    /// </summary>
+    public const string AlternationPurpose = "alternation";
 
     private static readonly string[] Generated = [Cutaway, ColdOpen, EndCard, SeamBridge, ScreenContent];
 

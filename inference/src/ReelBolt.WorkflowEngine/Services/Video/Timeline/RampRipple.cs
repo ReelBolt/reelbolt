@@ -9,7 +9,7 @@ using ReelBolt.WorkflowEngine.Services.Video.TimelineRender;
 namespace ReelBolt.WorkflowEngine.Services.Video.Timeline;
 
 /// <summary>
-/// S13: applies a compile-style <see cref="RampTimeline"/> to a document, the way VideoCompile retimes the whole composed program.
+/// S13: applies a compile-style <see cref="RampTimeline"/> to a document, the way the render plan retimes the whole composed program.
 /// A document stores output positions, so a ramp is a ripple: every media clip is cut at the ramp's window edges and each piece plays
 /// at its window's rate (a freeze becomes a held-frame clip on picture tracks and a gap on sound tracks), and every other item
 /// (captions, titles, overlays, markers, keyframes) moves through the same input-to-output mapping, so everything after a ramp shifts by

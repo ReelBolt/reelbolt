@@ -132,7 +132,7 @@ public sealed class GoldenParityTestEnvironment : IAsyncLifetime
                 AssetResolverFor(workingDirectory),
                 Path.Combine(workingDirectory, "timeline-render-scratch"),
                 ToolTimeout),
-            VideoCompilePath: new SpikeTimelineRenderSeam(
+            RenderPlanPath: new SpikeTimelineRenderSeam(
                 runner,
                 AssetResolverFor(workingDirectory),
                 SpikeSeamPath.SegmentedConcat,

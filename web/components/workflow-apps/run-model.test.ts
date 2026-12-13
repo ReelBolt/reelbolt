@@ -405,6 +405,49 @@ describe('confirmCopy and acceptTotal', () => {
   });
 });
 
+describe('render input refusals', () => {
+  const codes = [
+    'RENDER_OUTPUT_OUTDATED',
+    'RENDER_SAVED_OUTPUT_UNREADABLE',
+    'RENDER_RESOLVER_SETTINGS_MISSING',
+    'RENDER_RESOLVER_SETTINGS_UNREADABLE',
+    'RENDER_ANALYSIS_UNREADABLE',
+    'RENDER_DECISION_UNRESOLVED',
+    'RENDER_DECISION_UNREADABLE',
+    'RENDER_DECISION_INVALID',
+    'RENDER_GENERATED_MANIFEST_MISSING',
+    'RENDER_GENERATED_MANIFEST_UNREADABLE',
+    'RENDER_TAKE_SELECTION_UNRESOLVED',
+    'RENDER_TAKE_SELECTION_UNREADABLE',
+    'VOICE_LINE_FILE_GONE',
+  ];
+
+  it('gives every code its own sentence that names the input and never says "yet"', () => {
+    const sentences = codes.map((code) => en(failureMessage(code)));
+    expect(new Set(sentences).size).toBe(codes.length);
+    for (const sentence of sentences) {
+      expect(sentence).not.toMatch(/\byet\b|unsupported|unavailable/i);
+    }
+  });
+
+  it('tells the customer to run the video step again for an outdated stored output', () => {
+    expect(en(failureMessage('RENDER_OUTPUT_OUTDATED'))).toContain('Run the video step again');
+  });
+});
+
+describe('retired render codes', () => {
+  it.each(['RENDER_NOT_SUPPORTED_YET', 'RENDER_SETTING_UNAVAILABLE', 'RENDER_PART_UNSUPPORTED'])('%s keeps a specific sentence', (code) => {
+    expect(en(failureMessage(code))).toBe('A past run could not finish this film. There is nothing to change in the recipe: run it again.');
+    expect(failureSentence(code)).toContain('run it again');
+  });
+  it('says nothing was charged for a part we could not place, without asking for an edit change', () => {
+    const sentence = en(failureMessage('RENDER_PART_UNPLACEABLE')) ?? '';
+    expect(sentence).toContain('could not place a part');
+    expect(sentence).toContain('Nothing was charged');
+    expect(sentence).not.toMatch(/remove|change/i);
+  });
+});
+
 describe('failure copy by open-beta mode', () => {
   it('keeps today\'s sentences when the mode is off', () => {
     expect(failureSentence('NO_AUDIO_PROVIDER')).toBe('No voice service is connected. Ask your admin to connect one.');

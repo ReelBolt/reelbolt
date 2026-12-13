@@ -90,7 +90,7 @@ public class EditTimelineLineageSeedTests
     {
         await using Chain c = await Chain.BuildAsync();
         WorkflowStep step = await c.Db.WorkflowSteps.SingleAsync(s => s.Id == c.FinalResult.WorkflowStepId);
-        step.VideoCompileConfigJson = "{ not json";
+        step.PlanConfigJson = "{ not json";
         await c.Db.SaveChangesAsync();
 
         ActionResult<EditTimelineResponse> result = await c.CallSeedFinalAsync();
@@ -112,7 +112,7 @@ public class EditTimelineLineageSeedTests
         (await ReelBolt.Inference.Api.Services.Editing.PlainSeedCensorGuard.PlainSeedWouldRevealAsync(c.Db, c.Project.Id, withEffects, CancellationToken.None)).Should().BeTrue();
 
         WorkflowStep step = await c.Db.WorkflowSteps.SingleAsync(s => s.Id == withoutEffects.WorkflowStepId);
-        VideoCompileStepConfig cfg = JsonSerializer.Deserialize<VideoCompileStepConfig>(step.VideoCompileConfigJson!, new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } })!;
+        RunTimelineStepConfig cfg = JsonSerializer.Deserialize<RunTimelineStepConfig>(step.PlanConfigJson!, new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } })!;
         cfg.RegionEffects.Should().BeNullOrEmpty();
         (await ReelBolt.Inference.Api.Services.Editing.PlainSeedCensorGuard.PlainSeedWouldRevealAsync(c.Db, c.Project.Id, withoutEffects, CancellationToken.None)).Should().BeFalse();
     }
@@ -153,7 +153,7 @@ public class EditTimelineLineageSeedTests
                     StepOrder = order,
                     StepType = type,
                     VideoAnalyzeConfigJson = analyzeCfg,
-                    VideoCompileConfigJson = compileCfg
+                    PlanConfigJson = compileCfg
                 };
                 WorkflowStepResult r = new()
                 {

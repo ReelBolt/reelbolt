@@ -21,6 +21,7 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium-gl',
+      testIgnore: /webkit-green\.spec\.ts$/,
       use: {
         browserName: 'chromium',
         headless: true,
@@ -33,6 +34,11 @@ export default defineConfig({
           ],
         },
       },
+    },
+    {
+      name: 'webkit-gl',
+      testMatch: /webkit-green\.spec\.ts$/,
+      use: { browserName: 'webkit', headless: true },
     },
   ],
 });

@@ -47,8 +47,8 @@ public static class DeterministicStepRevisions
         // display-rotation-7 (#772): probe width/height are the DECODED size (Display Matrix 90/270 swaps them) and
         // segmentation uploads an upright mezzanine, so a cached analysis of a rotated source holds sideways geometry/masks.
         // edit-moments-1 (VideoAnalyze): the event detector reads an edited video with EditMomentAnalyzer. Stored events of the same video change: frame-exact hard cuts (also inside panels and in montages), soft transitions, appear/leave/move/change by cell wavefronts, a Flash type (whole-frame and local), CaptionTick for running caption words, whole-picture moves; view.events and the outline carry a plain-word "what"; the offer to a sound designer is one per 2 s at most, 0.8 s apart. Events also carry a "kind" where it is known (a hard cut between two full pictures and a camera move inside one are "footage"), and footage is left out of the sound offer. A camera move found by the global motion fit carries the way the camera goes (left, right, up, down, a diagonal, in, out) and its "what" says so.
-        // hdr-tonemap-1 (VideoAnalyze, VideoCompile, ThumbnailGenerate, ExtractFrame): HLG/PQ sources are tone-mapped to BT.709 before the keyframes, the frame grabs and the compiled picture are made.
-        // hdr-tonemap-2 (VideoAnalyze, VideoCompile, ThumbnailGenerate, ExtractFrame): the HLG tone-map knee moved to mobius param=0.2, so every delivered picture and frame grab from HLG changes. VideoAnalyze is here because its vision keyframes and contact sheets go through HdrToneMap.Filter (the delivery chain), not the unchanged AnalysisFilter; a cached analysis would otherwise carry captions from the pre-change rendering.
+        // hdr-tonemap-1 (VideoAnalyze, render plan, ThumbnailGenerate, ExtractFrame): HLG/PQ sources are tone-mapped to BT.709 before the keyframes, the frame grabs and the compiled picture are made.
+        // hdr-tonemap-2 (VideoAnalyze, render plan, ThumbnailGenerate, ExtractFrame): the HLG tone-map knee moved to mobius param=0.2, so every delivered picture and frame grab from HLG changes. VideoAnalyze is here because its vision keyframes and contact sheets go through HdrToneMap.Filter (the delivery chain), not the unchanged AnalysisFilter; a cached analysis would otherwise carry captions from the pre-change rendering.
         // untrusted-view-names-1 (picture-overlay security): every analysis view now sanitises the
         // user-supplied names it carries (overlayMedia, music, musicTracks, sfxClips) and adds the
         // untrustedText notice, for flag-on and flag-off configs alike. A pre-fix cache entry holds
@@ -58,74 +58,8 @@ public static class DeterministicStepRevisions
         // outline-1 (progressive context): view.outline / view.sectionEvents / meta.outline (Outline); the events digest joins the outline digest. UNCONDITIONAL like events-1.
         // word-timings-1 (VideoAnalyze): word timings are also read from segment-nested words, so a cached analysis of the same audio may now carry words.
         StepType.VideoAnalyze => "2026-10-17.insert-smoothing-content-sub-shots-6+prompted-region-effects-1+mask-gap-check-2+reacquire-slots-3+match-scope-4+mask-scope-key-5+source-identity-6+run-brief-source-1+display-rotation-7+display-upright-9+hdr-tonemap-2+analysis-copy-3+untrusted-view-names-1+events-1+outline-1+view-coverage-1+speech-outline-1+edit-moments-1+tap-seed-1+word-source-index-1+word-timings-1",
-        // Project-file insert content, content fit, matted-content padding, plate keyframes,
-        // censoring, whole-source compiles; dense (balanced-tree) insert keyframe expressions;
-        // burned captions, voiceover.headroom / voiceover.wer facts, dialogue gating, pickups; seam
-        // bridges, aspect-preserving overlay assets, unpadded composition cuts, blurred canvas fill;
-        // anchored narration on its own clip, silent program base, largest-source canvas, output
-        // format/fit/target length, compile warnings, run-named output files; captions burned
-        // through libass (bundled fonts, presets, position, automatic size, validated colours); muted
-        // source audio, music at the track's own level when it is the whole soundtrack, through a
-        // peak limiter; crops reframed onto the subject (OutputFit=Subject); narration mixed after
-        // the program fade and the last frame held until the last line has finished; earlier
-        // registered renders of the same step replaced in Files (registration node); KeepOrder;
-        // per-screen insert contents; dips to black in insert content frozen over by default; cuts
-        // snapped to the music's beat or bar (BeatSync), never shorter than the narration spoken
-        // over a span; program loudness (LoudnessTarget); automatic captions moved off the
-        // picture's own text; insert corners no longer one frame ahead (perspective's `in` is
-        // 1-based), smeared overscan for flat matted inserts, plate guards (dark screen +
-        // insert_untracked_plate_visible) over unfilled plates; matted insert branches padded from
-        // t=0 instead of time-shifted (bounded memory), every segment held to its timeline length
-        // (no raw plate on a later clip's first frame); the interleave review fact + single_source_edit
-        // warning (re-derived from the artifact, the decision and the brief); brand-aware overlay
-        // colours and caption fonts (DesignSystemColors/DesignSystemFonts, SPEC 14.2); rendered WebM
-        // overlays whose alpha is tagged ALPHA_MODE (any case, e.g. after a stream-copy remux)
-        // composited instead of dropped as asset_missing_alpha_channel (#340); tracked-insert content
-        // and mask prescaled to the insert's size, content edge smeared instead of black-padded, and
-        // the perspective warp run on the insert's bounding window (no minification aliasing, no dark rim), the
-        // insert content sampled with the cubic kernel (D7); a Source compile sized to the run's chosen
-        // resolution (outputResolution report); keyframed reframing (Reframes, zoompan per span),
-        // per-source fits (SourceFits) and the Subject safe area (text-bearing shots padded, never cropped);
-        // an absolute music gain (MusicGainDb: no -6 dB clamp, unity pass-through), generated-plate audio
-        // modes (GeneratedClipAudio) and the loudness explanation / music gain / insert audio reports;
-        // a target length met by whole spans (TargetDurationMode WholeShots) with its chosen/dropped report.
-        // Revision 28 (QA-P1-13): insert and censor geometry is sampled at the reframe's own knots, and an
-        // overlay band is mapped at the source moment it actually begins, so the same config produces
-        // different bytes. Bumped so a cached compile cannot replay the pre-fix geometry.
-        // Master's prompted-region-effects revision is carried in the same tag: both changes alter the
-        // output for the same input, so one combined tag invalidates either side's cached compile.
-        // display-rotation-8 (#772): canvas fit/crop/pad and region masks follow the probed (decoded) size of a rotated source.
-        // stream-copy-reencode-1 (VideoCompile): a StreamCopy cut of more than one span is now re-encoded frame-accurately at the planned spans instead of copied and joined, so its bytes differ; a single-span copy is unchanged.
-        // vfr-sync-1 (VideoCompile): the picture is normalized to the probed constant rate before the cut (fps start_time=0, last frame held), so variable-frame-rate sources keep the planned length and stay in sync with the sound; a span with no frame holds the previous frame. Constant-rate sources encode byte-identically; the step cache key still changes, so existing compiles re-render once.
-        // follow-subject-1 (VideoCompile): a followSubject entry expands into reframes; configs without it are unchanged, the tag keeps pre-feature cache entries from standing in for a followed compile.
-        // reframe-visible-anchor-1 (VideoCompile): a reframe may anchor on the visible picture (Anchor=Visible), which pans the cover crop under a covering fit; Window reframes are unchanged, the tag keeps earlier followSubject cache entries (window-anchored) from standing in.
-        // canvas-overlays-1 (VideoCompile): overlay legibility (docs/design/graphics-see-and-size.md): drawtext is raised to MinOverlayCapHeightPct, textSize/anchor words size and place drawn overlays, an assetCanvas "Output" graphic is composited full frame, and a graphic measured below the floor is replaced by its text.
-        // reframe-owns-safe-area-1 (VideoCompile): a span a reframe covers (hand-written or followSubject) is no longer padded by the subject safe area, nor its source by the Subject "no crop keeps it" pad; a follow that cannot move warns (follow_subject_cannot_move).
-        // region-mask-span-fit-1 (VideoCompile): a region-effect mask on a reframed or safe-padded span takes that span's own geometry, not the clip's static conform.
-        // region-effect-object-radius-1 (VideoCompile): Blur sigma / Pixelate block also scale with the masked object's size (a near face is anonymised).
-        // follow-keep-inside-1 (VideoCompile): a followed subject that fits the visible window is kept inside it (keep-in-picture pass + decimation check).
-        // region-mask-crop-geometry-1 (VideoCompile): a non-inverted Blur/Pixelate mask is grown by two feather sigmas before it is feathered, so the whole object is painted at full strength (run 5d420a0f: the outer band of a face stayed readable); geometry pinned for static Crop/Pad with a moving object.
-        // explicit-output-fit-1 (VideoCompile): an outputFit the step's config names itself (Crop included) survives the run's format override; output.fitSetBy reports an override.
-        // overlay-geometry-1 (VideoCompile): graphics.appliedOverlays[] also records startSec/endSec and, for a plain-text overlay, the drawn box (x,y,w,h in output pixels) and its text/box colours; the picture is unchanged, the tag keeps earlier cache entries from standing in for the richer compile summary.
-        // speed-ramps-1 (VideoCompile): a speedRamps entry retimes the finished program at the event; configs without it are unchanged.
-        // event-moves-1 (VideoCompile): an eventMoves entry expands into reframes at the event's frame; configs without it are unchanged.
-        // sentence-cuts-1 (VideoCompile): a kept span that starts or ends inside a sentence or clause is widened to its boundaries (or dropped as cut_inside_sentence when widening would break the target length), so speech films' cuts move; SnapCutsToSpeech=false and films with no speech are unchanged.
-        // speech-safe-cuts-1 (VideoCompile): a final cut that landed inside a spoken word moves to the word edge (preferring a pause) unless SnapCutsToSpeech is false; the EDL spans move with it.
-        // film-quality-1 (VideoCompile): a beat-synced program keeps its snapped cuts (the speech-safe pass is skipped; beatSync.maxOffsetMs reports the rendered offset); a music mix with no LoudnessTarget is normalised to Web; the sole-soundtrack bed is -6 dB, not -1. film-quality-2: a beat-synced program keeps hard cuts whatever the transition policy (an overlapping seam shifted later cuts off the beat), and a failed loudness pass falls back to a true-peak limiter.
-        // take-shot-numbering-1 (VideoCompile): the dailies take filter numbers a shot by its clip id (v{n}), not by the one-based manifest shotIndex read as zero-based, so an unselected take of the last selected shot is dropped instead of placed.
-        // beat-lock-bounded-1 (VideoCompile): a beat-lock snap removes at most one bar (a drop further back is skipped), and the music bed spans the whole program including a generated cold open / end card (mixed after the concat).
-        // motion-reason-1 (VideoCompile, S47): a motion-plan cue is applied only with a closed reason (followSubject/followCursor/emphasis/event) that resolves against the analysis; a cue without one is dropped (motion_without_reason), so a plan that used to render moves can now render fewer.
-        // sentence-end-snap-1 (VideoCompile): a last span that ends inside a speech unit moves to that unit's end plus the speech-safe tail, or back at most one unit (never more than 6 s); an end already in a pause is untouched. A beat-synced program keeps its bar-locked cut and the output reports endSnap at top level. SnapCutsToSpeech=false and films with no word timings are unchanged.
-        // speech-units-1 (VideoCompile): a source with segments but no word timings gets speech units from its one-token segments (used as words) or from segments split at pauses; the step output names each source's unit source.
-        // snap-cuts-1 (VideoCompile): the sentence pass snaps an edge to a unit boundary only within a small reach, never widens into footage the editor cut and never drops a kept span; edges out of reach are reported.
-        // length-at-units-2 (VideoCompile, S57): the target-length fit ends each shortened span on a speech-unit boundary, never past a span's last editor keep (a merged span over the cap is split at its keeps and each keep's tail is trimmed) (running over the target and reporting it, never cutting mid-unit); lengthFit.atUnits lists every shortened span with its reason.
-        // end-snap-reach-2 (VideoCompile, S57): the end-on-a-sentence snap moves the last end forward or back only within 0.30 s, never into footage another kept span of the same source covers and never past the source end; otherwise the end stays and the output names why (unsnapped).
-        // editor-list-order-1 (VideoCompile): when the author allows the editor's order (AllowEditorOrder) and the editor's list is out of source order with no order word, the list plays as written (keepOrder.reason = editor_list_out_of_order); a sort the compile still makes now carries spanNormalization.reorderReason.
-        // inverted-span-2 (VideoCompile): a Keep span whose end id comes before its start id by no more than the sentence pass's reach (0.30 s) plays the range covering both ids (spanNormalization.invertedSpans / invertedSpanIds with gapSec, warning inverted_span_normalized); a wider gap fails INVERTED_SPAN instead of INVALID_SPAN; the story editor's one in-step correction now also runs on a Full view.
-        StepType.VideoCompile => "2026-10-19.whole-shots-target-length-27+prompted-region-effects-1+reframe-knots-28+mask-gap-check-2+run-brief-length-1+transcript-captions-1+voiceover-speech-guard-1+display-rotation-8+hdr-tonemap-2+stream-copy-reencode-1+vfr-sync-1+media-overlays-1+untrusted-view-names-1+follow-subject-1+reframe-visible-anchor-1+reframe-owns-safe-area-1+region-mask-span-fit-1+explicit-output-fit-1+region-effect-object-radius-1+follow-keep-inside-1+canvas-overlays-1+region-mask-crop-geometry-1+event-moves-1+flash-glow-1+speed-ramps-1+event-cut-1+event-graphics-1+sfx-events-1+speech-safe-cuts-1+speech-coverage-1+overlay-geometry-1+film-quality-2+take-shot-numbering-1+beat-lock-bounded-1+sentence-cuts-1+speech-node-1+motion-reason-1+sentence-end-snap-1+speech-units-1+snap-cuts-1+length-at-units-2+end-snap-reach-2+editor-list-order-1+inverted-span-2+dipcut-windowed-1+length-fill-1+motion-timeline-carry-1",
-        // dipcut-windowed-1 (VideoCompile): a dip-cut seam on the single-pass cut now darkens only its own window; before, one dip blackened the whole program.
         // run-brief-language-voice-1: the brief fills Language / ProjectVoiceId and voice mode none skips the step.
-        // run-brief-length-1 (VideoCompile) and run-brief-source-1 (VideoAnalyze): the brief fills TargetDurationSec / the ASR language hint.
+        // run-brief-length-1 (render plan) and run-brief-source-1 (VideoAnalyze): the brief fills TargetDurationSec / the ASR language hint.
         // Lines carry their sanitized spoken text and anchor id (what captions are cut from);
         // health-aware speech provider choice + voice_provider_* warnings.
         // narration-fit-measured-1: the pre-synthesis gate moved from the 1.8 budget x 1.15 to the
@@ -166,72 +100,12 @@ public static class DeterministicStepRevisions
     /// <summary>
     /// The revision tag for a step with this configuration. Identical to <see cref="For(StepType)"/> except
     /// for config-conditional suffixes: a VideoAnalyze whose <c>sceneDetection</c> is <c>Sensitive</c>, that
-    /// produces an offer list (view-budget-1) or emits overlay offers, and a VideoCompile that cuts to the
-    /// beat (beat-sync-target-1). Each lets one feature be revised without touching any other key.
-    /// <paramref name="configJson"/> is the step's OWN config (VideoAnalyze's or VideoCompile's).
+    /// produces an offer list (view-budget-1) or emits overlay offers. Each lets one feature be revised
+    /// without touching any other key. <paramref name="configJson"/> is the step's OWN config.
     /// </summary>
-    public static string For(StepType stepType, string? configJson) => For(stepType, configJson, null);
-
-    /// <summary>
-    /// The revision tag for a step with this configuration under a run whose effective dynamics (RunStyleOverrides.DynamicsCacheKeyComponent, null when none) is <paramref name="runDynamics"/>
-    /// (QA-DYN-53): a compile with no <c>dynamics</c> block of its own plans a dynamic edit when the run asks for one, so it gets the
-    /// Dynamics suffixes too. A compile that sets its own block is decided by that block alone (the run never overrides it).
-    /// </summary>
-    public static string For(StepType stepType, string? configJson, string? runDynamics)
+    public static string For(StepType stepType, string? configJson)
     {
         string tag = For(stepType);
-
-        // beat-sync-target-1 (issue 4, run a60d5aae): after a target-length fit, beat sync aims each cut at
-        // the fitted program time and may use the footage the fit trimmed, and a length lost to snapping
-        // is reported as beat_sync_trimmed. Only a compile that cuts to the beat changes, so the suffix is
-        // conditional and every other compile keeps its cache key.
-        if (stepType == StepType.VideoCompile)
-        {
-            // motion-reason-1: only a compile with EnableMotion on can change (a plan cue without a resolving reason is dropped).
-            if (TryReadBoolProperty(configJson, "enableMotion", IsTrue))
-                tag += "+motion-reason-1";
-            if (UsesBeatSync(configJson))
-                tag += "+beat-sync-target-1";
-            // cutaway-clip-start-1: a generated cutaway clip starts at its window (frame 0 on the window's first frame, whole-frame
-            // edges); before, it ran from the program's t=0. Only a compile with generated clips enabled changes.
-            if (TryReadBoolProperty(configJson, "enableGeneratedClips", IsTrue))
-                tag += "+cutaway-clip-start-1";
-            // generated-film-timeline-1 (dynamic-edit QA-DYN-41): with generated clips the manifest describes the whole
-            // finished film (header length, cold open/cutaway/end card items) and EVERY track is on the film's clock
-            // (graphics, censor, inserts, captions and sfx shifted by the cold open). The reviewer and the editor seed
-            // read it, so an identical re-run must not replay the old 17.65 s body-time manifest.
-            if (TryReadBoolProperty(configJson, "enableGeneratedClips", IsTrue))
-                tag += "+generated-film-timeline-1";
-            // dynamics-1 (dynamic-edit T-003): an enabled Dynamics block plans punch-ins, splits and alternations.
-            // Conditional, so every compile without it keeps its cache key.
-            bool dynamics = UsesDynamics(configJson)
-                || (runDynamics is not null && !HasDynamicsBlock(configJson));
-            if (dynamics)
-                tag += "+dynamics-1";
-            // dynamics-2 (dynamic-edit QA-DYN-33/43/44): a cutaway sits on the un-rewritten footage and starts on the frame of
-            // the cut it follows, its return edge is snapped, and body cuts come from a cumulative frame layout (no per-span drift).
-            // The picture of a Dynamics compile changes for the same config, so only a Dynamics compile gets the suffix.
-            if (dynamics)
-                tag += "+dynamics-2";
-            // cutaway-min-length-1 (dynamic-edit QA-DYN-62): a generated cutaway shorter than the minimum is skipped (cutaway_too_short)
-            // even without Dynamics, so a generated-clips film's picture changes. Only a compile with generated clips enabled.
-            if (TryReadBoolProperty(configJson, "enableGeneratedClips", IsTrue))
-                tag += "+cutaway-min-length-1";
-            // beat-grid-read-1 (dynamic-edit): the beat grid is read with the remote-session retry and a long track keeps its
-            // grid (before, over about 131 s it came back empty), so the beatSync result and the cuts change. A compile
-            // that cuts to the beat or runs Dynamics reads the grid; every other compile keeps its key.
-            if (UsesBeatSync(configJson) || dynamics)
-                tag += "+beat-grid-read-1";
-            // beat-grid-film-time-1 (dynamic-edit QA-DYN-54): with a cold open the beat lines, bar lines, accents and the drop the cuts are placed on
-            // are the music's at the body's time (the bed starts with the film), no longer the track's own time, so the cuts and the bed shift
-            // change for the same config. Only a compile that has generated clips (a cold open) and cuts to the beat or runs Dynamics changes.
-            if (TryReadBoolProperty(configJson, "enableGeneratedClips", IsTrue) && (UsesBeatSync(configJson) || dynamics))
-                tag += "+beat-grid-film-time-1";
-            // dynamics-plan-1: a compile that reads a DynamicsPlanner's plan merges its moves into the dynamics list. Only then.
-            if (UsesDynamicsPlan(configJson))
-                tag += "+dynamics-plan-1";
-            return tag;
-        }
 
         // run-timeline-render-1: a render of the run timeline's head (not a stored editor timeline) renders what the run's batches
         // folded to. Conditional, so every stored-timeline render keeps its key.
@@ -307,36 +181,15 @@ public static class DeterministicStepRevisions
         if (UsesReceiptView(configJson))
             tag += "+receipt-view-1";
 
+        if (TimelineRangeCacheSources.Any(configJson))
+            tag += "+timeline-range-1";
+
         return tag;
     }
 
     /// <summary>True when the VideoAnalyze config's view mode is Receipt, read as the step reads it.</summary>
     private static bool UsesReceiptView(string? configJson) => ReelBolt.Shared.Workflows.VideoEvents.VideoViewModes.IsReceipt(configJson);
 
-    /// <summary>True when the config JSON carries a <c>dynamics</c> object that is not explicitly disabled.</summary>
-    private static bool UsesDynamics(string? configJson) =>
-        TryReadBoolProperty(configJson, "dynamics", value =>
-            value.ValueKind == JsonValueKind.Object
-            && !(value.TryGetProperty("enabled", out JsonElement en) && en.ValueKind == JsonValueKind.False));
-
-    /// <summary>True when the config JSON carries a non-null <c>dynamics</c> value (the run's dynamics never replace it).</summary>
-    private static bool HasDynamicsBlock(string? configJson) =>
-        TryReadBoolProperty(configJson, "dynamics", value => value.ValueKind != JsonValueKind.Null);
-
-    /// <summary>True when the config JSON names a <c>dynamicsPlan</c> reference (an object).</summary>
-    private static bool UsesDynamicsPlan(string? configJson) =>
-        TryReadBoolProperty(configJson, "dynamicsPlan", value => value.ValueKind == JsonValueKind.Object);
-
-    /// <summary>True when the config JSON's <c>beatSync</c> is anything but <c>Off</c> (the compile's default).</summary>
-    private static bool UsesBeatSync(string? configJson) =>
-        TryReadBoolProperty(configJson, "beatSync", value => value.ValueKind switch
-        {
-            JsonValueKind.String => !string.Equals(value.GetString(), nameof(VideoBeatSync.Off), StringComparison.OrdinalIgnoreCase),
-            JsonValueKind.Number => value.TryGetInt32(out int n) && n != (int)VideoBeatSync.Off,
-            _ => false
-        });
-
-    /// <summary>The config flags whose offer lists the view's budget can leave out (view-budget-1).</summary>
     private static readonly string[] ViewBudgetOfferFlags =
         ["emitOverlayPlacements", "offerMusicTracks", "offerSfxClips", "detectInsertRegions", "emitOverlayOffers"];
 

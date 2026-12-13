@@ -1,17 +1,19 @@
 ---
 title: Updates
 sidebar_position: 5
-description: How to update the ReelBolt Runner. The current builds do not update themselves; you download and install the new version.
+description: How to update the ReelBolt Runner. A Windows build made as an unsigned release updates itself from a signed manifest; on other builds you download and install the new version.
 ---
 
 # Updates
 
-The current Runner builds do **not update themselves yet**. To get a newer version, download it and install it over the old one. The Runner never needs to be paired again after an update.
+A Windows runner built as an unsigned release can update itself (see below). On Linux, and on any build without that option, download the newer version and install it over the old one. The Runner never needs to be paired again after an update.
 
 ## Update on Windows
 
+A Runner built as an unsigned Windows release can fetch updates itself. It still accepts only files listed in a manifest signed with ReelBolt's release key whose SHA-256 matches; it skips only Windows' publisher-signature check, because the files have none. `reelbolt-runner version` shows `authenticode: skipped (unsigned release build)` on such a build. To update by hand instead, follow the steps below.
+
 1. Quit the Runner.
-2. Download the newer Windows file from [reelbolt.ai/download](https://reelbolt.ai/download) or the [GitHub releases](https://github.com/ReelBolt/reelbolt/releases) (tag `runner-vX.Y.Z`), and [check its checksum](verify-download.md).
+2. Download the newer Windows file from [reelbolt.ai/download](https://reelbolt.ai/download) or the [GitHub releases](https://github.com/ReelBolt/reelbolt/releases) (tag `runner/vX.Y.Z`), and [check its checksum](verify-download.md).
 3. Install it. If Windows refuses to install over the old version, uninstall the old one first (see [Uninstall](uninstall.md)).
 
 ## Update on Linux

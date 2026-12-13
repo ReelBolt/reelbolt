@@ -16,7 +16,7 @@ public class FollowSubjectExpanderTests
     private static readonly VideoAnalysisMedia Wide = new(10, 30, 1, 1920, 1080);
     private static readonly VideoAnalysisMedia Vertical = new(10, 30, 1, 1080, 1920);
 
-    private static VideoCompileStepConfig Config(IReadOnlyList<FollowSubjectRequest> follow, IReadOnlyList<VideoReframe>? hand = null) =>
+    private static RunTimelineStepConfig Config(IReadOnlyList<FollowSubjectRequest> follow, IReadOnlyList<VideoReframe>? hand = null) =>
         new(1, new ExtractInputRef(ExtractInputSource.Previous), 1, Reframes: hand, FollowSubject: follow);
 
     /// <summary>A small subject walking right, sampled every 0.5 s over 0..9 s.</summary>
@@ -40,7 +40,7 @@ public class FollowSubjectExpanderTests
         OfferedIds: ["s0"], Provenance: new VideoAnalysisProvenance(VideoTranscriptionMode.Off, false, false),
         InsertRegions: r, SegmentationTracks: g);
 
-    private static FollowSubjectExpansion Run(VideoCompileStepConfig config, VideoAnalysisArtifact artifact,
+    private static FollowSubjectExpansion Run(RunTimelineStepConfig config, VideoAnalysisArtifact artifact,
         VideoAnalysisMedia? canvas = null, Func<int, VideoAnalysisMedia>? media = null) =>
         FollowSubjectExpander.Expand(config, artifact, media ?? (_ => Wide), canvas ?? Vertical, _ => true);
 
@@ -74,7 +74,7 @@ public class FollowSubjectExpanderTests
     {
         // VideoAnalyze numbers segmentation tracks from g0 (and feature tracks from r0): a one-prompt
         // analysis has exactly one track, g0, and it must pass the save-time check and expand.
-        VideoCompileStepConfig config = Config([new FollowSubjectRequest("g0")]) with { Mode = VideoCompileMode.Reencode };
+        RunTimelineStepConfig config = Config([new FollowSubjectRequest("g0")]) with { Mode = RunTimelineMode.Reencode };
         VideoReframe.CheckConfig(config).IsValid.Should().BeTrue();
 
         FollowSubjectExpansion e = Run(config, Artifact(g: [Seg("g0")]));
@@ -215,7 +215,7 @@ public class FollowSubjectExpanderTests
     [Fact]
     public void An_empty_request_changes_nothing()
     {
-        VideoCompileStepConfig config = Config([]);
+        RunTimelineStepConfig config = Config([]);
         FollowSubjectExpansion e = Run(config, Artifact());
         e.ErrorCode.Should().BeNull();
         e.Reframes.Should().BeEmpty();

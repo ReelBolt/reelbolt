@@ -12,7 +12,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
 /// N1b: the pure cut-planning stages live in <c>ReelBolt.Shared.Editing.CutPlanning</c> and are reachable without a
-/// VideoCompileStepExecutor, while the executor holds no second copy of them.
+/// RunTimelinePlanner, while the executor holds no second copy of them.
 /// </summary>
 public class CutPlanningExtractionTests
 {
@@ -128,15 +128,16 @@ public class CutPlanningExtractionTests
             string[] declaring = [.. Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories)
                 .Where(f => File.ReadAllText(f).Contains(stage, StringComparison.Ordinal))];
             declaring.Should().ContainSingle(stage + " has one declaration");
-            declaring[0].Should().Contain(Path.Combine("ReelBolt.Shared", "Editing", "CutPlanning"));
+            declaring[0].Should().Contain(Path.Combine("ReelBolt.Engine.Core", "Editing", "CutPlanning"));
         }
     }
 
     [Fact]
-    public void The_executor_holds_no_second_copy_of_the_stages()
+    public void The_planner_holds_no_second_copy_of_the_stages()
     {
-        string text = File.ReadAllText(Path.Combine(
-            InferenceRoot(), "src", "ReelBolt.WorkflowEngine", "Execution", "StepExecutors", "VideoCompileStepExecutor.cs"));
+        string text = string.Concat(Directory.EnumerateFiles(
+            Path.Combine(InferenceRoot(), "src", "ReelBolt.WorkflowEngine", "Execution", "StepExecutors", "RunTimelinePlanner"), "*.cs")
+            .Select(File.ReadAllText));
 
         text.Should().Contain("CutPlan.NormaliseSpans(");
         text.Should().Contain("CutPlan.FitUnitLength(");

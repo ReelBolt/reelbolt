@@ -75,8 +75,8 @@ export function ThumbnailGenerateStepConfig({
   const fd = useFd();
 
   // Only a Watch footage step can supply the candidates: the whole `Auto` strategy is built on that
-  // step's measurements, and `AtTime` still reads the clip list it produced. Filtered exactly like
-  // VideoCompile's own footage picker, including the step-number fallback for a workflow whose
+  // step's measurements, and `AtTime` still reads the clip list it produced. Filtered like the
+  // other footage pickers, including the step-number fallback for a workflow whose
   // analysis step is not in this list (an imported template, say).
   const analyzeStepOptions = allSteps
     .slice(0, currentStepIndex)

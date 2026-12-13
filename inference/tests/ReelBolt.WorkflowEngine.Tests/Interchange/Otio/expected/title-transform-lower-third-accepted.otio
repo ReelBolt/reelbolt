@@ -1,0 +1,145 @@
+{
+  "OTIO_SCHEMA": "Timeline.1",
+  "global_start_time": {
+    "OTIO_SCHEMA": "RationalTime.1",
+    "rate": 30,
+    "value": 0
+  },
+  "metadata": {
+    "reelbolt": {
+      "schemaVersion": 2,
+      "settings": {
+        "aspectPolicy": "fit",
+        "height": 1080,
+        "pixelAspect": {
+          "den": 1,
+          "num": 1
+        },
+        "rate": {
+          "den": 1,
+          "num": 30
+        },
+        "sampleRate": 48000,
+        "width": 1920
+      },
+      "v": 1
+    }
+  },
+  "name": "Contract fixture",
+  "tracks": {
+    "OTIO_SCHEMA": "Stack.1",
+    "children": [
+      {
+        "OTIO_SCHEMA": "Track.1",
+        "children": [
+          {
+            "OTIO_SCHEMA": "Clip.1",
+            "effects": [
+              {
+                "OTIO_SCHEMA": "Effect.1",
+                "effect_name": "reelbolt.transform",
+                "metadata": {
+                  "reelbolt": {
+                    "positionX": {
+                      "value": 0.05
+                    },
+                    "v": 1
+                  }
+                },
+                "name": "reelbolt.transform"
+              }
+            ],
+            "enabled": true,
+            "markers": [],
+            "media_reference": {
+              "OTIO_SCHEMA": "GeneratorReference.1",
+              "available_range": {
+                "OTIO_SCHEMA": "TimeRange.1",
+                "duration": {
+                  "OTIO_SCHEMA": "RationalTime.1",
+                  "rate": 30,
+                  "value": 90
+                },
+                "start_time": {
+                  "OTIO_SCHEMA": "RationalTime.1",
+                  "rate": 30,
+                  "value": 0
+                }
+              },
+              "generator_kind": "reelbolt.title",
+              "metadata": {
+                "reelbolt": {
+                  "v": 1
+                }
+              },
+              "name": "Title",
+              "parameters": {
+                "color": "#FFFFFF",
+                "fontFamily": "Arial",
+                "fontSize": 48,
+                "position": "bottomRight",
+                "template": "lowerThird",
+                "text": "Hello"
+              }
+            },
+            "metadata": {
+              "reelbolt": {
+                "id": "6f1b2c3d-0000-4000-8000-0000000000b1",
+                "provenance": null,
+                "v": 1
+              }
+            },
+            "name": "Title",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 90
+              },
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 0
+              }
+            }
+          }
+        ],
+        "effects": [],
+        "enabled": true,
+        "kind": "Video",
+        "markers": [],
+        "metadata": {
+          "reelbolt": {
+            "id": "6f1b2c3d-0000-4000-8000-0000000000a1",
+            "v": 1
+          }
+        },
+        "name": "Video",
+        "source_range": null
+      },
+      {
+        "OTIO_SCHEMA": "Track.1",
+        "children": [],
+        "effects": [],
+        "enabled": true,
+        "kind": "Audio",
+        "markers": [],
+        "metadata": {
+          "reelbolt": {
+            "id": "6f1b2c3d-0000-4000-8000-0000000000a2",
+            "v": 1
+          }
+        },
+        "name": "Audio",
+        "source_range": null
+      }
+    ],
+    "effects": [],
+    "enabled": true,
+    "markers": [],
+    "metadata": {},
+    "name": "tracks",
+    "source_range": null
+  }
+}

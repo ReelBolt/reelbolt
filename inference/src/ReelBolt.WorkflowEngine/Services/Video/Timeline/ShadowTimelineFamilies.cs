@@ -26,7 +26,7 @@ public static class ShadowTimelineFamilies
         new("mediaOverlays", (a, i) => MediaOverlayTranslator.Translate(a, i.MediaOverlays)),
         new("seams", (a, i) => TransitionParityTranslator.Translate(a, i.Decision, i.Config, i.Seams, i.SpanOrigins)),
         new("mix", (a, i) => AudioParityTranslator.Translate(a, i.Config, i.Music, i.Anchors)),
-        // Ramps retime the FINISHED program (VideoCompile ramps last), so they fold after every other family: music, sound, moves,
+        // Ramps retime the FINISHED program (the render plan ramps last), so they fold after every other family: music, sound, moves,
         // flashes, captions and overlays placed on an event inside a window are retimed with it (RampRipple maps every item).
         new("ramps", (a, i) => OnlyRamps(CutTranslator.Translate(a, i.Decision, i.Config.SpeedRamps))),
         // LAST: it withholds the original picture of the censor windows from everything the families before it placed.

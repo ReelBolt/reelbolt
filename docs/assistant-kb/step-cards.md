@@ -41,7 +41,7 @@ Generated from the step catalog; do not edit by hand.
 - Read by: Any later step
 - Timeline lanes (reads and writes, undeclared means all): cut, sound, music, voice, captions, graphics, motion, grade, effects, notes, script, direction, plates, composition
 - Pairs with Voiceover: the Voiceover source names this step when it writes the lines
-- Pairs with VideoCompile: reads an editor, planner or supervisor agent's decision by step order
+- Pairs with ResolveRunTimeline: reads an editor, planner or supervisor agent's decision by step order
 - Common mistake WL010 source-media-missing, fix: Upload the missing media to the project
 - Common mistake WL036 timeline-writer-without-analysis, fix: Add the missing step
 - Common mistake WL037 timeline-lane-never-written, fix: Change the step setting the message names
@@ -100,7 +100,7 @@ Generated from the step catalog; do not edit by hand.
 - ReviewLoop step. Has a reviewer score a step's work and sends it back for another round until it passes or the rounds run out.
 - Cost: Uses credits.
 - Needs: an earlier step written by a model, as the loop target (check WL003)
-- Needs: a ReviewLoop that runs after every Voiceover, AudioGenerate and VideoCompile step (check WL020)
+- Needs: a ReviewLoop that runs after every Voiceover, AudioGenerate and render plan step (check WL020)
 - Produces: The reviewer's score and notes for each round (contract ReviewOutput)
 - Read by: The loop target on the next round, Any later step
 - Reads from the run brief: format, language, lengthSec, resolution, stylePreset, tone
@@ -175,10 +175,10 @@ Generated from the step catalog; do not edit by hand.
 - Needs: Video footage in the project, or a video from an earlier step
 - Needs: Optional: a transcription or vision provider, used when configured
 - Produces: A footage analysis the cutting steps read
-- Read by: EditRoom, GraphicsRoom, ColorGradeRoom, DailiesRoom, VideoCompile, Editor agents
+- Read by: EditRoom, GraphicsRoom, ColorGradeRoom, DailiesRoom, ResolveRunTimeline, Editor agents
 - Reads from the run brief: sourceLanguage
 - Pairs with EditRoom: reads the analysis to decide the cut
-- Pairs with VideoCompile: resolves the cut against the analysis
+- Pairs with ResolveRunTimeline: resolves the cut against the analysis
 - Common mistake WL006 provider-missing-for-capability, fix: Connect or choose a provider
 - Common mistake WL010 source-media-missing, fix: Upload the missing media to the project
 - Common mistake WL015 egress-permission-missing, fix: Fill in the app field the message names, on the run page
@@ -237,9 +237,9 @@ Generated from the step catalog; do not edit by hand.
 - Needs: a plan that includes the feature or resolution (check WL007)
 - Needs: A footage analysis from an earlier VideoAnalyze step
 - Produces: One editing decision the compile can cut from (contract VideoEditDecisionOutput)
-- Read by: VideoCompile
+- Read by: ResolveRunTimeline
 - Reads from the run brief: format, language, lengthSec, resolution, stylePreset, tone
-- Pairs with VideoCompile: reads the decision as its cut
+- Pairs with ResolveRunTimeline: reads the decision as its cut
 - Common mistake WL007 plan-not-entitled, fix: Choose a different plan, resolution or step
 <!-- step-card:end EditRoom -->
 
@@ -259,9 +259,9 @@ Generated from the step catalog; do not edit by hand.
 - Needs: a plan that includes the feature or resolution (check WL007)
 - Needs: A footage analysis from an earlier VideoAnalyze step
 - Produces: One graphics plan the compile can place (contract MotionGraphicsPlanOutput)
-- Read by: VideoCompile
+- Read by: ResolveRunTimeline
 - Reads from the run brief: format, language, resolution, stylePreset, tone
-- Pairs with VideoCompile: reads the plan as its graphics
+- Pairs with ResolveRunTimeline: reads the plan as its graphics
 - Common mistake WL007 plan-not-entitled, fix: Choose a different plan, resolution or step
 <!-- step-card:end GraphicsRoom -->
 
@@ -281,8 +281,8 @@ Generated from the step catalog; do not edit by hand.
 - Needs: a plan that includes the feature or resolution (check WL007)
 - Needs: A footage analysis from an earlier VideoAnalyze step
 - Produces: One colour grade plan the compile can apply (contract ColorGradePlanOutput)
-- Read by: VideoCompile
-- Pairs with VideoCompile: reads the plan as its colour grade
+- Read by: ResolveRunTimeline
+- Pairs with ResolveRunTimeline: reads the plan as its colour grade
 - Common mistake WL007 plan-not-entitled, fix: Choose a different plan, resolution or step
 <!-- step-card:end ColorGradeRoom -->
 
@@ -309,10 +309,10 @@ Generated from the step catalog; do not edit by hand.
 - Needs: A shot plan: written inline, taken from a project file, or from an earlier step
 - Needs: Optional: up to three avatars (people who consented or objects, one person at most) and the permission to send media
 - Produces: The generated shots, several takes each
-- Read by: DailiesRoom, VideoAnalyze, VideoCompile
+- Read by: DailiesRoom, VideoAnalyze, ResolveRunTimeline
 - Reads from the run brief: avatar, format, resolution, stylePreset
 - Pairs with DailiesRoom: chooses between the takes
-- Pairs with VideoCompile: places the chosen take
+- Pairs with ResolveRunTimeline: places the take
 - Common mistake WL006 provider-missing-for-capability, fix: Connect or choose a provider
 - Common mistake WL007 plan-not-entitled, fix: Choose a different plan, resolution or step
 - Common mistake WL013 paid-step-in-loop, fix: Change the step setting the message names
@@ -343,9 +343,9 @@ Generated from the step catalog; do not edit by hand.
 - Needs: Lines to speak: written inline, or from an earlier writer step
 - Needs: A voice (a project voice also needs live consent)
 - Produces: One narration audio clip per line, with timings
-- Read by: VideoCompile
+- Read by: ResolveRunTimeline
 - Reads from the run brief: language, voice
-- Pairs with VideoCompile: mixes the narration in when its voiceover switch is on
+- Pairs with ResolveRunTimeline: mixes the narration in when voiceover is on
 - Common mistake WL001 voiceover-source-missing, fix: Point the reference at the right earlier step
 - Common mistake WL006 provider-missing-for-capability, fix: Connect or choose a provider
 - Common mistake WL008 voice-consent-missing, fix: Pick a usable voice
@@ -423,8 +423,8 @@ Generated from the step catalog; do not edit by hand.
 - Cost: Uses credits.
 - Needs: Generated takes from an earlier VideoGenerate step, analysed by VideoAnalyze
 - Produces: One take selection the compile can use (contract TakeSelectionOutput)
-- Read by: VideoCompile
-- Pairs with VideoCompile: places only the chosen take of each shot
+- Read by: ResolveRunTimeline
+- Pairs with ResolveRunTimeline: places only the chosen take of each shot
 <!-- step-card:end DailiesRoom -->
 
 ## TimelineRender
@@ -461,7 +461,7 @@ Generated from the step catalog; do not edit by hand.
 - Needs: an approved design system version on the project (check WL012)
 - Needs: Design sources in the project, or an approved design system
 - Produces: The run's design system
-- Read by: Agents and VideoCompile that read the design
+- Read by: Agents and ResolveRunTimeline that read the design
 - Reads from the run brief: designSystem
 - Pairs with Agent: the authoring agents read the design
 - Common mistake WL012 design-system-missing, fix: Approve the project's design system
@@ -503,9 +503,9 @@ Generated from the step catalog; do not edit by hand.
 - Needs: a plan that includes the feature or resolution (check WL007)
 - Needs: A music or sound-effects provider
 - Produces: Generated audio tracks saved as project files
-- Read by: VideoCompile, The project's files
+- Read by: ResolveRunTimeline, The project's files
 - Reads from the run brief: format, resolution, stylePreset
-- Pairs with VideoCompile: mixes the track in
+- Pairs with ResolveRunTimeline: mixes the track in
 - Common mistake WL006 provider-missing-for-capability, fix: Connect or choose a provider
 - Common mistake WL007 plan-not-entitled, fix: Choose a different plan, resolution or step
 <!-- step-card:end AudioGenerate -->
@@ -551,8 +551,8 @@ Generated from the step catalog; do not edit by hand.
 - Cost: No credits.
 - Needs: A footage analysis with tracked screens from an earlier VideoAnalyze step
 - Produces: A graphics plan with screen inserts only (contract MotionGraphicsPlanOutput)
-- Read by: VideoCompile
-- Pairs with VideoCompile: reads the plan as its graphics
+- Read by: ResolveRunTimeline
+- Pairs with ResolveRunTimeline: reads the plan as its graphics
 <!-- step-card:end PinInsert -->
 
 ## AudioCleanup
@@ -574,7 +574,7 @@ Generated from the step catalog; do not edit by hand.
 - Produces: A cleaned audio file, or the video with its audio cleaned, optionally saved as a project file
 - Read by: Later steps, The project's files
 - Pairs with VideoAnalyze: the cleaned file can be analysed or transcribed
-- Pairs with VideoCompile: the cleaned video can be the source
+- Pairs with ResolveRunTimeline: the cleaned video can be the source
 - Common mistake WL006 provider-missing-for-capability, fix: Connect or choose a provider
 - Common mistake WL015 egress-permission-missing, fix: Fill in the app field the message names, on the run page
 <!-- step-card:end AudioCleanup -->
@@ -597,7 +597,7 @@ Generated from the step catalog; do not edit by hand.
 - Produces: An enhanced MP4 of the same length with the source's own audio, optionally saved as a project file
 - Read by: Later steps, The project's files
 - Pairs with VideoAnalyze: the enhanced video can be analysed
-- Pairs with VideoCompile: the enhanced video can be the source
+- Pairs with ResolveRunTimeline: the enhanced video can be the source
 - Common mistake WL015 egress-permission-missing, fix: Fill in the app field the message names, on the run page
 <!-- step-card:end VideoEnhance -->
 
@@ -629,20 +629,57 @@ Generated from the step catalog; do not edit by hand.
 
 ## ResolveRunTimeline
 
-A ResolveRunTimeline step is a hidden step the new engine inserts directly before a video edit step. It reads the analysis and the story decision from earlier steps, resolves the cut through the shared cut planner, writes the cut onto the run timeline and keeps the resolved spans the render lays the film from. It is never offered, never authored and never cached: the engine, not a recipe, decides it. A run whose cut cannot be resolved is refused rather than rendered from a guess.
-
-What to put in the brief: Nothing; the step reads the same brief, style and decision the video edit step reads.
-
-Typical mistakes: None from a recipe author, because the step cannot be added by hand; a run the new engine refuses names the setting or part of the film it cannot make yet.
+Plans the film the next render makes; never authored.
 
 <!-- step-card:begin ResolveRunTimeline -->
 Generated from the step catalog; do not edit by hand.
 
 - ResolveRunTimeline step. Resolves the run timeline's cut from the analysis and the story decision. Run only by the new engine, never authored.
 - Cost: No credits.
+- Needs: an earlier Voiceover step at the named order (check WL002)
+- Needs: earlier steps of the right kind for each input (check WL004)
+- Needs: Mode = Reencode when adding picture or sound (check WL005)
+- Needs: project files of the role the step reads (check WL010)
+- Needs: EnableVoiceover with a Voiceover step, or transcribed speech (check WL019)
+- Needs: source sound muted when the film already speaks (check WL021)
+- Needs: censor labels on feature tracks (check WL022)
+- Needs: the picture or video the overlay names, usable (check WL023)
+- Needs: a start and an end inside the film (check WL024)
+- Needs: a card under a quarter of the film or 30 seconds (check WL025)
 - Needs: A video analysis step
 - Needs: A story decision
 - Produces: The run timeline's cut and the resolved spans the film is laid from
 - Read by: Any later step
+- Reads from the run brief: designSystem, format, lengthSec, overlayCardAudio, pace, resolution, stylePreset, tone
 - Pairs with TimelineRender: renders the run timeline the resolver writes
+- Common mistake WL002 compile-voiceover-unwired, fix: Point the reference at the right earlier step
+- Common mistake WL004 compile-ref-invalid, fix: Point the reference at the right earlier step
+- Common mistake WL005 compile-mode-conflict, fix: Change the step setting the message names
+- Common mistake WL010 source-media-missing, fix: Upload the missing media to the project
+- Common mistake WL019 captions-without-text-source, fix: Change the step setting the message names
+- Common mistake WL021 voiceover-over-narrated-film, fix: Change the step setting the message names
+- Common mistake WL022 censor-needs-feature-track, fix: Change the step setting the message names
+- Common mistake WL023 media-overlay-source-missing, fix: Point the reference at the right earlier step
+- Common mistake WL024 media-overlay-span-invalid, fix: Change the step setting the message names
+- Common mistake WL025 media-overlay-card-too-long, fix: Change the step setting the message names
 <!-- step-card:end ResolveRunTimeline -->
+
+## TimelineChangeSet
+
+A TimelineChangeSet step is the end of a workflow that works on a timeline or a span of it. It turns the decisions of earlier steps into timeline operations against the revision the run started from and stages them as one change set the owner reviews; nothing is applied automatically, and an operation outside the selected span is refused. The step is declared but not available yet: a workflow that reaches it is refused with TIMELINE_SINK_NOT_AVAILABLE.
+
+What to put in the brief: Nothing; the span comes from the timeline source the workflow starts from.
+
+Typical mistakes: Adding the step to a workflow that does not start from a timeline source.
+
+<!-- step-card:begin TimelineChangeSet -->
+Generated from the step catalog; do not edit by hand.
+
+- TimelineChangeSet step. Stages the run's decisions on a timeline source as one change set the owner reviews. Not available yet.
+- Cost: No credits.
+- Needs: A timeline source
+- Needs: Decisions from earlier steps
+- Produces: A staged change set on the source timeline
+- Read by: The timeline's change-set review
+- Pairs with VideoAnalyze: reads the timeline range the analysis offered
+<!-- step-card:end TimelineChangeSet -->

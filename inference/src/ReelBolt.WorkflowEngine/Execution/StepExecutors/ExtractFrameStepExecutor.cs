@@ -281,7 +281,7 @@ public sealed class ExtractFrameStepExecutor : IStepExecutor
                 ProjectId: context.Execution.ProjectId,
                 StepId: step.Id,
                 StepOrder: step.StepOrder,
-                JobType: RunnerJobType.VideoCompile,
+                JobType: RunnerJobType.MediaProcess,
                 Purpose: $"extract.frame:{step.StepOrder}",
                 RunnerEligible: false),
             ct).ConfigureAwait(false);

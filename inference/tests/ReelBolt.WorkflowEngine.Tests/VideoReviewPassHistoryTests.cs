@@ -166,9 +166,9 @@ public partial class VideoReviewPassHistoryTests
         Guid workflowDefId = Guid.NewGuid();
         Guid executionId = Guid.NewGuid();
 
-        AgentDefinition analyzeAgent = new() { Id = Guid.NewGuid(), Name = "Analyze", AgentType = AgentType.VideoTransform, SystemPrompt = "" };
+        AgentDefinition analyzeAgent = new() { Id = Guid.NewGuid(), Name = "Analyze", AgentType = AgentType.VideoTransform, IsBuiltIn = true, SystemPrompt = "" };
         AgentDefinition editorAgent = new() { Id = Guid.NewGuid(), Name = "Editor", AgentType = AgentType.VideoStoryEditor, SystemPrompt = "" };
-        AgentDefinition compileAgent = new() { Id = Guid.NewGuid(), Name = "Compile", AgentType = AgentType.VideoTransform, SystemPrompt = "" };
+        AgentDefinition compileAgent = new() { Id = Guid.NewGuid(), Name = "Compile", AgentType = AgentType.VideoTransform, IsBuiltIn = true, SystemPrompt = "" };
         AgentDefinition reviewAgent = new() { Id = Guid.NewGuid(), Name = "Review", AgentType = AgentType.VideoReviewAgent, SystemPrompt = "" };
 
         WorkflowStep step1 = new()
@@ -250,7 +250,7 @@ public partial class VideoReviewPassHistoryTests
             scopeFactory: new FakeScopeFactory(db),
             eventPublisher: new NoOpEventPublisher(),
             logger: NullLogger<WorkflowExecutorService>.Instance,
-            executors: executors,
+            executors: [.. executors, .. ConvertedFilmStubs.ForTheStepsTheEngineAddsAroundAFilmStep(executors)],
             rabbitHelper: new RabbitMqHelper(new ConfigurationBuilder().Build()),
             hardeningOptions: Options.Create(new WorkflowHardeningOptions()),
             cancellationRegistry: new ExecutionCancellationRegistry());
@@ -362,7 +362,7 @@ public partial class VideoReviewPassHistoryTests
             Step = review,
             AllSteps = [loopTarget, review],
             AccumulatedOutput = priorOutput,
-            StepOutputHistory = [new StepOutputHistoryEntry(4, "VideoCompile", priorOutput)],
+            StepOutputHistory = [new StepOutputHistoryEntry(4, nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), priorOutput)],
             ReviewPassHistory = reviewPassHistory,
             CurrentStepIndex = 1,
             IterationCount = iterationCount,

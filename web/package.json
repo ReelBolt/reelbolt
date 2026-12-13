@@ -8,6 +8,8 @@
     "start": "next start",
     "lint": "eslint .",
     "icons": "node scripts/generate-icons.mjs",
+    "check:local-overlays": "node scripts/local-overlays.mjs",
+    "build:local-editor": "node scripts/build-local-editor.mjs",
     "test": "vitest run",
     "i18n:review": "node ../scripts/i18n-review-export.mjs"
   },

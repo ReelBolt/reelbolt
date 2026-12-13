@@ -82,28 +82,10 @@ public sealed record TemplateFact(
 /// </summary>
 public static class StepCatalog
 {
-    /// <summary>The compile-retirement switch (<c>Engine:Compile:Retired</c>, env <c>ENGINE_COMPILE_RETIRED</c>, default false).</summary>
-    public const string CompileRetiredKey = "Engine:Compile:Retired";
+    /// <summary>Whether a step type is left out of every customer-facing listing: the retired compile, and the timeline sink until it ships.</summary>
+    public static bool IsHidden(StepType stepType) => stepType == StepType.TimelineChangeSet || stepType == StepType.VideoCompile;
 
-    private static readonly Func<bool> EnvironmentCompileRetired =
-        static () => bool.TryParse(Environment.GetEnvironmentVariable("ENGINE_COMPILE_RETIRED"), out bool on) && on;
-
-    private static Func<bool>? _compileRetiredSwitch;
-
-    /// <summary>
-    /// Installs the deployment's live compile-retirement value. The API installs the configured switch at startup; code that installs
-    /// none reads <c>ENGINE_COMPILE_RETIRED</c>. <paramref name="retired"/> null restores that default.
-    /// </summary>
-    public static void UseCompileRetiredSwitch(Func<bool>? retired) => _compileRetiredSwitch = retired;
-
-    /// <summary>Whether <see cref="StepType.VideoCompile"/> is hidden from new work right now.</summary>
-    public static bool CompileRetired => (_compileRetiredSwitch ?? EnvironmentCompileRetired)();
-
-    /// <summary>Whether the switch is on; unset or unreadable is off.</summary>
-    public static bool IsCompileRetired(IConfiguration configuration) =>
-        bool.TryParse(configuration[CompileRetiredKey], out bool on) && on;
-
-    private static bool Hidden(StepType stepType) => stepType == StepType.VideoCompile && CompileRetired;
+    private static bool Hidden(StepType stepType) => IsHidden(stepType);
 
     private static readonly Lazy<IReadOnlyDictionary<StepType, StepCardAttribute>> Attributes = new(LoadAttributes);
 
@@ -143,7 +125,7 @@ public static class StepCatalog
     /// <summary>The recipe facts, one per template, in catalog order.</summary>
     public static IReadOnlyList<TemplateFact> GetTemplateFacts() =>
         // The receipt editions are measurement-only and never shown, so they are not in the assistant's corpus either.
-        WorkflowTemplateCatalog.GetAll().Where(t => !ReceiptEditions.Keys.Contains(t.Key) && !TimelineRenderEditions.Keys.Contains(t.Key) && (AppStepFacts.PersonAvatarsEnabled || !WorkflowTemplateCatalog.IsAvatarTemplate(t.Key))).Select(t =>
+        WorkflowTemplateCatalog.GetAll().Where(t => !ReceiptEditions.Keys.Contains(t.Key) && (AppStepFacts.PersonAvatarsEnabled || !WorkflowTemplateCatalog.IsAvatarTemplate(t.Key))).Select(t =>
         {
             IReadOnlyList<AppStepFacts> facts = AppStepFacts.FromTemplate(t);
             return new TemplateFact(
@@ -307,11 +289,11 @@ public static class StepCatalog
             if (field.GetCustomAttribute<StepCardAttribute>() is { } a)
                 map[(StepType)field.GetValue(null)!] = a;
         }
-        foreach (Type type in typeof(StepType).Assembly.GetTypes())
+        foreach (Type type in typeof(StepType).Assembly.GetTypes().Concat(typeof(StepCardAttribute).Assembly.GetTypes()))
         {
             if (type.Namespace != typeof(StepCatalog).Namespace || type.GetCustomAttribute<StepCardAttribute>() is not { } a)
                 continue;
-            string name = type.Name.EndsWith("StepConfig", StringComparison.Ordinal) ? type.Name[..^"StepConfig".Length] : type.Name;
+            string name = type == typeof(RunTimelineStepConfig) ? nameof(StepType.VideoCompile) : type.Name.EndsWith("StepConfig", StringComparison.Ordinal) ? type.Name[..^"StepConfig".Length] : type.Name;
             if (Enum.TryParse(name, out StepType stepType))
                 map[stepType] = a;
         }

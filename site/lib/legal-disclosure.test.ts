@@ -89,7 +89,8 @@ test('the registered address is set and has an address shape (the literal is nev
 
 test('Partita IVA is set, formatted by one helper, and no placeholder token reaches a legal string', () => {
   assert.match(PARTITA_IVA, /^IT\d{11}$/);
-  assert.equal(PARTITA_IVA_LABEL, `P.IVA ${PARTITA_IVA}`);
+  assert.equal(PARTITA_IVA_LABEL, OPEN_BETA ? '' : `P.IVA ${PARTITA_IVA}`);
+  assert.ok(readFileSync('components/contact/ContactAddress.tsx', 'utf8').includes('{PARTITA_IVA_LABEL && <p>{PARTITA_IVA_LABEL}</p>}'));
   const rendered = [
     OPERATOR_STATEMENT,
     PARTITA_IVA_LABEL,
@@ -416,7 +417,7 @@ test('the Privacy Policy says the sign-up link names the landing path, and that 
   const flat = privacyPage.replace(/\s+/g, ' ');
   // lib/attribution-signup-link.ts: `lp` rides only next to a campaign parameter and is a path only.
   assert.match(flat, /The sign-up buttons on the website add up to three things to the address of the sign-up page\./);
-  assert.match(flat, /The third is the landing path: the path of the page of the website your visit began on \(for example\{' '\} <span className="font-mono text-xs">lp=\/pricing<\/span>\)\./);
+  assert.match(flat, /The third is the landing path: the path of the page of the website your visit began on \(for example\{' '\} <span className="font-mono text-xs">lp=\/\{OPEN_BETA \? 'features' : 'pricing'\}<\/span>\)\./);
   assert.match(flat, /It is added only together with campaign labels, and it is the path alone: nothing that followed a question mark in the address, and never the website that referred you\./);
   const links = readFileSync(new URL('./attribution-signup-link.ts', import.meta.url), 'utf8');
   assert.match(links, /export const LANDING_PARAM = 'lp';/);
@@ -453,7 +454,7 @@ test('the storage inventory lists every entry the website writes, and the sign-u
   assert.match(promo, /\[p\.kind, p\.endsAt \?\? '', p\.headline \?\? '', p\.percentOff \?\? ''\]/);
   assert.match(flat, /It holds a short description of that offer \(its kind, end date, headline and discount\) and nothing about you\./);
   row('rb-signup-intent:v1', 'Local storage (not a cookie), written by the app&apos;s sign-up and sign-in pages');
-  assert.match(flat, /remembers those two values so that you arrive there once your account exists/);
+  assert.match(flat, /remembers \{OPEN_BETA \? 'that page' : 'those two values'\} so that you arrive there once your account exists/);
   assert.match(flat, /a short code computed in your browser from your email address \(not the address itself\)/);
   assert.match(flat, /An entry that is not used lapses after three days at most \(after 30 minutes if a Google or GitHub sign-in did not come back in that time\)/);
   for (const name of ['rf-cookie-consent', 'rb_ft', 'rf-visitor-id', 'rf-visit-sent']) {
@@ -563,12 +564,12 @@ test('the Privacy Policy says what counts as sending the sign-up form, and that 
 
 test('the Privacy Policy says a pricing button names the plan, and what the sign-up entry holds', (t) => {
   const flat = privacyPage.replace(/\s+/g, ' ');
-  assert.match(flat, /A sign-up button on the pricing page also names the plan you chose \(for example\{' '\} <span className="font-mono text-xs">plan=creator<\/span>\), so that the app can take you to that plan once your account exists; the plan is not saved with your account when you sign up/);
+  assert.match(flat, /\{OPEN_BETA \? '' : <>A sign-up button on the pricing page also names the plan you chose \(for example\{' '\} <span className="font-mono text-xs">plan=creator<\/span>\), so that the app can take you to that plan once your account exists; the plan is not saved with your account when you sign up/);
   const offers = readFileSync(new URL('./pricing/offers.ts', import.meta.url), 'utf8');
   assert.match(offers, /return signupEnabled \? `\/app\/signup\?plan=\$\{plan\.id\}` : '\/contact';/);
   const catalog = JSON.parse(readFileSync(new URL('./pricing/plans.catalog.json', import.meta.url), 'utf8')) as { plans: { id: string }[] };
   assert.ok(catalog.plans.some((plan) => plan.id === 'creator'), 'the example names a real plan');
-  assert.match(flat, /Besides the two values, the entry holds the time it was written and a short code computed in your browser from your email address \(not the address itself\), so that only that account picks the entry up\. For a sign-up by email the code is added when you send the form; for a sign-up with Google or GitHub it is added once you are signed in\./);
+  assert.match(flat, /Besides \{OPEN_BETA \? 'that page' : 'the two values'\}, the entry holds the time it was written and a short code computed in your browser from your email address \(not the address itself\), so that only that account picks the entry up\. For a sign-up by email the code is added when you send the form; for a sign-up with Google or GitHub it is added once you are signed in\./);
   assert.doesNotMatch(flat, /For a sign-up by email it also holds a short code/);
   const intent = appSource(t, 'lib/auth/signup-intent.ts');
   if (!intent) return;
@@ -624,7 +625,7 @@ test('the Privacy Policy names the reporting tool and says what the nightly copy
   );
   assert.match(flat, /Stores uploaded content and generated files, and the nightly reporting files described below the table/);
   assert.match(flat, /<strong>Internal reporting\.<\/strong> Our own statistics, including the sign-up and first-step figures described in Section 3, are produced with \{REPORTING_PROVIDER\}\. Each night a copy of the records they are built from is written to files held in\{' '\} \{STORAGE_PROVIDER\}, and the reporting tool reads those files\. Each night&apos;s files replace the ones from the night before\./);
-  assert.match(flat, /The copy includes account records \(with the name and email address of the account\), workspace, billing and usage records, first-step records, welcome answers, the sign-up source stored with an account, and the visit records and first touch of visitors who accepted cookies, with their visitor IDs\. It holds no passwords and none of the files you upload or the videos made from them\./);
+  assert.match(flat, /The copy includes account records \(with the name and email address of the account\), workspace, \{OPEN_BETA \? '' : 'billing and '\}usage records, first-step records, welcome answers, the sign-up source stored with an account, and the visit records and first touch of visitors who accepted cookies, with their visitor IDs\. It holds no passwords and none of the files you upload or the videos made from them\./);
   // Section 3 points at it from the two entries whose purpose is "our own statistics".
   assert.match(flat, /Those statistics are produced with the reporting tool named in Section 6, from a nightly copy that holds your answers next to your account ID\./);
   assert.match(flat, /They are part of the nightly copy that our reporting tool reads \(Section 6\)\./);

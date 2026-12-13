@@ -35,7 +35,7 @@ public sealed record AppBindingStep(
     {
         StepType.Extract => s.ExtractConfigJson,
         StepType.VideoAnalyze => s.VideoAnalyzeConfigJson,
-        StepType.VideoCompile => s.VideoCompileConfigJson,
+        StepType.VideoCompile or StepType.ResolveRunTimeline => s.PlanConfigJson,
         StepType.EditRoom => s.EditRoomConfigJson,
         StepType.GraphicsRoom => s.GraphicsRoomConfigJson,
         StepType.ColorGradeRoom => s.ColorGradeRoomConfigJson,
@@ -64,7 +64,7 @@ public sealed record AppBindingStep(
         {
             case StepType.Extract: s.ExtractConfigJson = json; break;
             case StepType.VideoAnalyze: s.VideoAnalyzeConfigJson = json; break;
-            case StepType.VideoCompile: s.VideoCompileConfigJson = json; break;
+            case StepType.VideoCompile or StepType.ResolveRunTimeline: s.PlanConfigJson = json; break;
             case StepType.EditRoom: s.EditRoomConfigJson = json; break;
             case StepType.GraphicsRoom: s.GraphicsRoomConfigJson = json; break;
             case StepType.ColorGradeRoom: s.ColorGradeRoomConfigJson = json; break;
@@ -90,7 +90,7 @@ public sealed record AppBindingStep(
     {
         StepType.Extract => s.ExtractConfigJson,
         StepType.VideoAnalyze => s.VideoAnalyzeConfigJson,
-        StepType.VideoCompile => s.VideoCompileConfigJson,
+        StepType.VideoCompile or StepType.ResolveRunTimeline => s.PlanConfigJson,
         StepType.EditRoom => s.EditRoomConfigJson,
         StepType.GraphicsRoom => s.GraphicsRoomConfigJson,
         StepType.ColorGradeRoom => s.ColorGradeRoomConfigJson,

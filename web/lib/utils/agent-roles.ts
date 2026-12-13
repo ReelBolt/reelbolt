@@ -1,6 +1,6 @@
 import type { T } from '@/i18n/translator';
 import { enT } from '@/lib/i18n-default';
-import type { StepType } from '../types/workflow';
+import { isRetiredStepType, stepCatalogKey, type StepType } from '../types/workflow';
 
 /**
  * Plain-language names for what each built-in agent DOES, for customer-facing surfaces (the
@@ -23,9 +23,9 @@ const AGENT_TYPES_WITH_ROLE = new Set([
 ]);
 
 const STEP_TYPES_WITH_ROLE = new Set<string>([
-  'Conditional', 'ForEach', 'ReviewLoop', 'Parallel', 'Extract', 'VideoAnalyze', 'VideoCompile', 'VideoGenerate', 'Voiceover',
+  'Conditional', 'ForEach', 'ReviewLoop', 'Parallel', 'Extract', 'VideoAnalyze', 'VideoGenerate', 'Voiceover',
   'EditRoom', 'GraphicsRoom', 'ColorGradeRoom', 'ThumbnailGenerate', 'Revise', 'DesignGraphic', 'DailiesRoom', 'TimelineRender',
-  'DesignSystem', 'ExtractFrame', 'AudioGenerate', 'AudioCleanup', 'PinInsert', 'VideoEnhance', 'ImageGenerate',
+  'DesignSystem', 'ExtractFrame', 'AudioGenerate', 'AudioCleanup', 'PinInsert', 'VideoEnhance', 'ImageGenerate', 'ResolveRunTimeline',
 ]);
 
 // Catalogue: libLabels.agentRoles.<AgentType>.{role,progress}, libLabels.stepRoles.<StepType>.{role,progress}, libLabels.customRole.
@@ -52,11 +52,12 @@ export function hasAgentRole(agentType: string | null | undefined): boolean {
 function stepPhrase(t: T, stepType: StepType | string | null | undefined, agentType: string | null | undefined, field: 'role' | 'progress'): string {
   if ((stepType === 'Agent' || !stepType) && agentType) return agentPhrase(t, agentType, field);
   if (stepType === 'ReviewLoop' && agentType && hasAgentRole(agentType)) return agentPhrase(t, agentType, field);
-  if (stepType && STEP_TYPES_WITH_ROLE.has(stepType)) {
-    const key = `libLabels.stepRoles.${stepType}.${field}`;
+  if (stepType && (STEP_TYPES_WITH_ROLE.has(stepType) || isRetiredStepType(stepType))) {
+    const catalogKey = stepCatalogKey(stepType);
+    const key = `libLabels.stepRoles.${catalogKey}.${field}`;
     if (t.has(key)) return t(key);
     // A step type newer than the role table falls back to its one-line step-type description.
-    const description = `workflows.stepType.${stepType}.description`;
+    const description = `workflows.stepType.${catalogKey}.description`;
     if (t.has(description)) return t(description);
   }
   return agentPhrase(t, agentType, field);

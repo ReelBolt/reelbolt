@@ -16,7 +16,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// sound-designer agent's structured output must be structurally incapable of expressing a
 /// timestamp, a millisecond offset, a dB value, or a duration. The model contributes only two
 /// opaque offered ids per cue (an <c>x{n}</c> SFX-clip id and an <c>s{n}</c>/<c>g{n}</c>/<c>t{n}</c>
-/// cut-anchor id) plus enum-word Timing/Volume choices that <c>VideoCompileStepExecutor</c> alone
+/// cut-anchor id) plus enum-word Timing/Volume choices that <c>RunTimelinePlanner</c> alone
 /// resolves to output-timeline seconds and gains. If a future change adds e.g. a numeric
 /// OffsetMs/GainDb property here, this test must fail.
 /// </summary>

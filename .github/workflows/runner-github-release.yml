@@ -1,0 +1,363 @@
+name: Runner GitHub release
+
+on:
+  push:
+    tags:
+      - "runner/v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version for the dry run, without the tag prefix (1.4.2 or 1.4.2-rc.1); nothing is published"
+        required: false
+        default: "0.0.0"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runner-github-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  LINUX_DIST: dist-linux
+  WINDOWS_DIST: dist-windows
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      EVENT_NAME: ${{ github.event_name }}
+      REF_NAME: ${{ github.ref_name }}
+      INPUT_VERSION: ${{ inputs.version }}
+      CURRENT_KEY: ${{ vars.RUNNER_RELEASE_PUBLIC_KEY_CURRENT }}
+      NEXT_KEY: ${{ vars.RUNNER_RELEASE_PUBLIC_KEY_NEXT }}
+      MLDSA_KEY: ${{ vars.RUNNER_RELEASE_PUBLIC_KEY_MLDSA }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      has_key: ${{ steps.stamp.outputs.has_key }}
+      ldflags: ${{ steps.stamp.outputs.ldflags }}
+      tags: ${{ steps.stamp.outputs.tags }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: runner/go.mod
+          cache: false
+
+      - name: Work out the version
+        id: version
+        run: |
+          if [ "$EVENT_NAME" = push ]; then
+            version="${REF_NAME#runner/v}"
+          else
+            version="$INPUT_VERSION"
+          fi
+          if ! printf '%s' "$version" | grep -Exq '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?'; then
+            echo "::error::'$version' is not a dotted version (1.4.2 or 1.4.2-rc.1)"
+            exit 1
+          fi
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+      - name: Stamp line for the build
+        id: stamp
+        working-directory: runner
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ -n "${CURRENT_KEY:-}" ]; then
+            go run ./cmd/reelbolt-manifest ldflags -version "$VERSION" -release \
+              -current-key "$CURRENT_KEY" ${NEXT_KEY:+-next-key} ${NEXT_KEY:+"$NEXT_KEY"} \
+              ${MLDSA_KEY:+-mldsa-key} ${MLDSA_KEY:+"$MLDSA_KEY"} >> "$GITHUB_OUTPUT"
+            echo "has_key=true" >> "$GITHUB_OUTPUT"
+          else
+            go run ./cmd/reelbolt-manifest ldflags -version "$VERSION" -no-release-key >> "$GITHUB_OUTPUT"
+            echo "has_key=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::RUNNER_RELEASE_PUBLIC_KEY_CURRENT is not set, so these builds carry no update trust root and do not self-update."
+          fi
+
+  build-linux:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      LDFLAGS: ${{ needs.prepare.outputs.ldflags }}
+      TAGS: ${{ needs.prepare.outputs.tags }}
+      HAS_KEY: ${{ needs.prepare.outputs.has_key }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and package in the container
+        run: runner/build/ci/linux-container.sh --target linux/amd64 --version "$VERSION" --dist "$LINUX_DIST"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runner-linux-packages
+          path: ${{ env.LINUX_DIST }}/artifacts/*
+          if-no-files-found: error
+          retention-days: 3
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runner-ffmpeg-sources
+          path: ${{ env.LINUX_DIST }}/sources/*
+          if-no-files-found: error
+          retention-days: 3
+
+  build-editor-ui:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+
+      - name: Export the local editor
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build:local-editor
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: editor-ui
+          path: web/.local-editor-out
+          if-no-files-found: error
+          retention-days: 3
+
+  build-engine:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Require the licence file
+        run: test -f LICENSE || { echo "::error::LICENSE is missing at the repository root"; exit 1; }
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Publish the linux-x64 engine
+        run: bash infra/scripts/publish-engine.sh --out "$RUNNER_TEMP/engine" --version "$VERSION" linux-x64
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-linux-x64
+          path: ${{ runner.temp }}/engine/reelbolt-engine_${{ needs.prepare.outputs.version }}_linux-x64.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+  assemble-linux:
+    needs: [prepare, build-linux, build-editor-ui, build-engine]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runner-linux-packages
+          path: in/packages
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runner-ffmpeg-sources
+          path: in/sources
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: editor-ui
+          path: in/editor-ui
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-linux-x64
+          path: in/engine
+
+      - name: Add the engine and the editor to the desktop packages
+        run: |
+          deb="$(find in/packages -name '*.deb' | head -n 1)"
+          test -n "$deb" || { echo "::error::the Linux build produced no .deb"; exit 1; }
+          bash infra/scripts/assemble-runner-linux.sh \
+            --deb "$deb" \
+            --engine "in/engine/reelbolt-engine_${VERSION}_linux-x64.tar.gz" \
+            --ui in/editor-ui \
+            --version "$VERSION" \
+            --out out
+          daemon="$(find in/packages -name "reelbolt-runner-${VERSION}-linux-amd64.tar.gz" | head -n 1)"
+          test -n "$daemon" || { echo "::error::the Linux build produced no daemon archive"; exit 1; }
+          cp "$daemon" out/
+          cp in/sources/* out/
+
+      - name: Check the desktop packages hold the desktop binary, the editor and the engine
+        run: |
+          for artifact in out/*.deb out/reelbolt-runner-desktop_*.tar.gz; do
+            bash infra/scripts/verify-runner-linux-artifact.sh "$artifact"
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runner-linux-assets
+          path: out/*
+          if-no-files-found: error
+          retention-days: 3
+
+  build-windows:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      LDFLAGS: ${{ needs.prepare.outputs.ldflags }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build ffmpeg, the daemon and the tray (unsigned)
+        env:
+          RUNNER_UNSIGNED_UPDATE: "1"
+          TAGS: release
+        run: |
+          printf 'RUNNER_UNSIGNED_UPDATE=%s TAGS=%s\n' "$RUNNER_UNSIGNED_UPDATE" "$TAGS"
+          runner/build/windows/run-in-container.sh -- \
+            runner/build/windows/build-binaries.sh --version "$VERSION" --out "$WINDOWS_DIST"
+
+      - name: Package the unsigned MSI
+        run: |
+          runner/build/windows/run-in-container.sh -- \
+            runner/build/windows/package.sh --version "$VERSION" \
+              --dist "$WINDOWS_DIST" --out "$WINDOWS_DIST/artifacts" --signing none
+
+      - name: Collect the Windows assets
+        run: |
+          mkdir out
+          cp "$WINDOWS_DIST/artifacts/reelbolt-runner-${VERSION}-windows-amd64-unsigned.msi" out/
+          (cd "$WINDOWS_DIST" && zip -qr9 "../out/reelbolt-runner-${VERSION}-windows-amd64-unsigned.zip" . -x 'artifacts/*' 'sources/*')
+          ls -la out
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runner-windows-assets
+          path: out/*
+          if-no-files-found: error
+          retention-days: 3
+
+  sign:
+    needs: [prepare, assemble-linux, build-windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ github.event_name == 'push' && 'runner-release-github' || 'release-dry-run' }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      REF_NAME: ${{ github.ref_name }}
+      FULL_REF: ${{ github.ref }}
+      TAGGED_SHA: ${{ github.sha }}
+      RELEASE_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Refuse a tag that is not on the default branch
+        if: github.event_name == 'push'
+        run: bash infra/scripts/release-tools.sh default-branch "$TAGGED_SHA"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runner-linux-assets
+          path: dist
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runner-windows-assets
+          path: dist
+
+      - name: Checksum every asset
+        run: bash infra/scripts/release-tools.sh sums dist
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign SHA256SUMS with cosign (keyless)
+        run: bash infra/scripts/release-tools.sh sign dist
+
+      - name: Verify the signature against this workflow
+        run: bash infra/scripts/release-tools.sh verify dist runner-github-release.yml "$FULL_REF"
+
+      - name: Write the release notes
+        run: |
+          mkdir notes
+          bash infra/scripts/release-tools.sh notes "runner" "$REF_NAME" runner-github-release.yml > notes/RELEASE_NOTES.md
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runner-release
+          path: dist/*
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runner-release-notes
+          path: notes/RELEASE_NOTES.md
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.repository == 'ReelBolt/reelbolt'
+    needs: sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: runner-release-github
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runner-release
+          path: release
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runner-release-notes
+          path: notes
+
+      - name: Check every asset against SHA256SUMS
+        working-directory: release
+        run: sha256sum -c SHA256SUMS
+
+      - name: Create the release and attach the assets
+        run: |
+          version="${TAG#runner/v}"
+          flags=()
+          case "$version" in
+            0.* | *-*) flags+=(--prerelease) ;;
+          esac
+          gh release create "$TAG" release/* --title "reelbolt-runner $version" --notes-file notes/RELEASE_NOTES.md --verify-tag "${flags[@]}"
