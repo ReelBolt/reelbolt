@@ -23,6 +23,7 @@ public static class LocalRenderCodes
     public const string RunTimelineUnsupported = "RUN_TIMELINE_UNSUPPORTED";
     public const string RenderFailed = "RENDER_FAILED";
     public const string OutputUnsafe = "RENDER_OUTPUT_UNSAFE";
+    public const string FontNotAvailable = "FONT_NOT_AVAILABLE";
 }
 
 /// <summary>A named render refusal: the code a caller maps and one plain sentence.</summary>
@@ -92,6 +93,40 @@ public sealed class LocalTimelineRender(
         return new LocalRenderRevision(document, chosen);
     }
 
+    private void RequireShippedFonts(EditTimeline document)
+    {
+        if (!options.UseShippedFonts)
+        {
+            return;
+        }
+
+        var items = document.Tracks.SelectMany(track => track.Items ?? []).ToList();
+        if (!items.Any(item => item is TitleClip or Caption))
+        {
+            return;
+        }
+
+        RequireFontFile(options.ResolveFontFilePath());
+        foreach (var caption in items.OfType<Caption>().Where(caption => caption.FontSizePx is not null))
+        {
+            if (Enum.TryParse(caption.Font, ignoreCase: true, out CaptionFont font)
+                && CaptionFontCatalog.Get(font).FileName is { } fileName)
+            {
+                RequireFontFile(Path.Combine(options.ResolveCaptionFontsDir()!, fileName));
+            }
+        }
+    }
+
+    private static void RequireFontFile(string path)
+    {
+        if (!File.Exists(path))
+        {
+            throw new LocalRenderException(
+                LocalRenderCodes.FontNotAvailable,
+                $"The font file {Path.GetFileName(path)} is missing from the fonts folder of the engine.");
+        }
+    }
+
     public async Task<LocalRenderResult> RenderAsync(
         Guid projectId,
         Guid timelineId,
@@ -125,6 +160,8 @@ public sealed class LocalTimelineRender(
                 LocalRenderCodes.InsertIntentsUnsupported,
                 "An insert intent needs the hosted engine's analysis, so this timeline cannot be rendered locally.");
         }
+
+        RequireShippedFonts(document);
 
         var runner = new FfmpegVideoToolRunner(options.Editing, _loggerFactory.CreateLogger<FfmpegVideoToolRunner>());
         var probe = new FfprobeMediaProbe(runner, options.Editing, _loggerFactory.CreateLogger<FfprobeMediaProbe>());
@@ -161,7 +198,7 @@ public sealed class LocalTimelineRender(
                     return Task.CompletedTask;
                 },
                 SegmentationMasks: segmentation.Masks.Count == 0 ? null : segmentation.Masks,
-                CaptionFontsDir: options.CaptionFontsDir)
+                CaptionFontsDir: options.ResolveCaptionFontsDir())
             {
                 Clearance = null,
                 StreamCopy = false,

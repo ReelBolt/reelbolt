@@ -2,7 +2,8 @@
 # Publishes reelbolt-engine as a self-contained single-file binary per runtime identifier. Per rid it
 # writes DIR/<rid>/reelbolt-engine[.exe] with the appsettings*.json that must sit beside it, and
 # DIR/reelbolt-engine_<version>_<rid>.tar.gz (.zip for win-*) holding the binary, the appsettings files
-# and LICENSE, plus a .sha256 per archive. Nothing is signed or notarised.
+# and LICENSE, plus a .sha256 per archive. win-* also gets the fonts/ folder the engine renders text with,
+# beside the binary and in the archive. Nothing is signed or notarised.
 #
 #   infra/scripts/publish-engine.sh [--out DIR] [--version X.Y.Z[-pre]] [rid ...]
 #
@@ -34,7 +35,7 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     -h | --help)
-      sed -n 2,11p "$0" | sed 's/^# \{0,1\}//'
+      sed -n 2,12p "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     -*)
@@ -159,6 +160,15 @@ for rid in "${rids[@]}"; do
   [ "${#settings[@]}" -gt 0 ] || refuse APPSETTINGS_MISSING "publish of $rid produced no appsettings*.json"
   cp -- "$stage/reelbolt-engine$ext" "${settings[@]/#/$stage/}" "$pack/"
   cp -- "$repo_root/LICENSE" "$pack/LICENSE"
+  extra=()
+  case "$rid" in
+    win-*)
+      [ -f "$work/fonts/DejaVuSans.ttf" ] || refuse FONTS_MISSING "publish of $rid produced no fonts/DejaVuSans.ttf"
+      cp -R -- "$work/fonts" "$stage/fonts"
+      cp -R -- "$work/fonts" "$pack/fonts"
+      extra=(fonts)
+      ;;
+  esac
 
   base="reelbolt-engine_${archive_version}_${rid}"
   case "$rid" in
@@ -167,7 +177,7 @@ for rid in "${rids[@]}"; do
   esac
   rm -f -- "$archive" "$archive.sha256"
   case "$rid" in
-    win-*) (cd "$pack" && zip -q -X "$archive" -- reelbolt-engine.exe "${settings[@]}" LICENSE) ;;
+    win-*) (cd "$pack" && zip -q -X -r "$archive" -- reelbolt-engine.exe "${settings[@]}" LICENSE "${extra[@]}") ;;
     *) tar --sort=name --owner=0 --group=0 --numeric-owner -C "$pack" -czf "$archive" reelbolt-engine "${settings[@]}" LICENSE ;;
   esac
   (cd "$out" && sha256sum -- "$(basename "$archive")" > "$(basename "$archive").sha256")

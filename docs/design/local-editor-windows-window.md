@@ -1,5 +1,33 @@
 # Local editor window on Windows: popups and navigation
 
+## Status
+
+Option C is implemented. The workflow `local-editor-windows-navigation` has run it on a Windows runner;
+the latest commit is re-checked by that workflow before each merge. The editor window process on Windows is now
+a dedicated host in `runner/cmd/reelbolt-runner-desktop/internal/editorhost` (`native_windows.go`)
+that drives WebView2 directly with `CGO_ENABLED=0`. It replaces the `editor_window_unsupported`
+refusal, and the tray offers "Open editor" on Windows only when the WebView2 runtime is installed
+(`editorhost.HostAvailable`). Linux and macOS are unchanged.
+
+Proven here, on Linux, by unit tests: the standard-input address contract, fail-closed
+registration at every settings and handler step, `ui.NavigationAllowed` on every event kind
+(top-level, frame, new window) through a fake surface, the GOOS gate for the tray row and the
+refusal, and the private user-data folder path. `GOOS=windows CGO_ENABLED=0 go vet ./...` and a
+`windows/amd64` build of the desktop module pass.
+
+Unproven until the workflow `local-editor-windows-navigation` passes on a Windows runner: that the
+COM handlers are called and honoured by a real WebView2, that every popup, navigation, redirect,
+iframe, link and form attempt is blocked before a request leaves, that the page still renders, and
+that the host's own first navigation arrives with `Sec-Fetch-Site: none`. The user-data folder's
+owner-only ACL and the WebView2 loader path are likewise unexercised.
+
+The COM wrappers are a trimmed copy of the MIT-licensed `internal/webview2` tree of Wails
+`v3.0.0-beta.28` (see `THIRD_PARTY_NOTICES.md`). The copy is patched where the generated code is
+wrong for the calls the host makes: string getters pass a nil pointer instead of its address, the
+controller creation call passes the window handle by address, and the settings interface lookups
+were issued on the webview instead of the settings object. Only the calls the host uses were
+audited.
+
 ## Goal
 
 The editor window shows the engine's own pages from a loopback address and nothing else. On
@@ -102,26 +130,106 @@ loader and COM go through `syscall`).
 
 ## Recommendation
 
-Keep D in place now. It is built and provable, and it needs no native code.
+Option C, chosen by the project owner. D stays as the fallback: with no WebView2 runtime the tray
+omits "Open editor" and the window process refuses `-editor-window` with
+`editor_window_unsupported`.
 
-The corrected facts move the longer-term pick: C is now the preferred way to bring the editor
-window to Windows (cheaper than first written, since the MIT COM wrappers can be copied), ahead of
-A (private layout) and B (a carried fork). It is still native code that is only testable on
-Windows, so it should be a separate ticket that ships only when the canary workflow passes against the new
-host. The decision for the project owner is whether to fund
-C now or to ship Windows without the editor window until then.
+## What the host does
+
+- Created window with no page; the WebView2 controller stays hidden until every step below has
+  succeeded.
+- Settings disabled: host objects, web messages, developer tools, default context menus, status
+  bar, general autofill, password autosave and browser accelerator keys (the keys that open
+  developer tools or new windows). A setting the runtime does not offer is a failure.
+- Handlers registered: `NavigationStarting` and `FrameNavigationStarting` cancel any target for
+  which `ui.NavigationAllowed(engineOrigin, uri)` is false (redirects arrive as further
+  `NavigationStarting` events); `NewWindowRequested` sets `Handled` and opens nothing.
+- Network layer, in depth: event cancels act after the browser has decided to navigate, so the
+  host also denies the request itself.
+  - `add_WebResourceRequested` with the filter `*` for every resource context: a request whose
+    address is not the engine origin (same host and port; `data:`, `blob:` of the engine origin
+    and `ws:` to the engine host are allowed) gets a 403 response created by the host and never
+    leaves WebView2. A response that cannot be created or set is a failure (`editor_window_event_failed`).
+  - Browser arguments for the environment: `--proxy-server=http://127.0.0.1:1` with
+    `--proxy-bypass-list=<-loopback>;<engine host:port>`. Chromium evaluates bypass rules with the
+    last match winning, and `<-loopback>` removes the implicit bypass of loopback addresses, so
+    only the engine host and port connect directly; every other address, including other loopback
+    ports, goes to a closed local proxy port and fails to connect. `--dns-prefetch-disable`,
+    `--no-pings` and a list of prefetch and preconnect features are turned off.
+  - Both are part of the lockdown steps: if the handler or the filter cannot be registered, the
+    window never shows a page.
+  - Not chosen: a host-resolver rule (it does not apply to an IP address) and an environment
+    variable override (the loader ignores them on purpose).
+- WebRTC: UDP and STUN do not pass through the request filter or the proxy setting by default,
+  so the environment also gets `--force-webrtc-ip-handling-policy=disable_non_proxied_udp`,
+  `--webrtc-ip-handling-policy=disable_non_proxied_udp` and `--enforce-webrtc-ip-permission-check`.
+  With the proxy being a closed port, no UDP route exists. This relies on Chromium honouring those
+  switches in WebView2 and is checked only by the argument test, not on a runtime.
+- Permissions and downloads: for a microphone request whose
+  requesting address passes `ui.NavigationAllowed` for the engine origin (the voiceover recorder),
+  `PermissionRequested` leaves the state at its default, so WebView2 asks the user; the host never
+  sets "allow". Every other kind and origin (camera, geolocation, notifications, clipboard,
+  sensors) is denied.
+  `DownloadStarting` (on `ICoreWebView2_4`) reads the download address from the download operation
+  and lets the download continue only if it is on the engine origin or is a `blob:` of the engine
+  origin (film and output downloads); every other download, including `data:`, is cancelled and
+  an unreadable address is cancelled. Both are lockdown steps: a runtime without `ICoreWebView2_4`,
+  or a failed registration, stops the window before it shows a page. The Linux and macOS windows
+  keep the platform default behaviour for these prompts.
+- Worker requests: the filter is registered for the default request source kinds, which do not
+  include service and shared workers. Those are covered by the proxy layer only.
+- After startup the host does not rely on posting a close message: if a cancel, a handled flag, a
+  deny state or a block response cannot be set, or an event arrives without arguments, the process
+  prints `editor_window_event_failed` and exits at once, so no request is let through while the
+  window waits to close.
+- Fail closed: if any setting or handler cannot be applied, or a cancel cannot be set, the window
+  never shows a page and the process exits with `editor_window_lockdown_failed: <step>` (or
+  `editor_window_event_failed` after startup). A startup that does not complete in 60 seconds
+  exits with `editor_window_webview2_failed`.
+- The first navigation is `webview.Navigate(<address from standard input>)` from the host, a
+  browser-initiated top-level navigation.
+- The WebView2 user-data folder is `%LocalAppData%\ReelBolt\editor-webview2`, created with a
+  protected ACL that grants only the current user; the loader ignores the user-data and
+  browser-argument environment overrides.
+- Only the engine origin: the allow decision is the origin of the address read from standard
+  input.
 
 ## Checking it on Windows
 
-The workflow `local-editor-windows-navigation` is run by hand from the Actions tab. It builds
-the desktop app for Windows with `CGO_ENABLED=0`, starts the editor window process with the
-address of a local page on standard input, and serves two addresses:
+The workflow `local-editor-windows-navigation` builds the desktop app for Windows with
+`CGO_ENABLED=0`, starts the editor window process with the address of a local page on standard
+input, and serves two addresses: the page, and the canary, a second loopback origin that records
+every request it receives. It runs by hand (`workflow_dispatch`) and, in the public repository, on
+pull requests that touch `runner/**`.
 
-- the page, which tries `window.open`, a top-level navigation, a foreign iframe and a server-side
-  302 redirect, all to a second loopback origin (the canary), and
-- the canary origin, which records every request it receives.
+The page, once loaded, tries `window.open` (with and without `noopener`), a foreign iframe, a link
+click, a link click with `target=_blank`, a form post, a form post with `target=_blank`, a
+top-level navigation and a server 302 redirect, all to the canary. Before the run, the workflow
+requests the canary itself to prove it records requests, then clears it.
 
-The check passes only if the canary received no request. A window host without the hooks fails it. While the editor window is refused on Windows the
-workflow prints that and passes without checking anything; it becomes the real check once a host
-that removes the refusal exists. The recorded requests and the
-page's own log are uploaded as an artifact.
+The check passes only if all of these hold (besides the host and server evidence listed below,
+the window log must show every handler registered, a cancel for a foreign frame navigation, a
+foreign top-level navigation and a foreign redirect, a handled popup, and a blocked foreign
+sub-resource request, so a zero-hit canary is not accepted as proof on its own):
+
+- the canary received zero requests (its log carries a timestamp, the `Sec-Fetch-*` headers and the
+  user agent of each hit, and the window log a millisecond timestamp `at=` per line, so a hit can
+  be placed against the host's cancel events);
+- the page loaded, rendered (a frame callback ran and the heading had layout), loaded a
+  same-origin iframe, ran every attempt, and was still the current page at the end (the positive
+  control: a host that blocks everything fails it);
+- the first request to `/app/bootstrap` carried `Sec-Fetch-Site: none`;
+- the window process printed no `editor_window_` error and was still running at the end.
+
+The window's output, the page log, the bootstrap request headers and the canary log are uploaded as
+the artifact `local-editor-windows-navigation`.
+
+The capability probe in `tools/local-editor-probe` is a separate manual check
+(`local-editor-windows-probe`, see its README).
+
+## Windows arm64
+
+The editor window is refused on Windows arm64 with the code `WINDOWS_ARM64_UNSUPPORTED`
+(`editorhost.Run` exits 2 with that code, `HostAvailable` reports false so the tray does not
+offer "Open editor", and `RunNative` returns the same error). The host has only been built and
+checked for amd64.

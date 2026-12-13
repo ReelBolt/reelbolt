@@ -447,5 +447,5 @@ public static class DrawtextFilterBuilder
     /// but incorrect in isolation — fixed here regardless.
     /// </remarks>
     internal static string EscapeFilterPath(string path) =>
-        path.Replace("'", "'\\''");
+        WindowsFilterPath.Matches(path) ? WindowsFilterPath.Escape(path) : path.Replace("'", "'\\''");
 }

@@ -2,7 +2,7 @@
 title: Installare la riga di comando
 sidebar_position: 2
 description: Installa reelbolt su Linux, macOS o Windows con una riga, scegli una versione, controlla il download, accedi, aggiorna e disinstalla.
-i18n_source_sha: 98d15f3d84da2c45915eef3519eadeab701840b9
+i18n_source_sha: b317abaee46086827903006d359fcdb605850531
 ---
 
 # Installare la riga di comando {#install-the-command-line}
@@ -47,16 +47,16 @@ sh install.sh
 Su Linux e macOS:
 
 ```sh
-curl -fsSL https://reelbolt.ai/install.sh | sh -s -- --version 0.6.0
+curl -fsSL https://reelbolt.ai/install.sh | sh -s -- --version X.Y.Z
 ```
 
 Su Windows:
 
 ```powershell
-$env:REELBOLT_VERSION='0.6.0'; irm https://reelbolt.ai/install.ps1 | iex
+$env:REELBOLT_VERSION='X.Y.Z'; irm https://reelbolt.ai/install.ps1 | iex
 ```
 
-Sostituisci `0.6.0` con la versione che vuoi. Ogni versione è una release sulla [pagina delle release](https://github.com/ReelBolt/reelbolt/releases) con il tag `cli/vX.Y.Z`.
+Sostituisci `X.Y.Z` con la versione che vuoi. Ogni versione è una release sulla [pagina delle release](https://github.com/ReelBolt/reelbolt/releases) con il tag `cli/vX.Y.Z`.
 
 ## Controlla che funzioni {#check-it-works}
 

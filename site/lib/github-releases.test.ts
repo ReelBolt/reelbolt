@@ -31,6 +31,7 @@ const CLI_FILES = [
   'reelbolt_1.2.3_linux_amd64.rpm',
   'SHA256SUMS',
   'SHA256SUMS.sig',
+  'SHA256SUMS.sigstore.bundle',
   'install.sh',
   'reelbolt_1.2.3_linux_amd64.tar.gz.sigstore.json',
 ];
@@ -63,7 +64,7 @@ test('CLI assets map by file name; unknown files are ignored and SHA256SUMS is k
     ['linux/amd64/deb', 'linux/amd64/rpm', 'linux/amd64/tar.gz', 'linux/arm64/tar.gz', 'macos/arm64/tar.gz', 'windows/amd64/zip'],
   );
   assert.equal(cli.checksumsUrl, `${DL}/cli/v1.2.3/SHA256SUMS`);
-  assert.equal(cli.signatureUrl, `${DL}/cli/v1.2.3/SHA256SUMS.sig`);
+  assert.equal(cli.signatureUrl, `${DL}/cli/v1.2.3/SHA256SUMS.sigstore.bundle`);
   assert.deepEqual(operatingSystems(cli), ['windows', 'linux', 'macos']);
   assert.equal(filesFor(cli, 'windows')[0].name, 'reelbolt_1.2.3_windows_amd64.zip');
 });

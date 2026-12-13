@@ -54,7 +54,7 @@ jobs:
         working-directory: inference
         run: |
           dotnet publish src/ReelBolt.Engine.Host/ReelBolt.Engine.Host.csproj -c Release -r win-x64 -o "$RUNNER_TEMP/engine"
-          echo "ENGINE_EXE=$RUNNER_TEMP\\engine\\reelbolt-engine.exe" >> "$GITHUB_ENV"
+          printf '%s\n' "ENGINE_EXE=$RUNNER_TEMP\\engine\\reelbolt-engine.exe" >> "$GITHUB_ENV"
 
       - name: Engine version
         shell: pwsh
@@ -99,6 +99,10 @@ jobs:
       - name: Engine mcp initialize and tools/list
         shell: pwsh
         run: ./infra/scripts/windows/smoke-mcp.ps1 -Engine $env:ENGINE_EXE -Root (Join-Path $env:RUNNER_TEMP 'mcp-root')
+
+      - name: Engine renders captions with the shipped fonts
+        shell: pwsh
+        run: ./infra/scripts/windows/smoke-render.ps1 -Engine $env:ENGINE_EXE -Root (Join-Path $env:RUNNER_TEMP 'render-root') -Ffmpeg $env:ENGINE_FFMPEG
 
       - name: Tests · Engine.Core
         if: ${{ !cancelled() }}

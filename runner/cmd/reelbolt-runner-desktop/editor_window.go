@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bufio"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -12,6 +10,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"github.com/ReelBolt/reelbolt/runner/cmd/reelbolt-runner-desktop/internal/editorhost"
 	"github.com/ReelBolt/reelbolt/runner/internal/ui"
 )
 
@@ -41,30 +40,17 @@ func guardNavigation(w *application.WebviewWindow, guard *ui.NavGuard) {
 	})
 }
 
-func readLaunchURL(r io.Reader) (string, error) {
-	line, err := bufio.NewReaderSize(r, 4096).ReadString('\n')
-	if err != nil && line == "" {
-		return "", fmt.Errorf("editor_window_no_url")
-	}
-	for len(line) > 0 && (line[len(line)-1] == '\n' || line[len(line)-1] == '\r') {
-		line = line[:len(line)-1]
-	}
-	if !ui.ValidEditorLaunchURL(line) {
-		return "", fmt.Errorf("editor_window_bad_url")
-	}
-	return line, nil
+func runEditorWindow() int {
+	return editorhost.Run(os.Stdin, os.Stderr, editorhost.Deps{
+		GOOS:        runtime.GOOS,
+		GOARCH:      runtime.GOARCH,
+		WindowsHost: editorhost.HostAvailable(),
+		Native:      editorhost.RunNative,
+		Portable:    runPortableEditorWindow,
+	})
 }
 
-func runEditorWindow() int {
-	if err := ui.EditorWindowRefusal(runtime.GOOS); err != nil {
-		fmt.Fprintf(os.Stderr, "reelbolt-runner-desktop: %s\n", ui.ErrorCode(err))
-		return 2
-	}
-	target, err := readLaunchURL(os.Stdin)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "reelbolt-runner-desktop: %v\n", err)
-		return 2
-	}
+func runPortableEditorWindow(target string) error {
 	app := application.New(editorWindowAppOptions())
 	w := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:      "editor",
@@ -79,9 +65,5 @@ func runEditorWindow() int {
 		guardNavigation(w, guard)
 	}
 	w.Show()
-	if err := app.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "reelbolt-runner-desktop: %v\n", err)
-		return 1
-	}
-	return 0
+	return app.Run()
 }

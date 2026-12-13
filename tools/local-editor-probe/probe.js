@@ -1,13 +1,30 @@
 (() => {
   if (window.__probeStarted) return;
   const cfg = window.__probeCfg;
-  if (!cfg || location.pathname.indexOf(cfg.editorPath) !== 0) return;
+  if (!cfg) return;
+  const trimSlash = (value) => String(value).replace(/\/+$/, '');
+  const onEditor = () => trimSlash(location.pathname).indexOf(trimSlash(cfg.editorPath)) === 0;
+  const beacon = (phase) =>
+    fetch(`${cfg.receiver}/phase?t=${encodeURIComponent(cfg.token)}`, { method: 'POST', mode: 'no-cors', body: JSON.stringify({ phase }) }).catch(() => {});
+  if (!onEditor()) {
+    beacon('script-seen-off-editor');
+    return;
+  }
   window.__probeStarted = true;
+  const failure = (message) =>
+    fetch(`${cfg.receiver}/error?t=${encodeURIComponent(cfg.token)}`, { method: 'POST', mode: 'no-cors', body: JSON.stringify({ message }) }).catch(() => {});
+  window.addEventListener('error', (e) => failure(String(e.message)));
+  window.addEventListener('unhandledrejection', (e) => failure('rejection: ' + String(e.reason)));
+  const consoleError = console.error.bind(console);
+  console.error = (...args) => { failure(args.map(String).join(' ')); consoleError(...args); };
 
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const attempt = async (fn) => {
+  const stageLimitMs = 30000;
+  const withLimit = (promise, ms) =>
+    Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timed out after ' + ms + 'ms')), ms))]);
+  const attempt = async (fn, ms = stageLimitMs) => {
     try {
-      return await fn();
+      return await withLimit(Promise.resolve().then(fn), ms);
     } catch (error) {
       return { error: String(error && error.message ? error.message : error) };
     }
@@ -117,9 +134,13 @@
 
   (async () => {
     const result = { startedAt: new Date().toISOString(), userAgent: navigator.userAgent };
+    await post('phase', { phase: 'boot' });
+    await post('phase', { phase: 'capabilities' });
     result.capabilities = await attempt(capabilities);
-    result.clip = await attempt(playClip);
-    result.editor = await attempt(editorPlayback);
+    await post('phase', { phase: 'clip' });
+    result.clip = await attempt(playClip, 60000);
+    await post('phase', { phase: 'editor' });
+    result.editor = await attempt(editorPlayback, 60000);
     result.finishedAt = new Date().toISOString();
     await post('result', result);
   })();

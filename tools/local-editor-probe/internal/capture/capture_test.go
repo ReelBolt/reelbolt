@@ -61,7 +61,7 @@ func TestScreenshotCommandPassesPathByEnvironment(t *testing.T) {
 func TestReceiverRequiresTokenAndValidPhase(t *testing.T) {
 	results := make(chan map[string]any, 1)
 	phases := make(chan string, 4)
-	server := httptest.NewServer(NewReceiverHandler("secret", results, phases))
+	server := httptest.NewServer(NewReceiverHandler("secret", results, phases, NewReport()))
 	defer server.Close()
 	post := func(path, body string) int {
 		response, err := http.Post(server.URL+path, "text/plain", strings.NewReader(body))

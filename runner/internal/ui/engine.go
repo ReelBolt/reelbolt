@@ -97,16 +97,17 @@ func UICookieValue(token string) string {
 }
 
 type EngineConfig struct {
-	EnginePath       string
-	UIDir            string
-	Root             string
-	HandshakeTimeout time.Duration
-	Client           *http.Client
-	Args             []string
-	Env              []string
-	PIDAlive         func(pid int) bool
-	PIDRunsEngine    func(pid int, enginePath string) bool
-	OnState          func(EngineState)
+	EnginePath        string
+	UIDir             string
+	Root              string
+	HandshakeTimeout  time.Duration
+	Client            *http.Client
+	Args              []string
+	Env               []string
+	PIDAlive          func(pid int) bool
+	PIDRunsEngine     func(pid int, enginePath string) bool
+	OnState           func(EngineState)
+	WindowsEditorHost bool
 }
 
 func EngineConfigFromEnv(root string) EngineConfig {

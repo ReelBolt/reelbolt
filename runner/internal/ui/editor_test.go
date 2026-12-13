@@ -389,7 +389,7 @@ func TestOpenReportsLauncherErrorOnReadyEngine(t *testing.T) {
 	}
 }
 
-func TestEditorWindowIsOfferedOnLinuxAndOmittedOnWindows(t *testing.T) {
+func TestEditorWindowIsOfferedWhereAHostExists(t *testing.T) {
 	e := readyEngineAt(t, "http://127.0.0.1:1")
 	has := func(rows []EngineMenuItem) bool {
 		for _, r := range rows {
@@ -399,20 +399,29 @@ func TestEditorWindowIsOfferedOnLinuxAndOmittedOnWindows(t *testing.T) {
 		}
 		return false
 	}
-	if !has(EngineMenuFor(e, "linux")) {
-		t.Fatal("linux menu has no Open editor")
+	for _, goos := range []string{"linux", "darwin"} {
+		if !has(EngineMenuFor(e, goos)) {
+			t.Fatalf("%s menu has no Open editor", goos)
+		}
 	}
 	rows := EngineMenuFor(e, "windows")
 	if has(rows) || len(rows) != 2 || rows[0].ID != ActionOpenEngineFolder {
-		t.Fatalf("windows menu %+v", rows)
+		t.Fatalf("windows menu without a host %+v", rows)
+	}
+	e.cfg.WindowsEditorHost = true
+	if !has(EngineMenuFor(e, "windows")) {
+		t.Fatal("windows menu with a host has no Open editor")
 	}
 }
 
 func TestEditorWindowRefusalNamesItsCode(t *testing.T) {
-	if EditorWindowRefusal("linux") != nil {
-		t.Fatal("linux refused")
+	if EditorWindowRefusal("linux", false) != nil || EditorWindowRefusal("darwin", false) != nil {
+		t.Fatal("linux or darwin refused")
 	}
-	err := EditorWindowRefusal("windows")
+	if EditorWindowRefusal("windows", true) != nil {
+		t.Fatal("windows with a host refused")
+	}
+	err := EditorWindowRefusal("windows", false)
 	if ErrorCode(err) != CodeEditorWindowOS {
 		t.Fatalf("err %v", err)
 	}

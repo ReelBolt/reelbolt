@@ -109,6 +109,8 @@ All fonts are licensed under the SIL Open Font License, Version 1.1 (<https://op
 
 Installed from the operating system's packages in container images: Liberation fonts (OFL 1.1), Noto Color Emoji (OFL 1.1), DejaVu fonts (Bitstream Vera-derived licence).
 
+The Windows engine archive ships, in its `fonts/` folder, DejaVu Sans 2.37 (unmodified; Bitstream Vera and Arev licence terms, DejaVu changes public domain; text in `inference/fonts/dejavu/LICENSE-DejaVu.txt`, copied beside the font) and the caption fonts of `inference/fonts/captions/` with their OFL texts.
+
 ## Agent skills
 
 ### Taste Skill (design taste)
@@ -230,6 +232,10 @@ The transfer curves and gamut matrices behind the camera log profiles are implem
 - RED: *White Paper on REDWideGamutRGB and Log3G10*.
 
 No manufacturer LUT file is included. Product names are trademarks of their owners and are used descriptively.
+
+## WebView2 COM wrappers in the desktop runner
+
+`runner/cmd/reelbolt-runner-desktop/internal/webview2` is a trimmed and patched copy of the `internal/webview2` packages of [Wails](https://github.com/wailsapp/wails) v3.0.0-beta.28 (generated COM wrappers, `combridge` and the WebView2 loader). Wails is licensed under the MIT licence, copyright (c) 2018-Present Lea Anthony. The loader derives from OpenWebView2Loader (ISC licence), copyright (c) 2020 John Chadwick and (c) 2022 Wails Project Developers. The full licence texts are kept next to the code in `LICENSE.wails` and `LICENSE.webviewloader`. The copy is used by the Windows editor window host.
 
 ## Trademarks
 

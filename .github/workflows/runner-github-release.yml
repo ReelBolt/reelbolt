@@ -278,7 +278,25 @@ jobs:
       FULL_REF: ${{ github.ref }}
       TAGGED_SHA: ${{ github.sha }}
       RELEASE_REPO: ${{ github.repository }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
     steps:
+      - name: Refuse a signing run outside its own tag family
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          case "$EVENT_NAME" in
+            workflow_dispatch)
+              case "$FULL_REF" in
+                refs/tags/*) echo "a manual run on a tag would sign with a release identity; run it on a branch" >&2; exit 1 ;;
+              esac ;;
+            push)
+              case "$FULL_REF" in
+                refs/tags/runner/v*) ;;
+                *) echo "$FULL_REF is not a runner/v tag; refusing to sign" >&2; exit 1 ;;
+              esac ;;
+            *) echo "unsupported event $EVENT_NAME" >&2; exit 1 ;;
+          esac
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0

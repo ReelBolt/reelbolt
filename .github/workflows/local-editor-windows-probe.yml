@@ -2,12 +2,22 @@ name: local-editor-windows-probe
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - 'proof/windows-editor-window'
 
 permissions:
   contents: read
 
+concurrency:
+  group: local-editor-windows-probe-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   probe:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'push' && github.ref == 'refs/heads/proof/windows-editor-window' && github.repository == 'ReelBolt/reelbolt')
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -56,6 +66,13 @@ jobs:
           ./tools/local-editor-probe/probe.exe -url "$EDITOR_URL" -media-url "$MEDIA_URL" -out probe-out || rc=$?
           kill "$STUB_PID" || true
           exit "$rc"
+      - name: Show probe results
+        if: always()
+        shell: bash
+        run: |
+          ls -la probe-out || true
+          echo "probe-result.json:"; cat probe-out/probe-result.json || echo "no result file"
+          echo "stub log:"; tail -n 40 probe-out/stub.log || true
       - name: Upload probe results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

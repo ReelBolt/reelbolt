@@ -15,7 +15,7 @@ The Windows package is the compute runner only. It takes the media work of your 
 
 ## The SmartScreen warning
 
-The Windows files are **not code-signed** yet. Windows SmartScreen warns about programs that have no publisher signature, so you will probably see **"Windows protected your PC"**. That is expected for these builds and does not by itself mean something is wrong.
+The Windows files are **not code-signed** in this release. Windows SmartScreen warns about programs that have no publisher signature, so you will probably see **"Windows protected your PC"**. That is expected for these builds and does not by itself mean something is wrong.
 
 The files are named with `-unsigned` so this is visible before you open them. Because there is no signature to check, the [checksum](verify-download.md) is how you confirm the file is the one ReelBolt published. Compare it before you install.
 
@@ -27,5 +27,7 @@ If the checksum matches and you want to go on:
 If the checksum does not match, delete the file and do not install it.
 
 ## Update
+
+The Windows download is the compute runner only. There is no local engine on Windows in this release, so there is nothing else to update.
 
 The unsigned Windows release can fetch updates itself: it accepts only files listed in a manifest signed with ReelBolt's release key whose SHA-256 matches. To update by hand instead, download the newer file and install it over the old one. See [Updates](updates.md).

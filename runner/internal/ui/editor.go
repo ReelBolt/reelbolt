@@ -214,10 +214,12 @@ type EngineMenuItem struct {
 	Enabled bool
 }
 
-func EditorWindowSupported(goos string) bool { return goos != "windows" }
+func EditorWindowSupported(goos string, windowsHost bool) bool {
+	return goos != "windows" || windowsHost
+}
 
-func EditorWindowRefusal(goos string) error {
-	if EditorWindowSupported(goos) {
+func EditorWindowRefusal(goos string, windowsHost bool) error {
+	if EditorWindowSupported(goos, windowsHost) {
 		return nil
 	}
 	return engineErr(CodeEditorWindowOS, "the editor window is not available on "+goos)
@@ -228,7 +230,7 @@ func EngineMenu(e *Engine) []EngineMenuItem { return EngineMenuFor(e, runtime.GO
 func EngineMenuFor(e *Engine, goos string) []EngineMenuItem {
 	canOpen := e.State().Status != EngineStarting
 	items := []EngineMenuItem{}
-	if EditorWindowSupported(goos) {
+	if EditorWindowSupported(goos, e.cfg.WindowsEditorHost) {
 		items = append(items, EngineMenuItem{ID: ActionOpenEditor, Label: "Open editor", Enabled: canOpen})
 	}
 	return append(items,
@@ -266,7 +268,7 @@ func (l *EditorLauncher) Open(ctx context.Context, spawn func(string) error) err
 	}
 	defer l.busy.Store(false)
 	l.Engine.clearReport()
-	if err := EditorWindowRefusal(runtime.GOOS); err != nil {
+	if err := EditorWindowRefusal(runtime.GOOS, l.Engine.cfg.WindowsEditorHost); err != nil {
 		l.Engine.Report(ErrorCode(err))
 		return err
 	}

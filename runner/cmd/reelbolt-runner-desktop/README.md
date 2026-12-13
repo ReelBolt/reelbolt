@@ -198,7 +198,7 @@ Every failure shows its code in the tray row ("Engine: ready (no_timeline)") and
   and launches against the real engine and checks the bootstrap redirect, the cookie attributes, code reuse and the editor and
   capabilities answers. CI runs the bundle check as a gate (`REELBOLT_EDITOR_BUNDLE_REQUIRED=1` makes a missing bundle fail).
 
-On Windows the tray has no "Open editor" item and the window process refuses `-editor-window` with `editor_window_unsupported` (`ui.EditorWindowSupported`, tested for both systems on Linux), because the window cannot yet block popups or foreign navigation there. A Windows user keeps the tray, the engine and "Open folder"; the editor itself is not offered. Details and options: `docs/design/local-editor-windows-window.md`.
+On Windows the editor window is a dedicated WebView2 host (`internal/editorhost`, no cgo) rather than a Wails window: it cancels every navigation, frame navigation and redirect that `ui.NavigationAllowed` refuses, opens no popup, disables host objects, web messages, developer tools and context menus, keeps its WebView2 data in a per-user folder with an owner-only ACL, and shows no page at all if any of that cannot be set up (`editor_window_lockdown_failed`). The tray offers "Open editor" on Windows only when the WebView2 runtime is present; without it the window process refuses `-editor-window` with `editor_window_unsupported`. The Linux tests cover the decisions; the native code has never run on Windows until the `local-editor-windows-navigation` workflow passes. Details: `docs/design/local-editor-windows-window.md`.
 
 Residuals, by platform (the first three are packaging conditions, not blockers for the code on this branch):
 

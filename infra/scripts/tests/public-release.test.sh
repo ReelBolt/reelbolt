@@ -81,6 +81,10 @@ else
   check "cli notes say macOS, Linux and Windows are shipped" no
 fi
 runner_notes="$(bash "$scripts/release-tools.sh" notes runner runner/v1.2.3 runner-github-release.yml)"
+for n in "$cli_notes" "$engine_notes" "$runner_notes"; do
+  grep -q -- "--certificate-github-workflow-trigger push" <<<"$n" && grep -q -- "--certificate-github-workflow-repository ReelBolt/reelbolt" <<<"$n" && grep -q -- "--certificate-identity .https://github.com/ReelBolt/reelbolt/.github/workflows/" <<<"$n" && grep -q -- "--certificate-oidc-issuer https://token.actions.githubusercontent.com" <<<"$n" || notes_flags_missing=1
+done
+[ -z "${notes_flags_missing:-}" ] && check "all notes carry the exact identity, issuer, repository and push trigger flags" ok || check "all notes carry the exact identity, issuer, repository and push trigger flags" no
 grep -q "compute runner only" <<<"$runner_notes" && check "runner notes say Windows is the compute runner only" ok || check "runner notes say Windows is the compute runner only" no
 
 notes="$(bash "$scripts/release-tools.sh" notes runner runner/v1.2.3 runner-github-release.yml)"
@@ -104,10 +108,29 @@ git init -q -b master "$git_repo"
 )
 base_sha="$(git -C "$git_repo" rev-parse master~1)"
 side_sha="$(git -C "$git_repo" rev-parse side)"
-(cd "$git_repo" && bash "$scripts/release-tools.sh" default-branch "$base_sha" >/dev/null 2>&1)
+git -C "$git_repo" -c user.name=t -c user.email=t@t checkout -q -b main master~1
+git -C "$git_repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m onmain
+main_sha="$(git -C "$git_repo" rev-parse main)"
+git -C "$git_repo" push -q origin main side
+gate() { (cd "$git_repo" && DEFAULT_BRANCH="$1" bash "$scripts/release-tools.sh" default-branch "$2" >/dev/null 2>&1); }
+gate master "$base_sha"
 [ "$?" -eq 0 ] && check "a commit on the default branch is accepted" ok || check "a commit on the default branch is accepted" no
-(cd "$git_repo" && bash "$scripts/release-tools.sh" default-branch "$side_sha" >/dev/null 2>&1)
-[ "$?" -ne 0 ] && check "a commit off the default branch is refused" ok || check "a commit off the default branch is refused" no
+gate master "$side_sha"
+[ "$?" -ne 0 ] && check "a commit on a non-default branch is refused" ok || check "a commit on a non-default branch is refused" no
+gate master "$main_sha"
+[ "$?" -ne 0 ] && check "a branch named main that is not the default is refused" ok || check "a branch named main that is not the default is refused" no
+gate "" "$base_sha"
+[ "$?" -ne 0 ] && check "an empty default branch is refused" ok || check "an empty default branch is refused" no
+
+for f in cli-release engine-release runner-github-release; do
+  wf="$here/../../../.github/workflows/$f.yml"
+  grep -q 'DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}' "$wf" && grep -q 'refs/tags/\*) echo' "$wf" && grep -q 'is not a .*/v tag; refusing to sign' "$wf" \
+    && check "$f passes the default branch and guards the signing identity" ok || check "$f passes the default branch and guards the signing identity" no
+  first="$(awk '/id-token: write/{f=1} f&&/- name:/{print; exit}' "$wf")"
+  case "$first" in *"outside its own tag family"*) check "$f sign job starts with the tag-family guard" ok ;; *) check "$f sign job starts with the tag-family guard" no ;; esac
+done
+grep -q -- "--certificate-identity '" "$scripts/release-tools.sh" \
+  && check "notes use an exact certificate identity" ok || check "notes use an exact certificate identity" no
 
 elf="$(command -v ls)"
 build_tree() {
@@ -176,10 +199,10 @@ for f in "${scanned[@]}"; do
       disagree=$((disagree + 1))
     fi
   done < <(grep -oE 'workflows/[A-Za-z-]+\\?\.yml@refs/tags/[a-z]+/v' "$f")
-  if grep -E 'certificate-identity-regexp' "$f" | grep -vE 'workflows/|IDENTITY|identity|\$' | grep -q .; then
+  if grep -q . <<<"$(grep -E 'certificate-identity-regexp' "$f" | grep -vE 'workflows/|IDENTITY|identity|\$')"; then
     broad=$((broad + 1))
   fi
-  if grep -E "github\\\\?\.com/ReelBolt/reelbolt/'" "$f" | grep -q .; then
+  if grep -q . <<<"$(grep -E "github\\\\?\.com/ReelBolt/reelbolt/'" "$f")"; then
     printf '  %s pins the whole repository\n' "$f"
     broad=$((broad + 1))
   fi
@@ -227,7 +250,7 @@ for f in "${doc_files[@]}"; do
   [ -f "$f" ] || continue
   verifies="$(grep -cE '^[[:space:]]*[^[:alnum:][:space:]]?cosign verify-blob' "$f" || true)"
   [ "$verifies" -gt 0 ] || continue
-  if grep -nE 'certificate-identity-regexp|\[0-9\]\+\\?\.\[0-9\]\+' "$f" | grep -q .; then
+  if grep -q . <<<"$(grep -nE 'certificate-identity-regexp|\[0-9\]\+\\?\.\[0-9\]\+' "$f")"; then
     printf '  %s uses a regexp or a wildcard version pattern for a cosign identity\n' "$f"
     regexp_docs=$((regexp_docs + 1))
   fi
