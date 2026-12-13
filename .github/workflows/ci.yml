@@ -139,6 +139,9 @@ jobs:
               - '.env.example'
               # The env-wiring test holds both env examples to the variable table of this runbook.
               - 'docs/acquisition-tracking.md'
+              # Read by the exported-infra-scripts test of infra-lint.
+              - '.github/workflows/**'
+              - 'tools/open-source-export/*.txt'
             # The Stripe catalog sync tool derives its desired state from the plan catalog; the e2e Stripe fake
             # has its own offline tests and prices everything from the same catalog.
             stripe-catalog:
@@ -926,6 +929,11 @@ jobs:
             f="infra/scripts/tests/$t.test.sh"
             if [ -f "$f" ]; then bash "$f"; else echo "skip $t: not shipped in this tree"; fi
           done
+
+      - name: Public workflows run only exported infra scripts
+        # Private-repository test: the public tree has no export allowlist, so the step is skipped there.
+        if: hashFiles('infra/scripts/tests/workflow-infra-allowlist.test.sh') != ''
+        run: bash infra/scripts/tests/workflow-infra-allowlist.test.sh
 
       - name: Backup alert self-test
         # Private-operations test: the public tree does not ship the file, so the step is skipped there.

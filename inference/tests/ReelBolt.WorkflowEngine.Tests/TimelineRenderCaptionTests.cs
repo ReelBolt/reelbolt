@@ -84,6 +84,20 @@ public sealed class TimelineRenderCaptionTests : IDisposable
     }
 
     [Fact]
+    public void A_compiled_caption_escapes_a_drive_font_path_for_both_filter_parsers()
+    {
+        Caption caption = new(
+            Guid.NewGuid(), "cap", 0, 30, "hello", "en", true, null, null, "bottomCenter", "Bold",
+            12, "white", "none", 30, 120, 260, 20, 6, Font: "DejaVuSans");
+        RenderRegion region = SegmentPlanner.Plan(Doc(320, 180, VideoTrack(Clip()), VideoTrack(caption)), null).Regions[0];
+
+        string graph = Graph(RegionFilterGraphBuilder.Build(
+            region, Target(320, 180), Assets, "/scratch/r.mp4", @"C:\O'Brien\fonts\DejaVuSans.ttf", n => $"/scratch/text-{n}.txt", 2).Args);
+
+        graph.Should().Contain(@"drawtext=fontfile='C\:\\O'\\\''Brien\\fonts\\DejaVuSans.ttf':textfile='/scratch/text-0.txt'");
+    }
+
+    [Fact]
     public void A_caption_without_look_or_position_keeps_the_legacy_drawtext_bytes()
     {
         string graph = Graph(Build(Doc(320, 180, VideoTrack(Clip()), VideoTrack(Cap("Hello"))), 320, 180).Args);

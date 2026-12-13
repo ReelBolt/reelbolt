@@ -22,6 +22,8 @@ public sealed class DrawtextWindowsPathRealFfmpegTests
     [Theory]
     [InlineData(@"C:\Program Files\engine\fonts\a.ttf")]
     [InlineData(@"C:\Users\O'Brien\engine, [1];\fonts\a.ttf")]
+    [InlineData(@"C:\Users\Zoë Müller\Schriften\Ünïcødé 字体.ttf")]
+    [InlineData(@"\\server\share\engine\fonts\a.ttf")]
     public void Real_ffmpeg_opens_the_font_named_by_a_drive_path(string fontName)
     {
         const string font = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";

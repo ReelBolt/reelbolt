@@ -99,15 +99,36 @@ public sealed class LocalRenderFontRefusalTests : IDisposable
         error.Message.Should().Contain(missing);
     }
 
-    private Guid StoreCaptioned(string? font)
+    [Fact]
+    public async Task A_caption_inside_a_nested_sequence_is_refused_before_ffmpeg_runs()
+    {
+        // Given a compound clip whose sequence holds the only caption, and no fonts
+        var renderer = new LocalTimelineRender(
+            _store, _timelines, new LocalRenderOptions { UseShippedFonts = true, ShippedFontsDirectory = Path.Combine(_root, "none") });
+        var id = StoreCaptioned(null, nested: true);
+
+        // When it renders
+        var act = () => renderer.RenderAsync(_project.Id, id, new TimelineRenderStepConfig(id), null, default);
+
+        // Then the nested caption is seen
+        (await act.Should().ThrowAsync<LocalRenderException>()).Which.Code.Should().Be(LocalRenderCodes.FontNotAvailable);
+    }
+
+    private static Track Holding(Item item) =>
+        new(Guid.NewGuid(), TrackKind.Video, "V1", null, 64, false, true, false, false, null, [item]);
+
+    private Guid StoreCaptioned(string? font, bool nested = false)
     {
         var id = Guid.NewGuid();
         var caption = new Caption(Guid.NewGuid(), "c", 0, 30, "hello", FontSizePx: 20, Font: font);
+        var sequence = new EditSequence(Guid.NewGuid(), "inner", [Holding(caption)]);
+        Item top = nested ? new CompoundClip(Guid.NewGuid(), "compound", 0, 30, sequence.Id) : caption;
         var document = new EditTimeline(
             id, _project.Id, "doc",
             new EditTimelineSettings(320, 180, new Rational(30, 1), 48000, new Rational(1, 1), AspectPolicy.Fit, 0),
-            [new Track(Guid.NewGuid(), TrackKind.Video, "V1", null, 64, false, true, false, false, null, [caption])],
-            []);
+            [Holding(top)],
+            [],
+            sequences: nested ? [sequence] : null);
         _timelines.Insert(new TimelineRecord(
             id, _project.Id, "doc", JsonSerializer.Serialize(document, EditTimelineJson.Options), 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
         return id;

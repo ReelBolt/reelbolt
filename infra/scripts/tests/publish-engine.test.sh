@@ -162,6 +162,15 @@ if [ -z "$bin" ]; then
   fi
 fi
 
+if [ -z "${ENGINE_BIN:-}" ]; then
+  echo "0c. the win-x64 zip holds the fonts and their licences (real publish)"
+  "$scripts_dir/publish-engine.sh" --out "$work/win" win-x64 > "$work/win.log" 2>&1 || ko "win-x64 publishes" "$(tail -n 20 "$work/win.log")"
+  listing="$(unzip -Z1 "$work/win/reelbolt-engine_0.0.0-dev_win-x64.zip" 2>&1)"
+  for f in DejaVuSans.ttf LICENSE-DejaVu.txt captions/Anton-Regular.ttf captions/OFL-Anton.txt captions/BebasNeue-Regular.ttf captions/OFL-BebasNeue.txt captions/Inter-Bold.ttf captions/OFL-Inter.txt captions/Montserrat-Bold.ttf captions/OFL-Montserrat.txt captions/Poppins-Bold.ttf captions/OFL-Poppins.txt; do
+    if printf '%s\n' "$listing" | grep -qx "fonts/$f"; then ok "win-x64 zip holds fonts/$f"; else ko "win-x64 zip holds fonts/$f" "$listing"; fi
+  done
+fi
+
 echo "1. artifact"
 if [ -x "$bin" ]; then ok "binary is executable"; else ko "binary is executable" "$bin"; fi
 archive_dir="$(dirname "$(dirname "$bin")")"
