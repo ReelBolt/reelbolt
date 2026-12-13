@@ -2,7 +2,7 @@
 
 Developer tooling: a minimal Wails v3 (`v3.0.0-beta.28`) window that loads an editor URL, runs a
 capability probe in the page (WebGL2, WebCodecs H.264 and AAC decoder configs, MediaSource, `<video>`
-playback, VideoFrame upload to WebGL), plays the editor timeline, and writes `probe-result.json` and
+playback, VideoFrame upload to WebGL), plays the editor timeline and checks that its timecode advances, and writes `probe-result.json` and
 screenshots to an output directory.
 
 The window first loads a self-test page served by the probe, which reports that it ran and then each
@@ -25,6 +25,13 @@ Without a GPU (software renderer or no WebGL2), `webgl2` and `frameUpload` are n
 passed, and a failing `videoDecoderH264` or `videoPlayback` is not counted as absent. Without an
 audio output device, a failing `audioDecoderAAC` is treated the same way. Those are listed in
 `needsManualRunOnRealHardware`: run the probe on real Windows hardware.
+
+`editorPlayback` passes only when the editor's time display (`timecode-field`, else
+`status-timecode`) advances after Space is pressed. Before that the probe waits, for at most 30
+seconds, for the preview to be ready and records the outcome in `editor.previewReady`. A display that
+is not found is absent on every machine. A timecode that does not advance is absent, or
+`needs-manual-hardware` without a GPU or an audio output device. `editorPlaybackReason` names why it
+did not pass.
 
 This is its own Go module, like `runner/cmd/reelbolt-runner-desktop`, so the parent module does not
 need a GUI toolchain.

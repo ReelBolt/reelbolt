@@ -35,10 +35,7 @@ const (
 )
 
 func Classify(required []string, caps map[string]bool) map[string]Status {
-	webgl, webglReported := caps["webgl2"]
-	noGPU := caps[CapabilitySoftwareRenderer] || (webglReported && !webgl)
-	audio, audioReported := caps[CapabilityAudioOutput]
-	noAudio := audioReported && !audio
+	noGPU, noAudio := noGPU(caps), noAudio(caps)
 	statuses := map[string]Status{}
 	for _, name := range required {
 		value, reported := caps[name]
@@ -58,6 +55,16 @@ func Classify(required []string, caps map[string]bool) map[string]Status {
 		}
 	}
 	return statuses
+}
+
+func noGPU(caps map[string]bool) bool {
+	webgl, reported := caps["webgl2"]
+	return caps[CapabilitySoftwareRenderer] || (reported && !webgl)
+}
+
+func noAudio(caps map[string]bool) bool {
+	audio, reported := caps[CapabilityAudioOutput]
+	return reported && !audio
 }
 
 func CapabilityExit(statuses map[string]Status) int {

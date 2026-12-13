@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -26,7 +27,7 @@ import (
 var probeScript string
 
 const (
-	defaultRequired = "webgl2,videoDecoderH264,audioDecoderAAC,mediaSource,videoPlayback,frameUpload"
+	defaultRequired = "webgl2,videoDecoderH264,audioDecoderAAC,mediaSource,videoPlayback,frameUpload,editorPlayback"
 	selftestLimit   = 30 * time.Second
 	scriptLimit     = 60 * time.Second
 )
@@ -156,7 +157,13 @@ func mergedCapabilities(result map[string]any, selftest map[string]bool) map[str
 
 func judge(opts options, outcome capture.Outcome, report *capture.Report) int {
 	selftest, detail, pageErrors := report.Snapshot()
-	statuses := capture.Classify(opts.required, mergedCapabilities(outcome.Result, selftest))
+	caps := mergedCapabilities(outcome.Result, selftest)
+	statuses := capture.Classify(opts.required, caps)
+	if slices.Contains(opts.required, capture.CapabilityEditorPlayback) {
+		status, reason := capture.JudgeEditorPlayback(outcome.Result["editor"], caps)
+		statuses[capture.CapabilityEditorPlayback] = status
+		outcome.Result["editorPlaybackReason"] = reason
+	}
 	code := outcome.Code
 	if code == capture.ExitPass {
 		code = capture.CapabilityExit(statuses)

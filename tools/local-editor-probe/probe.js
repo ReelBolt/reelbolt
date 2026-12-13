@@ -111,24 +111,52 @@
     }
   };
 
+  const timecodePattern = /^\d{2,}:\d{2}:\d{2}:\d{2,3}$/;
+  const readTimecode = () => {
+    for (const selector of ['[data-testid="timecode-field"]', '[data-testid="status-timecode"]']) {
+      const element = document.querySelector(selector);
+      const text = element ? String('value' in element ? element.value : element.textContent).trim() : '';
+      if (timecodePattern.test(text)) return text;
+    }
+    return null;
+  };
+
+  const previewIsReady = () =>
+    readTimecode() !== null &&
+    !!document.querySelector('[data-testid="program-viewer"]') &&
+    !document.querySelector('[data-testid="viewer-skeleton"], [data-testid="readiness-chip"]') &&
+    !document.body.innerText.includes('Preview not ready');
+
+  const waitUntil = async (ready) => {
+    const since = Date.now();
+    while (!ready() && Date.now() - since < cfg.editorWaitMs) await wait(250);
+    return ready();
+  };
+
+  const sampleEveryMs = 500;
+
   const editorPlayback = async () => {
-    const waitedFor = Date.now();
-    while (!document.querySelector('canvas') && Date.now() - waitedFor < cfg.editorWaitMs) await wait(250);
+    await waitUntil(() => !!document.querySelector('canvas'));
     await wait(1500);
-    const text = () => document.body.innerText.replace(/\s+/g, ' ').slice(0, 600);
-    const before = text();
+    const previewReady = await waitUntil(previewIsReady);
     await post('phase', { phase: 'editor-loaded' });
     await wait(cfg.shotSettleMs);
+    const timecodeBefore = readTimecode();
     sendKey(' ', 'Space');
     await post('phase', { phase: 'playing' });
-    await wait(cfg.playMs);
-    const during = text();
+    const timecodeDuring = [];
+    const startedAt = Date.now();
+    while (Date.now() - startedAt < cfg.playMs) {
+      await wait(sampleEveryMs);
+      timecodeDuring.push(readTimecode());
+    }
     sendKey(' ', 'Space');
     return {
       canvases: [...document.querySelectorAll('canvas')].map((c) => `${c.width}x${c.height}`),
-      textBefore: before,
-      textDuring: during,
-      timeDisplayChanged: before !== during,
+      previewReady,
+      timeDisplayFound: timecodeBefore !== null,
+      timecodeBefore,
+      timecodeDuring,
     };
   };
 
@@ -140,7 +168,7 @@
     await post('phase', { phase: 'clip' });
     result.clip = await attempt(playClip, 60000);
     await post('phase', { phase: 'editor' });
-    result.editor = await attempt(editorPlayback, 60000);
+    result.editor = await attempt(editorPlayback, 2 * cfg.editorWaitMs + cfg.shotSettleMs + cfg.playMs + stageLimitMs);
     result.finishedAt = new Date().toISOString();
     await post('result', result);
   })();
