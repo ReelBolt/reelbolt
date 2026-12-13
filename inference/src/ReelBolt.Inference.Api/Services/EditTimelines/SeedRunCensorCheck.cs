@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Workflows.Apps;
 using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Inference.Api.Services.EditTimelines;
@@ -26,9 +27,9 @@ public static class SeedRunCensorCheck
                 join e in db.WorkflowExecutions.AsNoTracking() on r.WorkflowExecutionId equals e.Id
                 join s in db.WorkflowSteps.AsNoTracking() on r.WorkflowStepId equals s.Id into steps
                 from s in steps.DefaultIfEmpty()
-                where e.ProjectId == projectId && (s == null || s.StepType == StepType.VideoCompile)
-                select new { StepFound = s != null, Config = s == null ? null : s.VideoCompileConfigJson, r.OutputJson }).ToListAsync(ct);
-            return results.Any(c => c.StepFound
+                where e.ProjectId == projectId && (s == null || s.StepType == StepType.VideoCompile || s.StepType == StepType.ResolveRunTimeline)
+                select new { StepFound = s != null, Type = s == null ? StepType.Agent : s.StepType, Config = s == null ? null : s.PlanConfigJson, r.OutputJson }).ToListAsync(ct);
+            return results.Where(c => !c.StepFound || NewEngine.IsStoredCompile(c.Type, c.Config)).Any(c => c.StepFound
                     ? RunTimelineCensorGuard.UsesCensor(c.Config) || RunTimelineCensorGuard.OutputHasWindows(c.OutputJson)
                     : !string.IsNullOrWhiteSpace(c.OutputJson))
                 ? SeedRunVerdict.Censored

@@ -139,6 +139,9 @@ jobs:
               - '.env.example'
               # The env-wiring test holds both env examples to the variable table of this runbook.
               - 'docs/acquisition-tracking.md'
+              # Read by the exported-infra-scripts test of infra-lint.
+              - '.github/workflows/**'
+              - 'tools/open-source-export/*.txt'
             # The Stripe catalog sync tool derives its desired state from the plan catalog; the e2e Stripe fake
             # has its own offline tests and prices everything from the same catalog.
             stripe-catalog:
@@ -422,6 +425,32 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Local editor overlays follow the hosted files
+        if: matrix.app == 'web'
+        run: npm run check:local-overlays
+
+      - name: Local editor build
+        if: matrix.app == 'web'
+        run: |
+          npm run build:local-editor
+          test -f .local-editor-out/editor/local/index.html
+          test -z "$(git status --porcelain -- .)"
+
+      - name: Set up Go for the editor bundle check
+        if: matrix.app == 'web'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: runner/go.mod
+          cache: false
+
+      - name: Local editor bundle has no foreign origins
+        if: matrix.app == 'web'
+        working-directory: runner
+        env:
+          REELBOLT_EDITOR_BUNDLE: ${{ github.workspace }}/web/.local-editor-out
+          REELBOLT_EDITOR_BUNDLE_REQUIRED: "1"
+        run: go test ./internal/ui -run '^TestEditorBundleHasNoForeignOrigins$' -count=1 -v
 
       # hreflang, canonical, <html lang> and the sitemap alternates of the built site (site only).
       - name: Site i18n build checks
@@ -877,6 +906,9 @@ jobs:
         # Throwaway git repos: released-at-HEAD, already released, raised, not raised, prerelease order.
         run: bash infra/scripts/tests/check-version-raised.test.sh
 
+      - name: Public release scripts self-test
+        run: bash infra/scripts/tests/public-release.test.sh
+
       - name: Image publication gate, source bundle and pin self-tests
         # Fake docker: the gate fails on each missing label, licence file, non-free ffmpeg, drifted pin and bundle.
         run: |
@@ -897,6 +929,11 @@ jobs:
             f="infra/scripts/tests/$t.test.sh"
             if [ -f "$f" ]; then bash "$f"; else echo "skip $t: not shipped in this tree"; fi
           done
+
+      - name: Public workflows run only exported infra scripts
+        # Private-repository test: the public tree has no export allowlist, so the step is skipped there.
+        if: hashFiles('infra/scripts/tests/workflow-infra-allowlist.test.sh') != ''
+        run: bash infra/scripts/tests/workflow-infra-allowlist.test.sh
 
       - name: Backup alert self-test
         # Private-operations test: the public tree does not ship the file, so the step is skipped there.

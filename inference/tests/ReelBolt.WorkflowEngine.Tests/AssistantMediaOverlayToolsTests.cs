@@ -25,7 +25,7 @@ using Xunit;
 namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
-/// ProposeSetMediaOverlay / ApplySetMediaOverlay append one picture or video to a VideoCompile step's
+/// ProposeSetMediaOverlay / ApplySetMediaOverlay append one picture or video to a render plan step's
 /// <c>mediaOverlays</c> through the normal project-scoped save validation, with a token that goes stale when the
 /// step is edited, and never start a run. Real diff service, real token service, real save validators.
 /// </summary>
@@ -108,8 +108,8 @@ public class AssistantMediaOverlayToolsTests
                 AgentDefinitionId = AgentId,
                 StepOrder = 2,
                 Label = "Render",
-                StepType = StepType.VideoCompile,
-                VideoCompileConfigJson = """{"version":1,"mode":"Reencode","keepWholeSources":true}""",
+                StepType = StepType.ResolveRunTimeline,
+                PlanConfigJson = """{"version":1,"mode":"Reencode","keepWholeSources":true,"shadowOnly":true,"shadowTimeline":true}""",
             };
             Db.WorkflowSteps.Add(Compile);
 
@@ -182,11 +182,11 @@ public class AssistantMediaOverlayToolsTests
         }
     }
 
-    private static VideoCompileStepConfig ConfigOf(Rig rig)
+    private static RunTimelineStepConfig ConfigOf(Rig rig)
     {
         rig.Db.ChangeTracker.Clear();
-        string json = rig.Db.WorkflowSteps.AsNoTracking().Single(s => s.StepType == StepType.VideoCompile).VideoCompileConfigJson!;
-        return JsonSerializer.Deserialize<VideoCompileStepConfig>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        string json = rig.Db.WorkflowSteps.AsNoTracking().Single(s => s.StepType == StepType.ResolveRunTimeline).PlanConfigJson!;
+        return JsonSerializer.Deserialize<RunTimelineStepConfig>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web)
         {
             Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
         })!;
@@ -234,7 +234,7 @@ public class AssistantMediaOverlayToolsTests
             audio: "Mixed", audioLevel: "Prominent"));
 
         result.GetProperty("hint").GetString().Should().Contain("ExecuteWorkflow");
-        VideoCompileStepConfig config = ConfigOf(rig);
+        RunTimelineStepConfig config = ConfigOf(rig);
         config.KeepWholeSources.Should().BeTrue("the rest of the compile settings stay as they were");
         VideoMediaOverlay overlay = config.MediaOverlays.Should().ContainSingle().Subject;
         overlay.Content.Should().Be(new InsertContentRef(InsertContentRef.ProjectFileKind, ProjectFileId: rig.Photo.Id));
@@ -256,8 +256,8 @@ public class AssistantMediaOverlayToolsTests
         string token = (await rig.CallAsync("ProposeSetMediaOverlay", rig.Args())).GetProperty("confirmationToken").GetString()!;
 
         // The user edits the compile step between the proposal and the apply.
-        WorkflowStep step = rig.Db.WorkflowSteps.Single(s => s.StepType == StepType.VideoCompile);
-        step.VideoCompileConfigJson = step.VideoCompileConfigJson!.Replace("\"keepWholeSources\":true", "\"keepWholeSources\":false", StringComparison.Ordinal);
+        WorkflowStep step = rig.Db.WorkflowSteps.Single(s => s.StepType == StepType.ResolveRunTimeline);
+        step.PlanConfigJson = step.PlanConfigJson!.Replace("\"keepWholeSources\":true", "\"keepWholeSources\":false", StringComparison.Ordinal);
         rig.Db.SaveChanges();
 
         JsonElement result = await rig.CallAsync("ApplySetMediaOverlay", rig.Args(token: token));
@@ -321,7 +321,7 @@ public class AssistantMediaOverlayToolsTests
         JsonElement stepRefusal = await rig.CallAsync("ProposeSetMediaOverlay", rig.Args(stepOrder: 1));
 
         workflowRefusal.GetProperty("error").GetString().Should().Contain("workflow not found");
-        stepRefusal.GetProperty("error").GetString().Should().Contain("not a VideoCompile step");
+        stepRefusal.GetProperty("error").GetString().Should().Contain("not the render plan step");
     }
 
     [Theory]

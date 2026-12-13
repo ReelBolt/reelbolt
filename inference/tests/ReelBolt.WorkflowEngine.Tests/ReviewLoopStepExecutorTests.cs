@@ -379,7 +379,7 @@ public class ReviewLoopStepExecutorTests
 
     /// <summary>
     /// The compile step's output as the narration workflow produces it when a line overruns the shot it
-    /// starts in. Shape copied from <c>VideoCompileStepExecutor.BuildVoiceoverFitNode</c>'s
+    /// starts in. Shape copied from <c>RunTimelinePlanner.BuildVoiceoverFitNode</c>'s
     /// <c>applicable: true</c> arm — the key names are the contract, so they are written out here in
     /// full rather than reduced to the one key under test.
     /// </summary>
@@ -398,7 +398,7 @@ public class ReviewLoopStepExecutorTests
 
     /// <summary>
     /// The same node with <c>applicable: false</c> and nothing measurable — the arm
-    /// <c>VideoCompileStepExecutor.BuildVoiceoverFitNode</c> takes when no line could be measured at
+    /// <c>RunTimelinePlanner.BuildVoiceoverFitNode</c> takes when no line could be measured at
     /// all (<c>reason: "no_resolved_lines"</c>). Not-measurable is not a defect, so this must never
     /// change a score.
     ///
@@ -424,10 +424,10 @@ public class ReviewLoopStepExecutorTests
     /// <summary>
     /// A compile summary from a workflow with no narration at all. On this head that is the shape
     /// <c>video-derush-edit</c> and <c>video-derush-edit-graphics</c> produce: their compile config
-    /// leaves <c>EnableVoiceover</c> at its <c>false</c> default, and <c>VideoCompileStepExecutor</c>
+    /// leaves <c>EnableVoiceover</c> at its <c>false</c> default, and <c>RunTimelinePlanner</c>
     /// only calls <c>ResolveVoiceoverAsync</c> inside <c>if (config.EnableVoiceover)</c> — so no
     /// <c>voiceover</c> node is emitted at all (proven end to end in
-    /// <c>VideoCompileStepExecutorVoiceoverFitTests.EnableVoiceover_false_emits_no_voiceover_node_and_an_argv_and_EDL_untouched_by_the_fit_facts</c>).
+    /// <c>RunTimelinePlannerVoiceoverFitTests.EnableVoiceover_false_emits_no_voiceover_node_and_an_argv_and_EDL_untouched_by_the_fit_facts</c>).
     /// The main promo pipeline's ReviewLoop follows an Author step and likewise has no <c>voiceover</c>
     /// node.
     /// </summary>
@@ -441,7 +441,7 @@ public class ReviewLoopStepExecutorTests
     /// (<c>applicable:false</c>) and "not measurable" is not a defect.
     ///
     /// <para>
-    /// <b>Shape S1 — the all-lines-lost arm.</b> Emitted by <c>VideoCompileStepExecutor</c>'s
+    /// <b>Shape S1 — the all-lines-lost arm.</b> Emitted by <c>RunTimelinePlanner</c>'s
     /// <c>Finish()</c> when <c>declaredLineCount &gt; 0 &amp;&amp; resolved.Count == 0 &amp;&amp;
     /// !amixUnavailable</c> — every declared line's artifact was gone — at which point the node sets
     /// <c>reason: "all_lines_unavailable"</c>, the token it sets if and only if at least one line was
@@ -466,7 +466,7 @@ public class ReviewLoopStepExecutorTests
         """;
 
     /// <summary>
-    /// <b>Shape S2 — the amix-<c>unavailable</c> arm.</b> Emitted by <c>VideoCompileStepExecutor</c>
+    /// <b>Shape S2 — the amix-<c>unavailable</c> arm.</b> Emitted by <c>RunTimelinePlanner</c>
     /// when <c>IsAmixNormalizeAvailableAsync</c> reports that this container's ffmpeg build has an
     /// <c>amix</c> filter exposing no <c>normalize</c> option. At least one declared line was usable
     /// (the earlier arms return first), so the node reports <c>lineCount &gt; 0</c> with
@@ -496,7 +496,7 @@ public class ReviewLoopStepExecutorTests
         """;
 
     /// <summary>
-    /// <b>Shape S3 — the genuinely-empty plan.</b> Emitted by <c>VideoCompileStepExecutor</c>'s
+    /// <b>Shape S3 — the genuinely-empty plan.</b> Emitted by <c>RunTimelinePlanner</c>'s
     /// <c>voiceoverLinesList.Count == 0</c> arm when the writer's plan declared nothing at all, which
     /// sets <c>reason: "no_valid_voiceover_lines"</c>. Every key the declared-and-lost cap reads
     /// matches <see cref="DeclaredAndLostVoiceoverOutput"/> except <c>lineCount</c>, which is 0 — and
@@ -745,7 +745,7 @@ public class ReviewLoopStepExecutorTests
             Step = step,
             AllSteps = [loopTarget, step],
             AccumulatedOutput = accumulatedOutput,
-            StepOutputHistory = [new StepOutputHistoryEntry(4, "VideoCompile", accumulatedOutput)],
+            StepOutputHistory = [new StepOutputHistoryEntry(4, nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), accumulatedOutput)],
             CurrentStepIndex = 1,
             IterationCount = iterationCount,
             CorrelationId = "test",

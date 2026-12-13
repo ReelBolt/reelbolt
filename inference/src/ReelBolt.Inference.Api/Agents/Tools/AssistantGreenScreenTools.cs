@@ -233,7 +233,11 @@ public sealed class AssistantGreenScreenTools
         for (int i = 0; i < template.Steps.Count; i++)
             steps.Add(AssistantStepShapes.FromTemplateStep(template.Steps[i], i + 1, ids));
         steps[0] = steps[0] with { VideoAnalyzeConfigJson = WithPlate(steps[0].VideoAnalyzeConfigJson!, plate.Id) };
-        steps[1] = steps[1] with { VideoCompileConfigJson = WithContent(steps[1].VideoCompileConfigJson!, reference, insertFit) };
+        for (int i = 0; i < steps.Count; i++)
+        {
+            if (!string.IsNullOrWhiteSpace(steps[i].PlanConfigJson))
+                steps[i] = steps[i] with { PlanConfigJson = WithContent(steps[i].PlanConfigJson!, reference, insertFit) };
+        }
 
         // The normal save path: the shape and order rules, the project-scoped reference lookups (a step result of
         // another project never passes) and the plan gate, exactly as ApplyWorkflow runs them.

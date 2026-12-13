@@ -81,7 +81,6 @@ const step = (id: string, label: string): StepData => ({
   parallelAgentIds: [],
   extractConfig: null,
   videoAnalyzeConfig: null,
-  videoCompileConfig: null,
   thumbnailGenerateConfig: null,
   videoGenerateConfig: null,
   voiceoverConfig: null,

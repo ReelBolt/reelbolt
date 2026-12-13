@@ -1,3 +1,7 @@
+using ReelBolt.Engine.Agentic;
+using static ReelBolt.Engine.Agentic.TimelineAnswers;
+using static ReelBolt.Engine.Agentic.TimelineOpsAnswers;
+using static ReelBolt.Engine.Agentic.TimelineJson;
 using System.ComponentModel;
 using System.Text;
 using System.Text.Json;
@@ -27,34 +31,11 @@ namespace ReelBolt.Inference.Api.Services.Assistant;
 /// </summary>
 public sealed partial class McpTimelineToolFactory
 {
-    internal const int MaxOpsPerCall = McpTimelineHost.MaxActionsPerChangeSet;
+    internal const int MaxOpsPerCall = TimelineOpsArguments.MaxOpsPerCall;
 
-    internal static readonly IReadOnlySet<string> OpTypes = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "insert", "overwrite", "lift", "extract", "trim", "blade", "deleteGap", "closeGaps", "move", "setProperty",
-        "addMarker", "setMarker", "removeMarker", "append", "replace", "fitToFill", "placeOnTop", "join", "nudge",
-        "addTrack", "removeTrack", "moveTrack", "setTrackProperty", "setTimelineSettings", "setInOut", "setKeyframe",
-        "removeKeyframe", "moveKeyframe", "retime", "addTransition", "removeTransition", "setColorGroup", "setSequence",
-        "setBus",
-    };
+    internal static readonly IReadOnlySet<string> OpTypes = TimelineOpsArguments.OpTypes;
 
-    private static string ApplyTimelineOpsShape(
-        [Description("The ordered edit ops, each the browser engine's closed op object with a type: insert, overwrite, lift, extract, trim, blade, deleteGap, closeGaps, move, setProperty, addMarker, setMarker, removeMarker, append, replace, fitToFill, placeOnTop, join, nudge, addTrack, removeTrack, moveTrack, setTrackProperty, setTimelineSettings, setInOut, setKeyframe, removeKeyframe, moveKeyframe, retime, addTransition, removeTransition, setColorGroup, setSequence, setBus. At most 200 per call.")] JsonElement[] ops,
-        [Description("The document revision the caller read (1 or more). A different revision is refused with the current one and nothing is written.")] int baseRevision,
-        [Description("Undo instead of stage: true applies the stored undo program of the named change set as a new validated revision. Requires changeSetId and an accepted set.")] bool undo = false,
-        [Description("With undo=true: the id of the accepted change set whose stored undo should be applied. Omit when staging.")] Guid? changeSetId = null) => string.Empty;
-
-    public const string ApplyTimelineOpsDescription =
-        "Applies one atomic batch of the editor's own edit ops to the timeline, through the same applier, validator and revision check " +
-        "the editor's save uses. This is ONE tool rather than 34 typed ones because the op catalogue is closed (web/lib/editing/engine/ops.ts): " +
-        "the ops already validate their own fields, so mirroring 34 argument structs here would duplicate that catalogue, drift from it when " +
-        "a new op lands, and split one revision-checked edit into many calls. Pass { editTimelineId, baseRevision, ops: [...] }. The whole batch " +
-        "is applied to a working copy, validated once and committed once: an unknown op, a malformed op or any validator violation refuses the " +
-        "entire call and leaves the document, its revision and every open change set untouched. Staging returns { ok, editTimelineId, changeSetId, " +
-        "revision, staged }; the whole batch waits in your pending change set for the person to accept or reject, and ApplyTimelineChanges accepts it. " +
-        "The matching undo is stored with the set: call ApplyTimelineOps with { changeSetId, baseRevision, undo: true } after acceptance and it applies " +
-        "that undo as a new validated revision (it never echoes document text). Needs the person's Edit permission; a foreign project, a " +
-        "quarantine/output hold or a stale baseRevision (answered with currentRevision) writes nothing.";
+    public const string ApplyTimelineOpsDescription = TimelineToolShapes.ApplyTimelineOpsDescription;
 
     private async Task<string> ApplyTimelineOpsAsync(
         Guid projectId, EditTimelineEntity timeline, AIFunctionArguments arguments, Guid userId, Guid organizationId, string? clientLabel, DateTime now,
@@ -70,25 +51,13 @@ public sealed partial class McpTimelineToolFactory
             return await UndoAsync(projectId, timeline, undoSetId, baseRevision, userId, organizationId, now, ct);
         }
 
-        if (!TryReadOps(arguments, out List<JsonObject>? ops, out string? opsError, out bool opsTooLarge))
+        if (!TimelineOpsArguments.TryReadOps(arguments.TryGetValue("ops", out object? rawOps) ? rawOps : null, EditTimelinesController.MaxOpsBytes, out List<JsonObject>? ops, out string? opsError, out bool opsTooLarge))
             return opsTooLarge
                 ? OpsTooLarge("OPS_TOO_LARGE", $"the ops argument exceeds the {EditTimelinesController.MaxOpsBytes}-byte limit", "opsBytes", EditTimelinesController.MaxOpsBytes)
                 : OpsFail("invalid_argument", "INVALID_ARGUMENT", opsError ?? "invalid ops");
 
-        if (ops!.Count == 0)
-            return OpsFail("invalid_argument", "NO_OPS", "ops must carry at least one edit op");
-
-        if (ops.Count > MaxOpsPerCall)
-            return OpsFail("action_cap", "ACTION_CAP", $"at most {MaxOpsPerCall} edit ops may be applied in one call, found {ops.Count}");
-
-        for (int i = 0; i < ops.Count; i++)
-        {
-            string? type = ops[i]["type"] is JsonValue v && v.TryGetValue(out string? word) ? word : null;
-            if (string.IsNullOrEmpty(type))
-                return OpsFail("invalid_argument", "INVALID_ARGUMENT", $"ops[{i}] must be an object with a string type", $"ops[{i}]");
-            if (!OpTypes.Contains(type))
-                return OpsFail("invalid_argument", "UNKNOWN_OP", $"'{type}' is not a member of the closed 34-op catalogue", $"ops[{i}]");
-        }
+        if (TimelineOpsArguments.Check(ops!) is { } opsRefusal)
+            return OpsFail(opsRefusal);
 
         if (timeline.Revision != baseRevision)
             return OpsStale(timeline.Revision, baseRevision);
@@ -151,11 +120,7 @@ public sealed partial class McpTimelineToolFactory
             }.ToJsonString();
         }
 
-        EditTimelineChangeSet? open = await db.EditTimelineChangeSets.AsNoTracking()
-            .Where(c => c.ProjectId == projectId && c.TimelineId == timeline.Id && c.UserId == userId
-                && c.Agent == McpAgent && c.Status == EditChangeSetStatus.Pending && (c.ExpiresAt == null || c.ExpiresAt > now))
-            .OrderByDescending(c => c.CreatedAt)
-            .FirstOrDefaultAsync(ct);
+        TimelineToolChangeSet? open = await _toolStore.FindOpenChangeSetAsync(projectId, timeline.Id, userId, McpAgent, now, ct);
 
         JsonObject outcome = open?.OutcomeJson is { } existing
             ? JsonNode.Parse(existing)?.AsObject() ?? []
@@ -191,66 +156,15 @@ public sealed partial class McpTimelineToolFactory
         if (Encoding.UTF8.GetByteCount(outcomeJson) > EditTimelinesController.MaxRequestBodyBytes)
             return OpsTooLarge("CHANGE_SET_TOO_LARGE", $"the staged change set would exceed the {EditTimelinesController.MaxRequestBodyBytes}-byte limit", "maxRequestBodyBytes", EditTimelinesController.MaxRequestBodyBytes);
 
-        if (!await TakeWriteSlotAsync(userId, projectId, organizationId, now, ledger: true, ct))
+        TimelineStageOutcome staged = await CreateRunner().StageOpsAsync(
+            projectId, timeline.Id, userId, organizationId, McpAgent, clientLabel, timeline.Revision, now, outcomeJson, open,
+            changeSetId, updateBaseRevision: true, ct);
+        if (staged == TimelineStageOutcome.RateLimited)
             return RateLimited;
-
-        if (open is not null)
-        {
-            if (db.Database.IsRelational())
-            {
-                int changed = await db.EditTimelineChangeSets
-                    .Where(c => c.Id == open.Id && c.Status == EditChangeSetStatus.Pending && c.UpdatedAt == open.UpdatedAt)
-                    .ExecuteUpdateAsync(u => u
-                        .SetProperty(c => c.OutcomeStatus, StatusCodes.Status200OK)
-                        .SetProperty(c => c.OutcomeJson, outcomeJson)
-                        .SetProperty(c => c.BaseRevision, timeline.Revision)
-                        .SetProperty(c => c.UpdatedAt, now)
-                        .SetProperty(c => c.ExpiresAt, now.AddHours(24)), ct);
-                if (changed != 1)
-                    return OpsFail("conflict", "CHANGE_SET_BUSY", "the open change set moved while this batch was staged; re-read it and retry");
-            }
-            else
-            {
-                DateTime? current = await db.EditTimelineChangeSets.AsNoTracking()
-                    .Where(c => c.Id == open.Id && c.Status == EditChangeSetStatus.Pending).Select(c => (DateTime?)c.UpdatedAt).FirstOrDefaultAsync(ct);
-                if (current != open.UpdatedAt)
-                    return OpsFail("conflict", "CHANGE_SET_BUSY", "the open change set moved while this batch was staged; re-read it and retry");
-                EditTimelineChangeSet tracked = await db.EditTimelineChangeSets.FirstAsync(c => c.Id == open.Id, ct);
-                tracked.OutcomeStatus = StatusCodes.Status200OK;
-                tracked.OutcomeJson = outcomeJson;
-                tracked.BaseRevision = timeline.Revision;
-                tracked.UpdatedAt = now;
-                tracked.ExpiresAt = now.AddHours(24);
-                await db.SaveChangesAsync(ct);
-            }
-        }
-        else
-        {
-            if (await db.EditTimelineChangeSets.AsNoTracking().AnyAsync(
-                    c => c.ProjectId == projectId && c.TimelineId == timeline.Id && c.UserId == userId && c.Agent == McpAgent
-                        && c.Status == EditChangeSetStatus.Pending && c.ExpiresAt > now, ct))
-                return OpsFail("conflict", "CHANGE_SET_BUSY", "another write staged a change set first; re-read it and retry");
-
-            db.EditTimelineChangeSets.Add(new EditTimelineChangeSet
-            {
-                Id = changeSetId,
-                ProjectId = projectId,
-                TimelineId = timeline.Id,
-                UserId = userId,
-                OrganizationId = organizationId,
-                Agent = McpAgent,
-                ClientLabel = McpClientLabel.Sanitize(clientLabel) ?? McpClientLabel.Fallback,
-                BaseRevision = timeline.Revision,
-                OwnerInstance = EditChangeSets.InstanceId,
-                CreatedAt = now,
-                Status = EditChangeSetStatus.Pending,
-                OutcomeStatus = StatusCodes.Status200OK,
-                OutcomeJson = outcomeJson,
-                UpdatedAt = now,
-                ExpiresAt = now.AddHours(24),
-            });
-            await db.SaveChangesAsync(ct);
-        }
+        if (staged == TimelineStageOutcome.Conflict)
+            return OpsFail("conflict", "CHANGE_SET_BUSY", open is null
+                ? "another write staged a change set first; re-read it and retry"
+                : "the open change set moved while this batch was staged; re-read it and retry");
 
         JsonObject answer = new()
         {
@@ -353,7 +267,7 @@ public sealed partial class McpTimelineToolFactory
             }.ToJsonString();
         }
 
-        if (!await TakeWriteSlotAsync(userId, projectId, organizationId, now, ledger: true, ct))
+        if (!await _toolStore.TakeWriteSlotAsync(userId, projectId, organizationId, McpAgent, now, ledger: true, ct))
             return RateLimited;
 
         EditTimelineEntity? tracked = await db.EditTimelines.FirstOrDefaultAsync(
@@ -390,7 +304,7 @@ public sealed partial class McpTimelineToolFactory
         }.ToJsonString();
     }
 
-    internal const string OpsKey = "mcpOps";
+    internal const string OpsKey = TimelineStagedSet.OpsKey;
 
     internal const string UndoKey = "mcpUndo";
 
@@ -424,100 +338,7 @@ public sealed partial class McpTimelineToolFactory
         }
     }
 
-    internal static List<List<JsonObject>> StagedOpsOf(string? outcomeJson)
-    {
-        List<List<JsonObject>> batches = [];
-        if (string.IsNullOrEmpty(outcomeJson)) return batches;
-        try
-        {
-            if (JsonNode.Parse(outcomeJson) is not JsonObject outcome || outcome[OpsKey] is not JsonArray arrays) return batches;
-            foreach (JsonNode? node in arrays)
-            {
-                if (node is not JsonArray batch) continue;
-                batches.Add([.. batch.Select(op => op!.AsObject())]);
-            }
-        }
-        catch (JsonException)
-        {
-        }
-
-        return batches;
-    }
+    internal static List<List<JsonObject>> StagedOpsOf(string? outcomeJson) => TimelineStagedSet.StagedOpsOf(outcomeJson);
 
     private static int StagedOpsCount(JsonArray stagedOps) => stagedOps.Sum(batch => batch?.AsArray().Count ?? 0);
-
-    private static bool TryReadOps(AIFunctionArguments arguments, out List<JsonObject>? ops, out string? error, out bool tooLarge)
-    {
-        ops = null;
-        error = null;
-        tooLarge = false;
-        if (!arguments.TryGetValue("ops", out object? raw) || raw is null)
-        {
-            error = "ops is required: an array of edit ops";
-            return false;
-        }
-
-        JsonElement element = raw switch
-        {
-            JsonElement value => value,
-            JsonNode node => JsonSerializer.SerializeToElement(node),
-            _ => JsonSerializer.SerializeToElement(raw),
-        };
-        if (Encoding.UTF8.GetByteCount(element.GetRawText()) > EditTimelinesController.MaxOpsBytes)
-        {
-            tooLarge = true;
-            return false;
-        }
-
-        if (element.ValueKind != JsonValueKind.Array)
-        {
-            error = "ops must be an array of edit ops";
-            return false;
-        }
-
-        List<JsonObject> parsed = [];
-        int index = 0;
-        foreach (JsonElement item in element.EnumerateArray())
-        {
-            if (item.ValueKind != JsonValueKind.Object)
-            {
-                error = $"ops[{index}] must be an op object";
-                return false;
-            }
-
-            parsed.Add(JsonNode.Parse(item.GetRawText())!.AsObject());
-            index++;
-        }
-
-        ops = parsed;
-        return true;
-    }
-
-    private static string OpsStale(int currentRevision, int baseRevision) => new JsonObject
-    {
-        ["ok"] = false,
-        ["error"] = "conflict",
-        ["status"] = StatusCodes.Status409Conflict,
-        ["code"] = "STALE_REVISION",
-        ["currentRevision"] = currentRevision,
-        ["baseRevision"] = baseRevision,
-        ["message"] = $"The timeline is at revision {currentRevision}, not the {baseRevision} this edit was made from. Re-read it, then retry.",
-    }.ToJsonString();
-
-    private static string OpsTooLarge(string code, string detail, string limitName, int limit) => new JsonObject
-    {
-        ["ok"] = false,
-        ["error"] = "too_large",
-        ["status"] = StatusCodes.Status413PayloadTooLarge,
-        ["code"] = code,
-        ["detail"] = Fence(detail, 300),
-        [limitName] = limit,
-    }.ToJsonString();
-
-    private static string OpsFail(string error, string code, string detail, string? path = null)
-    {
-        JsonObject answer = new() { ["ok"] = false, ["error"] = error, ["code"] = code, ["detail"] = Fence(detail, 300) };
-        if (path is not null) answer["path"] = path;
-        return answer.ToJsonString();
-    }
 }

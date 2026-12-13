@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -537,7 +538,7 @@ func TestCapabilitiesValidate(t *testing.T) {
 	if err := openSet.Validate(); err != nil {
 		t.Errorf("an unknown job type must be tolerated: %v", err)
 	}
-	if !openSet.Supports(protocol.JobVideoCompile) {
+	if !openSet.Supports(protocol.JobMediaProcess) {
 		t.Error("Supports must report an advertised type")
 	}
 	if openSet.Supports("never.advertised") {
@@ -709,5 +710,76 @@ func TestLLMChunkValidate(t *testing.T) {
 	}
 	if (protocol.LLMResponseChunkPayload{RequestID: "r", Data: "\xff"}).Validate() == nil {
 		t.Error("invalid UTF-8 accepted")
+	}
+}
+
+func TestLegacyJobTypeIsAcceptedAndNeverAdvertised(t *testing.T) {
+	// Given the pre-rename job type name
+	const legacy = "video.compile"
+
+	// When it is normalized, Then it becomes media.process and others are unchanged
+	if got := protocol.NormalizeJobType(legacy); got != protocol.JobMediaProcess {
+		t.Fatalf("NormalizeJobType(%q) = %q, want %q", legacy, got, protocol.JobMediaProcess)
+	}
+	if got := protocol.NormalizeJobType(protocol.JobVideoAnalyzeEx); got != protocol.JobVideoAnalyzeEx {
+		t.Fatalf("NormalizeJobType changed %q to %q", protocol.JobVideoAnalyzeEx, got)
+	}
+
+	// Then no advertised list carries the old name
+	for _, list := range [][]string{protocol.JobTypes(), protocol.JobTypesWithoutContainer()} {
+		for _, jt := range list {
+			if jt == legacy {
+				t.Fatalf("job type list %v advertises the legacy name", list)
+			}
+		}
+	}
+
+	// Then a runner that still advertises the old name is accepted and normalized
+	caps := protocol.Capabilities{JobTypes: []string{legacy, protocol.JobMediaProcess}}
+	if !caps.Supports(protocol.JobMediaProcess) || !caps.Supports(legacy) {
+		t.Fatal("legacy-advertising runner does not support media.process")
+	}
+	got := caps.Normalized().JobTypes
+	if len(got) != 1 || got[0] != protocol.JobMediaProcess {
+		t.Fatalf("Normalized().JobTypes = %v, want [media.process]", got)
+	}
+}
+
+func TestMediaJobNameFollowsWhatTheRunnerAdvertised(t *testing.T) {
+	cases := []struct {
+		name         string
+		advertised   []string
+		wantLegacy   bool
+		wantWireName string
+		wantListed   []string
+	}{
+		{"new runner", []string{protocol.JobMediaProcess}, false, "media.process", []string{"media.process", "video.compile"}},
+		{"old runner", []string{"video.compile"}, true, "video.compile", []string{"media.process", "video.compile"}},
+		{"runner advertising both", []string{"video.compile", protocol.JobMediaProcess}, false, "media.process", []string{"media.process", "video.compile"}},
+		{"runner without media", []string{protocol.JobVideoAnalyzeEx}, false, "media.process", []string{"video.analyze.extract"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			caps := protocol.Capabilities{JobTypes: tc.advertised}
+			if got := caps.AdvertisesLegacyMediaProcess(); got != tc.wantLegacy {
+				t.Fatalf("AdvertisesLegacyMediaProcess = %v, want %v", got, tc.wantLegacy)
+			}
+			for _, engineName := range []string{"media.process", "video.compile"} {
+				if got := protocol.WireJobType(engineName, caps.AdvertisesLegacyMediaProcess()); got != tc.wantWireName {
+					t.Errorf("WireJobType(%q) = %q, want %q", engineName, got, tc.wantWireName)
+				}
+			}
+			if got := caps.ListedJobTypes(); !reflect.DeepEqual(got, tc.wantListed) {
+				t.Errorf("ListedJobTypes = %v, want %v", got, tc.wantListed)
+			}
+		})
+	}
+}
+
+func TestOtherJobTypesAreNeverRenamedOnTheWire(t *testing.T) {
+	for _, jt := range []string{protocol.JobRemotionWorkspace, protocol.JobVideoAnalyzeEx} {
+		if got := protocol.WireJobType(jt, true); got != jt {
+			t.Errorf("WireJobType(%q, legacy) = %q", jt, got)
+		}
 	}
 }

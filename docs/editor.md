@@ -212,10 +212,10 @@ Segmentation never sends a sideways or an over-size clip to the vendor. When the
 
 | Piece | Location |
 |---|---|
-| Authoritative contract | `inference/src/ReelBolt.Shared/Editing/EditTimeline.schema.json` |
-| C# document records | `ReelBolt.Shared/Editing/` (`EditTimeline.cs`, `Item.cs`, `Keyframed.cs`, `Provenance.cs`) |
-| Validator (server trust boundary) | `ReelBolt.Shared/Editing/EditTimelineValidator.cs` |
-| v1 manifest → v2 document seeder | `ReelBolt.Shared/Editing/EditTimelineSeeder.cs` |
+| Authoritative contract | `inference/src/ReelBolt.Engine.Core/Editing/EditTimeline.schema.json` |
+| C# document records | `ReelBolt.Engine.Core/Editing/` (`EditTimeline.cs`, `Item.cs`, `Keyframed.cs`, `Provenance.cs`) |
+| Validator (server trust boundary) | `ReelBolt.Engine.Core/Editing/EditTimelineValidator.cs` |
+| v1 manifest → v2 document seeder | `ReelBolt.Engine.Core/Editing/EditTimelineSeeder.cs` |
 | REST surface | `ReelBolt.Inference.Api/Controllers/EditTimelinesController.cs` |
 | TypeScript mirror + edit engine | `web/lib/editing/` (`types.ts`, `time.ts`, `engine/`) |
 | Editor store, transport, selection, markers, edit index, sync client, preview compositor | `web/lib/editing/{store,transport,selection,markers,edit-index,sync,preview}/` |
@@ -2045,7 +2045,7 @@ read-only in the engine — see
 | `media_derivatives` | `MediaDerivative` | Index of derived media artifacts (proxy / filmstrip / waveform peaks / keyframe index) in the object store. **Written by the WorkflowEngine**, which makes it the one table listed here that is not read-only engine-side; its identity is the single `cache_key` column. See [the media section](#media-the-pool-the-bins-and-the-derivative-pipeline-p2). |
 
 `EditTimelineEntity` is deliberately named `...Entity` rather than `EditTimeline`: the *document*
-type lives in `ReelBolt.Shared/Editing` and is what `DocumentJson` serializes, while the row
+type lives in `ReelBolt.Engine.Core/Editing` and is what `DocumentJson` serializes, while the row
 carries the relational columns (project, revision, seed step result) the API queries without
 deserializing the document. `Revision` is an EF Core **concurrency token** on the Inference API's
 own mapping (the engine's read-only mapping does not mark it) — that is what makes the race path in
@@ -3658,7 +3658,7 @@ The render (`Services/Video/TimelineRender/`):
    `-t` (never `-shortest`, so a short stream cannot trim the other), to the preset (`Hd1080p16x9`, `Uhd4k16x9`,
    `Vertical9x16`, `Square1x1`, `Portrait4x5`, `Master` = the timeline's own geometry at CRF 14/slow,
    `AudioOnly` = AAC in `.m4a`), refined only by the allowlisted `Encode` fields (even dimensions
-   16..7680×4320, codec `H264`/`H265`, CRF 0..51, speed `Fast`/`Medium`/`Slow` → x264 presets, audio
+   16..7680×4320, codec `H264`/`H265`/`Vp9` (`Vp9` is `libvpx-vp9` in the `.mp4`, speed mapped to `-cpu-used`), CRF 0..51, speed `Fast`/`Medium`/`Slow` → x264 presets, audio
    64..320 kbps).
 
 Output JSON: `status`, `revision`, `preset`, `width`/`height`/`fps`, the frame range, `regions
@@ -4181,7 +4181,7 @@ every media clip in the document shows one file; a source whose window was trimm
 | `GET` | `/api/v1/projects/{projectId}/edit-timelines/{id}/handoff?format=otio\|edl\|fcpxml&media=zip\|manifest&track=&includeAudio=&roles=` | View | The hand-off package (R12.2), a streamed ZIP. See [Hand-off package](#hand-off-package-wave-4-t-001-r122--r123). |
 | `POST` | `/api/v1/projects/{projectId}/edit-timelines/import` | Edit | `{ name?, otio }` — the OTIO timeline as a JSON object. `201` with a new revision-1 timeline (and its snapshot); `400 EditTimelineImportRefusedResponse { message, errors, unresolvedUrls }` when the file is not an OTIO timeline or names media this project does not hold; `400` with the validator's violations when the imported document fails `EditTimelineValidator`. Body ceiling = the document ceiling + 64 KiB. |
 
-`ReelBolt.Shared/Editing/Interchange/TimelineInterchange.cs` holds the four writers and the one
+`ReelBolt.Engine.Core/Editing/Interchange/TimelineInterchange.cs` holds the four writers and the one
 reader, all pure:
 
 - **OTIO** (`Timeline.1 → Stack.1 → Track.1 → Gap.1 | Clip.1 | Transition.1`). Media are
@@ -5588,6 +5588,14 @@ calls.
 - Tests: `proxy.test.ts`, `components/review-guest/__tests__`, `components/editor/review/__tests__/share-for-review.test.tsx`, `lib/editing/review/__tests__/guest-links.test.ts`; e2e `e2e/tests/editor-v2/11-review/guest-link.spec.ts` (needs the real stack).
 - User guide: `docs/user-guide/editor/share-for-review.md`.
 
+## WebKit decoded frames (webkit-green)
+
+On WebKit engines (measured on WebKitGTK 2.52 and Playwright WebKit; macOS Safari is not measured) a `VideoFrame` from `VideoDecoder` is not a picture of its own. It shares the decoder's buffer pool. `flush()`, `reset()` and `close()` of that decoder empty every frame still alive (clones too), and the last 3 to 7 frames of a stream come out of `flush()` already empty. An emptied frame is Y=0, U=V=0, which draws as solid green: at the start of playback, at a cut and after the last clip.
+
+`webkit-decoder-guard.ts` registers a decoder with mediabunny on a WebKit engine only (`webkit-engine.ts`, after `canDecode()`): it copies each decoded frame into plain memory with `copyTo`, and in place of `flush()` it feeds the stream's last packet again with later timestamps until every real packet has produced its frame, drops what the padding produced, then resets. A copy through a canvas or an `ImageBitmap` is not enough: those are pooled across workers and clips swapped pictures. Other engines are unchanged.
+
+Regression test: `e2e/tests/gl-compositor/webkit-green.spec.ts` (project `webkit-gl`, `node e2e/node_modules/@playwright/test/cli.js test -c e2e/playwright.gl-compositor.config.ts --project=webkit-gl`). It fails without the guard (about 8 green tail frames; green while playing).
+
 ## Preview 3 s (Wave 4, R10.4)
 
 A blur, key, qualifier or corner pin is render-only, so the viewer can only approximate it. "Preview 3 s" renders three seconds around the playhead through the real render path (the hidden one-step `TimelineRender` workflow), without a delivery render and without touching the document or the project files. The viewer button and overlay (b) are built on this contract.
@@ -6356,6 +6364,19 @@ Cards ignore it. Documents without the field render and hash as before; schemaVe
 validator (C# and the TS engine) refuses a value outside 0..0.15 with its path; the contract corpus has an accepted and a
 refused fixture.
 
+## Overlay box: a graphic placed in the compile's exact rectangle
+
+A media clip's `overlay` may carry `box`, `{x, y, width, height}`, each a fraction of the canvas (`x` and `y` the top-left
+corner in [0, 1], `width` and `height` in (0, 1], the rectangle inside the canvas). Set, the render scales the clip's own
+picture straight into that rectangle, with its alpha, and pins it at the corner; `anchor`, `size`, `safeMargin` and the
+clip `border` are not used. The run timeline writes it for a rendered graphic, from the rectangle VideoCompile's overlay
+stage computed for that placement (the band fit, or the full canvas for an output-canvas graphic), so the clip lands where
+the compile drew it. A WebM that carries alpha is decoded with the VP9 decoder that keeps the alpha plane. Documents without
+the field render and hash as before; schemaVersion stays 2 and no op is added. The validator (C# and the TS engine) refuses a
+value outside the ranges, or a rectangle that runs past the canvas, with its path; the contract corpus has two accepted
+fixtures (a box, a null box) and two refused ones (past the right edge, no height). The preview does not compose overlays,
+as before.
+
 Card audio: a card that mutes the film's sound (the compile's `MediaOverlayCardAudioDefault` or the card's own choice)
 puts every program audio track's fader at the render's mute floor, 60 dB under its level (a gain of 0.001), across the
 card's window with a 50 ms edge each side, and merges the windows of cards that overlap or touch. The compile's mute is exact
@@ -6380,8 +6401,8 @@ renders; voiceovers already made stay in your project. A new render that needs a
 encoding, and so is one whose line file is no longer there. A recipe whose branches each end in a film (languages) gets one render of the run timeline directly after each compile, so each branch reaches its own render.
 Two more recipes have branches the new engine can make next to branches it cannot yet, and are judged on the branches the run's own inputs reach (the chosen options with their defaults), never on the whole recipe:
 
-- Edit my video: refused at start in both modes with `RENDER_SETTING_UNAVAILABLE` naming the Full compile settings (colour grade, motion effects, cut on events, generated clips), because its review loop can rerun the Full compile whichever mode is chosen. Both compiles still have their render in the edition.
-- Effects on a clip: the blur, follow and screen branches each have their own render after their compile, and each is refused at start with `RENDER_SETTING_UNAVAILABLE`: blur names "hiding or changing an object in the picture" (the compile's own write to the run timeline does not place its region effects yet, so a render would leave the blur out), follow names "following the subject", screen names "screen inserts".
+- Edit my video: both compiles keep their render in the edition; their settings are carried by it.
+- Effects on a clip: the blur, follow and screen branches each have their own render after their compile, and each carries its compile's settings.
 
 A refusal happens before any credit is held and before any step runs; with the switch off both recipes run exactly as before.
 On a run of the new engine the Voiceover step writes each line's voice (`voiceProject`: the project voice it was spoken in, or `library`) into its output and into the
@@ -6415,7 +6436,7 @@ the word; the browser preview plays stereo and lists a non-stereo layout as appl
 
 Each clip is delayed on every channel of the layout, not only the front pair. A kept plan that cannot be read back whole (a music level
 outside -60 to +12 dB, a seam longer than 10 s, an unknown layout word, a seam that is not understood) refuses the film by
-`RENDER_PART_UNSUPPORTED` (refunded, not retried) with a plain sentence; a compile output whose drop report cannot be read is refused the
+`RENDER_PART_UNPLACEABLE` (refunded, not retried) with a plain sentence; a compile output whose drop report cannot be read is refused the
 same way.
 
 Known differences from the compile, measured with real ffmpeg on generated sources: the integrated loudness agrees within 0.2 LU for every
@@ -6444,7 +6465,7 @@ The program's stretches are laid from the compile's own resolved spans, which a 
 source, frame-snapped source range, program position and what each became, today only `footage`). One clip is laid for each resolved span, so a
 stretch the compile joined (coalesced keeps) or split has its own clip and every seam lands on the edge of two adjacent clips; the same spans are
 read back for every later fold of the run. Titles, graphics, events and captions still anchor to the edit's own ids, which map through the clips. A
-resolved span of any other kind is refused by name (`RENDER_PART_UNSUPPORTED`, refunded, not retried), never drawn as a plain cut; the generated,
+resolved span of any other kind is refused by name (`RENDER_PART_UNPLACEABLE`, refunded, not retried), never drawn as a plain cut; the generated,
 seam bridge, cold open and end card kinds come with the generated-clips slice, and a run that uses generated clips is refused at its start until then.
 
 ## Anchors and unplaced items in the editor
@@ -6485,3 +6506,16 @@ Inside the editor, an object is hidden with a **blur**, a **pixelate** or a mask
 **Overlays.** A media overlay (a card or a picture-in-picture) is composed only in the render: the viewer shows it approximately or marks the clip render-required, and the export is the authority. Place over creates the overlay clip on the first free track above, and flipping an overlay to picture-in-picture is one undo.
 
 **Output fit.** The Settings panel's **Aspect policy** is `fit` (letterbox), `fill` (crop) or `stretch`, written by one undoable change; the compositor previews the new size and the render is the authority. A per-source fit stays a workflow setting and is not a document field.
+
+## Local build of the editor
+
+The timeline editor can be built as a static export for the local app, which loads it from the local engine over `http://127.0.0.1`.
+
+- Build: `npm run build:local-editor` in `web/`. `EDITOR_TARGET=local` is the build-time switch and the only supported value; any other value is refused with `EDITOR_TARGET_UNSUPPORTED`. The script copies `web/` to a staging directory (`.local-editor-stage/`, ignored), overlays the local layout, the one route and `next.config.mjs` from `web/local-editor/`, runs `next build` with `output: 'export'`, and writes `web/.local-editor-out/`. The hosted tree and `next.config.ts` are not changed.
+- Route: `/app/editor/local/?project=<id>&timeline=<id>`, a thin wrapper over the hosted timeline page. The layout has a fixed `en` locale and reads no cookies or headers.
+- Capabilities: the page reads `GET /api/v1/local/capabilities` (`{engine, features: {id: {available, reason?}}}`) before it renders the editor. A missing endpoint or a malformed answer shows the error `LOCAL_CAPABILITIES_UNAVAILABLE` with a retry; there are no silent defaults. Features: `ai-helpers` (helpers panel), `billing`, `avatars`, `object-effects`, `objects`, `anchors`, `hub-links` (back arrow and "all timelines"). An unavailable feature is hidden or replaced by its reason ("Needs ReelBolt cloud or your own keys" when the engine gives none); the cloud-only requests are not sent.
+- Gated in the local build: the review-page link (all three header forms) and the AI tools launcher (desktop header, phone sheet and the simple-shell button) are hidden when `hub-links` or `ai-helpers` is unavailable. The overlay drift check compares every line except the exact gate wrappers, the `useCapabilityOn('x') && ` operand and blocks marked `// local-target:begin replaces=<n>` ... `// local-target:end` (n is the number of hosted lines the block stands for); it reports the overlay file and line. The staged copy leaves out `.env*`, `.npmrc`, `.netrc`, `.pem` and `.key` files and is removed even when the build fails.
+- Marked blocks in an overlay (`// local-target:begin replaces=<n> hash=<12 hex>`) must replace at least one hosted line: `replaces=0` is reported as drift, not accepted.
+- Contract: [`design/local-editor-contract.md`](design/local-editor-contract.md) lists every route the page calls, the token cookie it relies on, the capability ids and the static serving rules. `web/lib/editing/local/__fixtures__/contract/` and `web/scripts/local-contract-stub.mjs` are a runnable copy (`node scripts/local-contract-stub.mjs --ui .local-editor-out --caps available`), checked against the editor's types by `contract-fixtures.test.ts`.
+- Limits: no sign-in, no cloud pages, English only, Windows (WebView2) not yet verified.
+- CI builds it in the `web` job and checks that the build leaves the working tree unchanged.

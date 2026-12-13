@@ -252,7 +252,7 @@ func JobTitle(jobType string) string {
 	switch jobType {
 	case protocol.JobRemotionWorkspace:
 		return "Rendering a video"
-	case protocol.JobVideoCompile:
+	case protocol.JobMediaProcess:
 		return "Putting the video together"
 	case protocol.JobVideoAnalyzeEx:
 		return "Analyzing footage"

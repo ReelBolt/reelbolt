@@ -20,7 +20,7 @@ using Xunit;
 namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
-/// Security ENG-3: a customer's media reaches ffmpeg/ffprobe in VideoAnalyze, VideoCompile and
+/// Security ENG-3: a customer's media reaches ffmpeg/ffprobe in VideoAnalyze, the render plan and
 /// TimelineRender. Every such input must carry <c>-protocol_whitelist file</c> and the demuxer
 /// whitelist, and the staged copy must not keep a playlist extension, so an uploaded HLS playlist or
 /// concat list cannot pull another local file into the customer's output.
@@ -204,7 +204,7 @@ public class UserMediaInputHardeningTests : IDisposable
     // ---------------------------------------------------------------------------------------------
 
     private FfmpegVideoToolRunner Runner() =>
-        new(Options.Create(new VideoEditingOptions()), NullLogger<FfmpegVideoToolRunner>.Instance);
+        new(new VideoEditingOptions(), NullLogger<FfmpegVideoToolRunner>.Instance);
 
     /// <summary>Another tenant's media in another directory, and a playlist whose one segment names it by absolute path.</summary>
     private async Task<string> WritePlaylistAsync(FfmpegVideoToolRunner runner, string name)
@@ -230,7 +230,7 @@ public class UserMediaInputHardeningTests : IDisposable
     {
         FfmpegVideoToolRunner runner = Runner();
         string playlist = await WritePlaylistAsync(runner, "upload.m3u8");
-        FfprobeMediaProbe probe = new(runner, Options.Create(new VideoEditingOptions()), NullLogger<FfprobeMediaProbe>.Instance);
+        FfprobeMediaProbe probe = new(runner, new VideoEditingOptions(), NullLogger<FfprobeMediaProbe>.Instance);
 
         // The wave-1 shape: with the protocol whitelist alone ffprobe reads the playlist as HLS.
         VideoToolResult before = await runner.RunFfprobeAsync(
@@ -276,7 +276,7 @@ public class UserMediaInputHardeningTests : IDisposable
     public async Task The_whitelist_still_admits_the_media_and_pictures_these_steps_read()
     {
         FfmpegVideoToolRunner runner = Runner();
-        FfprobeMediaProbe probe = new(runner, Options.Create(new VideoEditingOptions()), NullLogger<FfprobeMediaProbe>.Instance);
+        FfprobeMediaProbe probe = new(runner, new VideoEditingOptions(), NullLogger<FfprobeMediaProbe>.Instance);
         (string Name, string[] Encode)[] fixtures =
         [
             ("v.mp4", ["-f", "lavfi", "-i", "testsrc2=s=64x64:r=10:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p"]),

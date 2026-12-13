@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ReelBolt.Engine.Local\ReelBolt.Engine.Local.csproj" />
+    <ProjectReference Include="..\ReelBolt.WorkflowEngine\ReelBolt.WorkflowEngine.csproj" />
+  </ItemGroup>
+
+</Project>

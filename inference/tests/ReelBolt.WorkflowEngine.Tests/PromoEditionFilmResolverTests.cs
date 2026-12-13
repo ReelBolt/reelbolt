@@ -23,7 +23,7 @@ public class PromoEditionFilmResolverTests
 
     private static Shape Build(string editionKey)
     {
-        WorkflowTemplateDefinition edition = WorkflowTemplateCatalog.GetEditionByKey(editionKey)!;
+        WorkflowTemplateDefinition edition = WorkflowTemplateCatalog.GetByKey(editionKey)!;
         List<WorkflowStep> steps = edition.Steps.Select((s, i) => new WorkflowStep
         {
             Id = Guid.NewGuid(),
@@ -58,17 +58,17 @@ public class PromoEditionFilmResolverTests
 
     public static TheoryData<string> AllPromoKeys() => new()
     {
-        TimelineRenderEditions.PromoKey,
-        TimelineRenderEditions.QuickWinPromoKey,
-        TimelineRenderEditions.QuickWinPromoDsKey,
-        TimelineRenderEditions.QuickWinPromoPlatesKey,
-        TimelineRenderEditions.QuickWinPromoPlatesDsKey
+        "lean-context-promo",
+        WorkflowTemplateCatalog.StarterTemplateKey,
+        WorkflowTemplateCatalog.QuickWinPromoDsTemplateKey,
+        "quick-win-promo-plates",
+        WorkflowTemplateCatalog.QuickWinPromoPlatesDsTemplateKey
     };
 
     public static TheoryData<string> PlatesKeys() => new()
     {
-        TimelineRenderEditions.QuickWinPromoPlatesKey,
-        TimelineRenderEditions.QuickWinPromoPlatesDsKey
+        "quick-win-promo-plates",
+        WorkflowTemplateCatalog.QuickWinPromoPlatesDsTemplateKey
     };
 
     [Theory]

@@ -40,7 +40,7 @@ public class TimelineRenderSeamMarkerTests
     [FfmpegToolsFact]
     public void Golden_parity_renders_through_the_real_TimelineRender_step_executor()
     {
-        Type? executor = typeof(FfmpegVideoToolRunner).Assembly.GetType(
+        Type? executor = typeof(ReelBolt.WorkflowEngine.WorkflowEngineServiceCollectionExtensions).Assembly.GetType(
             "ReelBolt.WorkflowEngine.Execution.StepExecutors.TimelineRenderStepExecutor");
         executor.Should().NotBeNull("P4-M1 landed the production executor");
 
@@ -68,8 +68,8 @@ public class TimelineRenderSeamMarkerTests
         typeof(SpikeTimelineRenderSeam).Namespace.Should().Be("ReelBolt.WorkflowEngine.Tests");
 
         // And nothing in the production assemblies implements it.
-        typeof(FfmpegVideoToolRunner).Assembly
-            .GetTypes()
+        new[] { typeof(FfmpegVideoToolRunner).Assembly, typeof(ReelBolt.WorkflowEngine.WorkflowEngineServiceCollectionExtensions).Assembly }
+            .SelectMany(assembly => assembly.GetTypes())
             .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(ITimelineRenderSeam).IsAssignableFrom(t))
             .Should().BeEmpty("the seam is test-only by design; P4-Q1 adds the adapter here, not in production");
     }

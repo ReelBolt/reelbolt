@@ -163,7 +163,7 @@ public sealed class PublicRunsTests : IDisposable
     }
 
     private PublicRunStartService NewStart(InferenceApiDbContext db, ICurrentUser? user = null, IApiKeyContext? keyContext = null,
-        IAssistantExecutionGuard? guard = null, OrganizationEntitlementSet? entitlements = null, WorkflowLintGate? lintGate = null, bool? newEngine = null)
+        IAssistantExecutionGuard? guard = null, OrganizationEntitlementSet? entitlements = null, WorkflowLintGate? lintGate = null)
     {
         user ??= new ApiKeyTestSupport.FakeUser(_org, OrganizationRole.Member, _serviceUser);
         PlanGateService gate = new(db, Fixed(entitlements ?? Pro));
@@ -175,7 +175,7 @@ public sealed class PublicRunsTests : IDisposable
         WorkflowExecutionService execution = new(db, _publish.Object, NullLogger<WorkflowExecutionService>.Instance, gate);
         return new PublicRunStartService(
             db, user, new ProjectAccessService(db, user, keyContext), execution,
-            guard ?? new AssistantExecutionGuard(db, Config()), gate, estimator, lintGate: lintGate, newEngineEnabled: newEngine);
+            guard ?? new AssistantExecutionGuard(db, Config()), gate, estimator, lintGate: lintGate);
     }
 
     private RunsController NewController(InferenceApiDbContext db, PublicRunStartService? start = null, Guid[]? projects = null, int maxQueued = 20)
@@ -367,10 +367,9 @@ public sealed class PublicRunsTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Start_on_the_new_engine_refuses_an_open_compile_setting_by_name_before_any_row_or_hold(bool refused)
+    public async Task Start_on_the_new_engine_refuses_a_codec_outside_the_compiles_set_by_name_before_any_row_or_hold(bool refused)
     {
-        OpenSettingExamples.Example example = refused ? OpenSettingExamples.Refused() : OpenSettingExamples.AtParity();
-        string compileConfig = example.ConfigJson;
+        string compileConfig = refused ? """{"audioCodec":"opus"}""" : """{"audioCodec":"libmp3lame"}""";
         string key = NewEngine.CoveredKeys.First();
         using (InferenceApiDbContext seed = NewDb())
         {
@@ -380,7 +379,7 @@ public sealed class PublicRunsTests : IDisposable
             seed.WorkflowSteps.RemoveRange(stored.Steps);
             seed.SaveChanges();
             int order = 1;
-            foreach (WorkflowTemplateStepDefinition t in WorkflowTemplateCatalog.GetByKey(key)!.Steps)
+            foreach (WorkflowTemplateStepDefinition t in RecipeSteps.LegacyByKey(key)!.Steps)
             {
                 seed.WorkflowSteps.Add(new WorkflowStep
                 {
@@ -390,7 +389,7 @@ public sealed class PublicRunsTests : IDisposable
                     StepType = t.StepType,
                     AgentDefinitionId = agent,
                     Label = t.Label,
-                    VideoCompileConfigJson = t.StepType == StepType.VideoCompile ? compileConfig : t.VideoCompileConfigJson
+                    PlanConfigJson = t.StepType == StepType.VideoCompile ? compileConfig : t.PlanConfigJson
                 });
             }
 
@@ -398,7 +397,7 @@ public sealed class PublicRunsTests : IDisposable
         }
 
         using InferenceApiDbContext db = NewDb();
-        RunStartOutcome outcome = await NewStart(db, newEngine: true).StartAsync(_project, _workflow, null, _key, null, null, default);
+        RunStartOutcome outcome = await NewStart(db).StartAsync(_project, _workflow, null, _key, null, null, default);
 
         if (!refused)
         {
@@ -409,7 +408,7 @@ public sealed class PublicRunsTests : IDisposable
         ObjectResult refusal = outcome.Refusal.Should().BeAssignableTo<ObjectResult>().Subject;
         refusal.StatusCode.Should().Be(400);
         string text = System.Text.Json.JsonSerializer.Serialize(refusal.Value);
-        text.Should().Contain(NewEngine.OffCode).And.Contain(example.Label);
+        text.Should().Contain(ReelBolt.Shared.Workflows.Apps.TimelineEncodeCarry.CodecNotAllowedCode).And.Contain("audio codec");
         Count(d => d.WorkflowExecutions).Should().Be(0);
         Count(d => d.RunRateEvents).Should().Be(0);
         Count(d => d.CreditLedgerEntries).Should().Be(0, "a refusal at the engine check holds no credits");

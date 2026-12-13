@@ -85,7 +85,7 @@ public class WorkflowTemplateTestimonialReelRoundTripTests
         WorkflowStep review = ordered[^1];
         review.StepType.Should().Be(StepType.ReviewLoop);
         review.LoopTargetStepOrder.Should().Be(2, "the review goes back to the story editor by explicit order");
-        JsonElement compile = Json(ordered[^2].VideoCompileConfigJson);
+        JsonElement compile = Json(ordered.Last(s => ReelBolt.Shared.Workflows.RunTimeline.RenderPlanStep.Is(s)).PlanConfigJson);
         compile.GetProperty("decision").GetProperty("stepOrder").GetInt32().Should().Be(2);
         compile.GetProperty("analysisStepOrder").GetInt32().Should().Be(1);
         review.MaxIterations.Should().Be(3);

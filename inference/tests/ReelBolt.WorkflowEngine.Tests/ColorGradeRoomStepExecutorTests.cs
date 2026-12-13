@@ -167,7 +167,6 @@ public class ColorGradeRoomStepExecutorTests
 
         result.Status.Should().Be(StepStatus.Failed);
         ErrorCode(result).Should().Be("VIEW_UNRESOLVED", "the guard is gone and the genuine missing-view refusal still fires");
-        result.UserMessage.Should().NotBe(NewEngine.RefusalMessage(StepType.ColorGradeRoom));
         chatClients.VerifyNoOtherCalls();
     }
 

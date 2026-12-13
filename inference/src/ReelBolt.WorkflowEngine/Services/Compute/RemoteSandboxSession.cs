@@ -1316,7 +1316,7 @@ public sealed class RemoteSandboxSession : ISandboxSession
 
     /// <summary>
     /// Give the execution's ONE runner-session slot back WITHOUT ending the workspace, so another unit
-    /// of the same execution - a runner-backed <c>VideoAnalyze</c>/<c>VideoCompile</c> step - can open
+    /// of the same execution - a runner-backed <c>VideoAnalyze</c>/render plan step - can open
     /// its own session.
     ///
     /// <para>

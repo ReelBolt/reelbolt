@@ -22,7 +22,7 @@ namespace ReelBolt.WorkflowEngine.Tests.Video.Parity;
 
 /// <summary>
 /// The compile's resolved dynamics (a speed, a one-frame strobe, the safe-area pad) into the run timeline. The carried data is
-/// the compile's own: a <see cref="VideoCompileStepExecutor.ResolvedSpan"/> built the way the compile builds it, the anchors
+/// the compile's own: a <see cref="ResolvedSpan"/> built the way the compile builds it, the anchors
 /// it writes, and the cut family's keep-spans action. The fold lays the compile's speed as the clip's playback rate, each
 /// strobe as a one-frame flash generator at the span's own program frame, and the safe-area pad as the clip's uniform scale.
 /// </summary>
@@ -47,12 +47,12 @@ public class DynamicsCarryTests
         return anchors;
     }
 
-    private static VideoCompileStepExecutor.ResolvedSpan Span(double speed = 1.0, IReadOnlyList<(int Frame, string Color)>? flashes = null) =>
+    private static ResolvedSpan Span(double speed = 1.0, IReadOnlyList<(int Frame, string Color)>? flashes = null) =>
         new(0, 2, 0, 2, 0, 2 * Fps, 0, ["s1"], speed, flashes);
 
     private static IReadOnlyList<AnchorResolvedSpan> Carried(
-        VideoCompileStepExecutor.ResolvedSpan span, Func<VideoCompileStepExecutor.ResolvedSpan, double?>? pad = null) =>
-        VideoCompileStepExecutor.BuildResolvedSpans([span], OutputTimeline.Build([span], []), pad);
+        ResolvedSpan span, Func<ResolvedSpan, double?>? pad = null) =>
+        RunTimelinePlanner.BuildResolvedSpans([span], OutputTimeline.Build([span], []), pad);
 
     private static TimelineAction Keep(AnchorResolvedSpan span) =>
         new(TimelineActionKind.KeepSpans, TimelineActionKinds.DefaultLane(TimelineActionKind.KeepSpans) ?? TimelineLane.Notes,
@@ -64,7 +64,7 @@ public class DynamicsCarryTests
     [Fact]
     public void A_dynamics_speed_becomes_the_clips_playback_rate_and_its_output_length()
     {
-        VideoCompileStepExecutor.ResolvedSpan span = Span(speed: 2.0);
+        ResolvedSpan span = Span(speed: 2.0);
         AnchorResolvedSpan carried = Carried(span).Single();
         carried.Speed.Should().Be(2.0);
 
@@ -89,7 +89,7 @@ public class DynamicsCarryTests
     [Fact]
     public void Each_dynamics_strobe_is_a_one_frame_flash_generator_at_the_spans_own_frame()
     {
-        VideoCompileStepExecutor.ResolvedSpan span = Span(flashes: [(5, "white"), (17, "black")]);
+        ResolvedSpan span = Span(flashes: [(5, "white"), (17, "black")]);
         AnchorResolvedSpan carried = Carried(span).Single();
         carried.Flashes.Should().BeEquivalentTo([new AnchorSpanFlash(5, AnchorSpanFlash.White), new AnchorSpanFlash(17, AnchorSpanFlash.Black)]);
 
@@ -107,7 +107,7 @@ public class DynamicsCarryTests
     [Fact]
     public void A_strobe_after_a_speed_sits_on_the_program_frame_it_flashes()
     {
-        VideoCompileStepExecutor.ResolvedSpan span = Span(speed: 2.0, flashes: [(3, "white")]);
+        ResolvedSpan span = Span(speed: 2.0, flashes: [(3, "white")]);
         AnchorResolvedSpan carried = Carried(span).Single();
 
         TimelineFoldResult folded = ShadowTimelineTests.Fold(AnchorsWith([carried]), Keep(carried));
@@ -143,7 +143,7 @@ public class DynamicsCarryTests
     [Fact]
     public void A_dynamics_whip_becomes_the_clips_own_whip_value_without_moving_the_cut()
     {
-        VideoCompileStepExecutor.ResolvedSpan span = Span() with { WhipOutFrames = 5, WhipInFrames = 5, WhipWord = "WhipLeft" };
+        ResolvedSpan span = Span() with { WhipOutFrames = 5, WhipInFrames = 5, WhipWord = "WhipLeft" };
         AnchorResolvedSpan carried = Carried(span).Single();
         carried.Whips.Should().BeEquivalentTo([
             new AnchorSpanWhip(AnchorSpanWhip.SideOut, 5, 0.1, 0.5, 14, AnchorSpanWhip.EasingLinear),
@@ -163,7 +163,7 @@ public class DynamicsCarryTests
     [Fact]
     public void A_whip_right_slides_the_other_way_and_a_span_without_a_whip_holds_none()
     {
-        VideoCompileStepExecutor.ResolvedSpan right = Span() with { WhipOutFrames = 4, WhipWord = "WhipRight" };
+        ResolvedSpan right = Span() with { WhipOutFrames = 4, WhipWord = "WhipRight" };
         Carried(right).Single().Whips.Should().BeEquivalentTo([
             new AnchorSpanWhip(AnchorSpanWhip.SideOut, 4, -0.125, -0.5, 14, AnchorSpanWhip.EasingLinear)]);
         Carried(Span()).Single().Whips.Should().BeNull();
@@ -242,22 +242,11 @@ public class DynamicsCarryTests
         RunTimelineResolvedSpans.Read($"{{\"resolvedSpans\":{badPad}}}").Should().BeNull();
     }
 
-    [Fact]
-    public async Task With_the_shadow_off_a_compile_writes_no_carried_dynamics_members()
-    {
-        VideoAnalysisArtifact artifact = Artifact();
-        ReelCompileFixture fixture = new(artifact) { TimelineWriter = new VideoCompileMediaOverlayShadowTests.FoldingWriter(new ShadowAnchorsRegistry()) };
-
-        StepExecutionResult result = await fixture.RunAsync(ReelCompileFixture.DecisionJson("s1"));
-
-        result.Status.Should().Be(ReelBolt.Shared.Data.Models.StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
-        result.Output.Should().NotContain("resolvedSpans").And.NotContain("safePadScale").And.NotContain("whips");
-    }
 
     [Fact]
     public void A_strobe_off_the_spans_own_frames_is_left_out_rather_than_moved()
     {
-        VideoCompileStepExecutor.ResolvedSpan span = Span() with
+        ResolvedSpan span = Span() with
         {
             Flashes = [(2 * Fps, "white")]
         };
@@ -268,6 +257,7 @@ public class DynamicsCarryTests
         folded.Dropped.Should().BeEmpty();
         folded.Document.Tracks.SelectMany(t => t.Items).OfType<GeneratorClip>().Should().BeEmpty();
     }
+
 }
 
 internal static class ReelPlannerAccess

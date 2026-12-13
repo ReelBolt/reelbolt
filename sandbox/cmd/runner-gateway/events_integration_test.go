@@ -37,7 +37,7 @@ func TestRevocationConsumerDropsARevokedDevice(t *testing.T) {
 	r := qg.newQueueRunner(t, testOrgA)
 	view := qg.createJob(t, map[string]any{
 		"orgId": testOrgA, "executionId": testExecA,
-		"jobType": protocol.JobVideoCompile, "target": targetOrgRunner,
+		"jobType": protocol.JobMediaProcess, "target": targetOrgRunner,
 	})
 	ws, _ := qg.handshake(t, r)
 	send(t, ws, mustEnvelope(t, protocol.TypeReady, protocol.ReadyPayload{FreeSlots: 1}))

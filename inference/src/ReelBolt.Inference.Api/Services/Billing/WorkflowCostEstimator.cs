@@ -9,6 +9,7 @@ using ReelBolt.Shared.Styles;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.ChangeRequests;
 using ReelBolt.Shared.Workflows.Review;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.Inference.Api.Services.Billing;
 
@@ -877,14 +878,14 @@ public sealed class WorkflowCostEstimator(
     /// <para>
     /// <paramref name="outputResolution"/> (short side; null = Auto) is the run's chosen output resolution.
     /// The holds are the shared plan's FINAL holds at that resolution (<see cref="RunCreditHolds"/>, which
-    /// also flags the steps that render the output: VideoCompile, TimelineRender, Revise and an Agent
+    /// also flags the steps that render the output: the render plan step, TimelineRender, Revise and an Agent
     /// granted <c>SandboxRender</c>): a render step's reference hold (its Auto/1080p history, else the cold
     /// plan, priced at the 1080p reference, see <see cref="ProfilePriceTable"/>) times
     /// <see cref="OutputResolution.PixelFactor"/> above 1, raised (never lowered) to the p90 of its own
     /// history at that resolution, never shrunk below the reference — exactly what the engine reserves.
     /// On the display, a render step at a non-reference resolution with enough history of its own at that
     /// resolution shows that history unscaled; otherwise its reference history (else its profile) is scaled:
-    /// VideoCompile and TimelineRender move their whole distribution with the factor, a rendering Agent or
+    /// The render plan step and TimelineRender move their whole distribution with the factor, a rendering Agent or
     /// Revise step only its top, above 1, because its bottom is token work a resolution does not change.
     /// Other steps pool every resolution's history.
     /// </para>
@@ -1077,7 +1078,7 @@ public sealed class WorkflowCostEstimator(
     {
         // Encode-once: a Plan-stage compile does the planning and encodes nothing, so it records no usage and costs nothing;
         // the one Final-stage compile after the review carries the encode (and the history, hold and estimate) of the run.
-        if (StepCreditDefaults.IsNotCharged(step.StepType) || CompileEncodeStages.IsPlanStage(step)
+        if (StepCreditDefaults.IsNotCharged(step.StepType) || CompileEncodeStages.EncodesNothing(step)
             || DynamicsPlannerPricing.SkipsAmbient(ColdStartStepPricing.AgentTypeOf(step.AgentDefinitionId, step, agentTypes)))
         {
             return new StepDisplay(step, default, 0, holdMillis, CreditEstimateBasis.NotCharged, false);
@@ -1191,7 +1192,7 @@ public sealed class WorkflowCostEstimator(
         }
 
         List<StepDisplay> footage = [.. shown.Where(d => d.Basis == CreditEstimateBasis.Default
-            && d.Step.StepType is StepType.VideoAnalyze or StepType.VideoCompile)];
+            && (d.Step.StepType == StepType.VideoAnalyze || RenderPlanStep.Is(d.Step)))];
         if (footage.Count > 0)
         {
             reasons.Add((CreditSpreadReasons.FootageLength, footage.Sum(d =>
@@ -1378,7 +1379,7 @@ public sealed class WorkflowCostEstimator(
 
         return step.StepType switch
         {
-            StepType.VideoCompile or StepType.TimelineRender => new StepCostDistribution(
+            _ when step.StepType == StepType.TimelineRender || RenderPlanStep.Is(step) => new StepCostDistribution(
                 Times(cost.TypicalMillis, pixelFactor), Times(cost.P25Millis, pixelFactor), Times(cost.P75Millis, pixelFactor)),
             StepType.Agent or StepType.Revise when pixelFactor > 1.0 && rendersOutput
                 => cost with { P75Millis = Times(cost.P75Millis, pixelFactor) },

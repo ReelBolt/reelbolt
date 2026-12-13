@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { OnboardingServerState } from '@/lib/onboarding/state';
+import { RETIRED_COMPILE_STEP_TYPE } from '@/lib/types/workflow';
 import {
   NO_FACTS,
   failureSide,
@@ -20,9 +21,9 @@ const analyze = (view: unknown, extra: Record<string, unknown> = {}) => ({
   stepType: 'VideoAnalyze', status: 'Completed' as const, stepOrder: 1, outputJson: JSON.stringify({ view, meta: {} }), ...extra,
 });
 const compile = (out: unknown, extra: Record<string, unknown> = {}) => ({
-  stepType: 'VideoCompile', status: 'Completed' as const, stepOrder: 3, outputJson: JSON.stringify(out), ...extra,
+  stepType: 'TimelineRender', status: 'Completed' as const, stepOrder: 3, outputJson: JSON.stringify(out), ...extra,
 });
-/** The compile's real keys (VideoCompileStepExecutor `outputSummary`). */
+/** The compile's real keys (the render step's `outputSummary`). */
 const COMPILED = { status: 'completed', segments: 9, outputDurationSec: 58.2, retainedRatio: 0.23 };
 
 describe('runFacts: before and after, from the run\'s own step outputs', () => {
@@ -30,6 +31,11 @@ describe('runFacts: before and after, from the run\'s own step outputs', () => {
     const facts = runFacts([analyze({ media: { durationSec: 252.4, width: 1920, height: 1080 }, shots: [] }), compile(COMPILED)]);
     expect(facts).toEqual({ sourceSec: 252.4, sourceClips: 1, outputSec: 58.2, parts: 9 });
     expect(hasFacts(facts)).toBe(true);
+  });
+
+  it('still reads the cut from an old run whose step was the retired compile type', () => {
+    const facts = runFacts([analyze({ media: { durationSec: 100 }, shots: [] }), compile(COMPILED, { stepType: RETIRED_COMPILE_STEP_TYPE })]);
+    expect(facts).toMatchObject({ outputSec: 58.2, parts: 9 });
   });
 
   it('adds up several clips from view.sources', () => {
@@ -58,7 +64,7 @@ describe('runFacts: before and after, from the run\'s own step outputs', () => {
     // One clip of several without a length: the total would be a guess, so there is none.
     expect(runFacts([analyze({ media: { durationSec: 60 }, sources: [{ durationSec: 60 }, { src: 1 }] }), compile(COMPILED)]).sourceSec).toBeNull();
     // Output that is not JSON is not a report.
-    expect(runFacts([{ stepType: 'VideoCompile', status: 'Completed', outputJson: 'done' }])).toEqual(NO_FACTS);
+    expect(runFacts([{ stepType: 'TimelineRender', status: 'Completed', outputJson: 'done' }])).toEqual(NO_FACTS);
   });
 
   it('does not call generated or rendered material "your footage"', () => {
@@ -94,7 +100,7 @@ describe('runFacts: before and after, from the run\'s own step outputs', () => {
   });
 
   it('ignores a summary result whose output was left out', () => {
-    expect(runFacts([{ stepType: 'VideoCompile', status: 'Completed', output: '', outputJson: null }])).toEqual(NO_FACTS);
+    expect(runFacts([{ stepType: 'TimelineRender', status: 'Completed', output: '', outputJson: null }])).toEqual(NO_FACTS);
   });
 });
 

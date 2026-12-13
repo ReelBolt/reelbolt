@@ -69,7 +69,7 @@ func TestSettingsWaitForTheJobInFlight(t *testing.T) {
 	defer cleanup()
 	s := app.Shell()
 	first := s.currentDaemon()
-	s.Ledger().ObserveJob(daemon.JobEvent{Kind: daemon.JobStarted, JobID: "j1", JobType: protocol.JobVideoCompile})
+	s.Ledger().ObserveJob(daemon.JobEvent{Kind: daemon.JobStarted, JobID: "j1", JobType: protocol.JobMediaProcess})
 
 	msg, err := app.SaveSettings(SettingsPatch{Limits: &governor.LimitsConfig{CPUs: 1}})
 	if err != nil {

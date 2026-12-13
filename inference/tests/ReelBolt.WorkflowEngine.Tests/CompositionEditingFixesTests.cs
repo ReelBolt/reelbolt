@@ -121,7 +121,7 @@ public class CompositionEditingFixesTests
 
     // ---- Seam bridge splicing ----
 
-    private static VideoCompileStepExecutor.ResolvedSeamBridge Bridge(string clipId, string anchor, int source, double sec = 3) =>
+    private static RunTimelinePlanner.ResolvedSeamBridge Bridge(string clipId, string anchor, int source, double sec = 3) =>
         new(clipId, anchor, source, $"gen/{clipId}.mp4", $"/tmp/{clipId}.mp4", sec, new VideoAnalysisMedia(9.44, 24, 1, 1344, 768));
 
     private static readonly Dictionary<string, (double Start, double End, int SourceIndex)> IdTimes = new()
@@ -140,7 +140,7 @@ public class CompositionEditingFixesTests
             (0, 17.3, 0, new[] { "s0" })
         };
 
-        var (result, unplaced) = VideoCompileStepExecutor.SpliceSeamBridges(
+        var (result, unplaced) = RunTimelinePlanner.SpliceSeamBridges(
             spans, [Bridge("v1", "s0", 1), Bridge("v2", "s1", 2), Bridge("v3", "s3", 3)], IdTimes);
 
         unplaced.Should().BeEmpty();
@@ -162,7 +162,7 @@ public class CompositionEditingFixesTests
             (11, 17.3, 0, new[] { "s3" })
         };
 
-        var (result, unplaced) = VideoCompileStepExecutor.SpliceSeamBridges(spans, [Bridge("v2", "s1", 1)], IdTimes);
+        var (result, unplaced) = RunTimelinePlanner.SpliceSeamBridges(spans, [Bridge("v2", "s1", 1)], IdTimes);
 
         result.Should().HaveCount(2);
         unplaced.Should().ContainSingle().Which.Reason.Should().Be("anchor_not_in_output");
@@ -176,7 +176,7 @@ public class CompositionEditingFixesTests
             (3.6, 11, 0, new[] { "s1" })
         };
 
-        var (result, _) = VideoCompileStepExecutor.SpliceSeamBridges(
+        var (result, _) = RunTimelinePlanner.SpliceSeamBridges(
             spans, [Bridge("a", "s1", 1), Bridge("b", "s1", 2)], IdTimes);
 
         result.Select(s => s.SourceIndex).Should().Equal(1, 2, 0);
@@ -284,7 +284,7 @@ public class CompositionEditingFixesTests
             (9.48, 17.3, 0, new[] { "s2" })
         };
 
-        var (result, unplaced) = VideoCompileStepExecutor.SpliceSeamBridges(
+        var (result, unplaced) = RunTimelinePlanner.SpliceSeamBridges(
             spans, [Bridge("v4", "s2", 9)], IdTimes, startToleranceSec: 0.29);
 
         unplaced.Should().BeEmpty();

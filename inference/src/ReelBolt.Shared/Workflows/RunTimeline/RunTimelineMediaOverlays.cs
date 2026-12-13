@@ -20,7 +20,7 @@ public static class RunTimelineMediaOverlays
 
     /// <summary>The plain sentence of the refusal; it names the pictures and videos.</summary>
     public const string MissingMessage =
-        "The pictures and videos shown over the film in this run were made before the timeline kept them, so the film was not rendered from it. Run the compile step again.";
+        "The pictures and videos shown over the film in this run were made before the timeline kept them, so the film was not rendered from it. Run the video step again.";
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 

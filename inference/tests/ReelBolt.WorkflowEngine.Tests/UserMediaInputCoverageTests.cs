@@ -47,6 +47,17 @@ public class UserMediaInputCoverageTests : IDisposable
     // Drift guard: every -i in the user-media argv builders carries the options
     // ---------------------------------------------------------------------------------------------
 
+    private static IEnumerable<string> SourceRoots(string sourceDir)
+    {
+        yield return sourceDir;
+        string core = Path.Combine(Path.GetDirectoryName(sourceDir)!, "ReelBolt.Engine.Core");
+        if (Path.GetFileName(sourceDir) == "ReelBolt.WorkflowEngine" && Directory.Exists(core))
+            yield return core;
+    }
+
+    private static string ResolveSource(string sourceDir, string rel) =>
+        SourceRoots(sourceDir).Select(root => Path.Combine(root, rel)).First(File.Exists);
+
     private static string EngineSourceDir()
     {
         string? dir = AppContext.BaseDirectory;
@@ -67,10 +78,10 @@ public class UserMediaInputCoverageTests : IDisposable
     private static readonly (string File, string Input, int Sites, string Why)[] Exempt =
     [
         // Engine-authored inputs.
-        ("Execution/StepExecutors/VideoCompileStepExecutor.cs", "policy.WatermarkAssetPath!", 2, "the operator's own watermark raster"),
         ("Agents/Tools/ReactRemotionSandboxTools.cs", "policy.WatermarkAssetPath!", 1, "the operator's own watermark raster"),
         ("Services/Segmentation/SegmentationMaskArgvBuilder.cs", "framePattern", 1, "the engine's own rendered mask frames, -f image2"),
         ("Services/Video/TimelineRender/AudioMixBuilder.cs", "mixPath", 3, "the engine's own mixed WAV (measure, silence check, normalize)"),
+        ("Services/Video/TimelineRender/TimelineRangeSourceRenderer.cs", "rendered", 1, "the engine's own rendered intermediate file of a timeline range"),
         ("Services/Video/TimelineRender/TimelineRenderer.cs", "programVideoPath", 1, "the engine's own concatenated program video"),
         ("Services/Video/TimelineRender/TimelineRenderer.cs", "finalAudioPath", 2, "the engine's own normalized audio"),
         ("Services/Compute/OutputVerifier.cs", "url", 1, "a worker's output, probed with the verifier's own protocol and format whitelists"),
@@ -125,16 +136,17 @@ public class UserMediaInputCoverageTests : IDisposable
     {
         // Every engine source that builds an "-i" argv literal: a new builder is scanned the day it is added.
         List<string> files = [];
-        foreach (string path in Directory.EnumerateFiles(sourceDir, "*.cs", SearchOption.AllDirectories))
-        {
-            if (File.ReadAllText(path).Contains("\"-i\"", StringComparison.Ordinal))
-                files.Add(Path.GetRelativePath(sourceDir, path).Replace('\\', '/'));
-        }
+        foreach (string root in SourceRoots(sourceDir))
+            foreach (string path in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
+            {
+                if (File.ReadAllText(path).Contains("\"-i\"", StringComparison.Ordinal))
+                    files.Add(Path.GetRelativePath(root, path).Replace('\\', '/'));
+            }
 
         List<InputSite> sites = [];
         foreach (string rel in files.OrderBy(f => f, StringComparer.Ordinal))
         {
-            string full = Path.Combine(sourceDir, rel);
+            string full = ResolveSource(sourceDir, rel);
             // Comment lines are blanked (kept as empty lines so line numbers stay right).
             string[] lines = File.ReadAllLines(full)
                 .Select(l => l.TrimStart().StartsWith("//", StringComparison.Ordinal) ? string.Empty : l)
@@ -202,7 +214,7 @@ public class UserMediaInputCoverageTests : IDisposable
     {
         string dir = EngineSourceDir();
         foreach (string rel in new[] { "Services/Video/FfmpegArgvBuilder.cs", "Services/Video/SceneCutFinder.cs" })
-            File.ReadAllText(Path.Combine(dir, rel)).Should().Contain("ProtocolWhitelist = UserMediaInputFormats.InputOptions();", rel);
+            File.ReadAllText(ResolveSource(dir, rel)).Should().Contain("ProtocolWhitelist = UserMediaInputFormats.InputOptions();", rel);
 
         InputSite derivative = ScanInputSites(dir).Single(s => s.File == "Services/Video/FfmpegArgvBuilder.cs" && !s.Guarded);
         derivative.Context.Should().Contain("MediaDerivativeInputFormats.Whitelist");
@@ -234,7 +246,6 @@ public class UserMediaInputCoverageTests : IDisposable
 
     [Theory]
     [InlineData("Execution/StepExecutors/VideoAnalyzeStepExecutor.cs", 2)]
-    [InlineData("Execution/StepExecutors/VideoCompileStepExecutor.cs", 6)]
     [InlineData("Execution/StepExecutors/TimelineRenderStepExecutor.cs", 1)]
     public void Every_staging_site_names_the_copy_with_the_safe_extension(string rel, int sites)
     {
@@ -337,7 +348,7 @@ public class UserMediaInputCoverageTests : IDisposable
         Mock<IVideoToolRunner> runner = new();
         runner.Setup(r => r.RunFfprobeAsync(It.IsAny<IReadOnlyList<string>>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new VideoToolResult(1, string.Empty, stdErr, false));
-        FfprobeMediaProbe probe = new(runner.Object, Options.Create(new VideoEditingOptions()), NullLogger<FfprobeMediaProbe>.Instance);
+        FfprobeMediaProbe probe = new(runner.Object, new VideoEditingOptions(), NullLogger<FfprobeMediaProbe>.Instance);
 
         Exception? thrown = await Record.ExceptionAsync(() => probe.ProbeAsync(Path.Combine(_dir, "source.bin"), CancellationToken.None));
 
@@ -346,13 +357,13 @@ public class UserMediaInputCoverageTests : IDisposable
     }
 
     private FfmpegVideoToolRunner Runner() =>
-        new(Options.Create(new VideoEditingOptions()), NullLogger<FfmpegVideoToolRunner>.Instance);
+        new(new VideoEditingOptions(), NullLogger<FfmpegVideoToolRunner>.Instance);
 
     [FfmpegToolsFact]
     public async Task A_tga_or_pam_picture_and_a_playlist_under_a_media_name_are_refused_as_the_customers_input()
     {
         FfmpegVideoToolRunner runner = Runner();
-        FfprobeMediaProbe probe = new(runner, Options.Create(new VideoEditingOptions()), NullLogger<FfprobeMediaProbe>.Instance);
+        FfprobeMediaProbe probe = new(runner, new VideoEditingOptions(), NullLogger<FfprobeMediaProbe>.Instance);
         List<string> refused = [];
         foreach (string format in new[] { "tga", "pam" })
         {
@@ -415,7 +426,7 @@ public class UserMediaInputCoverageTests : IDisposable
     public async Task A_truncated_or_empty_mp4_is_refused_with_the_damaged_file_message_not_the_playlist_one()
     {
         FfmpegVideoToolRunner runner = Runner();
-        FfprobeMediaProbe probe = new(runner, Options.Create(new VideoEditingOptions()), NullLogger<FfprobeMediaProbe>.Instance);
+        FfprobeMediaProbe probe = new(runner, new VideoEditingOptions(), NullLogger<FfprobeMediaProbe>.Instance);
         string whole = Path.Combine(_dir, "whole.mp4");
         VideoToolResult made = await runner.RunFfmpegAsync(
             ["-nostdin", "-hide_banner", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=64x64:r=10:d=2",

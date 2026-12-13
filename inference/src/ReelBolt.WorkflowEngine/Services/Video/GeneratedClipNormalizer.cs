@@ -22,7 +22,7 @@ public sealed class GeneratedClipNormalizationException : Exception
 
 /// <summary>
 /// Normalizes downloaded generated clips by ffprobe validation and re-encoding to canonical format.
-/// Ensures the output matches VideoCompileStepExecutor's EncodeReencodeAsync defaults exactly:
+/// Ensures the output matches RunTimelinePlanner's EncodeReencodeAsync defaults exactly:
 /// libx264 codec, CRF 20, veryfast preset, yuv420p pixel format, and constant frame rate.
 /// </summary>
 /// <summary>
@@ -218,7 +218,7 @@ public sealed class GeneratedClipNormalizer
         string inputPath = await workspace.MaterializeAsync(inputVirtualPath, ct).ConfigureAwait(false);
         string outputPath = await workspace.MaterializeAsync(outputVirtualPath, ct).ConfigureAwait(false);
 
-        // Build ffmpeg args matching VideoCompileStepExecutor's EncodeReencodeAsync defaults
+        // Build ffmpeg args matching RunTimelinePlanner's EncodeReencodeAsync defaults
         List<string> args = new()
         {
             "-nostdin", "-hide_banner", "-y", "-loglevel", "error",
@@ -236,7 +236,7 @@ public sealed class GeneratedClipNormalizer
         args.Add("-vf");
         args.Add(videoFilter);
 
-        // Canonical encoding parameters (matching VideoCompileStepExecutor)
+        // Canonical encoding parameters (matching RunTimelinePlanner)
         args.Add("-c:v");
         args.Add("libx264");
         args.Add("-crf");
@@ -244,7 +244,7 @@ public sealed class GeneratedClipNormalizer
         args.Add("-preset");
         args.Add("veryfast");
 
-        // Audio codec (aac is the default from VideoCompileStepConfig)
+        // Audio codec (aac is the default from RunTimelineStepConfig)
         if (!string.IsNullOrEmpty(probeResult.AudioCodec))
         {
             args.Add("-c:a");

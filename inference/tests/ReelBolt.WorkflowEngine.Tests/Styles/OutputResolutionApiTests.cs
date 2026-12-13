@@ -289,8 +289,8 @@ public class OutputResolutionApiTests
         WorkflowCostEstimateResponse auto = Value(await h.Controller.Estimate(h.Project.Id, h.Workflow.Id, default));
         WorkflowCostEstimateResponse uhd = Value(await h.Controller.Estimate(h.Project.Id, h.Workflow.Id, default, outputResolution: "2160p"));
 
-        WorkflowStepCostEstimateResponse compileAuto = auto.Steps.Single(s => s.StepType == "VideoCompile");
-        WorkflowStepCostEstimateResponse compileUhd = uhd.Steps.Single(s => s.StepType == "VideoCompile");
+        WorkflowStepCostEstimateResponse compileAuto = auto.Steps.Single(s => s.StepType == nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile));
+        WorkflowStepCostEstimateResponse compileUhd = uhd.Steps.Single(s => s.StepType == nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile));
         compileUhd.LowCredits.Should().Be(compileAuto.LowCredits * 4);
         compileUhd.HighCredits.Should().Be(compileAuto.HighCredits * 4);
 
@@ -611,7 +611,7 @@ public class OutputResolutionApiTests
     private static WorkflowCostEstimateResponse Value(ActionResult<WorkflowCostEstimateResponse> result)
         => (WorkflowCostEstimateResponse)((OkObjectResult)result.Result!).Value!;
 
-    /// <summary>A project with an Author agent step and a VideoCompile step, a funded account, and the plan's gate.</summary>
+    /// <summary>A project with an Author agent step and a render plan step, a funded account, and the plan's gate.</summary>
     private static async Task<Harness> HarnessAsync(InferenceApiDbContext db, OrganizationEntitlementSet plan, long balanceMillis = 100_000_000)
     {
         Guid owner = Guid.NewGuid();

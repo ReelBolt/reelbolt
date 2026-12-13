@@ -18,29 +18,29 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// at the audio's 6.592 s, and that first frame fell before every insert's and plate guard's
 /// <c>enable</c> window — fully green on the customer's two-clip composites (16% / 21% of the
 /// frame), the rest of the clip one frame out of registration. Each segment is now held to its
-/// timeline length (<see cref="VideoCompileStepExecutor.SegmentLengthSuffix"/>).
+/// timeline length (<see cref="RunTimelinePlanner.SegmentLengthSuffix"/>).
 /// </summary>
 public class SegmentLengthBoundaryTests
 {
-    private static VideoCompileStepExecutor.ResolvedSpan WholeClip(double containerSec, int fps) =>
+    private static ResolvedSpan WholeClip(double containerSec, int fps) =>
         new(0, containerSec, 0,
-            VideoCompileStepExecutor.FrameToSec(VideoCompileStepExecutor.ToEndFrame(containerSec, fps, 1), fps, 1),
-            0, VideoCompileStepExecutor.ToEndFrame(containerSec, fps, 1));
+            RunTimelinePlanner.FrameToSec(RunTimelinePlanner.ToEndFrame(containerSec, fps, 1), fps, 1),
+            0, RunTimelinePlanner.ToEndFrame(containerSec, fps, 1));
 
     [Fact]
     public void A_span_is_padded_and_trimmed_to_its_own_snapped_length()
     {
-        VideoCompileStepExecutor.ResolvedSpan span = WholeClip(6.592, 24);
+        ResolvedSpan span = WholeClip(6.592, 24);
         span.EndFrame.Should().Be(159, "the container duration snaps up to 159 frames");
 
-        VideoCompileStepExecutor.SegmentLengthSuffix(span)
+        RunTimelinePlanner.SegmentLengthSuffix(span)
             .Should().Be(",tpad=stop_mode=clone:stop_duration=6.625,trim=end=6.625");
     }
 
     [Fact]
     public void A_span_without_a_usable_frame_rate_is_left_alone()
     {
-        VideoCompileStepExecutor.SegmentLengthSuffix(new VideoCompileStepExecutor.ResolvedSpan(0, 5, 0, 5, 0, 0))
+        RunTimelinePlanner.SegmentLengthSuffix(new ResolvedSpan(0, 5, 0, 5, 0, 0))
             .Should().BeEmpty();
     }
 
@@ -60,8 +60,8 @@ public class SegmentLengthBoundaryTests
             Run($"-v error -i \"{clip}\" -i \"{clip}.a.mp4\" -map 0:v -map 1:a -c copy -y \"{clip}.m.mp4\"");
             File.Move(clip + ".m.mp4", clip, overwrite: true);
 
-            VideoCompileStepExecutor.ResolvedSpan span = WholeClip(6.592, 24);
-            List<string> fixedHashes = Concat(clip, span, VideoCompileStepExecutor.SegmentLengthSuffix(span), work);
+            ResolvedSpan span = WholeClip(6.592, 24);
+            List<string> fixedHashes = Concat(clip, span, RunTimelinePlanner.SegmentLengthSuffix(span), work);
             List<string> sourceHashes = Hashes($"-i \"{clip}\" -map 0:v", work);
 
             sourceHashes.Should().HaveCount(158);
@@ -79,7 +79,7 @@ public class SegmentLengthBoundaryTests
         }
     }
 
-    private static List<string> Concat(string clip, VideoCompileStepExecutor.ResolvedSpan span, string suffix, string work)
+    private static List<string> Concat(string clip, ResolvedSpan span, string suffix, string work)
     {
         string ee = ReelBolt.WorkflowEngine.Services.Video.FfmpegArgvFormat.Number(span.SnappedEnd);
         string seg(int i) =>
@@ -114,12 +114,12 @@ public class SegmentLengthBoundaryTests
         // Two clips of 159 timeline frames at 24 fps (6.625 s each). The laptop's plate track ends
         // on its last tracked frame, 6.583 s — one frame short of the segment, the repeated frame
         // that showed raw green. A track ending mid-clip is left alone.
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             new(0, 6.625, 0, 6.625, 0, 159, SourceIndex: 0),
             new(0, 6.625, 0, 6.625, 0, 159, SourceIndex: 1)
         };
-        OutputTimeline timeline = OutputTimeline.Build(spans, VideoCompileStepExecutor.BuildHardCutSeamsForFallback(spans.Count));
+        OutputTimeline timeline = OutputTimeline.Build(spans, RunTimelinePlanner.BuildHardCutSeamsForFallback(spans.Count));
         double hold = 2.0 / 24;
 
         timeline.ExtendToSegmentEnd((0, 6.5833), hold).Should().Be((0, 6.625));

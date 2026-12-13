@@ -167,6 +167,44 @@ public sealed class StorageRetentionService : BackgroundService
         return true;
     }
 
+    /// <summary>
+    /// The engine's rendered timeline-range mezzanines and their manifests (its <c>TimelineRangeSourceRenderer.FolderName</c> under
+    /// <c>agentFiles</c>). A project that has a quarantined file loses every entry: a mezzanine is a render of the project's
+    /// files and nothing records which ones, so none may outlive the quarantine.
+    /// </summary>
+    public const string TimelineRangeCategory = "agentFiles/timeline-range";
+
+    /// <summary>
+    /// True when <paramref name="storageKey"/> has the exact shape of a mezzanine (<c>{64 hex}.mkv</c>) or its manifest
+    /// (<c>{64 hex}.manifest.json</c>) directly under the timeline-range folder of <paramref name="projectId"/>.
+    /// </summary>
+    public static bool IsTimelineRangeEntry(Guid projectId, string? storageKey)
+    {
+        const int HashLength = 64;
+        if (storageKey is null)
+            return false;
+
+        string prefix = $"projects/{projectId:D}/{TimelineRangeCategory}/";
+        if (!storageKey.StartsWith(prefix, StringComparison.Ordinal))
+            return false;
+
+        string name = storageKey[prefix.Length..];
+        if (name.Length <= HashLength)
+            return false;
+
+        string extension = name[HashLength..];
+        if (extension is not (".mkv" or ".manifest.json"))
+            return false;
+
+        foreach (char c in name.AsSpan(0, HashLength))
+        {
+            if (c is not ((>= '0' and <= '9') or (>= 'a' and <= 'f')))
+                return false;
+        }
+
+        return true;
+    }
+
     /// <summary>Days an analysis pass cache entry is kept after it was written.</summary>
     public const int DefaultAnalysisCacheMaxAgeDays = 30;
 
@@ -392,6 +430,7 @@ public sealed class StorageRetentionService : BackgroundService
                         orphaned += await MarkOrphansAsync(listing!, db, project.Id, project.OrganizationId, nowUtc, minAge, maxKeys, EventStripsCategory, ct);
                         // The analysis pass cache: no row ever names an entry, so age is the only rule.
                         purged += await PurgeOldAnalysisCacheAsync(listing!, db, storage, project.Id, nowUtc, analysisCacheMaxAge, maxKeys, ct);
+                        purged += await PurgeQuarantinedTimelineRangesAsync(listing!, db, storage, project.Id, maxKeys, ct);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
@@ -471,6 +510,43 @@ public sealed class StorageRetentionService : BackgroundService
                 .ToListAsync(ct))
             .ToHashSet(StringComparer.Ordinal);
         keys.RemoveAll(named.Contains);
+
+        int deleted = 0;
+        for (int start = 0; start < keys.Count; start += BatchSize)
+            deleted += await storage.DeleteManyAsync(projectId, keys.GetRange(start, Math.Min(BatchSize, keys.Count - start)), ct);
+        return deleted;
+    }
+
+    /// <summary>
+    /// Deletes every timeline-range mezzanine and manifest of one project when the project has a quarantined file (CSAM or
+    /// moderation) or its durable quarantine marker, oldest first, at most <paramref name="maxKeys"/> a run. No mark: the
+    /// engine renders a missing entry again, and its key already changes with the quarantine state, so a deleted entry is
+    /// never asked for again. Only keys of the entry shape are deleted. A failure propagates to the caller; deletes are
+    /// idempotent, so the next run finishes the job.
+    /// </summary>
+    private static async Task<int> PurgeQuarantinedTimelineRangesAsync(
+        IObjectListing listing,
+        InferenceApiDbContext db,
+        IFileStorageService storage,
+        Guid projectId,
+        int maxKeys,
+        CancellationToken ct)
+    {
+        bool quarantined = await db.ProjectFiles.IgnoreQueryFilters()
+                .AnyAsync(f => f.ProjectId == projectId
+                    && (f.CsamStatus == CsamScanStatus.Quarantined || f.ModerationStatus == FileModerationStatus.Quarantined), ct)
+            || await db.Projects.IgnoreQueryFilters()
+                .AnyAsync(p => p.Id == projectId && p.ContentQuarantinedAt != null, ct);
+        if (!quarantined)
+            return 0;
+
+        IReadOnlyList<StoredObjectEntry> listed = await listing.ListAsync(projectId, TimelineRangeCategory, ct);
+        List<string> keys = [.. listed
+            .Where(e => IsTimelineRangeEntry(projectId, e.StorageKey))
+            .OrderBy(e => e.LastModifiedUtc)
+            .Take(maxKeys)
+            .Select(e => e.StorageKey)];
+        if (keys.Count == 0) return 0;
 
         int deleted = 0;
         for (int start = 0; start < keys.Count; start += BatchSize)

@@ -19,7 +19,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// <summary>
 /// The contracts ticket of the "prompted region effects" initiative: the shapes every later ticket
 /// codes against, and above all the promise that NONE of them changes the behaviour of a step that
-/// does not opt in. A not-configured <c>VideoAnalyze</c>/<c>VideoCompile</c> must still behave exactly
+/// does not opt in. A not-configured <c>VideoAnalyze</c>/render plan must still behave exactly
 /// as it did — proved here against the exact stored JSON a pre-change workflow carries.
 /// </summary>
 public class PromptedRegionEffectsContractTests
@@ -164,12 +164,12 @@ public class PromptedRegionEffectsContractTests
             .Should().NotContain(r => r.Capability == InferenceProviderCapability.VideoSegmentation);
     }
 
-    // ---- VideoCompileStepConfig: RegionEffects ----------------------------------------------------
+    // ---- RunTimelineStepConfig: RegionEffects ----------------------------------------------------
 
     [Fact]
     public void A_compile_config_stored_before_region_effects_deserializes_with_none()
     {
-        VideoCompileStepConfig before = new(
+        RunTimelineStepConfig before = new(
             Version: 1,
             Decision: new ExtractInputRef(ExtractInputSource.Previous),
             AnalysisStepOrder: 1);
@@ -177,7 +177,7 @@ public class PromptedRegionEffectsContractTests
         JsonObject node = Node(before);
         node.Remove("regionEffects");
 
-        VideoCompileStepConfig parsed = JsonSerializer.Deserialize<VideoCompileStepConfig>(node.ToJsonString(), Json)!;
+        RunTimelineStepConfig parsed = JsonSerializer.Deserialize<RunTimelineStepConfig>(node.ToJsonString(), Json)!;
 
         parsed.RegionEffects.Should().BeNull("no entry means no mask is ever downloaded and no filter chain built");
         RegionEffectRules.Validate(parsed.RegionEffects, parsed.Mode).Should().BeEmpty();
@@ -186,7 +186,7 @@ public class PromptedRegionEffectsContractTests
     [Fact]
     public void Region_effects_round_trip_with_their_enum_member_names()
     {
-        VideoCompileStepConfig config = new(
+        RunTimelineStepConfig config = new(
             Version: 1,
             Decision: new ExtractInputRef(ExtractInputSource.Previous),
             AnalysisStepOrder: 1,
@@ -199,7 +199,7 @@ public class PromptedRegionEffectsContractTests
         string json = JsonSerializer.Serialize(config, Json);
         json.Should().Contain("\"effect\":\"Blur\"").And.Contain("\"effect\":\"ColorPop\"");
 
-        VideoCompileStepConfig parsed = JsonSerializer.Deserialize<VideoCompileStepConfig>(json, Json)!;
+        RunTimelineStepConfig parsed = JsonSerializer.Deserialize<RunTimelineStepConfig>(json, Json)!;
         parsed.Should().BeEquivalentTo(config);
         parsed.RegionEffects!.Should().HaveCount(2);
         parsed.RegionEffects![1].Invert.Should().BeTrue();
@@ -216,7 +216,7 @@ public class PromptedRegionEffectsContractTests
             .ToList();
 
         IReadOnlyList<RegionEffectViolation> violations =
-            RegionEffectRules.Validate(effects, VideoCompileMode.Reencode);
+            RegionEffectRules.Validate(effects, RunTimelineMode.Reencode);
 
         violations.Should().ContainSingle();
         violations[0].Code.Should().Be(RegionEffectRules.LimitExceededCode);
@@ -237,7 +237,7 @@ public class PromptedRegionEffectsContractTests
         ];
 
         IReadOnlyList<RegionEffectViolation> violations =
-            RegionEffectRules.Validate(effects, VideoCompileMode.Reencode);
+            RegionEffectRules.Validate(effects, RunTimelineMode.Reencode);
 
         violations.Select(v => v.Code).Should().Equal(
             RegionEffectRules.TargetInvalidCode,
@@ -254,14 +254,14 @@ public class PromptedRegionEffectsContractTests
     [Fact]
     public void Stream_copy_refuses_effects_rather_than_publishing_an_un_effected_picture()
     {
-        RegionEffectRules.Validate([new VideoRegionEffect("g1", RegionEffect.Blur)], VideoCompileMode.StreamCopy)
+        RegionEffectRules.Validate([new VideoRegionEffect("g1", RegionEffect.Blur)], RunTimelineMode.StreamCopy)
             .Should().ContainSingle()
             .Which.Code.Should().Be(RegionEffectRules.RequiresReencodeCode);
 
         RegionEffectRules.Validate(
-                [new VideoRegionEffect("g1", RegionEffect.Blur)], VideoCompileMode.Reencode)
+                [new VideoRegionEffect("g1", RegionEffect.Blur)], RunTimelineMode.Reencode)
             .Should().BeEmpty();
-        RegionEffectRules.Validate(null, VideoCompileMode.StreamCopy).Should().BeEmpty("no effects is the default");
+        RegionEffectRules.Validate(null, RunTimelineMode.StreamCopy).Should().BeEmpty("no effects is the default");
     }
 
     // ---- The artifact: its own g{n} collection ----------------------------------------------------
@@ -372,7 +372,7 @@ public class PromptedRegionEffectsContractTests
     {
         StepConfigSchemaExporter exporter = new();
         string analyze = exporter.GetSchema(StepType.VideoAnalyze).Schema!.ToJsonString();
-        string compile = exporter.GetSchema(StepType.VideoCompile).Schema!.ToJsonString();
+        string compile = exporter.GetSchema(StepType.ResolveRunTimeline).Schema!.ToJsonString();
 
         analyze.Should().Contain("trackObjects").And.Contain("method")
             .And.Contain("allowSourceMediaEgress")
@@ -414,9 +414,6 @@ public class PromptedRegionEffectsContractTests
             .For(StepType.VideoAnalyze)
             .Should().Be("2026-10-17.insert-smoothing-content-sub-shots-6+prompted-region-effects-1+mask-gap-check-2+reacquire-slots-3+match-scope-4+mask-scope-key-5+source-identity-6+run-brief-source-1+display-rotation-7+display-upright-9+hdr-tonemap-2+analysis-copy-3+untrusted-view-names-1+events-1+outline-1+view-coverage-1+speech-outline-1+edit-moments-1+tap-seed-1+word-source-index-1+word-timings-1",
                 "the mask gap self-check, the slot-merged selection, MatchScope and the scope-segmented mask cache all change the analyze step's output for the same inputs");
-        ReelBolt.WorkflowEngine.Execution.Caching.DeterministicStepRevisions
-            .For(StepType.VideoCompile).Should().Be("2026-10-19.whole-shots-target-length-27+prompted-region-effects-1+reframe-knots-28+mask-gap-check-2+run-brief-length-1+transcript-captions-1+voiceover-speech-guard-1+display-rotation-8+hdr-tonemap-2+stream-copy-reencode-1+vfr-sync-1+media-overlays-1+untrusted-view-names-1+follow-subject-1+reframe-visible-anchor-1+reframe-owns-safe-area-1+region-mask-span-fit-1+explicit-output-fit-1+region-effect-object-radius-1+follow-keep-inside-1+canvas-overlays-1+region-mask-crop-geometry-1+event-moves-1+flash-glow-1+speed-ramps-1+event-cut-1+event-graphics-1+sfx-events-1+speech-safe-cuts-1+speech-coverage-1+overlay-geometry-1+film-quality-2+take-shot-numbering-1+beat-lock-bounded-1+sentence-cuts-1+speech-node-1+motion-reason-1+sentence-end-snap-1+speech-units-1+snap-cuts-1+length-at-units-2+end-snap-reach-2+editor-list-order-1+inverted-span-2+dipcut-windowed-1+length-fill-1+motion-timeline-carry-1",
-                "the launch-film-residuals QA-P1-13 reframe-knot geometry, the mask gap self-check, the voiceover source-speech guard, followSubject expansion and visible-anchored reframes all change this step's bytes, so the tag carries every revision");
         ReelBolt.WorkflowEngine.Execution.Caching.DeterministicStepRevisions
             .For(StepType.Voiceover).Should().NotBe("2026-10-18.prompted-region-effects-1",
                 "only the two step types whose output can change are bumped");

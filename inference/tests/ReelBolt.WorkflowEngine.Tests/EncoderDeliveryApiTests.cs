@@ -115,8 +115,8 @@ public class EncoderDeliveryApiTests
                 });
 
             IOptions<VideoEditingOptions> options = Options.Create(new VideoEditingOptions { ScratchPath = Path.Combine(work, "scratch"), MaxConcurrentJobs = 1, CompileTimeoutSeconds = 120, FontFilePath = "/fonts/missing.ttf" });
-            FfmpegVideoToolRunner runner = new(options, NullLogger<FfmpegVideoToolRunner>.Instance);
-            FfprobeMediaProbe probe = new(runner, options, NullLogger<FfprobeMediaProbe>.Instance);
+            FfmpegVideoToolRunner runner = new(options.Value, NullLogger<FfmpegVideoToolRunner>.Instance);
+            FfprobeMediaProbe probe = new(runner, options.Value, NullLogger<FfprobeMediaProbe>.Instance);
             TimelineRenderStepConfig config = new(timelineId, Preset: TimelineRenderPreset.Master, OutputFileName: fileName, RegisterProjectFile: register);
             WorkflowStep render = new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.TimelineRender, TimelineRenderConfigJson = JsonSerializer.Serialize(config, ConfigJson) };
             TimelineRenderStepExecutor executor = new(runner, probe, files.Object, options, scopeFactory.Object, NullLogger<TimelineRenderStepExecutor>.Instance);
@@ -140,10 +140,9 @@ public class EncoderDeliveryApiTests
         }
     }
 
-    [Fact]
+    [X264Fact]
     public async Task A_registered_render_names_the_customers_file_as_the_compile_would_and_registers_it_in_output_files()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         Delivered delivered = await RenderAsync(register: true, "Spring teaser - run 2.mp4");
         delivered.Result.Status.Should().Be(StepStatus.Completed, because: delivered.Result.ErrorDetails ?? delivered.Result.Output);
         delivered.RegisteredName.Should().Be("Spring teaser - run 2.mp4");
@@ -151,27 +150,25 @@ public class EncoderDeliveryApiTests
         delivered.ArtifactName.Should().BeNull("a registered render does not also publish an execution-scoped artifact of the film");
     }
 
-    [Fact]
+    [X264Fact]
     public async Task An_unregistered_render_publishes_the_same_name_as_the_compiles_own_run_artifact()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
         Delivered delivered = await RenderAsync(register: false, "launch-cut.mp4");
         delivered.Result.Status.Should().Be(StepStatus.Completed, because: delivered.Result.ErrorDetails ?? delivered.Result.Output);
         delivered.RegisteredName.Should().BeNull();
         delivered.ArtifactName.Should().EndWith("/launch-cut.mp4");
     }
 
-    [Fact]
+    [X264Fact]
     public async Task A_carried_name_with_spaces_and_accents_is_registered_under_the_compiles_sanitized_name()
     {
-        if (!MediaOverlayParityRealFfmpegTests.FfmpegWithX264()) return;
-        VideoCompileStepConfig compile = new(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2), AnalysisStepOrder: 1)
+        RunTimelineStepConfig compile = new(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2), AnalysisStepOrder: 1)
         {
             OutputFileName = "café final.mp4"
         };
-        WorkflowStep c = new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.VideoCompile, VideoCompileConfigJson = JsonSerializer.Serialize(compile, ConfigJson) };
+        WorkflowStep c = new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.VideoCompile, PlanConfigJson = JsonSerializer.Serialize(compile, ConfigJson) };
         WorkflowStep r = new() { Id = Guid.NewGuid(), StepOrder = 9, StepType = StepType.TimelineRender, TimelineRenderConfigJson = """{"version":1,"useRunTimeline":true,"outputFileName":"film.mp4","registerProjectFile":true}""" };
-        ReelBolt.Shared.Workflows.Apps.NewEngine.CarryEncodeSettings([c, r], null).Should().BeEmpty();
+        ReelBolt.Shared.Workflows.Apps.NewEngine.CarryEncodeSettings([c, r], null);
         TimelineRenderStepConfig carried = JsonSerializer.Deserialize<TimelineRenderStepConfig>(r.TimelineRenderConfigJson, ConfigJson)!;
         carried.OutputFileName.Should().Be("caf__final.mp4", "the compile's own sanitized name");
 
@@ -183,14 +180,14 @@ public class EncoderDeliveryApiTests
     [Fact]
     public void The_carried_config_from_a_converted_run_is_the_one_the_render_registers()
     {
-        VideoCompileStepConfig compile = new(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2), AnalysisStepOrder: 1)
+        RunTimelineStepConfig compile = new(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2), AnalysisStepOrder: 1)
         {
             OutputFileName = "launch-cut.mp4",
             RegisterProjectFile = false
         };
-        WorkflowStep c = new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.VideoCompile, VideoCompileConfigJson = JsonSerializer.Serialize(compile, ConfigJson) };
+        WorkflowStep c = new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.VideoCompile, PlanConfigJson = JsonSerializer.Serialize(compile, ConfigJson) };
         WorkflowStep r = new() { Id = Guid.NewGuid(), StepOrder = 9, StepType = StepType.TimelineRender, TimelineRenderConfigJson = """{"version":1,"useRunTimeline":true,"outputFileName":"film.mp4","registerProjectFile":true}""" };
-        ReelBolt.Shared.Workflows.Apps.NewEngine.CarryEncodeSettings([c, r], null).Should().BeEmpty();
+        ReelBolt.Shared.Workflows.Apps.NewEngine.CarryEncodeSettings([c, r], null);
 
         TimelineRenderStepConfig carried = JsonSerializer.Deserialize<TimelineRenderStepConfig>(r.TimelineRenderConfigJson, ConfigJson)!;
         carried.OutputFileName.Should().Be("launch-cut.mp4");

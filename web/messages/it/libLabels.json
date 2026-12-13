@@ -7,7 +7,6 @@
     "Parallel": "In parallelo",
     "Extract": "Estrai",
     "VideoAnalyze": "Analizza video",
-    "VideoCompile": "Monta video",
     "VideoGenerate": "Genera video",
     "Voiceover": "Voce narrante",
     "EditRoom": "Stanza di montaggio",
@@ -33,7 +32,6 @@
     "Parallel": "Esegue più agenti contemporaneamente e unisce il loro lavoro",
     "Extract": "Riduce i risultati precedenti a ciò che serve al passaggio AI successivo",
     "VideoAnalyze": "Guarda il tuo filmato: trova inquadrature, pause e cosa viene detto",
-    "VideoCompile": "Assembla il video finale dalle clip scelte",
     "VideoGenerate": "Genera nuove clip video da una descrizione (a pagamento, con un limite di spesa)",
     "Voiceover": "Legge la narrazione ad alta voce con una voce AI",
     "EditRoom": "Un team di montatori AI discute il filmato e concorda un unico montaggio",
@@ -304,10 +302,6 @@
       "role": "Guarda i tuoi filmati",
       "progress": "Sto guardando i tuoi filmati…"
     },
-    "VideoCompile": {
-      "role": "Mette insieme il video finale",
-      "progress": "Sto mettendo insieme il video…"
-    },
     "VideoGenerate": {
       "role": "Genera nuove clip video",
       "progress": "Sto generando nuove clip…"
@@ -371,6 +365,14 @@
     "VideoEnhance": {
       "role": "Migliora la qualità dell'immagine",
       "progress": "Sto migliorando il video…"
+    },
+    "retiredStep": {
+      "role": "Passaggio ritirato",
+      "progress": "Un passaggio ritirato"
+    },
+    "ResolveRunTimeline": {
+      "role": "Costruisce una timeline da un'esecuzione",
+      "progress": "Costruzione della timeline…"
     }
   },
   "customRole": {

@@ -29,7 +29,8 @@ import { ForEachStepConfig } from './ForEachStepConfig';
 import { ReviewLoopStepConfig } from './ReviewLoopStepConfig';
 import { ExtractStepConfig, createDefaultExtractStepConfig } from './ExtractStepConfig';
 import { VideoAnalyzeStepConfig, createDefaultVideoAnalyzeStepConfig } from './VideoAnalyzeStepConfig';
-import { VideoCompileStepConfig, createDefaultVideoCompileStepConfig } from './VideoCompileStepConfig';
+import { RetiredStepNotice } from './RetiredStepNotice';
+import { ResolveRunTimelineNotice } from './ResolveRunTimelineNotice';
 import { VideoGenerateStepConfig, createDefaultVideoGenerateStepConfig } from './VideoGenerateStepConfig';
 import { VoiceoverStepConfig, createDefaultVoiceoverStepConfig } from './VoiceoverStepConfig';
 import { ThumbnailGenerateStepConfig, createDefaultThumbnailGenerateStepConfig } from './ThumbnailGenerateStepConfig';
@@ -53,7 +54,7 @@ import { STEP_TYPE_LABELS } from '@/lib/utils/constants';
 import type { StepData } from './WorkflowStepList';
 import { ConfigCloseContext, FieldErrorProvider, FieldDiffProvider, AskAssistantButton, fdFrom, useFdNotes, assistantPrompt } from './config-kit';
 import type { StepFieldDiff } from './field-diff';
-import type { StepType, CacheMode } from '@/lib/types/workflow';
+import { isResolveRunTimelineStepType, isRetiredStepType, type StepType, type CacheMode } from '@/lib/types/workflow';
 import restyle from './graph-restyle.module.css';
 
 interface StepConfigSheetProps {
@@ -106,7 +107,6 @@ function StepConfigBody({
     step.stepType === 'Parallel' ||
     step.stepType === 'Extract' ||
     step.stepType === 'VideoAnalyze' ||
-    step.stepType === 'VideoCompile' ||
     step.stepType === 'VideoGenerate' ||
     step.stepType === 'Voiceover' ||
     step.stepType === 'ThumbnailGenerate' ||
@@ -284,20 +284,10 @@ function StepConfigBody({
       );
     }
 
-    // VideoCompile: fieldsets similar to VideoAnalyze
-    if (step.stepType === 'VideoCompile') {
-      return (
-        <VideoCompileStepConfig
-          config={{ ...createDefaultVideoCompileStepConfig(), ...step.videoCompileConfig }}
-          onChange={(videoCompileConfig) => onChange({ videoCompileConfig })}
-          allSteps={allSteps}
-          currentStepIndex={currentStepIndex}
-          projectId={projectId}
-        />
-      );
-    }
+    if (isRetiredStepType(step.stepType)) return <RetiredStepNotice />;
+    if (isResolveRunTimelineStepType(step.stepType)) return <ResolveRunTimelineNotice />;
 
-    // VideoGenerate: hand-written editor (MiniMax model/resolution guidance), same as VideoCompile
+    // VideoGenerate: hand-written editor (MiniMax model/resolution guidance)
     if (step.stepType === 'VideoGenerate') {
       return (
         <VideoGenerateStepConfig
@@ -310,7 +300,7 @@ function StepConfigBody({
       );
     }
 
-    // Voiceover: mirroring VideoAnalyze/VideoCompile pattern
+    // Voiceover: mirroring the VideoAnalyze pattern
     if (step.stepType === 'Voiceover') {
       return (
         <VoiceoverStepConfig
@@ -322,7 +312,7 @@ function StepConfigBody({
       );
     }
 
-    // ThumbnailGenerate: deterministic frame extraction, same hand-written editor family as VideoCompile
+    // ThumbnailGenerate: deterministic frame extraction, hand-written editor
     if (step.stepType === 'ThumbnailGenerate') {
       return (
         <ThumbnailGenerateStepConfig
@@ -465,7 +455,7 @@ function StepConfigBody({
         {renderStepTypeConfig()}
 
         {/* Show common fields (label, input mapping, cache mode) for non-Agent steps */}
-        {step.stepType !== 'Agent' && (
+        {step.stepType !== 'Agent' && !isRetiredStepType(step.stepType) && !isResolveRunTimelineStepType(step.stepType) && (
           <Fieldset legend={t('legend.stepSettings')}>
             <Stack gap="sm">
               <TextInput

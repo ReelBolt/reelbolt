@@ -10,7 +10,6 @@ using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.RunTimeline;
 using ReelBolt.WorkflowEngine.Execution.StepExecutors;
 using ReelBolt.WorkflowEngine.Services.Video;
-using ReelBolt.WorkflowEngine.Services.Video.Parity;
 using ReelBolt.WorkflowEngine.Services.Video.Timeline;
 using ReelBolt.WorkflowEngine.Services.Video.Timeline.Translators;
 using Xunit;
@@ -18,7 +17,7 @@ using Xunit;
 namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
-/// Privacy, fail closed: a timeline render must never show what a censoring VideoCompile obscured. The compile's censor windows
+/// Privacy, fail closed: a timeline render must never show what a censoring the render plan obscured. The compile's censor windows
 /// fold into the run timeline as withheld picture, and a render of a run timeline whose windows were not all carried refuses.
 /// </summary>
 public class TimelineRenderCensorTests
@@ -225,26 +224,10 @@ public class TimelineRenderCensorTests
 
             TimelineFoldResult r = FoldWindows(cut, new() { [id] = new AnchorSpan(AnchorDomain.Program, 2.0, 4.0) }, id);
 
-            Assert.Contains(r.Dropped, d => d.Reason == TimelineDropReason.ValidatorRefused);
+            Assert.Contains(r.Dropped, d => d.Reason == TimelineDropReason.SettingRejected);
             Assert.Equal(clip.Id, r.Document.Tracks.Single().Items.Single().Id); // untouched in the (display-only) document
         }
     }
 
-    [Fact]
-    public void A_censor_feature_is_never_graded_faithful_in_the_parity_list()
-    {
-        ParityFacts facts = new(30, 30, new ReelBolt.WorkflowEngine.Services.Video.Quality.LoudnessFacts(-16, -2, 8, [], 30, true, true), [], 7, [5.0]);
-
-        ParityReport report = ParityComparer.Compare("run", facts, facts);
-
-        ParityFeatureRow[] censor = [.. report.Features.Where(f => f.Feature.StartsWith("Censor", StringComparison.Ordinal))];
-        Assert.NotEmpty(censor);
-        Assert.All(censor, f =>
-        {
-            Assert.Equal(ParityVerdict.Approximate, f.Verdict);
-            Assert.Contains("whole frame", f.Detail, StringComparison.Ordinal);
-            Assert.Contains("per-label", f.Detail, StringComparison.Ordinal);
-        });
-    }
 
 }

@@ -102,7 +102,7 @@ func TestTheShellSendsNothingUntilTheUserTurnsItOn(t *testing.T) {
 
 	// A job the runner could not start is exactly what this feature reports.
 	refusal := daemon.JobFailure{
-		JobID: "job-1", JobType: "video.compile", OrgID: "org-secret", Class: "runner", Code: "stage_failed",
+		JobID: "job-1", JobType: "media.process", OrgID: "org-secret", Class: "runner", Code: "stage_failed",
 	}
 	s.observeJobFailure(refusal)
 	if err := s.TelemetryReporter().Flush(context.Background()); err != nil {
@@ -383,7 +383,7 @@ func TestAReportFromAMachineWithNoRuntimeIsStillValid(t *testing.T) {
 	if err := s.SetTelemetry(true); err != nil {
 		t.Fatalf("SetTelemetry: %v", err)
 	}
-	s.observeJobFailure(daemon.JobFailure{JobType: "video.compile", Class: "runner", Code: "container_unavailable"})
+	s.observeJobFailure(daemon.JobFailure{JobType: "media.process", Class: "runner", Code: "container_unavailable"})
 	c.waitForReports(t, 1)
 	if err := s.TelemetryReporter().Flush(context.Background()); err != nil {
 		t.Fatalf("Flush: %v", err)

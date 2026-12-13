@@ -9,6 +9,8 @@ using ReelBolt.Shared.Workflows;
 using ReelBolt.WorkflowEngine.Services.Storage;
 using ReelBolt.WorkflowEngine.Services.Video;
 using ReelBolt.WorkflowEngine.Services.Video.Dynamics;
+using ReelBolt.Shared.Workflows.Apps;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.WorkflowEngine.Execution.StepExecutors;
 
@@ -47,7 +49,7 @@ public sealed class DynamicsPlannerViewBuilder : IDynamicsPlannerViewBuilder
     /// <summary>Longest description word run per shot or clip.</summary>
     internal const int MaxWordsChars = 120;
 
-    // The purposes the compile accepts as a side of an alternation (VideoCompileStepExecutor.ResolveAlternationClipsAsync).
+    // The purposes the compile accepts as a side of an alternation (RunTimelinePlanner.ResolveAlternationClipsAsync).
     private static readonly HashSet<string> PicturePurposes = new(StringComparer.OrdinalIgnoreCase) { "cutaway", "coldopen", "endcard" };
 
     private readonly IProjectFileWorkspace _workspace;
@@ -380,11 +382,11 @@ public sealed class DynamicsPlannerViewBuilder : IDynamicsPlannerViewBuilder
     /// <summary>The beat sync mode of the compile the plan feeds (the one that reads this planner, else the first compile after it).</summary>
     internal static VideoBeatSync ConfiguredBeatSync(IEnumerable<WorkflowStep> allSteps, int plannerStepOrder)
     {
-        var compiles = allSteps.Where(s => s.StepOrder > plannerStepOrder && s.StepType == StepType.VideoCompile && !string.IsNullOrWhiteSpace(s.VideoCompileConfigJson))
+        var compiles = allSteps.Where(s => s.StepOrder > plannerStepOrder && NewEngine.IsStoredCompile(s) && !string.IsNullOrWhiteSpace(s.PlanConfigJson))
             .OrderBy(s => s.StepOrder)
             .Select(s =>
             {
-                try { return (Step: s, Config: JsonSerializer.Deserialize<VideoCompileStepConfig>(s.VideoCompileConfigJson!, ConfigJsonOptions)); }
+                try { return (Step: s, Config: JsonSerializer.Deserialize<RunTimelineStepConfig>(s.PlanConfigJson!, ConfigJsonOptions)); }
                 catch (JsonException) { return (Step: s, Config: null); }
             })
             .Where(t => t.Config is not null).ToList();
@@ -394,17 +396,17 @@ public sealed class DynamicsPlannerViewBuilder : IDynamicsPlannerViewBuilder
     }
 
     /// <summary>
-    /// The music track the downstream VideoCompile step is configured with (<c>MusicTrackProjectFileId</c>): the compile step whose
+    /// The music track the downstream render plan step is configured with (<c>MusicTrackProjectFileId</c>): the compile step whose
     /// <c>DynamicsPlan</c> reads this planner (Previous, or Step with this step's order), else the next compile step with a track.
     /// Null when none names one.
     /// </summary>
     internal static Guid? ConfiguredMusicFileId(IEnumerable<WorkflowStep> allSteps, int plannerStepOrder)
     {
-        VideoCompileStepConfig? Config(WorkflowStep s)
+        RunTimelineStepConfig? Config(WorkflowStep s)
         {
-            if (s.StepType != StepType.VideoCompile || string.IsNullOrWhiteSpace(s.VideoCompileConfigJson))
+            if (!NewEngine.IsStoredCompile(s) || string.IsNullOrWhiteSpace(s.PlanConfigJson))
                 return null;
-            try { return JsonSerializer.Deserialize<VideoCompileStepConfig>(s.VideoCompileConfigJson, ConfigJsonOptions); }
+            try { return JsonSerializer.Deserialize<RunTimelineStepConfig>(s.PlanConfigJson, ConfigJsonOptions); }
             catch (JsonException) { return null; }
         }
 
@@ -596,13 +598,13 @@ public sealed class DynamicsPlannerViewBuilder : IDynamicsPlannerViewBuilder
     /// <summary>The compile's own take filter, so the view lists exactly the clips the compile would resolve (null selection admits every clip).</summary>
     private sealed class TakeSelectionFilterAdapter
     {
-        private readonly VideoCompileStepExecutor.TakeSelectionFilter? _filter;
+        private readonly RunTimelinePlanner.TakeSelectionFilter? _filter;
 
         public TakeSelectionFilterAdapter(IReadOnlyList<string>? selectedTakeIds, JsonArray clips)
         {
             if (selectedTakeIds is null)
                 return;
-            _filter = new VideoCompileStepExecutor.TakeSelectionFilter(selectedTakeIds);
+            _filter = new RunTimelinePlanner.TakeSelectionFilter(selectedTakeIds);
             _filter.Prime(clips);
         }
 

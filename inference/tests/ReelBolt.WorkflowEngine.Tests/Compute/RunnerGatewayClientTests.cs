@@ -30,7 +30,7 @@ public class RunnerGatewayClientTests
         RunnerJobTarget target = RunnerJobTarget.CloudPool,
         string purpose = "video.compile",
         int iteration = 0)
-        => new(Execution, Org, RunnerJobType.VideoCompile, target, StepId: Step, Iteration: iteration, Purpose: purpose);
+        => new(Execution, Org, RunnerJobType.MediaProcess, target, StepId: Step, Iteration: iteration, Purpose: purpose);
 
     // --- Idempotency -------------------------------------------------------
 
@@ -94,7 +94,7 @@ public class RunnerGatewayClientTests
         sent!["orgId"]!.GetValue<string>().Should().Be(Org.ToString("D"));
         sent["executionId"]!.GetValue<string>().Should().Be(Execution.ToString("D"));
         sent["stepId"]!.GetValue<string>().Should().Be(Step.ToString("D"));
-        sent["jobType"]!.GetValue<string>().Should().Be("video.compile");
+        sent["jobType"]!.GetValue<string>().Should().Be("video.compile", "the deployed name is still what the gateway is sent");
         sent["target"]!.GetValue<string>().Should().Be("OrgRunner");
         sent["purpose"]!.GetValue<string>().Should().Be("video.compile");
         sent["idempotencyKey"]!.GetValue<string>()
@@ -281,18 +281,65 @@ public class RunnerGatewayClientTests
             }
         }))));
 
-        RunnerFleet fleet = await ComputeTestFactory.Gateway(handler).ListRunnersAsync(Org, ["video.compile"]);
+        RunnerFleet fleet = await ComputeTestFactory.Gateway(handler).ListRunnersAsync(Org, ["media.process"]);
 
-        handler.Requests[0].RequestUri!.PathAndQuery.Should().Be($"/internal/v1/runners?org={Org:D}&caps=video.compile");
+        handler.Requests[0].RequestUri!.PathAndQuery.Should().Be($"/internal/v1/runners?org={Org:D}&caps=media.process");
         fleet.Online.Should().Be(1);
         fleet.Runners.Should().ContainSingle();
         fleet.Runners[0].RunnerId.Should().Be(runnerId);
         fleet.Runners[0].Kind.Should().Be(RunnerKind.Desktop);
         fleet.Runners[0].OrganizationId.Should().Be(Org);
-        fleet.Runners[0].JobTypes.Should().Contain("video.compile");
-        fleet.HasEligible(RunnerKind.Desktop, ["video.compile"]).Should().BeTrue();
+        fleet.Runners[0].JobTypes.Should().Contain("media.process");
+        fleet.HasEligible(RunnerKind.Desktop, ["media.process"]).Should().BeTrue();
         fleet.HasEligible(RunnerKind.Desktop, ["video.analyze.extract"]).Should().BeFalse();
-        fleet.HasEligible(RunnerKind.CloudPool, ["video.compile"]).Should().BeFalse();
+        fleet.HasEligible(RunnerKind.CloudPool, ["media.process"]).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("media.process")]
+    [InlineData("video.compile")]
+    [InlineData("media.process", "video.compile")]
+    public async Task ListRunners_ReadsEitherMediaJobName_ForEveryGatewayAndRunnerVersion(params string[] listed)
+    {
+        StubHttpMessageHandler handler = new(_ => Task.FromResult(ComputeTestFactory.Json(JsonSerializer.Serialize(new
+        {
+            online = 1,
+            runners = new[]
+            {
+                new
+                {
+                    runnerId = Guid.NewGuid(),
+                    kind = "Desktop",
+                    orgId = Org,
+                    name = "studio-mac",
+                    freeSlots = 1,
+                    running = 0,
+                    draining = false,
+                    connectedAt = DateTimeOffset.UnixEpoch,
+                    jobTypes = listed,
+                    container = "docker",
+                    agentVersion = "1.2.3"
+                }
+            }
+        }))));
+
+        RunnerFleet fleet = await ComputeTestFactory.Gateway(handler).ListRunnersAsync(Org, ["media.process"]);
+
+        fleet.Runners[0].JobTypes.Should().Equal("media.process");
+        fleet.HasEligible(RunnerKind.Desktop, ["media.process"]).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("media.process")]
+    [InlineData("video.compile")]
+    public async Task OpenJob_AcceptsEitherMediaJobNameFromTheGateway(string reportedJobType)
+    {
+        StubHttpMessageHandler handler = new(_ => Task.FromResult(
+            ComputeTestFactory.Json(ComputeTestFactory.JobBody(Guid.NewGuid(), jobType: reportedJobType, target: "OrgRunner"), HttpStatusCode.Created)));
+
+        await using RunnerJobSession session = await ComputeTestFactory.Gateway(handler).OpenJobAsync(Request(RunnerJobTarget.OrgRunner));
+
+        session.Job.JobType.Should().Be(RunnerJobType.MediaProcess);
     }
 
     [Fact]

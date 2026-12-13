@@ -24,10 +24,10 @@ namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
 /// Sound from an inserted asset (docs/video-editing.md "Sound from an inserted asset") through the
-/// REAL <see cref="VideoCompileStepExecutor"/> on the single-source <c>select</c> encode path. The
+/// REAL <see cref="RunTimelinePlanner"/> on the single-source <c>select</c> encode path. The
 /// multi-source <c>concat</c> twins live in <see cref="VideoMultiSourceTests"/>. Fixture builders
-/// follow <see cref="CaptionCompileTests"/>; the insert is the deterministic project-file content
-/// (<see cref="VideoCompileStepConfig.InsertContentProjectFileId"/>), so no plan step is needed and
+/// follow <see cref="CaptionPlanTests"/>; the insert is the deterministic project-file content
+/// (<see cref="RunTimelineStepConfig.InsertContentProjectFileId"/>), so no plan step is needed and
 /// the voiceover step can sit at order 3 exactly as it does there.
 /// </summary>
 [Collection(VideoFilterProbeCacheCollection.Name)]
@@ -47,42 +47,11 @@ public class InsertAudioMixTests
 
     /// <summary>
     /// The argv and filtergraph of the applied-insert compile below, captured from the executor
-    /// BEFORE <c>VideoCompileStepConfig.MixInsertAudio</c> existed (commit 4c02c5c8c) and
+    /// BEFORE <c>RunTimelineStepConfig.MixInsertAudio</c> existed (commit 4c02c5c8c) and
     /// pinned verbatim, with only the per-run scratch paths reduced to their file names. With the
     /// flag off (the default) not one character may move.
     /// </summary>
     private const string PreFeatureArgv = "-nostdin\n-hide_banner\n-y\n-loglevel\nerror\n-progress\npipe:1\n-protocol_whitelist\nfile\n-format_whitelist\n" + UserMediaInputFormats.Whitelist + "\n-i\n<file:source-0.mp4>\n-protocol_whitelist\nfile\n-format_whitelist\n" + UserMediaInputFormats.Whitelist + "\n-i\n<file:insert-asset-<guid>.mp4>\n-filter_complex\n[0:v]fps=30/1:start_time=0,tpad=stop=-1:stop_mode=clone,trim=end=10.066667,select='gte(t,0)*lt(t,10)',setpts=N/FRAME_RATE/TB[vcut];[0:a]aselect='gte(t,0)*lt(t,10)',asetpts=N/SR/TB[aout];[1:v]scale=588:552:flags=bilinear,fps=30/1,format=yuv444p,pad=712:582:62:15:black,fillborders=left=62:right=62:top=15:bottom=15:mode=smear,perspective=x0='if(lt(in,181),-58.43356166814552+(in-1)*0.5333333333333333,37.56643833185448)':y0='-12.906493345164101':x1='if(lt(in,181),652.9852138420586+(in-1)*0.5333333333333333,748.9852138420586)':y1='13.7717107364685':x2='if(lt(in,181),-37.78521384205863+(in-1)*0.5333333333333333,58.214786157941376)':y2='567.8282892635315':x3='if(lt(in,181),673.6335616681456+(in-1)*0.533333333333334,769.6335616681457)':y3='594.5064933451641':sense=destination:eval=frame:interpolation=cubic,setpts=PTS-STARTPTS+2/TB[sic0];color=c=white:size=588x552:rate=30/1:duration=7,format=gray,pad=712:582:62:15:black,perspective=x0='if(lt(in,181),-58.43356166814552+(in-1)*0.5333333333333333,37.56643833185448)':y0='-12.906493345164101':x1='if(lt(in,181),652.9852138420586+(in-1)*0.5333333333333333,748.9852138420586)':y1='13.7717107364685':x2='if(lt(in,181),-37.78521384205863+(in-1)*0.5333333333333333,58.214786157941376)':y2='567.8282892635315':x3='if(lt(in,181),673.6335616681456+(in-1)*0.533333333333334,769.6335616681457)':y3='594.5064933451641':sense=destination:eval=frame,setpts=PTS-STARTPTS+2/TB[sim0];[sic0][sim0]alphamerge[sia0];[vcut][sia0]overlay=x=566:y=206:eof_action=pass:enable='between(t,2,8)'[vout]\n-map\n[vout]\n-map\n[aout]\n-c:v\nlibx264\n-crf\n20\n-preset\nveryfast\n-pix_fmt\nyuv420p\n-color_range\ntv\n-movflags\n+faststart\n-c:a\naac\n<file:edited.mp4>";
-
-    [Fact]
-    public async Task MixInsertAudio_off_leaves_an_applied_insert_compile_byte_identical_to_before_the_feature()
-    {
-        StepExecutionContext context = CreateContext(cfg => cfg, out Mock<IProjectFileWorkspace> workspace);
-
-        string? argv = null;
-        JsonElement edl = default;
-        StepExecutionResult result = await CreateExecutor(workspace, a => argv = Normalize(a), e => edl = e).ExecuteAsync(context);
-
-        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
-        edl.GetProperty("inserts").GetProperty("appliedInsertCount").GetInt32().Should().Be(1);
-        argv.Should().Be(PreFeatureArgv);
-    }
-
-    /// <summary>
-    /// Security ENG-3: the whitelists are per-input options, so the source AND the insert content
-    /// (and the insert's second input for its sound) each carry their own pair.
-    /// </summary>
-    [Fact]
-    public async Task Every_file_input_of_the_compile_carries_both_input_whitelists()
-    {
-        StepExecutionContext context = CreateContext(cfg => cfg with { MixInsertAudio = true }, out Mock<IProjectFileWorkspace> workspace);
-
-        IReadOnlyList<string>? raw = null;
-        StepExecutionResult result = await CreateExecutor(workspace, a => raw = a.ToList()).ExecuteAsync(context);
-
-        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
-        raw!.Count(a => a == "-i").Should().BeGreaterThanOrEqualTo(3);
-        UserMediaInputHardeningTests.AssertEveryFileInputGuarded(raw!);
-    }
 
     /// <summary>
     /// Security ENG-3: a source named as a playlist is refused with the author's own coded error
@@ -98,7 +67,7 @@ public class InsertAudioMixTests
         history[0] = history[0] with { OutputStorageKey = playlistKey };
 
         IReadOnlyList<string>? raw = null;
-        StepExecutionResult result = await CreateExecutor(workspace, a => raw = a.ToList()).ExecuteAsync(context);
+        StepExecutionResult result = await CreateExecutor(workspace, a => raw = a.ToList()).PlanAsync(context);
 
         result.Status.Should().Be(StepStatus.Failed);
         using JsonDocument output = JsonDocument.Parse(result.Output);
@@ -125,7 +94,7 @@ public class InsertAudioMixTests
             configureMediaProbe: probe => probe
                 .Setup(p => p.ProbeAsync(It.IsAny<IMediaWorkspace>(), It.Is<string>(s => s.StartsWith("source-", StringComparison.Ordinal)), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new MediaFormatNotAllowedException("source-0.mp4")))
-            .ExecuteAsync(context);
+            .PlanAsync(context);
 
         result.Status.Should().Be(StepStatus.Failed);
         using JsonDocument output = JsonDocument.Parse(result.Output);
@@ -146,28 +115,10 @@ public class InsertAudioMixTests
     {
         StepExecutionContext context = CreateContext(cfg => cfg with { MixInsertAudio = true }, out Mock<IProjectFileWorkspace> workspace);
 
-        string? argv = null;
         JsonElement edl = default;
-        StepExecutionResult result = await CreateExecutor(workspace, a => argv = Normalize(a), e => edl = e).ExecuteAsync(context);
+        StepExecutionResult result = await CreateExecutor(workspace, null, e => edl = e).PlanAsync(context);
 
         result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
-        string graph = Graph(argv!);
-
-        // The picture's own window, gated on the output timeline.
-        (double pictureStart, double pictureEnd) = PictureWindow(graph);
-        pictureStart.Should().Be(2.0);
-        pictureEnd.Should().Be(8.0);
-
-        // The sound's adelay IS the picture's start — they begin together.
-        (double soundStartSec, double soundPlaySec) = InsertAudioBranch(graph);
-        soundStartSec.Should().Be(pictureStart);
-        // Once, at its own 4-second length — never stretched over the 6-second window…
-        soundPlaySec.Should().Be(4.0);
-        // …and never looped.
-        argv!.Should().NotContain("-stream_loop");
-        // The sound has its OWN -i, a second input on the same staged content file the picture
-        // insert already reads — exactly where a sound-effect clip's input would sit.
-        argv!.Split('\n').Count(l => l.StartsWith("<file:insert-asset-", StringComparison.Ordinal)).Should().Be(2);
 
         JsonElement audio = edl.GetProperty("inserts").GetProperty("audio");
         audio.GetProperty("requested").GetInt32().Should().Be(1);
@@ -191,12 +142,10 @@ public class InsertAudioMixTests
         StepExecutionContext context = CreateContext(
             cfg => cfg with { MixInsertAudio = true, InsertAudioGainDb = -6 }, out Mock<IProjectFileWorkspace> workspace);
 
-        string? argv = null;
         JsonElement edl = default;
-        StepExecutionResult result = await CreateExecutor(workspace, a => argv = Normalize(a), e => edl = e).ExecuteAsync(context);
+        StepExecutionResult result = await CreateExecutor(workspace, null, e => edl = e).PlanAsync(context);
 
         result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
-        Graph(argv!).Should().Contain("volume=0.50119", "-6 dB is the pinned screen's own gain on its sound branch");
         JsonElement audio = edl.GetProperty("inserts").GetProperty("appliedInserts")[0].GetProperty("audio");
         audio.GetProperty("mixed").GetBoolean().Should().BeTrue();
         audio.GetProperty("gainDb").GetInt32().Should().Be(-6);
@@ -213,22 +162,14 @@ public class InsertAudioMixTests
             cfg => cfg with { MixInsertAudio = true }, out Mock<IProjectFileWorkspace> workspace,
             track: Track(startSec: 6.0, endSec: 9.0));
 
-        string? argv = null;
         JsonElement edl = default;
-        StepExecutionResult result = await CreateExecutor(workspace, a => argv = Normalize(a), e => edl = e).ExecuteAsync(context);
+        StepExecutionResult result = await CreateExecutor(workspace, null, e => edl = e).PlanAsync(context);
 
         result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
-        string graph = Graph(argv!);
 
-        (double pictureStart, double pictureEnd) = PictureWindow(graph);
-        pictureStart.Should().Be(6.0);
-        pictureEnd.Should().Be(9.0);
-        (double soundStartSec, double soundPlaySec) = InsertAudioBranch(graph);
-        soundStartSec.Should().Be(pictureStart);
-        soundPlaySec.Should().Be(3.0);
-
-        edl.GetProperty("inserts").GetProperty("audio").GetProperty("regions")[0]
-            .GetProperty("playSec").GetDouble().Should().Be(3.0);
+        JsonElement region = edl.GetProperty("inserts").GetProperty("audio").GetProperty("regions")[0];
+        region.GetProperty("outputStartSec").GetDouble().Should().Be(6.0);
+        region.GetProperty("playSec").GetDouble().Should().Be(3.0);
     }
 
     /// <summary>
@@ -242,9 +183,8 @@ public class InsertAudioMixTests
             cfg => cfg with { MixInsertAudio = true }, out Mock<IProjectFileWorkspace> workspace,
             shots: [("s0", 0.0, 5.0), ("s1", 5.0, 10.0)], keep: ["s1"], track: Track(startSec: 1.0, endSec: 4.0));
 
-        string? argv = null;
         JsonElement edl = default;
-        StepExecutionResult result = await CreateExecutor(workspace, a => argv = Normalize(a), e => edl = e).ExecuteAsync(context);
+        StepExecutionResult result = await CreateExecutor(workspace, null, e => edl = e).PlanAsync(context);
 
         result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
         JsonElement inserts = edl.GetProperty("inserts");
@@ -256,9 +196,6 @@ public class InsertAudioMixTests
         audio.GetProperty("requested").GetInt32().Should().Be(0);
         audio.GetProperty("mixed").GetInt32().Should().Be(0);
         audio.GetProperty("regions").GetArrayLength().Should().Be(0);
-
-        Graph(argv!).Should().NotContain("[sfx0]");
-        argv!.Should().NotContain("insert-asset");
     }
 
     /// <summary>
@@ -270,14 +207,13 @@ public class InsertAudioMixTests
     {
         StepExecutionContext context = CreateContext(cfg => cfg with { MixInsertAudio = true }, out Mock<IProjectFileWorkspace> workspace);
 
-        string? argv = null;
         JsonElement edl = default;
         StepExecutionResult result = await CreateExecutor(
-            workspace, a => argv = Normalize(a), e => edl = e,
+            workspace, null, e => edl = e,
             configureMediaProbe: probe => probe
                 .Setup(p => p.ProbeAsync(It.IsAny<IMediaWorkspace>(), It.Is<string>(s => s.Contains("insert-asset")), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new MediaProbeResult(4, 30, 1, 1080, 1920, "h264", null, null)))
-            .ExecuteAsync(context);
+            .PlanAsync(context);
 
         result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
         JsonElement inserts = edl.GetProperty("inserts");
@@ -287,7 +223,6 @@ public class InsertAudioMixTests
         audio.GetProperty("mixed").GetInt32().Should().Be(0);
         audio.GetProperty("absent").GetInt32().Should().Be(1);
         audio.GetProperty("regions")[0].GetProperty("reason").GetString().Should().Be("no_audio_stream");
-        Graph(argv!).Should().NotContain("[sfx0]");
 
         using JsonDocument output = JsonDocument.Parse(result.Output);
         output.RootElement.GetProperty("warnings").EnumerateArray()
@@ -304,10 +239,9 @@ public class InsertAudioMixTests
     {
         StepExecutionContext context = CreateContext(cfg => cfg with { MixInsertAudio = true }, out Mock<IProjectFileWorkspace> workspace);
 
-        string? argv = null;
         JsonElement edl = default;
         StepExecutionResult result = await CreateExecutor(
-            workspace, a => argv = Normalize(a), e => edl = e, amixNormalizeAvailable: false).ExecuteAsync(context);
+            workspace, null, e => edl = e, amixNormalizeAvailable: false).PlanAsync(context);
 
         result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
         JsonElement inserts = edl.GetProperty("inserts");
@@ -316,7 +250,6 @@ public class InsertAudioMixTests
         JsonElement audio = inserts.GetProperty("audio");
         audio.GetProperty("unavailable").GetBoolean().Should().BeTrue();
         audio.GetProperty("mixed").GetInt32().Should().Be(0);
-        Graph(argv!).Should().NotContain("[sfx0]");
     }
 
     /// <summary>The tracked insert's own picture window, read back from the filtergraph's <c>enable=</c> gate.</summary>
@@ -391,17 +324,17 @@ public class InsertAudioMixTests
         Confidence: confidence, MeanAreaRatio: 0.12, MeanAspectRatio: 0.6,
         MotionClass: "Slow", ColorName: "green");
 
-    private static VideoCompileStepExecutor CreateExecutor(
+    private static RunTimelinePlanner CreateExecutor(
         Mock<IProjectFileWorkspace> workspace,
         Action<IReadOnlyList<string>>? encodeCaptured = null,
         Action<JsonElement>? edlCaptured = null,
         Action<Mock<IMediaProbe>>? configureMediaProbe = null,
         bool amixNormalizeAvailable = true)
     {
-        VideoCompileStepExecutor.ResetDrawtextAvailabilityCacheForTests();
-        VideoCompileStepExecutor.ResetAmixNormalizeCacheForTests();
+        RunTimelinePlanner.ResetDrawtextAvailabilityCacheForTests();
+        RunTimelinePlanner.ResetAmixNormalizeCacheForTests();
         ScreenInsertResolver.ResetPerspectiveAvailabilityCacheForTests();
-        VideoCompileStepExecutor.ResetColorGradeFiltersCacheForTests();
+        RunTimelinePlanner.ResetColorGradeFiltersCacheForTests();
 
         // Only the main encode is captured: it is the one ffmpeg call carrying a filtergraph.
         void Capture(IReadOnlyList<string> args)
@@ -413,7 +346,7 @@ public class InsertAudioMixTests
         var toolRunner = new Mock<IVideoToolRunner>();
         toolRunner
             .Setup(t => t.RunFfmpegAsync(It.Is<IReadOnlyList<string>>(a => a.Contains("-filters")), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new VideoToolResult(0, "... drawtext ... perspective alphamerge colorbalance colorlevels hue eq", string.Empty, false));
+            .ReturnsAsync(new VideoToolResult(0, FilterListing.WithoutLibass, string.Empty, false));
         toolRunner
             .Setup(t => t.RunFfmpegAsync(It.Is<IReadOnlyList<string>>(a => !a.Contains("-filters")), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
             .Callback<IReadOnlyList<string>, TimeSpan, CancellationToken>((args, _, _) => Capture(args))
@@ -465,9 +398,9 @@ public class InsertAudioMixTests
             CompileTimeoutSeconds = 30
         });
 
-        return new VideoCompileStepExecutor(
-            toolRunner.Object, mediaProbe.Object, workspace.Object, new Mock<IServiceScopeFactory>().Object,
-            options, NullLogger<VideoCompileStepExecutor>.Instance);
+        return new PlanOutputCapturingPlanner(
+            edlCaptured, toolRunner.Object, mediaProbe.Object, workspace.Object, new Mock<IServiceScopeFactory>().Object,
+            options, NullLogger<RunTimelinePlanner>.Instance);
     }
 
     /// <summary>
@@ -477,7 +410,7 @@ public class InsertAudioMixTests
     /// the project; whether either is USED is the test's config.
     /// </summary>
     private static StepExecutionContext CreateContext(
-        Func<VideoCompileStepConfig, VideoCompileStepConfig> configure,
+        Func<RunTimelineStepConfig, RunTimelineStepConfig> configure,
         out Mock<IProjectFileWorkspace> workspace,
         (string Id, double Start, double End)[]? shots = null,
         string[]? keep = null,
@@ -557,7 +490,7 @@ public class InsertAudioMixTests
                 new(MusicFileId, ProjectId, "music.mp3", null, "userFiles", MusicKey, "audio/mpeg", 4096, DateTime.UtcNow, null)
             });
 
-        VideoCompileStepConfig config = configure(new VideoCompileStepConfig(
+        RunTimelineStepConfig config = configure(new RunTimelineStepConfig(
             Version: 1,
             Decision: new ExtractInputRef(ExtractInputSource.Step, StepOrder: 2),
             AnalysisStepOrder: 1,
@@ -573,7 +506,7 @@ public class InsertAudioMixTests
             Id = Guid.NewGuid(),
             StepOrder = 4,
             StepType = StepType.VideoCompile,
-            VideoCompileConfigJson = JsonSerializer.Serialize(config, JsonOptions())
+            PlanConfigJson = JsonSerializer.Serialize(config, JsonOptions())
         };
         var analyzeStep = new WorkflowStep
         {

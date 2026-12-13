@@ -751,6 +751,7 @@ public class ProjectFileWorkspace : IProjectFileWorkspace
         string cleanupPrefix = $"projects/{projectId}/agentFiles/audio-cleanup/";
         string enhancePrefix = $"projects/{projectId}/agentFiles/video-enhance/";
         string narrationPrefix = $"projects/{projectId}/outputFiles/voiceover/";
+        string timelineRangePrefix = $"projects/{projectId}/agentFiles/timeline-range/";
         if (storageKey is not null && storageKey.StartsWith(cleanupPrefix, StringComparison.Ordinal))
         {
             prefix = cleanupPrefix;
@@ -762,6 +763,10 @@ public class ProjectFileWorkspace : IProjectFileWorkspace
         else if (storageKey is not null && storageKey.StartsWith(narrationPrefix, StringComparison.Ordinal))
         {
             prefix = narrationPrefix;
+        }
+        else if (storageKey is not null && storageKey.StartsWith(timelineRangePrefix, StringComparison.Ordinal))
+        {
+            prefix = timelineRangePrefix;
         }
 
         // Avatars phase 3: a still uploaded while its avatar was being deleted or changed is removed by the step that

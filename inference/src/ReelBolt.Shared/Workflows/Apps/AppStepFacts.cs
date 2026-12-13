@@ -17,18 +17,18 @@ public readonly record struct AppStepFacts(StepType StepType, AgentType? AgentTy
 
     /// <summary>
     /// Builds the facts of one step from its type, agent type, (for VideoAnalyze) its analyze config JSON and (for
-    /// VideoGenerate) its generate config JSON and (for VideoCompile) its compile config JSON.
+    /// VideoGenerate) its generate config JSON and (for the render plan step) its plan config JSON.
     /// </summary>
-    public static AppStepFacts From(StepType stepType, AgentType? agentType, string? videoAnalyzeConfigJson, string? videoGenerateConfigJson = null, string? videoCompileConfigJson = null, string? imageGenerateConfigJson = null) =>
-        From(stepType, agentType, videoAnalyzeConfigJson, videoGenerateConfigJson, videoCompileConfigJson, honorSwitch: true, imageGenerateConfigJson);
+    public static AppStepFacts From(StepType stepType, AgentType? agentType, string? videoAnalyzeConfigJson, string? videoGenerateConfigJson = null, string? planConfigJson = null, string? imageGenerateConfigJson = null) =>
+        From(stepType, agentType, videoAnalyzeConfigJson, videoGenerateConfigJson, planConfigJson, honorSwitch: true, imageGenerateConfigJson);
 
-    private static AppStepFacts From(StepType stepType, AgentType? agentType, string? videoAnalyzeConfigJson, string? videoGenerateConfigJson, string? videoCompileConfigJson, bool honorSwitch, string? imageGenerateConfigJson = null) =>
+    private static AppStepFacts From(StepType stepType, AgentType? agentType, string? videoAnalyzeConfigJson, string? videoGenerateConfigJson, string? planConfigJson, bool honorSwitch, string? imageGenerateConfigJson = null) =>
         new(stepType, agentType, stepType == StepType.VideoAnalyze && OpensProjectVideoSlot(videoAnalyzeConfigJson),
             stepType == StepType.VideoAnalyze && AnalyzeCallsProvider(videoAnalyzeConfigJson),
             stepType == StepType.VideoAnalyze && EmitsOverlayOffers(videoAnalyzeConfigJson),
             stepType == StepType.VideoGenerate && (!honorSwitch || BriefAvatarSwitch()) && AcceptsBriefAvatar(videoGenerateConfigJson),
             stepType == StepType.VideoGenerate && IsTalkingHeadConfig(videoGenerateConfigJson),
-            stepType == StepType.VideoCompile && CompileEnablesDynamics(videoCompileConfigJson),
+            stepType == StepType.ResolveRunTimeline && CompileEnablesDynamics(planConfigJson),
             stepType == StepType.ImageGenerate && ImageEditsBriefFiles(imageGenerateConfigJson));
 
     /// <summary>True when an ImageGenerate config is an Edit of the run's picture files (Source=BriefFiles).</summary>
@@ -106,7 +106,7 @@ public readonly record struct AppStepFacts(StepType StepType, AgentType? AgentTy
     /// so what is built never depends on when it was first read. Readers apply the live switch themselves.
     /// </summary>
     public static IReadOnlyList<AppStepFacts> FromTemplateIgnoringSwitch(WorkflowTemplateDefinition template) =>
-        template.Steps.Select(s => From(s.StepType, s.AgentType, s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.VideoCompileConfigJson, honorSwitch: false, s.ImageGenerateConfigJson)).ToList();
+        template.Steps.Select(s => From(s.StepType, s.AgentType, s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.PlanConfigJson, honorSwitch: false, s.ImageGenerateConfigJson)).ToList();
 
     /// <summary>
     /// The facts of one stored step, reading every per-type config the facts look at. Prefer this to calling
@@ -114,11 +114,11 @@ public readonly record struct AppStepFacts(StepType StepType, AgentType? AgentTy
     /// reads as "this step takes nothing" and the manifest check then refuses an input the step does consume.
     /// </summary>
     public static AppStepFacts FromStep(WorkflowStep s, AgentType? agentType) =>
-        From(s.StepType, agentType, s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.VideoCompileConfigJson, s.ImageGenerateConfigJson);
+        From(s.StepType, agentType, s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.PlanConfigJson, s.ImageGenerateConfigJson);
 
     /// <summary>The facts of every step of a template, in order.</summary>
     public static IReadOnlyList<AppStepFacts> FromTemplate(WorkflowTemplateDefinition template) =>
-        template.Steps.Select(s => From(s.StepType, s.AgentType, s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.VideoCompileConfigJson, s.ImageGenerateConfigJson)).ToList();
+        template.Steps.Select(s => From(s.StepType, s.AgentType, s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.PlanConfigJson, s.ImageGenerateConfigJson)).ToList();
 
     /// <summary>
     /// True when the run brief's avatar would reach this generate step: an inline step that names no avatar and no
@@ -140,14 +140,14 @@ public readonly record struct AppStepFacts(StepType StepType, AgentType? AgentTy
         }
     }
 
-    /// <summary>True when the compile config enables the dynamic edit (<see cref="VideoCompileStepConfig.Dynamics"/> with Enabled).</summary>
-    public static bool CompileEnablesDynamics(string? videoCompileConfigJson)
+    /// <summary>True when the compile config enables the dynamic edit (<see cref="RunTimelineStepConfig.Dynamics"/> with Enabled).</summary>
+    public static bool CompileEnablesDynamics(string? planConfigJson)
     {
-        if (string.IsNullOrWhiteSpace(videoCompileConfigJson))
+        if (string.IsNullOrWhiteSpace(planConfigJson))
             return false;
         try
         {
-            VideoCompileStepConfig? config = JsonSerializer.Deserialize<VideoCompileStepConfig>(videoCompileConfigJson, ConfigOptions);
+            RunTimelineStepConfig? config = JsonSerializer.Deserialize<RunTimelineStepConfig>(planConfigJson, ConfigOptions);
             return config?.Dynamics is { Enabled: true };
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or ArgumentException or InvalidOperationException)

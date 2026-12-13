@@ -30,7 +30,7 @@ internal sealed record FlashCueExpansion(string? Filter, IReadOnlyList<FlashRepo
 }
 
 /// <summary>
-/// Turns <see cref="VideoCompileStepConfig.FlashCues"/> into a chain of time-gated full-frame tints on the program
+/// Turns <see cref="RunTimelineStepConfig.FlashCues"/> into a chain of time-gated full-frame tints on the program
 /// (docs/video-editing.md "Flash and glow"). Event ids resolve through the same lookup and output mapping the sound
 /// cues use; every number comes from the word tables below, never from config. Pure and deterministic.
 /// </summary>
@@ -67,7 +67,7 @@ internal static class FlashCueExpander
     };
 
     internal static FlashCueExpansion Expand(
-        VideoCompileStepConfig config, VideoAnalysisArtifact artifact, OutputTimeline timeline, IReadOnlyList<ResolvedScreenInsert> inserts)
+        RunTimelineStepConfig config, VideoAnalysisArtifact artifact, OutputTimeline timeline, IReadOnlyList<ResolvedScreenInsert> inserts)
     {
         if (config.FlashCues is not { Count: > 0 } cues)
             return FlashCueExpansion.Empty;

@@ -18,15 +18,15 @@ public class ReviewAdjustmentPlannerTests
 {
     private const string FreeAnalyze = """{"transcription":"Off","vision":"Off"}""";
     private const string PaidAnalyze = """{"transcription":"Optional"}""";
-    private const string Compile = """{"version":1,"enableGraphics":true,"enableSfx":true,"overlayFontSizePct":5,"maxSfxCueSeconds":4.0,"targetDurationSec":30}""";
+    private const string Compile = """{"version":1,"enableGraphics":true,"enableSfx":true,"overlayFontSizePct":5,"maxSfxCueSeconds":4.0,"targetDurationSec":30,"shadowOnly":true}""";
 
-    /// <summary>AudioGenerate(1) -> VideoAnalyze(2) -> EditRoom(3, loop target) -> VideoCompile(4) -> Review(5): the Caffè Lume shape.</summary>
+    /// <summary>AudioGenerate(1) -> VideoAnalyze(2) -> EditRoom(3, loop target) -> ResolveRunTimeline plan(4) -> Review(5): the Caffè Lume shape.</summary>
     private static List<WorkflowStep> Lume(string analyze = FreeAnalyze) =>
     [
         Step(1, StepType.AudioGenerate),
         Step(2, StepType.VideoAnalyze, analyze: analyze),
         Step(3, StepType.EditRoom),
-        Step(4, StepType.VideoCompile, compile: Compile),
+        Step(4, StepType.ResolveRunTimeline, compile: Compile),
         Step(5, StepType.ReviewLoop, loopTarget: 3),
     ];
 
@@ -113,7 +113,7 @@ public class ReviewAdjustmentPlannerTests
             Step(1, StepType.VideoAnalyze, analyze: FreeAnalyze),
             Step(2, StepType.EditRoom),
             Step(3, StepType.GraphicsRoom),
-            Step(4, StepType.VideoCompile, compile: Compile),
+            Step(4, StepType.ResolveRunTimeline, compile: Compile),
             Step(5, StepType.ReviewLoop, loopTarget: 3),
         ];
 
@@ -133,7 +133,7 @@ public class ReviewAdjustmentPlannerTests
             Step(1, StepType.VideoAnalyze, analyze: FreeAnalyze),
             Step(2, StepType.AudioGenerate),
             Step(3, StepType.EditRoom),
-            Step(4, StepType.VideoCompile, compile: Compile),
+            Step(4, StepType.ResolveRunTimeline, compile: Compile),
             Step(5, StepType.ReviewLoop, loopTarget: 3),
         ];
 
@@ -207,7 +207,7 @@ public class ReviewAdjustmentPlannerTests
         StepOrder = order,
         StepType = type,
         VideoAnalyzeConfigJson = analyze,
-        VideoCompileConfigJson = compile,
+        PlanConfigJson = compile,
         LoopTargetStepOrder = loopTarget,
         MaxIterations = 3,
         MinScore = 8,

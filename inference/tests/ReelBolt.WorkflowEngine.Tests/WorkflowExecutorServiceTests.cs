@@ -425,7 +425,7 @@ namespace ReelBolt.WorkflowEngine.Tests
         }
 
         // -----------------------------------------------------------------
-        // WS5: VideoAnalyze/VideoCompile retry policy + genuine dispatch (not falling through
+        // WS5: VideoAnalyze/render plan retry policy + genuine dispatch (not falling through
         // to the Agent executor when unregistered — mirrors how ExtractStepExecutorTests
         // verifies the same for StepType.Extract).
         // -----------------------------------------------------------------
@@ -470,7 +470,7 @@ namespace ReelBolt.WorkflowEngine.Tests
             public Task<StepExecutionResult> ExecuteAsync(StepExecutionContext context) =>
                 Task.FromResult(new StepExecutionResult
                 {
-                    // Mirrors ExtractStepExecutor/VideoAnalyzeStepExecutor/VideoCompileStepExecutor's
+                    // Mirrors ExtractStepExecutor/VideoAnalyzeStepExecutor/RunTimelinePlanner's
                     // own Failure() helpers: Status=Failed with an already-valid-JSON Output,
                     // exactly as R15 requires of every deterministic executor.
                     Output = "{\"status\":\"failed\",\"error\":{\"code\":\"TEST\",\"message\":\"boom\"}}",
@@ -483,7 +483,7 @@ namespace ReelBolt.WorkflowEngine.Tests
 
         /// <summary>
         /// Regression test for a live-testing-only-discoverable bug: a deterministic step type
-        /// (Extract/VideoAnalyze/VideoCompile all have ResolveMaxRetries == 1, see the theory
+        /// (Extract/VideoAnalyze/render plan all have ResolveMaxRetries == 1, see the theory
         /// above) that fails via its own clean, already-valid-JSON Failure() envelope was, on its
         /// very FIRST attempt, thrown as an InvalidOperationException by ExecuteStepWithRetryAsync
         /// (attemptNumber never being &lt; maxRetries==1) — discarding that valid JSON. The outer
@@ -536,7 +536,7 @@ namespace ReelBolt.WorkflowEngine.Tests
         }
 
         [Fact]
-        public void VideoAnalyze_and_VideoCompile_step_types_dispatch_to_their_own_executors_not_the_Agent_executor()
+        public void VideoAnalyze_and_RenderPlan_step_types_dispatch_to_their_own_executors_not_the_Agent_executor()
         {
             var agentStub = new StubExecutor(StepType.Agent);
             var analyzeStub = new StubExecutor(StepType.VideoAnalyze);
@@ -576,7 +576,7 @@ namespace ReelBolt.WorkflowEngine.Tests
             // R3: WithAttemptMetadata hand-copies every field of a StepExecutionResult between
             // attempts. ArtifactStorageKey is easy to miss here — anything added to
             // StepExecutionResult but not copied in this method is silently dropped on any step
-            // that goes through a retry attempt (even though VideoAnalyze/VideoCompile themselves
+            // that goes through a retry attempt (even though VideoAnalyze/render plan themselves
             // never retry, this method is shared code every step type's result flows through).
             const string expectedArtifactKey = "projects/p/agentFiles/video-analysis/e/step-1-analysis.json";
             var original = new StepExecutionResult

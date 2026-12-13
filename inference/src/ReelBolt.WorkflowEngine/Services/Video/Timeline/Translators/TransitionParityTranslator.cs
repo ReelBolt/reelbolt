@@ -7,18 +7,18 @@ using ReelBolt.WorkflowEngine.Services.Video.TimelineRender;
 namespace ReelBolt.WorkflowEngine.Services.Video.Timeline.Translators;
 
 /// <summary>
-/// S14 post-pass over the cut: VideoCompile's seam transitions become <c>SetSeam</c> actions. The seams are the plans VideoCompile
+/// S14 post-pass over the cut: the render plan's seam transitions become <c>SetSeam</c> actions. The seams are the plans the render plan
 /// resolved from its measured facts through its own tables (every <c>TransitionPolicy</c>: Auto, Expressive, Editor), matched to the
 /// decision's kept spans by origin id; the xfade name snaps to the closest word of the document's catalogue and the duration to a
 /// length word (approximate). A hard cut needs no action. A dip cut (no picture overlap) and an audio-only ramp leave the picture a cut and
 /// move only the sound, which the document cannot hold without a picture transition, so they drop with
-/// <see cref="TimelineDropReason.NoParity"/>, as do seams whose plan cannot be matched. The program fades (picture and sound) and music
+/// <see cref="TimelineDropReason.PartMissing"/>, as do seams whose plan cannot be matched. The program fades (picture and sound) and music
 /// gain have no field in the document yet (schema batch 2): the same closed reason.
 /// </summary>
 public static class TransitionParityTranslator
 {
     /// <param name="seams">
-    /// The seam plans VideoCompile resolved (from its measured facts and its own word tables). <c>SeamIndex</c> k joins the resolved
+    /// The seam plans the render plan resolved (from its measured facts and its own word tables). <c>SeamIndex</c> k joins the resolved
     /// spans k and k+1.
     /// </param>
     /// <param name="spanOrigins">
@@ -27,7 +27,7 @@ public static class TransitionParityTranslator
     /// by origin id, never by count. Without them only the Editor words on the kept spans can be carried.
     /// </param>
     public static TranslationResult Translate(
-        TranslatorAuthor author, VideoEditDecisionOutput? decision, VideoCompileStepConfig config,
+        TranslatorAuthor author, VideoEditDecisionOutput? decision, RunTimelineStepConfig config,
         IReadOnlyList<SeamPlan>? seams = null, IReadOnlyList<IReadOnlyList<string>?>? spanOrigins = null)
     {
         List<TimelineAction> actions = [];
@@ -43,7 +43,7 @@ public static class TransitionParityTranslator
                 {
                     if (plan.Treatment == SeamTreatment.HardCut) continue;
                     if (spanOrigins is null || plan.SeamIndex + 1 >= spanOrigins.Count)
-                        dropped.Add(new TimelineActionDrop(TimelineItemKeys.Key(author.Step, TimelineActionKind.SetSeam, [$"seam{plan.SeamIndex}"], ordinal++), TimelineDropReason.SeamNotPlaced));
+                        dropped.Add(new TimelineActionDrop(TimelineItemKeys.Key(author.Step, TimelineActionKind.SetSeam, [$"seam{plan.SeamIndex}"], ordinal++), TimelineDropReason.TransitionUnplaceable));
                 }
             }
             else if (seams is not null && spanOrigins is not null)
@@ -105,7 +105,7 @@ public static class TransitionParityTranslator
         return new TranslationResult(actions, dropped);
     }
 
-    /// <summary>The xfade name VideoCompile chose, as the closest word of the document's transition catalogue (null when it has none).</summary>
+    /// <summary>The xfade name the render plan chose, as the closest word of the document's transition catalogue (null when it has none).</summary>
     public static string? XfadeWord(string? xfade)
     {
         string name = (xfade ?? "").Trim().ToLowerInvariant();

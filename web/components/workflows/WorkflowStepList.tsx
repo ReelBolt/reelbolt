@@ -13,7 +13,6 @@ import type {
   ReviewLoopStepConfig as ReviewLoopStepConfigValue,
   StepType,
   VideoAnalyzeStepConfig as VideoAnalyzeStepConfigValue,
-  VideoCompileStepConfig as VideoCompileStepConfigValue,
   VideoGenerateStepConfig as VideoGenerateStepConfigValue,
   VoiceoverStepConfig as VoiceoverStepConfigValue,
   ThumbnailGenerateStepConfig as ThumbnailGenerateStepConfigValue,
@@ -50,8 +49,6 @@ export interface StepData {
   extractConfig: ExtractStepConfigValue | null;
   /** VideoAnalyze step configuration (VideoAnalyze step type only). */
   videoAnalyzeConfig: VideoAnalyzeStepConfigValue | null;
-  /** VideoCompile step configuration (VideoCompile step type only). */
-  videoCompileConfig: VideoCompileStepConfigValue | null;
   /** VideoGenerate step configuration (VideoGenerate step type only). */
   videoGenerateConfig: VideoGenerateStepConfigValue | null;
   /** Voiceover step configuration (Voiceover step type only). */
@@ -127,6 +124,8 @@ export interface StepData {
    * passthrough discipline as editRoomConfigJson above.
    */
   dailiesRoomConfigJson?: string | null;
+  /** Stored config of the retired compile step, carried through load and save as the exact string the server returned. */
+  videoCompileConfigJson?: string | null;
 }
 
 interface WorkflowStepListProps {
@@ -171,7 +170,6 @@ export function WorkflowStepList({ steps, onChange, projectId }: WorkflowStepLis
         parallelAgentIds: [],
         extractConfig: null,
         videoAnalyzeConfig: null,
-        videoCompileConfig: null,
         videoGenerateConfig: null,
         voiceoverConfig: null,
         thumbnailGenerateConfig: null,

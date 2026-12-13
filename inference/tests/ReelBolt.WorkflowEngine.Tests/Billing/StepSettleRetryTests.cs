@@ -442,7 +442,7 @@ public sealed class StepSettleRetryTests : IDisposable
         using var db = new InMemoryContext();
         Guid projectId = Guid.NewGuid();
         AgentDefinition agent = new() { Id = Guid.NewGuid(), Name = "A", AgentType = AgentType.VideoStoryEditor, SystemPrompt = "" };
-        StepType type = outcome == StepStatus.Completed ? StepType.Agent : StepType.VideoCompile;
+        StepType type = outcome == StepStatus.Completed ? StepType.Agent : StepType.VideoAnalyze;
         WorkflowStep step = new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = type, AgentDefinitionId = agent.Id, AgentDefinition = agent };
         WorkflowDefinition definition = new() { Id = Guid.NewGuid(), Name = "t", ProjectId = projectId, Steps = [step] };
         WorkflowExecution execution = new()

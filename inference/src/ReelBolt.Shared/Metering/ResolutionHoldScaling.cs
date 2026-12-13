@@ -14,14 +14,14 @@ public static class ResolutionHoldScaling
 {
     /// <summary>
     /// Whether a step renders the run's output at the chosen resolution: a
-    /// <see cref="StepType.VideoCompile"/> encode, a <see cref="StepType.TimelineRender"/> delivery
-    /// encode of an editor timeline, a <see cref="StepType.Revise"/> re-render, or an
+    /// <see cref="StepType.TimelineRender"/> delivery
+    /// encode, a <see cref="StepType.Revise"/> re-render, or an
     /// <see cref="StepType.Agent"/> step whose agent is granted <see cref="ToolGroup.SandboxRender"/>
     /// (the Author renders the final Remotion film). An Agent step whose type is unknown is not.
     /// </summary>
     public static bool RendersOutput(StepType stepType, AgentType? agentType) => stepType switch
     {
-        StepType.VideoCompile or StepType.TimelineRender or StepType.Revise => true,
+        StepType.TimelineRender or StepType.Revise => true,
         StepType.Agent => agentType is { } type && ToolGroupCatalog.GroupsFor(type).Contains(ToolGroup.SandboxRender),
         _ => false
     };

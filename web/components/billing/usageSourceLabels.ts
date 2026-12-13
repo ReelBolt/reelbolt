@@ -11,6 +11,8 @@ export const USAGE_SOURCE_MSGS: Record<UsageSource, Msg> = {
   FileSummary: msg('billing.usage.source.fileSummary'),
   Indexing: msg('billing.usage.source.indexing'),
   DocsIndex: msg('billing.usage.source.docsIndex'),
+  GuardrailScreening: msg('billing.usage.source.guardrailScreening'),
+  GuardrailSpanScreening: msg('billing.usage.source.guardrailSpanScreening'),
   Storage: msg('billing.usage.source.storage'),
   Unattributed: msg('billing.usage.source.unattributed'),
 };

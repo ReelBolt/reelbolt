@@ -206,8 +206,8 @@ public class ReviewLoopAdjustmentsExecutorTests
         WorkflowStep analyze = Make(2, StepType.VideoAnalyze, AgentType.VideoTransform);
         analyze.VideoAnalyzeConfigJson = """{"transcription":"Off","vision":"Off"}""";
         WorkflowStep room = Make(3, StepType.EditRoom, AgentType.VideoEditDirector);
-        WorkflowStep compile = Make(4, StepType.VideoCompile, AgentType.VideoTransform);
-        compile.VideoCompileConfigJson = """{"version":1,"enableGraphics":true,"overlayFontSizePct":5}""";
+        WorkflowStep compile = Make(4, StepType.ResolveRunTimeline, AgentType.VideoTransform);
+        compile.PlanConfigJson = """{"version":1,"enableGraphics":true,"overlayFontSizePct":5,"shadowTimeline":true,"shadowOnly":true}""";
         WorkflowStep review = Make(5, StepType.ReviewLoop, AgentType.VideoReviewAgent);
         review.MinScore = 8;
         review.MaxIterations = 3;

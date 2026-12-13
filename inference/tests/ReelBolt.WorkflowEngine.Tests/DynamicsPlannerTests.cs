@@ -133,7 +133,7 @@ public class DynamicsPlannerTests
         for (long f = 0; f < 3000; f++)
         {
             double sec = f / (30000.0 / 1001.0);
-            ReelBolt.WorkflowEngine.Execution.StepExecutors.VideoCompileStepExecutor.SnapToFrame(sec, 30000, 1001).Should().Be(f);
+            ReelBolt.WorkflowEngine.Execution.StepExecutors.RunTimelinePlanner.SnapToFrame(sec, 30000, 1001).Should().Be(f);
         }
     }
 
@@ -648,10 +648,10 @@ public class DynamicsContractTests
     [Fact]
     public void Dynamics_requires_reencode_and_null_is_byte_identical()
     {
-        VideoCompileStepConfig baseCfg = new(1, new ExtractInputRef(ExtractInputSource.Step, 0), 0);
+        RunTimelineStepConfig baseCfg = new(1, new ExtractInputRef(ExtractInputSource.Step, 0), 0);
         baseCfg.Validate().Should().NotContain(e => e.Contains("DYNAMICS"));
         System.Text.Json.JsonSerializer.Serialize(baseCfg).Should().Contain("\"Dynamics\":null");
-        (baseCfg with { Mode = VideoCompileMode.StreamCopy, Dynamics = new VideoDynamicsConfig() }).Validate()
+        (baseCfg with { Mode = RunTimelineMode.StreamCopy, Dynamics = new VideoDynamicsConfig() }).Validate()
             .Should().Contain(e => e.StartsWith("DYNAMICS_REQUIRES_REENCODE"));
         (baseCfg with { Dynamics = new VideoDynamicsConfig() }).Validate().Should().NotContain(e => e.Contains("DYNAMICS"));
     }

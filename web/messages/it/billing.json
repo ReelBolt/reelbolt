@@ -203,6 +203,8 @@
       "fileSummary": "Riassunti dei file",
       "indexing": "Indicizzazione della ricerca",
       "docsIndex": "Ricerca nella guida",
+      "guardrailScreening": "Controlli di sicurezza sulle chiamate agli strumenti",
+      "guardrailSpanScreening": "Controlli di sicurezza sul testo dei media",
       "storage": "Spazio di archiviazione",
       "unattributed": "Altro"
     },

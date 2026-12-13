@@ -311,13 +311,13 @@ func TestValidateArgvRejectsEmbeddedPathsAndOutputs(t *testing.T) {
 }
 
 // The argv shapes the engine sends to a runner (RemoteMediaWorkspace forwards
-// what VideoCompileStepExecutor, FfmpegArgvBuilder, SceneCutFinder,
+// what the compile step executor, FfmpegArgvBuilder, SceneCutFinder,
 // CaptionPlacementProbe, DrawtextFilterBuilder and ReviewAudioFacts build, with
 // session-relative paths). The stricter rules must not refuse any of them.
 func TestValidateArgvAcceptsEngineShapes(t *testing.T) {
 	dir := sessionDir(t)
 	cases := [][]string{
-		// VideoCompile StreamCopy: cut a segment, then concat the list.
+		// MediaProcess StreamCopy: cut a segment, then concat the list.
 		{"-nostdin", "-hide_banner", "-y", "-loglevel", "error", "-protocol_whitelist", "file",
 			"-ss", "1.5", "-to", "4.25", "-i", "clip.mp4", "-c", "copy", "seg-0.mp4"},
 		{"-nostdin", "-hide_banner", "-y", "-loglevel", "error", "-protocol_whitelist", "file,concat",
@@ -574,12 +574,12 @@ func TestValidateArgvAcceptsFirstPartyFormats(t *testing.T) {
 		// FfmpegArgvBuilder: raw frames to a session file and to stdout.
 		{"-i", "clip.mp4", "-vf", "fps=2,scale=64:36:flags=area", "-pix_fmt", "rgb24", "-f", "rawvideo", "out/frames.rgb"},
 		{"-i", "clip.mp4", "-vf", "scale=64:36", "-pix_fmt", "gray", "-f", "rawvideo", "-"},
-		// VideoCompileStepExecutor.AddInsertInput: a synthesized colour plate.
+		// the compile step executor.AddInsertInput: a synthesized colour plate.
 		{"-i", "clip.mp4", "-f", "lavfi", "-i", "color=c=0x101010:s=16x16:r=30000/1001", "-filter_complex", "[0:v][1:v]overlay[o]", "-map", "[o]", "-map", "0:a?", "out.mp4"},
-		// VideoCompileStepExecutor, ProxyArgvBuilder, StabilizedProxyArgvBuilder:
+		// the compile step executor, ProxyArgvBuilder, StabilizedProxyArgvBuilder:
 		// progress on the process's own stdout.
 		{"-y", "-i", "clip.mp4", "-c:v", "libx264", "-progress", "pipe:1", "-nostats", "out/proxy.mp4"},
-		// VideoCompileStepExecutor, SpeedRampApplier, RegionFilterGraphBuilder: a
+		// the compile step executor, SpeedRampApplier, RegionFilterGraphBuilder: a
 		// long graph is written into the session and named as a script.
 		{"-y", "-i", "clip.mp4", "-filter_complex_script", "filter_complex.txt", "-map", "[vout]", "-map", "0:a:0?", "-c:v", "libx264", "out/edited.mp4"},
 		// ffprobe (MediaProbe): two sections in one -show_entries.
@@ -796,8 +796,8 @@ func TestValidateArgvAcceptsBuilderShapes(t *testing.T) {
 		"VideoEventDetector.cs:160 beat pcm":  {"-nostdin", "-hide_banner", "-y", "-loglevel", "error", "-protocol_whitelist", "file", "-format_whitelist", wl, "-threads", "2", "-i", "clip.mp4", "-vn", "-ac", "1", "-ar", "22050", "-f", "s16le", "out/beat.pcm"},
 		"GeneratedClipNormalizer tmp + -f":    {"-y", "-i", "clip.mp4", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-metadata", "comment=AI generated: disclosure", "-metadata", "ai_generated=true", "-metadata", "ai_generator=ReelBolt", "-movflags", "+faststart+use_metadata_tags", "-f", "mp4", "out/clip.tmp"},
 		"TimelineRenderer region concat":      {"-y", "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", "concat.txt", "-c", "copy", "-movflags", "+faststart", "program-video.mp4"},
-		"VideoCompile reencode":               {"-y", "-i", "clip.mp4", "-filter_complex", "[0:v]trim=start=0:end=1.5,setpts=PTS-STARTPTS[v0];[0:a]atrim=start=0:end=1.5,asetpts=PTS-STARTPTS[a0]", "-map", "[v0]", "-map", "[a0]", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-level", "4.1", "-crf", "20", "-g", "60", "-keyint_min", "60", "-sc_threshold", "0", "-maxrate", "8M", "-bufsize", "16M", "-c:a", "aac", "-b:a", "192k", "-tag:v", "avc1", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv", "-fps_mode", "cfr", "-r", "30", "-progress", "pipe:1", "-nostats", "-movflags", "+faststart", "out/edited.mp4"},
-		"VideoCompile overlay loop":           {"-stream_loop", "-1", "-i", "clip.mp4", "-loop", "1", "-framerate", "30", "-i", "font.ttf", "-filter_complex", "[1:v]scale=100:100[l];[0:v][l]overlay=10:10:enable='between(t,1,2)'[o]", "-map", "[o]", "-map_metadata", "-1", "-map_chapters", "-1", "-t", "5", "out.webm"},
+		"MediaProcess reencode":               {"-y", "-i", "clip.mp4", "-filter_complex", "[0:v]trim=start=0:end=1.5,setpts=PTS-STARTPTS[v0];[0:a]atrim=start=0:end=1.5,asetpts=PTS-STARTPTS[a0]", "-map", "[v0]", "-map", "[a0]", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-level", "4.1", "-crf", "20", "-g", "60", "-keyint_min", "60", "-sc_threshold", "0", "-maxrate", "8M", "-bufsize", "16M", "-c:a", "aac", "-b:a", "192k", "-tag:v", "avc1", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv", "-fps_mode", "cfr", "-r", "30", "-progress", "pipe:1", "-nostats", "-movflags", "+faststart", "out/edited.mp4"},
+		"MediaProcess overlay loop":           {"-stream_loop", "-1", "-i", "clip.mp4", "-loop", "1", "-framerate", "30", "-i", "font.ttf", "-filter_complex", "[1:v]scale=100:100[l];[0:v][l]overlay=10:10:enable='between(t,1,2)'[o]", "-map", "[o]", "-map_metadata", "-1", "-map_chapters", "-1", "-t", "5", "out.webm"},
 		"SceneCutFinder stat files":           {"-i", "clip.mp4", "-an", "-vf", "signalstats,metadata=print:key=lavfi.signalstats.YAVG:file='stats-0.txt'", "-f", "null", "-"},
 		"ModerationMediaSampler astats":       {"-i", "clip.mp4", "-vn", "-af", "aresample=16000,asetnsamples=n=65536:p=0,astats=length=1:metadata=1:reset=0,ametadata=mode=print:key=lavfi.astats.1.RMS_peak:file=-", "-f", "null", "-"},
 		"AudioCleanup chain":                  {"-y", "-i", "clip.mp4", "-af", "afftdn=nf=-25,highpass=f=80,lowpass=f=12000,arnndn=m='model.rnnn',loudnorm=I=-16:TP=-1.5:LRA=11", "-c:a", "pcm_s16le", "-f", "wav", "out/clean.wav"},
@@ -907,7 +907,7 @@ func TestValidateArgvRound6Rejects(t *testing.T) {
 
 // Real builder output for the engine's caption fonts, strings copied from the
 // C# builders: CaptionFilterBuilder.BuildAssFilter with
-// VideoEditingOptions.CaptionFontsDir (VideoCompileStepExecutor.cs:8564),
+// VideoEditingOptions.CaptionFontsDir (the compile step executor.cs:8564),
 // and DrawtextFilterBuilder's drawtext with VideoEditingOptions.FontFilePath,
 // both through EscapeFilterPath ('->'\”).
 func TestValidateArgvAcceptsSystemFontPaths(t *testing.T) {
@@ -963,7 +963,7 @@ func TestValidateArgvAcceptsEveryAllowlistedName(t *testing.T) {
 		"real: PlacementStills band label (text=)":                 {"-nostdin", "-hide_banner", "-y", "-loglevel", "error", "-protocol_whitelist", "file", "-i", "clip.mp4", "-frames:v", "1", "-vf", "drawbox=x=12:y=40:w=200:h=60:color=yellow@0.95:t=4,drawtext=fontfile='font.ttf':text='p12':expansion=none:x=20:y=48:fontsize=18:fontcolor=black:box=1:boxcolor=yellow@0.95:boxborderw=4", "-f", "image2", "-c:v", "mjpeg", "out/placement.jpg"},
 		"real: GradeFilterBuilder shaper LUT (lut1d/lut3d file=)":  {"-i", "clip.mp4", "-vf", "lut1d=file='grade/shaper.cube':interp=linear,lut3d=file='grade/look.cube':interp=tetrahedral", "out/graded.mp4"},
 		"real: FfmpegArgvBuilder thumbnail (boxcolor/fontcolor #)": {"-protocol_whitelist", "file", "-i", "clip.mp4", "-frames:v", "1", "-vf", "drawtext=fontfile='font.ttf':textfile='sub.srt':expansion=none:fontsize=64:fontcolor=#FFFFFF:box=1:boxborderw=14:boxcolor=black@0.6:x=(w-text_w)/2:y=h*0.8-text_h/2", "-f", "image2", "-c:v", "mjpeg", "-q:v", "3", "out/thumb.jpg"},
-		"real: VideoCompile amix probe (-h)":                       {"-hide_banner", "-h", "filter=amix"},
+		"real: MediaProcess amix probe (-h)":                       {"-hide_banner", "-h", "filter=amix"},
 	}
 	for name, argv := range real {
 		if err := ValidateArgv(argv, dir); err != nil {

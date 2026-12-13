@@ -2,7 +2,7 @@ import { Node, Edge, MarkerType } from '@xyflow/react';
 import * as dagre from '@dagrejs/dagre';
 import { englishWorkflowsT } from './english-t';
 import type { StepData } from './WorkflowStepList';
-import type { StepType } from '@/lib/types/workflow';
+import { RESOLVE_RUN_TIMELINE_STEP_TYPE, RETIRED_COMPILE_STEP_TYPE, type StepType } from '@/lib/types/workflow';
 
 /** Maps a workflow StepType to its React Flow node type key. */
 const STEP_TYPE_TO_NODE_TYPE: Record<StepType, string> = {
@@ -13,7 +13,8 @@ const STEP_TYPE_TO_NODE_TYPE: Record<StepType, string> = {
   Parallel: 'parallel',
   Extract: 'extract',
   VideoAnalyze: 'videoAnalyze',
-  VideoCompile: 'videoCompile',
+  [RETIRED_COMPILE_STEP_TYPE]: 'retiredStep',
+  [RESOLVE_RUN_TIMELINE_STEP_TYPE]: 'resolveRunTimeline',
   VideoGenerate: 'videoGenerate',
   Voiceover: 'voiceover',
   EditRoom: 'editRoom',
@@ -244,7 +245,7 @@ export function deriveFlowGraph(
         });
       }
     } else {
-      // Default: Parallel, Agent, Extract, VideoAnalyze, VideoCompile, VideoGenerate, Room steps
+      // Default: Parallel, Agent, Extract, VideoAnalyze, VideoGenerate, Room steps
       // Outgoing edge to next step
       if (index < steps.length - 1) {
         newEdges.push({

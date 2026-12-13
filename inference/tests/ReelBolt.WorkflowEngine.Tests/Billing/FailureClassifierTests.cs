@@ -37,6 +37,9 @@ public sealed class FailureClassifierTests
     [InlineData("MEDIA_OVERLAY_SPAN_INVALID", FailureClass.UserInput)]
     [InlineData("MEDIA_OVERLAY_OPACITY_INVALID", FailureClass.UserInput)]
     [InlineData("MEDIA_OVERLAY_LIMIT_EXCEEDED", FailureClass.UserInput)]
+    [InlineData("RENDER_NOT_SUPPORTED_YET", FailureClass.PlatformInternal)]
+    [InlineData("RENDER_SETTING_UNAVAILABLE", FailureClass.PlatformInternal)]
+    [InlineData("RENDER_PART_UNSUPPORTED", FailureClass.PlatformInternal)]
     [InlineData("INSERT_FILTER_UNAVAILABLE", FailureClass.PlatformInternal)]
     [InlineData("CAPTIONS_REQUIRE_REENCODE", FailureClass.UserInput)]
     [InlineData("VOICE_CONSENT_MISSING", FailureClass.UserInput)]
@@ -202,7 +205,7 @@ public sealed class FailureClassifierTests
     {
         // The retry wrapper's own message, which is where the code of the last attempt survives.
         FailureClassifier.CodeFromMessage(
-            "Step 3 (VideoCompile) failed after 1 attempts. Last error: ENCODE_FAILED: ffmpeg exited 1")
+            $"Step 3 ({nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile)}) failed after 1 attempts. Last error: ENCODE_FAILED: ffmpeg exited 1")
             .Should().Be("ENCODE_FAILED");
 
         FailureClassifier.CodeFromMessage("the model gave up and returned NOT_A_REAL_CODE").Should().BeNull();

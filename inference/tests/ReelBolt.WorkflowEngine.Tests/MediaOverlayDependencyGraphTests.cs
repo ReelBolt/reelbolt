@@ -18,7 +18,7 @@ public sealed class MediaOverlayDependencyGraphTests
         Id = Guid.NewGuid(),
         StepOrder = order,
         StepType = type,
-        VideoCompileConfigJson = compileJson
+        PlanConfigJson = compileJson
     };
 
     [Fact]

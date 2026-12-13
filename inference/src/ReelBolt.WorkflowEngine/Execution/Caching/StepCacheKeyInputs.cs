@@ -64,7 +64,7 @@ public sealed record StepCacheKeyInputs
     /// </para>
     /// <para>
     /// <b>v7</b>: <see cref="StepResultSources"/> joined the hashed field set (T-023, S-17). A VideoAnalyze or
-    /// VideoCompile step naming a <c>StepResult</c> source hashed only the configured id, so a source pruned,
+    /// the render plan step naming a <c>StepResult</c> source hashed only the configured id, so a source pruned,
     /// deleted or re-pointed since the entry was stored still hit. The component is what each id RESOLVED to.
     /// S-64 later added a compile's <c>StepResult</c> insert references and ExtractFrame's source to the same
     /// component with no bump: it is appended only when present, so a config naming one of them now hashes a
@@ -130,7 +130,7 @@ public sealed record StepCacheKeyInputs
     public string? InputMappingJson { get; init; }
     public string? ExtractConfigJson { get; init; }
     public string? VideoAnalyzeConfigJson { get; init; }
-    public string? VideoCompileConfigJson { get; init; }
+    public string? PlanConfigJson { get; init; }
     public string? VideoGenerateConfigJson { get; init; }
     public string? VoiceoverConfigJson { get; init; }
 
@@ -143,7 +143,7 @@ public sealed record StepCacheKeyInputs
     public string? VoiceoverDefaultVoice { get; init; }
 
     /// <summary>
-    /// Digest of the built-in sound library (<c>SfxLibraryDigest</c>), set only for a VideoAnalyze or VideoCompile step of a
+    /// Digest of the built-in sound library (<c>SfxLibraryDigest</c>), set only for a VideoAnalyze or the render plan step of a
     /// workflow that offers the library, so a new, changed or taken-down sound misses the cache. Null (not hashed) otherwise.
     /// </summary>
     public string? SfxLibraryDigest { get; init; }
@@ -229,7 +229,7 @@ public sealed record StepCacheKeyInputs
     public string? RunStyle { get; init; }
 
     /// <summary>
-    /// QA-DYN-61: the run's effective dynamics (<c>RunStyleOverrides.DynamicsCacheKeyComponent</c>), set for a VideoCompile step ONLY
+    /// QA-DYN-61: the run's effective dynamics (<c>RunStyleOverrides.DynamicsCacheKeyComponent</c>), set for a render plan step ONLY
     /// (null for every other step type) and NOT hashed when null, so a pace-only change re-runs only the compile.
     /// </summary>
     public string? RunDynamics { get; init; }
@@ -279,6 +279,13 @@ public sealed record StepCacheKeyInputs
     public string? StepResultSources { get; init; }
 
     /// <summary>
+    /// What every timeline-range source of a VideoAnalyze config resolved to (<see cref="TimelineRangeCacheSources.Component"/>): timeline,
+    /// revision, range and renderer version. Filled by <see cref="StepResultCache"/> on lookup and store. Null when the config names no such
+    /// source — and a null value is NOT hashed, so every other key is unchanged and the schema version does not move.
+    /// </summary>
+    public string? TimelineRangeSources { get; init; }
+
+    /// <summary>
     /// The run brief's contribution (<c>RunBriefState.CacheKeyComponent</c>): a canonical string of ONLY the
     /// brief fields this step's role or type reads. Null when it reads none that are set — and a null value
     /// is NOT hashed, mirroring <see cref="RunStyle"/>, so a run with no brief keeps exactly the key it had
@@ -312,13 +319,4 @@ public sealed record StepCacheKeyInputs
 
     /// <summary>See the class doc comment — metadata only, not part of the hash.</summary>
     public Guid WorkflowDefinitionId { get; init; }
-
-    /// <summary>
-    /// NOT part of the hash (like <see cref="WorkflowDefinitionId"/>): the tallest short side the run
-    /// asking may produce (<c>RunStyleOverrides.OutputCap</c>), set for a <c>VideoCompile</c> step of a
-    /// run with a plan, null otherwise. <see cref="StepResultCache.TryGetAsync"/> treats a cached
-    /// compile whose output is taller than this as a miss, so a render made under a higher cap (before
-    /// a downgrade) is never served to a run that may not have it. Null means "not checked".
-    /// </summary>
-    public int? MaxOutputShortSide { get; init; }
 }

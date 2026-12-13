@@ -312,7 +312,7 @@ public class ReviewVisualCheckTests
     private static StepExecutionContext Context(string? outputKey, string compileOutput = "{}")
     {
         WorkflowStep step = new() { Id = Guid.NewGuid(), StepOrder = 4, StepType = StepType.ReviewLoop, LoopTargetStepOrder = 2 };
-        WorkflowStep compile = new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.VideoCompile };
+        WorkflowStep compile = new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.ResolveRunTimeline, PlanConfigJson = PlanConfig.With(null) };
         return new StepExecutionContext
         {
             Execution = new WorkflowExecution { Id = Guid.NewGuid(), ProjectId = ProjectId },
@@ -322,7 +322,7 @@ public class ReviewVisualCheckTests
             StepOutputHistory =
             [
                 new StepOutputHistoryEntry(2, "Planner", "{}"),
-                new StepOutputHistoryEntry(3, "VideoCompile", compileOutput, outputKey),
+                new StepOutputHistoryEntry(3, nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), compileOutput, outputKey),
             ],
             CurrentStepIndex = 0,
             IterationCount = 0,

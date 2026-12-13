@@ -18,20 +18,20 @@ public class DialogueGateAndIntelligibilityTests
     [Fact]
     public void OverMusic_with_no_pickups_builds_no_gate_at_all()
     {
-        var config = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1);
+        var config = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1);
 
-        VideoCompileStepExecutor.BuildDialogueGate(config, [(1.0, 2.0)], []).Should().BeNull(
+        RunTimelinePlanner.BuildDialogueGate(config, [(1.0, 2.0)], []).Should().BeNull(
             "the default mode must leave the audio chain byte-identical even when narration windows exist");
     }
 
     [Fact]
     public void ReplaceDialogue_mutes_the_narration_windows_and_DuckDialogue_attenuates_them()
     {
-        var replace = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1, VoiceoverMode: VoiceoverMode.ReplaceDialogue);
-        var duck = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1, VoiceoverMode: VoiceoverMode.DuckDialogue, VoiceoverDuckDb: -20);
+        var replace = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1, VoiceoverMode: VoiceoverMode.ReplaceDialogue);
+        var duck = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1, VoiceoverMode: VoiceoverMode.DuckDialogue, VoiceoverDuckDb: -20);
 
-        DialogueGate? replaceGate = VideoCompileStepExecutor.BuildDialogueGate(replace, [(1.0, 2.0)], []);
-        DialogueGate? duckGate = VideoCompileStepExecutor.BuildDialogueGate(duck, [(1.0, 2.0)], []);
+        DialogueGate? replaceGate = RunTimelinePlanner.BuildDialogueGate(replace, [(1.0, 2.0)], []);
+        DialogueGate? duckGate = RunTimelinePlanner.BuildDialogueGate(duck, [(1.0, 2.0)], []);
 
         replaceGate.Should().NotBeNull();
         replaceGate!.MuteWindows.Should().Equal((1.0, 2.0));
@@ -45,9 +45,9 @@ public class DialogueGateAndIntelligibilityTests
     [Fact]
     public void Pickup_windows_are_always_muted_even_in_OverMusic()
     {
-        var config = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1);
+        var config = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1);
 
-        DialogueGate? gate = VideoCompileStepExecutor.BuildDialogueGate(config, [], [(4.0, 5.5)]);
+        DialogueGate? gate = RunTimelinePlanner.BuildDialogueGate(config, [], [(4.0, 5.5)]);
 
         gate.Should().NotBeNull("a pickup replaces the flubbed take by definition");
         gate!.MuteWindows.Should().Equal((4.0, 5.5));
@@ -122,6 +122,20 @@ public class DialogueGateAndIntelligibilityTests
         measured["meanHeadroomDb"]!.GetValue<double>().Should().Be(5.0);
     }
 
+
+    [Theory]
+    [InlineData("ReelBolt alpha is live.", "Real Bolt alpha is live.", 0.0)]   // observed: split + respelt brand
+    [InlineData("ReelBolt edits your footage", "Reelbolt edits your footage", 0.0)]
+    [InlineData("ReelBolt edits your footage", "Real boat edits your footage", 0.5)]  // a different word still counts: one substitution + one insertion
+    [InlineData("cuts it to the beat", "cuts it to a beat", 0.2)]              // short words compare exactly
+    public void A_recognisers_spelling_of_a_long_word_is_not_a_mispronunciation(string spoken, string heard, double expectedWer)
+    {
+        string[] reference = NarrationIntelligibilityFacts.Normalize(spoken);
+        string[] hypothesis = NarrationIntelligibilityFacts.AlignSpelling(reference, NarrationIntelligibilityFacts.Normalize(heard));
+
+        NarrationIntelligibilityFacts.WordErrorRate(reference, hypothesis).Should().BeApproximately(expectedWer, 1e-9);
+    }
+
     [Fact]
     public void Mean_rms_of_a_real_tone_is_measured_and_garbage_bytes_are_not()
     {
@@ -129,7 +143,7 @@ public class DialogueGateAndIntelligibilityTests
         string junkPath = Path.Combine(Path.GetTempPath(), $"junk-{System.Guid.NewGuid():N}.wav");
         try
         {
-            File.WriteAllBytes(tonePath, VideoCompileStepExecutorTests.TestToneWav());
+            File.WriteAllBytes(tonePath, RunTimelinePlannerTests.TestToneWav());
             File.WriteAllBytes(junkPath, [0x00, 0x01, 0x02]);
 
             double? tone = NarrationIntelligibilityFacts.TryMeasureMeanRmsDbfs(tonePath);
@@ -145,18 +159,5 @@ public class DialogueGateAndIntelligibilityTests
             File.Delete(tonePath);
             File.Delete(junkPath);
         }
-    }
-
-    [Theory]
-    [InlineData("ReelBolt alpha is live.", "Real Bolt alpha is live.", 0.0)]   // observed: split + respelt brand
-    [InlineData("ReelBolt edits your footage", "Reelbolt edits your footage", 0.0)]
-    [InlineData("ReelBolt edits your footage", "Real boat edits your footage", 0.5)]  // a different word still counts: one substitution + one insertion
-    [InlineData("cuts it to the beat", "cuts it to a beat", 0.2)]              // short words compare exactly
-    public void A_recognisers_spelling_of_a_long_word_is_not_a_mispronunciation(string spoken, string heard, double expectedWer)
-    {
-        string[] reference = NarrationIntelligibilityFacts.Normalize(spoken);
-        string[] hypothesis = NarrationIntelligibilityFacts.AlignSpelling(reference, NarrationIntelligibilityFacts.Normalize(heard));
-
-        NarrationIntelligibilityFacts.WordErrorRate(reference, hypothesis).Should().BeApproximately(expectedWer, 1e-9);
     }
 }

@@ -98,7 +98,7 @@ public class VideoSpeechOutlineTests
     public void Every_tool_answer_is_bounded_and_every_id_in_it_resolves_for_the_compile()
     {
         VideoAnalysisArtifact artifact = TalkingHead(withBeats: true);
-        var idTimes = VideoCompileStepExecutor.BuildIdTimeIndex(artifact);
+        var idTimes = RunTimelinePlanner.BuildIdTimeIndex(artifact);
 
         foreach (string section in VideoSpeechOutline.SectionsFor(artifact).Select(s => s.Id))
         {

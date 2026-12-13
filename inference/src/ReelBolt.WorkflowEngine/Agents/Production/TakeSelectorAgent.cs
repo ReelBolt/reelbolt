@@ -17,7 +17,7 @@ namespace ReelBolt.WorkflowEngine.Agents.Production;
 /// have no numeric or time-bearing property at all — every property is a plain string (guarded by
 /// <c>TakeSelectionOutputInvariantTests</c>, which also pins the exact property set) — so this
 /// agent is physically incapable of emitting a score number, a frame index, a timestamp or a URL.
-/// It can only name offered take ids. <c>VideoCompileStepExecutor</c>'s <c>TakeSelection</c>
+/// It can only name offered take ids. <c>RunTimelinePlanner</c>'s <c>TakeSelection</c>
 /// resolution filters those ids against the manifest and places the chosen take per shot. Minimal
 /// read-only tool scope, same as VideoStoryEditor: nothing here can render or spend.
 /// </summary>

@@ -35,7 +35,7 @@ public static class StepGraphLinter
                 case StepType.ReviewLoop:
                     ReviewLoop(context, step, findings);
                     break;
-                case StepType.VideoCompile:
+                case StepType.ResolveRunTimeline when RenderPlanStep.Is(step):
                     Compile(context, step, findings);
                     break;
                 case StepType.Agent:
@@ -273,19 +273,19 @@ public static class StepGraphLinter
     }
 
     // ------------------------------------------------------------------
-    // VideoCompile: WL002, WL004, WL005, WL019
+    // Render plan step: WL002, WL004, WL005, WL019
     // ------------------------------------------------------------------
 
     private static readonly HashSet<StepType> NeverADecision =
     [
-        StepType.Voiceover, StepType.VideoAnalyze, StepType.VideoCompile, StepType.VideoGenerate,
+        StepType.Voiceover, StepType.VideoAnalyze, StepType.ResolveRunTimeline, StepType.VideoGenerate,
         StepType.AudioGenerate, StepType.ThumbnailGenerate, StepType.TimelineRender, StepType.ExtractFrame,
         StepType.DesignSystem, StepType.PinInsert, StepType.AudioCleanup, StepType.VideoEnhance, StepType.ImageGenerate
     ];
 
     private static void Compile(Context context, WorkflowStep step, List<LintFinding> findings)
     {
-        JsonObject? config = LintJson.Parse(step.VideoCompileConfigJson);
+        JsonObject? config = LintJson.Parse(step.PlanConfigJson);
         if (config is null)
             return;
 
@@ -517,8 +517,8 @@ public static class StepGraphLinter
         if (source.StepType is StepType.Agent or StepType.TimelineRender
             && context.Steps.Any(s => s.StepType == StepType.Voiceover && s.StepOrder < source.StepOrder))
             return true;
-        return source.StepType == StepType.VideoCompile
-            && LintJson.Bool(LintJson.Parse(source.VideoCompileConfigJson), "enableVoiceover");
+        return RenderPlanStep.Is(source)
+            && LintJson.Bool(LintJson.Parse(source.PlanConfigJson), "enableVoiceover");
     }
 
     private static bool HasTranscriptCaptionSource(Context context, JsonObject config)
@@ -638,13 +638,10 @@ public static class StepGraphLinter
                 && !ProducesFilm(target))
                 continue;
 
-            // Encode-once: the one Final-stage compile is deliberately after the review - it encodes the cut the
-            // review ended on, so it is the output being reviewed rather than a cut made after it. A Plan-stage
-            // compile before the review is what the review judges.
-            bool encodeOnce = context.Steps.Any(s => s.StepOrder < review.StepOrder && CompileEncodeStages.IsPlanStage(s));
+            bool encodeOnce = context.Steps.Any(s => s.StepOrder < review.StepOrder && RenderPlanStep.Is(s) && RenderStageAfter(context.Steps, s) == "Plan");
             List<WorkflowStep> later = [.. context.Steps.Where(s => s.StepOrder > review.StepOrder
-                && s.StepType is StepType.Voiceover or StepType.VideoCompile or StepType.AudioGenerate
-                && !(encodeOnce && CompileEncodeStages.Of(s) == CompileEncodeStage.Final))];
+                && (s.StepType is StepType.Voiceover or StepType.AudioGenerate
+                    || (RenderPlanStep.Is(s) && !(encodeOnce && RenderStageAfter(context.Steps, s) == "Final"))))];
             if (later.Count == 0)
                 continue;
 
@@ -683,6 +680,20 @@ public static class StepGraphLinter
     /// False only for a target that plainly makes text or data (a script, an analysis, an extract); every other step,
     /// the edit/graphics/grade rooms included, feeds the film a review is meant to judge.
     /// </summary>
+    private static string? RenderStageAfter(IReadOnlyList<WorkflowStep> steps, WorkflowStep plan)
+    {
+        if (steps.FirstOrDefault(s => s.StepOrder == plan.StepOrder + 1) is not { StepType: StepType.TimelineRender, TimelineRenderConfigJson: { } json })
+            return null;
+        try
+        {
+            return JsonNode.Parse(json)?["encode"]?["stage"] is JsonValue stage && stage.TryGetValue(out string? text) ? text : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     private static bool ProducesFilm(WorkflowStep step) => step.StepType switch
     {
         StepType.Agent => IsAgent(step, AgentType.AuthorAgent) || IsAgent(step, AgentType.CompositionReviser)
@@ -867,7 +878,7 @@ public static class StepGraphLinter
     {
         foreach (string? json in new[]
                  {
-                     step.ExtractConfigJson, step.VideoAnalyzeConfigJson, step.VideoCompileConfigJson, step.VideoGenerateConfigJson,
+                     step.ExtractConfigJson, step.VideoAnalyzeConfigJson, step.PlanConfigJson, step.VideoGenerateConfigJson,
                      step.EditRoomConfigJson, step.GraphicsRoomConfigJson, step.ColorGradeRoomConfigJson, step.ConditionalConfigJson,
                      step.ReviewLoopConfigJson, step.VoiceoverConfigJson, step.ThumbnailGenerateConfigJson, step.DailiesRoomConfigJson,
                      step.TimelineRenderConfigJson, step.DesignSystemConfigJson, step.ExtractFrameConfigJson, step.AudioGenerateConfigJson,

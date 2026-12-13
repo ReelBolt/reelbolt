@@ -2,27 +2,13 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Workflows.Apps;
+using ReelBolt.Shared.Workflows.RunTimeline;
 using ReelBolt.Shared.Workflows.StepOutputs;
 using ReelBolt.WorkflowEngine.Agents;
 using ReelBolt.WorkflowEngine.Execution.Context;
 
 namespace ReelBolt.WorkflowEngine.Execution;
-
-/// <summary>
-/// <paramref name="OutputStorageKey"/>/<paramref name="ArtifactStorageKey"/> mirror the same
-/// fields on <see cref="WorkflowStepResult"/> for the step that produced this history entry —
-/// carried here so <c>VideoSourceKind.StepOutput</c>/<c>PreviousStepOutput</c> (a prior render or
-/// VideoCompile step) and cross-step artifact resolution (a prior VideoAnalyze step, referenced
-/// by <c>VideoCompileStepConfig.AnalysisStepOrder</c>) can resolve within the same execution
-/// without a DB round-trip. Both default to null so every pre-existing 3-arg call site
-/// (Extract/Agent/etc. history entries, which never set either) keeps compiling unchanged.
-/// </summary>
-public record StepOutputHistoryEntry(
-    int StepOrder,
-    string StepLabel,
-    string Output,
-    string? OutputStorageKey = null,
-    string? ArtifactStorageKey = null);
 
 /// <summary>
 /// Context passed to each step executor containing all needed state.
@@ -34,10 +20,30 @@ public class StepExecutionContext
     private readonly Dictionary<int, string> _promptOutputOverrides = new();
 
     public required WorkflowExecution Execution { get; init; }
+
     public required WorkflowStep Step { get; init; }
     public required List<WorkflowStep> AllSteps { get; init; }
+
     public required string AccumulatedOutput { get; init; }
     public required int CurrentStepIndex { get; init; }
+
+    /// <summary>
+    /// The output a review judges its facts from. A review that follows the run's render reads the newest compile output
+    /// before it (the render's own output carries the film, not the compile's plan, narration and edit facts); any other
+    /// review reads <see cref="AccumulatedOutput"/>.
+    /// </summary>
+    public string ReviewedOutput
+    {
+        get
+        {
+            WorkflowStep? previous = AllSteps.Where(s => s.StepOrder < Step.StepOrder).OrderByDescending(s => s.StepOrder).FirstOrDefault();
+            if (previous?.StepType != StepType.TimelineRender)
+                return AccumulatedOutput;
+            StepOutputHistoryEntry? compile = StepOutputHistory.LastOrDefault(h =>
+                h.StepOrder < Step.StepOrder && AllSteps.Any(s => s.StepOrder == h.StepOrder && NewEngine.IsStoredCompile(s)));
+            return compile?.Output ?? AccumulatedOutput;
+        }
+    }
     public required int IterationCount { get; init; }
     public required string CorrelationId { get; init; }
     public CancellationToken CancellationToken { get; init; }
@@ -133,7 +139,7 @@ public class StepExecutionContext
 
     /// <summary>
     /// Reports a lightweight, best-effort progress checkpoint for a long-running step (e.g.
-    /// <c>VideoAnalyze</c>/<c>VideoCompile</c>/<c>EditRoom</c>) — a short stage label, a 0-100
+    /// <c>VideoAnalyze</c>/render plan/<c>EditRoom</c>) — a short stage label, a 0-100
     /// percent when one is naturally available (e.g. real ffmpeg encode progress), and an optional
     /// running cumulative token tally when the caller has genuine mid-run visibility into token
     /// usage (e.g. <c>EditRoomStepExecutor</c> summing each completed turn's usage). Never
@@ -462,7 +468,7 @@ public class StepExecutionContext
     /// purposes only — <see cref="StepOutputHistory"/> itself, the persisted
     /// <c>WorkflowStepResult.OutputJson</c> of the step being overridden, and every deterministic
     /// consumer that resolves a step's output by <c>StepOrder</c> (e.g.
-    /// <c>VideoCompileStepExecutor</c>'s decision/plan/artifact resolution) all keep seeing the
+    /// <c>RunTimelinePlanner</c>'s decision/plan/artifact resolution) all keep seeing the
     /// original, unmodified output.
     ///
     /// <para>
@@ -507,7 +513,7 @@ public class StepExecutionContext
     /// (the graphics room's inEdit annotation) sees the same enriched rendering an Agent step's
     /// prompt would — for a step with no override installed this is exactly
     /// <see cref="StepOutputHistoryEntry.Output"/>. Deterministic by-StepOrder consumers
-    /// (e.g. <c>VideoCompileStepExecutor</c>) must keep reading the raw output instead — see
+    /// (e.g. <c>RunTimelinePlanner</c>) must keep reading the raw output instead — see
     /// <see cref="SetPromptOutputOverride"/>'s contract.
     /// </summary>
     public string OutputForPrompt(StepOutputHistoryEntry entry) => ForPromptCore(entry).Output;
@@ -814,7 +820,7 @@ public class StepExecutionResult
 
     /// <summary>
     /// S3/MinIO storage key for a large, non-playable JSON artifact produced during this step
-    /// (a VideoAnalyze step's full analysis document, or a VideoCompile step's EDL audit trail).
+    /// (a VideoAnalyze step's full analysis document, or a render plan step's EDL audit trail).
     /// Mirrors <see cref="WorkflowStepResult.ArtifactStorageKey"/> — kept as a SEPARATE field
     /// from <see cref="OutputStorageKey"/> for the same reason that column is separate: an
     /// outputFiles-prefixed OutputStorageKey is treated as a playable video by OutputsController,
@@ -836,7 +842,7 @@ public class StepExecutionResult
 
     /// <summary>
     /// S3/MinIO storage key for a timeline manifest produced during this step (e.g.
-    /// a VideoCompile step's timeline document).
+    /// a render plan step's timeline document).
     /// Mirrors <see cref="WorkflowStepResult.TimelineStorageKey"/> — nullable, set only when
     /// the step produces a timeline artifact.
     /// </summary>

@@ -27,7 +27,7 @@ public class WorkflowTemplateCustomerFacingTests
 
     private static WorkflowTemplateDefinition Template(string key)
     {
-        WorkflowTemplateDefinition? template = WorkflowTemplateCatalog.BaseByKey(key);
+        WorkflowTemplateDefinition? template = RecipeSteps.LegacyByKey(key);
         template.Should().NotBeNull($"template '{key}' must be registered");
         return template!;
     }
@@ -40,7 +40,7 @@ public class WorkflowTemplateCustomerFacingTests
     [Fact]
     public void Every_template_has_a_customer_facing_name_and_description_without_pipeline_jargon()
     {
-        string[] jargon = ["Derush", "Opt-in", "VideoAnalyze", "VideoCompile", "opaque", "Demonstrates", "ffmpeg", "Phase", "EditRoom", "StepRef", " v1"];
+        string[] jargon = ["Derush", "Opt-in", "VideoAnalyze", nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), "opaque", "Demonstrates", "ffmpeg", "Phase", "EditRoom", "StepRef", " v1"];
         foreach (WorkflowTemplateDefinition template in WorkflowTemplateCatalog.BaseTemplates)
         {
             template.Name.Should().NotBeNullOrWhiteSpace();
@@ -131,7 +131,8 @@ public class WorkflowTemplateCustomerFacingTests
                 MinScore: s.MinScore,
                 ExtractConfigJson: s.ExtractConfigJson,
                 VideoAnalyzeConfigJson: s.VideoAnalyzeConfigJson,
-                VideoCompileConfigJson: s.VideoCompileConfigJson,
+                PlanConfigJson: s.PlanConfigJson,
+                TimelineRenderConfigJson: s.TimelineRenderConfigJson,
                 EditRoomConfigJson: s.EditRoomConfigJson,
                 GraphicsRoomConfigJson: s.GraphicsRoomConfigJson,
                 ColorGradeRoomConfigJson: s.ColorGradeRoomConfigJson,
@@ -264,7 +265,7 @@ public class WorkflowTemplateCustomerFacingTests
         voiceover.Source.NarrationWriterStepOrder.Should().Be(2);
         StepConfigSaveValidator.ValidateVoiceoverConfig(t.Steps[3].VoiceoverConfigJson).Should().BeEmpty();
 
-        VideoCompileStepConfig compile = JsonSerializer.Deserialize<VideoCompileStepConfig>(t.Steps[5].VideoCompileConfigJson!, CompileOptions)!;
+        RunTimelineStepConfig compile = JsonSerializer.Deserialize<RunTimelineStepConfig>(t.Steps[5].PlanConfigJson!, CompileOptions)!;
         compile.Decision.From.Should().Be(ExtractInputSource.Step);
         compile.Decision.StepOrder.Should().Be(3, "the decision is the editor's, never the script's");
         compile.AnalysisStepOrder.Should().Be(1);
@@ -272,7 +273,7 @@ public class WorkflowTemplateCustomerFacingTests
         compile.VoiceoverStepOrder.Should().Be(4);
         compile.EnableCaptions.Should().BeTrue("captions are on by default for narrated video");
         compile.CaptionStyle.Should().Be(CaptionStyle.Karaoke);
-        compile.Mode.Should().Be(VideoCompileMode.Reencode);
+        compile.Mode.Should().Be(RunTimelineMode.Reencode);
         compile.OutputFormat.Should().Be(VideoOutputFormat.Source, "left for the customer to choose in the compile step");
 
         t.Steps[6].StepType.Should().Be(StepType.ReviewLoop);

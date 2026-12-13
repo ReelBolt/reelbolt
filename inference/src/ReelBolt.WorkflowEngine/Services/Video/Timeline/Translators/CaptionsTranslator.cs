@@ -1,11 +1,12 @@
 using ReelBolt.Shared.Workflows;
+using ReelBolt.WorkflowEngine.Services.Video;
 using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.WorkflowEngine.Services.Video.Timeline.Translators;
 
 /// <summary>
-/// The captions family: one <c>AddTitle</c> per captioned line (its cues' words joined), marked with the word <c>role=caption</c>.
-/// A karaoke line is one <c>AddTitle</c> per word cue, carrying the spoken prefix, so the highlight the compile draws is laid.
+/// The captions family: one <c>AddTitle</c> per cue, marked with the word <c>role=caption</c>, over the cue's own program window.
+/// A karaoke cue carries the count of words already spoken, so the highlight the compile draws is laid.
 /// </summary>
 public static class CaptionsTranslator
 {
@@ -15,25 +16,12 @@ public static class CaptionsTranslator
     public static TranslationResult Translate(TranslatorAuthor author, IReadOnlyList<ResolvedCaptionCue>? cues, CaptionStyle? style = null)
     {
         List<TimelineAction> actions = [];
-        IEnumerable<IGrouping<string, ResolvedCaptionCue>> lines = (cues ?? []).GroupBy(c => c.LineId);
-        foreach (IGrouping<string, ResolvedCaptionCue> line in lines)
+        foreach (ResolvedCaptionCue cue in (cues ?? []).OrderBy(c => c.LineId, StringComparer.Ordinal).ThenBy(c => c.CueIndex))
         {
-            if (style == CaptionStyle.Karaoke)
-            {
-                foreach (ResolvedCaptionCue cue in line.OrderBy(c => c.CueIndex))
-                {
-                    Dictionary<string, string> words = new() { ["role"] = "caption" };
-                    if (!string.IsNullOrEmpty(cue.HighlightPrefix)) words["highlight"] = cue.HighlightPrefix;
-                    actions.Add(TranslatorSupport.Make(author, TimelineActionKind.AddTitle, [CueAnchorId(cue)], words, cue.Text));
-                }
-
-                continue;
-            }
-
-            string text = string.Join(' ', line.OrderBy(c => c.CueIndex).Select(c => c.Text));
-            actions.Add(TranslatorSupport.Make(
-                author, TimelineActionKind.AddTitle, [line.Key],
-                new Dictionary<string, string> { ["role"] = "caption" }, text));
+            Dictionary<string, string> words = new() { ["role"] = "caption" };
+            if (style == CaptionStyle.Karaoke && !string.IsNullOrEmpty(cue.HighlightPrefix))
+                words["highlightWords"] = CaptionCueBuilder.Tokenize(cue.HighlightPrefix).Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            actions.Add(TranslatorSupport.Make(author, TimelineActionKind.AddTitle, [CueAnchorId(cue)], words, cue.Text));
         }
 
         return new TranslationResult(actions, []);

@@ -146,9 +146,9 @@ func TestDecisionEnvCarriesTheWholeDecision(t *testing.T) {
 func TestParseMetricsReadsTheD5bGauges(t *testing.T) {
 	const text = "# HELP reelbolt_runner_queue_depth queued\n" +
 		"# TYPE reelbolt_runner_queue_depth gauge\n" +
-		"reelbolt_runner_queue_depth{job_type=\"video.compile\",target=\"CloudPool\"} 2\n" +
+		"reelbolt_runner_queue_depth{job_type=\"media.process\",target=\"CloudPool\"} 2\n" +
 		"reelbolt_runner_queue_depth{job_type=\"video.analyze.extract\",target=\"CloudPool\"} 1\n" +
-		"reelbolt_runner_queue_depth{job_type=\"video.compile\",target=\"OrgRunner\"} 7\n" +
+		"reelbolt_runner_queue_depth{job_type=\"media.process\",target=\"OrgRunner\"} 7\n" +
 		"reelbolt_runner_free_slots{target=\"CloudPool\"} 4\n" +
 		"reelbolt_runner_free_slots{target=\"OrgRunner\"} 9\n" +
 		"reelbolt_runner_connected{kind=\"CloudPool\"} 2\n"

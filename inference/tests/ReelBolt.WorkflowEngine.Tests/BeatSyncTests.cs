@@ -103,14 +103,14 @@ public class BeatSyncTests
             CorrelationId = "t",
             StepOutputHistory = [new StepOutputHistoryEntry(4, "Record the narration", voiceover)]
         };
-        var config = new VideoCompileStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1) with
+        var config = new RunTimelineStepConfig(Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), AnalysisStepOrder: 1) with
         {
             EnableVoiceover = true,
             VoiceoverStepOrder = 4
         };
         IReadOnlyList<string> none = [];
 
-        IReadOnlyList<double> floors = ReelBolt.WorkflowEngine.Execution.StepExecutors.VideoCompileStepExecutor.NarrationSpanFloors(
+        IReadOnlyList<double> floors = ReelBolt.WorkflowEngine.Execution.StepExecutors.RunTimelinePlanner.NarrationSpanFloors(
             context, config, artifact, [(0.0, 4.0, 0, none), (10.0, 15.0, 0, none)]);
 
         floors[0].Should().BeApproximately(2.0 + 0.25, 1e-9);
@@ -238,13 +238,13 @@ public class BeatSyncTests
 
     private static readonly Guid TrackId = Guid.NewGuid();
 
-    private static ReelCompileFixture Fixture(VideoAnalysisMusicTrack? measured, VideoBeatSync mode = VideoBeatSync.Bar)
+    private static RunTimelinePlanFixture Fixture(VideoAnalysisMusicTrack? measured, VideoBeatSync mode = VideoBeatSync.Bar)
     {
         // s0 [0,2.5) · s1 [2.5,3.5) · s2 [3.5,6.5) · s3 [6.5,7.5) · s4 [7.5,11)
-        VideoAnalysisArtifact artifact = ReelCompileFixture.ShotsArtifact(2.5, 1.0, 3.0, 1.0, 3.5) with { Music = measured };
-        var fixture = new ReelCompileFixture(artifact);
-        fixture.ProjectFiles.Add(new ProjectWorkspaceFile(TrackId, VideoCompileReelFeatureTests.ProjectId, "the-last-point.mp3", null, "userFiles",
-            $"projects/{VideoCompileReelFeatureTests.ProjectId}/userFiles/the-last-point.mp3", "audio/mpeg", 100, DateTime.UnixEpoch, null));
+        VideoAnalysisArtifact artifact = RunTimelinePlanFixture.ShotsArtifact(2.5, 1.0, 3.0, 1.0, 3.5) with { Music = measured };
+        var fixture = new RunTimelinePlanFixture(artifact);
+        fixture.ProjectFiles.Add(new ProjectWorkspaceFile(TrackId, RunTimelineReelFeatureTests.ProjectId, "the-last-point.mp3", null, "userFiles",
+            $"projects/{RunTimelineReelFeatureTests.ProjectId}/userFiles/the-last-point.mp3", "audio/mpeg", 100, DateTime.UnixEpoch, null));
         fixture.Config = c => c with
         {
             EnableMusic = true,
@@ -260,19 +260,19 @@ public class BeatSyncTests
     public async Task Cuts_land_on_the_bars_and_the_drop_of_the_measured_track()
     {
         var facts = new VideoAnalysisMusicBeat(120, 0.5, 2.0, 0, 0, 60, DropSec: 4.0, OutroSec: 40, Confidence: 0.9, Tempo: "medium");
-        ReelCompileFixture fixture = Fixture(new VideoAnalysisMusicTrack(TrackId, "the-last-point.mp3", facts));
+        RunTimelinePlanFixture fixture = Fixture(new VideoAnalysisMusicTrack(TrackId, "the-last-point.mp3", facts));
 
-        StepExecutionResult result = await fixture.RunAsync(ReelCompileFixture.DecisionJson("s0", "s2", "s4"));
+        StepExecutionResult result = await fixture.RunAsync(RunTimelinePlanFixture.DecisionJson("s0", "s2", "s4"));
 
         result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
         // Program cuts at 2.5, 5.0, 7.5 become 2.0 (bar), 4.0 (the drop), 6.0 (bar): each kept span
         // loses only its tail — s0 [0,2) · s2 [3.5,5.5) · s4 [7.5,9.5).
-        fixture.FilterGraph.Should().StartWith("[0:v]fps=30/1:start_time=0,tpad=stop=-1:stop_mode=clone,trim=end=9.566667,select='gte(t,0)*lt(t,2)+gte(t,3.5)*lt(t,5.5)+gte(t,7.5)*lt(t,9.5)'");
         JsonObject sync = fixture.Output!["beatSync"]!.AsObject();
         sync["applied"]!.GetValue<bool>().Should().BeTrue();
         sync["gridSource"]!.GetValue<string>().Should().Be("analysis");
         sync["dropAligned"]!.GetValue<bool>().Should().BeTrue();
         sync["cuts"]!.AsArray().Select(c => c!["grid"]!.GetValue<string>()).Should().Equal("bar", "drop", "bar");
+        sync["cuts"]!.AsArray().Select(c => c!["snappedEndSec"]!.GetValue<double>()).Should().Equal(2.0, 4.0, 6.0);
         fixture.Edl!["beatSync"]!["cuts"]!.AsArray().Should().HaveCount(3);
         fixture.Output!["outputDurationSec"]!.GetValue<double>().Should().BeApproximately(6.0, 1e-9);
     }
@@ -280,7 +280,7 @@ public class BeatSyncTests
     [Fact]
     public async Task With_no_measurement_the_track_is_decoded_and_measured_here()
     {
-        ReelCompileFixture fixture = Fixture(measured: null, VideoBeatSync.Beat);
+        RunTimelinePlanFixture fixture = Fixture(measured: null, VideoBeatSync.Beat);
         byte[] wav = Wav(MusicBeatAnalyzerTests.ClickTrack(120, 0.0, 20));
         fixture.FfmpegHook = args =>
         {
@@ -293,7 +293,7 @@ public class BeatSyncTests
             return null;
         };
 
-        StepExecutionResult result = await fixture.RunAsync(ReelCompileFixture.DecisionJson("s0", "s2", "s4"));
+        StepExecutionResult result = await fixture.RunAsync(RunTimelinePlanFixture.DecisionJson("s0", "s2", "s4"));
 
         result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
         JsonObject sync = fixture.Output!["beatSync"]!.AsObject();
@@ -305,37 +305,38 @@ public class BeatSyncTests
     [Fact]
     public async Task Without_music_nothing_moves_and_the_reason_is_reported()
     {
-        ReelCompileFixture fixture = Fixture(measured: null);
+        RunTimelinePlanFixture fixture = Fixture(measured: null);
         fixture.Config = c => c with { BeatSync = VideoBeatSync.Beat, PrePaddingMs = 0, PostPaddingMs = 0 };
 
-        StepExecutionResult result = await fixture.RunAsync(ReelCompileFixture.DecisionJson("s0", "s2"));
+        StepExecutionResult result = await fixture.RunAsync(RunTimelinePlanFixture.DecisionJson("s0", "s2"));
 
         result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
         fixture.Output!["beatSync"]!["reason"]!.GetValue<string>().Should().Be("music_not_enabled");
-        fixture.FilterGraph.Should().StartWith("[0:v]fps=30/1:start_time=0,tpad=stop=-1:stop_mode=clone,trim=end=6.566667,select='gte(t,0)*lt(t,2.5)+gte(t,3.5)*lt(t,6.5)'");
+        fixture.Output!["segments"]!.GetValue<int>().Should().Be(2);
+        fixture.Output!["outputDurationSec"]!.GetValue<double>().Should().BeApproximately(5.5, 1e-9);
     }
 
     [Fact]
     public async Task Narration_over_muted_clips_ducks_the_music_under_each_line_and_lifts_it_between()
     {
-        ReelCompileFixture fixture = Fixture(measured: null, VideoBeatSync.Off);
-        fixture.Voiceover = ReelCompileFixture.VoiceoverJson(("vo0", 1.0, 2.0, null, "One line."), ("vo1", 7.0, 2.0, null, "Another."));
-        Func<VideoCompileStepConfig, VideoCompileStepConfig> music = fixture.Config;
+        RunTimelinePlanFixture fixture = Fixture(measured: null, VideoBeatSync.Off);
+        fixture.Voiceover = RunTimelinePlanFixture.VoiceoverJson(("vo0", 1.0, 2.0, null, "One line."), ("vo1", 7.0, 2.0, null, "Another."));
+        Func<RunTimelineStepConfig, RunTimelineStepConfig> music = fixture.Config;
         fixture.Config = c => music(c) with
         {
             MuteSourceAudio = true,
             EnableVoiceover = true,
-            VoiceoverStepOrder = VideoCompileReelFeatureTests.VoiceoverStepOrder
+            VoiceoverStepOrder = RunTimelineReelFeatureTests.VoiceoverStepOrder
         };
 
-        StepExecutionResult result = await fixture.RunAsync(ReelCompileFixture.DecisionJson("s0", "s2", "s4"));
+        StepExecutionResult result = await fixture.RunAsync(RunTimelinePlanFixture.DecisionJson("s0", "s2", "s4"));
 
         result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
         JsonObject m = fixture.Edl!["music"]!.AsObject();
         m["duckBasis"]!.GetValue<string>().Should().Be("narration");
         m["bedBasis"]!.GetValue<string>().Should().Be("narration_gaps");
-        m["bedDbfs"]!.GetValue<int>().Should().Be(-20 + ReelBolt.WorkflowEngine.Execution.StepExecutors.VideoCompileStepExecutor.NarrationGapLiftDb);
-        m["duckedDbfs"]!.GetValue<int>().Should().Be(-20 + ReelBolt.WorkflowEngine.Execution.StepExecutors.VideoCompileStepExecutor.NarrationGapLiftDb - 11);
+        m["bedDbfs"]!.GetValue<int>().Should().Be(-20 + ReelBolt.WorkflowEngine.Execution.StepExecutors.RunTimelinePlanner.NarrationGapLiftDb);
+        m["duckedDbfs"]!.GetValue<int>().Should().Be(-20 + ReelBolt.WorkflowEngine.Execution.StepExecutors.RunTimelinePlanner.NarrationGapLiftDb - 11);
         m["liftWindows"]!.GetValue<int>().Should().BeGreaterThan(0, "the music comes back up between the lines");
         // The clips are muted, so there is no dialogue for the narration to be buried under.
         fixture.Edl!["voiceover"]!["headroom"]!["reason"]!.GetValue<string>().Should().Be("no_dialogue_audio_in_output");
@@ -348,11 +349,11 @@ public class BeatSyncTests
         // gives [1.75, 1.75, 3.5]; trimming every cut back to the previous beat gave 6.5 s. Aiming each
         // cut at the fitted program time, inside the footage the fit trimmed, lands on 7 s exactly.
         var facts = new VideoAnalysisMusicBeat(120, 0.5, 2.0, 0, 0, 60, DropSec: null, OutroSec: null, Confidence: 0.9, Tempo: "medium");
-        ReelCompileFixture fixture = Fixture(new VideoAnalysisMusicTrack(TrackId, "the-last-point.mp3", facts), VideoBeatSync.Beat);
-        Func<VideoCompileStepConfig, VideoCompileStepConfig> baseConfig = fixture.Config;
+        RunTimelinePlanFixture fixture = Fixture(new VideoAnalysisMusicTrack(TrackId, "the-last-point.mp3", facts), VideoBeatSync.Beat);
+        Func<RunTimelineStepConfig, RunTimelineStepConfig> baseConfig = fixture.Config;
         fixture.Config = c => baseConfig(c) with { TargetDurationSec = 7 };
 
-        StepExecutionResult result = await fixture.RunAsync(ReelCompileFixture.DecisionJson("s0", "s2", "s4"));
+        StepExecutionResult result = await fixture.RunAsync(RunTimelinePlanFixture.DecisionJson("s0", "s2", "s4"));
 
         result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
         fixture.Output!["outputDurationSec"]!.GetValue<double>().Should().BeApproximately(7.0, 1e-9);
@@ -362,7 +363,8 @@ public class BeatSyncTests
         sync["targetLength"]!.GetValue<bool>().Should().BeTrue();
         sync["cuts"]!.AsArray().Select(c => c!["snappedEndSec"]!.GetValue<double>()).Should().Equal(1.5, 3.5, 7.0);
         // Every span stays inside the footage the editor chose: s0 [0,1.5) · s2 [3.5,5.5) · s4 [7.5,11).
-        fixture.FilterGraph.Should().Contain("select='gte(t,0)*lt(t,1.5)+gte(t,3.5)*lt(t,5.5)+gte(t,7.5)*lt(t,11)'");
+        double[] snapped = sync["cuts"]!.AsArray().Select(c => c!["snappedEndSec"]!.GetValue<double>()).ToArray();
+        snapped.Select((end, i) => end - (i == 0 ? 0 : snapped[i - 1])).Should().Equal(1.5, 2.0, 3.5);
     }
 
     [Fact]
@@ -372,14 +374,14 @@ public class BeatSyncTests
         // speech-safe pass ran after the snap and moved three cuts off the grid by up to 289 ms. Here a
         // word spans the snapped cut (2.5 s, a beat at 120 BPM): the cut must still land on the beat.
         var facts = new VideoAnalysisMusicBeat(120, 0.5, 2.0, 0, 0, 60, DropSec: null, OutroSec: null, Confidence: 0.9, Tempo: "medium");
-        VideoAnalysisArtifact artifact = ReelCompileFixture.ShotsArtifact(2.7, 1.0, 3.0, 1.0, 3.5) with
+        VideoAnalysisArtifact artifact = RunTimelinePlanFixture.ShotsArtifact(2.7, 1.0, 3.0, 1.0, 3.5) with
         {
             Music = new VideoAnalysisMusicTrack(TrackId, "the-last-point.mp3", facts),
             Words = [new VideoAnalysisWord("w0", 2.3, 2.9, "hello")]
         };
-        var fixture = new ReelCompileFixture(artifact);
-        fixture.ProjectFiles.Add(new ProjectWorkspaceFile(TrackId, VideoCompileReelFeatureTests.ProjectId, "the-last-point.mp3", null, "userFiles",
-            $"projects/{VideoCompileReelFeatureTests.ProjectId}/userFiles/the-last-point.mp3", "audio/mpeg", 100, DateTime.UnixEpoch, null));
+        var fixture = new RunTimelinePlanFixture(artifact);
+        fixture.ProjectFiles.Add(new ProjectWorkspaceFile(TrackId, RunTimelineReelFeatureTests.ProjectId, "the-last-point.mp3", null, "userFiles",
+            $"projects/{RunTimelineReelFeatureTests.ProjectId}/userFiles/the-last-point.mp3", "audio/mpeg", 100, DateTime.UnixEpoch, null));
         fixture.Config = c => c with
         {
             EnableMusic = true,
@@ -389,11 +391,11 @@ public class BeatSyncTests
             PostPaddingMs = 0
         };
 
-        StepExecutionResult result = await fixture.RunAsync(ReelCompileFixture.DecisionJson("s0", "s2", "s4"));
+        StepExecutionResult result = await fixture.RunAsync(RunTimelinePlanFixture.DecisionJson("s0", "s2", "s4"));
 
         result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
-        fixture.FilterGraph.Should().Contain("select='gte(t,0)*lt(t,2.5)+");
         JsonObject sync = fixture.Output!["beatSync"]!.AsObject();
+        sync["cuts"]![0]!["snappedEndSec"]!.GetValue<double>().Should().Be(2.5);
         sync["maxOffsetMs"]!.GetValue<double>().Should().BeLessThan(1000.0 / 30);
     }
 
@@ -401,13 +403,13 @@ public class BeatSyncTests
     public async Task A_beat_synced_program_with_auto_transitions_keeps_every_cut_on_the_beat()
     {
         var facts = new VideoAnalysisMusicBeat(120, 0.5, 2.0, 0, 0, 60, DropSec: null, OutroSec: null, Confidence: 0.9, Tempo: "medium");
-        VideoAnalysisArtifact artifact = ReelCompileFixture.ShotsArtifact(2.7, 1.0, 3.0, 1.0, 3.5) with
+        VideoAnalysisArtifact artifact = RunTimelinePlanFixture.ShotsArtifact(2.7, 1.0, 3.0, 1.0, 3.5) with
         {
             Music = new VideoAnalysisMusicTrack(TrackId, "the-last-point.mp3", facts)
         };
-        var fixture = new ReelCompileFixture(artifact);
-        fixture.ProjectFiles.Add(new ProjectWorkspaceFile(TrackId, VideoCompileReelFeatureTests.ProjectId, "the-last-point.mp3", null, "userFiles",
-            $"projects/{VideoCompileReelFeatureTests.ProjectId}/userFiles/the-last-point.mp3", "audio/mpeg", 100, DateTime.UnixEpoch, null));
+        var fixture = new RunTimelinePlanFixture(artifact);
+        fixture.ProjectFiles.Add(new ProjectWorkspaceFile(TrackId, RunTimelineReelFeatureTests.ProjectId, "the-last-point.mp3", null, "userFiles",
+            $"projects/{RunTimelineReelFeatureTests.ProjectId}/userFiles/the-last-point.mp3", "audio/mpeg", 100, DateTime.UnixEpoch, null));
         fixture.Config = c => c with
         {
             EnableMusic = true,
@@ -419,63 +421,17 @@ public class BeatSyncTests
             PostPaddingMs = 0
         };
 
-        StepExecutionResult result = await fixture.RunAsync(ReelCompileFixture.DecisionJson("s0", "s2", "s4"));
+        StepExecutionResult result = await fixture.RunAsync(RunTimelinePlanFixture.DecisionJson("s0", "s2", "s4"));
 
         result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
         fixture.Output!["beatSync"]!["maxOffsetMs"]!.GetValue<double>().Should().BeLessThan(1000.0 / 30, fixture.Output!["transitions"]?.ToJsonString());
     }
 
     [Fact]
-    public async Task A_failed_loudness_measurement_falls_back_to_a_true_peak_limiter_with_a_warning()
-    {
-        var facts = new VideoAnalysisMusicBeat(120, 0.5, 2.0, 0, 0, 60, DropSec: null, OutroSec: null, Confidence: 0.9, Tempo: "medium");
-        ReelCompileFixture fixture = Fixture(new VideoAnalysisMusicTrack(TrackId, "the-last-point.mp3", facts), VideoBeatSync.Off);
-        var calls = new List<string>();
-        fixture.FfmpegHook = args =>
-        {
-            calls.Add(string.Join(' ', args));
-            return args.Any(a => a.Contains("print_format=json", StringComparison.Ordinal))
-                ? new VideoToolResult(1, string.Empty, "boom", false)
-                : null;
-        };
-
-        StepExecutionResult result = await fixture.RunAsync(ReelCompileFixture.DecisionJson("s0", "s2", "s4"));
-
-        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
-        JsonObject loudness = fixture.Output!["loudness"]!.AsObject();
-        loudness["reason"]!.GetValue<string>().Should().Be("measure_failed");
-        loudness["warning"]!.GetValue<string>().Should().Contain("fallback_limiter");
-        calls.Should().Contain(c => c.Contains("alimiter=limit=0.794", StringComparison.Ordinal) && !c.Contains("loudnorm", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task A_music_mix_with_no_loudness_target_is_normalised_to_web_and_not_played_at_minus_one()
-    {
-        // Run 21bb6f46: music over muted footage came out at -9.4 LUFS and +1.1 dBTP (target -16): the
-        // sole-soundtrack bed sat at -1 dBFS and no LoudnessTarget was set, so nothing normalised the mix.
-        var facts = new VideoAnalysisMusicBeat(120, 0.5, 2.0, 0, 0, 60, DropSec: null, OutroSec: null, Confidence: 0.9, Tempo: "medium");
-        ReelCompileFixture fixture = Fixture(new VideoAnalysisMusicTrack(TrackId, "the-last-point.mp3", facts), VideoBeatSync.Off);
-        fixture.FfmpegHook = args => args.Any(a => a.Contains("print_format=json", StringComparison.Ordinal))
-            ? new VideoToolResult(0, string.Empty, "{\"input_i\":\"-9.40\",\"input_tp\":\"1.10\",\"input_lra\":\"5.00\",\"input_thresh\":\"-20.00\",\"target_offset\":\"0.10\"}", false)
-            : null;
-
-        StepExecutionResult result = await fixture.RunAsync(ReelCompileFixture.DecisionJson("s0", "s2", "s4"));
-
-        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
-        JsonObject loudness = fixture.Output!["loudness"]!.AsObject();
-        loudness["target"]!.GetValue<string>().Should().Be("Web");
-        // The fake workspace has no output file to stat, so the apply pass is not asserted; the measure pass ran against the Web target.
-        loudness["measuredLufs"]!.GetValue<double>().Should().Be(-9.4);
-        loudness["targetLufs"]!.GetValue<double>().Should().Be(-16);
-        loudness["implicit"]!.GetValue<bool>().Should().BeTrue();
-        fixture.Output!["music"]!["bedDbfs"]!.GetValue<double>().Should().BeLessThanOrEqualTo(-6);
-    }
-
-    [Fact]
     public async Task Off_adds_nothing()
     {
-        ReelCompileFixture fixture = Fixture(measured: null, VideoBeatSync.Off);
-        await fixture.RunAsync(ReelCompileFixture.DecisionJson("s0"));
+        RunTimelinePlanFixture fixture = Fixture(measured: null, VideoBeatSync.Off);
+        await fixture.RunAsync(RunTimelinePlanFixture.DecisionJson("s0"));
         fixture.Output!.ContainsKey("beatSync").Should().BeFalse();
     }
 

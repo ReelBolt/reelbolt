@@ -17,7 +17,7 @@ using Xunit;
 namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
-/// The cross-run analysis reference (<c>AnalysisStepResultId</c>) of VideoCompile and ThumbnailGenerate gets the same
+/// The cross-run analysis reference (<c>AnalysisStepResultId</c>) of the render plan and ThumbnailGenerate gets the same
 /// result gate as every other stored source: a result that may predate the project's quarantine marker, or was superseded,
 /// is answered as not found.
 /// </summary>
@@ -97,15 +97,15 @@ public sealed class QuarantineAnalysisGateTests
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public async Task VideoCompile_resolves_a_named_analysis_artifact_only_when_the_result_gate_allows_it(
+    public async Task RenderPlan_resolves_a_named_analysis_artifact_only_when_the_result_gate_allows_it(
         int firstStart, int executed, bool superseded, bool allowed)
     {
         (ServiceProvider provider, Guid projectId, Guid resultId) = await SeedAsync(firstStart, executed, superseded);
         using ServiceProvider _ = provider;
-        VideoCompileStepExecutor executor = Executor<VideoCompileStepExecutor>(provider);
-        VideoCompileStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Step, 1), 1, AnalysisStepResultId: resultId);
+        RunTimelinePlanner executor = Executor<RunTimelinePlanner>(provider);
+        RunTimelineStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Step, 1), 1, AnalysisStepResultId: resultId);
 
-        MethodInfo method = typeof(VideoCompileStepExecutor).GetMethod("ResolveAnalysisArtifactKeyAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        MethodInfo method = typeof(RunTimelinePlanner).GetMethod("ResolveAnalysisArtifactKeyAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var answer = await (Task<(string? Key, string? Error)>)method.Invoke(executor, [Context(projectId), config])!;
 
         (answer.Key is not null).Should().Be(allowed, answer.Error);
@@ -115,29 +115,29 @@ public sealed class QuarantineAnalysisGateTests
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public async Task VideoCompile_names_an_analysis_result_to_carry_only_when_the_result_gate_allows_it(
+    public async Task RenderPlan_names_an_analysis_result_to_carry_only_when_the_result_gate_allows_it(
         int firstStart, int executed, bool superseded, bool allowed)
     {
         (ServiceProvider provider, Guid projectId, Guid resultId) = await SeedAsync(firstStart, executed, superseded);
         using ServiceProvider _ = provider;
-        VideoCompileStepExecutor executor = Executor<VideoCompileStepExecutor>(provider);
-        VideoCompileStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Step, 1), 1, AnalysisStepResultId: resultId);
+        RunTimelinePlanner executor = Executor<RunTimelinePlanner>(provider);
+        RunTimelineStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Step, 1), 1, AnalysisStepResultId: resultId);
 
-        MethodInfo method = typeof(VideoCompileStepExecutor).GetMethod("ResolveAnalysisStepResultIdAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        MethodInfo method = typeof(RunTimelinePlanner).GetMethod("ResolveAnalysisStepResultIdAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var answer = await (Task<Guid?>)method.Invoke(executor, [Context(projectId), config])!;
 
         answer.Should().Be(allowed ? resultId : (Guid?)null, "the id carried for the region effects is the verified one, never the config's own");
     }
 
     [Fact]
-    public async Task VideoCompile_never_names_a_result_from_another_project()
+    public async Task RenderPlan_never_names_a_result_from_another_project()
     {
         (ServiceProvider provider, Guid _, Guid resultId) = await SeedAsync(7200, 7200, superseded: false);
         using ServiceProvider __ = provider;
-        VideoCompileStepExecutor executor = Executor<VideoCompileStepExecutor>(provider);
-        VideoCompileStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Step, 1), 1, AnalysisStepResultId: resultId);
+        RunTimelinePlanner executor = Executor<RunTimelinePlanner>(provider);
+        RunTimelineStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Step, 1), 1, AnalysisStepResultId: resultId);
 
-        MethodInfo method = typeof(VideoCompileStepExecutor).GetMethod("ResolveAnalysisStepResultIdAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        MethodInfo method = typeof(RunTimelinePlanner).GetMethod("ResolveAnalysisStepResultIdAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var answer = await (Task<Guid?>)method.Invoke(executor, [Context(Guid.NewGuid()), config])!;
 
         answer.Should().BeNull();

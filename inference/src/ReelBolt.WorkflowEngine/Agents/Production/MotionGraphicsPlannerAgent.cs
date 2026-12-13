@@ -13,14 +13,14 @@ namespace ReelBolt.WorkflowEngine.Agents.Production;
 /// optionally — a real Remotion-authored, transparent-background graphic this agent renders
 /// itself via the same sandbox+render pipeline <c>AuthorAgent</c> uses
 /// (<see cref="MotionGraphicsOverlay.RenderedAssetStorageKey"/>), composited by
-/// <c>VideoCompileStepExecutor</c> via ffmpeg's <c>overlay</c> filter instead of drawtext for that
+/// <c>RunTimelinePlanner</c> via ffmpeg's <c>overlay</c> filter instead of drawtext for that
 /// one entry.
 ///
 /// The rushcut invariant, extended: <see cref="MotionGraphicsPlanOutput"/> has no numeric or
 /// time-bearing property at all (guarded by <c>MotionGraphicsPlanOutputInvariantTests</c>), so
 /// this agent is physically incapable of emitting a timestamp OR a pixel coordinate — it can only
 /// choose among the opaque placement ids it was actually shown and a handful of enum-word
-/// choices (Kind/Duration/Emphasis) that <c>VideoCompileStepExecutor</c> alone resolves to
+/// choices (Kind/Duration/Emphasis) that <c>RunTimelinePlanner</c> alone resolves to
 /// concrete geometry/timing/ms values. Rendering a graphic asset does not weaken this: the WHERE/
 /// WHEN of an overlay still comes only from the offered placement id, never from anything this
 /// agent renders or supplies — <see cref="MotionGraphicsOverlay.RenderedAssetStorageKey"/> is

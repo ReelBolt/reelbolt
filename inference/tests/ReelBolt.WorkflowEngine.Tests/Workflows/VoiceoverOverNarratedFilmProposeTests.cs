@@ -45,7 +45,7 @@ public class VoiceoverOverNarratedFilmProposeTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     private static string Compile(bool mute) =>
-        "{\"version\":1,\"keepWholeSources\":true,\"enableVoiceover\":true,\"voiceoverStepOrder\":7,\"voiceoverMode\":\"OverMusic\",\"analysisStepOrder\":8"
+        "{\"version\":1,\"shadowOnly\":true,\"shadowTimeline\":true,\"keepWholeSources\":true,\"enableVoiceover\":true,\"voiceoverStepOrder\":7,\"voiceoverMode\":\"OverMusic\",\"analysisStepOrder\":8"
         + (mute ? ",\"muteSourceAudio\":true" : string.Empty) + "}";
 
     private List<CreateWorkflowStepRequest> CeoShape(bool mute)
@@ -60,7 +60,7 @@ public class VoiceoverOverNarratedFilmProposeTests : IDisposable
                 VoiceoverConfigJson: "{\"source\":{\"kind\":\"Inline\",\"lines\":[{\"text\":\"hi\",\"startSec\":0}]}}"),
             new(_agents[AgentType.VideoTransform].Id, 8, null, "Analyze", StepType: "VideoAnalyze",
                 VideoAnalyzeConfigJson: "{\"version\":1,\"source\":{\"kind\":\"StepOutput\",\"stepOrder\":6}}"),
-            new(_agents[AgentType.VideoTransform].Id, 9, null, "Compile", StepType: "VideoCompile", VideoCompileConfigJson: Compile(mute)),
+            new(_agents[AgentType.VideoTransform].Id, 9, null, "Compile", StepType: "ResolveRunTimeline", PlanConfigJson: Compile(mute)),
         ];
         return steps;
     }

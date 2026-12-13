@@ -84,6 +84,20 @@ public sealed class TimelineRenderCaptionTests : IDisposable
     }
 
     [Fact]
+    public void A_compiled_caption_escapes_a_drive_font_path_for_both_filter_parsers()
+    {
+        Caption caption = new(
+            Guid.NewGuid(), "cap", 0, 30, "hello", "en", true, null, null, "bottomCenter", "Bold",
+            12, "white", "none", 30, 120, 260, 20, 6, Font: "DejaVuSans");
+        RenderRegion region = SegmentPlanner.Plan(Doc(320, 180, VideoTrack(Clip()), VideoTrack(caption)), null).Regions[0];
+
+        string graph = Graph(RegionFilterGraphBuilder.Build(
+            region, Target(320, 180), Assets, "/scratch/r.mp4", @"C:\O'Brien\fonts\DejaVuSans.ttf", n => $"/scratch/text-{n}.txt", 2).Args);
+
+        graph.Should().Contain(@"drawtext=fontfile='C\:\\O'\\\''Brien\\fonts\\DejaVuSans.ttf':textfile='/scratch/text-0.txt'");
+    }
+
+    [Fact]
     public void A_caption_without_look_or_position_keeps_the_legacy_drawtext_bytes()
     {
         string graph = Graph(Build(Doc(320, 180, VideoTrack(Clip()), VideoTrack(Cap("Hello"))), 320, 180).Args);
@@ -221,7 +235,7 @@ public sealed class TimelineRenderCaptionTests : IDisposable
 
     private async Task<string> RenderTo(EditTimeline doc, Dictionary<AssetRef, LocalAsset> assets, TimelineRenderCaptions mode)
     {
-        FfmpegVideoToolRunner runner = new(Options.Create(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }), NullLogger<FfmpegVideoToolRunner>.Instance);
+        FfmpegVideoToolRunner runner = new(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }, NullLogger<FfmpegVideoToolRunner>.Instance);
         string output = Path.Combine(_work, "out-" + Guid.NewGuid().ToString("N") + ".mp4");
         TimelineRenderEnvironment env = new(runner, Path.Combine(_work, "s-" + Guid.NewGuid().ToString("N")), DejaVu, TimeSpan.FromMinutes(2), 2, NullRegionCache.Instance, ProjectId) { Clearance = ReelBolt.WorkflowEngine.Tests.StoredClearance.For(doc) };
         TimelineRenderStepConfig config = new(doc.Id, Preset: TimelineRenderPreset.Master, Captions: mode);

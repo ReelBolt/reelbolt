@@ -27,8 +27,8 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// <param name="TimelineRenderPath">
 /// The candidate path — the <c>TimelineRender</c>-shaped renderer being checked.
 /// </param>
-/// <param name="VideoCompilePath">
-/// The reference path — the <c>VideoCompile</c>-shaped renderer the candidate is checked against.
+/// <param name="RenderPlanPath">
+/// The reference path — the render plan step-shaped renderer the candidate is checked against.
 /// </param>
 /// <param name="AudioDivergenceProbe">
 /// A render of the same document with a deliberately different audio level, used to show the audio
@@ -41,7 +41,7 @@ public sealed record GoldenParityRequest(
     string MeasurementsPath,
     IVideoToolRunner Runner,
     ITimelineRenderSeam TimelineRenderPath,
-    ITimelineRenderSeam VideoCompilePath,
+    ITimelineRenderSeam RenderPlanPath,
     ITimelineRenderSeam AudioDivergenceProbe,
     TimeSpan ToolTimeout = default)
 {
@@ -150,7 +150,7 @@ public static class GoldenParityHarness
         TimelineRenderProduct p1Repeat = await request.TimelineRenderPath
             .RenderAsync(document, Path.Combine(renderDirectory, "p1-timeline-render-b.mp4"), cancellationToken)
             .ConfigureAwait(false);
-        TimelineRenderProduct p2Reference = await request.VideoCompilePath
+        TimelineRenderProduct p2Reference = await request.RenderPlanPath
             .RenderAsync(document, Path.Combine(renderDirectory, "p2-video-compile.mp4"), cancellationToken)
             .ConfigureAwait(false);
         TimelineRenderProduct p3Shifted = await request.TimelineRenderPath

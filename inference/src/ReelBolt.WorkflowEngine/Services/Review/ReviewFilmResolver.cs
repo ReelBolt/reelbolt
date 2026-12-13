@@ -4,7 +4,7 @@ namespace ReelBolt.WorkflowEngine.Services.Review;
 
 /// <summary>
 /// "The final film as of this review": the playable video output of the newest step (by step order) that ran
-/// before the review in this execution. A VideoCompile after an Author render therefore wins over the loop
+/// before the review in this execution. A render plan step after an Author render therefore wins over the loop
 /// target's silent render. Only an engine-recorded key under this execution's own project prefix is used.
 /// When nothing newer than the loop target exists, the loop target's own output is what comes back.
 /// </summary>

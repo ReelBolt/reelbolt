@@ -59,7 +59,7 @@ public static class PlatformDocsMetadata
 
     /// <summary>
     /// Finds enum names the way a person writes code, not the way they write prose. A compound name
-    /// (<c>VideoCompile</c>) matches anywhere, exact case. A single capitalised word that is also plain English
+    /// (<c>TimelineRender</c>) matches anywhere, exact case. A single capitalised word that is also plain English
     /// (<c>Agent</c>, <c>Extract</c>, <c>Decision</c>, <c>Chat</c>) matches only inside backticks or next to the
     /// word step / agent / capability / type, so a sentence that merely starts with it is not tagged.
     /// </summary>

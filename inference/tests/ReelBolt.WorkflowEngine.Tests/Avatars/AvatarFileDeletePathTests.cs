@@ -124,7 +124,7 @@ public class AvatarFileDeletePathTests
     [Fact]
     public async Task The_engine_reads_the_same_reference_set_so_a_superseded_render_an_avatar_lists_is_kept()
     {
-        // VideoCompileStepExecutor.RetireSupersededRegistrationsAsync filters its superseded rows through this exact
+        // RunTimelinePlanner.RetireSupersededRegistrationsAsync filters its superseded rows through this exact
         // call on the engine's read-only mapping of project_avatar_references.
         using var engine = new WorkflowEngineDbContext(new DbContextOptionsBuilder<WorkflowEngineDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);

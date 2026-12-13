@@ -12,7 +12,7 @@ internal readonly record struct InsertContentChoice(InsertContentRef Ref, Insert
 /// </summary>
 internal static class InsertContentSelector
 {
-    public static InsertContentChoice? Pick(VideoCompileStepConfig config, VideoInsertRegionTrack region)
+    public static InsertContentChoice? Pick(RunTimelineStepConfig config, VideoInsertRegionTrack region)
     {
         VideoInsertContentAssignment? best = null;
         int bestScore = -1;

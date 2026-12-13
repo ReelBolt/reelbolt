@@ -79,7 +79,7 @@ func Probe(ctx context.Context, opts ProbeOptions) protocol.Capabilities {
 		// advertising a job type it cannot run would only fail its own jobs.
 		return caps
 	}
-	caps.JobTypes = append(caps.JobTypes, protocol.JobVideoCompile, protocol.JobVideoAnalyzeEx)
+	caps.JobTypes = append(caps.JobTypes, protocol.JobMediaProcess, protocol.JobVideoAnalyzeEx)
 
 	clis := opts.ContainerCLIs
 	if len(clis) == 0 {

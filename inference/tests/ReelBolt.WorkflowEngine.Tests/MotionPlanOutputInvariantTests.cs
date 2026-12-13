@@ -59,7 +59,7 @@ public class MotionPlanOutputInvariantTests
     [Fact]
     public void A_cue_without_a_reason_is_dropped_with_motion_without_reason()
     {
-        var cfg = new ReelBolt.Shared.Workflows.VideoCompileStepConfig(1, new ReelBolt.Shared.Workflows.ExtractInputRef(ReelBolt.Shared.Workflows.ExtractInputSource.Previous), 1);
+        var cfg = new ReelBolt.Shared.Workflows.RunTimelineStepConfig(1, new ReelBolt.Shared.Workflows.ExtractInputRef(ReelBolt.Shared.Workflows.ExtractInputSource.Previous), 1);
         var plan = new MotionPlanOutput
         {
             Cues =

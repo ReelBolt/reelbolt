@@ -111,6 +111,25 @@ public class MotionCarryTests
     }
 
     [Fact]
+    public void A_reframe_on_a_clip_the_format_covers_composes_with_the_cover_fit_instead_of_replacing_it()
+    {
+        AnchorReframe reframe = Resolved(PunchIn());
+        FootageAnchors anchors = AnchorsWith([reframe]);
+        anchors.SetCanvasFit(new AnchorCanvasFit(
+            180, 320, 30, 1, 48000, "Black", false,
+            new Dictionary<int, AnchorSourceFit> { [0] = new AnchorSourceFit(320, 180, 180, 320, true, 0.5, 0.5, false, null) }));
+        TimelineFoldResult folded = ShadowTimelineTests.Fold(
+            anchors, Act(TimelineActionKind.KeepSpans, "s1", "s1"), Act(TimelineActionKind.ApplyReframe, reframe.Id));
+
+        folded.Dropped.Should().BeEmpty(because: string.Join(",", folded.Dropped.Select(d => d.Reason)));
+        MediaClip clip = folded.Document.Tracks.Single(t => t.Name == "V1").Items.OfType<MediaClip>().Single();
+        double fitScale = clip.Transform!.Scale!.Value;
+        fitScale.Should().BeGreaterThan(1.0, "the format covers a wider source");
+        clip.Transform.Scale.Keys!.Select(k => Math.Round(k.Value, 6)).Should().Equal(
+            Math.Round(fitScale, 6), Math.Round(fitScale * 1.25, 6), Math.Round(fitScale, 6));
+    }
+
+    [Fact]
     public void Dropping_the_reframe_carry_leaves_the_cut_clip_untransformed()
     {
         AnchorReframe reframe = Resolved(PunchIn());
@@ -127,73 +146,8 @@ public class MotionCarryTests
         folded.Dropped.Should().ContainSingle().Which.Reason.Should().Be(TimelineDropReason.AnchorCutAway);
     }
 
-    [Fact]
-    public async Task A_new_engine_compile_commits_its_resolved_reframe_and_the_fold_lays_its_keys()
-    {
-        ShadowAnchorsRegistry registry = new();
-        VideoCompileMediaOverlayShadowTests.FoldingWriter writer = new(registry);
-        VideoAnalysisArtifact artifact = ReelCompileFixture.SingleSourceArtifact(10.0) with
-        {
-            Sources = [new VideoAnalysisSourceInfo(0, "k", new VideoAnalysisMedia(10, 30, 1, 1920, 1080, "h264", "aac"), ProjectFileId: SourceFile)]
-        };
-        ReelCompileFixture fixture = new(artifact) { TimelineWriter = writer, AnchorsRegistry = registry };
-        fixture.OtherSteps.Add(new WorkflowStep
-        {
-            Id = Guid.NewGuid(),
-            StepOrder = 9,
-            StepType = StepType.TimelineRender,
-            TimelineRenderConfigJson = $"{{\"{RunTimelineConfigKeys.UseRunTimeline}\":true}}"
-        });
-        fixture.Config = c => c with
-        {
-            PrePaddingMs = 0,
-            PostPaddingMs = 0,
-            ShadowTimeline = true,
-            ShadowOnly = true,
-            Reframes = [PunchIn()]
-        };
 
-        StepExecutionResult result = await fixture.RunAsync(ReelCompileFixture.DecisionJson("s0"));
 
-        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
-        writer.Actions.Should().Contain(a => a.Kind == TimelineActionKind.ApplyReframe);
-        writer.Folded.Should().NotBeNull();
-        MediaClip clip = writer.Folded!.Tracks.SelectMany(t => t.Items).OfType<MediaClip>().First(c => c.Transform is not null);
-        clip.Transform!.Scale!.Keys!.Select(k => k.Frame).Should().Equal(30L, 34L, 42L);
-        clip.ReframeZoompan.Should().NotBeNull();
-        clip.ReframeZoompan!.Keys.Select(k => Math.Round(k.AtSec, 6)).Should().Equal(0.0, 0.12, 0.4);
-    }
-
-    [Fact]
-    public async Task With_the_shadow_off_a_motion_compile_writes_no_run_timeline_and_keeps_its_own_path()
-    {
-        ShadowAnchorsRegistry registry = new();
-        VideoCompileMediaOverlayShadowTests.FoldingWriter writer = new(registry);
-        VideoAnalysisArtifact artifact = ReelCompileFixture.SingleSourceArtifact(10.0) with
-        {
-            Sources = [new VideoAnalysisSourceInfo(0, "k", new VideoAnalysisMedia(10, 30, 1, 1920, 1080, "h264", "aac"), ProjectFileId: SourceFile)]
-        };
-        ReelCompileFixture fixture = new(artifact) { TimelineWriter = writer, AnchorsRegistry = registry };
-        fixture.Config = c => c with { PrePaddingMs = 0, PostPaddingMs = 0, Reframes = [PunchIn()] };
-
-        StepExecutionResult result = await fixture.RunAsync(ReelCompileFixture.DecisionJson("s0"));
-
-        result.Status.Should().Be(StepStatus.Completed, because: result.ErrorDetails ?? result.Output);
-        writer.Actions.Should().BeEmpty("the shadow, and so the motion carry, runs only with shadowTimeline on");
-        writer.Folded.Should().BeNull();
-        result.Output.Should().NotContain("reframeZoompan");
-    }
-
-    [Fact]
-    public void A_default_compile_config_is_not_a_new_engine_step_so_the_switch_off_leaves_it_alone()
-    {
-        VideoCompileStepConfig defaults = System.Text.Json.JsonSerializer.Deserialize<VideoCompileStepConfig>(
-            "{}", VideoCompileParityInventory.ConfigJson)!;
-        defaults.ShadowTimeline.Should().BeFalse();
-        defaults.ShadowOnly.Should().BeFalse();
-        ReelBolt.Shared.Workflows.Apps.NewEngine.UsesNewEngineConfig(StepType.VideoCompile, null, """{"version":1,"reframes":[{"sourceIndex":0}]}""")
-            .Should().BeFalse();
-    }
 
     [Fact]
     public void A_marked_clip_keeps_its_reframe_track_through_a_censor_trim()
@@ -354,5 +308,16 @@ public class MotionCarryTests
     public void The_smoothstep_the_compile_eases_with_is_the_timeline_s_own_curve()
     {
         KeyframeExpressionBuilder.Ease(InterpKind.Smoothstep, "u").Should().Be("((u)*(u)*(3-2*(u)))");
+    }
+
+    [Fact]
+    public void A_default_compile_config_is_not_a_new_engine_step_so_the_switch_off_leaves_it_alone()
+    {
+        RunTimelineStepConfig defaults = System.Text.Json.JsonSerializer.Deserialize<RunTimelineStepConfig>(
+            "{}", ReelBolt.Shared.Editing.StoredCompileConfigReader.ConfigJson)!;
+        defaults.ShadowTimeline.Should().BeFalse();
+        defaults.ShadowOnly.Should().BeFalse();
+        ReelBolt.Shared.Workflows.Apps.NewEngine.UsesNewEngineConfig(StepType.VideoCompile, null, """{"version":1,"reframes":[{"sourceIndex":0}]}""")
+            .Should().BeFalse();
     }
 }

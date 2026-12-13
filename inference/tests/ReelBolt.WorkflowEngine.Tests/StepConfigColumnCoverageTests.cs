@@ -32,7 +32,7 @@ public class StepConfigColumnCoverageTests
     [Fact]
     public void There_are_step_config_columns_to_guard()
     {
-        Columns.Should().Contain(["TeamConfigJson", "ImageGenerateConfigJson", "VideoCompileConfigJson"]);
+        Columns.Should().Contain(["TeamConfigJson", "ImageGenerateConfigJson", "PlanConfigJson"]);
     }
 
     [Fact]
@@ -58,9 +58,9 @@ public class StepConfigColumnCoverageTests
         HashSet<string> reached = [];
         foreach (StepType type in Enum.GetValues<StepType>())
         {
-            (string? json, string property) = StepConfigSaveValidator.ConfigJsonFor(request, type);
+            (string? json, string property) = StepConfigSaveValidator.ConfigJsonFor(request with { PlanConfigJson = "{\"shadowOnly\":true}" }, type);
             if (json is not null && property.Length > 0)
-                reached.Add(property);
+                reached.Add(property == ReelBolt.Shared.Editing.StoredCompileConfigReader.LegacyPropertyName ? nameof(WorkflowStep.PlanConfigJson) : property);
         }
 
         string[] undecided = [.. Columns.Where(c => !reached.Contains(c) && !StepConfigSaveValidator.ConfigColumnsNotInConfigJsonFor.ContainsKey(c))];

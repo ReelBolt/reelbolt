@@ -8,7 +8,8 @@ import type { StepType } from '@/lib/types/workflow';
 import {
   OBJECT_MATCH_SCOPES,
   OBJECT_TRACK_METHODS,
-  REGION_EFFECTS,
+  RESOLVE_RUN_TIMELINE_STEP_TYPE,
+  RETIRED_COMPILE_STEP_TYPE,
   ROOM_DECISION_MODES,
   VIDEO_DERUSH_PRE_PASS_MODES,
 } from '@/lib/types/workflow';
@@ -154,30 +155,6 @@ const DEFINITIONS: Record<string, JSONSchema7> = {
       minShotsWithVisuals: {
         type: ['integer', 'null'],
         minimum: 1,
-      },
-    },
-  },
-
-  VideoCompileExpectation: {
-    type: 'object',
-    properties: {
-      minOutputSeconds: {
-        type: ['number', 'null'],
-        minimum: 0,
-      },
-      maxOutputSeconds: {
-        type: ['number', 'null'],
-        minimum: 0,
-      },
-      minRetainedRatio: {
-        type: ['number', 'null'],
-        minimum: 0,
-        maximum: 1,
-      },
-      maxRetainedRatio: {
-        type: ['number', 'null'],
-        minimum: 0,
-        maximum: 1,
       },
     },
   },
@@ -567,300 +544,6 @@ const AUDIO_ONLY_RATE_RULE: JSONSchema7 = {
 };
 
 /**
- * VideoCompile step config schema.
- */
-const VIDEO_COMPILE_SCHEMA: JSONSchema7 = {
-  type: 'object',
-  properties: {
-    version: { type: 'integer', minimum: 1 },
-    decision: { $ref: '#/definitions/ExtractInputRef' },
-    analysisStepOrder: { type: 'integer', minimum: 1 },
-    analysisStepResultId: { type: ['string', 'null'] },
-    mode: {
-      type: 'string',
-      enum: ['Reencode', 'StreamCopy'],
-    },
-    prePaddingMs: { type: 'integer', minimum: 0 },
-    postPaddingMs: { type: 'integer', minimum: 0 },
-    minSegmentMs: { type: 'integer', minimum: 0 },
-    maxSegments: { type: 'integer', minimum: 1 },
-    allowKeyframeSnapping: { type: 'boolean' },
-    outputFileName: { type: 'string' },
-    videoCodec: { type: 'string' },
-    audioCodec: { type: 'string' },
-    crf: { type: 'integer', minimum: 0, maximum: 51 },
-    rateControl: { type: ['string', 'null'], enum: ['Quality', 'Capped', 'Average', null], description: 'Optional. Quality keeps the plain CRF encode. Capped and Average need videoBitrateKbps.' },
-    videoBitrateKbps: { type: ['integer', 'null'], minimum: 200, maximum: 100000, description: 'Video bitrate in kbps. Only with rateControl Capped or Average.' },
-    preset: { type: 'string' },
-    registerProjectFile: { type: 'boolean' },
-    graphicsPlan: { $ref: '#/definitions/ExtractInputRef' },
-    enableGraphics: { type: 'boolean' },
-    maxOverlays: { type: 'integer', minimum: 0 },
-    overlayShortMs: { type: 'integer', minimum: 0 },
-    overlayMediumMs: { type: 'integer', minimum: 0 },
-    overlayHoldMs: { type: 'integer', minimum: 0 },
-    overlayFadeMs: { type: 'integer', minimum: 0 },
-    overlayFontSizePct: { type: 'integer', minimum: 2, maximum: 12 },
-    overlayFontColor: { type: 'string' },
-    overlayBoxColor: { type: 'string' },
-    maxOverlayTextChars: { type: 'integer', minimum: 0, maximum: 500 },
-    maxOverlaySubtextChars: { type: 'integer', minimum: 0, maximum: 500 },
-    programFadeInMs: { type: ['integer', 'null'], minimum: 0 },
-    programFadeOutMs: { type: ['integer', 'null'], minimum: 0 },
-    programAudioFadeInMs: { type: ['integer', 'null'], minimum: 0 },
-    programAudioFadeOutMs: { type: ['integer', 'null'], minimum: 0 },
-    programFadeColor: { type: ['string', 'null'] },
-    transitionPolicy: {
-      type: ['string', 'null'],
-      enum: ['Off', 'AudioOnly', 'Auto', 'Expressive', 'Editor'],
-    },
-    audioSeamRampMs: { type: ['integer', 'null'], minimum: 0 },
-    softCutMs: { type: ['integer', 'null'], minimum: 0 },
-    dissolveMs: { type: ['integer', 'null'], minimum: 0 },
-    dipToBlackMs: { type: ['integer', 'null'], minimum: 0 },
-    dipCutMs: { type: ['integer', 'null'], minimum: 0 },
-    maxTransitionMs: { type: ['integer', 'null'], minimum: 0 },
-    maxTransitionRatioPct: { type: ['number', 'null'], minimum: 0 },
-    maxTransitionSegments: { type: ['integer', 'null'], minimum: 1 },
-    sectionBreakGapMs: { type: ['integer', 'null'], minimum: 0 },
-    musicPlan: { $ref: '#/definitions/ExtractInputRef' },
-    musicTrackProjectFileId: { type: ['string', 'null'] },
-    enableMusic: { type: ['boolean', 'null'] },
-    musicDucking: {
-      type: ['string', 'null'],
-      enum: ['Off', 'SpeechEnvelope'],
-    },
-    musicFitPolicy: {
-      type: ['string', 'null'],
-      enum: ['LoopToFit', 'PlayOnce'],
-    },
-    musicFadeInMs: { type: 'integer', minimum: 0 },
-    musicFadeOutMs: { type: 'integer', minimum: 0 },
-    enableInserts: { type: ['boolean', 'null'] },
-    minInsertConfidence: { type: ['number', 'null'], minimum: 0, maximum: 1 },
-    maxInserts: { type: ['integer', 'null'], minimum: 1 },
-    insertOverscan: { type: ['number', 'null'], minimum: 0, maximum: 0.1 },
-    insertSurface: { type: ['string', 'null'] },
-    enableInsertMatte: { type: ['boolean', 'null'] },
-    insertContentProjectFileId: { type: ['string', 'null'] },
-    insertFit: { type: ['string', 'null'] },
-    censorLabels: { type: ['array', 'null'], items: { type: 'string' } },
-    censorStyle: { type: ['string', 'null'] },
-    censorPadding: { type: ['number', 'null'], minimum: 0, maximum: 1 },
-    censorHoldSec: { type: ['number', 'null'], minimum: 0, maximum: 3 },
-    keepWholeSources: { type: ['boolean', 'null'] },
-    colorGradePlan: { $ref: '#/definitions/ExtractInputRef' },
-    enableColorGrade: { type: ['boolean', 'null'] },
-    sfxPlan: { $ref: '#/definitions/ExtractInputRef' },
-    enableSfx: { type: ['boolean', 'null'] },
-    maxSfxCues: { type: ['integer', 'null'], minimum: 1 },
-    maxSfxCueSeconds: { type: ['integer', 'null'], minimum: 0 },
-    generatedClips: { $ref: '#/definitions/ExtractInputRef' },
-    enableGeneratedClips: { type: ['boolean', 'null'] },
-    maxGeneratedClips: { type: ['integer', 'null'], minimum: 1 },
-    maxSeamBridgeMs: { type: ['integer', 'null'], minimum: 500 },
-    canvasFill: { type: ['string', 'null'], enum: ['Black', 'Blur', null] },
-    outputFormat: {
-      type: ['string', 'null'],
-      enum: ['Source', 'Vertical', 'Square', 'Landscape', 'Portrait', null],
-    },
-    outputFit: { type: ['string', 'null'], enum: ['Crop', 'Pad', 'Subject', null] },
-    targetDurationSec: { type: ['integer', 'null'], minimum: 0 },
-    expect: { $ref: '#/definitions/VideoCompileExpectation' },
-    // Voiceover / captions / dialogue treatment / pickups (docs/voiceover.md). All optional: an
-    // existing config without them must still validate, exactly like the generated-clips fields.
-    enableVoiceover: { type: ['boolean', 'null'] },
-    voiceoverStepOrder: { type: ['integer', 'null'], minimum: 1 },
-    enableCaptions: { type: ['boolean', 'null'] },
-    captionStyle: { type: ['string', 'null'], enum: ['Subtitle', 'Karaoke', 'Punch', 'Bold', null] },
-    // 0 (and 4, the pre-automatic default) mean the automatic size; 2..12 is a % of frame height.
-    captionFontSizePct: { type: ['integer', 'null'], minimum: 0, maximum: 12 },
-    captionFontColor: { type: ['string', 'null'] },
-    captionBoxColor: { type: ['string', 'null'] },
-    captionHighlightColor: { type: ['string', 'null'] },
-    captionMaxCharsPerCue: { type: ['integer', 'null'], minimum: 12, maximum: 120 },
-    maxCaptionCues: { type: ['integer', 'null'], minimum: 1 },
-    voiceoverMode: { type: ['string', 'null'], enum: ['OverMusic', 'DuckDialogue', 'ReplaceDialogue', null] },
-    voiceoverDuckDb: { type: ['integer', 'null'], minimum: -40, maximum: 0 },
-    voiceoverDuckRampMs: { type: ['integer', 'null'], minimum: 0, maximum: 1000 },
-    enablePickups: { type: ['boolean', 'null'] },
-    pickupVoiceoverStepOrder: { type: ['integer', 'null'], minimum: 1 },
-    // Caption typography (docs/voiceover.md "Captions") — closed lists, never a font path.
-    captionFont: {
-      type: ['string', 'null'],
-      enum: ['Auto', 'Inter', 'Montserrat', 'Poppins', 'BebasNeue', 'Anton', 'DejaVuSans', null],
-    },
-    captionPosition: { type: ['string', 'null'], enum: ['Auto', 'Bottom', 'Center', 'Top', null] },
-    muteSourceAudio: { type: ['boolean', 'null'] },
-    // Story order (docs/video-editing.md "Playing spans in the editor's order").
-    keepOrder: { type: ['string', 'null'], enum: ['SourceOrder', 'AsListed', null] },
-    // Several insert contents + insert-content dips (docs/video-editing.md "Inserting an existing video").
-    insertContents: {
-      type: ['array', 'null'],
-      items: {
-        type: 'object',
-        properties: {
-          projectFileId: { type: 'string' },
-          sourceIndex: { type: ['integer', 'null'], minimum: 0 },
-          regionId: { type: ['string', 'null'] },
-          fit: { type: ['string', 'null'], enum: ['Auto', 'Stretch', 'Contain', 'Cover', null] },
-          insertContentRef: { $ref: '#/definitions/InsertContentRef' },
-        },
-        required: ['projectFileId'],
-      },
-    },
-    insertContentDips: { type: ['string', 'null'], enum: ['Freeze', 'Cut', 'Keep', null] },
-    // Cutting to the beat (docs/video-editing.md "Cutting to the beat").
-    beatSync: { type: ['string', 'null'], enum: ['Off', 'Beat', 'Bar', null] },
-    loudnessTarget: { type: ['string', 'null'], enum: ['Off', 'Social', 'Web', 'Broadcast', null] },
-    // Issue #93 phase 4 — the dailies room's answer, appended LAST in the C# record (after
-    // LoudnessTarget): which step's TakeSelectionOutput picks one generated take per planned shot.
-    takeSelection: { $ref: '#/definitions/ExtractInputRef' },
-    // Sound from an inserted clip (docs/video-editing.md "Sound from an inserted clip"), appended
-    // after TakeSelection in the C# record: the LAST two members of the positional record. Both are
-    // optional so a config written before the feature still validates. MixInsertAudio=true needs
-    // EnableInserts=true and an AudioCodec other than 'copy', or the step fails
-    // (INSERT_AUDIO_REQUIRES_INSERTS / INSERT_AUDIO_REQUIRES_AUDIO_REENCODE); the gain outside
-    // -24..12 fails (INSERT_AUDIO_GAIN_OUT_OF_RANGE).
-    mixInsertAudio: {
-      type: ['boolean', 'null'],
-      description: 'Also mix the sound an inserted clip carries into the program while its picture is on screen, once, at its own length. Needs screen inserts on and an audio codec other than copy. An insert with no sound, such as a still image, stays silent without failing the run.',
-    },
-    insertAudioGainDb: {
-      type: ['integer', 'null'],
-      description: 'Volume for the inserted clip\'s own sound, in dB from -24 to 12. Ignored unless mixInsertAudio is on.',
-      minimum: -24,
-      maximum: 12,
-    },
-    // Keyframed reframing, per-source fits, subject safe area and insert content by reference
-    // (docs/video-editing.md "Keyframed reframing"), appended LAST in the C# record. All optional;
-    // the server's validator (REFRAME_* / SOURCE_FIT_* / SUBJECT_SAFE_AREA_* codes) is the authority
-    // on keyframe ordering, overlap and the per-compile caps, so only the shape is stated here.
-    reframes: {
-      type: ['array', 'null'],
-      description: 'Keyframed zoom/pan over stretches of source clips (needs mode Reencode). At most 64 reframes in all and 16 per source, each with up to 32 keyframes.',
-      items: {
-        type: 'object',
-        properties: {
-          sourceIndex: { type: 'integer', minimum: 0 },
-          fromSec: { type: ['number', 'null'], minimum: 0 },
-          toSec: { type: ['number', 'null'], minimum: 0 },
-          keyframes: {
-            type: 'array',
-            maxItems: 32,
-            items: {
-              type: 'object',
-              properties: {
-                atSec: { type: 'number', minimum: 0 },
-                zoom: { type: 'number', minimum: 1, maximum: 8 },
-                centerX: { type: 'number', minimum: 0, maximum: 1 },
-                centerY: { type: 'number', minimum: 0, maximum: 1 },
-                easing: { type: 'string', enum: ['Linear', 'EaseIn', 'EaseOut', 'EaseInOut', 'Hold'] },
-              },
-              required: ['atSec'],
-            },
-          },
-        },
-        required: ['sourceIndex', 'keyframes'],
-      },
-    },
-    sourceFits: {
-      type: ['object', 'null'],
-      description: 'Per-source override of outputFit, keyed by 0-based source index.',
-      additionalProperties: { type: 'string', enum: ['Crop', 'Pad', 'Subject'] },
-    },
-    subjectSafeArea: {
-      type: ['number', 'null'],
-      minimum: 0,
-      maximum: 0.25,
-      description: 'outputFit Subject only: the frame-edge margin (fraction of the canvas) on-screen text is kept inside. Empty means 0.05; 0 switches the guard off.',
-    },
-    insertContentRef: { $ref: '#/definitions/InsertContentRef' },
-    // Prompted region effects (plan §4/§5): apply one filter to just one tracked object. Appended
-    // after DesignSystemFonts in the C# record, and last here. Optional, so a config saved before
-    // the feature existed still validates; any entry requires mode = Reencode.
-    regionEffects: {
-      type: ['array', 'null'],
-      description:
-        'Filters applied to objects the Watch footage step tracked with segmentation, each for as long as that object is on screen. At most 8 entries; more is refused with EFFECT_LIMIT_EXCEEDED, never silently dropped. Needs mode = Reencode (EFFECT_REQUIRES_REENCODE).',
-      maxItems: 8,
-      items: {
-        type: 'object',
-        properties: {
-          target: {
-            type: 'string',
-            maxLength: 120,
-            description:
-              'A segmentation track id such as g1, or the prompt it was tracked with. Matched case-insensitively and used only as a lookup key, never as a path.',
-          },
-          effect: {
-            type: 'string',
-            enum: [...REGION_EFFECTS],
-            description:
-              'Blur and Pixelate obscure the object; Highlight brightens it and dims the rest; Spotlight dims the rest and leaves it untouched; ColorPop desaturates the rest; Outline draws its silhouette.',
-          },
-          invert: {
-            type: 'boolean',
-            description: 'Apply the effect to everything except the object. Default false.',
-          },
-          strength: {
-            type: 'number',
-            minimum: 0,
-            maximum: 2,
-            description: 'Per-effect strength: blur radius, pixelate block size or brighten gain. Default 1.',
-          },
-          featherPx: {
-            type: 'number',
-            minimum: 0,
-            maximum: 64,
-            description: 'Edge softness in pixels at output resolution. 0 (default) is a crisp mask edge.',
-          },
-          opacity: {
-            type: 'number',
-            minimum: 0,
-            maximum: 1,
-            description: 'Mask alpha: 1 (default) applies the effect fully, 0 leaves the picture untouched.',
-          },
-        },
-        required: ['target', 'effect'],
-      },
-    },
-  },
-  required: [
-    'version',
-    'decision',
-    'analysisStepOrder',
-    'mode',
-    'prePaddingMs',
-    'postPaddingMs',
-    'minSegmentMs',
-    'maxSegments',
-    'allowKeyframeSnapping',
-    'outputFileName',
-    'videoCodec',
-    'audioCodec',
-    'crf',
-    'preset',
-    'registerProjectFile',
-    'enableGraphics',
-    'maxOverlays',
-    'overlayShortMs',
-    'overlayMediumMs',
-    'overlayHoldMs',
-    'overlayFadeMs',
-    'overlayFontSizePct',
-    'overlayFontColor',
-    'overlayBoxColor',
-    'maxOverlayTextChars',
-    'maxOverlaySubtextChars',
-    'musicFadeInMs',
-    'musicFadeOutMs',
-  ],
-  definitions: DEFINITIONS,
-  allOf: RATE_CONTROL_RULES,
-};
-
-/**
  * Voiceover step config schema.
  */
 const VOICEOVER_SCHEMA: JSONSchema7 = {
@@ -986,7 +669,7 @@ const VIDEO_GENERATE_SCHEMA: JSONSchema7 = {
 const THUMBNAIL_GENERATE_SCHEMA: JSONSchema7 = {
   type: 'object',
   properties: {
-    // No `default` on either required member, exactly like the Extract/VideoAnalyze/VideoCompile
+    // No `default` on either required member, exactly like the Extract/VideoAnalyze
     // schemas: they are the record's required positional parameters, which carry no default value.
     version: {
       type: 'integer',
@@ -1723,7 +1406,8 @@ export const STEP_CONFIG_SCHEMAS: Record<StepType, JSONSchema7> = {
   Parallel: GENERIC_SCHEMA,
   Extract: EXTRACT_SCHEMA,
   VideoAnalyze: VIDEO_ANALYZE_SCHEMA,
-  VideoCompile: VIDEO_COMPILE_SCHEMA,
+  [RETIRED_COMPILE_STEP_TYPE]: { type: 'object', properties: {}, additionalProperties: true },
+  [RESOLVE_RUN_TIMELINE_STEP_TYPE]: { type: 'object', properties: {}, additionalProperties: true },
   VideoGenerate: VIDEO_GENERATE_SCHEMA,
   EditRoom: ROOM_SCHEMA,
   GraphicsRoom: ROOM_SCHEMA,

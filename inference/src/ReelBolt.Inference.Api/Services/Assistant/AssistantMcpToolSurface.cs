@@ -162,7 +162,7 @@ public static class AssistantMcpToolSurface
         new("AddLibraryVoice", "ProposeAddLibraryVoice", "ApplyAddLibraryVoice",
             "Adds one public voice of the speech provider's voice library (a voiceId from SearchVoiceLibrary) to the project's voices, optionally under a displayName, and returns the new voice's id, which a run's brief takes as voice.projectVoiceId. No consent is needed for a library voice; an id that is not a public library voice is refused, and a voice the project already has answers alreadyAdded with its id. Cloned voices can only be made by the user in the project's Voices tab."),
         new("SetMediaOverlay", "ProposeSetMediaOverlay", "ApplySetMediaOverlay",
-            "Shows a project picture or video over the film at a chosen moment, form, corner, size, opacity and sound. It saves the change to a VideoCompile step and starts no run."),
+            "Shows a project picture or video over the film at a chosen moment, form, corner, size, opacity and sound. It saves the change to the workflow's render plan step and starts no run."),
         new("SaveProjectVersion", "ProposeSaveProjectVersion", "ApplySaveProjectVersion",
             "Saves the project's current state as a named version (a restore point) and returns the version's number and name."),
         new("CreateObjectAvatar", "ProposeCreateObjectAvatar", "ApplyCreateObjectAvatar",

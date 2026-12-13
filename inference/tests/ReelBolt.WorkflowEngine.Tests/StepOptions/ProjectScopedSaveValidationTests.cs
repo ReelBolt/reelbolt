@@ -73,7 +73,7 @@ public sealed class ProjectScopedSaveValidationTests : IDisposable
 
     public const string Continue = "continue";
     public const string StepResult = "stepResult";
-    /// <summary>T-106: a VideoCompile insertContentRef of From=StepResult.</summary>
+    /// <summary>T-106: a render plan step insertContentRef of From=StepResult.</summary>
     public const string InsertRef = "insertRef";
 
     // --- REST ------------------------------------------------------------------------------------
@@ -111,7 +111,7 @@ public sealed class ProjectScopedSaveValidationTests : IDisposable
         ErrorsOf(result.Result).Should().Contain(NotFoundMarker(kind));
         _db.ChangeTracker.Clear();
         WorkflowStep stored = await _db.WorkflowSteps.SingleAsync();
-        (stored.ContinueCompositionJson + stored.VideoAnalyzeConfigJson + stored.VideoCompileConfigJson).Should().NotContain(w.SiblingId(kind).ToString());
+        (stored.ContinueCompositionJson + stored.VideoAnalyzeConfigJson + stored.PlanConfigJson).Should().NotContain(w.SiblingId(kind).ToString());
     }
 
     [Theory]
@@ -239,8 +239,8 @@ public sealed class ProjectScopedSaveValidationTests : IDisposable
             VideoAnalyzeConfigJson: $$$"""{"version":1,"source":{"kind":"StepResult","stepResultId":"{{{stepResultId}}}"}}""");
 
     internal static CreateWorkflowStepRequest CompileStep(Guid agentId, Guid stepResultId) =>
-        new(agentId, 1, null, "Compile", StepType: nameof(StepType.VideoCompile),
-            VideoCompileConfigJson: $$$"""{"version":1,"decision":{"source":"Previous"},"insertContents":[{"insertContentRef":{"from":"StepResult","stepResultId":"{{{stepResultId}}}"}}]}""");
+        new(agentId, 1, null, "Compile", StepType: nameof(StepType.ResolveRunTimeline),
+            PlanConfigJson: $$$"""{"version":1,"shadowOnly":true,"shadowTimeline":true,"decision":{"source":"Previous"},"insertContents":[{"insertContentRef":{"from":"StepResult","stepResultId":"{{{stepResultId}}}"}}]}""");
 
     internal static CreateWorkflowStepRequest AuthorStep(Guid agentId, Guid runId) =>
         new(agentId, 1, null, "Author", StepType: nameof(StepType.Agent),

@@ -23,30 +23,11 @@ public class VoiceMixKeptDataTests
 
     private static ResolvedVoiceoverLine Line(string id, double start, double dur) => new(id, File, "k", "p", start, dur);
 
-    [Fact]
-    public void The_compile_keeps_its_lines_and_its_exact_gate_and_they_read_back_unchanged()
-    {
-        DialogueGate gate = VideoCompileStepExecutor.BuildDialogueGate(
-            System.Text.Json.JsonSerializer.Deserialize<VideoCompileStepConfig>(
-                "{\"voiceoverMode\":\"DuckDialogue\",\"voiceoverDuckDb\":-14,\"voiceoverDuckRampMs\":250}", VideoCompileParityInventory.ConfigJson)!,
-            [(1.2345678, 2.5), (2.5, 4.0)], [(6.0, 7.1234567)])!;
-        AnchorVoiceMix? mix = VideoCompileStepExecutor.BuildVoiceMix([Line("L1", 1.2345678, 1.3), Line("pickup:p1", 6.0, 1.1)], gate);
-        mix.Should().NotBeNull();
-        JsonObject output = [];
-        RunTimelineVoiceMix.Write(output, mix!);
-        AnchorVoiceMix? back = RunTimelineVoiceMix.Read(output.ToJsonString());
-        back!.Lines.Should().BeEquivalentTo(mix!.Lines);
-        back.Gate!.Mode.Should().Be("DuckDialogue");
-        back.Gate.DuckGainDb.Should().BeApproximately(-14, 1e-9);
-        back.Gate.RampMs.Should().Be(250);
-        back.Gate.DuckWindows.Should().Equal(new AnchorWindow(1.2345678, 4.0));
-        back.Gate.MuteWindows.Should().Equal(new AnchorWindow(6.0, 7.1234567));
-    }
 
     [Fact]
     public void A_compile_with_no_line_and_no_gate_keeps_nothing()
     {
-        VideoCompileStepExecutor.BuildVoiceMix([], null).Should().BeNull();
+        RunTimelinePlanner.BuildVoiceMix([], null).Should().BeNull();
         JsonObject output = [];
         RunTimelineVoiceMix.Write(output, new AnchorVoiceMix([], null));
         output.Should().BeEmpty();
@@ -71,16 +52,6 @@ public class VoiceMixKeptDataTests
         RunTimelineVoiceMix.Read("{}").Should().BeNull();
     }
 
-    [Fact]
-    public void A_pickup_alone_states_the_mix_and_a_default_compile_states_nothing()
-    {
-        TranslatorAuthor author = new(Guid.NewGuid());
-        VideoCompileStepConfig pickups = System.Text.Json.JsonSerializer.Deserialize<VideoCompileStepConfig>("{\"enablePickups\":true}", VideoCompileParityInventory.ConfigJson)!;
-        AudioParityTranslator.Translate(author, pickups, null).Actions.Should().ContainSingle(a => a.Kind == TimelineActionKind.SetVoiceoverMix)
-            .Which.Words["mode"].Should().Be("overMusic");
-        VideoCompileStepConfig plain = System.Text.Json.JsonSerializer.Deserialize<VideoCompileStepConfig>("{}", VideoCompileParityInventory.ConfigJson)!;
-        AudioParityTranslator.Translate(author, plain, null).Actions.Should().BeEmpty();
-    }
 
     [Fact]
     public void A_line_with_no_file_of_its_own_is_not_placeable_and_one_with_a_file_is()
@@ -110,5 +81,36 @@ public class VoiceMixKeptDataTests
         RenderPlan plan = SegmentPlanner.Plan(doc, null);
         plan.DurationFrames.Should().Be(90, "the delivery ends at the last sound, the compile's would end 0.25 s after it");
         plan.Regions.Where(r => r.StartFrame >= 60).SelectMany(r => r.Layers).Should().BeEmpty("nothing holds the last picture over the narration's end");
+    }
+
+    [Fact]
+    public void The_compile_keeps_its_lines_and_its_exact_gate_and_they_read_back_unchanged()
+    {
+        DialogueGate gate = RunTimelinePlanner.BuildDialogueGate(
+            System.Text.Json.JsonSerializer.Deserialize<RunTimelineStepConfig>(
+                "{\"voiceoverMode\":\"DuckDialogue\",\"voiceoverDuckDb\":-14,\"voiceoverDuckRampMs\":250}", ReelBolt.Shared.Editing.StoredCompileConfigReader.ConfigJson)!,
+            [(1.2345678, 2.5), (2.5, 4.0)], [(6.0, 7.1234567)])!;
+        AnchorVoiceMix? mix = RunTimelinePlanner.BuildVoiceMix([Line("L1", 1.2345678, 1.3), Line("pickup:p1", 6.0, 1.1)], gate);
+        mix.Should().NotBeNull();
+        JsonObject output = [];
+        RunTimelineVoiceMix.Write(output, mix!);
+        AnchorVoiceMix? back = RunTimelineVoiceMix.Read(output.ToJsonString());
+        back!.Lines.Should().BeEquivalentTo(mix!.Lines);
+        back.Gate!.Mode.Should().Be("DuckDialogue");
+        back.Gate.DuckGainDb.Should().BeApproximately(-14, 1e-9);
+        back.Gate.RampMs.Should().Be(250);
+        back.Gate.DuckWindows.Should().Equal(new AnchorWindow(1.2345678, 4.0));
+        back.Gate.MuteWindows.Should().Equal(new AnchorWindow(6.0, 7.1234567));
+    }
+
+    [Fact]
+    public void A_pickup_alone_states_the_mix_and_a_default_compile_states_nothing()
+    {
+        TranslatorAuthor author = new(Guid.NewGuid());
+        RunTimelineStepConfig pickups = System.Text.Json.JsonSerializer.Deserialize<RunTimelineStepConfig>("{\"enablePickups\":true}", ReelBolt.Shared.Editing.StoredCompileConfigReader.ConfigJson)!;
+        AudioParityTranslator.Translate(author, pickups, null).Actions.Should().ContainSingle(a => a.Kind == TimelineActionKind.SetVoiceoverMix)
+            .Which.Words["mode"].Should().Be("overMusic");
+        RunTimelineStepConfig plain = System.Text.Json.JsonSerializer.Deserialize<RunTimelineStepConfig>("{}", ReelBolt.Shared.Editing.StoredCompileConfigReader.ConfigJson)!;
+        AudioParityTranslator.Translate(author, plain, null).Actions.Should().BeEmpty();
     }
 }

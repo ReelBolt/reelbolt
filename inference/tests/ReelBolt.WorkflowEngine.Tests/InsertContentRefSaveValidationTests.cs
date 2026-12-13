@@ -11,29 +11,29 @@ using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
-/// <summary>T-106: save-time rules for a VideoCompile step's insert content references.</summary>
+/// <summary>T-106: save-time rules for a render plan step's insert content references.</summary>
 public sealed class InsertContentRefSaveValidationTests
 {
     private static readonly Guid ResultA = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
 
     private static CreateWorkflowStepRequest Step(int order, StepType type, string? compileConfig = null) =>
         new(Guid.NewGuid(), order, null, $"s{order}", StepType: type.ToString(),
-            VideoCompileConfigJson: compileConfig,
+            PlanConfigJson: type == StepType.ResolveRunTimeline && compileConfig is not null ? "{\"shadowOnly\":true,\"shadowTimeline\":true," + compileConfig[1..] : compileConfig,
             VideoAnalyzeConfigJson: type == StepType.VideoAnalyze ? "{\"version\":1,\"source\":{\"kind\":\"PreviousStepOutput\"}}" : null,
             ExtractFrameConfigJson: type == StepType.ExtractFrame ? "{\"version\":1}" : null);
 
     private static CreateWorkflowStepRequest Compile(int order, string refJson) =>
-        Step(order, StepType.VideoCompile, $"{{\"version\":1,\"decision\":{{\"source\":\"Previous\"}},\"insertContentRef\":{refJson}}}");
+        Step(order, StepType.ResolveRunTimeline, $"{{\"version\":1,\"decision\":{{\"source\":\"Previous\"}},\"insertContentRef\":{refJson}}}");
 
     /// <summary>A compile whose media overlay names its content by reference.</summary>
     private static CreateWorkflowStepRequest MediaOverlayCompile(int order, string contentJson) =>
-        Step(order, StepType.VideoCompile,
+        Step(order, StepType.ResolveRunTimeline,
             $"{{\"version\":1,\"decision\":{{\"source\":\"Previous\"}},\"mediaOverlays\":[{{\"content\":{contentJson}}}]}}");
 
     [Fact]
     public void A_media_overlay_step_reference_to_an_earlier_render_is_accepted()
     {
-        Structural(Step(1, StepType.VideoCompile, "{\"version\":1}"),
+        Structural(Step(1, StepType.TimelineRender),
             MediaOverlayCompile(2, "{\"from\":\"Step\",\"stepOrder\":1}"))
             .Should().BeEmpty();
     }
@@ -45,11 +45,11 @@ public sealed class InsertContentRefSaveValidationTests
     public void A_media_overlay_step_reference_must_name_an_earlier_step(int target)
     {
         IReadOnlyList<string> errors = Structural(
-            Step(1, StepType.VideoCompile, "{\"version\":1}"),
+            Step(1, StepType.TimelineRender),
             MediaOverlayCompile(2, $"{{\"from\":\"Step\",\"stepOrder\":{target}}}"),
-            Step(3, StepType.VideoCompile, "{\"version\":1}"));
+            Step(3, StepType.TimelineRender));
 
-        errors.Should().ContainSingle().Which.Should().Contain("Step 2 (VideoCompile)").And.Contain("earlier step");
+        errors.Should().ContainSingle().Which.Should().Contain("Step 2 (ResolveRunTimeline)").And.Contain("earlier step");
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public sealed class InsertContentRefSaveValidationTests
             Step(1, StepType.VideoAnalyze),
             MediaOverlayCompile(2, "{\"from\":\"Step\",\"stepOrder\":1}"));
 
-        errors.Should().ContainSingle().Which.Should().Contain("Step 2 (VideoCompile)").And.Contain("video or image");
+        errors.Should().ContainSingle().Which.Should().Contain("Step 2 (ResolveRunTimeline)").And.Contain("video or image");
     }
 
     [Fact]
@@ -73,7 +73,7 @@ public sealed class InsertContentRefSaveValidationTests
     public void A_malformed_media_overlay_content_is_reported()
     {
         Structural(MediaOverlayCompile(1, "{}"))
-            .Should().ContainSingle().Which.Should().Contain("Step 1 (VideoCompile)");
+            .Should().ContainSingle().Which.Should().Contain("Step 1 (ResolveRunTimeline)");
     }
 
     private static IReadOnlyList<string> Structural(params CreateWorkflowStepRequest[] steps) =>
@@ -82,7 +82,7 @@ public sealed class InsertContentRefSaveValidationTests
     [Fact]
     public void A_Step_reference_to_an_earlier_step_that_renders_is_accepted()
     {
-        Structural(Step(1, StepType.VideoCompile, "{\"version\":1}"), Compile(2, "{\"from\":\"Step\",\"stepOrder\":1}"))
+        Structural(Step(1, StepType.TimelineRender), Compile(2, "{\"from\":\"Step\",\"stepOrder\":1}"))
             .Should().BeEmpty();
     }
 
@@ -93,11 +93,11 @@ public sealed class InsertContentRefSaveValidationTests
     public void A_Step_reference_must_name_an_earlier_step(int target)
     {
         IReadOnlyList<string> errors = Structural(
-            Step(1, StepType.VideoCompile, "{\"version\":1}"),
+            Step(1, StepType.TimelineRender),
             Compile(2, $"{{\"from\":\"Step\",\"stepOrder\":{target}}}"),
-            Step(3, StepType.VideoCompile, "{\"version\":1}"));
+            Step(3, StepType.TimelineRender));
 
-        errors.Should().ContainSingle().Which.Should().Contain("Step 2 (VideoCompile)").And.Contain("earlier step");
+        errors.Should().ContainSingle().Which.Should().Contain("Step 2 (ResolveRunTimeline)").And.Contain("earlier step");
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class InsertContentRefSaveValidationTests
     {
         IReadOnlyList<string> errors = Structural(Step(1, StepType.VideoAnalyze), Compile(2, "{\"from\":\"Step\",\"stepOrder\":1}"));
 
-        errors.Should().ContainSingle().Which.Should().Contain("Step 2 (VideoCompile)").And.Contain("video or image")
+        errors.Should().ContainSingle().Which.Should().Contain("Step 2 (ResolveRunTimeline)").And.Contain("video or image")
             .And.Contain("step 1 is VideoAnalyze, which produces a plan, decision or JSON document",
                 "the refusal says which kind of step was named and why it has nothing to insert");
     }
@@ -147,7 +147,7 @@ public sealed class InsertContentRefSaveValidationTests
     {
         IReadOnlyList<string> errors = Structural(Step(1, target), Compile(2, "{\"from\":\"Step\",\"stepOrder\":1}"));
 
-        errors.Should().ContainSingle().Which.Should().Contain("Step 2 (VideoCompile)")
+        errors.Should().ContainSingle().Which.Should().Contain("Step 2 (ResolveRunTimeline)")
             .And.Contain("video or image").And.Contain($"step 1 is {target}, which {because}");
     }
 
@@ -157,14 +157,14 @@ public sealed class InsertContentRefSaveValidationTests
     [InlineData("{\"from\":\"Step\",\"stepOrder\":1,\"projectFileId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\"}")]
     public void A_malformed_reference_is_refused_at_save(string refJson)
     {
-        Structural(Step(1, StepType.VideoCompile, "{\"version\":1}"), Compile(2, refJson))
-            .Should().ContainSingle().Which.Should().Contain("Step 2 (VideoCompile)").And.Contain("insertContentRef");
+        Structural(Step(1, StepType.TimelineRender), Compile(2, refJson))
+            .Should().ContainSingle().Which.Should().Contain("Step 2 (ResolveRunTimeline)").And.Contain("insertContentRef");
     }
 
     [Fact]
     public void A_per_entry_reference_is_checked_like_the_config_level_one()
     {
-        CreateWorkflowStepRequest compile = Step(2, StepType.VideoCompile,
+        CreateWorkflowStepRequest compile = Step(2, StepType.ResolveRunTimeline,
             "{\"version\":1,\"insertContents\":[{\"regionId\":\"r0\",\"insertContentRef\":{\"from\":\"Step\",\"stepOrder\":9}}]}");
 
         Structural(compile).Should().ContainSingle().Which.Should().Contain("earlier step");
@@ -173,14 +173,14 @@ public sealed class InsertContentRefSaveValidationTests
     [Fact]
     public void A_config_without_references_adds_no_errors()
     {
-        Structural(Step(1, StepType.VideoCompile, "{\"version\":1,\"insertContentProjectFileId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\"}"))
+        Structural(Step(1, StepType.ResolveRunTimeline, "{\"version\":1,\"insertContentProjectFileId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\"}"))
             .Should().BeEmpty();
     }
 
     [Fact]
     public void The_shared_save_validator_runs_the_reference_rules()
     {
-        StepConfigSaveValidator.Validate([Step(1, StepType.VideoCompile, "{\"version\":1}"), Compile(2, "{\"from\":\"Step\",\"stepOrder\":2}")])
+        StepConfigSaveValidator.Validate([Step(1, StepType.Agent), Compile(2, "{\"from\":\"Step\",\"stepOrder\":2}")])
             .Should().ContainSingle().Which.Should().Contain("earlier step");
     }
 
@@ -194,7 +194,7 @@ public sealed class InsertContentRefSaveValidationTests
             CancellationToken.None);
 
         asked.Should().Equal(ResultA);
-        errors.Should().ContainSingle().Which.Should().Contain("Step 1 (VideoCompile)").And.Contain("not found in this project");
+        errors.Should().ContainSingle().Which.Should().Contain("Step 1 (ResolveRunTimeline)").And.Contain("not found in this project");
     }
 
     [Fact]
@@ -233,7 +233,7 @@ public sealed class InsertContentRefSaveValidationTests
         List<Guid> asked = [];
 
         IReadOnlyList<string> errors = await StepConfigSaveValidator.ValidateStepResultSourcesAsync(
-            [Step(1, StepType.VideoCompile, config)],
+            [Step(1, StepType.ResolveRunTimeline, config)],
             (id, _) => { asked.Add(id); return Task.FromResult(false); },
             CancellationToken.None);
 
@@ -246,7 +246,7 @@ public sealed class InsertContentRefSaveValidationTests
     [InlineData("{\"version\":1,\"InsertContents\":[{\"regionId\":\"r0\",\"INSERTCONTENTREF\":{\"from\":\"Step\",\"stepOrder\":9}}]}")]
     public void S62_a_Step_reference_in_any_member_case_gets_the_order_rule(string config)
     {
-        Structural(Step(1, StepType.VideoCompile, "{\"version\":1}"), Step(2, StepType.VideoCompile, config))
+        Structural(Step(1, StepType.TimelineRender), Step(2, StepType.ResolveRunTimeline, config))
             .Should().ContainSingle().Which.Should().Contain("earlier step");
     }
 
@@ -256,24 +256,29 @@ public sealed class InsertContentRefSaveValidationTests
 
     public static TheoryData<string> CompileSpellings => new()
     {
-        " VideoCompile ", "videocompile", "VIDEOCOMPILE", ((int)StepType.VideoCompile).ToString(System.Globalization.CultureInfo.InvariantCulture),
+        " ResolveRunTimeline ", "resolveruntimeline", "RESOLVERUNTIMELINE", ((int)StepType.ResolveRunTimeline).ToString(System.Globalization.CultureInfo.InvariantCulture),
     };
 
     [Theory]
     [MemberData(nameof(CompileSpellings))]
-    public void S66_the_shape_and_order_rules_run_for_every_VideoCompile_spelling(string spelling)
+    public void S66_the_shape_and_order_rules_run_for_every_plan_step_spelling(string spelling)
     {
-        Structural(Step(1, StepType.VideoCompile, "{\"version\":1}"), Spelled(Compile(2, "{\"from\":\"Step\",\"stepOrder\":9}"), spelling))
+        Structural(Step(1, StepType.TimelineRender), Spelled(Compile(2, "{\"from\":\"Step\",\"stepOrder\":9}"), spelling))
             .Should().ContainSingle().Which.Should().Contain("earlier step");
         Structural(Spelled(Compile(2, "{\"from\":\"Bogus\"}"), spelling))
             .Should().ContainSingle().Which.Should().Contain("insertContentRef");
     }
 
+    public static TheoryData<string> TargetSpellings => new()
+    {
+        " TimelineRender ", "timelinerender", "TIMELINERENDER", ((int)StepType.TimelineRender).ToString(System.Globalization.CultureInfo.InvariantCulture),
+    };
+
     [Theory]
-    [MemberData(nameof(CompileSpellings))]
+    [MemberData(nameof(TargetSpellings))]
     public void S66_a_target_step_type_spelled_any_way_is_judged_by_its_parsed_type(string spelling)
     {
-        Structural(Spelled(Step(1, StepType.VideoCompile, "{\"version\":1}"), spelling), Compile(2, "{\"from\":\"Step\",\"stepOrder\":1}"))
+        Structural(Spelled(Step(1, StepType.TimelineRender), spelling), Compile(2, "{\"from\":\"Step\",\"stepOrder\":1}"))
             .Should().BeEmpty();
     }
 }

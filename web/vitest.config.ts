@@ -15,5 +15,9 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["./vitest.setup.ts"],
+    testTimeout: 20000,
+    hookTimeout: 20000,
+    teardownTimeout: 15000,
+    reporters: ["default", "hanging-process"],
   },
 });

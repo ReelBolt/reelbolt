@@ -636,7 +636,7 @@ public sealed class AccountExportService : BackgroundService
             s.InputMappingJson,
             s.ExtractConfigJson,
             s.VideoAnalyzeConfigJson,
-            s.VideoCompileConfigJson,
+            videoCompileConfigJson = s.PlanConfigJson,
             s.VideoGenerateConfigJson,
             s.EditRoomConfigJson,
             s.GraphicsRoomConfigJson,

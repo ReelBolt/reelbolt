@@ -68,7 +68,7 @@ public sealed class LineageSeedSurfaceTests
         public async Task Seed(WorkflowStepResult analysis, WorkflowStepResult input, InferenceApiDbContext? db = null)
         {
             InferenceApiDbContext d = db ?? W.Db;
-            W.Step.VideoCompileConfigJson = "{\"analysisStepOrder\":2,\"analysisStepResultId\":\"" + analysis.Id + "\",\"censorLabels\":[\"person\"]}";
+            W.Step.PlanConfigJson = "{\"analysisStepOrder\":2,\"analysisStepResultId\":\"" + analysis.Id + "\",\"censorLabels\":[\"person\"]}";
             W.Db.SaveChanges();
             TimelineManifest manifest = new(
                 1, W.Project.Id, W.LaterRun.Id, new TimelineOutputVideo(1920, 1080, 30, 4, W.LaterResult.OutputStorageKey!),

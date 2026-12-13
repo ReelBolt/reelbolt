@@ -6,7 +6,7 @@ namespace ReelBolt.WorkflowEngine.Services.Video;
 /// Builds the ffmpeg audio/video filter fragments for per-seam cut transitions (see
 /// docs/video-editing.md "Cut transitions"). Pure — no I/O, no ffmpeg — mirroring
 /// <see cref="MusicMixFilterBuilder"/>/<see cref="DrawtextFilterBuilder"/>'s role for their own
-/// features. Two distinct code paths, matching <c>VideoCompileStepExecutor</c>'s own two encode
+/// features. Two distinct code paths, matching <c>RunTimelinePlanner</c>'s own two encode
 /// strategies:
 /// <list type="bullet">
 /// <item>

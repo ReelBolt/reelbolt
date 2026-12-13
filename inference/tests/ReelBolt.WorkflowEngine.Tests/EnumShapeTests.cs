@@ -27,7 +27,7 @@ public class EnumShapeTests
         // appending a member is safe for stored rows; what this guards is that an INSERTION — which
         // would silently renumber every member after it — is caught.
         // Renamed again when Team (the shared project engine's team session) was appended after ImageGenerate.
-        StepType.ResolveRunTimeline.Should().Be(Enum.GetValues<StepType>().Last());
+        StepType.TimelineChangeSet.Should().Be(Enum.GetValues<StepType>().Last());
         Enum.GetNames<StepType>().Should().ContainInOrder("ColorGradeRoom", "VideoGenerate", "Voiceover", "ThumbnailGenerate", "Revise", "DesignGraphic", "DailiesRoom", "TimelineRender", "DesignSystem", "ExtractFrame", "AudioGenerate", "PinInsert", "AudioCleanup", "VideoEnhance", "ImageGenerate", "Team");
     }
 
@@ -74,12 +74,12 @@ public class EnumShapeTests
     }
 
     [Fact]
-    public void UsageSource_is_append_only_Editor_then_Mcp_FileSummary_TimelineAssist_Moderation_PostText_after_Unattributed()
+    public void UsageSource_is_append_only_Editor_then_Mcp_FileSummary_TimelineAssist_Moderation_PostText_GuardrailScreening_GuardrailSpanScreening_after_Unattributed()
     {
-        UsageSource.PostText.Should().Be(Enum.GetValues<UsageSource>().Last());
+        UsageSource.GuardrailSpanScreening.Should().Be(Enum.GetValues<UsageSource>().Last());
         Enum.GetNames<UsageSource>().Should().Equal(
             "Workflow", "Assistant", "Indexing", "DocsIndex", "Storage", "Unattributed", "Editor",
-            "Mcp", "FileSummary", "TimelineAssist", "Moderation", "PostText");
+            "Mcp", "FileSummary", "TimelineAssist", "Moderation", "PostText", "GuardrailScreening", "GuardrailSpanScreening");
     }
 
     [Fact]

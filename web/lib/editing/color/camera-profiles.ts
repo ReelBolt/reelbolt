@@ -1,6 +1,6 @@
 /**
  * TypeScript mirror of the renderer's camera log profile library
- * (inference/src/ReelBolt.Shared/Editing/Color/CameraProfiles.cs and CameraDisplayTransform.cs).
+ * (inference/src/ReelBolt.Engine.Core/Editing/Color/CameraProfiles.cs and CameraDisplayTransform.cs).
  * Pure functions and data; no DOM. The C# side is authoritative: same constants, same formulas,
  * same order of operations, so the viewer shows exactly what the renderer exports.
  *

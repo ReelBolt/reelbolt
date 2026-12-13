@@ -3532,7 +3532,7 @@ public class InferenceApiDbContext : DbContext
                 .HasColumnType("jsonb");
             entity.Property(e => e.VideoAnalyzeConfigJson)
                 .HasColumnType("jsonb");
-            entity.Property(e => e.VideoCompileConfigJson)
+            entity.Property(e => e.PlanConfigJson)
                 .HasColumnType("jsonb");
             entity.Property(e => e.VideoGenerateConfigJson)
                 .HasColumnType("jsonb");

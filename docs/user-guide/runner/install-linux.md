@@ -6,7 +6,7 @@ description: Install the ReelBolt Runner on Linux from a .deb package or a tar.g
 
 # Install on Linux
 
-Download one format from [reelbolt.ai/download](https://reelbolt.ai/download) or from the [ReelBolt releases on GitHub](https://github.com/ReelBolt/reelbolt/releases) (releases tagged `runner-vX.Y.Z`; the release also lists a `SHA256SUMS` file, see [Verify a download](verify-download.md)). Replace `<version>` below with the version in the file name you downloaded.
+Download one format from [reelbolt.ai/download](https://reelbolt.ai/download) or from the [ReelBolt releases on GitHub](https://github.com/ReelBolt/reelbolt/releases) (releases tagged `runner/vX.Y.Z`; the release also lists a `SHA256SUMS` file, see [Verify a download](verify-download.md)). Replace `<version>` below with the version in the file name you downloaded.
 
 ## .deb (Ubuntu 24.04 or newer, and equivalent Debian releases)
 

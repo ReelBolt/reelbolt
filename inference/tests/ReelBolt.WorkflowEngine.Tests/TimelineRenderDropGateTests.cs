@@ -13,21 +13,21 @@ namespace ReelBolt.WorkflowEngine.Tests;
 public class TimelineRenderDropGateTests
 {
     [Theory]
-    [InlineData("{\"timelineDrops\":[{\"item\":\"a\",\"reason\":\"NoParity\"}]}", "RENDER_PART_UNSUPPORTED")]
-    [InlineData("{\"timelineDrops\":[{\"item\":\"a\",\"reason\":\"TargetGone\"},{\"item\":\"b\",\"reason\":\"NoParity\"}]}", "RENDER_PART_UNSUPPORTED")]
-    [InlineData("{\"timelineDrops\":[{\"item\":\"a\",\"reason\":\"TargetGone\"}]}", "RENDER_PART_UNSUPPORTED")]
+    [InlineData("{\"timelineDrops\":[{\"item\":\"a\",\"reason\":\"NoParity\"}]}", "RENDER_PART_UNPLACEABLE")]
+    [InlineData("{\"timelineDrops\":[{\"item\":\"a\",\"reason\":\"TargetGone\"},{\"item\":\"b\",\"reason\":\"NoParity\"}]}", "RENDER_PART_UNPLACEABLE")]
+    [InlineData("{\"timelineDrops\":[{\"item\":\"a\",\"reason\":\"TargetGone\"}]}", "RENDER_PART_UNPLACEABLE")]
     [InlineData("{\"timelineDrops\":[{\"item\":\"a\",\"reason\":\"VoiceLineUnregistered\"}]}", "RENDER_NOT_WRITTEN")]
-    [InlineData("{\"timelineDrops\":[{\"item\":\"a\",\"reason\":\"VoiceLineUnregistered\"},{\"item\":\"b\",\"reason\":\"NoParity\"}]}", "RENDER_PART_UNSUPPORTED")]
-    [InlineData("{\"timelineDrops\":[]}", "RENDER_PART_UNSUPPORTED")]
-    [InlineData("{\"timelineDrops\":[\"NoParity\"]}", "RENDER_PART_UNSUPPORTED")]
-    [InlineData("{\"timelineDrops\":[1,2]}", "RENDER_PART_UNSUPPORTED")]
-    [InlineData("{\"timelineDrops\":[{\"item\":\"a\"}]}", "RENDER_PART_UNSUPPORTED")]
-    [InlineData("{\"timelineDrops\":[{\"item\":\"a\",\"reason\":5}]}", "RENDER_PART_UNSUPPORTED")]
-    [InlineData("{\"timelineDrops\":{\"reason\":\"NoParity\"}}", "RENDER_PART_UNSUPPORTED")]
-    [InlineData("{\"timelineDrops\":null}", "RENDER_PART_UNSUPPORTED")]
-    [InlineData("not json timelineDrops", "RENDER_PART_UNSUPPORTED")]
-    [InlineData("{\"timelineDrops\":[{\"item\":\"a\",\"reason\":\"NoParity\"}", "RENDER_PART_UNSUPPORTED")]
-    [InlineData("[\"timelineDrops\"]", "RENDER_PART_UNSUPPORTED")]
+    [InlineData("{\"timelineDrops\":[{\"item\":\"a\",\"reason\":\"VoiceLineUnregistered\"},{\"item\":\"b\",\"reason\":\"NoParity\"}]}", "RENDER_PART_UNPLACEABLE")]
+    [InlineData("{\"timelineDrops\":[]}", "RENDER_PART_UNPLACEABLE")]
+    [InlineData("{\"timelineDrops\":[\"NoParity\"]}", "RENDER_PART_UNPLACEABLE")]
+    [InlineData("{\"timelineDrops\":[1,2]}", "RENDER_PART_UNPLACEABLE")]
+    [InlineData("{\"timelineDrops\":[{\"item\":\"a\"}]}", "RENDER_PART_UNPLACEABLE")]
+    [InlineData("{\"timelineDrops\":[{\"item\":\"a\",\"reason\":5}]}", "RENDER_PART_UNPLACEABLE")]
+    [InlineData("{\"timelineDrops\":{\"reason\":\"NoParity\"}}", "RENDER_PART_UNPLACEABLE")]
+    [InlineData("{\"timelineDrops\":null}", "RENDER_PART_UNPLACEABLE")]
+    [InlineData("not json timelineDrops", "RENDER_PART_UNPLACEABLE")]
+    [InlineData("{\"timelineDrops\":[{\"item\":\"a\",\"reason\":\"NoParity\"}", "RENDER_PART_UNPLACEABLE")]
+    [InlineData("[\"timelineDrops\"]", "RENDER_PART_UNPLACEABLE")]
     public void A_report_is_refused_when_it_names_a_drop_or_cannot_be_read(string output, string code) =>
         TimelineRenderStepExecutor.ShadowDropCode(output).Should().Be(code);
 
@@ -42,11 +42,11 @@ public class TimelineRenderDropGateTests
         TimelineRenderStepExecutor.ShadowDropCode(output).Should().BeNull();
 
     [Theory]
-    [InlineData("RENDER_NOT_WRITTEN", "RENDER_PART_UNSUPPORTED")]
-    [InlineData("RENDER_PART_UNSUPPORTED", "RENDER_NOT_WRITTEN")]
-    [InlineData(null, "RENDER_NOT_WRITTEN", "RENDER_PART_UNSUPPORTED")]
+    [InlineData("RENDER_NOT_WRITTEN", "RENDER_PART_UNPLACEABLE")]
+    [InlineData("RENDER_PART_UNPLACEABLE", "RENDER_NOT_WRITTEN")]
+    [InlineData(null, "RENDER_NOT_WRITTEN", "RENDER_PART_UNPLACEABLE")]
     public void When_two_compiles_report_drops_an_unsupported_part_wins_over_a_failed_write(params string?[] codes) =>
-        TimelineRenderStepExecutor.WinningDropCode(codes).Should().Be("RENDER_PART_UNSUPPORTED");
+        TimelineRenderStepExecutor.WinningDropCode(codes).Should().Be("RENDER_PART_UNPLACEABLE");
 
     [Fact]
     public void Compiles_without_drops_give_no_code() =>

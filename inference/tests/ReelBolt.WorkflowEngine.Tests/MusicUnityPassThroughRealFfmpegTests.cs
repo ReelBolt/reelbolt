@@ -44,8 +44,8 @@ public class MusicUnityPassThroughRealFfmpegTests
             Run($"-f lavfi -i \"sine=frequency=440:duration={DurationSec}:sample_rate=48000\" -af volume=0.9,aformat=channel_layouts=stereo \"{track}\"");
             (double inRms, double inPeak) = Measure(track);
 
-            MusicBedLevel unity = MusicGainPolicy.Resolve(0, -20, soleSoundtrack: true, VideoCompileStepExecutor.SoleSoundtrackMusicDb, false, VideoCompileStepExecutor.NarrationGapLiftDb);
-            MusicBedLevel legacy = MusicGainPolicy.Resolve(null, -20, soleSoundtrack: true, VideoCompileStepExecutor.SoleSoundtrackMusicDb, false, VideoCompileStepExecutor.NarrationGapLiftDb);
+            MusicBedLevel unity = MusicGainPolicy.Resolve(0, -20, soleSoundtrack: true, RunTimelinePlanner.SoleSoundtrackMusicDb, false, RunTimelinePlanner.NarrationGapLiftDb);
+            MusicBedLevel legacy = MusicGainPolicy.Resolve(null, -20, soleSoundtrack: true, RunTimelinePlanner.SoleSoundtrackMusicDb, false, RunTimelinePlanner.NarrationGapLiftDb);
 
             // Music alone (the sole-soundtrack shape), then music over the silent anullsrc base.
             string alone = Path.Combine(dir, "alone.wav");

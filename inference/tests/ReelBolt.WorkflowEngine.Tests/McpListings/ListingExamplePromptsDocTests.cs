@@ -162,6 +162,16 @@ public class ListingExamplePromptsDocTests
         {
             string? Text(string name) => step.TryGetProperty(name, out JsonElement e) ? e.GetString() : null;
             StepType type = Enum.Parse<StepType>(Text("stepType") ?? nameof(StepType.Agent));
+            string? compileConfig = Text("videoCompileConfigJson");
+            if (type == StepType.VideoCompile)
+            {
+                type = StepType.ResolveRunTimeline;
+                System.Text.Json.Nodes.JsonObject plan = System.Text.Json.Nodes.JsonNode.Parse(compileConfig ?? "{}")!.AsObject();
+                plan["shadowOnly"] = true;
+                plan["shadowTimeline"] = true;
+                compileConfig = plan.ToJsonString();
+            }
+
             string? analyze = Text("videoAnalyzeConfigJson");
             if (analyze is not null && sampleFileId is { } id)
             {
@@ -174,8 +184,8 @@ public class ListingExamplePromptsDocTests
             CreateWorkflowStepRequest request = new(
                 Guid.NewGuid(), order, null, Text("label"), StepType: type.ToString(),
                 AgentInputContextMode: Text("agentInputContextMode"), CacheMode: Text("cacheMode"),
-                VideoAnalyzeConfigJson: analyze, VideoCompileConfigJson: Text("videoCompileConfigJson"));
-            WorkflowStep entity = LintKit.Of(order, type, type == StepType.VideoAnalyze ? analyze : Text("videoCompileConfigJson"), agent: agent);
+                VideoAnalyzeConfigJson: analyze, PlanConfigJson: compileConfig);
+            WorkflowStep entity = LintKit.Of(order, type, type == StepType.VideoAnalyze ? analyze : compileConfig, agent: agent);
             result.Add((step, request, entity));
             order++;
         }

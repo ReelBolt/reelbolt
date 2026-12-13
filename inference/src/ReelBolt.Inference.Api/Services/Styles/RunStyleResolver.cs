@@ -17,6 +17,12 @@ public sealed record RunChoices(
 {
     /// <summary>True when the run chose nothing.</summary>
     public bool IsEmpty => Style is null && OutputFormat is null && OutputResolution is null && Brief is null;
+
+    /// <summary><paramref name="choices"/> carrying the run-start's timeline pins in the stored brief; the same instance when there are none.</summary>
+    public static RunChoices? WithTimelinePins(RunChoices? choices, IReadOnlyList<ReelBolt.Shared.Briefs.TimelinePin>? pins) =>
+        pins is not { Count: > 0 }
+            ? choices
+            : (choices ?? new RunChoices(null, null)) with { Brief = (choices?.Brief ?? new ReelBolt.Shared.Briefs.StoredRunBrief()) with { TimelinePins = pins } };
 }
 
 /// <summary>A resolved <see cref="RunChoices"/>, or the plain-language reason it could not be resolved.</summary>

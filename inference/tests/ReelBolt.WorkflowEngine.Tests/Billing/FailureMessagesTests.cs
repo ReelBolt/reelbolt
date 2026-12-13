@@ -165,13 +165,24 @@ public class FailureMessagesTests
         FailureMessages.RunMessage(Flat).Should().Be(FailureMessages.UserMessage(FailureMessages.EnsureCode(null, Flat)));
     }
 
+    [Fact]
+    public void A_part_that_could_not_be_placed_says_so_plainly_and_that_nothing_was_charged()
+    {
+        string message = FailureMessages.UserMessage("RENDER_PART_UNPLACEABLE");
+
+        message.Should().Contain("could not place a part of this film").And.Contain("Nothing was charged");
+        message.Should().NotContain("Something went wrong").And.NotContain("Remove or change that part");
+    }
+
     [Theory]
     [InlineData("RENDER_NOT_SUPPORTED_YET")]
     [InlineData("RENDER_SETTING_UNAVAILABLE")]
-    public void A_new_engine_refusal_shows_the_named_room_or_setting_not_the_generic_sentence(string code)
+    [InlineData("RENDER_PART_UNSUPPORTED")]
+    public void A_stored_run_that_failed_on_a_retired_render_code_keeps_a_specific_sentence(string code)
     {
-        string m = FailureMessages.RunMessage(Flat, FailureClass.PlatformInternal, code, "This recipe cannot run yet because of its colour grade room step.");
+        string message = FailureMessages.UserMessage(code);
 
-        m.Should().Be("This recipe cannot run yet because of its colour grade room step.");
+        message.Should().Contain("A past run could not finish this film").And.Contain("run it again").And.Contain("Nothing was charged");
+        message.Should().NotBe(FailureMessages.UserMessage("SOME_UNKNOWN_CODE"));
     }
 }

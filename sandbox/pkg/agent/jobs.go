@@ -278,7 +278,7 @@ func (a *Agent) handleAssign(ctx context.Context, c *connection, env protocol.En
 	job := &Job{
 		JobID:      env.JobID,
 		SessionID:  env.SessionID,
-		JobType:    payload.JobType,
+		JobType:    protocol.NormalizeJobType(payload.JobType),
 		OrgID:      payload.OrgID,
 		Attempt:    payload.Attempt,
 		LeaseEpoch: payload.LeaseEpoch,

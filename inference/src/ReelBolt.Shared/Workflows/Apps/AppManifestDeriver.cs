@@ -141,7 +141,7 @@ public static class AppManifestDeriver
     /// <summary>The output the run page leads with.</summary>
     public static string DeriveResultKind(IReadOnlyList<AppStepFacts> steps)
     {
-        if (steps.Any(s => s.StepType is StepType.VideoCompile or StepType.TimelineRender or StepType.VideoGenerate
+        if (steps.Any(s => s.StepType is StepType.TimelineRender or StepType.VideoGenerate
             || (s.StepType == StepType.Agent && s.AgentType == AgentType.AuthorAgent)))
             return "video";
         if (steps.Any(s => s.StepType is StepType.ThumbnailGenerate or StepType.ImageGenerate))

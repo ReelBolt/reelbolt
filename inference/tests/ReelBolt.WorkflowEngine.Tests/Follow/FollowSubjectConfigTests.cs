@@ -18,8 +18,8 @@ public class FollowSubjectConfigTests
 {
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
-    private static VideoCompileStepConfig Config(
-        IReadOnlyList<FollowSubjectRequest>? follow, VideoCompileMode mode = VideoCompileMode.Reencode, IReadOnlyList<VideoReframe>? hand = null) =>
+    private static RunTimelineStepConfig Config(
+        IReadOnlyList<FollowSubjectRequest>? follow, RunTimelineMode mode = RunTimelineMode.Reencode, IReadOnlyList<VideoReframe>? hand = null) =>
         new(1, new ExtractInputRef(ExtractInputSource.Previous), 1, Mode: mode, Reframes: hand, FollowSubject: follow);
 
     private static IReadOnlyList<FollowSubjectRequest> One(FollowSubjectRequest r) => [r];
@@ -28,7 +28,7 @@ public class FollowSubjectConfigTests
     public void No_follow_is_valid_and_unchanged()
     {
         VideoReframe.CheckConfig(Config(null)).IsValid.Should().BeTrue();
-        VideoReframe.CheckConfig(Config([], VideoCompileMode.StreamCopy)).IsValid.Should().BeTrue();
+        VideoReframe.CheckConfig(Config([], RunTimelineMode.StreamCopy)).IsValid.Should().BeTrue();
     }
 
     [Theory]
@@ -76,7 +76,7 @@ public class FollowSubjectConfigTests
     [Fact]
     public void Following_a_stream_copy_is_refused()
     {
-        VideoReframe.CheckConfig(Config(One(new FollowSubjectRequest("r1")), VideoCompileMode.StreamCopy))
+        VideoReframe.CheckConfig(Config(One(new FollowSubjectRequest("r1")), RunTimelineMode.StreamCopy))
             .ErrorCode.Should().Be("FOLLOW_REQUIRES_REENCODE");
     }
 
@@ -105,7 +105,7 @@ public class FollowSubjectConfigTests
     {
         const string json = """{"version":1,"decision":{"from":"Previous"},"analysisStepOrder":1,"followSubject":[{"trackId":"g3","tightness":"Tight","onLost":"Widen"}]}""";
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
-        VideoCompileStepConfig config = JsonSerializer.Deserialize<VideoCompileStepConfig>(json, options)!;
+        RunTimelineStepConfig config = JsonSerializer.Deserialize<RunTimelineStepConfig>(json, options)!;
         config.FollowSubject.Should().ContainSingle().Which.Should().Be(
             new FollowSubjectRequest("g3", Tightness: FollowTightness.Tight, OnLost: FollowOnLost.Widen));
     }
@@ -115,7 +115,7 @@ public class FollowSubjectConfigTests
         {
             ["stepOrder"] = 3,
             ["label"] = "Compile",
-            ["stepType"] = nameof(StepType.VideoCompile),
+            ["stepType"] = nameof(StepType.ResolveRunTimeline),
             ["videoCompileConfigJson"] = config.ToJsonString()
         }.ToJsonString(), WebJson)!;
 
@@ -125,7 +125,9 @@ public class FollowSubjectConfigTests
         {
             ["version"] = 1,
             ["decision"] = new JsonObject { ["from"] = "Previous" },
-            ["analysisStepOrder"] = 1
+            ["analysisStepOrder"] = 1,
+            ["shadowOnly"] = true,
+            ["shadowTimeline"] = true
         };
         if (follow is not null)
             config["followSubject"] = follow;

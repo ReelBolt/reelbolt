@@ -8,7 +8,7 @@
  */
 import type { DashboardOverview } from '@/lib/types/dashboard';
 import type { OnboardingMirror, OnboardingServerState } from '@/lib/onboarding/state';
-import type { WorkflowExecution, WorkflowStepResult } from '@/lib/types/workflow';
+import { RETIRED_COMPILE_STEP_TYPE, type WorkflowExecution, type WorkflowStepResult } from '@/lib/types/workflow';
 
 // --------------------------------------------------------------------------- the facts of one run
 
@@ -88,7 +88,7 @@ function footageOf(view: Record<string, unknown>): { sec: number; clips: number 
  * What a finished run's own step outputs say about before and after.
  *
  * - Before: the first footage analysis of the run (`VideoAnalyze`), its clips and their total length.
- * - After: the last compile that really encoded (`VideoCompile`, `status: "completed"`, not a
+ * - After: the last render that really encoded (a `TimelineRender` or an old compile step, `status: "completed"`, not a
  *   plan-only pass): `outputDurationSec` and `segments` (the pieces of footage the cut keeps).
  *
  * `fallbackOutputSec` is the finished file's own probed length (the outputs list), used only when no
@@ -112,7 +112,7 @@ export function runFacts(results: readonly FactSource[] | null | undefined, fall
   }
 
   const compiles = done
-    .filter((r) => r.stepType === 'VideoCompile')
+    .filter((r) => r.stepType === 'TimelineRender' || r.stepType === RETIRED_COMPILE_STEP_TYPE)
     .map((r, i) => ({ r, i }))
     .sort((a, b) => (b.r.stepOrder ?? 0) - (a.r.stepOrder ?? 0) || (b.r.iterationNumber ?? 0) - (a.r.iterationNumber ?? 0) || time(b.r) - time(a.r) || b.i - a.i);
   let outputSec: number | null = null;

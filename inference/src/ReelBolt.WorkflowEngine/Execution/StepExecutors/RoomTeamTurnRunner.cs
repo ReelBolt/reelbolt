@@ -9,7 +9,7 @@ namespace ReelBolt.WorkflowEngine.Execution.StepExecutors;
 /// <summary>
 /// The <see cref="ITeamTurnRunner"/> of a room run as a team of one craft (see <see cref="RoomTeamPlan"/>). The director is the lead:
 /// its Open turn states the plan and consults each persona seat (an ask, read-only, no write tools), its Close turn ends the
-/// session. The transcript it leaves is what the room's existing synthesis turns into the structured decision, so VideoCompile and
+/// session. The transcript it leaves is what the room's existing synthesis turns into the structured decision, so the render plan and
 /// FallbackToSolo* are unchanged. The model calls themselves are delegates the room executor supplies, built from the same
 /// seat agents, charters and sampling options the group-chat room uses.
 /// </summary>

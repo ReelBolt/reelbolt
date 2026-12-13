@@ -165,7 +165,7 @@ func (g *gateway) offer(ctx context.Context, c *conn, job Job) error {
 		return err
 	}
 	payload := protocol.AssignPayload{
-		JobType:    job.JobType,
+		JobType:    protocol.WireJobType(job.JobType, c.legacyMediaName),
 		LeaseEpoch: job.LeaseEpoch,
 		JobToken:   token,
 		Attempt:    job.Attempt,

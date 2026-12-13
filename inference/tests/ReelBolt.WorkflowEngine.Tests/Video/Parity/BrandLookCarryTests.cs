@@ -17,7 +17,7 @@ namespace ReelBolt.WorkflowEngine.Tests.Video.Parity;
 /// <summary>The brand colours and fonts a run's design system substitutes reach the title and caption looks the run timeline lays.</summary>
 public class BrandLookCarryTests
 {
-    private static readonly VideoCompileStepConfig Captions = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 0)
+    private static readonly RunTimelineStepConfig Captions = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 0)
     {
         EnableCaptions = true,
         DesignSystemColors = true,
@@ -43,10 +43,10 @@ public class BrandLookCarryTests
 
     private static DesignSystemRunState State() => new(new LoadedProfile(Design(), 1, null, 0), new DesignSystemAmbientOptions());
 
-    private static VideoCompileStepConfig Resolved()
+    private static RunTimelineStepConfig Resolved()
     {
         DesignSystemRunState state = State();
-        VideoCompileBrandOverrides? overrides = state.DeriveVideoCompileOverrides(Captions);
+        RunTimelineBrandOverrides? overrides = state.DeriveRenderOverrides(Captions);
         overrides.Should().NotBeNull();
         return DesignSystemRunState.Apply(Captions, overrides);
     }
@@ -57,7 +57,7 @@ public class BrandLookCarryTests
     [Fact]
     public void The_brand_colour_reaches_the_title_look_the_run_timeline_draws()
     {
-        VideoCompileStepConfig resolved = Resolved();
+        RunTimelineStepConfig resolved = Resolved();
         resolved.OverlayFontColor.Should().Be("#ffe066");
         GraphicsTranslator.TitleLooks([Overlay()], resolved, 1920, 1080).Single().Look.Color.Should().Be("#FFE066");
     }
@@ -65,17 +65,17 @@ public class BrandLookCarryTests
     [Fact]
     public void The_brand_font_reaches_the_caption_look_the_run_timeline_draws()
     {
-        VideoCompileStepConfig resolved = Resolved();
+        RunTimelineStepConfig resolved = Resolved();
         resolved.CaptionFont.Should().Be(CaptionFont.Montserrat);
-        VideoCompileStepExecutor.BuildCaptionLook(resolved, 320, 180)!.Font.Should().Be("Montserrat");
+        RunTimelinePlanner.BuildCaptionLook(resolved, 320, 180)!.Font.Should().Be("Montserrat");
     }
 
     [Fact]
     public void Without_the_brand_override_the_looks_keep_the_configured_colour_and_the_style_face()
     {
-        VideoCompileStepConfig plain = Captions with { OverlayFontColor = "white", CaptionFont = CaptionFont.Auto };
+        RunTimelineStepConfig plain = Captions with { OverlayFontColor = "white", CaptionFont = CaptionFont.Auto };
         DesignSystemRunState.Apply(plain, null).Should().BeSameAs(plain);
-        VideoCompileStepExecutor.BuildCaptionLook(plain, 320, 180)!.Font.Should().Be("Inter");
+        RunTimelinePlanner.BuildCaptionLook(plain, 320, 180)!.Font.Should().Be("Inter");
         GraphicsTranslator.TitleLooks([Overlay()], plain, 1920, 1080).Single().Look.Color.Should().Be("#FFFFFF");
     }
 }

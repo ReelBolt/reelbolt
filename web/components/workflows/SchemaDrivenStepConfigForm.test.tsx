@@ -35,16 +35,16 @@ const renderWithMantine = (component: React.ReactElement) => {
 };
 
 describe('SchemaDrivenStepConfigForm', () => {
-  it('renders form fields based on VideoCompile schema', () => {
+  it('renders form fields based on the ReviewLoop schema', () => {
     const onChange = vi.fn();
     const value = {
       version: 1,
-      mode: 'Reencode',
+      maxIterations: 5,
     };
 
     renderWithMantine(
       <SchemaDrivenStepConfigForm
-        stepType="VideoCompile"
+        stepType="ReviewLoop"
         value={value}
         onChange={onChange}
       />,
@@ -58,12 +58,12 @@ describe('SchemaDrivenStepConfigForm', () => {
     const onChange = vi.fn();
     const value = {
       version: 1,
-      crf: 60, // Invalid: crf must be 0-51
+      maxIterations: 60, // Invalid: maxIterations must be 1-10
     };
 
     renderWithMantine(
       <SchemaDrivenStepConfigForm
-        stepType="VideoCompile"
+        stepType="ReviewLoop"
         value={value}
         onChange={onChange}
       />,
@@ -85,12 +85,12 @@ describe('SchemaDrivenStepConfigForm', () => {
     const onChange = vi.fn();
     const value = {
       version: 1,
-      crf: 60,
+      maxIterations: 60,
     };
 
     renderWithMantine(
       <SchemaDrivenStepConfigForm
-        stepType="VideoCompile"
+        stepType="ReviewLoop"
         value={value}
         onChange={onChange}
       />,
@@ -109,7 +109,7 @@ describe('SchemaDrivenStepConfigForm', () => {
     });
 
     // Change value to valid number (should clear error)
-    fireEvent.change(crfInput, { target: { value: '30' } });
+    fireEvent.change(crfInput, { target: { value: '5' } });
 
     // Error should now be gone (since field is in error state and we're validating on change)
     await waitFor(() => {
@@ -121,39 +121,13 @@ describe('SchemaDrivenStepConfigForm', () => {
     const onChange = vi.fn();
     const value = {
       version: 1,
-      decision: { from: 'Previous' },
-      analysisStepOrder: 1,
-      mode: 'Reencode',
-      prePaddingMs: 0,
-      postPaddingMs: 0,
-      minSegmentMs: 0,
-      maxSegments: 10,
-      allowKeyframeSnapping: false,
-      outputFileName: 'output.mp4',
-      videoCodec: 'h264',
-      audioCodec: 'aac',
-      crf: 23,
-      preset: 'medium',
-      registerProjectFile: false,
-      enableGraphics: false,
-      maxOverlays: 0,
-      overlayShortMs: 0,
-      overlayMediumMs: 0,
-      overlayHoldMs: 0,
-      overlayFadeMs: 0,
-      overlayFontSizePct: 6,
-      overlayFontColor: '#000000',
-      overlayBoxColor: '#FFFFFF',
-      maxOverlayTextChars: 0,
-      maxOverlaySubtextChars: 0,
-      musicFadeInMs: 0,
-      musicFadeOutMs: 0,
+      maxIterations: 3,
       unknownKey: 'should be preserved',
     };
 
     renderWithMantine(
       <SchemaDrivenStepConfigForm
-        stepType="VideoCompile"
+        stepType="ReviewLoop"
         value={value}
         onChange={onChange}
       />,
@@ -203,7 +177,7 @@ describe('SchemaDrivenStepConfigForm', () => {
 
     renderWithMantine(
       <SchemaDrivenStepConfigForm
-        stepType="VideoCompile"
+        stepType="ReviewLoop"
         value={value}
         onChange={onChange}
       />,
@@ -223,7 +197,7 @@ describe('SchemaDrivenStepConfigForm', () => {
 
     const { rerender } = renderWithMantine(
       <SchemaDrivenStepConfigForm
-        stepType="VideoCompile"
+        stepType="ReviewLoop"
         value={value}
         onChange={onChange}
         fields={['crf', 'preset']}
@@ -239,7 +213,7 @@ describe('SchemaDrivenStepConfigForm', () => {
     rerender(
       <MantineProvider>
         <SchemaDrivenStepConfigForm
-          stepType="VideoCompile"
+          stepType="ReviewLoop"
           value={value}
           onChange={onChange}
         />
@@ -253,11 +227,11 @@ describe('SchemaDrivenStepConfigForm', () => {
 
   it('renders all fields when fields prop is omitted (backward compatible)', () => {
     const onChange = vi.fn();
-    const value = { version: 1, mode: 'Reencode', crf: 23 };
+    const value = { version: 1, maxIterations: 5 };
 
     renderWithMantine(
       <SchemaDrivenStepConfigForm
-        stepType="VideoCompile"
+        stepType="ReviewLoop"
         value={value}
         onChange={onChange}
       />,

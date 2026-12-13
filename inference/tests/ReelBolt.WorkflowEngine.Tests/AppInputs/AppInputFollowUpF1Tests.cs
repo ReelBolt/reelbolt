@@ -29,7 +29,7 @@ public class AppInputFollowUpF1Tests
     private static IReadOnlyList<AppBindingStep> CompileSteps(string appInputs) =>
     [
         Step(1, StepType.VideoAnalyze, """{"version":1,"source":{"kind":"ProjectFile"},"appInputs":{"transcription":{"input":"captions","values":{"true":"Required"}}}}"""),
-        Step(2, StepType.VideoCompile, Compile.TrimEnd('}') + ",\"appInputs\":" + appInputs + "}"),
+        Step(2, StepType.ResolveRunTimeline, Compile.TrimEnd('}') + ",\"appInputs\":" + appInputs + "}"),
     ];
 
     private static JsonObject Config(AppInputBindResult bound, int index) => JsonNode.Parse(bound.Steps[index].Step.ConfigJson!)!.AsObject();
@@ -49,7 +49,7 @@ public class AppInputFollowUpF1Tests
         Config(on, 0)["transcription"]!.GetValue<string>().Should().Be("Required");
         Config(on, 1)["enableCaptions"]!.GetValue<bool>().Should().BeTrue();
         Config(on, 1)["captionSource"]!.GetValue<string>().Should().Be("Transcript");
-        JsonSerializer.Deserialize<VideoCompileStepConfig>(on.Steps[1].Step.ConfigJson!, new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        JsonSerializer.Deserialize<RunTimelineStepConfig>(on.Steps[1].Step.ConfigJson!, new JsonSerializerOptions(JsonSerializerDefaults.Web)
         { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } })!.Validate().Should().BeEmpty();
 
         AppInputBindResult off = AppInputBinder.Bind(manifest, steps, Values(("captions", "false")));
@@ -295,7 +295,7 @@ public class AppInputFollowUpF1Tests
     [Fact]
     public void Captions_may_ride_the_final_encode_of_an_encode_once_edit_but_never_the_plan()
     {
-        VideoCompileStepConfig Final(CompileEncodeStage stage) => new(
+        RunTimelineStepConfig Final(CompileEncodeStage stage) => new(
             Version: 1, Decision: new ExtractInputRef(ExtractInputSource.Previous), EnableCaptions: true, CaptionSource: CaptionSource.Transcript, AnalysisStepOrder: 1, EncodeStage: stage);
         Final(CompileEncodeStage.Final).Validate().Should().NotContain(e => e.Contains("captions", StringComparison.Ordinal));
         Final(CompileEncodeStage.Plan).Validate().Should().Contain(e => e.Contains("captions", StringComparison.Ordinal));
@@ -319,7 +319,7 @@ public class AppInputFollowUpF1Tests
         IReadOnlyList<AppBindingStep> original = AppBindingStep.FromTemplate(before);
         for (int i = 0; i < steps.Count; i++)
         {
-            if (steps[i].StepType != StepType.VideoCompile)
+            if (steps[i].StepType != StepType.ResolveRunTimeline)
                 continue;
             JsonObject bound = Config(defaults, i);
             JsonObject authored = JsonNode.Parse(original[i].ConfigJson!)!.AsObject();
@@ -331,7 +331,7 @@ public class AppInputFollowUpF1Tests
         AppInputBindResult captioned = AppInputBinder.Bind(manifest, steps,
             AppInputValueChecker.Check(manifest, steps, Values(("footageCaptions", "true"), ("ending", "false"))).Values);
         captioned.Problems.Should().BeEmpty();
-        int last = steps.ToList().FindLastIndex(s => s.StepType == StepType.VideoCompile);
+        int last = steps.ToList().FindLastIndex(s => s.StepType == StepType.ResolveRunTimeline);
         Config(captioned, last)["captionSource"]!.GetValue<string>().Should().Be("Transcript");
         Config(captioned, 0)["transcription"]!.GetValue<string>().Should().Be("Required");
         Config(captioned, last)["programFadeOutMs"]!.GetValue<long>().Should().Be(0);
@@ -339,7 +339,7 @@ public class AppInputFollowUpF1Tests
         List<CreateWorkflowStepRequest> requests = [.. RecipeInstance.Build(t, [], null, agents).Steps!.Select((r, i) => captioned.Steps[i].Step.StepType switch
         {
             StepType.VideoAnalyze => r with { VideoAnalyzeConfigJson = captioned.Steps[i].Step.ConfigJson },
-            StepType.VideoCompile => r with { VideoCompileConfigJson = captioned.Steps[i].Step.ConfigJson },
+            StepType.ResolveRunTimeline => r with { PlanConfigJson = captioned.Steps[i].Step.ConfigJson },
             _ => r
         })];
         IReadOnlyList<string> errors = StepConfigSaveValidator.Validate(requests);
@@ -355,7 +355,7 @@ public class AppInputFollowUpF1Tests
         check.Problems.Should().BeEmpty();
         AppInputBindResult bound = AppInputBinder.Bind(t.AppManifest!, steps, check.Values);
         bound.Problems.Should().BeEmpty();
-        int compile = steps.ToList().FindIndex(s => s.StepType == StepType.VideoCompile);
+        int compile = steps.ToList().FindIndex(s => s.StepType == StepType.ResolveRunTimeline);
         Config(bound, compile)["regionEffects"]![0]!["effect"]!.GetValue<string>().Should().Be("Pixelate");
         Config(bound, compile)["regionEffects"]![0]!["target"]!.GetValue<string>().Should().Be("the plate");
     }

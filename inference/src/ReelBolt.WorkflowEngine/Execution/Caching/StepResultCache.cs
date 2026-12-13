@@ -7,6 +7,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.Workflows.Apps;
 using ReelBolt.WorkflowEngine.Data;
 using ReelBolt.WorkflowEngine.Execution.StepExecutors;
 
@@ -109,6 +110,7 @@ public sealed class StepResultCache : IStepResultCache
             await CaptureQuarantineBaselineAsync(inputs.ProjectId, ct);
             inputs = inputs with { QuarantineState = await ProjectQuarantineState.ReadAsync(_db, inputs.ProjectId, ct) };
             inputs = await WithStepResultSourcesAsync(inputs, ct);
+            inputs = await WithTimelineRangeSourcesAsync(inputs, ct);
             string cacheKey = _keyBuilder.Build(inputs);
 
             WorkflowStepCacheEntry? entry = await _db.WorkflowStepCacheEntries
@@ -137,18 +139,6 @@ public sealed class StepResultCache : IStepResultCache
                 return StepCacheLookupResult.Miss;
             }
 
-            if (inputs.StepType == StepType.VideoCompile
-                && inputs.MaxOutputShortSide is { } cap
-                && CachedCompileShortSide(entry.Output) is { } cachedShortSide
-                && cachedShortSide > cap)
-            {
-                // Not evicted: the re-run stores its own result under this same key (an upsert).
-                _logger.LogInformation(
-                    "Step cache entry {CacheKeyPrefix}... for project {ProjectId} is a {ShortSide}p render above this run's {Cap}p output cap; treating as a miss",
-                    cacheKey[..Math.Min(12, cacheKey.Length)], inputs.ProjectId, cachedShortSide, cap);
-                return StepCacheLookupResult.Miss;
-            }
-
             entry.HitCount++;
             entry.LastHitAt = DateTime.UtcNow;
             await _db.SaveChangesAsync(ct);
@@ -169,41 +159,6 @@ public sealed class StepResultCache : IStepResultCache
             // speed up, so any unexpected exception here degrades to an ordinary miss.
             _logger.LogWarning(ex, "Step cache lookup failed for project {ProjectId}; treating as a miss", inputs.ProjectId);
             return StepCacheLookupResult.Miss;
-        }
-    }
-
-    /// <summary>
-    /// The short side a cached <c>VideoCompile</c> output was encoded at: its <c>output.encodedShortSide</c>
-    /// when the plan cap scaled it down, else the shorter of <c>output.width</c>/<c>output.height</c>.
-    /// Null when the output does not say (an older or unreadable row) — the caller then serves the hit
-    /// exactly as before, since nothing proves the render is above the cap.
-    /// </summary>
-    internal static int? CachedCompileShortSide(string? output)
-    {
-        if (string.IsNullOrWhiteSpace(output))
-            return null;
-
-        try
-        {
-            using JsonDocument doc = JsonDocument.Parse(output);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object
-                || !doc.RootElement.TryGetProperty("output", out JsonElement node)
-                || node.ValueKind != JsonValueKind.Object)
-                return null;
-
-            if (node.TryGetProperty("encodedShortSide", out JsonElement encoded)
-                && encoded.ValueKind == JsonValueKind.Number && encoded.TryGetInt32(out int encodedShortSide) && encodedShortSide > 0)
-                return encodedShortSide;
-
-            return node.TryGetProperty("width", out JsonElement w) && w.ValueKind == JsonValueKind.Number && w.TryGetInt32(out int width)
-                && node.TryGetProperty("height", out JsonElement h) && h.ValueKind == JsonValueKind.Number && h.TryGetInt32(out int height)
-                && width > 0 && height > 0
-                ? Math.Min(width, height)
-                : null;
-        }
-        catch (JsonException)
-        {
-            return null;
         }
     }
 
@@ -256,7 +211,7 @@ public sealed class StepResultCache : IStepResultCache
 
     /// <summary>
     /// v7 (T-023, S-17): fills <see cref="StepCacheKeyInputs.StepResultSources"/> with what every
-    /// <c>StepResult</c> source of the step's VideoAnalyze/VideoCompile/ExtractFrame config resolves to NOW, through
+    /// <c>StepResult</c> source of the step's VideoAnalyze/render plan/ExtractFrame config resolves to NOW, through
     /// the same project-scoped resolver the executors use (a resolved key, or <c>\0missing</c> for anything it
     /// refuses), so a source pruned, deleted or re-pointed since an entry was stored misses. S-64 / QA-P1-4: a
     /// compile's insert content named by <c>{"from":"StepResult"}</c> (the fallback and each per-plate entry) is a
@@ -265,14 +220,15 @@ public sealed class StepResultCache : IStepResultCache
     /// </summary>
     private async Task<StepCacheKeyInputs> WithStepResultSourcesAsync(StepCacheKeyInputs inputs, CancellationToken ct)
     {
+        bool isStoredCompile = NewEngine.IsStoredCompile(inputs.StepType, inputs.PlanConfigJson);
         (string? json, bool allowImages) = inputs.StepType switch
         {
             StepType.VideoAnalyze => (inputs.VideoAnalyzeConfigJson, true),
-            StepType.VideoCompile => (inputs.VideoCompileConfigJson, false),
             StepType.ExtractFrame => (inputs.ExtractFrameConfigJson, false),
             StepType.AudioCleanup => (inputs.AudioCleanupConfigJson, false),
             StepType.VideoEnhance => (inputs.VideoEnhanceConfigJson, false),
             StepType.ImageGenerate => (inputs.ImageGenerateConfigJson, true),
+            _ when isStoredCompile => (inputs.PlanConfigJson, false),
             _ => (null, false)
         };
         // AudioCleanup takes an audio file as well as a video: its StepResult source resolves audio outputs too.
@@ -292,7 +248,7 @@ public sealed class StepResultCache : IStepResultCache
                 return inputs;
             }
 
-            if (inputs.StepType == StepType.VideoCompile)
+            if (isStoredCompile)
             {
                 foreach (Guid id in InsertStepResultIds(json))
                     sources.Add((id, true, "insert:"));
@@ -314,16 +270,41 @@ public sealed class StepResultCache : IStepResultCache
     }
 
     /// <summary>
+    /// Fills <see cref="StepCacheKeyInputs.TimelineRangeSources"/> for a VideoAnalyze config that names a timeline-range source; a source
+    /// that pins no revision is keyed by the timeline's current one. Any other step or config is returned unchanged.
+    /// </summary>
+    private async Task<StepCacheKeyInputs> WithTimelineRangeSourcesAsync(StepCacheKeyInputs inputs, CancellationToken ct)
+    {
+        if (inputs.StepType != StepType.VideoAnalyze)
+            return inputs;
+
+        IReadOnlyList<VideoSourceRef> sources = TimelineRangeCacheSources.Read(inputs.VideoAnalyzeConfigJson);
+        if (sources.Count == 0)
+            return inputs;
+
+        Dictionary<Guid, int?> current = [];
+        foreach (Guid id in sources.Where(s => s.TimelineRevision is null && s.TimelineId.HasValue).Select(s => s.TimelineId!.Value).Distinct())
+        {
+            current[id] = await _db.EditTimelines.AsNoTracking()
+                .Where(t => t.Id == id && t.ProjectId == inputs.ProjectId && t.DeletedAt == null)
+                .Select(t => (int?)t.Revision)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        return inputs with { TimelineRangeSources = TimelineRangeCacheSources.Component(sources, id => current.GetValueOrDefault(id)) };
+    }
+
+    /// <summary>
     /// S-64: the <c>StepResult</c> ids of a compile's insert references, bound with the executor's own config options
     /// so every spelling the engine resolves (member case, padded kind) is fingerprinted. A config that does not bind
     /// names none (the executor refuses it too).
     /// </summary>
     private static List<Guid> InsertStepResultIds(string json)
     {
-        VideoCompileStepConfig? config;
+        RunTimelineStepConfig? config;
         try
         {
-            config = JsonSerializer.Deserialize<VideoCompileStepConfig>(json, VideoAnalyzeStepExecutor.ConfigJsonOptions);
+            config = JsonSerializer.Deserialize<RunTimelineStepConfig>(json, VideoAnalyzeStepExecutor.ConfigJsonOptions);
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException or FormatException)
         {
@@ -343,7 +324,7 @@ public sealed class StepResultCache : IStepResultCache
     /// source, in document order. S-17: each candidate (an object with a <c>kind</c> property in any case) is read with
     /// the executor's own config options (<see cref="VideoAnalyzeStepExecutor.ConfigJsonOptions"/>: web defaults plus
     /// the string-enum converter), so a numeric <c>4</c>, a <c>"4"</c>, a padded or differently cased kind fingerprints
-    /// its source exactly when the executor would resolve it (VideoCompile's options are identical). An object that does
+    /// its source exactly when the executor would resolve it (the render plan's options are identical). An object that does
     /// not bind is skipped.
     /// </summary>
     private static void CollectStepResultIds(JsonNode? node, List<Guid> ids)
@@ -422,6 +403,7 @@ public sealed class StepResultCache : IStepResultCache
 
             inputs = inputs with { QuarantineState = quarantineState };
             inputs = await WithStepResultSourcesAsync(inputs, ct);
+            inputs = await WithTimelineRangeSourcesAsync(inputs, ct);
             string cacheKey = _keyBuilder.Build(inputs);
             DateTime now = DateTime.UtcNow;
             DateTime? expiresAt = _options.TtlHours > 0 ? now.AddHours(_options.TtlHours) : null;

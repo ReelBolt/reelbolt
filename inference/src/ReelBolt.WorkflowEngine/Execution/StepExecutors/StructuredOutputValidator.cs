@@ -61,7 +61,7 @@ internal static class StructuredOutputValidator
     ];
 
     /// <summary>
-    /// The outputs VideoCompile reads through DeserializeWithQuoteFallback. Only these accept
+    /// The outputs the render plan reads through DeserializeWithQuoteFallback. Only these accept
     /// single-quoted (Python-dict style) JSON downstream, so only these get the quote-normalised retry.
     /// </summary>
     private static readonly HashSet<Type> QuoteFallbackTypes =
@@ -94,7 +94,7 @@ internal static class StructuredOutputValidator
         }
         catch (JsonException ex)
         {
-            // VideoCompile / SoundDesigner / TakeSelector consumers retry once on the quote-normalised
+            // the render plan / SoundDesigner / TakeSelector consumers retry once on the quote-normalised
             // text (single-quoted, Python-dict style JSON). The validator must accept whatever they accept.
             string? normalized = QuoteFallbackTypes.Contains(schemaType)
                 ? RobustJsonExtractor.NormalizeQuotedStrings(json)

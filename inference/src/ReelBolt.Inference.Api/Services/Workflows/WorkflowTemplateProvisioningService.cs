@@ -208,7 +208,7 @@ public sealed class WorkflowTemplateProvisioningService
                 ParallelAgentIdsJson = BuildParallelAgentIdsJson(stepDefinition, agentsByType),
                 ExtractConfigJson = stepDefinition.ExtractConfigJson,
                 VideoAnalyzeConfigJson = stepDefinition.VideoAnalyzeConfigJson,
-                VideoCompileConfigJson = stepDefinition.VideoCompileConfigJson,
+                PlanConfigJson = stepDefinition.PlanConfigJson,
                 EditRoomConfigJson = stepDefinition.EditRoomConfigJson,
                 GraphicsRoomConfigJson = stepDefinition.GraphicsRoomConfigJson,
                 ColorGradeRoomConfigJson = stepDefinition.ColorGradeRoomConfigJson,

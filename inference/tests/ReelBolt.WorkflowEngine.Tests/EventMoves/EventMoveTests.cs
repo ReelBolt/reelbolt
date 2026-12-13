@@ -15,7 +15,7 @@ public class EventMoveTests
 {
     private static readonly VideoAnalysisMedia Wide = new(10, 30, 1, 1920, 1080);
 
-    private static VideoCompileStepConfig Config(IReadOnlyList<EventMoveRequest>? moves, VideoCompileMode mode = VideoCompileMode.Reencode,
+    private static RunTimelineStepConfig Config(IReadOnlyList<EventMoveRequest>? moves, RunTimelineMode mode = RunTimelineMode.Reencode,
         IReadOnlyList<VideoReframe>? hand = null) =>
         new(1, new ExtractInputRef(ExtractInputSource.Previous), 1, Mode: mode, Reframes: hand, EventMoves: moves);
 
@@ -29,7 +29,7 @@ public class EventMoveTests
 
     private static readonly IReadOnlyList<(int, double, double)> WholeSource = [(0, 0, 10)];
 
-    private static EventMoveExpansion Run(VideoCompileStepConfig config, VideoAnalysisArtifact artifact, IReadOnlyList<(int, double, double)>? spans = null) =>
+    private static EventMoveExpansion Run(RunTimelineStepConfig config, VideoAnalysisArtifact artifact, IReadOnlyList<(int, double, double)>? spans = null) =>
         EventMoveExpander.Expand(config, artifact, spans ?? WholeSource);
 
     [Fact]
@@ -49,7 +49,7 @@ public class EventMoveTests
         VideoReframe.CheckConfig(Config([new EventMoveRequest("e1", Move: (EventMoveKind)99)])).ErrorCode.Should().Be("EVENT_MOVES_WORD_UNKNOWN");
         VideoReframe.CheckConfig(Config(Enumerable.Range(0, 16).Select(i => new EventMoveRequest("e" + i)).ToList())).IsValid.Should().BeTrue();
         VideoReframe.CheckConfig(Config(Enumerable.Range(0, 17).Select(i => new EventMoveRequest("e" + i)).ToList())).ErrorCode.Should().Be("EVENT_MOVES_TOO_MANY");
-        VideoReframe.CheckConfig(Config([new EventMoveRequest("e1")], VideoCompileMode.StreamCopy)).ErrorCode.Should().Be("EVENT_MOVES_REQUIRE_REENCODE");
+        VideoReframe.CheckConfig(Config([new EventMoveRequest("e1")], RunTimelineMode.StreamCopy)).ErrorCode.Should().Be("EVENT_MOVES_REQUIRE_REENCODE");
     }
 
     public static IEnumerable<object[]> AllMoves() =>

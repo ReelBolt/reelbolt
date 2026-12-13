@@ -331,7 +331,7 @@ public sealed partial class AssistantRecipeTools
         IReadOnlyList<AppStepFacts> facts = [.. steps.Select(s => AppStepFacts.From(
             Enum.TryParse(s.StepType, out StepType stepType) ? stepType : StepType.Agent,
             agents.Values.FirstOrDefault(a => a.Id == s.AgentDefinitionId)?.AgentType,
-            s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.VideoCompileConfigJson, s.ImageGenerateConfigJson))];
+            s.VideoAnalyzeConfigJson, s.VideoGenerateConfigJson, s.PlanConfigJson, s.ImageGenerateConfigJson))];
         RecipeFitInfo info = RecipeFit.Describe(template);
         string costClass = AppCostClass.Derive(facts);
 

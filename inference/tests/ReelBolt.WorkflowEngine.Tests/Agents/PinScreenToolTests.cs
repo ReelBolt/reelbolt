@@ -685,10 +685,10 @@ public sealed class PinScreenToolTests
     private static async Task<ResolvedScreenInsert> CompileResolveAsync(InsertIntent intent, Fixture fixture)
     {
         VideoInsertRegionTrack track = fixture.Artifact.InsertRegions!.Single();
-        VideoCompileStepExecutor.ResolvedSpan span = new(
+        ResolvedSpan span = new(
             track.StartSec, track.EndSec, track.StartSec, track.EndSec, 6, 54, track.SourceIndex);
         OutputTimeline timeline = OutputTimeline.Build([span], []);
-        VideoCompileStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0)
+        RunTimelineStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 0)
         {
             EnableInserts = true,
             MaxInserts = 1,

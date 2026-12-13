@@ -39,7 +39,7 @@ public class RemoteSessionWatermarkTests : IDisposable
         workspace.Setup(w => w.MaterializeAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string p, CancellationToken _) => p);
 
-        ResolvedOutputPolicy? staged = await VideoCompileStepExecutor.StageWatermarkForSessionAsync(policy, workspace.Object, CancellationToken.None);
+        ResolvedOutputPolicy? staged = await RunTimelinePlanner.StageWatermarkForSessionAsync(policy, workspace.Object, CancellationToken.None);
 
         staged!.WatermarkAssetPath.Should().Be("policy-watermark.png");
         staged.ApplyWatermark.Should().BeTrue();
@@ -53,7 +53,7 @@ public class RemoteSessionWatermarkTests : IDisposable
         var workspace = new Mock<IMediaWorkspace>(MockBehavior.Strict);
         workspace.SetupGet(w => w.IsRemoteSession).Returns(false);
 
-        ResolvedOutputPolicy? staged = await VideoCompileStepExecutor.StageWatermarkForSessionAsync(policy, workspace.Object, CancellationToken.None);
+        ResolvedOutputPolicy? staged = await RunTimelinePlanner.StageWatermarkForSessionAsync(policy, workspace.Object, CancellationToken.None);
 
         staged.Should().BeSameAs(policy);
     }

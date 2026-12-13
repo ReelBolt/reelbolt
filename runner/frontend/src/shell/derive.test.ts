@@ -76,7 +76,7 @@ describe("formatBytes", () => {
 describe("jobRows", () => {
   const job = (id: string, running: boolean, startedAt: string): JobView => ({
     id,
-    type: "video.compile",
+    type: "media.process",
     title: "Video compile",
     startedAt,
     durationSeconds: 1,
@@ -149,7 +149,7 @@ describe("state words", () => {
 
 describe("job outcomes", () => {
   const ended = (outcome?: JobView["outcome"]): JobView => ({
-    id: "j", type: "video.compile", title: "Putting the video together",
+    id: "j", type: "media.process", title: "Putting the video together",
     startedAt: "2026-10-11T08:00:00Z", durationSeconds: 10, running: false, outcome,
   });
 

@@ -2278,7 +2278,7 @@ Request body (`application/json`)
 | `encode` | TimelineRenderEncodeSettings |  |
 | `encode.audioBitrateKbps` | integer (int32) |  |
 | `encode.audioCodec` | string: "Aac", "Mp3", "Copy" |  |
-| `encode.codec` | string: "H264", "H265" |  |
+| `encode.codec` | string: "H264", "H265", "Vp9" |  |
 | `encode.crf` | integer (int32) |  |
 | `encode.height` | integer (int32) | nullable |
 | `encode.rateControl` | string: "Quality", "Capped", "Average" |  |

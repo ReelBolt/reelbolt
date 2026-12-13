@@ -3137,7 +3137,7 @@ public class VideoGenerateStepExecutor : IStepExecutor, IChangeRequestAwareStepE
     /// <summary>
     /// Resolves an <see cref="ExtractInputRef"/> (<c>Previous</c>/<c>Step</c> only) to the
     /// <c>StepOutputHistory</c> entry it names — the same convention
-    /// <c>VideoCompileStepExecutor.ResolveDecisionJson</c> and the rooms established.
+    /// <c>RunTimelinePlanner.ResolveDecisionJson</c> and the rooms established.
     /// <c>LastOrDefault</c>, not <c>FirstOrDefault</c>: after a ReviewLoop loop-back, history can
     /// hold two entries for one StepOrder and an explicit reference must resolve to the freshest.
     /// </summary>

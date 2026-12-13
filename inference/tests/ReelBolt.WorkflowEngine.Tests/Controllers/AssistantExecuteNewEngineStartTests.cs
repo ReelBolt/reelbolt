@@ -74,17 +74,21 @@ public class AssistantExecuteNewEngineStartTests
             return id;
         }
 
+        public Guid WorkflowWithUnreadableCompile()
+        {
+            Guid id = Workflow("custom", StepType.VideoCompile);
+            System.Linq.Enumerable.Single(Db.WorkflowSteps, s => s.WorkflowDefinitionId == id).PlanConfigJson = "[1]";
+            Db.SaveChanges();
+            return id;
+        }
+
         public WorkflowAssistantController Controller()
         {
             var user = new FakeCurrentUser(User);
-            IConfiguration configuration = new ConfigurationBuilder()
-                .AddInMemoryCollection(new Dictionary<string, string?> { [NewEngine.EnabledKey] = "true" })
-                .Build();
             return new WorkflowAssistantController(
                 Db, user, TestTenancy.Access(Db, user), new WorkflowEditDiffService(Db), Guard, Executions.Object,
                 planGate: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.AllowAllPlanGate(),
-                costEstimator: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.BillingOffEstimator(),
-                configuration: configuration)
+                costEstimator: ReelBolt.WorkflowEngine.Tests.Billing.SpendGateTestDoubles.BillingOffEstimator())
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
             };
@@ -94,32 +98,44 @@ public class AssistantExecuteNewEngineStartTests
     }
 
     [Fact]
-    public async Task The_assistant_route_refuses_the_recipe_before_it_queues_or_counts_the_run()
+    public async Task The_assistant_route_refuses_a_recipe_whose_video_edit_settings_cannot_be_read_before_it_queues_or_counts_the_run()
     {
         using Rig rig = new();
-        Guid workflow = rig.Workflow("custom", StepType.VideoCompile, StepType.VideoEnhance);
+        Guid workflow = rig.WorkflowWithUnreadableCompile();
 
         ActionResult<WorkflowExecutionResponse> result = await rig.Controller().Execute(rig.Project.Id, workflow, null, CancellationToken.None);
 
         BadRequestObjectResult bad = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
         JsonElement body = JsonSerializer.SerializeToElement(bad.Value);
-        body.GetProperty("code").GetString().Should().Be(NewEngine.RefusalCode);
+        body.GetProperty("code").GetString().Should().Be(NewEngine.UnreadableCode);
         rig.Queued.Should().BeFalse();
     }
 
     [Fact]
-    public async Task The_assistant_route_refuses_the_new_engine_before_a_brief_file_error_like_the_REST_start()
+    public async Task The_assistant_route_refuses_unreadable_video_edit_settings_before_a_brief_file_error_like_the_REST_start()
     {
         using Rig rig = new();
-        Guid workflow = rig.Workflow("custom", StepType.VideoCompile, StepType.VideoEnhance);
+        Guid workflow = rig.WorkflowWithUnreadableCompile();
 
         ActionResult<WorkflowExecutionResponse> result = await rig.Controller().Execute(
             rig.Project.Id, workflow, new ExecuteWorkflowRequest(BriefFileId: Guid.NewGuid()), CancellationToken.None);
 
         BadRequestObjectResult bad = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
         JsonElement body = JsonSerializer.SerializeToElement(bad.Value);
-        body.GetProperty("code").GetString().Should().Be(NewEngine.RefusalCode);
+        body.GetProperty("code").GetString().Should().Be(NewEngine.UnreadableCode);
         rig.Queued.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task The_assistant_route_starts_a_film_with_a_media_step_beside_it()
+    {
+        using Rig rig = new();
+        Guid workflow = rig.Workflow("custom", StepType.VideoEnhance, StepType.VideoCompile);
+
+        ActionResult<WorkflowExecutionResponse> result = await rig.Controller().Execute(rig.Project.Id, workflow, null, CancellationToken.None);
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(201);
+        rig.Queued.Should().BeTrue();
     }
 
     [Fact]

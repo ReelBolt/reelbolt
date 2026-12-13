@@ -39,7 +39,7 @@ public class MediaWorkspaceFactoryTests
             ProjectId: Project,
             StepId: Step,
             StepOrder: 3,
-            JobType: RunnerJobType.VideoCompile,
+            JobType: RunnerJobType.MediaProcess,
             Purpose: "video.compile:3",
             RunnerEligible: runnerEligible);
 

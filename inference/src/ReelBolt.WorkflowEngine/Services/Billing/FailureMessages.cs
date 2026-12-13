@@ -99,7 +99,8 @@ public static class FailureMessages
             if (stepCode == RenderFailedCode)
                 return NormalizeUserMessage(stepUserMessage) ?? UserMessage(RenderFailedCode);
 
-            if (stepCode is ReelBolt.Shared.Workflows.Apps.NewEngine.RefusalCode or ReelBolt.Shared.Workflows.Apps.NewEngine.OffCode)
+            if (stepCode is ReelBolt.Shared.Workflows.Apps.NewEngine.UnreadableCode or ReelBolt.Shared.Workflows.Apps.NewEngine.PlanMissingCode or ReelBolt.Shared.Workflows.Apps.NewEngine.RecipeShapeCode
+                || ReelBolt.Shared.Workflows.RunTimeline.RenderInputRefusals.Contains(stepCode))
                 return NormalizeUserMessage(stepUserMessage) ?? UserMessage(stepCode);
 
             return stepCode == "NARRATION_DOES_NOT_FIT" && exception is not (CreditRefusalException or Execution.RunClassChangedException)
@@ -186,6 +187,9 @@ public static class FailureMessages
             "SEGMENTATION_BAD_RESPONSE" => "The object-detection service returned an answer we could not read. This was on our side; please run it again.",
             "BUDGET_EXCEEDED" => "This run went over its budget limit, so it was stopped. Raise the budget or simplify the request and run it again.",
             "PLAN_NOT_ENTITLED" => "Your current plan does not include this feature. " + ReelBolt.Shared.Billing.PurchaseWording.UpgradeOrRemoveStep,
+            _ when ReelBolt.Shared.Workflows.RunTimeline.RenderInputRefusals.Sentences.TryGetValue(key, out string? inputSentence) => inputSentence,
+            "RENDER_PART_UNPLACEABLE" => "We could not place a part of this film, so the video was not made. Nothing was charged for this step. Run it again; if it keeps happening, contact support.",
+            "RENDER_NOT_SUPPORTED_YET" or "RENDER_SETTING_UNAVAILABLE" or "RENDER_PART_UNSUPPORTED" => "A past run could not finish this film. There is nothing to change in the recipe: run it again. Nothing was charged for this step.",
             "NO_RENDER_PRODUCED" => "The run finished without producing a rendered video. This was on our side; please run it again.",
             "INSERT_CONTENT_MISSING" => "Nothing was chosen to put on the green screen. Pick a picture or a video for the screen, then run it again.",
             "INSERT_NOT_APPLIED" or "PIN_INSERT_NO_REGIONS" => "We could not find a screen we could follow in your clip, so nothing was changed. Screens that are small or hand-held, have a pattern or markers across them, or leave the frame are hard to follow. You can run it again with a clip where the screen is large, steady and stays in view, or put your video in a corner or full screen instead; the assistant can do that for you.",

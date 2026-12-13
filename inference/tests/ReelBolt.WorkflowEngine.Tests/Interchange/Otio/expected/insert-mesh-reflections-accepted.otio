@@ -1,0 +1,219 @@
+{
+  "OTIO_SCHEMA": "Timeline.1",
+  "global_start_time": {
+    "OTIO_SCHEMA": "RationalTime.1",
+    "rate": 30,
+    "value": 0
+  },
+  "metadata": {
+    "reelbolt": {
+      "schemaVersion": 2,
+      "settings": {
+        "aspectPolicy": "fit",
+        "height": 1080,
+        "pixelAspect": {
+          "den": 1,
+          "num": 1
+        },
+        "rate": {
+          "den": 1,
+          "num": 30
+        },
+        "sampleRate": 48000,
+        "width": 1920
+      },
+      "v": 1
+    }
+  },
+  "name": "Parity fields",
+  "tracks": {
+    "OTIO_SCHEMA": "Stack.1",
+    "children": [
+      {
+        "OTIO_SCHEMA": "Track.1",
+        "children": [
+          {
+            "OTIO_SCHEMA": "Clip.1",
+            "effects": [
+              {
+                "OTIO_SCHEMA": "Effect.1",
+                "effect_name": "reelbolt.insert",
+                "metadata": {
+                  "reelbolt": {
+                    "quad": {
+                      "keys": [
+                        {
+                          "frame": 0,
+                          "interp": "linear",
+                          "value": {
+                            "bottomLeft": {
+                              "x": 0.1,
+                              "y": 0.9
+                            },
+                            "bottomRight": {
+                              "x": 0.9,
+                              "y": 0.9
+                            },
+                            "topLeft": {
+                              "x": 0.1,
+                              "y": 0.1
+                            },
+                            "topRight": {
+                              "x": 0.9,
+                              "y": 0.1
+                            }
+                          }
+                        },
+                        {
+                          "frame": 1,
+                          "interp": "linear",
+                          "value": {
+                            "bottomLeft": {
+                              "x": 0.1,
+                              "y": 0.9
+                            },
+                            "bottomRight": {
+                              "x": 0.9,
+                              "y": 0.9
+                            },
+                            "topLeft": {
+                              "x": 0.1,
+                              "y": 0.1
+                            },
+                            "topRight": {
+                              "x": 0.9,
+                              "y": 0.1
+                            }
+                          }
+                        }
+                      ],
+                      "value": {
+                        "bottomLeft": {
+                          "x": 0.1,
+                          "y": 0.9
+                        },
+                        "bottomRight": {
+                          "x": 0.9,
+                          "y": 0.9
+                        },
+                        "topLeft": {
+                          "x": 0.1,
+                          "y": 0.1
+                        },
+                        "topRight": {
+                          "x": 0.9,
+                          "y": 0.1
+                        }
+                      }
+                    },
+                    "reflections": {
+                      "blur": 0.2,
+                      "strength": 0.3
+                    },
+                    "surface": {
+                      "columns": 3,
+                      "kind": "mesh",
+                      "points": [
+                        {
+                          "x": 0.1,
+                          "y": 0.1
+                        },
+                        {
+                          "x": 0.5,
+                          "y": 0.1
+                        },
+                        {
+                          "x": 0.9,
+                          "y": 0.1
+                        },
+                        {
+                          "x": 0.1,
+                          "y": 0.5
+                        },
+                        {
+                          "x": 0.5,
+                          "y": 0.5
+                        },
+                        {
+                          "x": 0.9,
+                          "y": 0.5
+                        },
+                        {
+                          "x": 0.1,
+                          "y": 0.9
+                        },
+                        {
+                          "x": 0.5,
+                          "y": 0.9
+                        },
+                        {
+                          "x": 0.9,
+                          "y": 0.9
+                        }
+                      ],
+                      "rows": 3
+                    },
+                    "v": 1
+                  }
+                },
+                "name": "reelbolt.insert"
+              }
+            ],
+            "enabled": true,
+            "markers": [],
+            "media_reference": {
+              "OTIO_SCHEMA": "ExternalReference.1",
+              "available_range": null,
+              "metadata": {
+                "reelbolt": {
+                  "v": 1
+                }
+              },
+              "name": "",
+              "target_url": "reelbolt://project-file/3c9a1e7b-0000-4000-8000-0000000000c1"
+            },
+            "metadata": {
+              "reelbolt": {
+                "id": "3c9a1e7b-0000-4000-8000-0000000000d3",
+                "provenance": null,
+                "v": 1
+              }
+            },
+            "name": "Insert",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 1000
+              },
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 0
+              }
+            }
+          }
+        ],
+        "effects": [],
+        "enabled": true,
+        "kind": "Video",
+        "markers": [],
+        "metadata": {
+          "reelbolt": {
+            "id": "3c9a1e7b-0000-4000-8000-0000000000a1",
+            "v": 1
+          }
+        },
+        "name": "Video",
+        "source_range": null
+      }
+    ],
+    "effects": [],
+    "enabled": true,
+    "markers": [],
+    "metadata": {},
+    "name": "tracks",
+    "source_range": null
+  }
+}

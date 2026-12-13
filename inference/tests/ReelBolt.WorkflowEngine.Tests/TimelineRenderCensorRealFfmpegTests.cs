@@ -74,7 +74,7 @@ public sealed class TimelineRenderCensorRealFfmpegTests : IDisposable
     /// <summary>The clearance the guard gives a head: the stored windows (widened outward) when the head plays the compile's own placements, else a refusal.</summary>
     private static CensorDecision Decide(EditTimeline head, EditTimeline? committed = null, CensorPlacement[]? stored = null, double windowStart = 1.0, double windowEnd = 3.0)
     {
-        WorkflowStep compile = new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.VideoCompile, VideoCompileConfigJson = """{"version":1,"censorLabels":["face"]}""" };
+        WorkflowStep compile = new() { Id = Guid.NewGuid(), StepOrder = 3, StepType = StepType.ResolveRunTimeline, PlanConfigJson = PlanConfig.With("""{"version":1,"censorLabels":["face"]}""") };
         AssetRef[] files = [.. (committed ?? head).Tracks.SelectMany(t => t.Items).OfType<MediaClip>().OrderBy(c => c.RecordIn).Select(c => c.AssetRef)];
         CensorPlacement[] Placements = [.. (stored ?? TimelineRenderCensorRealFfmpegTests.Placements).Select((p, i) => p with { Asset = files[i] })];
         CensorWindow window = RunTimelineCensorGuard.Widen(0, windowStart, windowEnd, 30, 1);
@@ -89,7 +89,7 @@ public sealed class TimelineRenderCensorRealFfmpegTests : IDisposable
         }.ToJsonString();
         // The compile's own batch committed at revision 5, when the run timeline was `committed` (default: the head itself); the head is revision 7.
         TimelineBatch own = new(Guid.NewGuid(), head.Id, Guid.NewGuid(), null, null, null, null, null, TimelineBatchMode.Replace, 4, 5, 1, 0,
-            [new TimelineAction(TimelineActionKind.KeepSpans, TimelineLane.Cut, ["s1"], new Dictionary<string, string>(), "", "", "VideoCompile", compile.Id)]);
+            [new TimelineAction(TimelineActionKind.KeepSpans, TimelineLane.Cut, ["s1"], new Dictionary<string, string>(), "", "", nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), compile.Id)]);
         return RunTimelineCensorGuard.Decide([compile], _ => output, head, 7, [own], new Dictionary<long, EditTimeline> { [5] = committed ?? head });
     }
 
@@ -213,7 +213,7 @@ public sealed class TimelineRenderCensorRealFfmpegTests : IDisposable
     private async Task<string> Render(EditTimeline doc, CensorClearance clearance, TimelineRenderRange? range = null)
     {
         FfmpegVideoToolRunner runner = new(
-            Options.Create(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }),
+            new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 },
             NullLogger<FfmpegVideoToolRunner>.Instance);
         string scratch = Path.Combine(_work, "scratch-" + Guid.NewGuid().ToString("N"));
         string output = Path.Combine(_work, "out-" + Guid.NewGuid().ToString("N") + ".mp4");

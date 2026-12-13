@@ -42,7 +42,7 @@ internal sealed record SpeedRampPlan(RampTimeline Timeline, IReadOnlyList<SpeedR
 }
 
 /// <summary>
-/// Turns <see cref="VideoCompileStepConfig.SpeedRamps"/> into one <see cref="RampTimeline"/> over the finished program
+/// Turns <see cref="RunTimelineStepConfig.SpeedRamps"/> into one <see cref="RampTimeline"/> over the finished program
 /// (docs/video-editing.md "Speed ramps"). Event ids resolve to a program time through the same output timeline the SFX cues
 /// use; every number comes from the word tables here, never from config. A ramp that cannot apply is dropped with a reason,
 /// never relocated. Pure: no I/O.
@@ -165,7 +165,7 @@ internal static class SpeedRampPlanner
     /// <paramref name="programOffsetSec"/> is what sits before the cut timeline in it (a cold open).
     /// </summary>
     internal static SpeedRampPlan Plan(
-        VideoCompileStepConfig config,
+        RunTimelineStepConfig config,
         VideoAnalysisArtifact artifact,
         OutputTimeline timeline,
         double composedProgramSec,

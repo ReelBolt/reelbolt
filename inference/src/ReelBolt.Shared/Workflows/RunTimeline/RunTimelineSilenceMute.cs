@@ -16,7 +16,7 @@ public static class RunTimelineSilenceMute
     public const string Member = "silenceTrim";
 
     /// <summary>The named refusal of a Mute compile whose stored output cannot name its mute spans.</summary>
-    public const string MissingCode = "RENDER_SETTING_UNAVAILABLE";
+    public const string MissingCode = RenderInputRefusals.OutputOutdated;
 
     /// <summary>The plain sentence of that refusal.</summary>
     public const string MissingMessage =
@@ -55,7 +55,7 @@ public static class RunTimelineSilenceMute
         if (string.IsNullOrWhiteSpace(configJson)) return false;
         try
         {
-            VideoCompileStepConfig? config = JsonSerializer.Deserialize<VideoCompileStepConfig>(configJson, VideoCompileParityInventory.ConfigJson);
+            RunTimelineStepConfig? config = JsonSerializer.Deserialize<RunTimelineStepConfig>(configJson, StoredCompileConfigReader.ConfigJson);
             return config?.SilenceTrim is { Mode: SilenceTrimMode.Mute };
         }
         catch (JsonException)

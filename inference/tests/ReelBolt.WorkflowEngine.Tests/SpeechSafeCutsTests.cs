@@ -172,32 +172,7 @@ public class SpeechSafeCutsTests
         report.AdjustedBoundaries.Should().BeGreaterThan(0);
     }
 
-    [Fact]
-    public async Task The_compile_cuts_no_word_when_snapping_is_on_and_reports_it()
-    {
-        var head = new SyntheticTalkingHead();
-        var tokens = head.Words.Select(w => (w.Start, w.End)).ToList();
 
-        (JsonObject onOutput, List<(double, double)> onSpans) = await CompileAsync(head, snap: true);
-        (JsonObject offOutput, List<(double, double)> offSpans) = await CompileAsync(head, snap: false);
-
-        int before = FootageEditQuality.CutsInsideWords(offSpans, tokens);
-        before.Should().BeGreaterThan(0);
-        offOutput.ContainsKey("speechSafeCuts").Should().BeFalse("the switch is off");
-
-        JsonObject node = onOutput["speechSafeCuts"]!.AsObject();
-        node["cutsInsideWords"]!.GetValue<int>().Should().Be(0);
-        node["cutsInsideWordsBefore"]!.GetValue<int>().Should().BeGreaterThan(0);
-        node["adjustedBoundaries"]!.GetValue<int>().Should().BeGreaterThan(0);
-        FootageEditQuality.CutsInsideWords(onSpans, tokens).Should().Be(0, "the EDL carries the adjusted times");
-    }
-
-    private static async Task<(JsonObject Output, List<(double, double)> EdlSpans)> CompileAsync(SyntheticTalkingHead head, bool snap)
-    {
-        VideoAnalysisArtifact artifact = VideoCompileStepExecutorTests.BuildTalkingHeadArtifact(head);
-        string decision = VideoCompileStepExecutorTests.BuildTalkingHeadDecision(head);
-        return await VideoCompileStepExecutorTests.CompileTalkingHeadAsync(artifact, decision, snap);
-    }
 
     [Fact]
     public void A_reordered_list_is_never_merged_or_reordered()

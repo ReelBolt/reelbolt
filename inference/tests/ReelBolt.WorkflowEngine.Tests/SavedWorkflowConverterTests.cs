@@ -6,6 +6,7 @@ using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.Apps;
 using Xunit;
+using ReelBolt.Shared.Workflows.RunTimeline;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
@@ -17,7 +18,7 @@ public class SavedWorkflowConverterTests
 
     /// <summary>How many renders the covered recipe's edition holds: one trailing render, or one per compile (languages).</summary>
     private static int RendersOf(string key) =>
-        WorkflowTemplateCatalog.GetEditionByKey(NewEngine.Assess(key, StepsOf(key)).EditionKey!)!.Steps.Count(s => s.StepType == StepType.TimelineRender);
+        WorkflowTemplateCatalog.GetByKey(NewEngine.Assess(key, StepsOf(key)).EditionKey!)!.Steps.Count(s => s.StepType == StepType.TimelineRender);
 
     public static TheoryData<string> CoveredKeys() => [.. NewEngine.CoveredKeys];
 
@@ -33,8 +34,8 @@ public class SavedWorkflowConverterTests
         NewEngine.Apply(NewEngine.Assess(key, viaApply), viaApply, agent);
 
         report.Status.Should().Be(SavedWorkflowConversionStatus.Convertible);
-        viaConverter.Select(s => (s.StepOrder, s.StepType, s.VideoCompileConfigJson, s.TimelineRenderConfigJson))
-            .Should().Equal(viaApply.Select(s => (s.StepOrder, s.StepType, s.VideoCompileConfigJson, s.TimelineRenderConfigJson)));
+        viaConverter.Select(s => (s.StepOrder, s.StepType, s.PlanConfigJson, s.TimelineRenderConfigJson))
+            .Should().Equal(viaApply.Select(s => (s.StepOrder, s.StepType, s.PlanConfigJson, s.TimelineRenderConfigJson)));
         viaConverter.Count(s => s.StepType == StepType.TimelineRender).Should().Be(RendersOf(key));
     }
 
@@ -66,7 +67,9 @@ public class SavedWorkflowConverterTests
 
         report.Status.Should().Be(SavedWorkflowConversionStatus.Convertible);
         report.Findings.Should().BeEmpty();
-        steps.Should().ContainSingle(s => s.StepType == StepType.ResolveRunTimeline);
+        steps.Should().ContainSingle(s => RenderPlanStep.IsCutOnly(s));
+        steps.Should().ContainSingle(s => RenderPlanStep.Is(s));
+        steps.Should().NotContain(s => s.StepType == StepType.VideoCompile);
         steps.Should().ContainSingle(s => s.StepType == StepType.TimelineRender);
         steps.Single(s => s.StepType == StepType.EditRoom).StepType.Should().Be(StepType.EditRoom, "a room stays a decision source");
     }
@@ -97,7 +100,7 @@ public class SavedWorkflowConverterTests
             List<WorkflowStep> steps = StepsOf(key);
             steps.RemoveAll(s => s.StepType == StepType.TimelineRender);
             foreach (WorkflowStep c in steps.Where(s => s.StepType == StepType.VideoCompile))
-                c.VideoCompileConfigJson = "{\"shadowTimeline\":true,\"shadowOnly\":true}";
+                c.PlanConfigJson = "{\"shadowTimeline\":true,\"shadowOnly\":true}";
 
             NewEngine.IsConverted(steps).Should().BeFalse(key);
             SavedWorkflowConverter.Analyze(key, steps).Status.Should().Be(SavedWorkflowConversionStatus.Convertible, key);
@@ -113,7 +116,7 @@ public class SavedWorkflowConverterTests
         List<WorkflowStep> steps =
         [
             new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.Agent },
-            new() { Id = Guid.NewGuid(), StepOrder = 2, StepType = StepType.VideoCompile, VideoCompileConfigJson = "not json" }
+            new() { Id = Guid.NewGuid(), StepOrder = 2, StepType = StepType.VideoCompile, PlanConfigJson = "not json" }
         ];
 
         SavedWorkflowConversionReport report = SavedWorkflowConverter.Convert("custom-unreadable", steps, Guid.NewGuid());
@@ -155,7 +158,7 @@ public class SavedWorkflowConverterTests
     [InlineData(WorkflowTemplateCatalog.StarterTemplateKey, AgentType.AuthorAgent)]
     public void A_promo_missing_its_scriptwriter_or_author_is_blocked_once_the_agent_types_are_known(string key, AgentType lost)
     {
-        WorkflowTemplateDefinition template = WorkflowTemplateCatalog.GetByKey(key)!;
+        WorkflowTemplateDefinition template = RecipeSteps.Legacy(WorkflowTemplateCatalog.GetByKey(key)!);
         List<WorkflowStep> steps = StepsOf(key);
         Dictionary<Guid, AgentType> agentTypes = [];
         for (int i = 0; i < steps.Count; i++)

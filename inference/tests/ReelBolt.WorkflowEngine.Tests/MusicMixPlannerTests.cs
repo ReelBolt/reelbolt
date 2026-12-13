@@ -12,7 +12,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// Pure unit tests for <see cref="MusicMixPlanner.PlanLiftWindows"/> — no ffmpeg, no executor, just
 /// the deterministic basis-selection/merge/drop/cap logic (see docs/video-editing.md "Background
 /// music"). A fake <c>mapSourceWindowToOutput</c> delegate stands in for
-/// <c>VideoCompileStepExecutor.MapSourceWindowToOutput</c> so these tests never depend on the
+/// <c>RunTimelinePlanner.MapSourceWindowToOutput</c> so these tests never depend on the
 /// executor's own span-resolution machinery.
 /// </summary>
 public class MusicMixPlannerTests

@@ -28,7 +28,7 @@ public sealed partial class TimelineFold
     /// </summary>
     private Step CompileSetProgramFades(EditTimeline document, TimelineAction action, string key)
     {
-        if (anchors.ProgramPlan?.Fade is not { } fade) return Step.Fail(TimelineDropReason.FadesNotKept);
+        if (anchors.ProgramPlan?.Fade is not { } fade) return Step.Fail(TimelineDropReason.FadeMissing);
         ProgramFades fades = new(fade.VideoInSec * 1000.0, fade.VideoOutSec * 1000.0, fade.AudioInSec * 1000.0, fade.AudioOutSec * 1000.0, fade.Color);
         return Step.Ok(WithProgram(document, p => new ProgramIntent(p.Loudness, p.Transition, p.VoiceOverMode, p.DuckDepth, p.DuckRamp, p.TransitionFrames, p.SeamAudio, p.Grade, fades, p.AudioLayout)));
     }
@@ -41,7 +41,7 @@ public sealed partial class TimelineFold
     {
         string? layout = anchors.ProgramPlan?.AudioLayout;
         if (layout is null) return Step.Ok(document);
-        if (!ProgramAudioLayout.Words.Contains(layout)) return Step.Fail(TimelineDropReason.ValidatorRefused);
+        if (!ProgramAudioLayout.Words.Contains(layout)) return Step.Fail(TimelineDropReason.SettingRejected);
         return Step.Ok(WithProgram(document, p => new ProgramIntent(p.Loudness, p.Transition, p.VoiceOverMode, p.DuckDepth, p.DuckRamp, p.TransitionFrames, p.SeamAudio, p.Grade, p.Fades, layout)));
     }
 
@@ -49,7 +49,7 @@ public sealed partial class TimelineFold
     private Step CompileSetProgramLoudness(EditTimeline document, TimelineAction action, string key)
     {
         string word = Word(action, "word");
-        if (!LoudnessWordSet.Contains(word)) return Step.Fail(TimelineDropReason.ValidatorRefused);
+        if (!LoudnessWordSet.Contains(word)) return Step.Fail(TimelineDropReason.SettingRejected);
         return Step.Ok(WithProgram(document, p => Copy(p, loudness: word)));
     }
 
@@ -63,7 +63,7 @@ public sealed partial class TimelineFold
         string depth = Word(action, "depth", "medium");
         string ramp = Word(action, "ramp", "medium");
         if (!EditTimelineValidator.VoiceOverModes.Contains(mode) || !EditTimelineValidator.DuckDepths.Contains(depth) || !EditTimelineValidator.DuckRamps.Contains(ramp))
-            return Step.Fail(TimelineDropReason.ValidatorRefused);
+            return Step.Fail(TimelineDropReason.SettingRejected);
 
         EditTimeline next = WithProgram(document, p => Copy(p, voiceOverMode: mode, duckDepth: depth, duckRamp: ramp));
         // The compile kept its own gate (the windows it ducked and silenced, the dip and the ramp): the cut's sound gets exactly those keys
@@ -72,7 +72,7 @@ public sealed partial class TimelineFold
         if (anchors.VoiceMix?.Gate is { } gate && Find(next, DialogTrack) is { Items.Count: > 0 } dialogue
             && !(dialogue.Duck is { } existing && (existing.Keys is { Count: > 0 } || existing.Value != 0)))
         {
-            if (DialogueGateKeys.Build(gate, Fps(next)) is not { } keys) return Step.Fail(TimelineDropReason.ValidatorRefused);
+            if (DialogueGateKeys.Build(gate, Fps(next)) is not { } keys) return Step.Fail(TimelineDropReason.SettingRejected);
             next = next with { Tracks = [.. next.Tracks.Select(t => t.Id == dialogue.Id ? t with { Duck = keys } : t)] };
         }
 
@@ -99,7 +99,7 @@ public sealed partial class TimelineFold
     {
         string type = Word(action, "transition");
         if (SeamWords.LengthSeconds(Word(action, "length", "medium")) is not { } seconds || !EditTimelineValidator.TransitionTypes.Contains(type))
-            return Step.Fail(TimelineDropReason.ValidatorRefused);
+            return Step.Fail(TimelineDropReason.SettingRejected);
         if (Find(document, VideoTrack) is not { } video || action.Ids.Count == 0) return Step.Fail(TimelineDropReason.AnchorCutAway);
 
         List<MediaClip> clips = [.. video.Items.OfType<MediaClip>().OrderBy(c => c.RecordIn)];
@@ -128,7 +128,7 @@ public sealed partial class TimelineFold
         }
 
         PrimitiveResult seamResult = primitives.AddTransition(document, outgoing.Id.ToString(), Transition(ItemIdOf(key), null), before, after);
-        if (seamResult.Edit is not { } videoEdit) return Step.Fail(TimelineDropReason.ValidatorRefused);
+        if (seamResult.Edit is not { } videoEdit) return Step.Fail(TimelineDropReason.SettingRejected);
         EditTimeline next = videoEdit.Document;
         if (Find(next, DialogTrack) is not null && outgoing.LinkId is { } link)
         {

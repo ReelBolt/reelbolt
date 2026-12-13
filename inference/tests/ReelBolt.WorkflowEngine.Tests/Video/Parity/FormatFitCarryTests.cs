@@ -49,7 +49,7 @@ public class FormatFitCarryTests
         Keep = [new VideoEditKeepSpan { FromId = "s0", ToId = "s0" }, new VideoEditKeepSpan { FromId = "s1", ToId = "s1" }]
     };
 
-    private static (EditTimeline Document, FootageAnchors Anchors) Fold(VideoCompileStepConfig config, bool carry, VideoAnalysisRect? subject = null)
+    private static (EditTimeline Document, FootageAnchors Anchors) Fold(RunTimelineStepConfig config, bool carry, VideoAnalysisRect? subject = null)
     {
         VideoAnalysisArtifact artifact = Artifact(subject);
         FootageAnchors anchors = new(artifact);
@@ -61,7 +61,7 @@ public class FormatFitCarryTests
         anchors.SetResolvedSpans(kept);
         if (carry)
         {
-            AnchorCanvasFit? fit = RunTimelineCanvasFit.Build(config, artifact, kept, null, null, out string? error);
+            AnchorCanvasFit? fit = RunTimelineCanvasFit.Build(config, artifact, kept, null, config.SourceInputProfiles, out _, out string? error);
             error.Should().BeNull();
             anchors.SetCanvasFit(fit!);
         }
@@ -83,7 +83,7 @@ public class FormatFitCarryTests
     [Fact]
     public void A_vertical_format_starts_the_document_on_the_compiles_canvas_and_crops_a_landscape_clip()
     {
-        VideoCompileStepConfig config = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with
+        RunTimelineStepConfig config = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with
         {
             OutputFormat = VideoOutputFormat.Vertical,
             OutputFit = VideoOutputFit.Crop
@@ -110,7 +110,7 @@ public class FormatFitCarryTests
     [Fact]
     public void Source_fits_override_the_format_per_clip_and_a_padded_clip_is_padded()
     {
-        VideoCompileStepConfig config = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with
+        RunTimelineStepConfig config = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with
         {
             OutputFormat = VideoOutputFormat.Vertical,
             OutputFit = VideoOutputFit.Crop,
@@ -129,7 +129,7 @@ public class FormatFitCarryTests
     [Fact]
     public void A_blur_fill_lays_a_blurred_cover_of_the_same_picture_under_a_padded_clip()
     {
-        VideoCompileStepConfig config = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with
+        RunTimelineStepConfig config = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with
         {
             OutputFormat = VideoOutputFormat.Vertical,
             OutputFit = VideoOutputFit.Pad,
@@ -152,7 +152,7 @@ public class FormatFitCarryTests
     [Fact]
     public void A_subject_fit_places_the_crop_on_the_located_subject_as_the_compile_does()
     {
-        VideoCompileStepConfig config = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with
+        RunTimelineStepConfig config = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with
         {
             OutputFormat = VideoOutputFormat.Vertical,
             OutputFit = VideoOutputFit.Subject
@@ -168,15 +168,16 @@ public class FormatFitCarryTests
     [Fact]
     public void A_follow_subject_track_the_analysis_does_not_have_is_refused_by_name()
     {
-        VideoCompileStepConfig config = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with
+        RunTimelineStepConfig config = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with
         {
             OutputFormat = VideoOutputFormat.Vertical,
             OutputFit = VideoOutputFit.Subject,
             FollowSubject = [new FollowSubjectRequest("r9")]
         };
 
-        AnchorCanvasFit? fit = RunTimelineCanvasFit.Build(config, Artifact(), [new("rs0", AnchorResolvedSpanKinds.Footage, 0, 0, 2, 0, 1, ["s0"])], null, null, out string? error);
+        AnchorCanvasFit? fit = RunTimelineCanvasFit.Build(config, Artifact(), [new("rs0", AnchorResolvedSpanKinds.Footage, 0, 0, 2, 0, 1, ["s0"])], null, null, out string? code, out string? error);
         fit.Should().BeNull();
+        code.Should().NotBeNullOrEmpty("the cause keeps the compile's own code");
         error.Should().Contain("r9");
     }
 
@@ -184,7 +185,7 @@ public class FormatFitCarryTests
     public void A_named_camera_profile_is_the_clips_input_profile()
     {
         string profile = ReelBolt.Shared.Editing.Color.CameraProfiles.Ids[0];
-        VideoCompileStepConfig config = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with
+        RunTimelineStepConfig config = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with
         {
             OutputFormat = VideoOutputFormat.Vertical,
             SourceInputProfiles = new Dictionary<int, string> { [0] = profile }
@@ -197,35 +198,21 @@ public class FormatFitCarryTests
     [Fact]
     public void A_source_fit_that_names_a_source_the_analysis_does_not_have_is_refused_by_name()
     {
-        VideoCompileStepConfig config = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with
+        RunTimelineStepConfig config = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with
         {
             OutputFormat = VideoOutputFormat.Vertical,
             SourceFits = new Dictionary<int, VideoOutputFit> { [9] = VideoOutputFit.Crop }
         };
 
-        AnchorCanvasFit? fit = RunTimelineCanvasFit.Build(config, Artifact(), [new("rs0", AnchorResolvedSpanKinds.Footage, 0, 0, 2, 0, 1, ["s0"])], null, null, out string? error);
+        AnchorCanvasFit? fit = RunTimelineCanvasFit.Build(config, Artifact(), [new("rs0", AnchorResolvedSpanKinds.Footage, 0, 0, 2, 0, 1, ["s0"])], null, null, out _, out string? error);
         fit.Should().BeNull();
         error.Should().Contain("source 9");
     }
 
     [Fact]
-    public void An_automatic_camera_profile_is_refused_by_name_before_the_compile()
-    {
-        VideoCompileStepConfig config = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with
-        {
-            OutputFormat = VideoOutputFormat.Vertical,
-            SourceInputProfiles = new Dictionary<int, string> { [0] = "auto" }
-        };
-
-        AnchorCanvasFit? fit = RunTimelineCanvasFit.Build(config, Artifact(), [new("rs0", AnchorResolvedSpanKinds.Footage, 0, 0, 2, 0, 1, ["s0"])], null, null, out string? error);
-        fit.Should().BeNull();
-        error.Should().Contain("source 0").And.Contain("automatic");
-    }
-
-    [Fact]
     public void Muted_source_sound_lays_no_sound_clip_for_the_cut()
     {
-        VideoCompileStepConfig config = new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with
+        RunTimelineStepConfig config = new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1) with
         {
             OutputFormat = VideoOutputFormat.Vertical,
             MuteSourceAudio = true

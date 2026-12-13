@@ -94,7 +94,8 @@ public sealed class TimelineRenderCensorExecutorTests : IDisposable
     /// <param name="stored">The compile's output in the stored step results of the run (null: not there).</param>
     private async Task<Rendered> RunAsync(
         EditTimeline head, string? history, string? stored = null, bool real = false, IReadOnlyList<TimelineBatch>? batches = null,
-        EditTimeline? committed = null, string compileConfig = """{"version":1,"censorLabels":["face"]}""", bool headMovesWhileRead = false)
+        EditTimeline? committed = null, string compileConfig = """{"version":1,"censorLabels":["face"]}""", bool headMovesWhileRead = false,
+        EditTimeline? scopedDocument = null, bool scopeToCompile = false, StepType compileType = StepType.VideoCompile)
     {
         WorkflowEngineDbContext db = new(new DbContextOptionsBuilder<WorkflowEngineDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         Guid executionId = Guid.NewGuid(), workflowId = Guid.NewGuid();
@@ -119,14 +120,15 @@ public sealed class TimelineRenderCensorExecutorTests : IDisposable
         }
 
         db.WorkflowDefinitions.Add(new WorkflowDefinition { Id = workflowId, ProjectId = ProjectId, Name = "w", Kind = WorkflowDefinitionKind.TimelineRender, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow });
-        WorkflowStep compile = new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.VideoCompile, VideoCompileConfigJson = compileConfig };
+        WorkflowStep compile = new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.ResolveRunTimeline, PlanConfigJson = PlanConfig.With(compileConfig) };
         WorkflowStep render = new()
         {
             Id = Guid.NewGuid(),
             StepOrder = 2,
             StepType = StepType.TimelineRender,
             TimelineRenderConfigJson = JsonSerializer.Serialize(
-                new TimelineRenderStepConfig(Guid.Empty, UseRunTimeline: true, Preset: TimelineRenderPreset.Master, RegisterProjectFile: false), TimelineRenderStepExecutor.ConfigJsonOptions)
+                new TimelineRenderStepConfig(Guid.Empty, UseRunTimeline: true, Preset: TimelineRenderPreset.Master, RegisterProjectFile: false,
+                    ScopeStepIds: scopeToCompile ? [compile.Id] : null), TimelineRenderStepExecutor.ConfigJsonOptions)
         };
         if (stored is not null)
         {
@@ -150,10 +152,19 @@ public sealed class TimelineRenderCensorExecutorTests : IDisposable
             .ReturnsAsync(() => headMovesWhileRead && ++headReads > 1 ? headRow with { Revision = headRow.Revision + 1 } : headRow);
         // The censoring compile's own batch committed at revision 5, when the run timeline was `committed` (default: the head itself).
         TimelineBatch own = new(Guid.NewGuid(), executionId, Guid.NewGuid(), null, null, null, null, null, TimelineBatchMode.Replace, 4, 5, 1, 0,
-            [new TimelineAction(TimelineActionKind.KeepSpans, TimelineLane.Cut, ["s1"], new Dictionary<string, string>(), "", "", "VideoCompile", compile.Id)]);
+            [new TimelineAction(TimelineActionKind.KeepSpans, TimelineLane.Cut, ["s1"], new Dictionary<string, string>(), "", "", nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), compile.Id)]);
         store.Setup(s => s.ListBatchesAsync(executionId, false, It.IsAny<CancellationToken>())).ReturnsAsync([own, .. batches ?? []]);
         store.Setup(s => s.GetSnapshotAsync(executionId, 5, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RunTimelineHead(executionId, ProjectId, 5, 1, JsonSerializer.Serialize(committed ?? head, EditTimelineJson.Options)));
+
+        if (scopeToCompile && scopedDocument is not null)
+        {
+            RunTimelineScopedView view = new(
+                headRow with { DocumentJson = JsonSerializer.Serialize(scopedDocument, EditTimelineJson.Options) },
+                [own, .. batches ?? []],
+                new Dictionary<long, EditTimeline> { [5] = committed ?? head });
+            store.Setup(s => s.GetScopedAsync(executionId, It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(view);
+        }
 
         Mock<IServiceProvider> provider = new();
         provider.Setup(p => p.GetService(typeof(WorkflowEngineDbContext))).Returns(db);
@@ -190,10 +201,10 @@ public sealed class TimelineRenderCensorExecutorTests : IDisposable
         VideoEditingOptions options = new() { ScratchPath = Path.Combine(_work, "scratch"), CompileTimeoutSeconds = 120, MaxConcurrentJobs = 2 };
         Mock<IVideoToolRunner>? mockRunner = real ? null : new Mock<IVideoToolRunner>();
         IVideoToolRunner runner = real
-            ? new FfmpegVideoToolRunner(Options.Create(options), NullLogger<FfmpegVideoToolRunner>.Instance)
+            ? new FfmpegVideoToolRunner(options, NullLogger<FfmpegVideoToolRunner>.Instance)
             : mockRunner!.Object;
         IMediaProbe probe = real
-            ? new FfprobeMediaProbe(runner, Options.Create(options), NullLogger<FfprobeMediaProbe>.Instance)
+            ? new FfprobeMediaProbe(runner, options, NullLogger<FfprobeMediaProbe>.Instance)
             : new Mock<IMediaProbe>().Object;
         TimelineRenderStepExecutor executor = new(
             runner, probe, workspace.Object, Options.Create(options), scopeFactory.Object, NullLogger<TimelineRenderStepExecutor>.Instance);
@@ -229,9 +240,36 @@ public sealed class TimelineRenderCensorExecutorTests : IDisposable
     public async Task A_censoring_compile_with_no_output_anywhere_refuses_and_nothing_is_touched() =>
         AssertRefusedWithNoFrame(await RunAsync(Film(), history: null));
 
+    [Theory]
+    [InlineData(StepType.VideoCompile)]
+    [InlineData(StepType.ResolveRunTimeline)]
+    public async Task A_censoring_compile_is_held_to_the_gate_whether_it_is_a_stored_compile_or_a_plan_step(StepType compileType)
+    {
+        string planConfig = """{"version":1,"shadowOnly":true,"censorLabels":["face"]}""";
+
+        Rendered noOutput = await RunAsync(Film(), history: null, compileConfig: planConfig, compileType: compileType);
+        Rendered partial = await RunAsync(Film(), CompileOutput(complete: false), compileConfig: planConfig, compileType: compileType);
+
+        AssertRefusedWithNoFrame(noOutput);
+        AssertRefusedWithNoFrame(partial);
+    }
+
     [Fact]
     public async Task A_head_with_footage_put_back_over_the_window_refuses() =>
         AssertRefusedWithNoFrame(await RunAsync(Film(extraPicture: true), CompileOutput(), committed: Film()));
+
+    [Fact]
+    public async Task A_scoped_render_judges_the_scoped_document_and_not_the_head() =>
+        AssertRefusedWithNoFrame(await RunAsync(Film(), CompileOutput(), committed: Film(), scopedDocument: Film(extraPicture: true), scopeToCompile: true));
+
+    [Fact]
+    public async Task A_scoped_render_whose_run_timeline_cannot_be_scoped_is_refused_by_name()
+    {
+        Rendered run = await RunAsync(Film(), CompileOutput(), scopeToCompile: true);
+
+        run.Result.Status.Should().Be(StepStatus.Failed);
+        run.Result.ErrorDetails.Should().StartWith("TIMELINE_NOT_FOUND");
+    }
 
     [Fact]
     public async Task A_head_after_a_remove_item_ripple_refuses() =>
@@ -258,7 +296,7 @@ public sealed class TimelineRenderCensorExecutorTests : IDisposable
     public async Task A_compile_that_could_not_place_something_for_want_of_parity_refuses_with_its_own_code() =>
         AssertRefusedWithNoFrame(
             await RunAsync(Film(), CompileOutput(extra: """[{"item":"k","reason":"NoParity"}]""", complete: false), compileConfig: """{"version":1}"""),
-            "RENDER_PART_UNSUPPORTED");
+            "RENDER_PART_UNPLACEABLE");
 
     [Theory]
     [InlineData("""{"musicGainDb":40,"seams":[]}""")]
@@ -274,8 +312,8 @@ public sealed class TimelineRenderCensorExecutorTests : IDisposable
 
         Rendered run = await RunAsync(Film(), output.ToJsonString(), compileConfig: """{"version":1,"shadowOnly":true,"shadowTimeline":true}""");
 
-        AssertRefusedWithNoFrame(run, "RENDER_PART_UNSUPPORTED");
-        run.Result.FailureCode.Should().Be("RENDER_PART_UNSUPPORTED");
+        AssertRefusedWithNoFrame(run, "RENDER_SAVED_OUTPUT_UNREADABLE");
+        run.Result.FailureCode.Should().Be("RENDER_SAVED_OUTPUT_UNREADABLE");
         run.Result.FailureClass.Should().Be(FailureClass.PlatformInternal, "a plan the server wrote is a gap of ours: refunded");
         run.Result.Output.Should().NotContain("MusicGainDb").And.NotContain("DurationSec").And.NotContain("OverlapSec").And.NotContainEquivalentOf("audioLayout")
             .And.NotContainEquivalentOf("programPlan");
@@ -298,7 +336,7 @@ public sealed class TimelineRenderCensorExecutorTests : IDisposable
     {
         Rendered run = await RunAsync(Film(), CompileOutput(extra: "[{\"item\":\"k\",\"reason\":\"" + reason + "\"}]"), compileConfig: """{"version":1,"shadowTimeline":true,"shadowOnly":true}""");
 
-        AssertRefusedWithNoFrame(run, "RENDER_PART_UNSUPPORTED");
+        AssertRefusedWithNoFrame(run, "RENDER_PART_UNPLACEABLE");
         run.Result.FailureClass.Should().Be(FailureClass.PlatformInternal);
     }
 
@@ -320,7 +358,7 @@ public sealed class TimelineRenderCensorExecutorTests : IDisposable
     {
         Rendered run = await RunAsync(Film(), CompileOutput(extra: """[{"item":"a","reason":"VoiceLineUnregistered"},{"item":"b","reason":"SeamNotPlaced"}]"""), compileConfig: """{"version":1,"shadowTimeline":true,"shadowOnly":true}""");
 
-        AssertRefusedWithNoFrame(run, "RENDER_PART_UNSUPPORTED");
+        AssertRefusedWithNoFrame(run, "RENDER_PART_UNPLACEABLE");
     }
 
     // ---- a compile output written before the program plan existed ----
@@ -342,7 +380,7 @@ public sealed class TimelineRenderCensorExecutorTests : IDisposable
     {
         Rendered run = await RunAsync(Film(), OldOutput(used), compileConfig: """{"version":1,"shadowTimeline":true,"shadowOnly":true}""");
 
-        AssertRefusedWithNoFrame(run, "RENDER_PART_UNSUPPORTED");
+        AssertRefusedWithNoFrame(run, "RENDER_OUTPUT_OUTDATED");
         run.Result.FailureClass.Should().Be(FailureClass.PlatformInternal);
         run.Result.ErrorDetails.Should().Contain(RunTimelineProgramPlan.MissingMessage);
     }
@@ -391,7 +429,7 @@ public sealed class TimelineRenderCensorExecutorTests : IDisposable
         Guid? seed = null;
         if (seededFromACensoringRun)
         {
-            WorkflowStep compile = new() { Id = Guid.NewGuid(), WorkflowDefinitionId = workflowId, StepOrder = 1, StepType = StepType.VideoCompile, VideoCompileConfigJson = """{"version":1,"censorLabels":["face"]}""" };
+            WorkflowStep compile = new() { Id = Guid.NewGuid(), WorkflowDefinitionId = workflowId, StepOrder = 1, StepType = StepType.ResolveRunTimeline, PlanConfigJson = PlanConfig.With("""{"version":1,"censorLabels":["face"]}""") };
             db.WorkflowSteps.Add(compile);
             seed = Guid.NewGuid();
             db.WorkflowStepResults.Add(new WorkflowStepResult { Id = seed.Value, WorkflowExecutionId = seedExecutionId, WorkflowStepId = compile.Id, Status = StepStatus.Completed, ExecutedAt = DateTime.UtcNow, OutputJson = CompileOutput() });
@@ -506,24 +544,6 @@ public sealed class TimelineRenderCensorExecutorTests : IDisposable
             (int r, int g, int b) = Pixel(run.Delivered!, t);
             (r < 60 && g < 60 && b < 60).Should().BeTrue($"the frame at {t} s is inside the window and must be blank, was ({r},{g},{b})");
         }
-    }
-
-    [Fact]
-    public async Task A_render_of_a_run_whose_compile_set_a_refused_value_reports_the_named_refusal_as_the_run_message()
-    {
-        OpenSettingExamples.Example refused = OpenSettingExamples.Refused();
-
-        Rendered run = await RunAsync(Film(), history: null, compileConfig: refused.ConfigJson);
-
-        WorkflowStep compile = new() { Id = Guid.NewGuid(), StepOrder = 1, StepType = StepType.VideoCompile, VideoCompileConfigJson = refused.ConfigJson };
-        string named = NewEngine.RenderTimeRefusal([compile], null)!;
-        run.Result.Status.Should().Be(StepStatus.Failed);
-        run.Result.ErrorDetails.Should().StartWith(NewEngine.OffCode);
-        run.Result.UserMessage.Should().Be(named);
-        run.Result.UserMessage.Should().Contain(refused.Label);
-        run.Result.UserMessage.Should().NotContain("Something went wrong on our side");
-        FailureMessages.RunMessage(new InvalidOperationException("step failed"), FailureClass.PlatformInternal, NewEngine.OffCode, run.Result.UserMessage)
-            .Should().Be(named);
     }
 
     private void Ffmpeg(string source, string path) =>

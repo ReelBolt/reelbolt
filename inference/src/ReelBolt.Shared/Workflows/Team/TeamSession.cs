@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using ReelBolt.Shared.IntegrationEvents;
+using ReelBolt.Shared.Workflows.RunTimeline.Tools;
 
 namespace ReelBolt.Shared.Workflows.Team;
 
@@ -50,7 +51,7 @@ public static class TeamSessionAmbient
     {
         ITeamSession? previous = Current.Value;
         Current.Value = session;
-        return new Restore(previous);
+        return new Restore(previous, TimelineNoteMirrorAmbient.Enter(new TeamTimelineNoteMirror(session)));
     }
 
     /// <summary>Clears the session until the returned scope is disposed: an asked agent has no team tools, so it cannot ask back.</summary>
@@ -58,7 +59,7 @@ public static class TeamSessionAmbient
     {
         ITeamSession? previous = Current.Value;
         Current.Value = null;
-        return new Restore(previous);
+        return new Restore(previous, TimelineNoteMirrorAmbient.Enter(null));
     }
 
     private static readonly AsyncLocal<bool> AskingNow = new();
@@ -73,19 +74,24 @@ public static class TeamSessionAmbient
         bool wasAsking = AskingNow.Value;
         Current.Value = null;
         AskingNow.Value = true;
-        return new AskRestore(previous, wasAsking);
+        return new AskRestore(previous, wasAsking, TimelineNoteMirrorAmbient.Enter(null));
     }
 
-    private sealed class Restore(ITeamSession? previous) : IDisposable
-    {
-        public void Dispose() => Current.Value = previous;
-    }
-
-    private sealed class AskRestore(ITeamSession? previous, bool wasAsking) : IDisposable
+    private sealed class Restore(ITeamSession? previous, IDisposable mirrorScope) : IDisposable
     {
         public void Dispose()
         {
             Current.Value = previous;
+            mirrorScope.Dispose();
+        }
+    }
+
+    private sealed class AskRestore(ITeamSession? previous, bool wasAsking, IDisposable mirrorScope) : IDisposable
+    {
+        public void Dispose()
+        {
+            Current.Value = previous;
+            mirrorScope.Dispose();
             AskingNow.Value = wasAsking;
         }
     }

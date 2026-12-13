@@ -41,7 +41,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// </item>
 /// <item>
 /// <b>A local run is unchanged.</b> Both arms are driven with the same fakes and the same ids, and
-/// the two envelopes must come out byte-identical — which is the bar D9b held VideoCompile to. The
+/// the two envelopes must come out byte-identical — which is the bar D9b held RunTimeline to. The
 /// only difference the two runs are allowed to have is WHO resolved the path: an absolute scratch
 /// path for the local arm, a session-relative name for the session arm.
 /// </item>
@@ -200,7 +200,7 @@ public class VideoAnalyzeWorkspacePortTests
 
         // A transport failure while reading: null plus a cause, which the warning carries with the stable code.
         var failing = new Mock<IMediaWorkspace>();
-        failing.Setup(w => w.StageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        failing.Setup(w => w.StageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new IOException("socket closed"));
         MusicBeatMeasurement lost = await MusicBeatProbe.TryMeasureAsync(
             failing.Object, extractor.Object, MusicFile(), "beat-3", logger: null, CancellationToken.None);

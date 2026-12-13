@@ -24,7 +24,7 @@ namespace ReelBolt.WorkflowEngine.Tests.Video.Parity;
 
 /// <summary>
 /// The card's audio default against the compile, with real ffmpeg on a tone. The compile path is its own last mix stage: the program mix
-/// through <see cref="VideoCompileStepExecutor.BuildMediaOverlayCardMuteExpression"/>, then (for an overlay that mixes its own sound) the
+/// through <see cref="MuteExpressions.BuildMediaOverlayCardMuteExpression"/>, then (for an overlay that mixes its own sound) the
 /// overlay's branch and mix stage. The timeline path is the compile's kept record through the fold (the program's audio tracks go to the mute
 /// floor over the card's window) and the timeline's own mix. The level (mean volume, dB) is compared before, inside and after the window.
 /// </summary>
@@ -69,7 +69,7 @@ public class MediaOverlayCardAudioParityRealFfmpegTests
 
         // Compile: the program mix through the card mute, then the overlay's own sound when it mixes it.
         string compile = Path.Combine(dir, "compile.wav");
-        string chain = $"[0:a]volume=eval=frame:volume='{VideoCompileStepExecutor.BuildMediaOverlayCardMuteExpression([(0.5, 1.5)])}'[amut]";
+        string chain = $"[0:a]volume=eval=frame:volume='{MuteExpressions.BuildMediaOverlayCardMuteExpression([(0.5, 1.5)])}'[amut]";
         if (mixed)
             chain += ";" + MediaOverlayFilterBuilder.BuildAudioBranch(resolved, 1, volume, "[moa0]") + ";" + MediaOverlayFilterBuilder.BuildAudioMixStage("[amut]", ["[moa0]"], "[aovl]");
         MediaOverlayParityRealFfmpegTests.Ffmpeg(["-i", source, "-i", content, "-filter_complex", chain, "-map", mixed ? "[aovl]" : "[amut]", "-ar", "48000", "-ac", "2", "-y", compile]);

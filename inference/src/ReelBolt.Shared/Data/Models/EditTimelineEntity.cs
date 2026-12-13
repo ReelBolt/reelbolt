@@ -11,7 +11,7 @@ namespace ReelBolt.Shared.Data.Models;
 /// (project, revision, seed step result) the API queries on without deserializing the document.
 /// </para>
 /// </summary>
-public class EditTimelineEntity
+public class EditTimelineEntity : ReelBolt.Shared.Workflows.RunTimeline.IStoredTimelineRow
 {
     public Guid Id { get; set; }
 

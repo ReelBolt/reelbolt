@@ -448,13 +448,13 @@ public class AssistantChatControllerTests
         var agentId = Guid.NewGuid();
         var proposedDiff = new WorkflowEditDiff(
             Additions: new List<WorkflowStepDiffEntry> {
-                new(StepOrder: 1, AgentDefinitionId: agentId, StepType: "VideoCompile", Summary: "Compile video")
+                new(StepOrder: 1, AgentDefinitionId: agentId, StepType: nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), Summary: "Compile video")
             },
             Removals: new List<WorkflowStepDiffEntry>(),
             Modifications: new List<WorkflowStepDiffEntry>(),
             ConfirmationToken: "test-token-12345",
             ProposedSteps: new List<CreateWorkflowStepRequest> {
-                new(AgentDefinitionId: agentId, StepOrder: 1, EdgeConditionJson: null, Label: "Compile video", StepType: "VideoCompile")
+                new(AgentDefinitionId: agentId, StepOrder: 1, EdgeConditionJson: null, Label: "Compile video", StepType: nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile))
             }
         );
 

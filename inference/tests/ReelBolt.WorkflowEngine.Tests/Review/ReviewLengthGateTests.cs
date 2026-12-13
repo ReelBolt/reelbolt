@@ -75,7 +75,7 @@ public class ReviewLengthGateTests
         };
         List<StepOutputHistoryEntry> history = [new(2, "Author", "{}", Key("render.mp4"))];
         if (compileAfterTarget)
-            history.Add(new(3, "VideoCompile", "{}", Key("compile.mp4")));
+            history.Add(new(3, nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), "{}", Key("compile.mp4")));
         StepExecutionContext context = new()
         {
             Execution = new WorkflowExecution { Id = Guid.NewGuid(), ProjectId = ProjectId },

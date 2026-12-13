@@ -16,7 +16,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 /// structurally incapable of expressing a timestamp, a frame index, a duration in seconds, a
 /// resolution, a pixel coordinate, or a price. The model contributes only opaque offered ids (a
 /// cut-anchor id for placement, optional "s{n}" keyframes) plus enum WORDS
-/// (Purpose/Camera/Duration) that the deterministic <c>VideoGenerate</c>/<c>VideoCompile</c> steps
+/// (Purpose/Camera/Duration) that the deterministic <c>VideoGenerate</c>/render plan steps
 /// alone resolve to provider parameters, plus one sanitized free-prose prompt. If a future change
 /// adds e.g. a numeric DurationSeconds/FrameCount property here, this test must fail.
 /// </summary>

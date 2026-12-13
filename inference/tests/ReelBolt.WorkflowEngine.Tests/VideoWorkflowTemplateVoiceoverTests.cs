@@ -12,7 +12,7 @@ namespace ReelBolt.WorkflowEngine.Tests;
 
 /// <summary>
 /// The <c>video-derush-edit-voiceover</c> template seeds two hand-authored JSON literals
-/// (<c>VoiceoverConfigJson</c>, <c>VideoCompileConfigJson</c>) whose step references have to line up
+/// (<c>VoiceoverConfigJson</c>, <c>PlanConfigJson</c>) whose step references have to line up
 /// with the step ORDER they sit at — exactly the class of bug the sibling
 /// <see cref="WorkflowTemplateCatalogConfigDeserializationTests"/> and
 /// <see cref="VideoWorkflowTemplateBrollTests"/> were written for: a field name or an off-by-one
@@ -32,7 +32,7 @@ public class VideoWorkflowTemplateVoiceoverTests
     private const string TemplateKey = "video-derush-edit-voiceover";
 
     /// <summary>
-    /// Mirrors <c>VideoCompileStepExecutor.ConfigJsonOptions</c> exactly: <see cref="JsonSerializerDefaults.Web"/>
+    /// Mirrors <c>RunTimelinePlanner.ConfigJsonOptions</c> exactly: <see cref="JsonSerializerDefaults.Web"/>
     /// (camelCase properties, case-insensitive) plus <see cref="JsonStringEnumConverter"/> (PascalCase
     /// enum member names). Those options are private to the executor, so they are mirrored here — the
     /// same approach the sibling template tests take.
@@ -44,7 +44,7 @@ public class VideoWorkflowTemplateVoiceoverTests
 
     private static WorkflowTemplateDefinition Template()
     {
-        WorkflowTemplateDefinition? template = WorkflowTemplateCatalog.BaseByKey(TemplateKey);
+        WorkflowTemplateDefinition? template = RecipeSteps.LegacyByKey(TemplateKey);
         template.Should().NotBeNull($"template '{TemplateKey}' must be registered in WorkflowTemplateCatalog");
         return template!;
     }
@@ -62,7 +62,7 @@ public class VideoWorkflowTemplateVoiceoverTests
         WorkflowTemplateDefinition template = Template();
 
         template.Key.Should().Be(TemplateKey);
-        template.Version.Should().Be(2);
+        template.Version.Should().Be(4);
         template.RequiresUserInput.Should().BeTrue("customer-facing templates ask for the brief at run time (finding 18/26)");
 
         // Opt-in, exactly like the other video-derush-edit-* templates: adding it must not change
@@ -85,8 +85,8 @@ public class VideoWorkflowTemplateVoiceoverTests
         template.Steps[0].StepType.Should().Be(StepType.VideoAnalyze);
 
         // 2 — the story editor's edit decision. This step is WHY the template has six steps rather
-        // than the plan's literal five: VideoCompileStepConfig.Decision is a required positional
-        // member and VideoCompileStepExecutor fails DECISION_UNRESOLVED without it, so a template
+        // than the plan's literal five: RunTimelineStepConfig.Decision is a required positional
+        // member and RunTimelinePlanner fails DECISION_UNRESOLVED without it, so a template
         // with no story editor cannot compile a video at all.
         template.Steps[1].AgentType.Should().Be(AgentType.VideoStoryEditor);
         template.Steps[1].StepType.Should().Be(StepType.Agent);
@@ -150,10 +150,10 @@ public class VideoWorkflowTemplateVoiceoverTests
     public void Voiceover_compile_step_config_resolves_the_decision_and_the_narration()
     {
         WorkflowTemplateStepDefinition step = Step(5);
-        step.VideoCompileConfigJson.Should().NotBeNullOrWhiteSpace();
+        step.PlanConfigJson.Should().NotBeNullOrWhiteSpace();
 
-        VideoCompileStepConfig? config = JsonSerializer.Deserialize<VideoCompileStepConfig>(
-            step.VideoCompileConfigJson!, CompileConfigJsonOptions);
+        RunTimelineStepConfig? config = JsonSerializer.Deserialize<RunTimelineStepConfig>(
+            step.PlanConfigJson!, CompileConfigJsonOptions);
 
         config.Should().NotBeNull();
         config!.Version.Should().Be(1);
@@ -168,7 +168,7 @@ public class VideoWorkflowTemplateVoiceoverTests
 
         // EnableVoiceover requires a re-encode, which is the config's default Mode — asserted rather
         // than assumed, because a stream-copy mode with narration enabled cannot mix anything.
-        config.Mode.Should().Be(VideoCompileMode.Reencode);
+        config.Mode.Should().Be(RunTimelineMode.Reencode);
 
         config.TransitionPolicy.Should().Be(VideoTransitionPolicy.Auto);
         config.ProgramFadeInMs.Should().Be(0, "a short social edit opens on picture, not black");
@@ -188,8 +188,8 @@ public class VideoWorkflowTemplateVoiceoverTests
         // LoopTargetStepOrder. Every CROSS-STEP reference inside a config is explicit: "Previous"
         // relative to the compile step (step 5) would resolve the voiceover step's output (step 4)
         // rather than the story editor's decision (step 2).
-        VideoCompileStepConfig compile = JsonSerializer.Deserialize<VideoCompileStepConfig>(
-            Step(5).VideoCompileConfigJson!, CompileConfigJsonOptions)!;
+        RunTimelineStepConfig compile = JsonSerializer.Deserialize<RunTimelineStepConfig>(
+            Step(5).PlanConfigJson!, CompileConfigJsonOptions)!;
         VoiceoverStepConfig voiceover = JsonSerializer.Deserialize<VoiceoverStepConfig>(
             Step(3).VoiceoverConfigJson!, VoiceoverStepConfig.JsonOptions)!;
 
@@ -214,8 +214,8 @@ public class VideoWorkflowTemplateVoiceoverTests
             Step(3).VoiceoverConfigJson!, VoiceoverStepConfig.JsonOptions)!;
         voiceover.Source.Kind.Should().Be(VoiceoverSourceKind.NarrationPlan);
 
-        VideoCompileStepConfig compile = JsonSerializer.Deserialize<VideoCompileStepConfig>(
-            Step(5).VideoCompileConfigJson!, CompileConfigJsonOptions)!;
+        RunTimelineStepConfig compile = JsonSerializer.Deserialize<RunTimelineStepConfig>(
+            Step(5).PlanConfigJson!, CompileConfigJsonOptions)!;
         compile.EnableVoiceover.Should().BeTrue("a dropped enableVoiceover key would read as the false default");
 
         VideoAnalyzeStepConfig analyze = JsonSerializer.Deserialize<VideoAnalyzeStepConfig>(
@@ -234,14 +234,14 @@ public class VideoWorkflowTemplateVoiceoverTests
         // The catalog edit was purely additive: appending one template must not have shifted,
         // reordered or rewired any template that was already there. Asserted against a real,
         // unmodified template rather than by re-reading the source file.
-        WorkflowTemplateDefinition existing = WorkflowTemplateCatalog.GetByKey("video-derush-edit-broll")!;
+        WorkflowTemplateDefinition existing = RecipeSteps.LegacyByKey("video-derush-edit-broll")!;
         existing.Steps.Should().HaveCount(8);
         existing.AutoCreateOnProject.Should().BeFalse();
         existing.Steps[1].AgentType.Should().Be(AgentType.VideoStoryEditor);
         existing.Steps[3].StepType.Should().Be(StepType.VideoGenerate);
 
-        VideoCompileStepConfig unchanged = JsonSerializer.Deserialize<VideoCompileStepConfig>(
-            existing.Steps[6].VideoCompileConfigJson!, CompileConfigJsonOptions)!;
+        RunTimelineStepConfig unchanged = JsonSerializer.Deserialize<RunTimelineStepConfig>(
+            existing.Steps[6].PlanConfigJson!, CompileConfigJsonOptions)!;
 
         // Still no voiceover wiring of any kind.
         unchanged.EnableVoiceover.Should().BeFalse();
@@ -349,10 +349,10 @@ public class VideoWorkflowTemplateVoiceoverTests
     /// <summary>
     /// A compile summary from a workflow with no narration. On this head that is what
     /// <c>video-derush-edit</c> and <c>video-derush-edit-graphics</c> produce:
-    /// <c>VideoCompileStepExecutor</c> only calls <c>ResolveVoiceoverAsync</c> inside
+    /// <c>RunTimelinePlanner</c> only calls <c>ResolveVoiceoverAsync</c> inside
     /// <c>if (config.EnableVoiceover)</c>, so with the flag at its default no <c>voiceover</c> node
     /// is emitted at all. Proven end to end (real executor, mocked ffmpeg) by
-    /// <c>VideoCompileStepExecutorVoiceoverFitTests.EnableVoiceover_false_emits_no_voiceover_node_and_an_argv_and_EDL_untouched_by_the_fit_facts</c>;
+    /// <c>RunTimelinePlannerVoiceoverFitTests.EnableVoiceover_false_emits_no_voiceover_node_and_an_argv_and_EDL_untouched_by_the_fit_facts</c>;
     /// this constant is the shape that test pins.
     /// </summary>
     private const string CompileSummaryWithoutVoiceoverNode =
@@ -372,14 +372,14 @@ public class VideoWorkflowTemplateVoiceoverTests
     [InlineData("video-derush-edit-graphics")]
     public void A_non_voiceover_video_template_configures_the_compile_step_without_narration(string templateKey)
     {
-        WorkflowTemplateDefinition template = WorkflowTemplateCatalog.GetByKey(templateKey)!;
+        WorkflowTemplateDefinition template = RecipeSteps.LegacyByKey(templateKey)!;
         template.Should().NotBeNull($"{templateKey} must be registered");
 
         int compileIndex = IndexOfStepType(template, StepType.VideoCompile);
-        VideoCompileStepConfig compile = JsonSerializer.Deserialize<VideoCompileStepConfig>(
-            template.Steps[compileIndex].VideoCompileConfigJson!, CompileConfigJsonOptions)!;
+        RunTimelineStepConfig compile = JsonSerializer.Deserialize<RunTimelineStepConfig>(
+            template.Steps[compileIndex].PlanConfigJson!, CompileConfigJsonOptions)!;
 
-        // This flag IS the guard `VideoCompileStepExecutor` branches on before it ever calls
+        // This flag IS the guard `RunTimelinePlanner` branches on before it ever calls
         // ResolveVoiceoverAsync — so false here is what makes "no `voiceover` node" a fact about the
         // run rather than a reading of the source.
         compile.EnableVoiceover.Should().BeFalse();
@@ -393,13 +393,13 @@ public class VideoWorkflowTemplateVoiceoverTests
     [Fact]
     public void The_main_promo_pipelines_review_loop_has_no_voiceover_node_in_its_prior_output()
     {
-        WorkflowTemplateDefinition promo = WorkflowTemplateCatalog.GetByKey("lean-context-promo")!;
+        WorkflowTemplateDefinition promo = RecipeSteps.LegacyByKey("lean-context-promo")!;
         promo.Should().NotBeNull();
 
         int reviewIndex = IndexOfStepType(promo, StepType.ReviewLoop);
 
         // The step the reviewer judges is the step immediately before it, and here that is an
-        // Author — not a VideoCompile step — so no `voiceover` node can ever appear in it.
+        // Author — not a render plan step — so no `voiceover` node can ever appear in it.
         promo.Steps[reviewIndex - 1].StepType.Should().Be(StepType.Agent);
         promo.Steps[reviewIndex - 1].AgentType.Should().Be(AgentType.AuthorAgent);
         promo.Steps.Should().NotContain(step => step.StepType == StepType.VideoCompile);

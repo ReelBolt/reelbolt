@@ -23,7 +23,7 @@ namespace ReelBolt.WorkflowEngine.Execution.StepExecutors;
 /// assembled: by then the analyze step's artifact AND the story editor's
 /// <see cref="VideoEditDecisionOutput"/> are both sitting in
 /// <see cref="StepExecutionContext.StepOutputHistory"/>. Without this, a placement the cut removes
-/// is only ever discovered POST-hoc, by <c>VideoCompileStepExecutor</c> silently dropping the
+/// is only ever discovered POST-hoc, by <c>RunTimelinePlanner</c> silently dropping the
 /// planned overlay with reason <c>cut_away</c> — a wasted overlay (and, when the planner rendered
 /// a Remotion asset for it, a wasted sandbox render).
 /// </para>
@@ -148,7 +148,7 @@ public sealed class MotionGraphicsPlacementAnnotator : IMotionGraphicsPlacementA
         catch (Exception ex)
         {
             // Soft-failure discipline, same as every graphics-specific failure in
-            // VideoCompileStepExecutor.ResolveGraphicsAsync: the planner still runs, just without
+            // RunTimelinePlanner.ResolveGraphicsAsync: the planner still runs, just without
             // the hint.
             _logger.LogWarning(
                 ex,
@@ -163,7 +163,7 @@ public sealed class MotionGraphicsPlacementAnnotator : IMotionGraphicsPlacementA
 
     // ---------------------------------------------------------------------
     // History resolution. Deliberately duck-typed rather than config-driven: unlike a
-    // VideoCompile step (which carries an explicit AnalysisStepOrder/Decision ExtractInputRef), an
+    // the render plan step (which carries an explicit AnalysisStepOrder/Decision ExtractInputRef), an
     // Agent step has no per-step config to point at its inputs, so the two inputs are recognized
     // by SHAPE — the analyze envelope by its view.placements array plus a non-null
     // ArtifactStorageKey, the decision by a non-empty "keep" array. A miss degrades to
@@ -174,7 +174,7 @@ public sealed class MotionGraphicsPlacementAnnotator : IMotionGraphicsPlacementA
     /// The latest prior step whose output is a <c>{view, meta}</c> envelope carrying a non-empty
     /// <c>view.placements</c> array AND an <see cref="StepOutputHistoryEntry.ArtifactStorageKey"/>.
     /// <c>LastOrDefault</c> (over a descending step order) for the same reason
-    /// <c>VideoCompileStepExecutor.ResolveAnalysisArtifactKeyAsync</c> uses it: a ReviewLoop
+    /// <c>RunTimelinePlanner.ResolveAnalysisArtifactKeyAsync</c> uses it: a ReviewLoop
     /// loop-back can leave a stale duplicate entry for the same StepOrder in history, and the
     /// freshest one must win.
     /// </summary>
@@ -205,7 +205,7 @@ public sealed class MotionGraphicsPlacementAnnotator : IMotionGraphicsPlacementA
     /// <summary>
     /// The latest prior step (excluding the analyze step itself) whose output contains a
     /// <see cref="VideoEditDecisionOutput"/> with at least one <c>Keep</c> span. Uses the same
-    /// <c>RobustJsonExtractor</c> hardening <c>VideoCompileStepExecutor.ResolveDecisionJson</c>
+    /// <c>RobustJsonExtractor</c> hardening <c>RunTimelinePlanner.ResolveDecisionJson</c>
     /// applies, since this is the same raw agent completion text (which may carry trailing prose,
     /// a markdown fence, or leaked tool-call-closing tokens around the JSON).
     /// </summary>
@@ -236,7 +236,7 @@ public sealed class MotionGraphicsPlacementAnnotator : IMotionGraphicsPlacementA
         {
             VideoEditDecisionOutput? decision = JsonSerializer.Deserialize<VideoEditDecisionOutput>(extracted, DecisionJsonOptions);
             // An explicit `"keep": null` overwrites the `= new()` initializer with a real null —
-            // the same System.Text.Json behavior VideoCompileStepExecutor guards against.
+            // the same System.Text.Json behavior RunTimelinePlanner guards against.
             if (decision?.Keep is not { Count: > 0 })
                 return null;
 
@@ -273,7 +273,7 @@ public sealed class MotionGraphicsPlacementAnnotator : IMotionGraphicsPlacementA
         if (root?["view"]?["placements"] is not JsonArray placementsArray || placementsArray.Count == 0)
             return null;
 
-        IReadOnlyList<VideoCompileStepExecutor.ResolvedSpan> keptSpans = ResolveKeptSpans(artifact, decision);
+        IReadOnlyList<ResolvedSpan> keptSpans = ResolveKeptSpans(artifact, decision);
         Dictionary<string, VideoAnalysisPlacement> byId = new(StringComparer.Ordinal);
         foreach (VideoAnalysisPlacement placement in artifact.Placements ?? [])
             byId[placement.Id] = placement;
@@ -296,7 +296,7 @@ public sealed class MotionGraphicsPlacementAnnotator : IMotionGraphicsPlacementA
     /// <summary>The offered placements whose window survives the cut (the same rule as <c>inEdit</c>).</summary>
     internal static IReadOnlySet<string> InEditIds(VideoAnalysisArtifact artifact, VideoEditDecisionOutput decision)
     {
-        IReadOnlyList<VideoCompileStepExecutor.ResolvedSpan> keptSpans = ResolveKeptSpans(artifact, decision);
+        IReadOnlyList<ResolvedSpan> keptSpans = ResolveKeptSpans(artifact, decision);
         return new HashSet<string>(
             (artifact.Placements ?? []).Where(p => IsInEdit(keptSpans, p)).Select(p => p.Id),
             StringComparer.Ordinal);
@@ -326,8 +326,8 @@ public sealed class MotionGraphicsPlacementAnnotator : IMotionGraphicsPlacementA
     ///
     /// <para>
     /// This is not a reimplementation of the intersection math — it calls the very function
-    /// <c>VideoCompileStepExecutor</c> itself uses to decide whether a planned overlay is dropped
-    /// with reason <c>cut_away</c> (<see cref="VideoCompileStepExecutor.MapSourceWindowToOutput"/>),
+    /// <c>RunTimelinePlanner</c> itself uses to decide whether a planned overlay is dropped
+    /// with reason <c>cut_away</c> (<see cref="RunTimelinePlanner.MapSourceWindowToOutput"/>),
     /// so the flag cannot disagree with the later drop decision about what "cut away" means —
     /// including its multi-source discipline, where a window is only ever tested against kept spans
     /// belonging to its OWN source clip.
@@ -340,7 +340,7 @@ public sealed class MotionGraphicsPlacementAnnotator : IMotionGraphicsPlacementA
     /// <list type="bullet">
     /// <item>The spans here are the raw resolved <c>[FromId.Start, ToId.End)</c> windows, without
     /// <c>PrePaddingMs</c>/<c>PostPaddingMs</c>, coalescing, or frame quantization — that
-    /// normalization lives on <see cref="VideoCompileStepConfig"/>, which belongs to a step that has
+    /// normalization lives on <see cref="RunTimelineStepConfig"/>, which belongs to a step that has
     /// not run yet and whose padding only ever WIDENS a kept span.</item>
     /// <item>The window tested is the placement's own offered window, not the model's eventual
     /// <c>Duration</c>-extended one. Both are anchored at the same <c>StartSec</c> and the extended
@@ -349,14 +349,14 @@ public sealed class MotionGraphicsPlacementAnnotator : IMotionGraphicsPlacementA
     /// </para>
     /// </summary>
     internal static bool IsInEdit(
-        IReadOnlyList<VideoCompileStepExecutor.ResolvedSpan> keptSpans, VideoAnalysisPlacement placement) =>
-        VideoCompileStepExecutor.MapSourceWindowToOutput(
+        IReadOnlyList<ResolvedSpan> keptSpans, VideoAnalysisPlacement placement) =>
+        RunTimelinePlanner.MapSourceWindowToOutput(
             keptSpans, placement.StartSec, placement.EndSec, placement.SourceIndex) is not null;
 
     /// <summary>
     /// Resolves the decision's <c>Keep</c> spans to source-timeline
-    /// <see cref="VideoCompileStepExecutor.ResolvedSpan"/>s using the SAME id-to-time index
-    /// <c>VideoCompileStepExecutor</c> builds (<c>BuildIdTimeIndex</c>) — so an id family that is
+    /// <see cref="ResolvedSpan"/>s using the SAME id-to-time index
+    /// <c>RunTimelinePlanner</c> builds (<c>BuildIdTimeIndex</c>) — so an id family that is
     /// deliberately not resolvable there (placements, music candidates, look groups, words) is not
     /// resolvable here either. Unknown ids, mixed-source spans, and non-positive spans are silently
     /// skipped rather than reported: this is a prompt hint, and compile remains the authority that
@@ -368,14 +368,14 @@ public sealed class MotionGraphicsPlacementAnnotator : IMotionGraphicsPlacementA
     /// <c>MapSourceWindowToOutput</c> reads only the <c>Snapped*</c> pair.
     /// </para>
     /// </summary>
-    internal static IReadOnlyList<VideoCompileStepExecutor.ResolvedSpan> ResolveKeptSpans(
+    internal static IReadOnlyList<ResolvedSpan> ResolveKeptSpans(
         VideoAnalysisArtifact artifact, VideoEditDecisionOutput decision)
     {
         Dictionary<string, (double Start, double End, int SourceIndex)> idTimes =
-            VideoCompileStepExecutor.BuildIdTimeIndex(artifact);
+            RunTimelinePlanner.BuildIdTimeIndex(artifact);
         HashSet<string> offered = new(artifact.OfferedIds, StringComparer.Ordinal);
 
-        List<VideoCompileStepExecutor.ResolvedSpan> spans = [];
+        List<ResolvedSpan> spans = [];
         foreach (VideoEditKeepSpan span in decision.Keep)
         {
             if (string.IsNullOrEmpty(span.FromId) || string.IsNullOrEmpty(span.ToId))
@@ -390,7 +390,7 @@ public sealed class MotionGraphicsPlacementAnnotator : IMotionGraphicsPlacementA
             if (to.End <= from.Start)
                 continue;
 
-            spans.Add(new VideoCompileStepExecutor.ResolvedSpan(
+            spans.Add(new ResolvedSpan(
                 from.Start, to.End, from.Start, to.End, StartFrame: 0, EndFrame: 0, from.SourceIndex));
         }
 

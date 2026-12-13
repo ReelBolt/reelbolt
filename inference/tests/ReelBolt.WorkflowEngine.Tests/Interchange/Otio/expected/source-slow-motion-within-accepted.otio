@@ -1,0 +1,237 @@
+{
+  "OTIO_SCHEMA": "Timeline.1",
+  "global_start_time": {
+    "OTIO_SCHEMA": "RationalTime.1",
+    "rate": 30,
+    "value": 0
+  },
+  "metadata": {
+    "reelbolt": {
+      "schemaVersion": 2,
+      "settings": {
+        "aspectPolicy": "fit",
+        "height": 1080,
+        "pixelAspect": {
+          "den": 1,
+          "num": 1
+        },
+        "rate": {
+          "den": 1,
+          "num": 30
+        },
+        "sampleRate": 48000,
+        "width": 1920
+      },
+      "v": 1
+    }
+  },
+  "name": "Seeded timeline",
+  "tracks": {
+    "OTIO_SCHEMA": "Stack.1",
+    "children": [
+      {
+        "OTIO_SCHEMA": "Track.1",
+        "children": [
+          {
+            "OTIO_SCHEMA": "Clip.1",
+            "effects": [
+              {
+                "OTIO_SCHEMA": "LinearTimeWarp.1",
+                "effect_name": "LinearTimeWarp",
+                "metadata": {},
+                "name": "LinearTimeWarp",
+                "time_scalar": 0.5
+              }
+            ],
+            "enabled": true,
+            "markers": [],
+            "media_reference": {
+              "OTIO_SCHEMA": "ExternalReference.1",
+              "available_range": {
+                "OTIO_SCHEMA": "TimeRange.1",
+                "duration": {
+                  "OTIO_SCHEMA": "RationalTime.1",
+                  "rate": 30,
+                  "value": 120
+                },
+                "start_time": {
+                  "OTIO_SCHEMA": "RationalTime.1",
+                  "rate": 30,
+                  "value": 0
+                }
+              },
+              "metadata": {
+                "reelbolt": {
+                  "v": 1
+                }
+              },
+              "name": "",
+              "target_url": "reelbolt://project-file/7d3c2b1a-0f9e-4d8c-b7a6-5f4e3d2c1b01"
+            },
+            "metadata": {
+              "reelbolt": {
+                "id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee01",
+                "provenance": null,
+                "v": 1
+              }
+            },
+            "name": "Clip 01",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 50
+              },
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 60
+              }
+            }
+          },
+          {
+            "OTIO_SCHEMA": "Clip.1",
+            "effects": [],
+            "enabled": true,
+            "markers": [],
+            "media_reference": {
+              "OTIO_SCHEMA": "ExternalReference.1",
+              "available_range": null,
+              "metadata": {
+                "reelbolt": {
+                  "v": 1
+                }
+              },
+              "name": "",
+              "target_url": "reelbolt://project-file/7d3c2b1a-0f9e-4d8c-b7a6-5f4e3d2c1b02"
+            },
+            "metadata": {
+              "reelbolt": {
+                "id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee02",
+                "provenance": null,
+                "v": 1
+              }
+            },
+            "name": "Clip 02",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 150
+              },
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 30
+              }
+            }
+          }
+        ],
+        "effects": [],
+        "enabled": true,
+        "kind": "Video",
+        "markers": [],
+        "metadata": {
+          "reelbolt": {
+            "height": 64,
+            "id": "11111111-2222-4333-8444-555555555501",
+            "v": 1
+          }
+        },
+        "name": "V1",
+        "source_range": null
+      },
+      {
+        "OTIO_SCHEMA": "Track.1",
+        "children": [
+          {
+            "OTIO_SCHEMA": "Clip.1",
+            "effects": [],
+            "enabled": true,
+            "markers": [],
+            "media_reference": {
+              "OTIO_SCHEMA": "ExternalReference.1",
+              "available_range": null,
+              "metadata": {
+                "reelbolt": {
+                  "v": 1
+                }
+              },
+              "name": "",
+              "target_url": "reelbolt://project-file/7d3c2b1a-0f9e-4d8c-b7a6-5f4e3d2c1b03"
+            },
+            "metadata": {
+              "reelbolt": {
+                "id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee03",
+                "provenance": null,
+                "v": 1
+              }
+            },
+            "name": "Clip 03",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 250
+              },
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 0
+              }
+            }
+          }
+        ],
+        "effects": [],
+        "enabled": true,
+        "kind": "Audio",
+        "markers": [],
+        "metadata": {
+          "reelbolt": {
+            "height": 64,
+            "id": "11111111-2222-4333-8444-555555555502",
+            "v": 1
+          }
+        },
+        "name": "A1",
+        "source_range": null
+      }
+    ],
+    "effects": [],
+    "enabled": true,
+    "markers": [
+      {
+        "OTIO_SCHEMA": "Marker.2",
+        "color": "GREEN",
+        "comment": "",
+        "marked_range": {
+          "OTIO_SCHEMA": "TimeRange.1",
+          "duration": {
+            "OTIO_SCHEMA": "RationalTime.1",
+            "rate": 30,
+            "value": 0
+          },
+          "start_time": {
+            "OTIO_SCHEMA": "RationalTime.1",
+            "rate": 30,
+            "value": 50
+          }
+        },
+        "metadata": {
+          "reelbolt": {
+            "id": "cccccccc-dddd-4eee-8fff-000000000001",
+            "kind": "marker",
+            "v": 1
+          }
+        },
+        "name": "Marker 1"
+      }
+    ],
+    "metadata": {},
+    "name": "tracks",
+    "source_range": null
+  }
+}

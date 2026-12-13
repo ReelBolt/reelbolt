@@ -40,7 +40,7 @@ var (
 	// "unsupported_op", "container_unavailable".
 	codeToken = regexp.MustCompile("^[a-z][a-z0-9_]{0,63}$")
 	// jobTypeToken is the protocol's job-type alphabet:
-	// "remotion.workspace-session", "video.compile", "video.analyze.extract".
+	// "remotion.workspace-session", "media.process", "video.analyze.extract".
 	jobTypeToken = regexp.MustCompile("^[a-z][a-z0-9._-]{0,63}$")
 	// symbolToken covers a Go type or a stack function name, which is a symbol
 	// from a namespace: "runtime.boundsError",

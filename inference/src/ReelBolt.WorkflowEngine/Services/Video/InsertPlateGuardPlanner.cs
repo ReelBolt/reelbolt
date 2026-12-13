@@ -168,6 +168,35 @@ internal static class InsertPlateGuardPlanner
         };
     }
 
+    /// <summary>
+    /// The id each resolved insert is kept and pinned under, in order: a content insert keeps its region id, and the n-th guard of a region
+    /// (1-based, in resolve order) is <c>{regionId}.guard{n}</c>, so a guard never takes its region's own insert's place.
+    /// </summary>
+    internal static IReadOnlyList<string> KeptIds(IReadOnlyList<ResolvedScreenInsert> inserts)
+    {
+        Dictionary<string, int> guardsByRegion = new(StringComparer.Ordinal);
+        List<string> ids = new(inserts.Count);
+        foreach (ResolvedScreenInsert insert in inserts)
+        {
+            if (insert.GuardFillColor is null)
+            {
+                ids.Add(insert.RegionId);
+                continue;
+            }
+
+            int n = guardsByRegion[insert.RegionId] = guardsByRegion.GetValueOrDefault(insert.RegionId) + 1;
+            ids.Add($"{insert.RegionId}.guard{n}");
+        }
+
+        return ids;
+    }
+
+    /// <summary>A guard's ffmpeg colour (<c>0xRRGGBB</c>) in the document's spelling (<c>#RRGGBB</c>), or null when it is not one.</summary>
+    internal static string? DocumentColour(string? guardFillColor) =>
+        guardFillColor is { Length: 8 } c && c.StartsWith("0x", StringComparison.OrdinalIgnoreCase) && c.Skip(2).All(Uri.IsHexDigit)
+            ? "#" + c[2..].ToUpperInvariant()
+            : null;
+
     /// <summary>The output window minus the applied insert's own window (which a guard must never paint over).</summary>
     private static IEnumerable<(double Start, double End)> Subtract(double start, double end, ResolvedScreenInsert? insert)
     {

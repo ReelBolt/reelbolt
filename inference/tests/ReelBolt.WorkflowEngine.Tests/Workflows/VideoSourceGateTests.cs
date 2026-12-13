@@ -108,6 +108,18 @@ public sealed class VideoSourceGateTests
     }
 
     [Fact]
+    public async Task A_timeline_range_source_is_refused_with_400_while_the_switch_is_off()
+    {
+        var f = new Fixture();
+        f.AddAnalyze(1, "{\"kind\":\"TimelineRange\",\"timelineId\":\"" + Guid.NewGuid() + "\"}");
+
+        (int status, string json) = Read((await f.RefuseAsync(RunStartPricing.SavedWorkflow))!);
+
+        status.Should().Be(400);
+        json.Should().Contain("TIMELINE_SOURCE_DISABLED");
+    }
+
+    [Fact]
     public async Task An_open_ProjectFile_slot_is_judged_on_the_briefs_video_files_at_Run_and_in_lint()
     {
         var f = new Fixture();

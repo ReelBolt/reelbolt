@@ -18,7 +18,7 @@ public sealed class MarketplaceSourceProfileTests
     }
 
     [Theory]
-    [InlineData(typeof(VideoCompileStepConfig))]
+    [InlineData(typeof(RunTimelineStepConfig))]
     [InlineData(typeof(VideoAnalyzeStepConfig))]
     public void Known_profiles_and_auto_are_kept(System.Type type)
     {
@@ -35,7 +35,7 @@ public sealed class MarketplaceSourceProfileTests
     public void Unknown_values_and_odd_keys_are_dropped_and_recorded()
     {
         string known = CameraProfiles.Ids[0];
-        (JsonObject config, WalkResult walk) = Walk(typeof(VideoCompileStepConfig),
+        (JsonObject config, WalkResult walk) = Walk(typeof(RunTimelineStepConfig),
             $"{{\"0\":\"{known}\",\"1\":\"not-a-camera\",\"-2\":\"auto\",\"x\":\"auto\",\"5000\":\"auto\",\"2\":\"11111111-2222-3333-4444-555555555555\",\"4\":7}}");
 
         config["sourceInputProfiles"]!.AsObject().Select(kv => kv.Key).Should().Equal("0");

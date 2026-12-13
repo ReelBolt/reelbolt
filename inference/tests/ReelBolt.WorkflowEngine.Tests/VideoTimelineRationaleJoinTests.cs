@@ -18,7 +18,7 @@ using Xunit;
 ///
 /// <para>
 /// The index join was only valid while the raw <c>Keep</c> list survived the executor's span
-/// pipeline 1:1, and it does not: <c>VideoCompileStepExecutor</c> coalesces adjacent spans, drops
+/// pipeline 1:1, and it does not: <c>RunTimelinePlanner</c> coalesces adjacent spans, drops
 /// spans shorter than <c>MinSegmentMs</c> and caps the list at <c>MaxSegments</c>. It also silently
 /// ran backwards through <c>decision.Keep.FirstOrDefault(non-empty reason)</c>, so a cut with no
 /// reason of its own inherited the FIRST reason anywhere in <c>Keep</c> — routinely another cut's.
@@ -50,7 +50,7 @@ public class VideoTimelineRationaleJoinTests
             EditRationale = "EDIT-LEVEL-RATIONALE",
         };
 
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             Span(4.0, 12.0, new[] { "s1", "s2" }),
         };
@@ -114,7 +114,7 @@ public class VideoTimelineRationaleJoinTests
             EditRationale = "EDIT-LEVEL-RATIONALE",
         };
 
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             // keep[0] + keep[1] coalesced; keep[2] dropped; keep[3] alone.
             Span(0.0, 9.0, new[] { "s0", "s1" }),
@@ -145,7 +145,7 @@ public class VideoTimelineRationaleJoinTests
             EditRationale = "EDIT-LEVEL-RATIONALE",
         };
 
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             Span(0.0, 5.0, Array.Empty<string>()),
             Span(10.0, 15.0, null!),
@@ -174,7 +174,7 @@ public class VideoTimelineRationaleJoinTests
             EditRationale = "EDIT-LEVEL-RATIONALE",
         };
 
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             Span(0.0, 5.0, new[] { "s0" }),
             Span(10.0, 15.0, new[] { "s-does-not-exist" }),
@@ -192,7 +192,7 @@ public class VideoTimelineRationaleJoinTests
     [Fact]
     public void Null_decision_with_null_origins_never_throws()
     {
-        var spans = new List<VideoCompileStepExecutor.ResolvedSpan>
+        var spans = new List<ResolvedSpan>
         {
             Span(0.0, 5.0, null),
             Span(10.0, 15.0, Array.Empty<string>()),
@@ -210,7 +210,7 @@ public class VideoTimelineRationaleJoinTests
     // Fixture helpers
     // ------------------------------------------------------------------
 
-    private static VideoCompileStepExecutor.ResolvedSpan Span(
+    private static ResolvedSpan Span(
         double startSec, double endSec, IReadOnlyList<string>? originKeepFromIds) =>
         new(
             RequestedStart: startSec,
@@ -223,7 +223,7 @@ public class VideoTimelineRationaleJoinTests
             OriginKeepFromIds: originKeepFromIds);
 
     private static TimelineManifest BuildManifest(
-        IReadOnlyList<VideoCompileStepExecutor.ResolvedSpan> spans,
+        IReadOnlyList<ResolvedSpan> spans,
         VideoEditDecisionOutput? decision)
     {
         var artifact = new VideoAnalysisArtifact(
@@ -236,7 +236,7 @@ public class VideoTimelineRationaleJoinTests
             OfferedIds: Array.Empty<string>(),
             Provenance: new VideoAnalysisProvenance(VideoTranscriptionMode.Off, false, false));
 
-        var seams = VideoCompileStepExecutor.BuildHardCutSeamsForFallback(spans.Count);
+        var seams = RunTimelinePlanner.BuildHardCutSeamsForFallback(spans.Count);
         OutputTimeline timeline = OutputTimeline.Build(spans, seams);
 
         return TimelineManifestBuilder.Build(

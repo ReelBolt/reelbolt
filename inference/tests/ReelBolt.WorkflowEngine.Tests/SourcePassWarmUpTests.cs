@@ -481,7 +481,7 @@ public class SourcePassWarmUpTests
             await fixture.Dispatcher.RunAsync(request with { AnalyzeForWorkflows = analyzeForWorkflows }, CancellationToken.None);
 
             MediaProbeResult probe = await new FfprobeMediaProbe(
-                fixture.Runner, Options.Create(options), NullLogger<FfprobeMediaProbe>.Instance).ProbeAsync(source, CancellationToken.None);
+                fixture.Runner, options, NullLogger<FfprobeMediaProbe>.Instance).ProbeAsync(source, CancellationToken.None);
             return (fixture.ReadRows(), fixture.Sink.Stages, probe);
         }
         finally
@@ -553,13 +553,13 @@ public class SourcePassWarmUpTests
         using MediaDerivativeDispatchFixture fixture = MediaDerivativeDispatchFixture.Create(directory, videoEditing: null, (runner, options) =>
         {
             IOptions<VideoEditingOptions> o = Options.Create(options);
-            FfmpegSilenceDetector silence = new(runner, o, NullLogger<FfmpegSilenceDetector>.Instance);
+            FfmpegSilenceDetector silence = new(runner, o.Value, NullLogger<FfmpegSilenceDetector>.Instance);
             return new SourcePassWarmUp(
                 silence,
-                new FfmpegShotDetector(runner, o, NullLogger<FfmpegShotDetector>.Instance),
-                new FfmpegFrameGridSampler(runner, o, NullLogger<FfmpegFrameGridSampler>.Instance),
+                new FfmpegShotDetector(runner, o.Value, NullLogger<FfmpegShotDetector>.Instance),
+                new FfmpegFrameGridSampler(runner, o.Value, NullLogger<FfmpegFrameGridSampler>.Instance),
                 cache, runner, o, NullLogger<SourcePassWarmUp>.Instance,
-                new VideoEventDetector(new FrameSignalSampler(o, NullLogger<FrameSignalSampler>.Instance), silence, o, NullLogger<VideoEventDetector>.Instance));
+                new VideoEventDetector(new FrameSignalSampler(o.Value, NullLogger<FrameSignalSampler>.Instance), silence, o.Value, NullLogger<VideoEventDetector>.Instance));
         });
         try
         {

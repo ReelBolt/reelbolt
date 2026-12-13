@@ -76,7 +76,7 @@ public sealed class TimelineRenderRegionEffectRealFfmpegTests : IDisposable
                 TrackKind.Video, "V1", null, 64, false, true, false, false, null, [Clip(asset, null)])]
         };
         TimelineAction action = new(TimelineActionKind.ApplyRegionEffect, TimelineLane.Effects, ["re0"],
-            new Dictionary<string, string> { ["effect"] = "blur" }, "", "", "VideoCompile", Guid.NewGuid());
+            new Dictionary<string, string> { ["effect"] = "blur" }, "", "", nameof(ReelBolt.Shared.Data.Models.StepType.VideoCompile), Guid.NewGuid());
         TimelineBatch batch = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, null, null, null, null,
             TimelineBatchMode.Replace, 0, 1, 1, 0, [action]);
         TimelineFoldResult folded = new TimelineFold(new TimelinePrimitives(), new CarryAnchors(asset, [carried])).Fold(seed, [batch]);
@@ -325,7 +325,7 @@ public sealed class TimelineRenderRegionEffectRealFfmpegTests : IDisposable
     }
 
     private static FfmpegVideoToolRunner RealRunner() =>
-        new(Options.Create(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 }),
+        new(new VideoEditingOptions { ScratchPath = Path.GetTempPath(), MaxConcurrentJobs = 2, CompileTimeoutSeconds = 120 },
             NullLogger<FfmpegVideoToolRunner>.Instance);
 
     private async Task<string> RenderOk(EditTimeline doc, Dictionary<AssetRef, LocalAsset> assets, Dictionary<SegmentationMaskRef, LocalSegmentationMask> masks)

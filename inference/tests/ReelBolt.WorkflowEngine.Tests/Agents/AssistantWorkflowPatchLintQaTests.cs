@@ -53,8 +53,8 @@ public class AssistantWorkflowPatchLintQaTests
             new(reviser.Id, 2, null, "Revise", StepType: "Revise"),
             new(vt.Id, 3, null, "Voice", StepType: "Voiceover", VoiceoverConfigJson: "{\"source\":{\"kind\":\"Inline\",\"lines\":[{\"text\":\"hi\",\"startSec\":0}]}}"),
             new(vt.Id, 4, null, "Analyze", StepType: "VideoAnalyze", VideoAnalyzeConfigJson: "{\"version\":1,\"source\":{\"kind\":\"StepOutput\",\"stepOrder\":2}}"),
-            new(vt.Id, 5, null, "Compile", StepType: "VideoCompile", VideoCompileConfigJson:
-                "{\"version\":1,\"keepWholeSources\":true,\"enableVoiceover\":true,\"voiceoverStepOrder\":3,\"voiceoverMode\":\"OverMusic\",\"analysisStepOrder\":4}"),
+            new(vt.Id, 5, null, "Compile", StepType: "ResolveRunTimeline", PlanConfigJson:
+                "{\"version\":1,\"shadowOnly\":true,\"shadowTimeline\":true,\"keepWholeSources\":true,\"enableVoiceover\":true,\"voiceoverStepOrder\":3,\"voiceoverMode\":\"OverMusic\",\"analysisStepOrder\":4}"),
         ];
         foreach (CreateWorkflowStepRequest step in steps)
             workflow.Steps.Add(seedDiff.BuildStep(workflow.Id, step));
@@ -109,7 +109,7 @@ public class AssistantWorkflowPatchLintQaTests
         }
 
         using InferenceApiDbContext check = On(connection);
-        check.WorkflowSteps.Single(x => x.WorkflowDefinitionId == workflow.Id && x.StepOrder == 5).VideoCompileConfigJson.Should().Contain("\"muteSourceAudio\":true");
+        check.WorkflowSteps.Single(x => x.WorkflowDefinitionId == workflow.Id && x.StepOrder == 5).PlanConfigJson.Should().Contain("\"muteSourceAudio\":true");
         check.AgentDefinitions.Count().Should().Be(3);
         RenameOfCompileRefused.Should().BeFalse("renaming the step that carries a pre-existing WL021 is unrelated to it");
     }

@@ -198,7 +198,7 @@ public sealed class ProfileEndToEndTests
     {
         WorkflowTemplateDefinition template = WorkflowTemplateCatalog.GetByKey("quick-win-promo")!;
 
-        template.Steps.Should().HaveCount(11);
+        template.Steps.Should().HaveCount(12);
         template.AutoCreateOnProject.Should().BeTrue();
         template.Steps.Should().NotContain(step => step.StepType == ReelBolt.Shared.Data.Models.StepType.DesignSystem);
     }

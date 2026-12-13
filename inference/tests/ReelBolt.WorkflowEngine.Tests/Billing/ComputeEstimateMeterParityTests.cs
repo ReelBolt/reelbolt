@@ -29,13 +29,13 @@ public sealed class ComputeEstimateMeterParityTests
     public static TheoryData<string, StepType, AgentType?> ComputeProfiles() => new()
     {
         { "seed", StepType.VideoAnalyze, null },
-        { "seed", StepType.VideoCompile, null },
+        { "seed", StepType.TimelineRender, null },
         { "seed", StepType.TimelineRender, null },
         { "seed", StepType.ThumbnailGenerate, null },
         { "seed", StepType.Agent, AgentType.AuthorAgent },
         { "seed", StepType.Revise, AgentType.CompositionReviser },
         { "pre-D9", StepType.VideoAnalyze, null },
-        { "pre-D9", StepType.VideoCompile, null },
+        { "pre-D9", StepType.TimelineRender, null },
         { "pre-D9", StepType.Agent, AgentType.AuthorAgent },
         { "pre-D9", StepType.Revise, AgentType.CompositionReviser }
     };
@@ -65,7 +65,7 @@ public sealed class ComputeEstimateMeterParityTests
     }
 
     /// <summary>
-    /// The diagnosis behind QA-8, pinned: measurements.md's VideoCompile median (16.1 credits for a 96.7 s
+    /// The diagnosis behind QA-8, pinned: measurements.md's the render plan median (16.1 credits for a 96.7 s
     /// encode) is the meter charging a 720p output on the compute cards seeded before c6355fda2, which a
     /// deployment keeps because the seeder adds compute cards only when it has none. The current seed charges
     /// the same encode 0.14-1.23 credits by tier, so the gap is in the reference cards, not in the estimator.

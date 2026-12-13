@@ -197,7 +197,7 @@ public class RobustJsonExtractorTests
         // Reproduced directly against this stack's vLLM endpoint under guided decoding
         // (response_format: json_schema): it emits one spurious leading brace and only one
         // matching close, so the balanced scan never sees depth return to 0. Left unhandled this
-        // surfaced as a VideoCompile step failing with "Decision input did not contain a
+        // surfaced as a render plan step failing with "Decision input did not contain a
         // recognizable JSON object" -- three steps and ~50 minutes of LLM work after the step
         // that actually produced it.
         string raw = "{{\n  \"keep\": [\"s0\", \"s2\"],\n  \"editRationale\": \"spacing\"\n}";

@@ -9,6 +9,7 @@ using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.DesignSystems;
 using ReelBolt.Shared.DesignSystems.Views;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.Shared.Workflows.RunTimeline;
 using ReelBolt.WorkflowEngine.Data;
 using ReelBolt.WorkflowEngine.Services.Storage;
 
@@ -20,8 +21,8 @@ namespace ReelBolt.WorkflowEngine.Services.DesignSystems;
 /// </summary>
 public sealed class DesignSystemRunState
 {
-    /// <summary>The options the VideoCompile config is deserialized with — the same web-cased, string-enum shape the executor uses.</summary>
-    private static readonly JsonSerializerOptions VideoCompileConfigJsonOptions = new(JsonSerializerDefaults.Web)
+    /// <summary>The options the render plan config is deserialized with — the same web-cased, string-enum shape the executor uses.</summary>
+    private static readonly JsonSerializerOptions RunTimelineConfigJsonOptions = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter() }
     };
@@ -91,14 +92,14 @@ public sealed class DesignSystemRunState
     /// <summary>
     /// The cache-key component for a step (consumed by P2-18): the first 16 hex chars of each
     /// rendered block, or <c>-</c> for a missing one, or null when the role consumes no block —
-    /// plus, for <see cref="StepType.VideoCompile"/> with brand overrides on, the derived-values
+    /// plus, for the render plan step with brand overrides on, the derived-values
     /// component <c>c={sha256(derived override string)[0..16]}</c> (SPEC 14.2). Either part may be
     /// absent; null means neither applies, so the key is exactly what it was before.
     /// </summary>
     public string? CacheKeyComponent(StepType stepType, AgentType? agentType, WorkflowStep? step = null)
     {
         string? blockComponent = BlockCacheComponent(stepType, agentType);
-        string? brandComponent = BrandOverrideCacheComponent(stepType, step);
+        string? brandComponent = BrandOverrideCacheComponent(step);
 
         if (blockComponent is null)
             return brandComponent;
@@ -125,20 +126,20 @@ public sealed class DesignSystemRunState
         return $"d={designHash}|p={productHash}";
     }
 
-    private string? BrandOverrideCacheComponent(StepType stepType, WorkflowStep? step)
+    private string? BrandOverrideCacheComponent(WorkflowStep? step)
     {
-        if (stepType != StepType.VideoCompile || step?.VideoCompileConfigJson is not { Length: > 0 } json)
+        if (step is null || !RenderPlanStep.Is(step) || step.PlanConfigJson is not { Length: > 0 } json)
             return null;
 
-        VideoCompileStepConfig? config = ParseVideoCompileConfig(json);
-        return config is null ? null : DeriveVideoCompileOverrides(config)?.CacheKeyComponent;
+        RunTimelineStepConfig? config = ParseRunTimelineConfig(json);
+        return config is null ? null : DeriveRenderOverrides(config)?.CacheKeyComponent;
     }
 
-    private static VideoCompileStepConfig? ParseVideoCompileConfig(string json)
+    private static RunTimelineStepConfig? ParseRunTimelineConfig(string json)
     {
         try
         {
-            return JsonSerializer.Deserialize<VideoCompileStepConfig>(json, VideoCompileConfigJsonOptions);
+            return JsonSerializer.Deserialize<RunTimelineStepConfig>(json, RunTimelineConfigJsonOptions);
         }
         catch (JsonException)
         {
@@ -147,12 +148,12 @@ public sealed class DesignSystemRunState
     }
 
     /// <summary>
-    /// The brand-derived overlay colour and caption font for a VideoCompile config (SPEC 14.2), or
+    /// The brand-derived overlay colour and caption font for a render plan config (SPEC 14.2), or
     /// null when the config opts into neither flag or the run's pin carries no design document. The
     /// returned record is what the executor applies and what the step-cache key's <c>c=</c>
     /// component hashes; it is a pure function of the config and <see cref="Profile"/>.
     /// </summary>
-    public VideoCompileBrandOverrides? DeriveVideoCompileOverrides(VideoCompileStepConfig config)
+    public RunTimelineBrandOverrides? DeriveRenderOverrides(RunTimelineStepConfig config)
     {
         if ((!config.DesignSystemColors && !config.DesignSystemFonts) || Profile.Design is not { } design)
             return null;
@@ -189,7 +190,7 @@ public sealed class DesignSystemRunState
         if (overlayFontColor is null && font is null && warnings.Count == 0)
             return null;
 
-        return new VideoCompileBrandOverrides(
+        return new RunTimelineBrandOverrides(
             overlayFontColor,
             overlayBoxColor,
             font,
@@ -198,7 +199,7 @@ public sealed class DesignSystemRunState
     }
 
     /// <summary>The config with the brand-derived overlay colours and caption font applied; the input when there are none.</summary>
-    public static VideoCompileStepConfig Apply(VideoCompileStepConfig config, VideoCompileBrandOverrides? brand) => brand is null
+    public static RunTimelineStepConfig Apply(RunTimelineStepConfig config, RunTimelineBrandOverrides? brand) => brand is null
         ? config
         : config with
         {
@@ -208,7 +209,7 @@ public sealed class DesignSystemRunState
         };
 
     private static string? BuildCacheKeyComponent(
-        VideoCompileStepConfig config,
+        RunTimelineStepConfig config,
         string? overlayFontColor,
         string? overlayBoxColor,
         CaptionFont? font)
@@ -362,8 +363,8 @@ public sealed class DesignSystemRunState
 /// <summary>One brand-override fallback the run recorded (SPEC 14.2): a stable code and a plain-language message.</summary>
 public sealed record BrandOverrideWarning(string Code, string Message);
 
-/// <summary>The brand-derived VideoCompile overrides (SPEC 14.2) and the step-cache component they hash to.</summary>
-public sealed record VideoCompileBrandOverrides(
+/// <summary>The brand-derived render plan overrides (SPEC 14.2) and the step-cache component they hash to.</summary>
+public sealed record RunTimelineBrandOverrides(
     string? OverlayFontColor,
     string? OverlayBoxColor,
     CaptionFont? Font,

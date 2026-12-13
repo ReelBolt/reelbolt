@@ -70,9 +70,9 @@ func TestOpenJobOpensTheRunOrTheDashboard(t *testing.T) {
 		Autostart:    &fakeAutostart{},
 		DashboardURL: "https://app.reelbolt.ai",
 	})
-	s.Ledger().ObserveJob(daemon.JobEvent{Kind: daemon.JobStarted, JobID: "j1", JobType: protocol.JobVideoCompile,
+	s.Ledger().ObserveJob(daemon.JobEvent{Kind: daemon.JobStarted, JobID: "j1", JobType: protocol.JobMediaProcess,
 		ProjectID: "p1", WorkflowID: "w1", ExecutionID: "e1"})
-	s.Ledger().ObserveJob(daemon.JobEvent{Kind: daemon.JobStarted, JobID: "j2", JobType: protocol.JobVideoCompile})
+	s.Ledger().ObserveJob(daemon.JobEvent{Kind: daemon.JobStarted, JobID: "j2", JobType: protocol.JobMediaProcess})
 	for _, id := range []string{"j1", "j2", "nobody"} {
 		if _, err := a.Do(ActionOpenJob, id); err != nil {
 			t.Fatalf("open-job %s: %v", id, err)

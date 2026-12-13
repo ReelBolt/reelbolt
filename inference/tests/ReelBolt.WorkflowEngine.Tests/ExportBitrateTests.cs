@@ -18,7 +18,7 @@ using Xunit;
 
 namespace ReelBolt.WorkflowEngine.Tests;
 
-/// <summary>Rate control on the delivery encode and on VideoCompile: argv, validation, estimate, save paths.</summary>
+/// <summary>Rate control on the delivery encode and on the render plan: argv, validation, estimate, save paths.</summary>
 public class ExportBitrateTests
 {
     private static readonly EditTimelineSettings Hd = new(1920, 1080, new Rational(30, 1), 48000, new Rational(1, 1), AspectPolicy.Fit, 0);
@@ -112,38 +112,38 @@ public class ExportBitrateTests
         TimelineRenderRateControl.Average.Should().Be(Enum.GetValues<TimelineRenderRateControl>().Last());
     }
 
-    // ── VideoCompile ─────────────────────────────────────────────────────────
+    // ── the render plan ─────────────────────────────────────────────────────────
 
     [Fact]
-    public void VideoCompile_without_rate_control_is_byte_identical()
+    public void RenderPlan_without_rate_control_is_byte_identical()
     {
         List<string> plain = [];
-        VideoCompileStepExecutor.AddOutputVideoArgs(plain, "libx264", 20, "veryfast");
+        RunTimelinePlanner.AddOutputVideoArgs(plain, "libx264", 20, "veryfast");
         plain.Should().Equal("-c:v", "libx264", "-crf", "20", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-color_range", "tv", "-movflags", "+faststart");
 
         List<string> quality = [];
-        VideoCompileStepExecutor.AddOutputVideoArgs(quality, "libx264", 20, "veryfast", rateControl: TimelineRenderRateControl.Quality);
+        RunTimelinePlanner.AddOutputVideoArgs(quality, "libx264", 20, "veryfast", rateControl: TimelineRenderRateControl.Quality);
         quality.Should().Equal(plain);
     }
 
     [Fact]
-    public void VideoCompile_capped_and_average_argv()
+    public void RenderPlan_capped_and_average_argv()
     {
         List<string> capped = [];
-        VideoCompileStepExecutor.AddOutputVideoArgs(capped, "libx264", 20, "veryfast", rateControl: TimelineRenderRateControl.Capped, videoBitrateKbps: 6000);
+        RunTimelinePlanner.AddOutputVideoArgs(capped, "libx264", 20, "veryfast", rateControl: TimelineRenderRateControl.Capped, videoBitrateKbps: 6000);
         capped.Should().Equal("-c:v", "libx264", "-crf", "20", "-maxrate", "6000k", "-bufsize", "12000k", "-preset", "veryfast",
             "-pix_fmt", "yuv420p", "-color_range", "tv", "-movflags", "+faststart");
 
         List<string> average = [];
-        VideoCompileStepExecutor.AddOutputVideoArgs(average, "libx265", 20, "fast", rateControl: TimelineRenderRateControl.Average, videoBitrateKbps: 2000);
+        RunTimelinePlanner.AddOutputVideoArgs(average, "libx265", 20, "fast", rateControl: TimelineRenderRateControl.Average, videoBitrateKbps: 2000);
         average.Should().Equal("-c:v", "libx265", "-b:v", "2000k", "-maxrate", "3000k", "-bufsize", "4000k", "-preset", "fast",
             "-pix_fmt", "yuv420p", "-color_range", "tv", "-tag:v", "hvc1", "-movflags", "+faststart");
     }
 
     [Fact]
-    public void VideoCompile_step_cache_key_is_unchanged_for_existing_configs()
+    public void RenderPlan_step_cache_key_is_unchanged_for_existing_configs()
     {
-        VideoCompileStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 1);
+        RunTimelineStepConfig config = new(1, new ExtractInputRef(ExtractInputSource.Previous), 1);
         string json = JsonSerializer.Serialize(config);
         json.Should().NotContain("RateControl").And.NotContain("VideoBitrateKbps");
         JsonSerializer.Serialize(config with { RateControl = TimelineRenderRateControl.Average, VideoBitrateKbps = 3000 }).Should().Contain("VideoBitrateKbps");
@@ -154,10 +154,10 @@ public class ExportBitrateTests
     [InlineData(TimelineRenderRateControl.Average, null, "VideoBitrateKbps is required when RateControl is Average.")]
     [InlineData(TimelineRenderRateControl.Capped, 50, "VideoBitrateKbps must be between 200 and 100000; got 50.")]
     [InlineData(null, 3000, "VideoBitrateKbps needs a RateControl of Capped or Average.")]
-    public void VideoCompile_rate_control_is_validated(TimelineRenderRateControl? rc, int? kbps, string expected)
+    public void RenderPlan_rate_control_is_validated(TimelineRenderRateControl? rc, int? kbps, string expected)
     {
-        new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1, RateControl: rc, VideoBitrateKbps: kbps).Validate().Should().Contain(expected);
-        new VideoCompileStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1).Validate().Should().NotContain(e => e.Contains("VideoBitrateKbps"));
+        new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1, RateControl: rc, VideoBitrateKbps: kbps).Validate().Should().Contain(expected);
+        new RunTimelineStepConfig(1, new ExtractInputRef(ExtractInputSource.Previous), 1).Validate().Should().NotContain(e => e.Contains("VideoBitrateKbps"));
     }
 
     // ── Save paths: a bad value is refused ───────────────────────────────────
@@ -185,9 +185,9 @@ public class ExportBitrateTests
     [InlineData("{\"source\":{\"kind\":\"Previous\"},\"rateControl\":\"Average\",\"videoBitrateKbps\":999999}", "VideoBitrateKbps must be between 200 and 100000")]
     [InlineData("{\"source\":{\"kind\":\"Previous\"},\"rateControl\":\"Average\"}", "VideoBitrateKbps is required when RateControl is Average.")]
     [InlineData("{\"source\":{\"kind\":\"Previous\"},\"videoBitrateKbps\":3000}", "VideoBitrateKbps needs a RateControl of Capped or Average.")]
-    public void The_workflow_save_validator_refuses_a_bad_rate_control_on_a_video_compile_step(string configJson, string expected)
+    public void The_workflow_save_validator_refuses_a_bad_rate_control_on_a_render_plan_step(string configJson, string expected)
     {
-        CreateWorkflowStepRequest request = new(Guid.NewGuid(), 3, null, null, StepType: "VideoCompile", VideoCompileConfigJson: configJson);
+        CreateWorkflowStepRequest request = new(Guid.NewGuid(), 3, null, null, StepType: "ResolveRunTimeline", PlanConfigJson: PlanConfig.With(configJson));
 
         StepConfigSaveValidator.ValidateStep(request).Should().Contain(e => e.Contains(expected));
     }
@@ -236,14 +236,11 @@ public class ExportBitrateTests
 
     // ── Measured bitrate (needs ffmpeg and ffprobe) ──────────────────────────
 
-    [Theory]
+    [FfmpegToolsTheory]
     [InlineData("libx264")]
     [InlineData("libx265")]
     public void A_real_encode_lands_near_the_average_target_and_under_the_cap(string encoder)
     {
-        // Silently skipped (reported as passed) when ffmpeg or ffprobe is not installed.
-        if (!OnPath("ffmpeg") || !OnPath("ffprobe")) return;
-
         string dir = Path.Combine(Path.GetTempPath(), "bitrate-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try

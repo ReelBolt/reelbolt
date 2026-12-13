@@ -84,12 +84,60 @@ type Capabilities struct {
 
 // Supports reports whether the runner advertised a job type.
 func (c Capabilities) Supports(jobType string) bool {
+	jobType = NormalizeJobType(jobType)
 	for _, jt := range c.JobTypes {
-		if jt == jobType {
+		if NormalizeJobType(jt) == jobType {
 			return true
 		}
 	}
 	return false
+}
+
+// AdvertisesLegacyMediaProcess reports whether the runner advertised the legacy
+// media job name and not the current one, which means it must be sent the
+// legacy name.
+func (c Capabilities) AdvertisesLegacyMediaProcess() bool {
+	legacy := false
+	for _, jt := range c.JobTypes {
+		if jt == JobMediaProcess {
+			return false
+		}
+		if jt == legacyJobMediaProcess {
+			legacy = true
+		}
+	}
+	return legacy
+}
+
+// ListedJobTypes returns the normalized job types plus the legacy media name
+// next to the current one, so a reader that only knows the legacy name still
+// sees the runner as able to run it.
+func (c Capabilities) ListedJobTypes() []string {
+	normalized := c.Normalized().JobTypes
+	listed := make([]string, 0, len(normalized)+1)
+	for _, jt := range normalized {
+		listed = append(listed, jt)
+		if jt == JobMediaProcess {
+			listed = append(listed, legacyJobMediaProcess)
+		}
+	}
+	return listed
+}
+
+// Normalized returns a copy whose job types carry current names only, without
+// duplicates.
+func (c Capabilities) Normalized() Capabilities {
+	seen := make(map[string]bool, len(c.JobTypes))
+	types := make([]string, 0, len(c.JobTypes))
+	for _, jt := range c.JobTypes {
+		jt = NormalizeJobType(jt)
+		if !seen[jt] {
+			seen[jt] = true
+			types = append(types, jt)
+		}
+	}
+	c.JobTypes = types
+	return c
 }
 
 // Validate applies the rules the specification states for capabilities.
@@ -296,8 +344,8 @@ type RemotionTemplate struct {
 	Version string `json:"version"`
 }
 
-// VideoCompileSpec is assign.spec for video.compile.
-type VideoCompileSpec struct {
+// MediaProcessSpec is assign.spec for media.process.
+type MediaProcessSpec struct {
 	ExecutionID string `json:"executionId"`
 	StepID      string `json:"stepId"`
 	Mode        string `json:"mode"` // Reencode | StreamCopy

@@ -7,109 +7,13 @@ using Microsoft.Extensions.Options;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Data.OutputSchemas;
 using ReelBolt.Shared.Workflows;
+using ReelBolt.WorkflowEngine.Data;
 using ReelBolt.WorkflowEngine.Execution;
+using ReelBolt.WorkflowEngine.Execution.Caching;
 using ReelBolt.WorkflowEngine.Execution.StepExecutors;
 using ReelBolt.WorkflowEngine.Services.Storage;
 
 namespace ReelBolt.WorkflowEngine.Services.Video;
-
-/// <summary>
-/// Resolves a compile's tracked screen-insert requests into render-ready
-/// <see cref="ResolvedScreenInsert"/> values and the step's <c>inserts</c> report node.
-/// </summary>
-/// <remarks>
-/// <b>Workspace lifetime.</b> Every <see cref="ResolvedScreenInsert"/> returned in
-/// <see cref="ScreenInsertResolution.Inserts"/> names local scratch files materialized in the
-/// <see cref="ScreenInsertResolutionRequest.Workspace"/> passed to <see cref="ResolveAsync"/>.
-/// Those paths are valid only while that workspace is alive: they are released with it, so the
-/// result must be rendered/consumed before the caller lets go of its <c>IMediaWorkspace</c>, and
-/// must never be stored, cached or carried past it. A caller that needs the content beyond that
-/// window must copy it out while the workspace is still open.
-/// </remarks>
-internal interface IScreenInsertResolver
-{
-    /// <summary>
-    /// Resolves every insert request in <paramref name="request"/> (plan, config and generated
-    /// content), applying the confidence floor, the insert cap, the output-timeline mapping,
-    /// corner/mesh geometry, silhouette matting and plate guards. Soft-failure only: an unusable
-    /// request is reported in <see cref="ScreenInsertResolution.Node"/> and never fails the caller.
-    /// The returned inserts are workspace-scoped — see <see cref="IScreenInsertResolver"/>.
-    /// </summary>
-    Task<ScreenInsertResolution> ResolveAsync(ScreenInsertResolutionRequest request, CancellationToken ct);
-}
-
-/// <summary>
-/// Everything one insert resolution needs. <see cref="Config"/> carries the insert requests
-/// (manual content), the surface mode and the limits/fit settings; <see cref="PlannedInserts"/>
-/// carries the agent plan's requests, already extracted from its JSON by the caller.
-/// </summary>
-internal sealed record ScreenInsertResolutionRequest(
-    VideoCompileStepConfig Config,
-    VideoAnalysisArtifact Artifact,
-    OutputTimeline Timeline,
-    IMediaWorkspace Workspace,
-    VideoAnalysisMedia CanonicalMedia,
-    Guid ProjectId,
-    Guid ExecutionId,
-    int StepOrder,
-    IReadOnlyList<StepOutputHistoryEntry> StepOutputHistory,
-    IReadOnlyList<ScreenInsert>? PlannedInserts,
-    string? PlanProblem,
-    ScreenInsertPlanOrigin PlanOrigin,
-    bool SourcesNormalizedToCanvas,
-    bool CoverFit = false,
-    IReadOnlyDictionary<int, CropFocus>? CropFocus = null,
-    IReadOnlyList<GeneratedScreenInsert>? GeneratedScreenContent = null,
-    Func<int, ReframeFitTimeline?>? FitTimeline = null,
-    Func<string, Task>? ReportProgress = null);
-
-/// <summary>
-/// The outcome of one resolution. The inserts are bound to the <c>IMediaWorkspace</c> supplied to
-/// <see cref="IScreenInsertResolver.ResolveAsync"/>: their local scratch paths live exactly as
-/// long as that workspace and are invalid once it is released.
-/// </summary>
-internal sealed class ScreenInsertResolution
-{
-    internal ScreenInsertResolution(IReadOnlyList<ResolvedScreenInsert> inserts, JsonObject node)
-    {
-        Inserts = inserts;
-        Node = node;
-    }
-
-    public IReadOnlyList<ResolvedScreenInsert> Inserts { get; }
-
-    public JsonObject Node { get; }
-}
-
-/// <summary>Where the agent plan's insert request came from: an ordinary plan or an accepted pin.</summary>
-internal enum ScreenInsertPlanOrigin
-{
-    Plan,
-    Pinned
-}
-
-/// <summary>The origin of one insert request, and the exact word the report node shows for it.</summary>
-internal enum ScreenInsertOrigin
-{
-    Plan,
-    Pinned,
-    Config,
-    Generated
-}
-
-internal static class ScreenInsertOriginWords
-{
-    internal static string Word(this ScreenInsertOrigin origin) => origin switch
-    {
-        ScreenInsertOrigin.Plan => "plan",
-        ScreenInsertOrigin.Pinned => "pinned",
-        ScreenInsertOrigin.Config => "config",
-        _ => "generated"
-    };
-}
-
-/// <summary>One generated ScreenContent clip offered to the resolver as an insert request.</summary>
-internal sealed record GeneratedScreenInsert(string RegionId, string StorageKey);
 
 /// <summary>
 /// The shared tracked-screen-insert resolver: deterministic geometry and validation for every
@@ -119,11 +23,15 @@ internal sealed record GeneratedScreenInsert(string RegionId, string StorageKey)
 /// </summary>
 internal sealed class ScreenInsertResolver : IScreenInsertResolver
 {
-    internal const double InsertDipMinSec = 0.08;
+    internal static string BuildInsertDipFilter(IReadOnlyList<(double Start, double End)> dips, InsertContentDipMode mode, int fpsNum, int fpsDen, double durationSec) => ScreenInsertGeometry.BuildInsertDipFilter(dips, mode, fpsNum, fpsDen, durationSec);
 
-    private static readonly Regex BlackDetectPattern = new(
-        @"black_start:\s*(?<start>[0-9.]+)\s+black_end:\s*(?<end>[0-9.]+)",
-        RegexOptions.Compiled);
+    internal const double InsertDipMinSec = ScreenInsertGeometry.InsertDipMinSec;
+
+    internal static List<(double Start, double End)> ParseBlackDetect(string? stderr) => ScreenInsertGeometry.ParseBlackDetect(stderr);
+
+    internal static VideoInsertQuadKeyframe QuadAt(VideoInsertRegionTrack track, double sourceSec) => ScreenInsertGeometry.QuadAt(track, sourceSec);
+
+    private static double Lerp(double a, double b, double u) => ScreenInsertGeometry.Lerp(a, b, u);
 
     private static bool? _perspectiveAvailableCache;
 
@@ -160,7 +68,7 @@ internal sealed class ScreenInsertResolver : IScreenInsertResolver
 
     public async Task<ScreenInsertResolution> ResolveAsync(ScreenInsertResolutionRequest request, CancellationToken ct)
     {
-        VideoCompileStepConfig config = request.Config;
+        RunTimelineStepConfig config = request.Config;
         VideoAnalysisArtifact artifact = request.Artifact;
         OutputTimeline timeline = request.Timeline;
         IMediaWorkspace workspace = request.Workspace;
@@ -261,7 +169,7 @@ internal sealed class ScreenInsertResolver : IScreenInsertResolver
         if (!await IsPerspectiveAvailableAsync(ct))
         {
             _logger.LogWarning(
-                "VideoCompile step {StepOrder}: perspective/alphamerge filters unavailable in this ffmpeg build; skipping all screen inserts.",
+                "Run timeline step {StepOrder}: perspective/alphamerge filters unavailable in this ffmpeg build; skipping all screen inserts.",
                 request.StepOrder);
             node["unavailable"] = true;
             node["reason"] = "The ffmpeg build in this container does not expose the perspective and alphamerge filters.";
@@ -324,18 +232,15 @@ internal sealed class ScreenInsertResolver : IScreenInsertResolver
                 : await ResolveInsertContentFileAsync(insert, expectedAssetKeyPrefix, ProjectFilesAsync);
             if (contentFile is { Id: var contentFileId } && contentFileId == Guid.Empty)
             {
-                contentFile = await RegisterInsertContentFileAsync(request.ProjectId, contentFile, ProjectFilesAsync, registeredContentFiles, ct);
+                (contentFile, string? contentDropReason) = await RegisterInsertContentFileAsync(request.ProjectId, contentFile, ProjectFilesAsync, registeredContentFiles, ct);
                 if (contentFile is null)
                 {
-                    dropped.Add(new DroppedInsert(insert.RegionId, "content_not_in_project"));
+                    dropped.Add(new DroppedInsert(insert.RegionId, contentDropReason ?? "content_not_in_project"));
                     continue;
                 }
             }
 
             ProjectWorkspaceFile? reportingFile = contentFile;
-            if (reportingFile is null && insert.Origin == ScreenInsertOrigin.Generated && insert.AssetKey is { Length: > 0 } generatedKey)
-                reportingFile = await RegisterGeneratedInsertFileAsync(
-                    request.ProjectId, generatedKey, ProjectFilesAsync, registeredContentFiles, ct);
 
             string? insertAssetKey;
             if (contentFile is not null)
@@ -384,7 +289,7 @@ internal sealed class ScreenInsertResolver : IScreenInsertResolver
                 if (!string.Equals(insertAssetKey, insert.AssetKey, StringComparison.Ordinal))
                 {
                     _logger.LogWarning(
-                        "VideoCompile step {StepOrder}: insert for region {RegionId} named a RenderedAssetStorageKey outside this execution's own outputFiles prefix ({Named}); re-anchoring to this execution's prefix and using {Repaired}.",
+                        "Run timeline step {StepOrder}: insert for region {RegionId} named a RenderedAssetStorageKey outside this execution's own outputFiles prefix ({Named}); re-anchoring to this execution's prefix and using {Repaired}.",
                         request.StepOrder, insert.RegionId, insert.AssetKey, insertAssetKey);
                 }
             }
@@ -447,7 +352,7 @@ internal sealed class ScreenInsertResolver : IScreenInsertResolver
             if (meshPlan is not null)
             {
                 _logger.LogInformation(
-                    "VideoCompile step {StepOrder}: insert region {RegionId} measured curved (curvature {Curvature:F4}); compositing with a {Rows}x{Cols} mesh warp.",
+                    "Run timeline step {StepOrder}: insert region {RegionId} measured curved (curvature {Curvature:F4}); compositing with a {Rows}x{Cols} mesh warp.",
                     request.StepOrder, insert.RegionId, track.MeanCurvature, meshPlan.Rows, meshPlan.Cols);
             }
 
@@ -455,6 +360,12 @@ internal sealed class ScreenInsertResolver : IScreenInsertResolver
                 $"Insert {insert.RegionId}: " +
                 (meshPlan is null ? "flat corner pin" : $"{meshPlan.Rows}x{meshPlan.Cols} mesh warp") +
                 (matte is null ? ", no silhouette matte" : $", silhouette matte (agreement {matte.Score:P0})"));
+
+            if (reportingFile is null && await IsQuarantinedKeyAsync(request.ProjectId, insertAssetKey, ct))
+            {
+                dropped.Add(new DroppedInsert(insert.RegionId, QuarantinedContentReason));
+                continue;
+            }
 
             string rawExtension = Path.GetExtension(insertAssetKey);
             string extension = RenderedAssetKeyPolicy.AllowedRenderedAssetExtensions.Contains(rawExtension) || RenderedAssetKeyPolicy.AllowedInsertImageExtensions.Contains(rawExtension)
@@ -475,7 +386,7 @@ internal sealed class ScreenInsertResolver : IScreenInsertResolver
             catch (Exception ex)
             {
                 _logger.LogWarning(ex,
-                    "VideoCompile step {StepOrder}: rendered asset for insert region {RegionId} could not be downloaded/probed; dropping this insert.",
+                    "Run timeline step {StepOrder}: rendered asset for insert region {RegionId} could not be downloaded/probed; dropping this insert.",
                     request.StepOrder, insert.RegionId);
                 dropped.Add(new DroppedInsert(insert.RegionId, "asset_download_or_probe_failed"));
                 continue;
@@ -490,7 +401,7 @@ internal sealed class ScreenInsertResolver : IScreenInsertResolver
             if (matte is not null)
             {
                 _logger.LogInformation(
-                    "VideoCompile step {StepOrder}: insert region {RegionId} matted to its own silhouette " +
+                    "Run timeline step {StepOrder}: insert region {RegionId} matted to its own silhouette " +
                     "(key #{R:X2}{G:X2}{B:X2}, similarity {Similarity:F3}, agreement {Score:F3}).",
                     request.StepOrder, insert.RegionId, matte.R, matte.G, matte.B, matte.Similarity, matte.Score);
             }
@@ -546,6 +457,17 @@ internal sealed class ScreenInsertResolver : IScreenInsertResolver
                 ? ComputeInsertPrescale(track, timeline, canonicalMedia, outputWindow.Value, effectiveOverscan, smearOverscan, fit)
                 : null;
 
+            if (reportingFile is null)
+            {
+                (reportingFile, string? renderDropReason) = await RegisterRenderedInsertFileAsync(
+                    request.ProjectId, insertAssetKey, ProjectFilesAsync, registeredContentFiles, ct);
+                if (reportingFile is null)
+                {
+                    dropped.Add(new DroppedInsert(insert.RegionId, renderDropReason ?? "content_not_in_project"));
+                    continue;
+                }
+            }
+
             resolved.Add(new ResolvedScreenInsert(
                 insert.RegionId, localAssetPath, outputWindow.Value.Start, outputWindow.Value.End,
                 keyframes, canonicalMedia.FpsNum > 0 ? canonicalMedia.FpsNum : 30, canonicalMedia.FpsDen > 0 ? canonicalMedia.FpsDen : 1,
@@ -586,7 +508,7 @@ internal sealed class ScreenInsertResolver : IScreenInsertResolver
         return new ScreenInsertResolution(resolved, finished);
     }
 
-    internal static (Guid FileId, InsertContentFit? Fit)? PickInsertContent(VideoCompileStepConfig config, VideoInsertRegionTrack region) =>
+    internal static (Guid FileId, InsertContentFit? Fit)? PickInsertContent(RunTimelineStepConfig config, VideoInsertRegionTrack region) =>
         InsertContentSelector.Pick(config, region) is { Ref.ProjectFileId: Guid id } c ? (id, c.Fit) : null;
 
     internal static bool IsInsertableMime(string? mime) =>
@@ -594,7 +516,7 @@ internal sealed class ScreenInsertResolver : IScreenInsertResolver
         (mime.StartsWith("video/", StringComparison.OrdinalIgnoreCase) ||
          mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase));
 
-    private async Task<ProjectWorkspaceFile?> RegisterInsertContentFileAsync(
+    private async Task<(ProjectWorkspaceFile? File, string? DropReason)> RegisterInsertContentFileAsync(
         Guid projectId,
         ProjectWorkspaceFile resolved,
         Func<Task<IReadOnlyList<ProjectWorkspaceFile>>> files,
@@ -602,17 +524,24 @@ internal sealed class ScreenInsertResolver : IScreenInsertResolver
         CancellationToken ct)
     {
         string key = resolved.StorageKey;
-        if (!key.StartsWith($"projects/{projectId}/", StringComparison.Ordinal) || key.Contains("..", StringComparison.Ordinal)) return null;
-        if (registered.TryGetValue(key, out ProjectWorkspaceFile? known)) return known;
+        if (!key.StartsWith($"projects/{projectId}/", StringComparison.Ordinal) || key.Contains("..", StringComparison.Ordinal)) return (null, null);
+        if (registered.TryGetValue(key, out ProjectWorkspaceFile? known)) return (known, null);
         ProjectWorkspaceFile? existing = (await files()).FirstOrDefault(f => string.Equals(f.StorageKey, key, StringComparison.Ordinal));
+        if (existing is null && await IsQuarantinedKeyAsync(projectId, key, ct))
+            return (null, QuarantinedContentReason);
         ProjectWorkspaceFile file = existing ?? await _projectFiles.RegisterStoredObjectAsync(
             projectId, key, resolved.OriginalFileName, resolved.MimeType, resolved.SizeBytes,
             SummaryStatus.Done, FileIndexingStatus.NotIndexed, ct, category: resolved.Category);
         registered[key] = file;
-        return file;
+        return (file, null);
     }
 
-    private async Task<ProjectWorkspaceFile?> RegisterGeneratedInsertFileAsync(
+    internal const string QuarantinedContentReason = "content_quarantined";
+
+    private Task<bool> IsQuarantinedKeyAsync(Guid projectId, string storageKey, CancellationToken ct) =>
+        ProjectQuarantineState.IsKeyQuarantinedFailClosedAsync(_scopeFactory, projectId, storageKey, ct);
+
+    private async Task<(ProjectWorkspaceFile? File, string? DropReason)> RegisterRenderedInsertFileAsync(
         Guid projectId,
         string storageKey,
         Func<Task<IReadOnlyList<ProjectWorkspaceFile>>> files,
@@ -627,6 +556,9 @@ internal sealed class ScreenInsertResolver : IScreenInsertResolver
 
     private static string InsertMimeOf(string storageKey) => Path.GetExtension(storageKey).ToLowerInvariant() switch
     {
+        ".png" => "image/png",
+        ".jpg" or ".jpeg" => "image/jpeg",
+        ".webp" => "image/webp",
         ".mov" => "video/quicktime",
         ".webm" => "video/webm",
         ".mkv" => "video/x-matroska",
@@ -653,7 +585,7 @@ internal sealed class ScreenInsertResolver : IScreenInsertResolver
         return (await files()).FirstOrDefault(f => string.Equals(f.StorageKey, named, StringComparison.Ordinal));
     }
 
-    internal static IReadOnlyList<double> ReframeBreakpointsFor(VideoCompileStepConfig config, int sourceIndex)
+    internal static IReadOnlyList<double> ReframeBreakpointsFor(RunTimelineStepConfig config, int sourceIndex)
     {
         if (config.Reframes is not { Count: > 0 } reframes)
             return [];
@@ -902,84 +834,8 @@ internal sealed class ScreenInsertResolver : IScreenInsertResolver
         return deduped;
     }
 
-    internal static VideoInsertQuadKeyframe QuadAt(VideoInsertRegionTrack track, double sourceSec)
-    {
-        IReadOnlyList<VideoInsertQuadKeyframe> keys = track.Keyframes;
-        if (sourceSec <= keys[0].TimeSec)
-            return keys[0] with { TimeSec = sourceSec };
-        if (sourceSec >= keys[^1].TimeSec)
-            return keys[^1] with { TimeSec = sourceSec };
-
-        for (int i = 0; i < keys.Count - 1; i++)
-        {
-            VideoInsertQuadKeyframe a = keys[i], b = keys[i + 1];
-            if (sourceSec < a.TimeSec || sourceSec > b.TimeSec)
-                continue;
-
-            double span = b.TimeSec - a.TimeSec;
-            double u = span <= 0 ? 0 : (sourceSec - a.TimeSec) / span;
-            return new VideoInsertQuadKeyframe(
-                sourceSec,
-                Lerp(a.X0, b.X0, u), Lerp(a.Y0, b.Y0, u),
-                Lerp(a.X1, b.X1, u), Lerp(a.Y1, b.Y1, u),
-                Lerp(a.X2, b.X2, u), Lerp(a.Y2, b.Y2, u),
-                Lerp(a.X3, b.X3, u), Lerp(a.Y3, b.Y3, u),
-                a.Bows is { } ab && b.Bows is { } bb
-                    ? new VideoInsertEdgeBows(
-                        Lerp(ab.TopBow, bb.TopBow, u), Lerp(ab.TopSkew, bb.TopSkew, u),
-                        Lerp(ab.RightBow, bb.RightBow, u), Lerp(ab.RightSkew, bb.RightSkew, u),
-                        Lerp(ab.BottomBow, bb.BottomBow, u), Lerp(ab.BottomSkew, bb.BottomSkew, u),
-                        Lerp(ab.LeftBow, bb.LeftBow, u), Lerp(ab.LeftSkew, bb.LeftSkew, u))
-                    : null,
-                a.SurfaceCorners is { } aq && b.SurfaceCorners is { } bq
-                    ? new VideoInsertSurfaceQuad(
-                        Lerp(aq.X0, bq.X0, u), Lerp(aq.Y0, bq.Y0, u),
-                        Lerp(aq.X1, bq.X1, u), Lerp(aq.Y1, bq.Y1, u),
-                        Lerp(aq.X2, bq.X2, u), Lerp(aq.Y2, bq.Y2, u),
-                        Lerp(aq.X3, bq.X3, u), Lerp(aq.Y3, bq.Y3, u))
-                    : null);
-        }
-
-        return keys[^1] with { TimeSec = sourceSec };
-    }
-
-    private static double Lerp(double a, double b, double u) => a + (b - a) * u;
-
     internal static double TrackEndHoldSec(VideoAnalysisMedia canvas) =>
         2.0 * (canvas.FpsDen > 0 ? canvas.FpsDen : 1) / (canvas.FpsNum > 0 ? canvas.FpsNum : 30);
-
-    internal static List<(double Start, double End)> ParseBlackDetect(string? stderr)
-    {
-        var intervals = new List<(double Start, double End)>();
-        foreach (Match m in BlackDetectPattern.Matches(stderr ?? string.Empty))
-        {
-            if (double.TryParse(m.Groups["start"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double s) &&
-                double.TryParse(m.Groups["end"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double e) &&
-                e > s)
-            {
-                intervals.Add((s, e));
-            }
-        }
-
-        return intervals;
-    }
-
-    internal static string BuildInsertDipFilter(
-        IReadOnlyList<(double Start, double End)> dips, InsertContentDipMode mode, int fpsNum, int fpsDen, double durationSec)
-    {
-        string terms = string.Join("+", dips.Select(d =>
-            $"between(t,{FfmpegArgvFormat.Number(Math.Round(d.Start, 3))},{FfmpegArgvFormat.Number(Math.Round(d.End, 3))})"));
-        string select = $"select='not({terms})'";
-        if (mode == InsertContentDipMode.Cut)
-            return (durationSec > 0 && VfrNormalize.Rate(fpsNum, fpsDen) is { } cutRate ? VfrNormalize.Head(cutRate, durationSec) : "")
-                + $"{select},setpts=N/FRAME_RATE/TB";
-
-        string filter = $"{select},fps=fps={fpsNum}/{fpsDen}:start_time=0";
-        (double lastStart, double lastEnd) = dips.MaxBy(d => d.End);
-        if (durationSec > 0 && lastEnd >= durationSec - 0.05)
-            filter += $",tpad=stop_mode=clone:stop_duration={FfmpegArgvFormat.Number(Math.Round(durationSec - lastStart, 3))}";
-        return filter;
-    }
 
     private async Task<(string Path, JsonObject? Node)> BridgeInsertContentDipsAsync(
         IMediaWorkspace workspace, string localPath, MediaProbeResult probe, InsertContentDipMode mode, CancellationToken ct)
@@ -1032,7 +888,7 @@ internal sealed class ScreenInsertResolver : IScreenInsertResolver
             if (!bridge.Succeeded)
             {
                 _logger.LogWarning(
-                    "VideoCompile: bridging dips in insert content failed (exitCode={ExitCode}); compositing the content unchanged.",
+                    "Run timeline: bridging dips in insert content failed (exitCode={ExitCode}); compositing the content unchanged.",
                     bridge.ExitCode);
                 node["applied"] = false;
                 node["reason"] = "bridge_failed";
@@ -1048,7 +904,7 @@ internal sealed class ScreenInsertResolver : IScreenInsertResolver
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "VideoCompile: dip detection on insert content failed; compositing the content unchanged.");
+            _logger.LogWarning(ex, "Run timeline: dip detection on insert content failed; compositing the content unchanged.");
             return (localPath, null);
         }
     }
@@ -1078,7 +934,7 @@ internal sealed class ScreenInsertResolver : IScreenInsertResolver
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "VideoCompile: perspective/alphamerge availability probe failed; treating as unavailable.");
+                _logger.LogWarning(ex, "Run timeline: perspective/alphamerge availability probe failed; treating as unavailable.");
                 _perspectiveAvailableCache = false;
             }
 

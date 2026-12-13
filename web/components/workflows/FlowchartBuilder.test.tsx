@@ -83,8 +83,8 @@ vi.mock('./nodes/ExtractNode', () => ({
 vi.mock('./nodes/VideoAnalyzeNode', () => ({
   VideoAnalyzeNode: () => null,
 }));
-vi.mock('./nodes/VideoCompileNode', () => ({
-  VideoCompileNode: () => null,
+vi.mock('./nodes/RetiredStepNode', () => ({
+  RetiredStepNode: () => null,
 }));
 vi.mock('./nodes/RoomNode', () => ({
   RoomNode: () => null,
@@ -154,7 +154,6 @@ describe('FlowchartBuilder', () => {
     parallelAgentIds: [],
     extractConfig: null,
     videoAnalyzeConfig: null,
-    videoCompileConfig: null,
     thumbnailGenerateConfig: null,
     voiceoverConfig: null,
     videoGenerateConfig: null,

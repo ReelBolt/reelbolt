@@ -460,13 +460,14 @@ public class EditorP7BackendTests
     {
         InsertClip insert = Insert(new Keyframed<QuadCorners>(Quad(0.1, 0.1, 0.9, 0.2, 0.8, 0.9, 0.2, 0.8)));
         string graph = Graph(Build(Doc(null, VideoTrack("1", insert))));
-        graph.Should().Contain("scale=320:180,setsar=1,format=rgba,drawbox=x=0:y=0:w=iw:h=ih:t=1:color=black@0:replace=1,perspective=x0=32:y0=18:x1=288:y1=36:x2=64:y2=144:x3=256:y3=162:sense=destination[l0]");
+        graph.Should().Contain("scale=320:180,setsar=1,format=rgba,drawbox=x=0:y=0:w=iw:h=ih:t=1:color=black@0:replace=1,perspective=x0=32:y0=18:x1=288:y1=36:x2=64:y2=144:x3=256:y3=162:sense=destination[im0w]");
+        graph.Should().Contain("[im0w]split=2[im0wc][im0wp];[im0wp]alphaextract[im0wm];[im0wc][im0wm]alphamerge[l0]");
         graph.Should().Contain("tpad=stop=-1:stop_mode=clone");
         graph.Should().Contain("[base][l0]overlay=eof_action=pass[v0]");
 
         // The same quad in canvas pixels reads as the same warp.
         string pixels = Graph(Build(Doc(null, VideoTrack("1", Insert(new Keyframed<QuadCorners>(Quad(32, 18, 288, 36, 256, 162, 64, 144)))))));
-        pixels.Should().Contain("perspective=x0=32:y0=18:x1=288:y1=36:x2=64:y2=144:x3=256:y3=162:sense=destination[l0]");
+        pixels.Should().Contain("perspective=x0=32:y0=18:x1=288:y1=36:x2=64:y2=144:x3=256:y3=162:sense=destination[im0w]");
     }
 
     [Fact]
@@ -478,7 +479,8 @@ public class EditorP7BackendTests
         string graph = Graph(Build(Doc(null, VideoTrack("1", insert))));
         graph.Should().Contain("perspective=x0=");
         graph.Should().Contain("((in-1)/(30/1))");
-        graph.Should().Contain("sense=destination:eval=frame[l0]");
+        graph.Should().Contain("sense=destination:eval=frame[im0w]");
+        graph.Should().Contain("[im0w]split=2[im0wc][im0wp];[im0wp]alphaextract[im0wm];[im0wc][im0wm]alphamerge[l0]");
     }
 
     [Fact]
@@ -506,7 +508,7 @@ public class EditorP7BackendTests
         graph.Should().Contain("format=rgb24,split=3[imt0ba][imt0bk][imt0bd]").And.Contain("colorkey=0x00FF00:0.2");
         graph.IndexOf("perspective", StringComparison.Ordinal).Should().BeLessThan(graph.IndexOf("colorkey", StringComparison.Ordinal));
         graph.Should().Contain("alphaextract,split=2[imt0fp][imt0fa]").And.Contain("[imt0fa][imt0ma]blend=all_mode=multiply[imt0mm]").And.Contain("alphamerge[imt0lm]");
-        graph.Should().Contain("[imt0fp]").And.Contain("[imt0ds", "VideoCompile despills every matted insert, even at Spill 0");
+        graph.Should().Contain("[imt0fp]").And.Contain("[imt0ds", "the render plan despills every matted insert, even at Spill 0");
         string spill = Graph(Build(Doc(null, VideoTrack("1", new InsertClip(keyed.Id, keyed.Name, 0, 30, AssetA, quad, true, null, new ChromaKeyer("#00FF00", 0.2, 0, 0.5))))));
         spill.Should().Contain("[imt0fp]").And.Contain("[imt0ds").And.Contain("blend=all_mode=darken");
         RegionRecipeHasher.Hash(SegmentPlanner.Plan(Doc(null, VideoTrack("1", keyed)), null).Regions[0], Target(), Assets, "f")
@@ -552,7 +554,8 @@ public class EditorP7BackendTests
         InsertClip plain = Insert(new Keyframed<QuadCorners>(Quad(0.1, 0.1, 0.9, 0.1, 0.9, 0.9, 0.1, 0.9)));
         string graph = Graph(Build(Doc(null, VideoTrack("1", plain))));
         graph.Should().NotContain("[im0s");
-        graph.Should().NotContain("alphamerge");
+        System.Text.RegularExpressions.Regex.Matches(graph, "alphamerge").Count.Should().Be(1, "the only alphamerge is the content mask of the one warped quad");
+        graph.Should().Contain("[im0w]split=2[im0wc][im0wp];[im0wp]alphaextract[im0wm];[im0wc][im0wm]alphamerge[l0]");
         flat.Surface!.Kind.Should().Be("mesh");
     }
 
