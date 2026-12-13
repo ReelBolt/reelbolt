@@ -17,7 +17,7 @@ sudo apt install ./reelbolt-runner_<version>_amd64.deb
 reelbolt-runner pair
 ```
 
-The package installs the Runner under `/opt/reelbolt/runner`. Your package manager owns these files. To update, download the newer `.deb` and run the same `apt install` command again.
+The package installs the Runner under `/opt/reelbolt/runner`. Your package manager owns these files. The Runner does not update itself: to update, download the newer `.deb` and run the same `apt install` command again.
 
 ## tar.gz archive
 

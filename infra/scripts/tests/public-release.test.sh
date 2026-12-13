@@ -88,7 +88,7 @@ done
 [ -z "${notes_flags_missing:-}" ] && check "all notes carry the exact identity, issuer, repository and push trigger flags" ok || check "all notes carry the exact identity, issuer, repository and push trigger flags" no
 
 notes="$(bash "$scripts/release-tools.sh" notes runner runner/v1.2.3 runner-github-release.yml)"
-if grep -q 'UNSIGNED' <<<"$notes" && grep -q 'SmartScreen' <<<"$notes" && grep -q 'no macOS runner or engine' <<<"$notes" \
+if grep -q 'UNSIGNED' <<<"$notes" && grep -q 'SmartScreen' <<<"$notes" && grep -q 'no macOS runner or engine' <<<"$notes" && grep -q 'does not update itself' <<<"$notes" \
   && grep -q 'sha256sum -c' <<<"$notes" && grep -q 'cosign verify-blob' <<<"$notes" && grep -q 'SHA256SUMS.sigstore.bundle' <<<"$notes"; then
   check "release notes state unsigned Windows, no macOS and both verification commands" ok
 else
@@ -138,6 +138,51 @@ done
 grep -q -- "--certificate-identity '" "$scripts/release-tools.sh" \
   && check "notes use an exact certificate identity" ok || check "notes use an exact certificate identity" no
 
+step_script() {
+  awk -v id="$2" '
+    $0 ~ "^ +id: " id "$" { found = 1; next }
+    found && /^ +run: \|$/ { match($0, /^ +/); indent = RLENGTH + 2; inside = 1; next }
+    inside && NF && match($0, /^ */) && RLENGTH < indent { exit }
+    inside { print substr($0, indent + 1) }
+  ' "$1"
+}
+
+outputs_are_well_formed() {
+  awk '
+    delimiter != "" { if ($0 == delimiter) delimiter = ""; next }
+    /^[A-Za-z_][A-Za-z0-9_-]*<<./ { delimiter = substr($0, index($0, "<<") + 2); next }
+    !/^[A-Za-z_][A-Za-z0-9_-]*=/ { bad = 1 }
+    END { exit (bad || delimiter != "" || NR == 0) ? 1 : 0 }
+  ' "$1"
+}
+
+step_script "$here/../../../.github/workflows/runner-github-release.yml" stamp >"$root/stamp.sh"
+: >"$root/github-output"
+(cd "$here/../../../runner" && env -u CURRENT_KEY -u NEXT_KEY -u MLDSA_KEY VERSION=1.2.3 GITHUB_OUTPUT="$root/github-output" bash -e "$root/stamp.sh") >"$root/out" 2>&1
+rc=$?
+if [ "$rc" -eq 0 ] && outputs_are_well_formed "$root/github-output" && grep -qx 'has_key=false' "$root/github-output" \
+  && grep -q '^ldflags=-X main.Version=1.2.3' "$root/github-output" && grep -q 'must not be published' "$root/out"; then
+  check "the runner stamp step without a release key writes only workflow outputs and keeps the warning in the log" ok
+else
+  cat "$root/out" "$root/github-output"
+  check "the runner stamp step without a release key writes only workflow outputs and keeps the warning in the log" no
+fi
+
+linux_tags="$(awk '/^  [a-z-]+:$/ { job=$1 } job == "build-linux:" && /^ +TAGS: / { print $2 }' "$here/../../../.github/workflows/runner-github-release.yml")"
+linux_ldflags="$(sed -n 's/^ldflags=//p' "$root/github-output")"
+rc=1
+if [ "$linux_tags" = release ]; then
+  (cd "$here/../../../runner" && go build -tags "$linux_tags" -ldflags "$linux_ldflags" -o "$root/reelbolt-runner" ./cmd/reelbolt-runner) >"$root/out" 2>&1 \
+    && env HOME="$root/home" XDG_CONFIG_HOME="$root/home" REELBOLT_UPDATE_TRUST_KEY="dev:$(printf 'ab%.0s' {1..32})" "$root/reelbolt-runner" update --check >"$root/out" 2>&1
+  grep -q 'no release public key' "$root/out" && env HOME="$root/home" "$root/reelbolt-runner" version | grep -q '1\.2\.3' && rc=0
+fi
+if [ "$rc" -eq 0 ]; then
+  check "build-linux builds with the release tag, and that build ignores a development update key" ok
+else
+  cat "$root/out"
+  check "build-linux builds with the release tag, and that build ignores a development update key" no
+fi
+
 elf="$(command -v ls)"
 build_tree() {
   local dir="$1"
@@ -152,7 +197,8 @@ old="$root/old"
 build_tree "$old/DEB"
 mkdir -p "$old/DEB/DEBIAN"
 printf 'Package: reelbolt-runner\nVersion: 1.0.0\nArchitecture: amd64\nMaintainer: t <t@t>\nDescription: fake\n' > "$old/DEB/DEBIAN/control"
-dpkg-deb --root-owner-group -b "$old/DEB" "$root/runner.deb" >/dev/null
+printf '\n' > "$old/DEB/DEBIAN/conffiles"
+dpkg-deb --nocheck --root-owner-group -b "$old/DEB" "$root/runner.deb" >/dev/null 2>&1
 
 bash "$scripts/verify-runner-linux-artifact.sh" "$root/runner.deb" >"$root/out" 2>&1
 if [ "$?" -ne 0 ] && grep -q 'FAIL engine binary' "$root/out" && grep -q 'FAIL editor UI bundle' "$root/out" && grep -q 'ok   desktop binary' "$root/out"; then
@@ -221,7 +267,7 @@ signed_wf="$repo_root/.github/workflows/runner-release.yml"
 step_hits="$(awk '/^  [a-z-]+:$/ { job=$1 } /RUNNER_UNSIGNED_UPDATE: / { print job }' "$unsigned_wf" | sort -u | tr '\n' ' ')"
 tags_hits="$(awk '/^  [a-z-]+:$/ { job=$1 } /^ +TAGS: release$/ { print job }' "$unsigned_wf" | sort -u | tr '\n' ' ')"
 top_env="$(awk '/^env:/ { on=1; next } /^[a-z]/ { on=0 } on' "$unsigned_wf")"
-if [ "$step_hits" = "build-windows: " ] && [ "$tags_hits" = "build-windows: " ] && ! grep -q 'UNSIGNED\|TAGS' <<<"$top_env" \
+if [ "$step_hits" = "build-windows: " ] && [ "$tags_hits" = "build-linux: build-windows: " ] && ! grep -q 'UNSIGNED\|TAGS' <<<"$top_env" \
   && ! grep -q 'RUNNER_UNSIGNED_UPDATE' "$signed_wf" && grep -q -- '--signing none' "$unsigned_wf"; then
   check "the unsigned update policy is set only on the Windows build step and never in the signed runner workflow" ok
 else

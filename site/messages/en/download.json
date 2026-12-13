@@ -28,7 +28,7 @@
   },
   "runner": {
     "title": "Desktop runner",
-    "blurb": "A desktop app that renders on a computer you own. Rendering on your own computer uses no credits.",
+    "blurb": "A desktop app that renders on a computer you own. Rendering on your own computer uses no credits. It does not update itself: to update, download the newer version and install it by hand.",
     "docsLinux": "Install on Linux",
     "docsWindows": "Install on Windows",
     "about": "About the runner",

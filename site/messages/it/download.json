@@ -28,7 +28,7 @@
   },
   "runner": {
     "title": "Runner desktop",
-    "blurb": "Un’app desktop che elabora i video su un computer tuo. Elaborare sul tuo computer non consuma crediti.",
+    "blurb": "Un’app desktop che elabora i video su un computer tuo. Elaborare sul tuo computer non consuma crediti. Non si aggiorna da solo: per aggiornarlo, scarica la versione più recente e installala a mano.",
     "docsLinux": "Installa su Linux",
     "docsWindows": "Installa su Windows",
     "about": "Il runner",

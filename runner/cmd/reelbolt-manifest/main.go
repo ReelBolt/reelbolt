@@ -85,7 +85,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	case "sign-mldsa":
 		return cmdSignMLDSA(rest, stdout)
 	case "ldflags":
-		return cmdLdflags(rest, stdout)
+		return cmdLdflags(rest, stdout, stderr)
 	case "assemble":
 		return cmdAssemble(rest, stdout)
 	case "sign":

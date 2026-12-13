@@ -64,6 +64,13 @@ exec /opt/reelbolt/runner/reelbolt-runner-desktop "$@"
 WRAPPER
 chmod 0755 "$root/usr/bin/reelbolt-runner-desktop"
 
+conffiles="$root/DEBIAN/conffiles"
+if [ -f "$conffiles" ]; then
+  sed -i '/^[[:space:]]*$/d' "$conffiles"
+  [ -s "$conffiles" ] || rm -f "$conffiles"
+fi
+(cd "$root" && find . -type f ! -path './DEBIAN/*' -printf '%P\0' | sort -z | xargs -0 md5sum -- >DEBIAN/md5sums)
+
 deb_out="$out/reelbolt-runner_${version}_amd64.deb"
 dpkg-deb --root-owner-group -b "$root" "$deb_out" >/dev/null
 

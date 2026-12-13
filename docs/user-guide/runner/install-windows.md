@@ -28,4 +28,4 @@ If the checksum does not match, delete the file and do not install it.
 
 ## Update
 
-The unsigned Windows release can fetch updates itself: it accepts only files listed in a manifest signed with ReelBolt's release key whose SHA-256 matches. To update by hand instead, download the newer file and install it over the old one. See [Updates](updates.md).
+The Runner does not update itself. To update, download the newer file and install it over the old one. See [Updates](updates.md).

@@ -2,7 +2,7 @@
 title: Installare su Linux
 sidebar_position: 3
 description: Installa il ReelBolt Runner su Linux da un pacchetto .deb o da un archivio tar.gz, scaricati dalle release pubbliche su GitHub.
-i18n_source_sha: eea9528128f3294e30c803b847247471512fcc4c
+i18n_source_sha: e4e98661c729915c98a3ec387312489b1f853786
 ---
 
 # Installare su Linux {#install-on-linux}
@@ -18,7 +18,7 @@ sudo apt install ./reelbolt-runner_<version>_amd64.deb
 reelbolt-runner pair
 ```
 
-Il pacchetto installa il Runner in `/opt/reelbolt/runner`. Questi file sono gestiti dal tuo gestore di pacchetti. Per aggiornare, scarica il nuovo `.deb` ed esegui di nuovo lo stesso comando `apt install`.
+Il pacchetto installa il Runner in `/opt/reelbolt/runner`. Questi file sono gestiti dal tuo gestore di pacchetti. Il Runner non si aggiorna da solo: per aggiornare, scarica il nuovo `.deb` ed esegui di nuovo lo stesso comando `apt install`.
 
 ## Archivio tar.gz {#targz-archive}
 

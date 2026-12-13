@@ -38,7 +38,6 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       has_key: ${{ steps.stamp.outputs.has_key }}
       ldflags: ${{ steps.stamp.outputs.ldflags }}
-      tags: ${{ steps.stamp.outputs.tags }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,7 +56,7 @@ jobs:
           else
             version="$INPUT_VERSION"
           fi
-          if ! printf '%s' "$version" | grep -Exq '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?'; then
+          if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
             echo "::error::'$version' is not a dotted version (1.4.2 or 1.4.2-rc.1)"
             exit 1
           fi
@@ -86,7 +85,7 @@ jobs:
     timeout-minutes: 120
     env:
       LDFLAGS: ${{ needs.prepare.outputs.ldflags }}
-      TAGS: ${{ needs.prepare.outputs.tags }}
+      TAGS: release
       HAS_KEY: ${{ needs.prepare.outputs.has_key }}
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:

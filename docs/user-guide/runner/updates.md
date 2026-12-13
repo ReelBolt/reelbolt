@@ -1,16 +1,16 @@
 ---
 title: Updates
 sidebar_position: 5
-description: How to update the ReelBolt Runner. A Windows build made as an unsigned release updates itself from a signed manifest; on other builds you download and install the new version.
+description: How to update the ReelBolt Runner. The builds on the GitHub releases do not update themselves, so you download and install each new version by hand.
 ---
 
 # Updates
 
-A Windows runner built as an unsigned release can update itself (see below). On Linux, and on any build without that option, download the newer version and install it over the old one. The Runner never needs to be paired again after an update.
+The Runner from the GitHub releases does not update itself, on Windows or on Linux. To update, download the newer version and install it over the old one. The Runner never needs to be paired again after an update.
+
+The app's **install updates automatically** setting has no effect on these builds, because ReelBolt publishes no update channel for them.
 
 ## Update on Windows
-
-A Runner built as an unsigned Windows release can fetch updates itself. It still accepts only files listed in a manifest signed with ReelBolt's release key whose SHA-256 matches; it skips only Windows' publisher-signature check, because the files have none. `reelbolt-runner version` shows `authenticode: skipped (unsigned release build)` on such a build. To update by hand instead, follow the steps below.
 
 1. Quit the Runner.
 2. Download the newer Windows file from [reelbolt.ai/download](https://reelbolt.ai/download) or the [GitHub releases](https://github.com/ReelBolt/reelbolt/releases) (tag `runner/vX.Y.Z`), and [check its checksum](verify-download.md).
@@ -27,7 +27,7 @@ A Runner built as an unsigned Windows release can fetch updates itself. It still
 reelbolt-runner version
 ```
 
-This shows the version you run. These builds do not check for updates, so compare it with the newest version on the releases page.
+This shows the version you run. Compare it with the newest version on the releases page.
 
 ## Go back to an older version
 

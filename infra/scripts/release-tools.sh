@@ -120,7 +120,7 @@ cmd_notes() {
   local scope
   case "$kind" in
     engine) scope=$'- The engine ships for linux-x64, linux-arm64, linux-musl-x64 and win-x64. Windows on Arm is not supported, and there is no macOS engine in this release.\n- The Windows zip is UNSIGNED: Windows SmartScreen will show a warning the first time you run it.' ;;
-    runner) scope=$'- The runner ships for Linux and Windows x64. The Windows package holds the runner, the local engine and local editor, and is UNSIGNED: Windows SmartScreen will show a warning the first time you run it.\n- There is no macOS runner or engine in this release.' ;;
+    runner) scope=$'- The runner ships for Linux and Windows x64. The Windows package holds the runner, the local engine and local editor, and is UNSIGNED: Windows SmartScreen will show a warning the first time you run it.\n- The runner does not update itself. To update, download the newer release and install it by hand.\n- There is no macOS runner or engine in this release.' ;;
     *) scope=$'- The command line ships builds for macOS, Linux and Windows. The Windows binaries are UNSIGNED: Windows SmartScreen will show a warning the first time you run them. The macOS builds are not notarized.' ;;
   esac
   cat <<NOTES

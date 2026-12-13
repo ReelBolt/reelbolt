@@ -232,6 +232,10 @@ mandatory, the option cannot be switched on at run time, and `version` and
 (`runner/build/README.md`, "Windows code signing"). A download is written to a `.part` file
 and renamed into place only when complete and correct.
 
+**The builds on the GitHub Releases do not update themselves.** No update
+manifest is published for them, so users install each new version by hand
+(`docs/ci.md`, "Public releases").
+
 **This tree holds no release key.** Both slots are empty in every build made
 from this source, so `status` and `doctor` report `keys none (this build
 refuses to update)` and every update is refused **before the network is

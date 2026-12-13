@@ -148,7 +148,7 @@ func writeNewFile(path string, data []byte, force bool) error {
 // update before it touches the network, so shipping one is a build that can
 // never be updated — the failure is silent until a user is stuck on an old
 // version.
-func cmdLdflags(args []string, stdout io.Writer) error {
+func cmdLdflags(args []string, stdout, stderr io.Writer) error {
 	var (
 		version      string
 		fontset      string
@@ -161,8 +161,8 @@ func cmdLdflags(args []string, stdout io.Writer) error {
 	)
 	fs := newFlagSet("ldflags",
 		"Print the -ldflags and -tags that stamp a release build.\n\n"+
-			"The output is one key=value per line, ready to append to a job's\n"+
-			"GITHUB_OUTPUT file (or to read by hand locally).", stdout)
+			"Standard output is one key=value per line, ready to append to a job's\n"+
+			"GITHUB_OUTPUT file; warnings go to standard error.", stdout)
 	fs.StringVar(&version, "version", "", "the release version, dotted (required, e.g. 1.4.2)")
 	fs.StringVar(&fontset, "fontset", "", "the bundled font set's tag, if this release changes it")
 	fs.StringVar(&current, "current-key", "", "the release public key this build trusts, as <id>:<hex> (required)")
@@ -234,7 +234,7 @@ func cmdLdflags(args []string, stdout io.Writer) error {
 		fmt.Fprintln(stdout, "tags=release")
 	}
 	if noReleaseKey {
-		fmt.Fprint(stdout, "# WARNING: no release public key was stamped. This build refuses every update and must not be published to a channel.\n")
+		fmt.Fprint(stderr, "# WARNING: no release public key was stamped. This build refuses every update and must not be published to a channel.\n")
 	}
 	return nil
 }
