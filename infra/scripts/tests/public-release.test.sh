@@ -135,6 +135,8 @@ for f in cli-release engine-release runner-github-release; do
   first="$(awk '/id-token: write/{f=1} f&&/- name:/{print; exit}' "$wf")"
   case "$first" in *"outside its own tag family"*) check "$f sign job starts with the tag-family guard" ok ;; *) check "$f sign job starts with the tag-family guard" no ;; esac
 done
+awk '/^ +path: web\/\.local-editor-out$/ { getline; if ($0 ~ /include-hidden-files: true$/) ok = 1 } END { exit !ok }' "$here/../../../.github/workflows/runner-github-release.yml" \
+  && check "the editor UI upload includes its hidden directory" ok || check "the editor UI upload includes its hidden directory" no
 grep -q -- "--certificate-identity '" "$scripts/release-tools.sh" \
   && check "notes use an exact certificate identity" ok || check "notes use an exact certificate identity" no
 

@@ -37,6 +37,8 @@ release_base="$origin/ReelBolt/reelbolt/releases/download"
 serve="$work/serve"
 mkdir -p "$serve" "$work/bin" "$work/home"
 
+GOPATH=$(go env GOPATH) GOMODCACHE=$(go env GOMODCACHE) GOCACHE=$(go env GOCACHE)
+export GOPATH GOMODCACHE GOCACHE
 export HOME="$work/home" XDG_CONFIG_HOME="$work/home/config" XDG_CACHE_HOME="$work/home/cache"
 export GOFLAGS="${GOFLAGS:--buildvcs=false}"
 

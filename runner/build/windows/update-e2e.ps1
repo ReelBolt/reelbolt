@@ -3,6 +3,11 @@
   End-to-end check of the Windows MSI self-update on a disposable machine
   (windows-latest, run as an administrator).
 
+  windows-latest is Windows Server, where Windows Installer refuses a standard
+  user's install with error 1625 unless the policy DisableMSI is 0, the desktop
+  Windows default. With -AsUser the script sets that value for the run and puts
+  the previous one back.
+
 .DESCRIPTION
   Serves release B and its signed manifest on http://127.0.0.1:<Port>, then,
   as a throwaway local user whose name holds a non-ASCII letter and a
@@ -58,6 +63,10 @@
   The local user the install runs as; created and removed by the script.
   Default "Zo" + U+00E9 + U+2019 + "e2e". Pass "" to run as the current user instead.
 
+.PARAMETER LogDir
+  Optional directory that receives the transcript, the installer logs and the
+  update helper's files, so a failed run can be diagnosed afterwards.
+
 .PARAMETER SkipRelaunch
   Do not start the desktop app before the update, for a machine with no
   interactive session to show it in.
@@ -75,11 +84,13 @@ param(
   [int]$TimeoutSeconds = 300,
   [string]$AsUser = ('Zo' + [char]0x00E9 + [char]0x2019 + 'e2e'),
   [switch]$SkipRelaunch,
+  [string]$LogDir = '',
   [switch]$Inner,
   [string]$ResultPath = ''
 )
 
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 function Step([string]$message) { Write-Host "update-e2e: $message" }
 
@@ -95,6 +106,21 @@ function Invoke-Native([string]$exe, [string[]]$arguments) {
   [pscustomobject]@{ Output = ($lines -join [Environment]::NewLine); ExitCode = $code }
 }
 
+function Copy-Diagnostics([string]$destination) {
+  if (-not $destination) { return }
+  New-Item -ItemType Directory -Force -Path $destination | Out-Null
+  $sources = @(
+    (Join-Path $env:LOCALAPPDATA 'reelbolt-e2e-install-a.log'),
+    (Join-Path $env:LOCALAPPDATA 'ReelBolt\update\*.log'),
+    (Join-Path $env:LOCALAPPDATA 'ReelBolt\update\*.txt'),
+    (Join-Path $env:LOCALAPPDATA 'ReelBolt\update\*.ps1')
+  )
+  foreach ($source in $sources) {
+    Get-ChildItem -Path $source -File -ErrorAction SilentlyContinue |
+      Copy-Item -Destination $destination -Force -ErrorAction SilentlyContinue
+  }
+}
+
 function Invoke-Install {
   $installDir = $null
   try {
@@ -104,7 +130,10 @@ function Invoke-Install {
     Step "install A"
     $logA = Join-Path $env:LOCALAPPDATA 'reelbolt-e2e-install-a.log'
     $p = Start-Process -FilePath msiexec.exe -ArgumentList @('/i', "`"$MsiA`"", '/qn', '/norestart', '/l*v', "`"$logA`"") -Wait -PassThru
-    if ($p.ExitCode -ne 0) { throw "msiexec A exited $($p.ExitCode); see $logA" }
+    if ($p.ExitCode -ne 0) {
+      Get-Content -LiteralPath $logA -Tail 40 -ErrorAction SilentlyContinue | Write-Host
+      throw "msiexec A exited $($p.ExitCode); see $logA"
+    }
 
     $installDir = Join-Path $env:LOCALAPPDATA 'ReelBolt\Runner'
     $runner = Join-Path $installDir 'reelbolt-runner.exe'
@@ -170,6 +199,9 @@ function Invoke-Install {
     Write-Host "update-e2e: FAIL: $_"
     return 1
   } finally {
+    $collect = $LogDir
+    if ($Inner) { $collect = Split-Path -Parent $ResultPath }
+    Copy-Diagnostics $collect
     if ($installDir) {
       Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($installDir, [System.StringComparison]::OrdinalIgnoreCase) } |
         Stop-Process -Force -ErrorAction SilentlyContinue
@@ -187,6 +219,9 @@ if ($Inner) {
 
 $MsiA = (Resolve-Path -LiteralPath $MsiA).Path
 $ServeRoot = (Resolve-Path -LiteralPath $ServeRoot).Path
+if ($LogDir) {
+  $LogDir = (New-Item -ItemType Directory -Force -Path $LogDir).FullName
+}
 $manifestPath = Join-Path $ServeRoot "ReelBolt\reelbolt\releases\download\runner-update-$Channel\manifest.json"
 foreach ($required in @($manifestPath, "$manifestPath.sig")) {
   if (-not (Test-Path -LiteralPath $required)) { Write-Host "update-e2e: FAIL: $required is missing"; exit 1 }
@@ -222,6 +257,9 @@ $server = Start-Job -ArgumentList $ServeRoot, $Port -ScriptBlock {
 
 $exitCode = 1
 $shared = Join-Path $env:ProgramData 'reelbolt-update-e2e'
+$policyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer'
+$policyChanged = $false
+$policyBefore = $null
 try {
   $deadline = (Get-Date).AddSeconds(30)
   while ($true) {
@@ -244,6 +282,13 @@ try {
     $user = New-LocalUser -Name $AsUser -Password $secure -PasswordNeverExpires -AccountNeverExpires
     Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $user -ErrorAction SilentlyContinue
 
+    if (-not (Test-Path -LiteralPath $policyKey)) { New-Item -Path $policyKey -Force | Out-Null }
+    $policyBefore = (Get-ItemProperty -LiteralPath $policyKey -Name DisableMSI -ErrorAction SilentlyContinue).DisableMSI
+    Step "allow per-user installs for a standard user (DisableMSI was '$policyBefore', set to 0)"
+    Set-ItemProperty -LiteralPath $policyKey -Name DisableMSI -Value 0 -Type DWord
+    $policyChanged = $true
+    Stop-Service -Name msiserver -Force -ErrorAction SilentlyContinue
+
     New-Item -ItemType Directory -Force -Path $shared | Out-Null
     $acl = Get-Acl -LiteralPath $shared
     $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($user.SID, 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
@@ -255,15 +300,21 @@ try {
     $resultFile = Join-Path $shared 'result.txt'
     Remove-Item -LiteralPath $resultFile, "$resultFile.log" -Force -ErrorAction SilentlyContinue
 
-    $credential = [System.Management.Automation.PSCredential]::new("$env:COMPUTERNAME\$AsUser", $secure)
-
     $innerArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$scriptCopy`"", '-Inner',
       '-MsiA', "`"$msiCopy`"", '-ServeRoot', "`"$ServeRoot`"", '-ExpectVersion', $ExpectVersion, '-Port', $Port,
       '-Channel', $Channel, '-TimeoutSeconds', $TimeoutSeconds, '-ResultPath', "`"$resultFile`"")
     if ($SkipRelaunch) { $innerArgs += '-SkipRelaunch' }
     $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $inner = Start-Process -FilePath $powershell -Credential $credential -LoadUserProfile -WorkingDirectory $shared -ArgumentList $innerArgs -Wait -PassThru
-    if (Test-Path -LiteralPath "$resultFile.log") { Get-Content -LiteralPath "$resultFile.log" | Write-Host }
+    $start = [System.Diagnostics.ProcessStartInfo]::new($powershell, ($innerArgs -join ' '))
+    $start.UseShellExecute = $false
+    $start.UserName = $AsUser
+    $start.Domain = $env:COMPUTERNAME
+    $start.Password = $secure
+    $start.LoadUserProfile = $true
+    $start.WorkingDirectory = $shared
+    $inner = [System.Diagnostics.Process]::Start($start)
+    $inner.WaitForExit()
+    if (Test-Path -LiteralPath "$resultFile.log") { Get-Content -LiteralPath "$resultFile.log" -Encoding UTF8 | Write-Host }
     if (Test-Path -LiteralPath $resultFile) { $exitCode = [int]([string](Get-Content -LiteralPath $resultFile -Raw)).Trim() }
     else { Write-Host "update-e2e: FAIL: the run as $AsUser wrote no result (exit code $($inner.ExitCode))" }
   }
@@ -277,6 +328,14 @@ try {
     Get-Process -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.UserName -like "*\$AsUser" } |
       Stop-Process -Force -ErrorAction SilentlyContinue
     Remove-LocalUser -Name $AsUser -ErrorAction SilentlyContinue
+    if ($LogDir) {
+      Get-ChildItem -Path (Join-Path $shared '*') -File -Include '*.log', '*.txt', '*.ps1' -Exclude 'update-e2e.ps1' -ErrorAction SilentlyContinue |
+        Copy-Item -Destination $LogDir -Force -ErrorAction SilentlyContinue
+    }
+  }
+  if ($policyChanged) {
+    if ($null -eq $policyBefore) { Remove-ItemProperty -LiteralPath $policyKey -Name DisableMSI -ErrorAction SilentlyContinue }
+    else { Set-ItemProperty -LiteralPath $policyKey -Name DisableMSI -Value $policyBefore -Type DWord }
   }
 }
 exit $exitCode

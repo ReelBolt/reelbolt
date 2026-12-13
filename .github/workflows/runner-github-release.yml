@@ -183,6 +183,7 @@ jobs:
         with:
           name: editor-ui
           path: web/.local-editor-out
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 3
 
@@ -534,7 +535,17 @@ jobs:
             -ExpectVersion $vars.VERSION_B `
             -Port ([int]$vars.PORT) `
             -Channel $vars.CHANNEL `
-            -TrustCertificate e2e-windows/update-test-signing.cer
+            -TrustCertificate e2e-windows/update-test-signing.cer `
+            -LogDir e2e-windows-logs
+
+      - name: Keep the installer logs of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runner-update-e2e-windows-logs
+          path: e2e-windows-logs
+          if-no-files-found: warn
+          retention-days: 7
 
   publish:
     if: >-
