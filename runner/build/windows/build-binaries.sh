@@ -2,7 +2,10 @@
 # Cross-build the Windows runner binaries on Linux (inside the pinned toolchain
 # container, see Dockerfile.toolchain / run-in-container.sh).
 #
-#   build-binaries.sh --version 1.4.2 --out <dir>
+#   build-binaries.sh --version 1.4.2 --out <dir> [--arch amd64]
+#
+# --arch arm64 is refused with WINDOWS_ARM64_UNSUPPORTED (the window host supports win-x64 only).
+# The engine and the editor UI are added afterwards by stage-engine.sh.
 #
 # env: LDFLAGS  extra -ldflags for BOTH binaries (the workflow stamps main.Version)
 #      TAGS     the bare tag list from `reelbolt-manifest ldflags` ("release" or empty); passed as -tags
@@ -27,16 +30,23 @@ runner=$(CDPATH='' cd -- "$here/../.." && pwd)
 
 version=""
 out=""
+arch=amd64
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--version) version=${2:-}; shift 2 ;;
 	--out) out=${2:-}; shift 2 ;;
+	--arch) arch=${2:-}; shift 2 ;;
 	*) echo "build-binaries.sh: unknown argument $1" >&2; exit 2 ;;
 	esac
 done
 case "$version" in
 [0-9]*.[0-9]*.[0-9]*) ;;
 *) echo "build-binaries.sh: --version '$version' is not a dotted version (1.4.2)" >&2; exit 2 ;;
+esac
+case "$arch" in
+amd64) ;;
+arm64) echo "build-binaries.sh: WINDOWS_ARM64_UNSUPPORTED: the window host (webview2) supports win-x64 only; refusing to build a window that cannot run" >&2; exit 2 ;;
+*) echo "build-binaries.sh: WINDOWS_ARCH_UNSUPPORTED: --arch '$arch' (only amd64 is built)" >&2; exit 2 ;;
 esac
 [ -n "$out" ] || { echo "build-binaries.sh: --out is required" >&2; exit 2; }
 mkdir -p "$out"

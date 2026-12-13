@@ -1,7 +1,11 @@
 #!/bin/sh
 # Package and sign the Windows runner on Linux (replaces package.ps1's job).
 #
-#   package.sh --version 1.4.2 --dist <dir> --out <dir> --signing none|trusted-signing|pfx
+#   package.sh --version 1.4.2 --dist <dir> --out <dir> --signing none|trusted-signing|pfx [--arch amd64]
+#
+# --dist also holds stage-engine.sh's output (reelbolt-engine.exe, ENGINE_LICENSE.txt, fonts/, editor-ui/, PAYLOAD.sha256), checked with
+# verify-package.sh before anything is built. --arch arm64 is refused (WINDOWS_ARM64_UNSUPPORTED: the window
+# host supports win-x64 only); a signing backend is refused (ENGINE_SIGNING_UNSUPPORTED) until the engine is signed.
 #
 # --dist holds build-binaries.sh's output. Outputs, in --out:
 #   reelbolt-runner-<v>-windows-amd64.msi   the per-user installer
@@ -37,6 +41,7 @@ here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 version=""
 dist=""
 out=""
+arch=amd64
 signing=none
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -44,6 +49,7 @@ while [ $# -gt 0 ]; do
 	--dist) dist=${2:-}; shift 2 ;;
 	--out) out=${2:-}; shift 2 ;;
 	--signing) signing=${2:-}; shift 2 ;;
+	--arch) arch=${2:-}; shift 2 ;;
 	*) echo "package.sh: unknown argument $1" >&2; exit 2 ;;
 	esac
 done
@@ -56,6 +62,11 @@ esac
 # Windows Installer needs a numeric a.b.c(.d) ProductVersion; the semver stays in the
 # binaries, the manifest and the MSI description.
 msi_ver=$(msi_version "$version") || exit 2
+case "$arch" in
+amd64) ;;
+arm64) echo "package.sh: WINDOWS_ARM64_UNSUPPORTED: the window host (webview2) supports win-x64 only; no arm64 package is built" >&2; exit 2 ;;
+*) echo "package.sh: WINDOWS_ARCH_UNSUPPORTED: --arch '$arch' (only amd64 is packaged)" >&2; exit 2 ;;
+esac
 case "$signing" in none | trusted-signing | pfx) ;; *) echo "package.sh: --signing must be none, trusted-signing or pfx" >&2; exit 2 ;; esac
 [ -n "$dist" ] && [ -d "$dist" ] || { echo "package.sh: --dist must be an existing directory" >&2; exit 2; }
 [ -n "$out" ] || { echo "package.sh: --out is required" >&2; exit 2; }
@@ -67,6 +78,14 @@ for f in reelbolt-runner.exe reelbolt-runner-desktop.exe ffmpeg.exe ffprobe.exe 
 	[ -f "$dist/$f" ] || { echo "package.sh: $f is missing from $dist; run build-binaries.sh first" >&2; exit 1; }
 done
 
+for f in reelbolt-engine.exe ENGINE_LICENSE.txt fonts/DejaVuSans.ttf editor-ui/editor/local/index.html PAYLOAD.sha256; do
+	[ -f "$dist/$f" ] || { echo "package.sh: PAYLOAD_MISSING: $f is missing from $dist; run stage-engine.sh first" >&2; exit 1; }
+done
+payload_report=$(sh "$here/verify-package.sh" "$dist" 2>&1) || {
+	printf '%s\n' "$payload_report" >&2
+	echo "package.sh: PAYLOAD_INVALID: $dist failed verify-package.sh" >&2
+	exit 1
+}
 dist_policy=$(sed -n 's/^authenticode-policy=//p' "$dist/.update-policy" 2>/dev/null || true)
 if [ "$signing" != none ] && [ "$dist_policy" != strict ]; then
 	echo "package.sh: refusing --signing $signing: $dist was built with update policy '${dist_policy:-unknown}' (needs strict, from build-binaries.sh without RUNNER_UNSIGNED_UPDATE)" >&2
@@ -76,7 +95,11 @@ if [ "${RUNNER_UNSIGNED_UPDATE:-}" = 1 ] && [ "$dist_policy" != unsigned-release
 	echo "package.sh: RUNNER_UNSIGNED_UPDATE=1 but $dist was built with update policy '${dist_policy:-unknown}'; rebuild with build-binaries.sh" >&2
 	exit 2
 fi
-for t in wixl msibuild msiinfo osslsigncode; do command -v "$t" >/dev/null 2>&1 || { echo "package.sh: $t is not on PATH (use the toolchain container)" >&2; exit 1; }; done
+if [ "$signing" != none ]; then
+	echo "package.sh: ENGINE_SIGNING_UNSUPPORTED: reelbolt-engine.exe is shipped unsigned; --signing $signing is refused until the engine is signed and PAYLOAD.sha256 regenerated" >&2
+	exit 2
+fi
+for t in wixl wixl-heat msibuild msiinfo osslsigncode; do command -v "$t" >/dev/null 2>&1 || { echo "package.sh: $t is not on PATH (use the toolchain container)" >&2; exit 1; }; done
 name="reelbolt-runner-$version-windows-amd64"
 if [ "$signing" = none ]; then
 	name="$name-unsigned"
@@ -167,8 +190,11 @@ msi="$out/$name.msi"
 # WiX 6 on Linux rejects Directory names (WIX0389) and then needs native
 # msi.dll/wixnative.exe to bind, so it cannot produce an MSI there at all. wixl
 # does no ICE validation either; the structure is checked below with msitools.
-wixl -a x64 -D "Version=$msi_ver" -D "SemVer=$version" -D "DistDir=$dist" -D "UpgradeCode=$upgrade_code" \
-	-o "$tmp/runner.msi" "$here/runner.wixl.wxs"
+find "$dist/editor-ui" -type f | LC_ALL=C sort | wixl-heat -p "$dist/editor-ui/" --directory-ref EditorUiDir --component-group EditorUi --var var.EditorUiDir >"$tmp/editor-ui.wxs"
+[ -s "$tmp/editor-ui.wxs" ] || { echo "package.sh: wixl-heat produced no editor UI component list" >&2; exit 1; }
+find "$dist/fonts" -type f | LC_ALL=C sort | wixl-heat -p "$dist/fonts/" --directory-ref FontsDir --component-group Fonts --var var.FontsDir >"$tmp/fonts.wxs"
+wixl -a x64 -D "Version=$msi_ver" -D "SemVer=$version" -D "DistDir=$dist" -D "EditorUiDir=$dist/editor-ui" -D "FontsDir=$dist/fonts" -D "UpgradeCode=$upgrade_code" \
+	-o "$tmp/runner.msi" "$here/runner.wixl.wxs" "$tmp/editor-ui.wxs" "$tmp/fonts.wxs"
 
 # wixl has no <Environment>, so the per-user PATH entry (first, removed on
 # uninstall) is added as an Environment table row plus the two standard actions.
@@ -179,9 +205,10 @@ printf 'RemoveEnvironmentStrings\t\t3300\nWriteEnvironmentStrings\t\t5200\n' >>"
 msibuild "$tmp/runner.msi" -i "$tmp/seq.idt"
 msiinfo export "$tmp/runner.msi" Environment | grep -q 'RunnerPathEntry' || { echo "package.sh: PATH entry missing from the MSI" >&2; exit 1; }
 msiinfo export "$tmp/runner.msi" InstallExecuteSequence | grep -q '^WriteEnvironmentStrings' || { echo "package.sh: WriteEnvironmentStrings missing from the MSI" >&2; exit 1; }
-for f in reelbolt-runner.exe reelbolt-runner-desktop.exe ffmpeg.exe ffprobe.exe; do
+for f in reelbolt-runner.exe reelbolt-runner-desktop.exe reelbolt-engine.exe PAYLOAD.sha256 index.html ffmpeg.exe ffprobe.exe; do
 	msiinfo export "$tmp/runner.msi" File | grep -q "$f" || { echo "package.sh: $f missing from the MSI" >&2; exit 1; }
 done
+sh "$here/verify-package.sh" "$tmp/runner.msi" >&2 || { echo "package.sh: PACKAGE_INCOMPLETE: the MSI failed verify-package.sh" >&2; exit 1; }
 cp "$tmp/runner.msi" "$msi"
 [ -s "$msi" ] || { echo "package.sh: no MSI produced" >&2; exit 1; }
 echo "package.sh: $msi"

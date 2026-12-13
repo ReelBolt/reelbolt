@@ -1,0 +1,51 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>probe self-test</title></head>
+<body><h1>probe self-test</h1>
+<script>
+(() => {
+  const token = new URLSearchParams(location.search).get('t');
+  const post = (kind, body) =>
+    fetch(`/${kind}?t=${encodeURIComponent(token)}`, { method: 'POST', body: JSON.stringify(body) }).catch(() => {});
+  const failure = (message) => post('error', { message: 'selftest: ' + message });
+  window.addEventListener('error', (e) => failure(e.message));
+  window.addEventListener('unhandledrejection', (e) => failure(String(e.reason)));
+  const consoleError = console.error.bind(console);
+  console.error = (...args) => { failure(args.map(String).join(' ')); consoleError(...args); };
+
+  const limit = (promise) =>
+    Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timed out')), 5000))]);
+  const report = async (name, check) => {
+    let value = false;
+    let detail = '';
+    try {
+      const outcome = await limit(Promise.resolve().then(check));
+      value = !!(outcome && typeof outcome === 'object' ? outcome.value : outcome);
+      detail = outcome && outcome.detail ? String(outcome.detail) : '';
+    } catch (error) {
+      detail = String((error && error.message) || error);
+    }
+    await post('capability', { name, value, detail });
+  };
+
+  (async () => {
+    await post('phase', { phase: 'page-ran' });
+    const gl = document.createElement('canvas').getContext('webgl2');
+    await report('webgl2', () => !!gl);
+    if (gl) {
+      await report('softwareRenderer', () => {
+        const info = gl.getExtension('WEBGL_debug_renderer_info');
+        const renderer = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+        return { value: /swiftshader|llvmpipe|softpipe|software|basic render/i.test(renderer), detail: renderer };
+      });
+    }
+    await report('audioOutputDevice', async () => (await navigator.mediaDevices.enumerateDevices()).some((d) => d.kind === 'audiooutput'));
+    await report('videoDecoderH264', async () =>
+      (await VideoDecoder.isConfigSupported({ codec: 'avc1.42E01E', codedWidth: 640, codedHeight: 360 })).supported);
+    await report('audioDecoderAAC', async () =>
+      (await AudioDecoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: 44100, numberOfChannels: 2 })).supported);
+    await report('mediaSource', () => MediaSource.isTypeSupported('video/mp4; codecs="avc1.42E01E,mp4a.40.2"'));
+    await post('phase', { phase: 'selftest-done' });
+  })();
+})();
+</script>
+</body></html>

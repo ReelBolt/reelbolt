@@ -168,7 +168,7 @@ The publish settings live in `ReelBolt.Engine.Host.csproj` and apply when a runt
 
 `infra/scripts/tests/publish-engine.test.sh` runs the published `linux-x64` binary: `version`, `doctor` and an `rpc` session with `initialize`, `timeline.validate` and `shutdown` over real stdio. Set `ENGINE_BIN` to test an existing binary.
 
-The binaries are not code signed on Windows and not signed or notarised on macOS yet, so Gatekeeper and SmartScreen will warn on first run. The Windows and macOS artifacts have not been run on their own platforms.
+The binaries are not code signed on Windows and not signed or notarised on macOS yet, so Gatekeeper and SmartScreen will warn on first run. The `win-x64` binary runs on a Windows runner in the engine-windows workflow; the macOS artifacts have not been run on their own platform.
 
 ## The hosted switch
 

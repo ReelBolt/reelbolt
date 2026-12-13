@@ -42,8 +42,8 @@ site/out/
 # binaries, the .deb and the tarball. Release artifacts come from the release
 # workflow, not from the tree.
 runner/build/out/
-# The Wails host embeds this bundle; build.mjs regenerates it.
-runner/cmd/reelbolt-runner-desktop/dist/
+# The Wails host embeds runner/cmd/reelbolt-runner-desktop/dist; that folder's own .gitignore keeps
+# only the .gitkeep, so a clean checkout (and the public mirror) still compiles.
 # TypeScript incremental build cache — a local build artifact, never committed.
 *.tsbuildinfo
 

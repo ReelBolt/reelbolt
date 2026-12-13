@@ -233,7 +233,7 @@ public record MediaClip(
     /// a time-varying gain envelope that overrides <c>Value</c> from each keyframe's frame onward
     /// — the same clip-gain-plus-automation split a DAW uses.
     /// </summary>
-    public Keyframed<double>? GainDb { get; } = GainDb;
+    public Keyframed<double>? GainDb { get; init; } = GainDb;
 
     /// <summary>
     /// P5: the picture transform (position, scale, rotation, opacity), every channel optionally

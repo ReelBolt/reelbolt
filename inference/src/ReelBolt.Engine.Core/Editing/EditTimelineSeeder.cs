@@ -146,6 +146,9 @@ public static class EditTimelineSeeder
     /// <summary>The camera-audio companion track's name.</summary>
     public const string CameraAudioName = "Camera audio";
 
+    private const string SourceSoundOverflowLabel = "A5";
+    private const string SourceSoundOverflowName = "SFX 2";
+
     /// <summary>
     /// The well-known frame rates, as exact rationals, in the order they are matched. Only these
     /// are exact: 23.976/29.97/59.94 are the 1001-denominator NTSC rates, and a double can never
@@ -227,8 +230,16 @@ public static class EditTimelineSeeder
         CollectCensorWindows(manifest, context);
 
         var tracks = new List<Track>();
+        var sourceSound = new List<TimelineItem>();
+
         foreach (TimelineTrack manifestTrack in manifest.Tracks ?? [])
         {
+            if (manifestTrack is not null && IsSourceSound(manifestTrack))
+            {
+                sourceSound.AddRange((manifestTrack.Items ?? []).Where(item => item is not null));
+                continue;
+            }
+
             if (manifestTrack is null || !TrackMap.TryGetValue(LaneOf(manifestTrack), out var mapped))
             {
                 // An unknown track type is a v1 addition this seeder does not know how to
@@ -274,6 +285,8 @@ public static class EditTimelineSeeder
             }
         }
 
+        FileSourceSound(sourceSound, context, tracks);
+
         if (dialogueMutes is { Count: > 0 })
         {
             int existing = tracks.FindIndex(t => t.Id == TrackId(CameraAudioLabel));
@@ -299,6 +312,114 @@ public static class EditTimelineSeeder
             inOut: null,
             seed: new EditTimelineSeed(manifest.ExecutionId, manifest.Version));
         return new SeededTimeline(document, context.Unplaced);
+    }
+
+    private static bool IsSourceSound(TimelineTrack track) =>
+        track.Type == "music" && track.Name is CameraAudioLabel or CameraAudioName;
+
+    private static void FileSourceSound(List<TimelineItem> items, SeedContext context, List<Track> tracks)
+    {
+        var extra = new List<Item>();
+        int camera = tracks.FindIndex(t => t.Id == TrackId(CameraAudioLabel));
+        List<Item> companions = camera < 0 ? [] : [.. tracks[camera].Items];
+
+        foreach (TimelineItem item in items)
+        {
+            if (MapSfxItem(item, context) is not MediaClip clip)
+            {
+                continue;
+            }
+
+            long offset = SourceFrameOf(item, context) - clip.RecordIn;
+            var uncovered = new List<(long In, long Out)> { (clip.RecordIn, clip.RecordOut) };
+            bool repeatsCameraAudio = false;
+
+            for (int i = 0; i < companions.Count; i++)
+            {
+                if (companions[i] is not MediaClip companion ||
+                    companion.AssetRef != clip.AssetRef ||
+                    Math.Abs(companion.SourceIn - companion.RecordIn - offset) > 1 ||
+                    companion.RecordOut <= clip.RecordIn ||
+                    companion.RecordIn >= clip.RecordOut)
+                {
+                    continue;
+                }
+
+                repeatsCameraAudio = true;
+                uncovered = Subtract(uncovered, companion.RecordIn, companion.RecordOut);
+                if (item.BedDbfs is { } level)
+                {
+                    companions[i] = companion with { GainDb = new Keyframed<double>(Value: level, Keys: null) };
+                }
+            }
+
+            if (!repeatsCameraAudio)
+            {
+                extra.Add(SourceSound(clip.Id, clip, clip.RecordIn, clip.RecordOut, offset,
+                    BuildGainDb(item.BedDbfs ?? item.GainDb, envelope: null, context.Fps)));
+                continue;
+            }
+
+            extra.AddRange(uncovered.Where(part => part.Out - part.In > 1).Select(part => SourceSound(
+                DeterministicItemId($"source-sound:{item.Id}:{part.In}"), clip, part.In, part.Out, offset,
+                BuildGainDb(item.BedDbfs, envelope: null, context.Fps))));
+        }
+
+        if (camera >= 0)
+        {
+            tracks[camera] = tracks[camera] with { Items = companions };
+        }
+
+        if (extra.Count > 0)
+        {
+            (string label, string name, TrackKind kind) = TrackMap["sfx"];
+            if (tracks.Any(t => t.Id == TrackId(label)))
+            {
+                label = SourceSoundOverflowLabel;
+                name = SourceSoundOverflowName;
+            }
+
+            tracks.Add(new Track(TrackId(label), kind, name, null, 100, false, true, false, false, null, extra));
+        }
+    }
+
+    private static MediaClip SourceSound(
+        Guid id, MediaClip clip, long recordIn, long recordOut, long offset, Keyframed<double>? gain) =>
+        new(id, clip.Name, recordIn, recordOut, clip.AssetRef, SourceIn: Math.Max(0, recordIn + offset),
+            Provenance: clip.Provenance, GainDb: gain);
+
+    private static long SourceFrameOf(TimelineItem item, SeedContext context)
+    {
+        double trimIn = item.SourceIndex is { } index && context.Manifest.Sources is { } sources &&
+            index >= 0 && index < sources.Count
+                ? sources[index].TrimInSec ?? 0.0
+                : 0.0;
+        return Frames((item.SourceStartSec ?? 0.0) + trimIn, context.Fps);
+    }
+
+    private static List<(long In, long Out)> Subtract(List<(long In, long Out)> parts, long from, long to)
+    {
+        var rest = new List<(long In, long Out)>(parts.Count + 1);
+        foreach ((long partIn, long partOut) in parts)
+        {
+            if (partOut <= from || partIn >= to)
+            {
+                rest.Add((partIn, partOut));
+                continue;
+            }
+
+            if (partIn < from)
+            {
+                rest.Add((partIn, from));
+            }
+
+            if (partOut > to)
+            {
+                rest.Add((to, partOut));
+            }
+        }
+
+        return rest;
     }
 
     /// <summary>

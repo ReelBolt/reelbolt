@@ -10,7 +10,10 @@
   the user's PATH entry first, a Start Menu shortcut, MajorUpgrade that refuses a
   downgrade, the same UpgradeCode. If you change one source, change the other.
 
-    wixl -a x64 -D Version=1.4.2 -D SemVer=1.4.2 -D DistDir=<dir> -D UpgradeCode=<guid> -o out.msi runner.wixl.wxs
+    The editor UI and fonts trees are not listed here: package.sh generates them with wixl-heat (component groups
+    EditorUi under EditorUiDir and Fonts under FontsDir) and passes them as further inputs.
+
+    wixl -a x64 -D Version=1.4.2 -D SemVer=1.4.2 -D DistDir=<dir> -D EditorUiDir=<dir>/editor-ui -D FontsDir=<dir>/fonts -D UpgradeCode=<guid> -o out.msi runner.wixl.wxs editor-ui.wxs fonts.wxs
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product
@@ -54,6 +57,17 @@
             <Component Id="FfprobeExe" Guid="{362CDE09-B64F-4FEA-A6D8-A5CE2BED524A}">
               <File Id="ffprobeExe" Source="$(var.DistDir)/ffprobe.exe" KeyPath="yes" />
             </Component>
+            <Component Id="EngineExe" Guid="{EAA9E4B0-F3D3-4CB7-8E4D-E08BD8117B87}">
+              <File Id="reelboltEngineExe" Source="$(var.DistDir)/reelbolt-engine.exe" KeyPath="yes" />
+            </Component>
+            <Component Id="EngineLicence" Guid="{925F9E12-52C0-49ED-B688-AD693A8612A5}">
+              <File Id="engineLicenseTxt" Source="$(var.DistDir)/ENGINE_LICENSE.txt" KeyPath="yes" />
+            </Component>
+            <Component Id="PayloadChecksums" Guid="{A8EE6F84-C0D3-4BFA-9CB8-85211655CDCA}">
+              <File Id="payloadSha256" Source="$(var.DistDir)/PAYLOAD.sha256" KeyPath="yes" />
+            </Component>
+            <Directory Id="EditorUiDir" Name="editor-ui" />
+            <Directory Id="FontsDir" Name="fonts" />
             <Component Id="Licence" Guid="{8B9A75C8-0640-461B-8C74-357952EE0242}">
               <File Id="thirdPartyNotices" Source="$(var.DistDir)/THIRD_PARTY_NOTICES.md" KeyPath="yes" />
             </Component>
@@ -81,6 +95,11 @@
       <ComponentRef Id="DaemonExe" />
       <ComponentRef Id="FfmpegExe" />
       <ComponentRef Id="FfprobeExe" />
+      <ComponentRef Id="EngineExe" />
+      <ComponentRef Id="EngineLicence" />
+      <ComponentRef Id="PayloadChecksums" />
+      <ComponentGroupRef Id="EditorUi" />
+      <ComponentGroupRef Id="Fonts" />
       <ComponentRef Id="Licence" />
       <ComponentRef Id="UserPath" />
       <ComponentRef Id="StartMenuShortcut" />

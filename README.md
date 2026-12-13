@@ -47,7 +47,7 @@ nginx :80 -> Go API (auth) | Web dashboard | Inference API -> RabbitMQ -> Workfl
 
 ## Install the command line, the local engine and the runner
 
-The first public release ships the command line for macOS, Linux and Windows; the local engine for Linux only (`linux-x64`, `linux-arm64`, `linux-musl-x64`); and the desktop runner for Linux and Windows. The Windows runner is the compute runner only, and it is unsigned. There is no macOS runner or engine, and the local engine and the local editor are Linux first.
+The first public release ships the command line for macOS, Linux and Windows; the local engine for Linux (`linux-x64`, `linux-arm64`, `linux-musl-x64`) and Windows x64 (`win-x64`); and the desktop runner for Linux and Windows x64. The Windows runner package also holds the local engine and the local editor. The Windows downloads are unsigned. There is no macOS runner or engine.
 
 The `engine/v*` and `runner/v*` releases do not exist until they are published, so those lists are empty until then. The existing `cli/v0.6.0` and `runner-v0.6.0` releases carry only the older signature and no cosign bundle, so the installers cannot verify them. Install the next version (for example `cli/v0.6.1`); until it exists, the installers cannot verify a download.
 
@@ -69,7 +69,7 @@ curl -fsSL https://reelbolt.ai/install.sh | sh
 irm https://reelbolt.ai/install.ps1 | iex
 ```
 
-To work locally, download `reelbolt-engine` and the runner, start the engine with `reelbolt-engine serve --root ~/ReelBolt --ui <editor-folder>` and open the local editor it serves, or use **Open editor** in the runner's tray menu on Linux. The steps, the requirements (the runner bundles `ffmpeg`; renders in the runner need Docker or Podman) and what stays on your machine are in [Run the local engine, the runner and the local editor](docs/user-guide/local-editor.md).
+To work locally, download `reelbolt-engine` and the runner, start the engine with `reelbolt-engine serve --root ~/ReelBolt --ui <editor-folder>` and open the local editor it serves, or use **Open editor** in the runner's tray menu on Linux or Windows x64 (Windows needs the Microsoft Edge WebView2 runtime). The steps, the requirements (the runner bundles `ffmpeg`; renders in the runner need Docker or Podman) and what stays on your machine are in [Run the local engine, the runner and the local editor](docs/user-guide/local-editor.md).
 
 ### Verify a download
 
@@ -151,6 +151,7 @@ What you need:
 - `reelbolt`, the command line: `curl -fsSL https://reelbolt.ai/install.sh | sh` on Linux or macOS (`install.ps1` on Windows). See [the CLI guide](docs/user-guide/cli/install.md).
 - `reelbolt-engine`, on your `PATH`. Download it from the [engine releases](https://github.com/ReelBolt/reelbolt/releases?q=engine%2Fv) (tag `engine/vX.Y.Z`), or build it from `inference/` with the .NET 10 SDK: `dotnet publish src/ReelBolt.Engine.Host -c Release -r linux-x64 --self-contained` (use `linux-arm64` for Arm).
 - `ffmpeg` and `ffprobe` on your `PATH`, and the DejaVu Sans font at its usual Linux path for captions and titles.
+- On Windows (x64 only), the runner package already holds the engine, the editor, `ffmpeg` and `ffprobe`. See [the Windows notes](docs/user-guide/local-editor.md#windows).
 - A folder for the engine, for example `~/ReelBolt`.
 
 Start the engine and point the CLI at it:

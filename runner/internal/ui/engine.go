@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -51,6 +52,7 @@ const (
 	CodeEngineNotFound    = "engine_not_found"
 	CodeUIDirMissing      = "ui_dir_missing"
 	CodeUIDirNotFound     = "ui_dir_not_found"
+	CodeUIDirIncomplete   = "ui_dir_incomplete"
 	CodeEngineStartFailed = "engine_start_failed"
 	CodeHandshakeTimeout  = "handshake_timeout"
 	CodeHandshakeInvalid  = "handshake_invalid"
@@ -97,24 +99,49 @@ func UICookieValue(token string) string {
 }
 
 type EngineConfig struct {
-	EnginePath       string
-	UIDir            string
-	Root             string
-	HandshakeTimeout time.Duration
-	Client           *http.Client
-	Args             []string
-	Env              []string
-	PIDAlive         func(pid int) bool
-	PIDRunsEngine    func(pid int, enginePath string) bool
-	OnState          func(EngineState)
+	EnginePath        string
+	UIDir             string
+	Root              string
+	HandshakeTimeout  time.Duration
+	Client            *http.Client
+	Args              []string
+	Env               []string
+	PIDAlive          func(pid int) bool
+	PIDRunsEngine     func(pid int, enginePath string) bool
+	OnState           func(EngineState)
+	WindowsEditorHost bool
 }
 
 func EngineConfigFromEnv(root string) EngineConfig {
-	return EngineConfig{
-		EnginePath: os.Getenv(EnginePathEnv),
-		UIDir:      os.Getenv(EditorUIDirEnv),
+	exe, _ := os.Executable()
+	return engineConfigFrom(root, exe, runtime.GOOS, os.Getenv)
+}
+
+func engineConfigFrom(root, executable, goos string, getenv func(string) string) EngineConfig {
+	cfg := EngineConfig{
+		EnginePath: getenv(EnginePathEnv),
+		UIDir:      getenv(EditorUIDirEnv),
 		Root:       root,
 	}
+	if executable == "" {
+		return cfg
+	}
+	dir := filepath.Dir(executable)
+	if cfg.EnginePath == "" {
+		name := "reelbolt-engine"
+		if goos == "windows" {
+			name += ".exe"
+		}
+		if st, err := os.Stat(filepath.Join(dir, name)); err == nil && st.Mode().IsRegular() {
+			cfg.EnginePath = filepath.Join(dir, name)
+		}
+	}
+	if cfg.UIDir == "" {
+		if st, err := os.Stat(filepath.Join(dir, "editor-ui")); err == nil && st.IsDir() {
+			cfg.UIDir = filepath.Join(dir, "editor-ui")
+		}
+	}
+	return cfg
 }
 
 type Engine struct {
@@ -205,6 +232,9 @@ func (e *Engine) preflight() *EngineError {
 	}
 	if st, err := os.Stat(e.cfg.UIDir); err != nil || !st.IsDir() {
 		return engineErr(CodeUIDirNotFound, e.cfg.UIDir)
+	}
+	if st, err := os.Stat(filepath.Join(e.cfg.UIDir, "editor", "local", "index.html")); err != nil || !st.Mode().IsRegular() {
+		return engineErr(CodeUIDirIncomplete, e.cfg.UIDir)
 	}
 	return nil
 }

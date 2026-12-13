@@ -1294,7 +1294,7 @@ public static class RegionFilterGraphBuilder
     /// scratch paths, so this is belt-and-braces, not the boundary.
     /// </summary>
     private static string EscapeFilterPath(string path) =>
-        path.Replace("\\", "\\\\").Replace("'", "\\'").Replace(":", "\\:");
+        WindowsFilterPath.Matches(path) ? WindowsFilterPath.Escape(path) : path.Replace("\\", "\\\\").Replace("'", "\\'").Replace(":", "\\:");
 
     /// <summary>The bundled file of a caption font the compile kept, from the closed catalogue; null keeps the render's own font.</summary>
     internal static string? CaptionFontFile(string? font, string? fontsDir)

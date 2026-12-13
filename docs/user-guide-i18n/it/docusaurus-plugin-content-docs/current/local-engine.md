@@ -2,7 +2,7 @@
 title: Esegui ReelBolt sulla tua macchina
 sidebar_position: 12.5
 description: Installa e collega un runner desktop, installa la riga di comando e il motore locale, avvia il motore, scegli un target locale, esegui il lavoro sulla tua macchina, trova i file e scopri cosa non è disponibile in locale.
-i18n_source_sha: 7323111b053530280281081e4c5d466fb0d0e92a
+i18n_source_sha: ee9c50798d9daf3b8970ec2cf393b9bb7b97b1e9
 ---
 
 # Esegui ReelBolt sulla tua macchina {#run-reelbolt-on-your-own-machine}
@@ -19,7 +19,7 @@ Puoi tenere il lavoro sui media di ReelBolt su un computer che possiedi, senza r
 | Serve il servizio ospitato | Sì: l'esecuzione, i passaggi AI e la fatturazione restano su ReelBolt | No: funziona da solo, su `127.0.0.1` |
 | Cosa gira lì | I passaggi sui media di un'esecuzione ospitata: render, compilazioni ed estrazione dell'analisi | Progetti, analisi del girato, timeline, render e gli strumenti MCP della timeline |
 | Crediti ReelBolt | Nessuno per il lavoro fatto sulla macchina | In locale non viene addebitato nulla |
-| Piattaforme | Windows (x64) e Linux (x64 o arm64); non macOS | Solo Linux nella prima versione (x64, arm64, musl x64); non è pubblicato un motore per Windows o macOS |
+| Piattaforme | Windows (x64) e Linux (x64 o arm64); non macOS | Windows (solo x64) e Linux (x64, arm64, musl x64); nessun download per macOS |
 | A cosa serve | Rendere le esecuzioni ospitate più economiche e veloci | Lavorare sul tuo girato e con i tuoi agenti, offline, senza la dashboard |
 
 Puoi usare entrambi. Un runner collegato ha bisogno di uno spazio di lavoro e del servizio ospitato. Il motore locale ha bisogno di una cartella e della riga di comando o di un client MCP.
@@ -59,7 +59,7 @@ Le chiamate ai modelli AI, la trascrizione, i sottotitoli, il tracciamento degli
 
 Installa `reelbolt`, la riga di comando, con l'installer da una riga di [Installare la riga di comando](cli/install.md).
 
-Il motore locale è un programma separato, `reelbolt-engine`. Scarica `reelbolt-engine_<versione>_<rid>.tar.gz` (`linux-x64`, `linux-arm64` o `linux-musl-x64`; nella prima versione non c'è un motore per Windows o macOS) dalle [versioni del motore](https://github.com/ReelBolt/reelbolt/releases?q=engine%2Fv) (tag `engine/vX.Y.Z`), controllalo come descritto in [Esegui il motore locale, il runner e l'editor locale](local-editor.md#check-what-you-downloaded) e metti il programma nel tuo `PATH`, oppure tieni il suo percorso per il target che aggiungi qui sotto.
+Il motore locale è un programma separato, `reelbolt-engine`. Scarica `reelbolt-engine_<versione>_<rid>.tar.gz` (`linux-x64`, `linux-arm64` o `linux-musl-x64`) oppure, su Windows x64, `reelbolt-engine_<versione>_win-x64.zip` (nella prima versione non c'è un motore per macOS) dalle [versioni del motore](https://github.com/ReelBolt/reelbolt/releases?q=engine%2Fv) (tag `engine/vX.Y.Z`), controllalo come descritto in [Esegui il motore locale, il runner e l'editor locale](local-editor.md#check-what-you-downloaded) e metti il programma nel tuo `PATH`, oppure tieni il suo percorso per il target che aggiungi qui sotto.
 
 Per compilarlo tu, esegui questo nella cartella `inference/` dei sorgenti con l'SDK .NET 10:
 
@@ -70,7 +70,7 @@ dotnet publish src/ReelBolt.Engine.Host -c Release -r linux-x64 --self-contained
 
 Il risultato è un unico file, `reelbolt-engine`, in `src/ReelBolt.Engine.Host/bin/Release/net10.0/linux-x64/publish/`. Usa `linux-arm64` al posto di `linux-x64` per Arm.
 
-Il motore ha bisogno di `ffmpeg` e `ffprobe` nel tuo `PATH`. Sottotitoli e titoli usano DejaVu Sans in `/usr/share/fonts/dejavu/DejaVuSans.ttf`, il percorso abituale su Linux. Controlla entrambi gli strumenti prima di avviare:
+Il motore ha bisogno di `ffmpeg` e `ffprobe` nel tuo `PATH`. Sottotitoli e titoli usano DejaVu Sans in `/usr/share/fonts/dejavu/DejaVuSans.ttf`, il percorso abituale su Linux. Su Windows il motore usa il font nella cartella `fonts` accanto al programma: vedi [i font su Windows](local-editor.md#windows-fonts). Controlla entrambi gli strumenti prima di avviare:
 
 ```bash
 reelbolt-engine doctor

@@ -15,10 +15,10 @@ Every file is on the public [ReelBolt releases on GitHub](https://github.com/Ree
 | Program | Tag | Files | List |
 | --- | --- | --- | --- |
 | `reelbolt`, the command line | `cli/vX.Y.Z` | `reelbolt_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) | [cli releases](https://github.com/ReelBolt/reelbolt/releases?q=cli%2Fv) |
-| `reelbolt-engine`, the local engine | `engine/vX.Y.Z` | `reelbolt-engine_<version>_<rid>.tar.gz` (`linux-x64`, `linux-arm64` or `linux-musl-x64`) | [engine releases](https://github.com/ReelBolt/reelbolt/releases?q=engine%2Fv) |
+| `reelbolt-engine`, the local engine | `engine/vX.Y.Z` | `reelbolt-engine_<version>_<rid>.tar.gz` (`linux-x64`, `linux-arm64` or `linux-musl-x64`), or `reelbolt-engine_<version>_win-x64.zip` | [engine releases](https://github.com/ReelBolt/reelbolt/releases?q=engine%2Fv) |
 | ReelBolt Runner, the desktop app | `runner/vX.Y.Z` | `.msi` or `.zip` on Windows, `.deb` or `.tar.gz` on Linux | [runner releases](https://github.com/ReelBolt/reelbolt/releases?q=runner%2Fv) |
 
-The first public release ships the command line for macOS, Linux and Windows; the local engine for Linux only (`linux-x64`, `linux-arm64`, `linux-musl-x64`); and the desktop runner for Linux and Windows. The Windows runner is the compute runner only, and it is unsigned. There is no macOS runner or engine, and the local engine and the local editor are Linux first.
+The first public release ships the command line for macOS, Linux and Windows; the local engine for Linux (`linux-x64`, `linux-arm64`, `linux-musl-x64`) and Windows x64 (`win-x64`); and the desktop runner for Linux and Windows x64. The Windows runner package also holds the local engine and the local editor. The Windows downloads are unsigned. There is no macOS runner or engine.
 
 The `engine/v*` and `runner/v*` releases do not exist until they are published, so those lists are empty until then. The existing `cli/v0.6.0` and `runner-v0.6.0` releases carry only the older signature and no cosign bundle, so the installers cannot verify them. Install the next version (for example `cli/v0.6.1`); until it exists, the installers cannot verify a download.
 
@@ -52,8 +52,8 @@ The Windows programs are **not code-signed**, so Windows SmartScreen shows "Wind
 
 - **The runner bundle includes `ffmpeg` and `ffprobe`.** They sit next to the runner program and are the versions ReelBolt releases with.
 - **Video renders in the runner need Docker (24 or newer) or Podman (5 or newer).** The runner does not bundle one. Without it the runner still takes the lighter media work and tells ReelBolt that it cannot render.
-- **The local engine needs `ffmpeg` and `ffprobe` on your `PATH`.** It does not bundle them. Run `reelbolt-engine doctor` to check.
-- **The Linux runner packages include the engine and the local editor.** The `.deb` and the desktop archive (`reelbolt-runner-desktop_<version>_linux-amd64.tar.gz`, started with `start-desktop.sh`) hold `reelbolt-engine` and the editor files, and set the settings below for you. The Windows package does not include them.
+- **The local engine needs `ffmpeg` and `ffprobe` on your `PATH`.** The engine download does not bundle them. Run `reelbolt-engine doctor` to check.
+- **The runner packages include the engine and the local editor.** On Linux, the `.deb` and the desktop archive (`reelbolt-runner-desktop_<version>_linux-amd64.tar.gz`, started with `start-desktop.sh`) set the settings below for you. On Windows x64, the `.msi` and `.zip` put `reelbolt-engine.exe` and the `editor-ui` folder beside the runner, where it finds them.
 - **Otherwise the local editor** is a folder of files that the engine serves. The engine release does not contain it. It is the static export that `npm run build:local-editor` writes in the `web/` folder of the source repository (`web/.local-editor-out`).
 
 ## Start the engine and open the editor
@@ -66,7 +66,7 @@ reelbolt-engine serve --root ~/ReelBolt --ui <editor-folder>
 
 The engine listens on `127.0.0.1` only and prints one line with its address. Open `http://127.0.0.1:PORT/app` from that line. Without `--ui` the engine serves no editor.
 
-If you run the desktop runner on Linux, its tray menu has an **Open editor** row. One click starts the engine if it is not running, then opens the editor in a window of its own. It reads three settings, which the Linux packages set for you:
+If you run the desktop runner on Linux or Windows x64, its tray menu has an **Open editor** row. One click starts the engine if it is not running, then opens the editor in a window of its own. It reads three settings. The Linux packages set them for you, and on Windows the runner finds the engine and the editor beside itself:
 
 | Variable | Meaning |
 | --- | --- |
@@ -74,9 +74,19 @@ If you run the desktop runner on Linux, its tray menu has an **Open editor** row
 | `REELBOLT_EDITOR_UI_DIR` | The folder of the local editor. |
 | `REELBOLT_ROOT` | Your ReelBolt folder. The default is `~/ReelBolt`. |
 
-If a setting is missing, the tray row shows the name of the problem, such as `engine_path_missing`. The **Open editor** row is not offered on Windows. On Windows there is no local engine or local editor in this release.
+If a setting is missing, the tray row shows the name of the problem, such as `engine_path_missing`. On Windows, the **Open editor** row appears only when the Microsoft Edge WebView2 runtime is installed.
 
 The runner and the engine are separate programs. Pairing the runner with a workspace is a different step from starting the engine: see [Pair the Runner](runner/pairing.md).
+
+## Windows
+
+- **x64 only.** Windows on Arm is not supported, and no Arm package is built. A program that starts the engine through its protocol gets `ENGINE_PLATFORM_NOT_SUPPORTED`. When the runner cannot open the editor window, it reports `editor_window_unsupported`.
+- **One package.** Install the [Windows runner](runner/install-windows.md). It holds the runner, the engine, the editor, `ffmpeg.exe` and `ffprobe.exe`. To run the engine without the runner, download `reelbolt-engine_<version>_win-x64.zip` from the engine releases. That zip does not include `ffmpeg.exe` or `ffprobe.exe`, so put both on your `PATH`.
+- **Unsigned.** Windows SmartScreen shows **"Windows protected your PC"** with an unknown publisher. [Check the download](#check-what-you-downloaded), then click **More info** and **Run anyway**.
+- **The editor window uses WebView2.** The editor asks you before it uses the microphone, and downloads from the editor work. Other addresses are blocked, and no popup opens.
+- <a id="windows-fonts"></a>**Fonts.** On Windows, the engine reads DejaVu Sans from the `fonts` folder beside `reelbolt-engine.exe`. Keep that folder with the program. A render that has titles or captions and cannot find the font is refused with `FONT_NOT_AVAILABLE`.
+- **Keep folders private.** Use scratch and output folders that only your account can change, never a shared folder. A program that passes `ffmpeg` and `ffprobe` paths to the engine must name `.exe` files in a folder that other ordinary users cannot modify.
+- **Performance is not verified.** Graphics performance and timeline playback have not been tested on real GPU hardware.
 
 ## Where your files live
 

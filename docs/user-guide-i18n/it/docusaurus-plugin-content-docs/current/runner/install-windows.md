@@ -2,7 +2,7 @@
 title: Installare su Windows
 sidebar_position: 2
 description: Installa il ReelBolt Runner su Windows 10 o 11 e cosa aspettarti dall'avviso di Windows SmartScreen.
-i18n_source_sha: 4817a1bcff91b00831604968237673149040da38
+i18n_source_sha: c4ee13728e8a0cb7cc32cfa7961468fb33dbe428
 ---
 
 # Installare su Windows {#install-on-windows}
@@ -12,7 +12,7 @@ i18n_source_sha: 4817a1bcff91b00831604968237673149040da38
 3. Apri il file e segui le indicazioni. Il Runner si installa solo per il tuo utente, in `%LOCALAPPDATA%\ReelBolt\Runner`. Non chiede i diritti di amministratore e non installa un servizio in background.
 4. Avvia **ReelBolt Runner** dal menu Start, poi [collegalo](pairing.md).
 
-Il pacchetto per Windows è solo il runner di calcolo. Prende il lavoro media delle tue esecuzioni ospitate; non include il motore locale né l'editor locale, che sono prima di tutto per Linux.
+Il pacchetto è solo per Windows x64. Contiene il runner di calcolo, che prende il lavoro media delle tue esecuzioni ospitate, e il [motore locale e l'editor locale](../local-editor.md#windows).
 
 ## L'avviso di SmartScreen {#the-smartscreen-warning}
 
@@ -28,7 +28,5 @@ Se il checksum coincide e vuoi andare avanti:
 Se il checksum non coincide, elimina il file e non installarlo.
 
 ## Aggiorna {#update}
-
-Il download per Windows è solo il runner di calcolo. In questa release non c'è un motore locale su Windows, quindi non c'è altro da aggiornare.
 
 La release Windows non firmata può scaricare da sola gli aggiornamenti: accetta solo file elencati in un manifest firmato con la chiave di rilascio di ReelBolt e il cui SHA-256 corrisponde. Per aggiornare a mano, scarica il nuovo file e installalo sopra il vecchio. Vedi [Aggiornamenti](updates.md).

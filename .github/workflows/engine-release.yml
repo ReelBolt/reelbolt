@@ -55,10 +55,10 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
-      - name: Publish the three Linux platforms
+      - name: Publish the Linux and Windows platforms
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: bash infra/scripts/publish-engine.sh --out "$RUNNER_TEMP/engine" --version "$VERSION" linux-x64 linux-arm64 linux-musl-x64
+        run: bash infra/scripts/publish-engine.sh --out "$RUNNER_TEMP/engine" --version "$VERSION" linux-x64 linux-arm64 linux-musl-x64 win-x64
 
       - name: The published linux-x64 engine reports the version
         env:
@@ -70,8 +70,9 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           mkdir dist
-          for rid in linux-x64 linux-arm64 linux-musl-x64; do
-            asset="$RUNNER_TEMP/engine/reelbolt-engine_${VERSION}_${rid}.tar.gz"
+          for rid in linux-x64 linux-arm64 linux-musl-x64 win-x64; do
+            case "$rid" in win-*) ext=zip ;; *) ext=tar.gz ;; esac
+            asset="$RUNNER_TEMP/engine/reelbolt-engine_${VERSION}_${rid}.${ext}"
             test -f "$asset" || { echo "::error::$asset was not produced"; exit 1; }
             cp "$asset" dist/
           done
@@ -83,8 +84,44 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  sign:
+  verify-windows:
     needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-dist
+          path: dist
+
+      - name: Install pinned ffmpeg and ffprobe
+        shell: pwsh
+        run: ./infra/scripts/windows/install-ffmpeg.ps1
+
+      - name: The published win-x64 engine reports the version
+        shell: pwsh
+        run: ./infra/scripts/windows/check-engine-version.ps1 -Archive (Join-Path 'dist' "reelbolt-engine_$($env:VERSION)_win-x64.zip") -Version $env:VERSION
+
+      - name: Engine doctor
+        shell: pwsh
+        run: ./infra/scripts/windows/smoke-doctor.ps1 -Engine $env:ENGINE_EXE -Ffmpeg $env:ENGINE_FFMPEG -Ffprobe $env:ENGINE_FFPROBE
+
+      - name: Engine serve handshake and bearer GET
+        shell: pwsh
+        run: ./infra/scripts/windows/smoke-serve.ps1 -Engine $env:ENGINE_EXE -Root (Join-Path $env:RUNNER_TEMP 'serve-root')
+
+      - name: Engine mcp initialize and tools/list
+        shell: pwsh
+        run: ./infra/scripts/windows/smoke-mcp.ps1 -Engine $env:ENGINE_EXE -Root (Join-Path $env:RUNNER_TEMP 'mcp-root')
+
+  sign:
+    needs: [build, verify-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: ${{ github.event_name == 'push' && 'engine-release' || 'release-dry-run' }}

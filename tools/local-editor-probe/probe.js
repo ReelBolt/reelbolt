@@ -1,13 +1,30 @@
 (() => {
   if (window.__probeStarted) return;
   const cfg = window.__probeCfg;
-  if (!cfg || location.pathname.indexOf(cfg.editorPath) !== 0) return;
+  if (!cfg) return;
+  const trimSlash = (value) => String(value).replace(/\/+$/, '');
+  const onEditor = () => trimSlash(location.pathname).indexOf(trimSlash(cfg.editorPath)) === 0;
+  const beacon = (phase) =>
+    fetch(`${cfg.receiver}/phase?t=${encodeURIComponent(cfg.token)}`, { method: 'POST', mode: 'no-cors', body: JSON.stringify({ phase }) }).catch(() => {});
+  if (!onEditor()) {
+    beacon('script-seen-off-editor');
+    return;
+  }
   window.__probeStarted = true;
+  const failure = (message) =>
+    fetch(`${cfg.receiver}/error?t=${encodeURIComponent(cfg.token)}`, { method: 'POST', mode: 'no-cors', body: JSON.stringify({ message }) }).catch(() => {});
+  window.addEventListener('error', (e) => failure(String(e.message)));
+  window.addEventListener('unhandledrejection', (e) => failure('rejection: ' + String(e.reason)));
+  const consoleError = console.error.bind(console);
+  console.error = (...args) => { failure(args.map(String).join(' ')); consoleError(...args); };
 
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const attempt = async (fn) => {
+  const stageLimitMs = 30000;
+  const withLimit = (promise, ms) =>
+    Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timed out after ' + ms + 'ms')), ms))]);
+  const attempt = async (fn, ms = stageLimitMs) => {
     try {
-      return await fn();
+      return await withLimit(Promise.resolve().then(fn), ms);
     } catch (error) {
       return { error: String(error && error.message ? error.message : error) };
     }
@@ -94,32 +111,64 @@
     }
   };
 
+  const timecodePattern = /^\d{2,}:\d{2}:\d{2}:\d{2,3}$/;
+  const readTimecode = () => {
+    for (const selector of ['[data-testid="timecode-field"]', '[data-testid="status-timecode"]']) {
+      const element = document.querySelector(selector);
+      const text = element ? String('value' in element ? element.value : element.textContent).trim() : '';
+      if (timecodePattern.test(text)) return text;
+    }
+    return null;
+  };
+
+  const previewIsReady = () =>
+    readTimecode() !== null &&
+    !!document.querySelector('[data-testid="program-viewer"]') &&
+    !document.querySelector('[data-testid="viewer-skeleton"], [data-testid="readiness-chip"]') &&
+    !document.body.innerText.includes('Preview not ready');
+
+  const waitUntil = async (ready) => {
+    const since = Date.now();
+    while (!ready() && Date.now() - since < cfg.editorWaitMs) await wait(250);
+    return ready();
+  };
+
+  const sampleEveryMs = 500;
+
   const editorPlayback = async () => {
-    const waitedFor = Date.now();
-    while (!document.querySelector('canvas') && Date.now() - waitedFor < cfg.editorWaitMs) await wait(250);
+    await waitUntil(() => !!document.querySelector('canvas'));
     await wait(1500);
-    const text = () => document.body.innerText.replace(/\s+/g, ' ').slice(0, 600);
-    const before = text();
+    const previewReady = await waitUntil(previewIsReady);
     await post('phase', { phase: 'editor-loaded' });
     await wait(cfg.shotSettleMs);
+    const timecodeBefore = readTimecode();
     sendKey(' ', 'Space');
     await post('phase', { phase: 'playing' });
-    await wait(cfg.playMs);
-    const during = text();
+    const timecodeDuring = [];
+    const startedAt = Date.now();
+    while (Date.now() - startedAt < cfg.playMs) {
+      await wait(sampleEveryMs);
+      timecodeDuring.push(readTimecode());
+    }
     sendKey(' ', 'Space');
     return {
       canvases: [...document.querySelectorAll('canvas')].map((c) => `${c.width}x${c.height}`),
-      textBefore: before,
-      textDuring: during,
-      timeDisplayChanged: before !== during,
+      previewReady,
+      timeDisplayFound: timecodeBefore !== null,
+      timecodeBefore,
+      timecodeDuring,
     };
   };
 
   (async () => {
     const result = { startedAt: new Date().toISOString(), userAgent: navigator.userAgent };
+    await post('phase', { phase: 'boot' });
+    await post('phase', { phase: 'capabilities' });
     result.capabilities = await attempt(capabilities);
-    result.clip = await attempt(playClip);
-    result.editor = await attempt(editorPlayback);
+    await post('phase', { phase: 'clip' });
+    result.clip = await attempt(playClip, 60000);
+    await post('phase', { phase: 'editor' });
+    result.editor = await attempt(editorPlayback, 2 * cfg.editorWaitMs + cfg.shotSettleMs + cfg.playMs + stageLimitMs);
     result.finishedAt = new Date().toISOString();
     await post('result', result);
   })();

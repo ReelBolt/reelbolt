@@ -1,7 +1,7 @@
 {
   "page": {
     "title": "Download ReelBolt",
-    "introAvailable": "Get the command line and the desktop runner straight from the public ReelBolt releases on GitHub. The first public release has the command line for macOS, Linux and Windows, the local engine for Linux only, and the runner for Linux and Windows. The Windows runner is the compute runner only. The engine and runner releases do not exist until they are published, and the existing 0.6.0 releases have no cosign signature, so install the next version.",
+    "introAvailable": "Get the command line and the desktop runner straight from the public ReelBolt releases on GitHub. The first public release has the command line for macOS, Linux and Windows, the local engine for Linux and Windows x64, and the runner for Linux and Windows x64. The Windows runner package includes the local engine and editor. The Windows downloads are unsigned, so Windows SmartScreen warns you before they run. The engine and runner releases do not exist until they are published, and the existing 0.6.0 releases have no cosign signature, so install the next version.",
     "introSoon": "The command line and the desktop runner will be downloadable here. Nothing is published yet.",
     "cta": {
       "title": "Not sure which one you need?",
@@ -24,7 +24,7 @@
     "docs": "Command line install guide",
     "missing": "No command line release is published yet.",
     "releases": "All command line releases on GitHub",
-    "engine": "Local engine releases (reelbolt-engine, Linux only)"
+    "engine": "Local engine releases (reelbolt-engine, Linux and Windows x64)"
   },
   "runner": {
     "title": "Desktop runner",

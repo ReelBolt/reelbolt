@@ -29,7 +29,7 @@ The files come from the public [ReelBolt releases on GitHub](https://github.com/
 
 The `engine/v*` and `runner/v*` releases do not exist until they are published, so those lists are empty until then. The existing `cli/v0.6.0` and `runner-v0.6.0` releases carry only the older signature and no cosign bundle, so the installers cannot verify them. Install the next version (for example `cli/v0.6.1`); until it exists, the installers cannot verify a download.
 
-The first public release ships the command line for macOS, Linux and Windows; the local engine for Linux only (`linux-x64`, `linux-arm64`, `linux-musl-x64`); and the desktop runner for Linux and Windows. The Windows runner is the compute runner only, and it is unsigned. There is no macOS runner or engine, and the local engine and the local editor are Linux first.
+The first public release ships the command line for macOS, Linux and Windows; the local engine for Linux (`linux-x64`, `linux-arm64`, `linux-musl-x64`) and Windows x64 (`win-x64`); and the desktop runner for Linux and Windows x64. The Windows runner package also holds the local engine and the local editor. The Windows downloads are unsigned. There is no macOS runner or engine.
 
 ### Read the script first
 

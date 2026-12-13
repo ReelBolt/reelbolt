@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { test, expect, type EditorPage, type Seed } from '../../../fixtures/editor-v2';
 import type { Item, Timeline } from '../../../fixtures/editor-v2/api';
-import { MEDIA_DIR } from '../../../fixtures/editor-v2/env';
+import { ARTIFACTS, MEDIA_DIR } from '../../../fixtures/editor-v2/env';
 import { columnLuma, distance, referenceGrid, sampleElement, type Grid } from '../../../fixtures/editor-v2/pixels';
 import { meanVolumeDb, probe, runOn } from '../../../fixtures/editor-v2/rows';
 import {
@@ -18,7 +18,7 @@ import {
  */
 
 const FPS = 30;
-const DL_DIR = '/tmp/editor-remediation/journeys-downloads';
+const DL_DIR = path.join(ARTIFACTS, 'journeys-downloads');
 
 type Ctx = { ed: EditorPage; seed: Seed; touch: boolean };
 const trackOf = (tl: Timeline, item: Item) => tl.document.tracks.find((t) => t.items.some((i) => i.id === item.id))!;

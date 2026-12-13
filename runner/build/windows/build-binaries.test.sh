@@ -29,6 +29,15 @@ expect_refused "with a tag list around release" RUNNER_UNSIGNED_UPDATE=1 "TAGS=f
 expect_refused "with LDFLAGS already setting the policy" RUNNER_UNSIGNED_UPDATE=1 TAGS=release "LDFLAGS=-X x/update.authenticodePolicy=unsigned-release"
 expect_refused "with LDFLAGS setting the policy and no option" "LDFLAGS=-X x/update.authenticodePolicy=unsigned-release"
 
+for arch_case in "arm64:WINDOWS_ARM64_UNSUPPORTED" "x86:WINDOWS_ARCH_UNSUPPORTED"; do
+	if msg=$(sh "$here/build-binaries.sh" --version 1.2.3 --out "$out" --arch "${arch_case%%:*}" 2>&1); then
+		echo "FAIL --arch ${arch_case%%:*} accepted"
+		fail=1
+	else
+		case "$msg" in *"${arch_case#*:}"*) echo "ok   --arch ${arch_case%%:*} refused" ;; *) echo "FAIL --arch ${arch_case%%:*}: $msg"; fail=1 ;; esac
+	fi
+done
+
 if grep -q 'RUNNER_UNSIGNED_UPDATE' "$here/run-in-container.sh" && grep -q 'LDFLAGS TAGS' "$here/run-in-container.sh"; then
 	echo "ok   run-in-container.sh forwards the build options"
 else

@@ -100,6 +100,10 @@ jobs:
         shell: pwsh
         run: ./infra/scripts/windows/smoke-mcp.ps1 -Engine $env:ENGINE_EXE -Root (Join-Path $env:RUNNER_TEMP 'mcp-root')
 
+      - name: Engine renders captions with the shipped fonts
+        shell: pwsh
+        run: ./infra/scripts/windows/smoke-render.ps1 -Engine $env:ENGINE_EXE -Root (Join-Path $env:RUNNER_TEMP 'render-root') -Ffmpeg $env:ENGINE_FFMPEG
+
       - name: Tests · Engine.Core
         if: ${{ !cancelled() }}
         shell: pwsh

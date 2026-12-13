@@ -3,6 +3,7 @@ package capture
 import (
 	"crypto/rand"
 	"crypto/subtle"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -76,8 +77,39 @@ func authorized(r *http.Request, token string) bool {
 	return subtle.ConstantTimeCompare([]byte(given), []byte(token)) == 1
 }
 
-func NewReceiverHandler(token string, results chan<- map[string]any, phases chan<- string) http.Handler {
+//go:embed selftest.html
+var selftestPage []byte
+
+func NewReceiverHandler(token string, results chan<- map[string]any, phases chan<- string, report *Report) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("/selftest", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || !authorized(r, token) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(selftestPage)
+	})
+	mux.HandleFunc("/capability", func(w http.ResponseWriter, r *http.Request) {
+		var parsed struct {
+			Name   string `json:"name"`
+			Value  bool   `json:"value"`
+			Detail string `json:"detail"`
+		}
+		if !readPost(w, r, token, &parsed) {
+			return
+		}
+		report.SetCapability(parsed.Name, parsed.Value, parsed.Detail)
+	})
+	mux.HandleFunc("/error", func(w http.ResponseWriter, r *http.Request) {
+		var parsed struct {
+			Message string `json:"message"`
+		}
+		if !readPost(w, r, token, &parsed) {
+			return
+		}
+		report.AddError(parsed.Message)
+	})
 	mux.HandleFunc("/result", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || !authorized(r, token) {
 			http.Error(w, "forbidden", http.StatusForbidden)
@@ -112,4 +144,16 @@ func NewReceiverHandler(token string, results chan<- map[string]any, phases chan
 		}
 	})
 	return mux
+}
+
+func readPost(w http.ResponseWriter, r *http.Request, token string, into any) bool {
+	if r.Method != http.MethodPost || !authorized(r, token) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return false
+	}
+	if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(into) != nil {
+		http.Error(w, "invalid body", http.StatusBadRequest)
+		return false
+	}
+	return true
 }

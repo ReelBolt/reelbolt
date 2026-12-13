@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { test, expect, type EditorPage, type Seed } from '../../../fixtures/editor-v2';
 import type { Item, Timeline } from '../../../fixtures/editor-v2/api';
+import { ARTIFACTS } from '../../../fixtures/editor-v2/env';
 import { runOn } from '../../../fixtures/editor-v2/rows';
 import { TABLET, tapOn } from './journey-helpers';
 
@@ -12,7 +13,7 @@ import { TABLET, tapOn } from './journey-helpers';
  * relinked through the UI and the stored document ends with it in place.
  */
 
-const DL_DIR = '/tmp/editor-remediation/journeys-downloads';
+const DL_DIR = path.join(ARTIFACTS, 'journeys-downloads');
 const MEDIA_SENTENCE = {
   'reelbolt-url': 'Your media is not inside the file. It points at the files in this project by link, so the other app needs access to ReelBolt, or you relink the media there.',
   none: 'The file names no media, so it opens anywhere.',

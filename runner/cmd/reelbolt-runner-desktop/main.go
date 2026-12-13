@@ -33,6 +33,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/ReelBolt/reelbolt/runner/cmd/reelbolt-runner-desktop/internal/editorhost"
 	"github.com/ReelBolt/reelbolt/runner/internal/config"
 	"github.com/ReelBolt/reelbolt/runner/internal/identity"
 	"github.com/ReelBolt/reelbolt/runner/internal/telemetry"
@@ -239,6 +240,7 @@ func main() {
 	h := &host{shell: shell}
 	engineRoot := ui.DefaultEngineRoot()
 	engineCfg := ui.EngineConfigFromEnv(engineRoot)
+	engineCfg.WindowsEditorHost = editorhost.HostAvailable()
 	engineCfg.OnState = func(ui.EngineState) {
 		if refreshTray != nil {
 			refreshTray()

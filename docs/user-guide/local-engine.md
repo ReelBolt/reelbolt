@@ -18,7 +18,7 @@ You can keep ReelBolt's media work on a computer you own, without giving up the 
 | Needs the hosted service | Yes: the run, the AI steps and billing stay on ReelBolt | No: it works on its own, on `127.0.0.1` |
 | What runs there | The media steps of a hosted run: renders, compiles and analysis extraction | Projects, footage analysis, timelines, renders, the timeline MCP tools |
 | ReelBolt credits | None for the work done on the machine | Nothing is billed locally |
-| Platforms | Windows (x64) and Linux (x64 or arm64); no macOS | Linux only in the first release (x64, arm64, musl x64); no Windows or macOS engine is published |
+| Platforms | Windows (x64) and Linux (x64 or arm64); no macOS | Windows (x64 only) and Linux (x64, arm64, musl x64); no macOS download |
 | Best for | Making hosted runs cheaper and faster | Working with your own footage and your own agents, offline, without the dashboard |
 
 You can use both. A paired runner needs a workspace and the hosted service. The local engine needs a folder and the command line or an MCP client.
@@ -58,7 +58,7 @@ AI model calls, transcription, captioning, object tracking, input screening and 
 
 Install `reelbolt`, the command line, with the one-line installer on [Install the command line](cli/install.md).
 
-The local engine is a separate program, `reelbolt-engine`. Download `reelbolt-engine_<version>_<rid>.tar.gz` (`linux-x64`, `linux-arm64` or `linux-musl-x64`; there is no Windows or macOS engine in the first release) from the [engine releases](https://github.com/ReelBolt/reelbolt/releases?q=engine%2Fv) (tag `engine/vX.Y.Z`), check it as shown in [Run the local engine, the runner and the local editor](local-editor.md#check-what-you-downloaded), and put the program on your `PATH`, or keep its path for the target you add below.
+The local engine is a separate program, `reelbolt-engine`. Download `reelbolt-engine_<version>_<rid>.tar.gz` (`linux-x64`, `linux-arm64` or `linux-musl-x64`) or, on Windows x64, `reelbolt-engine_<version>_win-x64.zip` (there is no macOS engine in the first release) from the [engine releases](https://github.com/ReelBolt/reelbolt/releases?q=engine%2Fv) (tag `engine/vX.Y.Z`), check it as shown in [Run the local engine, the runner and the local editor](local-editor.md#check-what-you-downloaded), and put the program on your `PATH`, or keep its path for the target you add below.
 
 To build it yourself instead, run this in the `inference/` folder of the source tree with the .NET 10 SDK:
 
@@ -69,7 +69,7 @@ dotnet publish src/ReelBolt.Engine.Host -c Release -r linux-x64 --self-contained
 
 The result is one file, `reelbolt-engine`, under `src/ReelBolt.Engine.Host/bin/Release/net10.0/linux-x64/publish/`. Use `linux-arm64` instead of `linux-x64` for Arm.
 
-The engine needs `ffmpeg` and `ffprobe` on your `PATH`. Captions and titles use DejaVu Sans at `/usr/share/fonts/dejavu/DejaVuSans.ttf`, the usual Linux path. Check both tools before you start:
+The engine needs `ffmpeg` and `ffprobe` on your `PATH`. Captions and titles use DejaVu Sans at `/usr/share/fonts/dejavu/DejaVuSans.ttf`, the usual Linux path. On Windows, the engine uses the font in the `fonts` folder beside the program: see [fonts on Windows](local-editor.md#windows-fonts). Check both tools before you start:
 
 ```bash
 reelbolt-engine doctor

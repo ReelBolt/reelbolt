@@ -1,7 +1,7 @@
 {
   "page": {
     "title": "Scarica ReelBolt",
-    "introAvailable": "Scarica la riga di comando e il runner desktop direttamente dalle versioni pubbliche di ReelBolt su GitHub. La prima versione pubblica ha la riga di comando per macOS, Linux e Windows, il motore locale solo per Linux e il runner per Linux e Windows. Il runner Windows è solo il runner di calcolo. Le release del motore e del runner non esistono finché non sono pubblicate, e le release 0.6.0 esistenti non hanno firma cosign, quindi installa la versione successiva.",
+    "introAvailable": "Scarica la riga di comando e il runner desktop direttamente dalle versioni pubbliche di ReelBolt su GitHub. La prima versione pubblica ha la riga di comando per macOS, Linux e Windows, il motore locale per Linux e Windows x64 e il runner per Linux e Windows x64. Il pacchetto del runner per Windows include il motore e l'editor locali. I download per Windows non sono firmati, quindi Windows SmartScreen ti avvisa prima di eseguirli. Le release del motore e del runner non esistono finché non sono pubblicate, e le release 0.6.0 esistenti non hanno firma cosign, quindi installa la versione successiva.",
     "introSoon": "La riga di comando e il runner desktop saranno scaricabili da qui. Per ora non è stato pubblicato nulla.",
     "cta": {
       "title": "Non sai quale ti serve?",
@@ -24,7 +24,7 @@
     "docs": "Guida all’installazione della riga di comando",
     "missing": "Non è ancora stata pubblicata nessuna versione della riga di comando.",
     "releases": "Tutte le versioni della riga di comando su GitHub",
-    "engine": "Versioni del motore locale (reelbolt-engine, solo Linux)"
+    "engine": "Versioni del motore locale (reelbolt-engine, Linux e Windows x64)"
   },
   "runner": {
     "title": "Runner desktop",

@@ -55,7 +55,10 @@
 
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="ReelBoltDir" Name="ReelBolt">
-        <Directory Id="RunnerDir" Name="Runner" />
+        <Directory Id="RunnerDir" Name="Runner">
+          <Directory Id="EditorUiDir" Name="editor-ui" />
+          <Directory Id="FontsDir" Name="fonts" />
+        </Directory>
       </Directory>
     </StandardDirectory>
 
@@ -65,6 +68,8 @@
 
     <Feature Id="Main" Title="ReelBolt Runner" Level="1">
       <ComponentGroupRef Id="RunnerFiles" />
+      <ComponentGroupRef Id="EditorUi" />
+      <ComponentGroupRef Id="Fonts" />
       <ComponentRef Id="UserPath" />
       <ComponentRef Id="StartMenuShortcut" />
     </Feature>
@@ -88,9 +93,33 @@
       <Component Id="FfprobeExe" Guid="{362CDE09-B64F-4FEA-A6D8-A5CE2BED524A}">
         <File Id="ffprobeExe" Source="$(var.DistDir)/ffprobe.exe" KeyPath="yes" />
       </Component>
+      <Component Id="EngineExe" Guid="{EAA9E4B0-F3D3-4CB7-8E4D-E08BD8117B87}">
+        <File Id="reelboltEngineExe" Source="$(var.DistDir)/reelbolt-engine.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="EngineLicence" Guid="{925F9E12-52C0-49ED-B688-AD693A8612A5}">
+        <File Id="engineLicenseTxt" Source="$(var.DistDir)/ENGINE_LICENSE.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="PayloadChecksums" Guid="{A8EE6F84-C0D3-4BFA-9CB8-85211655CDCA}">
+        <File Id="payloadSha256" Source="$(var.DistDir)/PAYLOAD.sha256" KeyPath="yes" />
+      </Component>
       <Component Id="Licence" Guid="{8B9A75C8-0640-461B-8C74-357952EE0242}">
         <File Id="thirdPartyNotices" Source="$(var.DistDir)/THIRD_PARTY_NOTICES.md" KeyPath="yes" />
       </Component>
+    </ComponentGroup>
+  </Fragment>
+
+  <Fragment>
+    <!-- The local editor's static UI, harvested from the staged editor-ui folder; the runner finds
+         it (and reelbolt-engine.exe above) beside reelbolt-runner-desktop.exe. -->
+    <ComponentGroup Id="EditorUi" Directory="EditorUiDir">
+      <Files Include="$(var.DistDir)\editor-ui\**" />
+    </ComponentGroup>
+  </Fragment>
+
+  <Fragment>
+    <!-- The engine's fonts and their licences, in fonts\ beside reelbolt-engine.exe, subfolders kept. -->
+    <ComponentGroup Id="Fonts" Directory="FontsDir">
+      <Files Include="$(var.DistDir)\fonts\**" />
     </ComponentGroup>
   </Fragment>
 

@@ -2,7 +2,7 @@
 title: Esegui il motore locale, il runner e l'editor locale
 sidebar_position: 12.6
 description: Scarica il motore locale e il runner desktop dalle versioni pubbliche, controllali, avvia il motore, apri l'editor locale e scopri cosa resta sulla tua macchina.
-i18n_source_sha: 896ea345f5a712fe4445c412352045fe90ab5bef
+i18n_source_sha: 9d6776ade441c70e92be00019e09007bc88f8186
 ---
 
 # Esegui il motore locale, il runner e l'editor locale {#run-the-local-engine-the-runner-and-the-local-editor}
@@ -16,10 +16,10 @@ Ogni file è nelle [versioni pubbliche di ReelBolt su GitHub](https://github.com
 | Programma | Tag | File | Elenco |
 | --- | --- | --- | --- |
 | `reelbolt`, la riga di comando | `cli/vX.Y.Z` | `reelbolt_<versione>_<os>_<arch>.tar.gz` (`.zip` su Windows) | [versioni cli](https://github.com/ReelBolt/reelbolt/releases?q=cli%2Fv) |
-| `reelbolt-engine`, il motore locale | `engine/vX.Y.Z` | `reelbolt-engine_<versione>_<rid>.tar.gz` (`linux-x64`, `linux-arm64` o `linux-musl-x64`) | [versioni del motore](https://github.com/ReelBolt/reelbolt/releases?q=engine%2Fv) |
+| `reelbolt-engine`, il motore locale | `engine/vX.Y.Z` | `reelbolt-engine_<versione>_<rid>.tar.gz` (`linux-x64`, `linux-arm64` o `linux-musl-x64`), oppure `reelbolt-engine_<versione>_win-x64.zip` | [versioni del motore](https://github.com/ReelBolt/reelbolt/releases?q=engine%2Fv) |
 | ReelBolt Runner, l'app desktop | `runner/vX.Y.Z` | `.msi` o `.zip` su Windows, `.deb` o `.tar.gz` su Linux | [versioni del runner](https://github.com/ReelBolt/reelbolt/releases?q=runner%2Fv) |
 
-La prima versione pubblica include la riga di comando per macOS, Linux e Windows; il motore locale solo per Linux (`linux-x64`, `linux-arm64`, `linux-musl-x64`); e il runner desktop per Linux e Windows. Il runner Windows è solo il runner di calcolo ed è non firmato. Non ci sono un runner o un motore per macOS, e il motore locale e l'editor locale sono prima di tutto per Linux.
+La prima versione pubblica include la riga di comando per macOS, Linux e Windows; il motore locale per Linux (`linux-x64`, `linux-arm64`, `linux-musl-x64`) e Windows x64 (`win-x64`); e il runner desktop per Linux e Windows x64. Il pacchetto del runner per Windows contiene anche il motore e l'editor locali. I download per Windows non sono firmati. Non ci sono un runner o un motore per macOS.
 
 Le release `engine/v*` e `runner/v*` non esistono finché non sono pubblicate, quindi quegli elenchi restano vuoti fino ad allora. Le release esistenti `cli/v0.6.0` e `runner-v0.6.0` hanno solo la firma precedente e nessun bundle cosign, quindi gli installer non possono verificarle. Installa la versione successiva (per esempio `cli/v0.6.1`); finché non esiste, gli installer non possono verificare un download.
 
@@ -53,8 +53,8 @@ I programmi per Windows **non sono firmati**, quindi Windows SmartScreen mostra 
 
 - **Il pacchetto del runner include `ffmpeg` e `ffprobe`.** Stanno accanto al programma del runner e sono le versioni con cui ReelBolt pubblica.
 - **I render video nel runner richiedono Docker (24 o successivo) o Podman (5 o successivo).** Il runner non ne include uno. Senza, il runner prende comunque il lavoro media più leggero e dice a ReelBolt che non può fare render.
-- **Il motore locale richiede `ffmpeg` e `ffprobe` nel tuo `PATH`.** Non li include. Esegui `reelbolt-engine doctor` per controllare.
-- **I pacchetti Linux del runner includono il motore e l'editor locale.** Il `.deb` e l'archivio desktop (`reelbolt-runner-desktop_<versione>_linux-amd64.tar.gz`, che si avvia con `start-desktop.sh`) contengono `reelbolt-engine` e i file dell'editor, e impostano per te le impostazioni qui sotto. Il pacchetto per Windows non li include.
+- **Il motore locale richiede `ffmpeg` e `ffprobe` nel tuo `PATH`.** Il download del motore non li include. Esegui `reelbolt-engine doctor` per controllare.
+- **I pacchetti del runner includono il motore e l'editor locale.** Su Linux, il `.deb` e l'archivio desktop (`reelbolt-runner-desktop_<versione>_linux-amd64.tar.gz`, avviato con `start-desktop.sh`) impostano per te le impostazioni qui sotto. Su Windows x64, `.msi` e `.zip` mettono `reelbolt-engine.exe` e la cartella `editor-ui` accanto al runner, che li trova lì.
 - **Altrimenti l'editor locale** è una cartella di file che il motore serve. La versione del motore non la contiene. È l'export statico che `npm run build:local-editor` scrive nella cartella `web/` del repository dei sorgenti (`web/.local-editor-out`).
 
 ## Avvia il motore e apri l'editor {#start-the-engine-and-open-the-editor}
@@ -67,7 +67,7 @@ reelbolt-engine serve --root ~/ReelBolt --ui <cartella-editor>
 
 Il motore ascolta solo su `127.0.0.1` e stampa una riga con il suo indirizzo. Apri `http://127.0.0.1:PORTA/app` da quella riga. Senza `--ui` il motore non serve nessun editor.
 
-Se usi il runner desktop su Linux, il suo menu nella barra ha una voce **Open editor**. Un clic avvia il motore se non è in esecuzione, poi apre l'editor in una finestra sua. Legge tre impostazioni, che i pacchetti Linux impostano per te:
+Se usi il runner desktop su Linux o Windows x64, il suo menu nella barra ha una voce **Open editor**. Un clic avvia il motore se non è in esecuzione, poi apre l'editor in una finestra sua. Legge tre impostazioni. I pacchetti Linux le impostano per te e su Windows il runner trova il motore e l'editor accanto a sé:
 
 | Variabile | Significato |
 | --- | --- |
@@ -75,9 +75,19 @@ Se usi il runner desktop su Linux, il suo menu nella barra ha una voce **Open ed
 | `REELBOLT_EDITOR_UI_DIR` | La cartella dell'editor locale. |
 | `REELBOLT_ROOT` | La tua cartella ReelBolt. Il valore predefinito è `~/ReelBolt`. |
 
-Se manca un'impostazione, la voce nella barra mostra il nome del problema, per esempio `engine_path_missing`. La voce **Open editor** non è offerta su Windows. Su Windows in questa versione non ci sono né il motore locale né l'editor locale.
+Se manca un'impostazione, la voce nella barra mostra il nome del problema, per esempio `engine_path_missing`. Su Windows la voce **Open editor** compare solo se è installato il runtime Microsoft Edge WebView2.
 
 Il runner e il motore sono programmi separati. Collegare il runner a uno spazio di lavoro è un passaggio diverso dall'avvio del motore: vedi [Collegare il Runner](runner/pairing.md).
+
+## Windows {#windows}
+
+- **Solo x64.** Windows su Arm non è supportato e non viene creato nessun pacchetto Arm. Un programma che avvia il motore tramite il suo protocollo riceve `ENGINE_PLATFORM_NOT_SUPPORTED`. Quando il runner non può aprire la finestra dell'editor, segnala `editor_window_unsupported`.
+- **Un solo pacchetto.** Installa il [runner per Windows](runner/install-windows.md). Contiene il runner, il motore, l'editor, `ffmpeg.exe` e `ffprobe.exe`. Per eseguire il motore senza il runner, scarica `reelbolt-engine_<versione>_win-x64.zip` dalle versioni del motore. Lo zip non include `ffmpeg.exe` né `ffprobe.exe`, quindi metti entrambi nel tuo `PATH`.
+- **Non firmato.** Windows SmartScreen mostra **"Windows ha protetto il PC"** con autore sconosciuto. [Controlla il download](#check-what-you-downloaded), poi fai clic su **Ulteriori informazioni** e **Esegui comunque**.
+- **La finestra dell'editor usa WebView2.** L'editor ti chiede il permesso prima di usare il microfono, e i download dall'editor funzionano. Gli altri indirizzi sono bloccati e non si apre nessun popup.
+- <a id="windows-fonts"></a>**Font.** Su Windows il motore legge DejaVu Sans dalla cartella `fonts` accanto a `reelbolt-engine.exe`. Tieni quella cartella insieme al programma. Un render con titoli o sottotitoli che non trova il font è rifiutato con `FONT_NOT_AVAILABLE`.
+- **Tieni private le cartelle.** Usa cartelle temporanee e di output che solo il tuo account può modificare, mai una cartella condivisa. Un programma che passa al motore i percorsi di `ffmpeg` e `ffprobe` deve indicare file `.exe` in una cartella che gli altri utenti ordinari non possono modificare.
+- **Le prestazioni non sono verificate.** Le prestazioni grafiche e la riproduzione della timeline non sono state provate su una GPU reale.
 
 ## Dove stanno i tuoi file {#where-your-files-live}
 

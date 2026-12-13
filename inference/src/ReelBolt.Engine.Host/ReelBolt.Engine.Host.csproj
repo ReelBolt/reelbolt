@@ -29,6 +29,11 @@
     </ItemGroup>
   </Target>
 
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('win'))">
+    <Content Include="..\..\fonts\dejavu\DejaVuSans.ttf;..\..\fonts\dejavu\LICENSE-DejaVu.txt" Link="fonts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\..\fonts\captions\*.ttf;..\..\fonts\captions\OFL-*.txt" Link="fonts\captions\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="ReelBolt.Engine.Host.Tests" />
     <InternalsVisibleTo Include="ReelBolt.Engine.Local.Tests" />

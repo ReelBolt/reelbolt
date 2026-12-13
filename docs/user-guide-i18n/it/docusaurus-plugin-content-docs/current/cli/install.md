@@ -2,7 +2,7 @@
 title: Installare la riga di comando
 sidebar_position: 2
 description: Installa reelbolt su Linux, macOS o Windows con una riga, scegli una versione, controlla il download, accedi, aggiorna e disinstalla.
-i18n_source_sha: b317abaee46086827903006d359fcdb605850531
+i18n_source_sha: af74cda8c3046decec6e02ab1b646b13e6b82879
 ---
 
 # Installare la riga di comando {#install-the-command-line}
@@ -30,7 +30,7 @@ I file arrivano dalle [versioni pubbliche di ReelBolt su GitHub](https://github.
 
 Le release `engine/v*` e `runner/v*` non esistono finché non sono pubblicate, quindi quegli elenchi restano vuoti fino ad allora. Le release esistenti `cli/v0.6.0` e `runner-v0.6.0` hanno solo la firma precedente e nessun bundle cosign, quindi gli installer non possono verificarle. Installa la versione successiva (per esempio `cli/v0.6.1`); finché non esiste, gli installer non possono verificare un download.
 
-La prima versione pubblica include la riga di comando per macOS, Linux e Windows; il motore locale solo per Linux (`linux-x64`, `linux-arm64`, `linux-musl-x64`); e il runner desktop per Linux e Windows. Il runner Windows è solo il runner di calcolo ed è non firmato. Non ci sono un runner o un motore per macOS, e il motore locale e l'editor locale sono prima di tutto per Linux.
+La prima versione pubblica include la riga di comando per macOS, Linux e Windows; il motore locale per Linux (`linux-x64`, `linux-arm64`, `linux-musl-x64`) e Windows x64 (`win-x64`); e il runner desktop per Linux e Windows x64. Il pacchetto del runner per Windows contiene anche il motore e l'editor locali. I download per Windows non sono firmati. Non ci sono un runner o un motore per macOS.
 
 ### Leggi prima lo script {#read-the-script-first}
 

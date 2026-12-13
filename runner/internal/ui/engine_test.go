@@ -50,6 +50,13 @@ func TestMain(m *testing.M) {
 func fakeEngineConfig(t *testing.T, mode string) EngineConfig {
 	t.Helper()
 	dir := t.TempDir()
+	index := filepath.Join(dir, "editor", "local", "index.html")
+	if err := os.MkdirAll(filepath.Dir(index), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(index, []byte("<html>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	return EngineConfig{
 		EnginePath:       os.Args[0],
 		UIDir:            dir,
@@ -144,6 +151,13 @@ func TestEngineNamedConfigErrors(t *testing.T) {
 		{"engine absent", func(c *EngineConfig) { c.EnginePath = filepath.Join(c.Root, "nope") }, CodeEngineNotFound},
 		{"no ui", func(c *EngineConfig) { c.UIDir = "" }, CodeUIDirMissing},
 		{"ui absent", func(c *EngineConfig) { c.UIDir = filepath.Join(c.Root, "nope") }, CodeUIDirNotFound},
+		{"ui without an index", func(c *EngineConfig) { c.UIDir = c.Root }, CodeUIDirIncomplete},
+		{"ui index is a folder", func(c *EngineConfig) {
+			if err := os.MkdirAll(filepath.Join(c.Root, "editor", "local", "index.html"), 0o755); err != nil {
+				panic(err)
+			}
+			c.UIDir = c.Root
+		}, CodeUIDirIncomplete},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -367,5 +381,39 @@ func TestUICookieValue(t *testing.T) {
 	mac.Write([]byte("ui-cookie"))
 	if got := UICookieValue("abc"); len(got) != 43 || strings.ContainsAny(got, "=+/") {
 		t.Fatalf("shape %q", got)
+	}
+}
+
+func TestEngineConfigFindsTheEngineAndUINextToTheExecutable(t *testing.T) {
+	cases := []struct {
+		goos   string
+		engine string
+	}{{"windows", "reelbolt-engine.exe"}, {"linux", "reelbolt-engine"}}
+	for _, c := range cases {
+		t.Run(c.goos, func(t *testing.T) {
+			// Given a runner folder holding the engine and the editor UI
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, c.engine), []byte("x"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(filepath.Join(dir, "editor-ui"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			// When no environment variable is set
+			cfg := engineConfigFrom("root", filepath.Join(dir, "reelbolt-runner-desktop"), c.goos, func(string) string { return "" })
+			// Then both are found beside the executable
+			if cfg.EnginePath != filepath.Join(dir, c.engine) || cfg.UIDir != filepath.Join(dir, "editor-ui") {
+				t.Fatalf("got %q %q", cfg.EnginePath, cfg.UIDir)
+			}
+		})
+	}
+}
+
+func TestEngineConfigEnvBeatsTheFolderAndMissingStaysEmpty(t *testing.T) {
+	dir := t.TempDir()
+	env := map[string]string{EnginePathEnv: "/custom/engine"}
+	cfg := engineConfigFrom("root", filepath.Join(dir, "x"), "windows", func(k string) string { return env[k] })
+	if cfg.EnginePath != "/custom/engine" || cfg.UIDir != "" {
+		t.Fatalf("got %q %q", cfg.EnginePath, cfg.UIDir)
 	}
 }

@@ -60,7 +60,7 @@ pwd >> "$STUB_LOG"
 if [ "$1" = "--version" ]; then echo 10.0.400; exit 0; fi
 printf '%s\n' "$*" >> "$STUB_ARGS"
 while [ $# -gt 0 ]; do
-  if [ "$1" = "-o" ]; then mkdir -p "$2" && : > "$2/reelbolt-engine" && : > "$2/reelbolt-engine.exe" && echo '{}' > "$2/appsettings.json" && echo '{}' > "$2/appsettings.Development.json"; fi
+  if [ "$1" = "-o" ]; then mkdir -p "$2" && : > "$2/reelbolt-engine" && : > "$2/reelbolt-engine.exe" && echo '{}' > "$2/appsettings.json" && echo '{}' > "$2/appsettings.Development.json" && mkdir -p "$2/fonts/captions" && : > "$2/fonts/DejaVuSans.ttf" && : > "$2/fonts/captions/Anton-Regular.ttf"; fi
   shift
 done
 STUB
@@ -133,6 +133,9 @@ for rid in linux-x64 linux-arm64 linux-musl-x64 win-x64 osx-arm64 osx-x64; do
     *) listing="$(tar -tzf "$work/all/$archive" 2>&1)" ;;
   esac
   want="$(printf 'LICENSE\nappsettings.Development.json\nappsettings.json\nreelbolt-engine%s\n' "$ext")"
+  case "$rid" in
+    win-*) want="$(printf '%s\nfonts/\nfonts/DejaVuSans.ttf\nfonts/captions/\nfonts/captions/Anton-Regular.ttf\n' "$want")" ;;
+  esac
   if [ "$(printf '%s\n' "$listing" | sort)" = "$(printf '%s\n' "$want" | sort)" ]; then ok "$rid: archive holds binary, appsettings and LICENSE"; else ko "$rid: archive holds binary, appsettings and LICENSE" "$listing"; fi
 done
 if cmp -s "$scripts_dir/../../LICENSE" <(tar -xzOf "$work/all/reelbolt-engine_0.7.0-rc.1_linux-x64.tar.gz" LICENSE); then ok "the archived LICENSE is the repository LICENSE"; else ko "the archived LICENSE is the repository LICENSE"; fi
@@ -157,6 +160,15 @@ if [ -z "$bin" ]; then
   else
     ko "publish used SDK $used, selected by inference/global.json" "$(cat "$work/publish.log")"
   fi
+fi
+
+if [ -z "${ENGINE_BIN:-}" ]; then
+  echo "0c. the win-x64 zip holds the fonts and their licences (real publish)"
+  "$scripts_dir/publish-engine.sh" --out "$work/win" win-x64 > "$work/win.log" 2>&1 || ko "win-x64 publishes" "$(tail -n 20 "$work/win.log")"
+  listing="$(unzip -Z1 "$work/win/reelbolt-engine_0.0.0-dev_win-x64.zip" 2>&1)"
+  for f in DejaVuSans.ttf LICENSE-DejaVu.txt captions/Anton-Regular.ttf captions/OFL-Anton.txt captions/BebasNeue-Regular.ttf captions/OFL-BebasNeue.txt captions/Inter-Bold.ttf captions/OFL-Inter.txt captions/Montserrat-Bold.ttf captions/OFL-Montserrat.txt captions/Poppins-Bold.ttf captions/OFL-Poppins.txt; do
+    if printf '%s\n' "$listing" | grep -qx "fonts/$f"; then ok "win-x64 zip holds fonts/$f"; else ko "win-x64 zip holds fonts/$f" "$listing"; fi
+  done
 fi
 
 echo "1. artifact"

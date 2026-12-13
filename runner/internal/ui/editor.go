@@ -214,10 +214,12 @@ type EngineMenuItem struct {
 	Enabled bool
 }
 
-func EditorWindowSupported(goos string) bool { return goos != "windows" }
+func EditorWindowSupported(goos string, windowsHost bool) bool {
+	return goos != "windows" || windowsHost
+}
 
-func EditorWindowRefusal(goos string) error {
-	if EditorWindowSupported(goos) {
+func EditorWindowRefusal(goos string, windowsHost bool) error {
+	if EditorWindowSupported(goos, windowsHost) {
 		return nil
 	}
 	return engineErr(CodeEditorWindowOS, "the editor window is not available on "+goos)
@@ -228,7 +230,7 @@ func EngineMenu(e *Engine) []EngineMenuItem { return EngineMenuFor(e, runtime.GO
 func EngineMenuFor(e *Engine, goos string) []EngineMenuItem {
 	canOpen := e.State().Status != EngineStarting
 	items := []EngineMenuItem{}
-	if EditorWindowSupported(goos) {
+	if EditorWindowSupported(goos, e.cfg.WindowsEditorHost) {
 		items = append(items, EngineMenuItem{ID: ActionOpenEditor, Label: "Open editor", Enabled: canOpen})
 	}
 	return append(items,
@@ -266,7 +268,7 @@ func (l *EditorLauncher) Open(ctx context.Context, spawn func(string) error) err
 	}
 	defer l.busy.Store(false)
 	l.Engine.clearReport()
-	if err := EditorWindowRefusal(runtime.GOOS); err != nil {
+	if err := EditorWindowRefusal(runtime.GOOS, l.Engine.cfg.WindowsEditorHost); err != nil {
 		l.Engine.Report(ErrorCode(err))
 		return err
 	}
@@ -304,6 +306,7 @@ var errorMessages = map[string]string{
 	CodeEngineNotFound:    "The ReelBolt engine program was not found at the configured path.",
 	CodeUIDirMissing:      "The editor files are not set up. Set REELBOLT_EDITOR_UI_DIR to the exported editor folder.",
 	CodeUIDirNotFound:     "The editor files were not found at the configured folder.",
+	CodeUIDirIncomplete:   "The editor folder has no editor page. Reinstall the runner or set REELBOLT_EDITOR_UI_DIR to the exported editor folder.",
 	CodeEngineStartFailed: "The ReelBolt engine could not be started.",
 	CodeHandshakeTimeout:  "The ReelBolt engine did not report that it was ready in time.",
 	CodeHandshakeInvalid:  "The ReelBolt engine started but its answer could not be understood.",

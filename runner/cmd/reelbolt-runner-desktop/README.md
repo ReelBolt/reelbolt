@@ -158,7 +158,7 @@ Settings (no silent fallback; a missing one is a named error on stderr and in th
 | `REELBOLT_EDITOR_UI_DIR` | the exported editor (`web/.local-editor-out`) |
 | `REELBOLT_ROOT` | the ReelBolt folder, default `~/ReelBolt` |
 
-Error codes: `engine_path_missing`, `engine_not_found`, `ui_dir_missing`, `ui_dir_not_found`, `engine_start_failed`,
+Error codes: `engine_path_missing`, `engine_not_found`, `ui_dir_missing`, `ui_dir_not_found`, `ui_dir_incomplete` (no `editor/local/index.html`), `engine_start_failed`,
 `handshake_timeout`, `handshake_invalid`, `engine_exited`, `no_project`, `no_timeline`, `bootstrap_failed`, `engine_answer_invalid`.
 
 Not packaged yet: the engine binary and the editor bundle in the runner release, and auto-update. The cookie route
@@ -198,7 +198,7 @@ Every failure shows its code in the tray row ("Engine: ready (no_timeline)") and
   and launches against the real engine and checks the bootstrap redirect, the cookie attributes, code reuse and the editor and
   capabilities answers. CI runs the bundle check as a gate (`REELBOLT_EDITOR_BUNDLE_REQUIRED=1` makes a missing bundle fail).
 
-On Windows the tray has no "Open editor" item and the window process refuses `-editor-window` with `editor_window_unsupported` (`ui.EditorWindowSupported`, tested for both systems on Linux), because the window cannot yet block popups or foreign navigation there. A Windows user keeps the tray, the engine and "Open folder"; the editor itself is not offered. Details and options: `docs/design/local-editor-windows-window.md`.
+On Windows the editor window is a dedicated WebView2 host (`internal/editorhost`, no cgo) rather than a Wails window: it cancels every navigation, frame navigation and redirect that `ui.NavigationAllowed` refuses, opens no popup, disables host objects, web messages, developer tools and context menus, keeps its WebView2 data in a per-user folder with an owner-only ACL, and shows no page at all if any of that cannot be set up (`editor_window_lockdown_failed`). The tray offers "Open editor" on Windows only when the WebView2 runtime is present; without it the window process refuses `-editor-window` with `editor_window_unsupported`. The Linux tests cover the decisions; the native code has never run on Windows until the `local-editor-windows-navigation` workflow passes. Details: `docs/design/local-editor-windows-window.md`.
 
 Residuals, by platform (the first three are packaging conditions, not blockers for the code on this branch):
 

@@ -69,10 +69,11 @@ bash "$scripts/release-tools.sh" verify "$assets" engine-release.yml refs/tags/e
 [ "$?" -ne 0 ] && check "a tampered asset fails verify even when cosign passes" ok || check "a tampered asset fails verify even when cosign passes" no
 
 engine_notes="$(bash "$scripts/release-tools.sh" notes engine engine/v1.2.3 engine-release.yml)"
-if grep -q "linux-x64, linux-arm64 and linux-musl-x64" <<<"$engine_notes" && grep -q "no Windows or macOS engine" <<<"$engine_notes"; then
-  check "engine notes say the engine is Linux only" ok
+if grep -q "linux-x64, linux-arm64, linux-musl-x64 and win-x64" <<<"$engine_notes" && grep -q "no macOS engine" <<<"$engine_notes" \
+  && grep -q "UNSIGNED" <<<"$engine_notes" && ! grep -q "Linux first" <<<"$engine_notes"; then
+  check "engine notes list the Linux and Windows x64 builds" ok
 else
-  check "engine notes say the engine is Linux only" no
+  check "engine notes list the Linux and Windows x64 builds" no
 fi
 cli_notes="$(bash "$scripts/release-tools.sh" notes "command line" cli/v1.2.3 cli-release.yml)"
 if grep -q "macOS, Linux and Windows" <<<"$cli_notes" && ! grep -qi "no macOS\|macOS is not included" <<<"$cli_notes"; then
@@ -85,7 +86,6 @@ for n in "$cli_notes" "$engine_notes" "$runner_notes"; do
   grep -q -- "--certificate-github-workflow-trigger push" <<<"$n" && grep -q -- "--certificate-github-workflow-repository ReelBolt/reelbolt" <<<"$n" && grep -q -- "--certificate-identity .https://github.com/ReelBolt/reelbolt/.github/workflows/" <<<"$n" && grep -q -- "--certificate-oidc-issuer https://token.actions.githubusercontent.com" <<<"$n" || notes_flags_missing=1
 done
 [ -z "${notes_flags_missing:-}" ] && check "all notes carry the exact identity, issuer, repository and push trigger flags" ok || check "all notes carry the exact identity, issuer, repository and push trigger flags" no
-grep -q "compute runner only" <<<"$runner_notes" && check "runner notes say Windows is the compute runner only" ok || check "runner notes say Windows is the compute runner only" no
 
 notes="$(bash "$scripts/release-tools.sh" notes runner runner/v1.2.3 runner-github-release.yml)"
 if grep -q 'UNSIGNED' <<<"$notes" && grep -q 'SmartScreen' <<<"$notes" && grep -q 'no macOS runner or engine' <<<"$notes" \
@@ -93,6 +93,12 @@ if grep -q 'UNSIGNED' <<<"$notes" && grep -q 'SmartScreen' <<<"$notes" && grep -
   check "release notes state unsigned Windows, no macOS and both verification commands" ok
 else
   check "release notes state unsigned Windows, no macOS and both verification commands" no
+fi
+
+if grep -q 'local engine and local editor' <<<"$notes" && ! grep -qE 'Linux first|compute runner only' <<<"$notes"; then
+  check "runner notes say the Windows package holds the local engine and editor" ok
+else
+  check "runner notes say the Windows package holds the local engine and editor" no
 fi
 
 git_repo="$root/git"

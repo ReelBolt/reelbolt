@@ -60,6 +60,45 @@ describe('a picture and its sound that were never linked (a timeline made from a
     }
   });
 
+  const linkedPicture = { ...picture, linkId: 'L1' };
+  const linkedSound = { ...twin, linkId: 'L1' };
+  const copy = media('11111111-0000-4000-8000-000000000005', 0, 300, 0);
+  const spans = [{ startFrame: 100, endFrame: 130 }];
+  const cut = [[0, 100], [100, 270]];
+  const whole = [[0, 300]];
+  const ranges = (d: ReturnType<typeof doc>, trackId: string) =>
+    compileRemoveSilence(d, { trackId, spans, newItemId: fresh }).preview.tracks.map((t) => t.items.map((i) => [i.recordIn, i.recordOut]));
+
+  it('cuts an unlinked copy of the sound of an already linked pair', () => {
+    const d = doc([track('t-v', 'video', [linkedPicture]), track('t-a', 'audio', [linkedSound]), track('t-sfx', 'audio', [copy])]);
+    for (const trackId of ['t-v', 't-a']) expect(ranges(d, trackId)).toEqual([cut, cut, cut]);
+  });
+
+  it('cuts a never-linked pair and its extra sound copy the same from either track', () => {
+    const d = doc([track('t-v', 'video', [picture]), track('t-a', 'audio', [twin]), track('t-sfx', 'audio', [copy])]);
+    for (const trackId of ['t-v', 't-a', 't-sfx']) expect(ranges(d, trackId)).toEqual([cut, cut, cut]);
+  });
+
+  it('cuts both copies when their level matches the paired sound', () => {
+    const d = doc([
+      track('t-v', 'video', [linkedPicture]),
+      track('t-a', 'audio', [{ ...linkedSound, gainDb: { value: -4 } }]),
+      track('t-sfx', 'audio', [{ ...copy, gainDb: { value: -4 } }]),
+    ]);
+    expect(ranges(d, 't-v')).toEqual([cut, cut, cut]);
+  });
+
+  it('leaves a copy with the same source and range but another level', () => {
+    const d = doc([track('t-v', 'video', [linkedPicture]), track('t-a', 'audio', [linkedSound]), track('t-sfx', 'audio', [{ ...copy, gainDb: { value: -12 } }])]);
+    expect(ranges(d, 't-v')).toEqual([cut, cut, whole]);
+    expect(ranges(d, 't-a')).toEqual([cut, cut, whole]);
+  });
+
+  it('leaves an unlinked picture copy on another video track, from the picture and the sound side', () => {
+    const d = doc([track('t-v', 'video', [linkedPicture]), track('t-a', 'audio', [linkedSound]), track('t-v2', 'video', [copy])]);
+    for (const trackId of ['t-v', 't-a']) expect(ranges(d, trackId)).toEqual([cut, cut, whole]);
+  });
+
   it('is not done when linking is switched off', () => {
     const d = doc([track('t-v', 'video', [picture]), track('t-a', 'audio', [twin])]);
     expect(compileRemoveSilence(d, { trackId: 't-v', spans: [{ startFrame: 100, endFrame: 130 }], newItemId: fresh, includeLinked: false }).linkedCuts).toBe(0);

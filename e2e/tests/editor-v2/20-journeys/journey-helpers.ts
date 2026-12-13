@@ -82,7 +82,11 @@ export async function seekTo(ed: EditorPage, frame: number, touch: boolean): Pro
   // Media and Deliver have no transport bar: come back to Edit first (as EditorPage.seek does).
   if (!(await field.isVisible().catch(() => false))) await ed.workspace('edit');
   // Wave 3 T-017: a placed source leaves the viewer on Source, whose transport is not the playhead's.
-  if ((await ed.testId('viewer-mode-switch').getAttribute('data-mode', { timeout: 500 }).catch(() => null)) === 'source') await ed.tap(ed.testId('viewer-mode-record'));
+  await expect(async () => {
+    const mode = ed.testId('viewer-mode-switch');
+    if ((await mode.count()) > 0 && (await mode.getAttribute('data-mode')) === 'source') await ed.tap(ed.testId('viewer-mode-record'));
+    await expect(field).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
   await field.tap();
   await field.fill(tc);
   await field.press('Enter');
