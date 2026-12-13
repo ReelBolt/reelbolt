@@ -207,6 +207,10 @@ jobs:
           GOOS=windows GOARCH=amd64 go build ./...
           GOOS=linux GOARCH=arm64 go build ./...
 
+      - name: Run the Windows update script against stubs
+        if: matrix.module == 'runner'
+        run: pwsh -NoProfile -File build/windows/update-e2e.test.ps1
+
       - name: Test
         run: go test ./... -race -covermode=atomic -coverprofile=coverage.out
 

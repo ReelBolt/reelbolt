@@ -109,16 +109,30 @@ function Invoke-Native([string]$exe, [string[]]$arguments) {
 function Copy-Diagnostics([string]$destination) {
   if (-not $destination) { return }
   New-Item -ItemType Directory -Force -Path $destination | Out-Null
-  $sources = @(
-    (Join-Path $env:LOCALAPPDATA 'reelbolt-e2e-install-a.log'),
-    (Join-Path $env:LOCALAPPDATA 'ReelBolt\update\*.log'),
-    (Join-Path $env:LOCALAPPDATA 'ReelBolt\update\*.txt'),
-    (Join-Path $env:LOCALAPPDATA 'ReelBolt\update\*.ps1')
-  )
-  foreach ($source in $sources) {
-    Get-ChildItem -Path $source -File -ErrorAction SilentlyContinue |
-      Copy-Item -Destination $destination -Force -ErrorAction SilentlyContinue
+  Copy-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'reelbolt-e2e-install-a.log') -Destination $destination -Force -ErrorAction SilentlyContinue
+  Copy-LogFiles (Join-Path $env:LOCALAPPDATA 'ReelBolt\update') $destination
+}
+
+function Copy-LogFiles([string]$source, [string]$destination) {
+  Get-ChildItem -LiteralPath $source -Recurse -File -ErrorAction SilentlyContinue |
+    Where-Object { @('.log', '.txt', '.ps1') -contains $_.Extension -and $_.Name -ne 'update-e2e.ps1' } |
+    Copy-Item -Destination $destination -Force -ErrorAction SilentlyContinue
+}
+
+function Start-AsUser([string]$file, [string]$commandLine, [string]$workingDirectory, [string]$userName, [securestring]$userPassword, [int]$waitSeconds) {
+  $start = [System.Diagnostics.ProcessStartInfo]::new($file, $commandLine)
+  $start.UseShellExecute = $false
+  $start.UserName = $userName
+  $start.Domain = $env:COMPUTERNAME
+  $start.Password = $userPassword
+  $start.LoadUserProfile = $true
+  $start.WorkingDirectory = $workingDirectory
+  $child = [System.Diagnostics.Process]::Start($start)
+  if (-not $child.WaitForExit($waitSeconds * 1000)) {
+    $child.Kill()
+    throw "the run as $userName did not finish within $waitSeconds s"
   }
+  return $child.ExitCode
 }
 
 function Invoke-Install {
@@ -211,7 +225,7 @@ function Invoke-Install {
 
 if ($Inner) {
   Start-Transcript -LiteralPath "$ResultPath.log" -Force | Out-Null
-  $code = Invoke-Install
+  $code = @(Invoke-Install)[-1]
   Stop-Transcript | Out-Null
   Set-Content -LiteralPath $ResultPath -Value $code -Encoding ASCII
   exit $code
@@ -241,17 +255,23 @@ $server = Start-Job -ArgumentList $ServeRoot, $Port -ScriptBlock {
   $listener.Prefixes.Add("http://127.0.0.1:$port/")
   $listener.Start()
   while ($listener.IsListening) {
-    $ctx = $listener.GetContext()
-    $rel = [System.Uri]::UnescapeDataString($ctx.Request.Url.AbsolutePath).TrimStart('/').Replace('/', '\')
-    $file = Join-Path $root $rel
-    if ($rel -notmatch '\.\.' -and (Test-Path -LiteralPath $file -PathType Leaf)) {
-      $bytes = [System.IO.File]::ReadAllBytes($file)
-      $ctx.Response.ContentLength64 = $bytes.Length
-      $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length)
-    } else {
-      $ctx.Response.StatusCode = 404
+    $pending = $listener.GetContextAsync()
+    while (-not $pending.Wait(200)) {}
+    $ctx = $pending.Result
+    try {
+      $rel = [System.Uri]::UnescapeDataString($ctx.Request.Url.AbsolutePath).TrimStart('/').Replace('/', [string][System.IO.Path]::DirectorySeparatorChar)
+      $file = Join-Path $root $rel
+      if ($rel -notmatch '\.\.' -and (Test-Path -LiteralPath $file -PathType Leaf)) {
+        $bytes = [System.IO.File]::ReadAllBytes($file)
+        $ctx.Response.ContentLength64 = $bytes.Length
+        $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length)
+      } else {
+        $ctx.Response.StatusCode = 404
+      }
+      $ctx.Response.Close()
+    } catch {
+      $ctx.Response.Abort()
     }
-    $ctx.Response.Close()
   }
 }
 
@@ -273,7 +293,7 @@ try {
   }
 
   if (-not $AsUser) {
-    $exitCode = Invoke-Install
+    $exitCode = @(Invoke-Install)[-1]
   } else {
     Step "run as the local user $AsUser"
     $password = 'Rb!' + [guid]::NewGuid().ToString('N') + 'x9'
@@ -290,9 +310,8 @@ try {
     Stop-Service -Name msiserver -Force -ErrorAction SilentlyContinue
 
     New-Item -ItemType Directory -Force -Path $shared | Out-Null
-    $acl = Get-Acl -LiteralPath $shared
-    $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($user.SID, 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
-    Set-Acl -LiteralPath $shared -AclObject $acl
+    $grant = Invoke-Native 'icacls.exe' @($shared, '/grant', "*$($user.SID.Value):(OI)(CI)M")
+    if ($grant.ExitCode -ne 0) { throw "icacls exited $($grant.ExitCode): $($grant.Output)" }
     $msiCopy = Join-Path $shared 'a.msi'
     $scriptCopy = Join-Path $shared 'update-e2e.ps1'
     Copy-Item -LiteralPath $MsiA -Destination $msiCopy -Force
@@ -305,18 +324,10 @@ try {
       '-Channel', $Channel, '-TimeoutSeconds', $TimeoutSeconds, '-ResultPath', "`"$resultFile`"")
     if ($SkipRelaunch) { $innerArgs += '-SkipRelaunch' }
     $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $start = [System.Diagnostics.ProcessStartInfo]::new($powershell, ($innerArgs -join ' '))
-    $start.UseShellExecute = $false
-    $start.UserName = $AsUser
-    $start.Domain = $env:COMPUTERNAME
-    $start.Password = $secure
-    $start.LoadUserProfile = $true
-    $start.WorkingDirectory = $shared
-    $inner = [System.Diagnostics.Process]::Start($start)
-    $inner.WaitForExit()
+    $childExit = Start-AsUser $powershell ($innerArgs -join ' ') $shared $AsUser $secure ($TimeoutSeconds + 600)
     if (Test-Path -LiteralPath "$resultFile.log") { Get-Content -LiteralPath "$resultFile.log" -Encoding UTF8 | Write-Host }
     if (Test-Path -LiteralPath $resultFile) { $exitCode = [int]([string](Get-Content -LiteralPath $resultFile -Raw)).Trim() }
-    else { Write-Host "update-e2e: FAIL: the run as $AsUser wrote no result (exit code $($inner.ExitCode))" }
+    else { Write-Host "update-e2e: FAIL: the run as $AsUser wrote no result (exit code $childExit)" }
   }
 } catch {
   Write-Host "update-e2e: FAIL: $_"
@@ -329,8 +340,7 @@ try {
       Stop-Process -Force -ErrorAction SilentlyContinue
     Remove-LocalUser -Name $AsUser -ErrorAction SilentlyContinue
     if ($LogDir) {
-      Get-ChildItem -Path (Join-Path $shared '*') -File -Include '*.log', '*.txt', '*.ps1' -Exclude 'update-e2e.ps1' -ErrorAction SilentlyContinue |
-        Copy-Item -Destination $LogDir -Force -ErrorAction SilentlyContinue
+      Copy-LogFiles $shared $LogDir
     }
   }
   if ($policyChanged) {

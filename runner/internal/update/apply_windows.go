@@ -213,7 +213,7 @@ func verifyAuthenticode(path string) error {
 
 const (
 	createNewProcessGroup = 0x00000200
-	detachedProcess       = 0x00000008
+	createNoWindow        = 0x08000000
 )
 
 // applyMSIRelease hands the installer to a helper that outlives this process:
@@ -244,7 +244,7 @@ func (u *Updater) applyMSIRelease(ctx context.Context, staged string, d Decision
 	}
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
 		"-WindowStyle", "Hidden", "-File", script)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNewProcessGroup | detachedProcess}
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNewProcessGroup | createNoWindow}
 	if err := cmd.Start(); err != nil {
 		return out, fmt.Errorf("update: start the installer helper: %w", err)
 	}
