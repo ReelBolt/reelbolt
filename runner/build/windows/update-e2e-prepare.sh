@@ -72,16 +72,28 @@ step "build the manifest tool and a throwaway release key"
 stamp=$(sed -n 's/^ *RUNNER_RELEASE_PUBLIC_KEY_CURRENT = //p' "$work/gen-key.txt")
 [ -n "$stamp" ] || { echo "update-e2e-prepare.sh: gen-key printed no public key" >&2; exit 1; }
 
-step "create a throwaway code-signing certificate"
+step "create a throwaway code-signing authority and certificate"
 openssl rand -hex 24 >"$secret/pfx.pass"
 openssl req -x509 -newkey rsa:3072 -nodes -sha256 -days 7 \
-	-subj "/CN=ReelBolt update test" \
-	-addext "keyUsage=critical,digitalSignature" \
-	-addext "extendedKeyUsage=codeSigning" \
-	-keyout "$secret/sign.key" -out "$work/sign.pem" 2>/dev/null
-openssl pkcs12 -export -inkey "$secret/sign.key" -in "$work/sign.pem" \
+	-subj "/CN=ReelBolt update test authority" \
+	-addext "basicConstraints=critical,CA:TRUE" \
+	-addext "keyUsage=critical,keyCertSign,cRLSign" \
+	-keyout "$secret/ca.key" -out "$work/ca.pem" 2>/dev/null
+openssl req -newkey rsa:3072 -nodes -sha256 -subj "/CN=ReelBolt update test" \
+	-keyout "$secret/sign.key" -out "$work/sign.csr" 2>/dev/null
+printf '%s\n' \
+	"basicConstraints=critical,CA:FALSE" \
+	"keyUsage=critical,digitalSignature" \
+	"extendedKeyUsage=codeSigning" >"$work/sign.ext"
+openssl x509 -req -sha256 -days 7 -in "$work/sign.csr" -CA "$work/ca.pem" -CAkey "$secret/ca.key" \
+	-set_serial "0x$(openssl rand -hex 16)" -extfile "$work/sign.ext" -out "$work/sign.pem" 2>/dev/null
+openssl verify -CAfile "$work/ca.pem" "$work/sign.pem" >/dev/null || {
+	echo "update-e2e-prepare.sh: the test code-signing chain does not verify" >&2
+	exit 1
+}
+openssl pkcs12 -export -inkey "$secret/sign.key" -in "$work/sign.pem" -certfile "$work/ca.pem" \
 	-passout "file:$secret/pfx.pass" -out "$secret/sign.pfx"
-openssl x509 -in "$work/sign.pem" -outform DER -out "$out/update-test-signing.cer"
+openssl x509 -in "$work/ca.pem" -outform DER -out "$out/update-test-signing.cer"
 
 stub_pe() { printf 'MZ update-e2e stub %s\n' "$2" >"$1"; }
 
@@ -118,7 +130,7 @@ stage() {
 	signed="$work/reelbolt-runner-$version-windows-amd64.msi"
 	osslsigncode sign -pkcs12 "$secret/sign.pfx" -readpass "$secret/pfx.pass" -h sha256 \
 		-n "ReelBolt update test" -in "$unsigned" -out "$signed" >/dev/null
-	osslsigncode verify -in "$signed" -CAfile "$work/sign.pem" >"$work/verify-$version.txt" 2>&1 || {
+	osslsigncode verify -in "$signed" -CAfile "$work/ca.pem" >"$work/verify-$version.txt" 2>&1 || {
 		cat "$work/verify-$version.txt" >&2
 		echo "update-e2e-prepare.sh: the signed MSI $version does not verify" >&2
 		exit 1

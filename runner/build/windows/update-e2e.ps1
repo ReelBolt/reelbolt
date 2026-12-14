@@ -119,6 +119,21 @@ function Copy-LogFiles([string]$source, [string]$destination) {
     Copy-Item -Destination $destination -Force -ErrorAction SilentlyContinue
 }
 
+function Show-UpdateState {
+  $update = Join-Path $env:LOCALAPPDATA 'ReelBolt\update'
+  Write-Host "update-e2e: state of $update"
+  Get-ChildItem -LiteralPath $update -Recurse -File -ErrorAction SilentlyContinue |
+    ForEach-Object { Write-Host "  $($_.FullName) ($($_.Length) bytes)" }
+  Get-ChildItem -LiteralPath $update -Recurse -File -ErrorAction SilentlyContinue |
+    Where-Object { @('msi-result.txt', 'attempt.json') -contains $_.Name -or $_.Directory.Name -eq 'activity' } |
+    ForEach-Object { Write-Host "  $($_.Name): $([string](Get-Content -LiteralPath $_.FullName -Raw -ErrorAction SilentlyContinue))" }
+  Get-ChildItem -LiteralPath $update -Recurse -File -Filter '*.log' -ErrorAction SilentlyContinue |
+    ForEach-Object {
+      Write-Host "update-e2e: last lines of $($_.Name)"
+      Get-Content -LiteralPath $_.FullName -Tail 40 -ErrorAction SilentlyContinue | Write-Host
+    }
+}
+
 function Start-AsUser([string]$file, [string]$commandLine, [string]$workingDirectory, [string]$userName, [securestring]$userPassword, [int]$waitSeconds) {
   $start = [System.Diagnostics.ProcessStartInfo]::new($file, $commandLine)
   $start.UseShellExecute = $false
@@ -174,10 +189,10 @@ function Invoke-Install {
     Step "check, then apply"
     $check = (Invoke-Native $runner @('update', '--check')).Output
     Write-Host $check
-    if ($check -notmatch 'install kind msi') { throw "the MSI install was not recognised" }
+    if ($check -notmatch 'install kind msi') { throw "the MSI install was not recognised: $check" }
     $apply = Invoke-Native $runner @('update', '--apply')
     Write-Host $apply.Output
-    if ($apply.ExitCode -ne 0) { throw "update --apply exited $($apply.ExitCode)" }
+    if ($apply.ExitCode -ne 0) { throw "update --apply exited $($apply.ExitCode): $($apply.Output)" }
 
     Step "wait for the installer helper"
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
@@ -191,7 +206,7 @@ function Invoke-Install {
 
     $after = (Invoke-Native $runner @('version')).Output.Trim()
     Step "installed runner reports: $after"
-    if ($after -notmatch [regex]::Escape($ExpectVersion)) { throw "B is not installed" }
+    if ($after -notmatch [regex]::Escape($ExpectVersion)) { throw "B is not installed, the runner reports: $after" }
     $again = (Invoke-Native $runner @('update', '--check')).Output
     if ($again -notmatch 'up-to-date') { throw "B still offers an update: $again" }
 
@@ -211,6 +226,7 @@ function Invoke-Install {
     return 0
   } catch {
     Write-Host "update-e2e: FAIL: $_"
+    Show-UpdateState
     return 1
   } finally {
     $collect = $LogDir
@@ -289,6 +305,16 @@ try {
     } catch {
       if ((Get-Date) -gt $deadline) { throw "the local release server did not start" }
       Start-Sleep -Milliseconds 300
+    }
+  }
+
+  if ($TrustCertificate) {
+    $releaseB = Join-Path $ServeRoot "ReelBolt\reelbolt\releases\download\runner\v$ExpectVersion"
+    $installers = @($MsiA) + @(Get-ChildItem -LiteralPath $releaseB -Filter '*.msi' -File | ForEach-Object { $_.FullName })
+    foreach ($installer in $installers) {
+      $signature = Get-AuthenticodeSignature -LiteralPath $installer
+      if ([string]$signature.Status -ne 'Valid') { throw "Windows does not accept the signature of ${installer}: $($signature.Status) $($signature.StatusMessage)" }
+      Step "signature of $(Split-Path -Leaf $installer) is valid"
     }
   }
 

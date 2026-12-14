@@ -57,6 +57,10 @@ $null = New-PSDrive -Name HKLM -PSProvider FileSystem -Root $env:FAKE_REGISTRY -
 
 function Add-Event([string]$line) { Add-Content -LiteralPath $env:FAKE_EVENTS -Value $line }
 function Import-Certificate { param($FilePath, $CertStoreLocation) }
+function Get-AuthenticodeSignature {
+  param([string]$LiteralPath)
+  [pscustomobject]@{ Status = $env:FAKE_SIGNATURE; StatusMessage = 'fake signature status' }
+}
 function New-LocalUser {
   param($Name, $Password, [switch]$PasswordNeverExpires, [switch]$AccountNeverExpires)
   [pscustomobject]@{ Name = $Name; SID = [pscustomobject]@{ Value = 'S-1-5-21-1-2-3-1001' } }
@@ -143,6 +147,10 @@ case "$1 $2" in
 	echo "install kind msi"
 	if [ "$offered" = "$(cat "$dir/version")" ]; then echo "up-to-date"; else echo "update $offered"; fi ;;
 "update --apply")
+	if [ -n "$FAKE_APPLY_ERROR" ]; then
+		echo "$FAKE_APPLY_ERROR" >&2
+		exit 1
+	fi
 	echo 1.1.0 >"$dir/version"
 	mkdir -p "$update/1.1.0"
 	echo "fake installer log" >"$update/1.1.0/setup.msi.log"
@@ -151,7 +159,7 @@ case "$1 $2" in
 esac
 '@
 
-function Invoke-Scenario([string]$name, [string[]]$extra, [string]$msiExit) {
+function Invoke-Scenario([string]$name, [string[]]$extra, [string]$msiExit, [string]$applyError = '', [string]$signature = 'Valid') {
   $case = Join-Path $root $name
   $serve = Join-Path $case 'serve'
   $feed = Join-Path $serve 'ReelBolt/reelbolt/releases/download/runner-update-stable'
@@ -163,6 +171,9 @@ function Invoke-Scenario([string]$name, [string[]]$extra, [string]$msiExit) {
   Set-Content -LiteralPath (Join-Path $feed 'manifest.json.sig') -Value 'sig'
   Set-Content -LiteralPath (Join-Path $case 'a.msi') -Value 'msi'
   Set-Content -LiteralPath (Join-Path $case 'test.cer') -Value 'cer'
+  $releaseB = Join-Path $serve 'ReelBolt/reelbolt/releases/download/runner/v1.1.0'
+  New-Item -ItemType Directory -Force -Path $releaseB | Out-Null
+  Set-Content -LiteralPath (Join-Path $releaseB 'b.msi') -Value 'msi'
   Set-Content -LiteralPath (Join-Path $case 'stubs.ps1') -Value $stubs -Encoding utf8BOM
   Set-Content -LiteralPath (Join-Path $case 'fake-runner') -Value $fakeRunner.Replace("`r", '')
 
@@ -184,6 +195,7 @@ function Invoke-Scenario([string]$name, [string[]]$extra, [string]$msiExit) {
     COMPUTERNAME = 'PC'; FAKE_REGISTRY = $registry; FAKE_EVENTS = (Join-Path $case 'events.txt')
     FAKE_PROFILES = (Join-Path $case 'profiles'); FAKE_STUBS = (Join-Path $case 'stubs.ps1')
     FAKE_RUNNER = (Join-Path $case 'fake-runner'); FAKE_PORT = "$port"; FAKE_MSI_EXIT = $msiExit
+    FAKE_APPLY_ERROR = $applyError; FAKE_SIGNATURE = $signature
   }
   foreach ($key in $environment.Keys) { Set-Item -Path "Env:$key" -Value $environment[$key] }
 
@@ -219,6 +231,14 @@ try {
   Assert ($run.Code -eq 1 -and $run.Output -match 'msiexec A exited 1625') 'a refused install fails the script with the msiexec code'
   Assert ($run.Events -match 'policy removed DisableMSI') 'the policy is removed after a failure'
   Assert (Test-Path -LiteralPath (Join-Path $run.Logs 'reelbolt-e2e-install-a.log')) 'the installer log of the failed run is collected'
+
+  $run = Invoke-Scenario 'failed-apply' @() '0' 'fake: the signature was refused'
+  Assert ($run.Code -eq 1 -and $run.Output -match 'update --apply exited 1: [\s\S]*fake: the signature was refused') 'a failed apply prints what the runner said'
+  Assert ($run.Output -match 'update-e2e: state of ') 'a failure lists the update state'
+
+  $run = Invoke-Scenario 'bad-signature' @() '0' '' 'UnknownError'
+  Assert ($run.Code -eq 1 -and $run.Output -match 'does not accept the signature') 'an installer Windows does not accept stops the run before anything is installed'
+  Assert ($run.Events -notmatch 'msiexec') 'nothing is installed after a refused signature'
 } finally {
   Remove-Item -Recurse -Force -LiteralPath $root -ErrorAction SilentlyContinue
 }
