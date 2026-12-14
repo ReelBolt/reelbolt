@@ -226,6 +226,7 @@ if has_format appimage; then
 	cp "$here/linux/reelbolt-runner.desktop" "$appdir/reelbolt-runner.desktop"
 	cp "$here/../assets/icons/reelbolt-runner-256.png" "$appdir/reelbolt-runner.png"
 	cp "$here/ffmpeg/THIRD_PARTY_NOTICES.md" "$appdir/"
+	cp "$here/ffmpeg/THIRD_PARTY_NOTICES.md" "$appdir/usr/bin/"
 	# ARCH must be exported for appimagetool: it refuses to guess the
 	# architecture of an image it is asked to build.
 	case "$arch" in

@@ -544,7 +544,6 @@ func cmdDoctor(args []string) error {
 		Slots:          e.cfg.Slots,
 		Image:          e.cfg.RuntimeImage,
 		ContainerCLI:   e.cfg.ContainerCLI,
-		FfmpegPath:     daemon.DefaultFfmpegPath,
 		ScratchRoot:    e.cfg.ScratchRoot,
 	})
 	if err != nil {

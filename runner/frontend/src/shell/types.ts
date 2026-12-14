@@ -289,7 +289,14 @@ export interface UpdateView {
   stopTakingJobs?: boolean;
 }
 
+export interface EditorView {
+  enabled: boolean;
+  status: string;
+  reason?: string;
+}
+
 export interface View {
+  editor?: EditorView;
   state: TrayState;
   headline: string;
   detail?: string;

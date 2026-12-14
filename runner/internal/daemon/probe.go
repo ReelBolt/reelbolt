@@ -48,6 +48,8 @@ type ProbeResult struct {
 	Runtime      *runtime.Report
 	Reports      []runtime.Report
 	ContainerCLI string
+	// Tools are the host media programs; empty leaves the media executor its defaults.
+	Tools MediaTools
 }
 
 // RemotionReady reports whether this runner can advertise and run
@@ -82,6 +84,9 @@ type SystemProber struct {
 	Getenv func(string) string
 	// Log reports what the probe found. Nil means nothing is logged.
 	Log func(format string, args ...any)
+	// Executable is the runner program the packaged media tools sit beside.
+	// Empty means this process.
+	Executable string
 }
 
 // Probe implements Prober.
@@ -91,6 +96,10 @@ func (p *SystemProber) Probe(ctx context.Context, req ProbeRequest) (ProbeResult
 		env = runtime.OSEnv()
 	}
 	image := runtimeimage.Resolve(req.Image, p.getenv(RuntimeImageEnv))
+	tools, err := p.mediaTools(req.FfmpegPath)
+	if err != nil {
+		return ProbeResult{Image: image}, err
+	}
 
 	cfg := runtime.ProbeConfig{Image: image.Ref}
 	var reports []runtime.Report
@@ -109,11 +118,7 @@ func (p *SystemProber) Probe(ctx context.Context, req ProbeRequest) (ProbeResult
 		}
 	}
 
-	ffmpegPath := req.FfmpegPath
-	if ffmpegPath == "" {
-		ffmpegPath = DefaultFfmpegPath
-	}
-	ff := caps.ProbeFFmpeg(ctx, env.Runner, ffmpegPath)
+	ff := caps.ProbeFFmpeg(ctx, env.Runner, tools.FFmpeg)
 
 	slots := req.Slots
 	if slots < 1 {
@@ -139,6 +144,7 @@ func (p *SystemProber) Probe(ctx context.Context, req ProbeRequest) (ProbeResult
 			Image:          image.Ref,
 		}),
 		ContainerCLI: containerCLI,
+		Tools:        tools,
 	}
 	mem, disk := p.facts(req.ScratchRoot)
 	result.Inventory = caps.BuildInventory(caps.InventoryInputs{

@@ -41,7 +41,7 @@ in-repo `.icns` packer or a new dependency.
 | `tray-paused.ico` | 16, 20, 24, 32 | `brand/mark.svg` + badge | Windows tray, state **paused** |
 | `tray-error.ico` | 16, 20, 24, 32 | `brand/mark.svg` + badge | Windows tray, state **error** |
 | `tray-unpaired.ico` | 16, 20, 24, 32 | `brand/mark.svg` + badge | Windows tray, state **unpaired** |
-| `app.ico` | 16, 24, 32, 48, 64, 256 | `brand/app-icon.svg` | `reelbolt-runner-desktop.exe`, installer and shortcuts (`go-winres`/`rsrc`/`-ldflags -H=windowsgui` resource) |
+| `app.ico` | 16, 24, 32, 48, 64, 128, 256 | `brand/mark.svg` (transparent background) | Icon resource of `reelbolt-runner.exe`, `reelbolt-runner-desktop.exe` and `reelbolt-engine.exe` (resource ID 3 in the two Go binaries); the MSI's Installed apps icon (`ARPPRODUCTICON`). The Start menu shortcut shows its target's icon |
 | `tray-NN.png` (22, 24) | 22, 24 | `brand/mark.svg` | Linux panel icon, state **idle** |
 | `tray-<state>-NN.png` | 22, 24 | `brand/mark.svg` + badge | Linux panel icon per state (`busy`, `paused`, `error`, `unpaired`) |
 | `reelbolt-runner-256.png`, `reelbolt-runner-512.png` | 256, 512 | `brand/app-icon.svg` | `reelbolt-runner.desktop`'s `Icon=` (application menu, launchers, HiDPI) |

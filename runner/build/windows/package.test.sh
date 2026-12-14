@@ -5,6 +5,7 @@ set -u
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT INT TERM
+. "$here/pe-fixture.sh"
 fail=0
 . "$here/fonts-required.sh"
 make_fonts() {
@@ -15,7 +16,7 @@ make_fonts() {
 make_dist() {
 	d=$work/$1
 	mkdir -p "$d"
-	for f in reelbolt-runner.exe reelbolt-runner-desktop.exe reelbolt-engine.exe; do printf 'MZ' >"$d/$f"; done
+	for f in reelbolt-runner.exe reelbolt-runner-desktop.exe reelbolt-engine.exe; do write_pe "$d/$f" 3 14; done
 	for f in ffmpeg.exe ffprobe.exe THIRD_PARTY_NOTICES.md; do echo x >"$d/$f"; done
 	mkdir -p "$d/editor-ui/editor/local" "$d/editor-ui/_next"
 	echo '<html>' >"$d/editor-ui/editor/local/index.html"

@@ -4,6 +4,7 @@ set -u
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT INT TERM
+. "$here/pe-fixture.sh"
 fail=0
 . "$here/fonts-required.sh"
 make_fonts() {
@@ -14,7 +15,7 @@ make_fonts() {
 make_tree() {
 	d=$work/$1
 	mkdir -p "$d/editor-ui/editor/local" "$d/editor-ui/_next"
-	for f in reelbolt-runner.exe reelbolt-runner-desktop.exe reelbolt-engine.exe; do printf 'MZ' >"$d/$f"; done
+	for f in reelbolt-runner.exe reelbolt-runner-desktop.exe reelbolt-engine.exe; do write_pe "$d/$f" 3 14; done
 	echo '<html>' >"$d/editor-ui/editor/local/index.html"
 	make_fonts "$d"
 	echo licence >"$d/ENGINE_LICENSE.txt"
@@ -87,7 +88,14 @@ expect "an empty engine licence" ENGINE_LICENSE_MISSING "$work/emptyenginelicenc
 expect "a zip without the engine licence" ENGINE_LICENSE_MISSING "$work/nolicence.zip"
 
 mkdir "$work/bin"
-printf '#!/bin/sh\ncat "$MSI_FILES"\n' >"$work/bin/msiinfo"
+cat >"$work/bin/msiinfo" <<'STUB'
+#!/bin/sh
+case "$3" in
+Property) [ -z "${MSI_NO_ARP:-}" ] && printf 'ARPPRODUCTICON\tReelBoltIcon.ico\r\n' ;;
+Icon) [ -z "${MSI_NO_ICON_ROW:-}" ] && printf 'ReelBoltIcon.ico\tIcon.ReelBoltIcon.ico\r\n' ;;
+*) cat "$MSI_FILES" ;;
+esac
+STUB
 chmod +x "$work/bin/msiinfo"
 : >"$work/fake.msi"
 {
@@ -100,7 +108,27 @@ PATH=$work/bin:$PATH
 expect "an MSI without the engine licence" ENGINE_LICENSE_MISSING "$work/fake.msi"
 echo ENGINE_LICENSE.txt >>"$work/msi-files"
 expect "a complete MSI file table" PASS "$work/fake.msi"
+export MSI_NO_ARP=1
+expect "an MSI without ARPPRODUCTICON" INSTALLER_ICON_MISSING "$work/fake.msi"
+unset MSI_NO_ARP
+export MSI_NO_ICON_ROW=1
+expect "an MSI whose ARPPRODUCTICON has no Icon row" INSTALLER_ICON_MISSING "$work/fake.msi"
+unset MSI_NO_ICON_ROW
 PATH=$saved_path
+
+for exe in reelbolt-runner reelbolt-runner-desktop reelbolt-engine; do
+	make_tree "noicon-$exe"
+	write_pe "$work/noicon-$exe/$exe.exe" 16 24
+	expect "$exe.exe without an icon" ICON_MISSING "$work/noicon-$exe"
+done
+
+make_tree nogroup
+write_pe "$work/nogroup/reelbolt-runner.exe" 3
+expect "icon images without an icon group" ICON_MISSING "$work/nogroup"
+
+make_tree bare
+printf 'MZ' >"$work/bare/reelbolt-runner.exe"
+expect "a truncated executable" ICON_MISSING "$work/bare"
 
 make_tree nofonts
 rm -r "$work/nofonts/fonts"

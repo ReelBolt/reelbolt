@@ -1,10 +1,12 @@
 'use client';
 
-import { Suspense, useMemo } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Center, Loader, Stack, Text } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
 import { IconAlertCircle } from '@tabler/icons-react';
 import { useSearchParams } from 'next/navigation';
 import TimelineEditorPage from '@/app/(app)/editor/[id]/timeline/[timelineId]/page';
+import { adoptUnsignedWork } from '@/lib/editing/local/adopt-unsigned-work';
 import { useCapabilityState } from '@/lib/editing/local/context';
 import { useT } from '@/i18n';
 
@@ -24,6 +26,25 @@ function LocalEditorRoute() {
   const timelineId = search.get('timeline') ?? '';
   const { state, retry } = useCapabilityState();
   const params = useMemo(() => settled({ id: projectId, timelineId }), [projectId, timelineId]);
+
+  const [adoptedTimeline, setAdoptedTimeline] = useState<string | null>(null);
+  const adoptFailed = t('adoptFailed');
+
+  useEffect(() => {
+    if (!timelineId) return;
+    let cancelled = false;
+    void adoptUnsignedWork(timelineId)
+      .catch((error: unknown) => {
+        console.error(error);
+        notifications.show({ color: 'red', message: adoptFailed, autoClose: false });
+      })
+      .then(() => {
+        if (!cancelled) setAdoptedTimeline(timelineId);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [timelineId, adoptFailed]);
 
   if (!projectId || !timelineId) {
     return (
@@ -46,7 +67,7 @@ function LocalEditorRoute() {
       </Center>
     );
   }
-  if (state?.status !== 'ready') {
+  if (state?.status !== 'ready' || adoptedTimeline !== timelineId) {
     return (
       <Center h="100dvh" data-testid="local-capabilities-loading" aria-label={t('loading')}>
         <Loader />

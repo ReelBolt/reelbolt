@@ -193,7 +193,7 @@ msi="$out/$name.msi"
 find "$dist/editor-ui" -type f | LC_ALL=C sort | wixl-heat -p "$dist/editor-ui/" --directory-ref EditorUiDir --component-group EditorUi --var var.EditorUiDir >"$tmp/editor-ui.wxs"
 [ -s "$tmp/editor-ui.wxs" ] || { echo "package.sh: wixl-heat produced no editor UI component list" >&2; exit 1; }
 find "$dist/fonts" -type f | LC_ALL=C sort | wixl-heat -p "$dist/fonts/" --directory-ref FontsDir --component-group Fonts --var var.FontsDir >"$tmp/fonts.wxs"
-wixl -a x64 -D "Version=$msi_ver" -D "SemVer=$version" -D "DistDir=$dist" -D "EditorUiDir=$dist/editor-ui" -D "FontsDir=$dist/fonts" -D "UpgradeCode=$upgrade_code" \
+wixl -a x64 -D "Version=$msi_ver" -D "SemVer=$version" -D "DistDir=$dist" -D "EditorUiDir=$dist/editor-ui" -D "FontsDir=$dist/fonts" -D "UpgradeCode=$upgrade_code" -D "IconFile=$here/../../assets/icons/app.ico" \
 	-o "$tmp/runner.msi" "$here/runner.wixl.wxs" "$tmp/editor-ui.wxs" "$tmp/fonts.wxs"
 
 # wixl has no <Environment>, so the per-user PATH entry (first, removed on

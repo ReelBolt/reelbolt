@@ -269,6 +269,8 @@ type View struct {
 	// machine syncs no folders and nothing is wrong.
 	FolderSummary string `json:"folderSummary,omitempty"`
 
+	Editor *EditorView `json:"editor,omitempty"`
+
 	Version  string   `json:"version"`
 	Warnings []string `json:"warnings,omitempty"`
 }

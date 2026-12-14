@@ -56,10 +56,10 @@ var assets embed.FS
 // desktop app can have.
 const notBuiltPage = `<!doctype html>
 <html><head><meta charset="utf-8"><title>ReelBolt Runner</title></head>
-<body style="font:14px system-ui;padding:2rem;max-width:44rem">
+<body style="font:14px system-ui;padding:2rem;max-width:44rem;background:#0b0b12;color:#f5f3f8;color-scheme:dark">
 <h1 style="font-size:1.1rem">The window was not built into this binary</h1>
 <p>This binary was compiled without the frontend assets. Build them and rebuild:</p>
-<pre style="background:#f4f4f5;padding:.75rem;border-radius:6px">node runner/cmd/reelbolt-runner-desktop/build.mjs</pre>
+<pre style="background:#1d1927;padding:.75rem;border-radius:6px">node runner/cmd/reelbolt-runner-desktop/build.mjs</pre>
 <p>The runner itself is fine: the tray, the daemon and the settings API all work.
 Only this window is missing.</p>
 </body></html>`
@@ -248,14 +248,19 @@ func main() {
 		}
 	}
 	engine := ui.NewEngine(engineCfg)
+	var editor *editorHost
 	uiApp := ui.NewApp(shell, ui.AppOptions{
 		ShowWindow: func() { h.showWindow() },
 		Quit:       func() { h.quit() },
 		Autostart:  ui.PlatformAutostart(),
 		Ask:        &folderAsk{},
+		Editor: &ui.EditorControl{
+			Engine:  engine,
+			Open:    func() { editor.open() },
+			Opening: func() bool { return editor != nil && editor.launcher.Opening() },
+		},
 	})
 
-	var editor *editorHost
 	app := application.New(application.Options{
 		Name:        "ReelBolt Runner",
 		Description: "Lets ReelBolt make your videos on this computer.",
@@ -288,6 +293,9 @@ func main() {
 		MinWidth:  720,
 		MinHeight: 480,
 		URL:       "/",
+
+		BackgroundColour: application.NewRGB(0x0b, 0x0b, 0x12),
+		Windows:          application.WindowsWindow{Theme: application.Dark},
 	})
 
 	editor = newEditorHost(engine, func(err error) {

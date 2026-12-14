@@ -38,11 +38,27 @@ public static class ServeCommand
             return 2;
         }
 
+        FootageToolPaths packaged;
+        try
+        {
+            var tools = PackagedTools.ForThisProcess();
+            packaged = new FootageToolPaths(tools.Bundled("ffmpeg"), tools.Bundled("ffprobe"));
+        }
+        catch (PackagedToolMissingException ex)
+        {
+            Console.Error.WriteLine($"serve: {ex.Code}: {ex.Message}");
+            return 2;
+        }
+
+        var render = new LocalRenderOptions();
+        render.Editing.FfmpegPath = packaged.Ffmpeg ?? render.Editing.FfmpegPath;
+        render.Editing.FfprobePath = packaged.Ffprobe ?? render.Editing.FfprobePath;
+
         Directory.CreateDirectory(root);
         LocalEngineServer server;
         try
         {
-            server = await LocalEngineServer.StartAsync(root, port, new MediaAnalysisFootageProbe(), stop, null, new MediaAnalysisFootagePasses(null, Path.Combine(root, ".reelbolt", "scratch")), null, ui).ConfigureAwait(false);
+            server = await LocalEngineServer.StartAsync(root, port, new MediaAnalysisFootageProbe(packaged), stop, null, new MediaAnalysisFootagePasses(packaged, Path.Combine(root, ".reelbolt", "scratch")), null, ui, renderOptions: render).ConfigureAwait(false);
         }
         catch (UiDirectoryOverlapsEngineException ex)
         {

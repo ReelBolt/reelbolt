@@ -19,7 +19,7 @@ ARG JSIGN_SHA256=cfb48b07fdd2ee199bfc9e71d8dccdde67a799c4793602e446c7a101be62b3c
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl xz-utils bzip2 git make nasm diffutils pkg-config gnupg \
+      ca-certificates curl xz-utils bzip2 git make nasm diffutils pkg-config autoconf automake libtool gnupg \
       gcc g++ gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 binutils-mingw-w64-x86-64 \
       wixl default-jre-headless osslsigncode msitools perl-base p7zip-full file \
     && update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix \

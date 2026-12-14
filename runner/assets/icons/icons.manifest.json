@@ -87,24 +87,25 @@
     },
     {
       "file": "app.ico",
-      "bytes": 304886,
-      "sha256": "382ce3a7750d4ba45b0a1e11e2d91da1248f73dd58337bf1944ae84cc97ab68d",
+      "bytes": 372526,
+      "sha256": "737f2d303aab2814cfae63ddd093322ba30e1eeab78362ad50e4d1a2c7911c45",
       "format": "ico",
-      "source": "app-icon.svg",
+      "source": "mark.svg",
       "sizes": [
         16,
         24,
         32,
         48,
         64,
+        128,
         256
       ],
-      "dimensions": "16/24/32/48/64/256 px"
+      "dimensions": "16/24/32/48/64/128/256 px"
     },
     {
       "file": "tray-22.png",
       "bytes": 476,
-      "sha256": "821a055db49047d465064f5746b8364c347df80d3a1860759906043268102e30",
+      "sha256": "5cd53b2598cb991c168c1cc53a69d7a732549a9ea6c8c8e1951b19d17845322e",
       "format": "png",
       "source": "mark.svg",
       "dimensions": "22x22"
@@ -112,7 +113,7 @@
     {
       "file": "tray-busy-22.png",
       "bytes": 554,
-      "sha256": "83fb1259660cc2a1a9a336f849f1f63c0cc1afb4f5dbd69cce333340acc62462",
+      "sha256": "008f675faf376c38c481d6c10b88499957ad51407034a65c3390cdb8c4e5ff1b",
       "format": "png",
       "source": "mark.svg + busy badge",
       "dimensions": "22x22"
@@ -120,7 +121,7 @@
     {
       "file": "tray-paused-22.png",
       "bytes": 589,
-      "sha256": "b5c3dcb5f2d9ac1929fea5d5cebbef03ab996d5072338452e3144424f3db3942",
+      "sha256": "0db9e128df9d8913b77d7eac8a5374a577e1ddf76f9973f0db9b866b97f8c240",
       "format": "png",
       "source": "mark.svg + paused badge",
       "dimensions": "22x22"
@@ -128,7 +129,7 @@
     {
       "file": "tray-error-22.png",
       "bytes": 563,
-      "sha256": "554104595a84ca195b66b5394708086174dfdbbf9e697883c2ab6f6324d164f7",
+      "sha256": "f53e4556ccc939ae253637e7a2824a45b9f61250b8e18ce0b1c799f63edc0a05",
       "format": "png",
       "source": "mark.svg + error badge",
       "dimensions": "22x22"
@@ -136,7 +137,7 @@
     {
       "file": "tray-unpaired-22.png",
       "bytes": 619,
-      "sha256": "013efcb69db1eb449d1802ad20f7da981753d87db3b7ce4b397bc794383bc18a",
+      "sha256": "a77048a545b90ae589131bc642c19dc3f3f406f4b426466128bdf488c00bdf8b",
       "format": "png",
       "source": "mark.svg + unpaired badge",
       "dimensions": "22x22"
@@ -144,7 +145,7 @@
     {
       "file": "tray-24.png",
       "bytes": 484,
-      "sha256": "64e9fcdc768289dafc206b8b76e231d14386ed536055e3606683b5cdf43af4ef",
+      "sha256": "f425bd8a43a0b442947535f88bdb8cb754f5f824fbace466ced5e86b1556f655",
       "format": "png",
       "source": "mark.svg",
       "dimensions": "24x24"
@@ -152,7 +153,7 @@
     {
       "file": "tray-busy-24.png",
       "bytes": 561,
-      "sha256": "b25e9ee24a35027e505542ac4afcef34fcd324ce8808bdb24c99a9b979fa485f",
+      "sha256": "7d594156bab89f0a12333f83737820a1960352f8e2681e15a5b9b11e5d255796",
       "format": "png",
       "source": "mark.svg + busy badge",
       "dimensions": "24x24"
@@ -160,7 +161,7 @@
     {
       "file": "tray-paused-24.png",
       "bytes": 582,
-      "sha256": "a9de45a1f428d68d2c59b5848d85e7de5eb88df9ebbd164d38aba70bc766cd54",
+      "sha256": "f97bb9ba005839b311a5b051908a38e3dc2ac0fadadfb7dd49209b3ac4db195f",
       "format": "png",
       "source": "mark.svg + paused badge",
       "dimensions": "24x24"
@@ -168,7 +169,7 @@
     {
       "file": "tray-error-24.png",
       "bytes": 569,
-      "sha256": "9b6ce7c995ec0e6d007b2c0bbb85a44fa3771e91f3f807e2ea805a778e647def",
+      "sha256": "b9d1aa4cd55c1abc1da007d7d2db4ad68002fe07d8e76762b8440243989eab83",
       "format": "png",
       "source": "mark.svg + error badge",
       "dimensions": "24x24"
@@ -176,7 +177,7 @@
     {
       "file": "tray-unpaired-24.png",
       "bytes": 632,
-      "sha256": "50ebe2bb0376acfb2184ae4c2ae32edec892b070713670c7387f47b558562459",
+      "sha256": "5e800bcac09225d3ff28403c52df1aa0fad90b592db0cae55ca178e9a7608337",
       "format": "png",
       "source": "mark.svg + unpaired badge",
       "dimensions": "24x24"

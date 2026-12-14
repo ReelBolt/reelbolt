@@ -5,7 +5,8 @@
 #   verify-package.sh <dist-directory | package.zip | package.msi>
 #
 # Each problem prints "FAIL <CODE>: <reason>"; the exit status is 1 when there is any. An .msi is
-# checked for its file table only (needs msiinfo), since the checksum list lives in the zip/dist.
+# checked for its file table and its Installed-apps icon only (needs msiinfo), since the checksum list lives in the zip/dist.
+# The first-party executables of a tree or zip must each carry an icon resource (needs perl).
 set -u
 
 . "$(dirname -- "$0")/fonts-required.sh"
@@ -41,6 +42,10 @@ case "$input" in
 		printf '%s\n' "$files" | grep -qF "${f##*/}" || fail FONT_LICENSES_MISSING "fonts/$f is not in the MSI file table"
 	done
 	printf '%s\n' "$files" | grep -q "index.html" || fail EDITOR_UI_MISSING "no editor UI file (index.html) in the MSI file table"
+	icon=$(msiinfo export "$input" Property 2>/dev/null | tr -d '\r' | awk -F '\t' '$1 == "ARPPRODUCTICON" { print $2 }')
+	if [ -z "$icon" ] || ! msiinfo export "$input" Icon 2>/dev/null | cut -f1 | grep -qxF "$icon"; then
+		fail INSTALLER_ICON_MISSING "the MSI has no ARPPRODUCTICON naming an entry of its Icon table"
+	fi
 	if [ "$problems" -ne 0 ]; then
 		echo "verify-package.sh: $input is incomplete ($problems problem(s))" >&2
 		exit 1
@@ -68,6 +73,11 @@ if [ -f "$tree/reelbolt-engine.exe" ] && is_pe "$tree/reelbolt-engine.exe"; then
 else
 	fail ENGINE_MISSING "reelbolt-engine.exe is missing or not a Windows executable: the runner cannot start the local editor"
 fi
+command -v perl >/dev/null 2>&1 || { echo "verify-package.sh: perl is not on PATH" >&2; exit 2; }
+for f in reelbolt-runner.exe reelbolt-runner-desktop.exe reelbolt-engine.exe; do
+	[ -f "$tree/$f" ] && is_pe "$tree/$f" || continue
+	if perl "$(dirname -- "$0")/pe-has-icon.pl" "$tree/$f"; then echo "ok   $f icon"; else fail ICON_MISSING "$f has no icon resource"; fi
+done
 if [ -s "$tree/ENGINE_LICENSE.txt" ]; then echo "ok   ENGINE_LICENSE.txt"; else fail ENGINE_LICENSE_MISSING "ENGINE_LICENSE.txt is missing or empty: the engine (AGPL) cannot ship without its licence"; fi
 fonts_bad=0
 for f in $REQUIRED_FONTS; do

@@ -13,7 +13,7 @@
     The editor UI and fonts trees are not listed here: package.sh generates them with wixl-heat (component groups
     EditorUi under EditorUiDir and Fonts under FontsDir) and passes them as further inputs.
 
-    wixl -a x64 -D Version=1.4.2 -D SemVer=1.4.2 -D DistDir=<dir> -D EditorUiDir=<dir>/editor-ui -D FontsDir=<dir>/fonts -D UpgradeCode=<guid> -o out.msi runner.wixl.wxs editor-ui.wxs fonts.wxs
+    wixl -a x64 -D Version=1.4.2 -D SemVer=1.4.2 -D DistDir=<dir> -D EditorUiDir=<dir>/editor-ui -D FontsDir=<dir>/fonts -D UpgradeCode=<guid> -D IconFile=<app.ico> -o out.msi runner.wixl.wxs editor-ui.wxs fonts.wxs
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product
@@ -40,6 +40,9 @@
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of ReelBolt Runner is already installed." />
 
     <Media Id="1" Cabinet="runner.cab" EmbedCab="yes" />
+
+    <Icon Id="ReelBoltIcon.ico" SourceFile="$(var.IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="ReelBoltIcon.ico" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">

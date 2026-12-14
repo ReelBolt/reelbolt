@@ -62,6 +62,7 @@ func Actions() []string {
 		ActionExportDiagnostics, ActionOpenDiagnosticsDir,
 		ActionOpenFolders, ActionFoldersAdd, ActionFoldersPause,
 		ActionFoldersResume, ActionFoldersRemove, ActionFoldersOpenProject,
+		ActionOpenEditor,
 	}
 }
 

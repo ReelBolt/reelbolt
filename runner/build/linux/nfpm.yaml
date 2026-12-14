@@ -79,6 +79,8 @@ contents:
     dst: /usr/share/doc/reelbolt-runner/ffmpeg-license.txt
   - src: THIRD_PARTY_NOTICES.md
     dst: /usr/share/doc/reelbolt-runner/THIRD_PARTY_NOTICES.md
+  - src: THIRD_PARTY_NOTICES.md
+    dst: /opt/reelbolt/runner/THIRD_PARTY_NOTICES.md
   # /usr/bin/reelbolt-runner is a wrapper, not the binary: see the header of
   # linux/reelbolt-runner-wrapper for why.
   - src: reelbolt-runner-wrapper

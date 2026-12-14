@@ -2,6 +2,7 @@ import '@mantine/core/styles.css';
 import '@mantine/notifications/styles.css';
 import '@mantine/dropzone/styles.css';
 import '@/app/global.css';
+import { Chakra_Petch, JetBrains_Mono } from 'next/font/google';
 import { ColorSchemeScript, MantineProvider } from '@mantine/core';
 import { Notifications } from '@mantine/notifications';
 import { IntlProvider } from '@/i18n/provider';
@@ -12,9 +13,12 @@ import { EditorPopoverTheme } from '@/components/editor/EditorPopoverTheme';
 import { LocalCapabilitiesProvider } from '@/lib/editing/local/context';
 import { theme } from '@/app/theme';
 
+const display = Chakra_Petch({ subsets: ['latin'], weight: ['500', '600', '700'], variable: '--font-display-face', display: 'swap' });
+const mono = JetBrains_Mono({ subsets: ['latin'], weight: ['400', '500', '700'], variable: '--font-mono-face', display: 'swap' });
+
 export default function LocalRootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" dir="ltr" suppressHydrationWarning>
+    <html lang="en" dir="ltr" className={`${display.variable} ${mono.variable}`} suppressHydrationWarning>
       <head>
         <ColorSchemeScript defaultColorScheme="auto" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />

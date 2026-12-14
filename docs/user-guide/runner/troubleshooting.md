@@ -29,6 +29,10 @@ If the Runner says ReelBolt approved the computer but is not ready for runners t
 
 Without Docker (24 or newer) or Podman (5 or newer), the Runner still works but only takes the simpler video work (compiling and analysis). It cannot take video renders, and a workspace set to **Only my machines** will fail those steps with `NO_RUNNER_ONLINE`. Install one of them and restart the Runner. More in [Desktop runner](../account/desktop-runner.md).
 
+## The app's video tools are missing
+
+If you see `PACKAGED_FFMPEG_MISSING` or `PACKAGED_FFPROBE_MISSING`, the app's own video tools are no longer in the folder where the app is installed. Install the app again.
+
 ## Behind a company proxy
 
 The Runner reads the standard `HTTPS_PROXY` and `NO_PROXY` environment variables for its connection to ReelBolt. Set them for the account that runs the Runner. Your network must also allow `downloads.reelbolt.ai`, the only address the Runner downloads updates from.

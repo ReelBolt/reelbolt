@@ -8,6 +8,10 @@
     "missingTimeline": "Questo link non indica né progetto né timeline. Apri una timeline dall'app.",
     "capabilitiesTitle": "Il motore locale non ha risposto",
     "capabilitiesBody": "Codice errore {code}. {detail}",
-    "retry": "Riprova"
+    "retry": "Riprova",
+    "adoptFailed": "Non è stato possibile ripristinare le modifiche non salvate di una sessione precedente. Sono ancora memorizzate su questo dispositivo."
+  },
+  "connection": {
+    "lost": "Questa finestra ha perso la connessione al motore ReelBolt, quindi l'ultima modifica non è stata salvata. Chiudila e riapri l'editor dall'app ReelBolt."
   }
 }

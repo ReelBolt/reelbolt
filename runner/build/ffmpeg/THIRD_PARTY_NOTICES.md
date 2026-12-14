@@ -22,12 +22,34 @@ program permissible.
 | FFmpeg | pinned in `pins.env` (`FFMPEG_VERSION`) | GPL-2.0-or-later, because `--enable-gpl` is required for libx264 | <https://ffmpeg.org/releases/> |
 | x264 | pinned in `pins.env` (`X264_COMMIT`) | GPL-2.0-or-later | <https://code.videolan.org/videolan/x264> |
 | LAME (libmp3lame) | pinned in `pins.env` (`LAME_VERSION`) | LGPL-2.0-or-later | <https://lame.sourceforge.io/> |
+| zimg (the `zscale` filter) | pinned in `pins.env` (`ZIMG_VERSION`) | WTFPL version 2 (text below) | <https://github.com/sekrit-twc/zimg> |
 
 The exact versions of a released runner are recorded in that release's build
 log and in the `ffmpeg-version.txt` and `ffmpeg-license.txt` files the build
 writes next to the binaries: `build.sh` refuses to finish unless the build it
 produced reports `--enable-gpl` and lists `libx264`, so a released binary's
 licence text is a fact produced by the build, not a claim in this file.
+
+The Linux `ffmpeg` and `ffprobe` link libstdc++ (needed by zimg) and libgcc
+statically, under the GCC Runtime Library Exception.
+
+### zimg licence
+
+```
+            DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE
+                    Version 2, December 2004
+
+ Copyright (C) 2004 Sam Hocevar <sam@hocevar.net>
+
+ Everyone is permitted to copy and distribute verbatim or modified
+ copies of this license document, and changing it is allowed as long
+ as the name is changed.
+
+            DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE
+   TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION
+
+  0. You just DO WHAT THE FUCK YOU WANT TO.
+```
 
 ## Source offer
 
@@ -41,6 +63,7 @@ with one directory per released runner version:
     https://downloads.reelbolt.ai/runner/source/<version>/ffmpeg-<version>.tar.xz
     https://downloads.reelbolt.ai/runner/source/<version>/x264-<commit>.tar.bz2
     https://downloads.reelbolt.ai/runner/source/<version>/lame-<version>.tar.gz
+    https://downloads.reelbolt.ai/runner/source/<version>/zimg.tar.gz
     https://downloads.reelbolt.ai/runner/source/<version>/build.sh
     https://downloads.reelbolt.ai/runner/source/<version>/pins.env
 
@@ -62,7 +85,7 @@ is a licence violation rather than a documentation bug.
 
 The Windows `ffmpeg.exe` and `ffprobe.exe` are cross-built on Linux with mingw-w64
 (gcc, POSIX threads) and linked statically, so they carry pieces of the toolchain's
-runtime in addition to ffmpeg, x264 and LAME:
+runtime in addition to ffmpeg, x264, LAME and zimg:
 
 * the mingw-w64 C runtime and headers (permissive licences, ZPL 2.1 / public domain);
 * winpthreads, mingw-w64's POSIX threads library (MIT/BSD-style licence);

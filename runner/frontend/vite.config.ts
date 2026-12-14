@@ -17,6 +17,7 @@ export default defineConfig({
     // The host embeds dist/ into the binary (see cmd/reelbolt-runner-desktop),
     // so a single chunk per entry keeps that small and predictable.
     sourcemap: false,
+    assetsInlineLimit: 0,
   },
   test: {
     environment: "node",

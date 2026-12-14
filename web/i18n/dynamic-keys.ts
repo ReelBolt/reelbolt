@@ -28,6 +28,8 @@ export const DYNAMIC_KEY_PREFIXES: readonly string[] = [
   'apps.permission.mediaEgress.allowedBy',
   // Files tab: the reason a zip could not be unpacked is looked up by the server's failure code.
   'files.unpack.failure',
+  // The local editor's API layer reads this one from the catalogue file, outside any translator.
+  'editorLocal.connection',
   // The run gate's start refusals (START_REFUSALS in AppRunPage): the code picks the key pair.
   'apps.run.page.videoNotChosen',
   'apps.run.page.videoNotChosenNoStep',

@@ -351,7 +351,6 @@ func (d *Daemon) probeMachine(ctx context.Context, buildExecutors bool) error {
 		Slots:          d.cfg.Slots,
 		Image:          image,
 		ContainerCLI:   d.cfg.ContainerCLI,
-		FfmpegPath:     DefaultFfmpegPath,
 		ScratchRoot:    d.scratchRoot,
 	})
 	if err != nil {
@@ -460,8 +459,8 @@ func (d *Daemon) buildExecutors() error {
 			cand = &d.probe.Runtime.Candidate
 		}
 		ex, err := newMediaExecutor(d.probe.Image.Ref, cand, d.limits, media.Config{
-			FFmpegPath:  DefaultFfmpegPath,
-			FFprobePath: DefaultFFprobePath,
+			FFmpegPath:  d.probe.Tools.FFmpeg,
+			FFprobePath: d.probe.Tools.FFprobe,
 			SourceCache: d.sourceCache(),
 		})
 		if err != nil {

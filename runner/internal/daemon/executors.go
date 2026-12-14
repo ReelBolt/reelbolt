@@ -285,6 +285,7 @@ func newRemotionExecutor(cfg workspaceConfig, c runtime.Candidate) (*remotion.Ex
 func newMediaExecutor(image string, c *runtime.Candidate, limits governor.Limits, cfg media.Config) (*media.Executor, error) {
 	cfg.QuotaBytes = limits.DiskQuotaBytes
 	if c != nil && image != "" {
+		cfg.FFmpegPath, cfg.FFprobePath = DefaultFfmpegPath, DefaultFFprobePath
 		cfg.Container = &media.ContainerRunner{
 			Binary: c.Binary,
 			Image:  image,

@@ -22,6 +22,10 @@
     <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
 
+  <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('win'))">
+    <ApplicationIcon>..\..\..\runner\assets\icons\app.ico</ApplicationIcon>
+  </PropertyGroup>
+
   <Target Name="DropReferencedAppHost" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(RuntimeIdentifier)' != ''">
     <ItemGroup>
       <ReferencedAppHost Include="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.RelativePath)' == 'ReelBolt.WorkflowEngine' or '%(ResolvedFileToPublish.RelativePath)' == 'ReelBolt.WorkflowEngine.exe' or '%(ResolvedFileToPublish.RelativePath)' == 'ReelBolt.WorkflowEngine.runtimeconfig.json'" />

@@ -13,7 +13,9 @@ import { Activity } from "./screens/Activity";
 import { Settings } from "./screens/Settings";
 import { Folders } from "./screens/Folders";
 import { Notice } from "./ui/kit";
+import { EditorAction } from "./ui/EditorAction";
 import logo from "./assets/logo.svg";
+import lockup from "./assets/lockup-horizontal.svg";
 
 // How often the window re-reads the shell. The shell publishes its own view on
 // change; this is the window catching up, so it is a poll and not a push, which
@@ -126,12 +128,20 @@ export function App({ bridge, preview }: Props) {
     <div className="rb-shell">
       <nav className="rb-rail" aria-label="Main">
         <div className="rb-brand">
-          <img src={logo} width={28} height={28} alt="" style={{ borderRadius: 7 }} />
+          <img className="rb-brand-mark" src={logo} width={28} height={28} alt="ReelBolt" />
           <div className="rb-brand-text">
-            <div className="rb-brand-name">ReelBolt</div>
+            <img className="rb-lockup" src={lockup} width={109} height={32} alt="ReelBolt" />
             <div className="rb-brand-sub">Desktop app</div>
           </div>
         </div>
+        {view.editor ? (
+          <EditorAction
+            editor={view.editor}
+            busy={busy === "open-editor"}
+            onOpen={() => void act("open-editor")}
+            onRefused={(reason) => say(reason, false)}
+          />
+        ) : null}
         {NAV.map(({ id, label, Icon }) => (
           <button
             key={id}
@@ -155,6 +165,13 @@ export function App({ bridge, preview }: Props) {
       </nav>
 
       <main className="rb-main" ref={mainRef}>
+        {view.editor?.reason ? (
+          <div className="rb-page rb-editor-narrow-note">
+            <Notice tone="warn" title="Editor">
+              {view.editor.reason}
+            </Notice>
+          </div>
+        ) : null}
         {preview || message || error ? (
           <div className="rb-page" style={{ paddingTop: 20, paddingBottom: 0 }}>
             <div style={{ display: "grid", gap: 8 }}>
