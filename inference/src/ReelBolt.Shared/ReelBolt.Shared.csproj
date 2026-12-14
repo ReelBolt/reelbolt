@@ -18,11 +18,12 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.15" />
     <!-- Overrides the Npgsql 10.0.4 that Npgsql.EntityFrameworkCore.PostgreSQL 10.0.4 declares, so both hosts resolve 11.0.0. EF's own database-create path throws MissingMethodException on it; see Data/PostgresDatabaseBootstrap.cs and docs/database-connections.md "Npgsql 11 with EF provider 10.0.4". -->
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.1" />
     <PackageReference Include="Npgsql" Version="11.0.0" />
     <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
     <!-- Same version the engine's ExpressionEvaluator uses: StaticBranchResolver decides input-only conditions with it (docs/design/app-inputs.md 9.3). -->
     <PackageReference Include="NCalcSync" Version="7.5.0" />
-    <PackageReference Include="Microsoft.Agents.AI.OpenAI" Version="1.28.0" />
+    <PackageReference Include="Microsoft.Agents.AI.OpenAI" Version="1.29.0" />
     <PackageReference Include="Azure.AI.OpenAI" Version="2.9.0-beta.1" />
     <PackageReference Include="OpenAI" Version="2.15.0" />
     <!--
@@ -47,9 +48,9 @@
       thing most likely to block the next bump of this set. Re-run the type/member reference scan
       against whatever OpenAI version the new Microsoft.Agents.AI wants before assuming it is fine.
     -->
-    <PackageReference Include="Anthropic" Version="13.16.0" />
+    <PackageReference Include="Anthropic" Version="13.20.0" />
     <PackageReference Include="Microsoft.AspNetCore.DataProtection.Abstractions" Version="10.0.15" />
-    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.16" />
     <PackageReference Include="AWSSDK.S3" Version="4.1.3.1" />
     <!-- Same AWSSDK 4.x family as AWSSDK.S3; wraps the Data Protection key ring (docs/design/cloud-provider-adr.md). -->
     <PackageReference Include="AWSSDK.KeyManagementService" Version="4.1.1.2" />
