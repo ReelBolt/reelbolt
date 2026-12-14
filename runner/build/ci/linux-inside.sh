@@ -23,7 +23,7 @@ arm64) go_sha=$GO_SHA256_ARM64; node_sha=$NODE_SHA256_ARM64; node_arch=arm64; ai
 esac
 
 fetch() { # url sha256 dest
-	curl -fsSL --retry 3 -o "$3" "$1"
+	curl -fsSL --retry 5 --retry-all-errors -o "$3" "$1"
 	echo "$2  $3" | sha256sum -c - >/dev/null || { echo "linux-inside.sh: sha256 mismatch for $1" >&2; rm -f "$3"; exit 1; }
 }
 

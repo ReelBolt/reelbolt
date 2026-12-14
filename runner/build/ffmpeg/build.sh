@@ -126,7 +126,7 @@ digest_of() {
 # fetch downloads a URL to a file, following redirects (SourceForge redirects to
 # a mirror) and retrying a flaky network rather than failing a release on it.
 fetch() {
-	curl -fsSL --retry 3 --retry-delay 5 -o "$2" "$1"
+	curl -fsSL --retry 5 --retry-all-errors -o "$2" "$1"
 }
 
 # verify compares a download against its pinned digest. An unpinned digest is a
