@@ -36,6 +36,7 @@ const MAP = {
     'runner/frontend/src/assets/logo.svg',
   ],
   'app-icon-maskable.svg': ['site/assets/logo-maskable.svg'],
+  'lockup-horizontal.svg': ['runner/frontend/src/assets/lockup-horizontal.svg'],
 };
 
 // Cursor artwork is rendered from the SVGs in brand/cursors/src by brand/scripts/cursors.mjs; the

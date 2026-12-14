@@ -105,6 +105,7 @@ fi
 ffmpeg_url="https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz"
 x264_url="https://code.videolan.org/videolan/x264/-/archive/${X264_COMMIT}/x264-${X264_COMMIT}.tar.bz2"
 lame_url="https://downloads.sourceforge.net/project/lame/lame/${LAME_VERSION}/lame-${LAME_VERSION}.tar.gz"
+zimg_url="https://github.com/sekrit-twc/zimg/archive/refs/tags/release-${ZIMG_VERSION}.tar.gz"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT INT TERM
@@ -158,6 +159,7 @@ echo "build.sh: fetching sources for $target"
 fetch "$ffmpeg_url" "$work/ffmpeg.tar.xz"
 fetch "$x264_url" "$work/x264.tar.bz2"
 fetch "$lame_url" "$work/lame.tar.gz"
+fetch "$zimg_url" "$work/zimg.tar.gz"
 
 if [ "$pin_only" = yes ]; then
 	echo
@@ -165,6 +167,7 @@ if [ "$pin_only" = yes ]; then
 	echo "  FFMPEG_SHA256=$(digest_of "$work/ffmpeg.tar.xz")"
 	echo "  X264_SHA256=$(digest_of "$work/x264.tar.bz2")"
 	echo "  LAME_SHA256=$(digest_of "$work/lame.tar.gz")"
+	echo "  ZIMG_SHA256=$(digest_of "$work/zimg.tar.gz")"
 	echo
 	echo "Cross-check the ffmpeg one: the tarball has a detached GPG signature at"
 	echo "  ${ffmpeg_url}.asc"
@@ -176,6 +179,7 @@ fi
 verify FFMPEG "$work/ffmpeg.tar.xz" "$FFMPEG_SHA256"
 verify X264 "$work/x264.tar.bz2" "$X264_SHA256"
 verify LAME "$work/lame.tar.gz" "$LAME_SHA256"
+verify ZIMG "$work/zimg.tar.gz" "$ZIMG_SHA256"
 
 # Keep the verified tarballs: THIRD_PARTY_NOTICES.md promises the complete
 # corresponding source for these binaries at a stable URL, and the way that
@@ -183,7 +187,7 @@ verify LAME "$work/lame.tar.gz" "$LAME_SHA256"
 # verified rather than re-downloading them later from a URL that may have moved.
 if [ -n "$sources_out" ]; then
 	mkdir -p "$sources_out"
-	cp "$work/ffmpeg.tar.xz" "$work/x264.tar.bz2" "$work/lame.tar.gz" "$sources_out/"
+	cp "$work/ffmpeg.tar.xz" "$work/x264.tar.bz2" "$work/lame.tar.gz" "$work/zimg.tar.gz" "$sources_out/"
 	cp "$here/build.sh" "$here/pins.env" "$sources_out/"
 	echo "build.sh: sources kept in $sources_out"
 fi
@@ -201,8 +205,9 @@ cd "$work"
 tar -xf ffmpeg.tar.xz
 tar -xf x264.tar.bz2
 tar -xf lame.tar.gz
+tar -xf zimg.tar.gz
 
-# One prefix for x264 and lame, so ffmpeg's configure finds both through a
+# One prefix for x264, lame and zimg, so ffmpeg's configure finds them through a
 # single pkg-config path.
 prefix="$work/prefix"
 mkdir -p "$prefix"
@@ -240,6 +245,12 @@ if [ "$cross_windows" = yes ]; then
 	ffmpeg_host_flag="--arch=x86_64 --target-os=mingw32 --cross-prefix=x86_64-w64-mingw32- --pkg-config=pkg-config --pkg-config-flags=--static --extra-cflags=-I$prefix/include --extra-ldflags=-L$prefix/lib --extra-ldflags=-static"
 fi
 
+zimg_stl="-lstdc++"
+if [ "$target_os" = linux ]; then
+	zimg_stl="-l:libstdc++.a -lm"
+	ffmpeg_host_flag="$ffmpeg_host_flag --pkg-config-flags=--static --extra-ldflags=-static-libgcc"
+fi
+
 export PKG_CONFIG_PATH="$prefix/lib/pkgconfig:$prefix/lib64/pkgconfig"
 make_jobs="$jobs"
 if [ -z "$make_jobs" ]; then
@@ -264,11 +275,28 @@ echo "build.sh: building lame"
 	make install
 )
 
+echo "build.sh: building zimg"
+(
+	cd "zimg-release-${ZIMG_VERSION}"
+	./autogen.sh
+	# shellcheck disable=SC2086
+	./configure --prefix="$prefix" --enable-static --disable-shared STL_LIBS="$zimg_stl" $host_flag
+	make -j"$make_jobs"
+	make install
+)
+
 echo "build.sh: building ffmpeg"
 (
 	cd "ffmpeg-${FFMPEG_VERSION}"
 	# shellcheck disable=SC2086
 	./configure --prefix="$prefix" $FFMPEG_CONFIGURE_FLAGS $ffmpeg_host_flag
+	for filter in $REQUIRED_FILTERS; do
+		symbol="CONFIG_$(echo "$filter" | tr '[:lower:]' '[:upper:]')_FILTER"
+		if ! grep -q "^#define $symbol 1\$" config_components.h; then
+			echo "build.sh: MISSING_FILTER: ffmpeg was configured without the $filter filter ($symbol)" >&2
+			exit 1
+		fi
+	done
 	make -j"$make_jobs"
 	make install
 )
@@ -306,6 +334,16 @@ if ! grep -q "libx264" "$out/ffmpeg-version.txt"; then
 fi
 if [ "$cross_windows" = no ]; then
 	"$out/ffmpeg$suffix" -hide_banner -L >"$out/ffmpeg-license.txt"
+	"$out/ffmpeg$suffix" -hide_banner -filters >"$work/filters.txt"
+	for filter in $REQUIRED_FILTERS; do
+		if ! awk -v name="$filter" '$2 == name { found = 1 } END { exit !found }' "$work/filters.txt"; then
+			echo "build.sh: MISSING_FILTER: the built ffmpeg does not list the $filter filter" >&2
+			exit 1
+		fi
+	done
+elif ! strings -a "$out/ffmpeg$suffix" | grep -- "--enable-libzimg" >/dev/null; then
+	echo "build.sh: MISSING_FILTER: the built ffmpeg.exe does not carry --enable-libzimg" >&2
+	exit 1
 fi
 
 # Behavioural guard (vfr-sync-fix): ffmpeg 8.0.x's aselect does not cut audio, which would

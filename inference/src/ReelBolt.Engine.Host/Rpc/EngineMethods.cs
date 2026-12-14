@@ -29,7 +29,22 @@ internal sealed class EngineMethods : IDisposable
     /// <summary>The ECDSA P-256 public key a censor grant must verify with; null reads ENGINE_GRANT_PUBLIC_KEY. Tests set it directly.</summary>
     public byte[]? GrantPublicKey { get; set; }
 
+    /// <summary>Where the engine looks when the host names no ffmpeg or ffprobe. Tests set it directly.</summary>
+    public PackagedTools Tools { get; set; } = PackagedTools.ForThisProcess();
+
     public void Dispose() => Interlocked.Exchange(ref runtime, null)?.Dispose();
+
+    private string? PackagedPath(string name)
+    {
+        try
+        {
+            return Tools.Bundled(name);
+        }
+        catch (PackagedToolMissingException missing)
+        {
+            throw new RpcException(RpcErrorCodes.EngineError, missing.Message, missing.Code);
+        }
+    }
 
     public void RegisterOn(RpcConnection connection)
     {
@@ -71,8 +86,8 @@ internal sealed class EngineMethods : IDisposable
             HostPathRules.ExistingFile("fontFile", RequireString(p, "fontFile")),
             HostPathRules.ExistingDirectory("captionFontsDir", RequireString(p, "captionFontsDir")),
             RequireInt(p, "threads"),
-            OptionalString(p, "ffmpegPath") is { } ffmpeg ? HostPathRules.Executable("ffmpegPath", ffmpeg) : null,
-            OptionalString(p, "ffprobePath") is { } ffprobe ? HostPathRules.Executable("ffprobePath", ffprobe) : null,
+            OptionalString(p, "ffmpegPath") is { } ffmpeg ? HostPathRules.Executable("ffmpegPath", ffmpeg) : PackagedPath("ffmpeg"),
+            OptionalString(p, "ffprobePath") is { } ffprobe ? HostPathRules.Executable("ffprobePath", ffprobe) : PackagedPath("ffprobe"),
             OptionalString(p, "outputRoot") is { } outputRoot ? HostPathRules.OutputRoot("outputRoot", outputRoot) : null);
         byte[]? grantKey = GrantPublicKey ?? GrantKeyFromEnvironment();
         var created = new EngineRuntime(validated, ScratchRootClaim.Acquire(validated.ScratchRoot), grantKey);

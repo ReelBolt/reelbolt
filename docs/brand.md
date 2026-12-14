@@ -41,7 +41,10 @@ Docker, so assets are copied, not referenced).
 - `runner/frontend/src/assets/logo.svg` (desktop runner window)
 - `docs-site/static/img/logo.svg` (documentation site navbar and favicon)
 
-All six files were already identical when `/brand` was introduced, so `app-icon.svg` is the
+`lockup-horizontal.svg` is also byte-copied to `runner/frontend/src/assets/` for the desktop
+window's sidebar.
+
+All six app-icon files were already identical when `/brand` was introduced, so `app-icon.svg` is the
 canonical copy and there is no separate docs-site variant any more.
 
 `node brand/scripts/sync.mjs --check` exits non-zero if any copy has drifted or is missing. Run it
@@ -123,7 +126,7 @@ that set would use if macOS returns.
 
 **The pack** (the table in `runner/assets/icons/README.md` maps every file to the API that loads
 it): `tray.ico` at 16/20/24/32 px for the Windows notification area, one `tray-<state>.ico` per tray
-state, `app.ico` at 16/24/32/48/64/256 px for the executable and its shortcuts, `tray-*.png` at
+state, `app.ico` at 16/24/32/48/64/128/256 px, rendered from the transparent `mark.svg`, for the Windows executables, their shortcuts and the Installed apps entry, `tray-*.png` at
 22/24 px for Linux panels, and `reelbolt-runner-{256,512}.png` for the `.desktop` entry. The states
 are the runner's own (`idle`, `working`, `paused`, `error`, `unpaired`); `idle` is the unmarked
 `mark.svg` and each other state adds a bottom-right badge that differs in **shape** as well as in

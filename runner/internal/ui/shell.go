@@ -393,7 +393,6 @@ func (s *Shell) probeMachine(ctx context.Context) (daemon.ProbeResult, error) {
 		Slots:          s.opts.Config.Slots,
 		Image:          s.opts.Config.RuntimeImage,
 		ContainerCLI:   s.opts.Config.ContainerCLI,
-		FfmpegPath:     daemon.DefaultFfmpegPath,
 		ScratchRoot:    scratch,
 	})
 }

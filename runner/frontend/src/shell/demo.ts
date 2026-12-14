@@ -4,6 +4,7 @@ import type { FoldersView, View } from "./types";
 // shape the Go shell sends - so a screen that renders here renders in the shell.
 // It is never used outside a Vite development server.
 export const demoView: View = {
+  editor: { enabled: true, status: "stopped" },
   state: "working",
   headline: "Rendering a video",
   detail: "For Launch film. Your computer is doing this job instead of the cloud.",

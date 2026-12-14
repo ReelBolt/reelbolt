@@ -10,14 +10,17 @@ internal static class DoctorCommand
     private const int MaxToolOutputChars = 1024 * 1024;
     private static readonly TimeSpan DefaultToolTimeout = TimeSpan.FromSeconds(15);
 
-    public static async Task<int> RunAsync(string[] args, TextWriter output, CancellationToken stop, TimeSpan? toolTimeout = null)
+    public static async Task<int> RunAsync(string[] args, TextWriter output, CancellationToken stop, TimeSpan? toolTimeout = null, PackagedTools? tools = null)
     {
         var timeoutValue = toolTimeout ?? DefaultToolTimeout;
-        var ffmpegPath = ResolveTool("ffmpeg", OptionValue(args, "--ffmpeg"));
-        var ffprobePath = ResolveTool("ffprobe", OptionValue(args, "--ffprobe"));
+        tools ??= PackagedTools.ForThisProcess();
+        var (ffmpegPath, ffmpegError) = ResolveTool(tools, "ffmpeg", OptionValue(args, "--ffmpeg"));
+        var (ffprobePath, ffprobeError) = ResolveTool(tools, "ffprobe", OptionValue(args, "--ffprobe"));
 
         var ffmpeg = await DescribeAsync(ffmpegPath, timeoutValue, stop).ConfigureAwait(false);
         var ffprobe = await DescribeAsync(ffprobePath, timeoutValue, stop).ConfigureAwait(false);
+        AddError(ffmpeg, ffmpegError);
+        AddError(ffprobe, ffprobeError);
         var filters = ffmpeg["found"]!.GetValue<bool>() ? await ListFiltersAsync(ffmpegPath!, timeoutValue, stop).ConfigureAwait(false) : [];
 
         var report = new JsonObject
@@ -34,7 +37,7 @@ internal static class DoctorCommand
             },
         };
         await output.WriteLineAsync(report.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true })).ConfigureAwait(false);
-        return ffmpeg["found"]!.GetValue<bool>() ? 0 : 1;
+        return ffmpeg["found"]!.GetValue<bool>() && ffmpegError is null && ffprobeError is null ? 0 : 1;
     }
 
     private static string? OptionValue(string[] args, string name)
@@ -43,24 +46,30 @@ internal static class DoctorCommand
         return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
     }
 
-    private static string? ResolveTool(string name, string? explicitPath)
+    private static (string? Path, PackagedToolMissingException? Error) ResolveTool(PackagedTools tools, string name, string? explicitPath)
     {
         if (explicitPath is not null)
         {
-            return File.Exists(explicitPath) ? Path.GetFullPath(explicitPath) : null;
+            return (File.Exists(explicitPath) ? Path.GetFullPath(explicitPath) : null, null);
         }
 
-        var fileName = OperatingSystem.IsWindows() ? name + ".exe" : name;
-        foreach (var directory in (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        try
         {
-            var candidate = Path.Combine(directory, fileName);
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
+            return (tools.Locate(name), null);
         }
+        catch (PackagedToolMissingException missing)
+        {
+            return (null, missing);
+        }
+    }
 
-        return null;
+    private static void AddError(JsonObject tool, PackagedToolMissingException? error)
+    {
+        if (error is not null)
+        {
+            tool["error"] = error.Code;
+            tool["message"] = error.Message;
+        }
     }
 
     private static async Task<JsonObject> DescribeAsync(string? path, TimeSpan timeout, CancellationToken stop)
@@ -77,19 +86,16 @@ internal static class DoctorCommand
 
     private static async Task<HashSet<string>> ListFiltersAsync(string ffmpegPath, TimeSpan timeout, CancellationToken stop)
     {
-        var names = new HashSet<string>(StringComparer.Ordinal);
         var text = await RunToolAsync(ffmpegPath, ["-hide_banner", "-filters"], timeout, stop).ConfigureAwait(false);
-        foreach (var line in (text ?? string.Empty).Split('\n'))
-        {
-            var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length >= 2 && parts[0].Length == 3)
-            {
-                names.Add(parts[1]);
-            }
-        }
-
-        return names;
+        return FilterNames(text ?? string.Empty);
     }
+
+    internal static HashSet<string> FilterNames(string listing) =>
+        listing.Split('\n')
+            .Select(line => line.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .Where(parts => parts.Length >= 3 && parts[0].Length is 2 or 3 && parts[2].Contains("->", StringComparison.Ordinal))
+            .Select(parts => parts[1])
+            .ToHashSet(StringComparer.Ordinal);
 
     private static async Task<string?> RunToolAsync(string path, string[] arguments, TimeSpan timeout, CancellationToken stop)
     {

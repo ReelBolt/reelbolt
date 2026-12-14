@@ -142,6 +142,8 @@ Not verified, and stated rather than implied:
 ## The Editor window
 
 The tray has three extra rows: "Open editor", "Open folder" and "Engine: <state>" (the state only, never a token).
+The window has the same "Open editor" action as a button in its sidebar. Both send `open-editor` to `App.Do`; the view's `editor` field carries whether it can be pressed and why not.
+
 "Open editor" is enabled whenever the engine is stopped, failed or ready (not while it is starting); one click starts the local engine if it is not running (the row then shows `starting`, a second click does nothing) and a click after a failure retries. It starts the engine (`reelbolt-engine serve --root <folder> --ui <dir> --port 0`),
 reuses a running engine of the same user when `<root>/.reelbolt/engine.json` passes the checks in `runner/internal/ui/engine.go`
 (loopback address, a regular `0600` file you own opened without following links, the process image is the engine binary, and the

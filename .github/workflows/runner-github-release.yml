@@ -343,8 +343,33 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  check-windows-ffmpeg:
+    needs: [prepare, build-windows]
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runner-windows-assets
+          path: assets
+
+      - name: The packaged ffmpeg.exe runs and lists zscale and tonemap
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Expand-Archive -Path "assets/reelbolt-runner-$($env:VERSION)-windows-amd64-unsigned.zip" -DestinationPath unpacked
+          $listing = & ./unpacked/ffmpeg.exe -hide_banner -filters
+          if ($LASTEXITCODE -ne 0) { throw "ffmpeg.exe -filters exited $LASTEXITCODE" }
+          $names = $listing | ForEach-Object { @($_ -split '\s+' | Where-Object { $_ })[1] }
+          foreach ($filter in 'zscale', 'tonemap') {
+            if ($names -notcontains $filter) { throw "MISSING_FILTER: the packaged ffmpeg.exe does not list $filter" }
+            Write-Output "listed: $filter"
+          }
+
   sign:
-    needs: [prepare, assemble-linux, build-windows]
+    needs: [prepare, assemble-linux, build-windows, check-windows-ffmpeg]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: ${{ github.event_name == 'push' && 'runner-release-github' || 'release-dry-run' }}

@@ -143,7 +143,7 @@ if ($SigningBackend -ne "none") {
 
 # The MSI. -d passes the values the .wxs declares as preprocessor variables.
 $msi = Join-Path $Out "$name.msi"
-& wix build -arch $Arch -d "Version=$Version" -d "DistDir=$Dist" -d "UpgradeCode=$UpgradeCode" -o $msi (Join-Path $PSScriptRoot "runner.wxs")
+& wix build -arch $Arch -d "Version=$Version" -d "DistDir=$Dist" -d "UpgradeCode=$UpgradeCode" -d "IconFile=$(Join-Path $PSScriptRoot '../../assets/icons/app.ico')" -o $msi (Join-Path $PSScriptRoot "runner.wxs")
 if ($LASTEXITCODE -ne 0) { throw "package.ps1: wix build failed ($LASTEXITCODE)" }
 Write-Host "package.ps1: $msi"
 

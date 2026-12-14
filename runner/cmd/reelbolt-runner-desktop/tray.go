@@ -56,7 +56,11 @@ func buildTray(app *application.App, shell *ui.Shell, uiApp *ui.App, showWindow 
 			entry.SetEnabled(item.Enabled)
 			switch item.ID {
 			case ui.ActionOpenEditor:
-				entry.OnClick(func(*application.Context) { editor.open() })
+				entry.OnClick(func(*application.Context) {
+					if _, err := uiApp.Do(ui.ActionOpenEditor, ""); err != nil {
+						showWindow()
+					}
+				})
 			case ui.ActionOpenEngineFolder:
 				entry.OnClick(func(*application.Context) { openFolder() })
 			}

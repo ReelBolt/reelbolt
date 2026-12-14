@@ -1,12 +1,12 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { MantineProvider } from "@mantine/core";
-import "@fontsource-variable/geist";
-import "@fontsource-variable/geist-mono";
+import "@fontsource/chakra-petch/700.css";
+import "@fontsource-variable/jetbrains-mono";
 import "@mantine/core/styles.css";
 import "./styles/app.css";
 import { App } from "./App";
-import { theme } from "./theme";
+import { theme, variables } from "./theme";
 import { demoBridge, demoEnabled, httpBridge, type Bridge } from "./shell/bridge";
 import { demoFolders, demoSetupView, demoView } from "./shell/demo";
 
@@ -20,7 +20,7 @@ const bridge: Bridge = demoEnabled()
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <MantineProvider theme={theme} defaultColorScheme="auto">
+    <MantineProvider theme={theme} cssVariablesResolver={variables} forceColorScheme="dark">
       <App bridge={bridge} preview={demoEnabled()} />
     </MantineProvider>
   </React.StrictMode>,

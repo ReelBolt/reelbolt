@@ -475,6 +475,19 @@ func (e *Engine) StatusLine() string {
 	return string(st.Status)
 }
 
+func (e *Engine) failureCode() string {
+	e.mu.Lock()
+	reported := e.reported
+	e.mu.Unlock()
+	if reported != "" {
+		return reported
+	}
+	if err := e.Err(); err != nil {
+		return err.Code
+	}
+	return ""
+}
+
 func (e *Engine) Report(code string) {
 	e.mu.Lock()
 	e.reported = code

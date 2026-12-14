@@ -2,7 +2,7 @@
 title: Esegui il motore locale, il runner e l'editor locale
 sidebar_position: 12.6
 description: Scarica il motore locale e il runner desktop dalle versioni pubbliche, controllali, avvia il motore, apri l'editor locale e scopri cosa resta sulla tua macchina.
-i18n_source_sha: 9d6776ade441c70e92be00019e09007bc88f8186
+i18n_source_sha: 407ce64064f54d4038f4411cd9403c1d39f58dce
 ---
 
 # Esegui il motore locale, il runner e l'editor locale {#run-the-local-engine-the-runner-and-the-local-editor}
@@ -67,7 +67,7 @@ reelbolt-engine serve --root ~/ReelBolt --ui <cartella-editor>
 
 Il motore ascolta solo su `127.0.0.1` e stampa una riga con il suo indirizzo. Apri `http://127.0.0.1:PORTA/app` da quella riga. Senza `--ui` il motore non serve nessun editor.
 
-Se usi il runner desktop su Linux o Windows x64, il suo menu nella barra ha una voce **Open editor**. Un clic avvia il motore se non è in esecuzione, poi apre l'editor in una finestra sua. Legge tre impostazioni. I pacchetti Linux le impostano per te e su Windows il runner trova il motore e l'editor accanto a sé:
+Se usi il runner desktop su Linux o Windows x64, il suo menu nella barra ha una voce **Open editor**, e la finestra dell'app ha un pulsante **Open editor** in cima alla barra laterale. Fanno la stessa cosa. Un clic avvia il motore se non è in esecuzione, poi apre l'editor in una finestra sua. Legge tre impostazioni. I pacchetti Linux le impostano per te e su Windows il runner trova il motore e l'editor accanto a sé:
 
 | Variabile | Significato |
 | --- | --- |
@@ -75,7 +75,7 @@ Se usi il runner desktop su Linux o Windows x64, il suo menu nella barra ha una 
 | `REELBOLT_EDITOR_UI_DIR` | La cartella dell'editor locale. |
 | `REELBOLT_ROOT` | La tua cartella ReelBolt. Il valore predefinito è `~/ReelBolt`. |
 
-Se manca un'impostazione, la voce nella barra mostra il nome del problema, per esempio `engine_path_missing`. Su Windows la voce **Open editor** compare solo se è installato il runtime Microsoft Edge WebView2.
+Se manca un'impostazione, la voce nella barra mostra il nome del problema, per esempio `engine_path_missing`. Su Windows la voce **Open editor** compare solo se è installato il runtime Microsoft Edge WebView2. Il pulsante nella finestra c'è sempre: quando l'editor non può aprirsi, è disattivato oppure mostra sotto il motivo.
 
 Il runner e il motore sono programmi separati. Collegare il runner a uno spazio di lavoro è un passaggio diverso dall'avvio del motore: vedi [Collegare il Runner](runner/pairing.md).
 

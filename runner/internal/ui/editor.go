@@ -239,6 +239,48 @@ func EngineMenuFor(e *Engine, goos string) []EngineMenuItem {
 	)
 }
 
+type EditorControl struct {
+	Engine  *Engine
+	Open    func()
+	Opening func() bool
+}
+
+type EditorView struct {
+	Enabled bool   `json:"enabled"`
+	Status  string `json:"status"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+const (
+	reasonEditorStarting = "The editor engine is still starting."
+	reasonEditorOpening  = "The editor is already opening."
+	reasonEditorMissing  = "The editor is not available in this window."
+)
+
+func EditorViewFor(e *Engine, goos string, opening bool) EditorView {
+	v := EditorView{Enabled: true, Status: e.StatusLine()}
+	refuse := func(reason string) EditorView {
+		v.Enabled, v.Reason = false, reason
+		return v
+	}
+	if err := EditorWindowRefusal(goos, e.cfg.WindowsEditorHost); err != nil {
+		_, message := DescribeError(err)
+		return refuse(message)
+	}
+	if opening {
+		return refuse(reasonEditorOpening)
+	}
+	if e.State().Status == EngineStarting {
+		return refuse(reasonEditorStarting)
+	}
+	if code := e.failureCode(); code != "" {
+		_, v.Reason = DescribeError(engineErr(code, ""))
+	}
+	return v
+}
+
+func (l *EditorLauncher) Opening() bool { return l.busy.Load() }
+
 func (e *Engine) Root() string { return e.cfg.Root }
 
 func DefaultEngineRoot() string {

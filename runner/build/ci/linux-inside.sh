@@ -30,7 +30,7 @@ fetch() { # url sha256 dest
 echo "-- toolchain (apt, inside the container)"
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
-	build-essential nasm pkg-config libgtk-4-dev libwebkitgtk-6.0-dev \
+	build-essential nasm pkg-config autoconf automake libtool libgtk-4-dev libwebkitgtk-6.0-dev \
 	ca-certificates curl xz-utils git file squashfs-tools >/dev/null
 
 tmp=$(mktemp -d)

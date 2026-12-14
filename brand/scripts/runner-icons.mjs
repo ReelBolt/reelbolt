@@ -27,8 +27,8 @@ const outDir = outFlag === -1
   ? path.join(repoRoot, 'runner', 'assets', 'icons')
   : path.resolve(process.argv[outFlag + 1]);
 
-// Masters, by role. mark.svg is the bare mark (tray); app-icon.svg is the mark on its #2E1065
-// rounded square (executable, .desktop, installers).
+// Masters, by role. mark.svg is the bare mark on a transparent background (tray, Windows executables
+// and installer); app-icon.svg is the mark on its #2E1065 rounded square (Linux .desktop entry).
 const MASTERS = { mark: 'mark.svg', appIcon: 'app-icon.svg' };
 
 // The mark's own unit box, from brand/mark.svg's viewBox. Used to convert a target pixel size into
@@ -54,7 +54,7 @@ const VARIANTS = {
 // Windows tray icons are requested by the shell at 16/20/24/32 (96/120/144/192 dpi on a 96 dpi
 // baseline); the executable icon carries the usual 16..256 ladder.
 const WINDOWS_TRAY_SIZES = [16, 20, 24, 32];
-const WINDOWS_APP_SIZES = [16, 24, 32, 48, 64, 256];
+const WINDOWS_APP_SIZES = [16, 24, 32, 48, 64, 128, 256];
 // Linux panels ask for 22 px (GNOME/KDE) or 24 px; the .desktop entry gets a 256/512 pair for the
 // application menu and for HiDPI launchers.
 const LINUX_TRAY_SIZES = [22, 24];
@@ -203,8 +203,8 @@ for (const variant of Object.keys(VARIANTS)) {
 }
 await writeIco(
   'app.ico',
-  MASTERS.appIcon,
-  await Promise.all(WINDOWS_APP_SIZES.map(async (size) => ({ size, buffer: await rasterize(masters.appIcon, size) }))),
+  MASTERS.mark,
+  await Promise.all(WINDOWS_APP_SIZES.map(async (size) => ({ size, buffer: await renderMark(size) }))),
 );
 
 // --- Linux: tray PNGs and the .desktop/launcher PNG pair -------------------------------------

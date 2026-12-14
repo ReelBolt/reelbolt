@@ -1,37 +1,47 @@
-import { createTheme, type MantineColorsTuple } from "@mantine/core";
+import { Button, createTheme, type CSSVariablesResolver, type MantineColorsTuple } from "@mantine/core";
 
-// The window's theme. It follows the dashboard's design language (Mantine,
-// violet as the one accent, dark by default when the system is dark) so the
-// runner reads as part of ReelBolt, not as a separate utility.
-//
-// Geist replaces the browser default: it is bundled with the app (no network),
-// has tabular figures for the numbers this window is full of, and stays neutral
-// enough to sit next to the dashboard.
-
-// A cool, low-saturation neutral scale for dark mode, one step deeper than
-// Mantine's default grey so the violet accent reads without glowing.
-const dark: MantineColorsTuple = [
-  "#d4d4d8",
-  "#b4b4bb",
-  "#8b8b94",
-  "#5f5f68",
-  "#3b3b42",
-  "#2c2c32",
-  "#222227",
-  "#1a1a1e",
-  "#141417",
-  "#0f0f12",
+const violet: MantineColorsTuple = [
+  "#f3edff",
+  "#e4d8fd",
+  "#c4b5fd",
+  "#c084fc",
+  "#b56ef9",
+  "#a855f7",
+  "#7c3aed",
+  "#6d28d9",
+  "#4c1d95",
+  "#2e1065",
 ];
+
+const dark: MantineColorsTuple = [
+  "#f5f3f8",
+  "#c7c2d3",
+  "#a79fb4",
+  "#6f6a7d",
+  "#3a3448",
+  "#2a2536",
+  "#1d1927",
+  "#0b0b12",
+  "#0b0b12",
+  "#08080d",
+];
+
+const SANS = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+const DISPLAY = "'Chakra Petch', ui-sans-serif, system-ui, sans-serif";
+const MONO = "'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace";
 
 export const theme = createTheme({
   primaryColor: "violet",
-  primaryShade: { light: 6, dark: 5 },
-  colors: { dark },
-  fontFamily: "'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif",
-  fontFamilyMonospace: "'Geist Mono Variable', ui-monospace, 'SF Mono', Menlo, Consolas, monospace",
+  primaryShade: 5,
+  colors: { violet, dark },
+  black: "#0b0b12",
+  autoContrast: true,
+  luminanceThreshold: 0.18,
+  fontFamily: SANS,
+  fontFamilyMonospace: MONO,
   headings: {
-    fontFamily: "'Geist Variable', ui-sans-serif, system-ui, sans-serif",
-    fontWeight: "600",
+    fontFamily: DISPLAY,
+    fontWeight: "700",
     sizes: {
       h1: { fontSize: "1.75rem", lineHeight: "1.15" },
       h2: { fontSize: "1.25rem", lineHeight: "1.25" },
@@ -39,13 +49,35 @@ export const theme = createTheme({
       h4: { fontSize: "0.9375rem", lineHeight: "1.4" },
     },
   },
-  defaultRadius: "md",
-  radius: { xs: "4px", sm: "6px", md: "8px", lg: "12px", xl: "16px" },
+  defaultRadius: "xs",
+  radius: { xs: "2px", sm: "2px", md: "2px", lg: "2px", xl: "2px" },
   cursorType: "pointer",
   focusRing: "auto",
   components: {
-    Button: { defaultProps: { radius: "md" } },
+    Button: Button.extend({
+      vars: (_theme, props) => ({
+        root:
+          !props.color && (props.variant ?? "filled") === "filled"
+            ? { "--button-color": "var(--rb-on-accent)" }
+            : {},
+      }),
+    }),
     Switch: { defaultProps: { size: "md" } },
     Tooltip: { defaultProps: { openDelay: 300, withArrow: true } },
   },
+});
+
+const shared = {
+  "--mantine-color-body": "var(--rb-canvas)",
+  "--mantine-color-text": "var(--rb-text)",
+  "--mantine-color-dimmed": "var(--rb-text-muted)",
+  "--mantine-color-anchor": "var(--rb-accent-text)",
+  "--mantine-color-error": "var(--rb-bad)",
+  "--mantine-color-placeholder": "var(--rb-text-faint)",
+};
+
+export const variables: CSSVariablesResolver = () => ({
+  variables: {},
+  light: {},
+  dark: shared,
 });

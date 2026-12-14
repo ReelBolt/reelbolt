@@ -66,7 +66,7 @@ reelbolt-engine serve --root ~/ReelBolt --ui <editor-folder>
 
 The engine listens on `127.0.0.1` only and prints one line with its address. Open `http://127.0.0.1:PORT/app` from that line. Without `--ui` the engine serves no editor.
 
-If you run the desktop runner on Linux or Windows x64, its tray menu has an **Open editor** row. One click starts the engine if it is not running, then opens the editor in a window of its own. It reads three settings. The Linux packages set them for you, and on Windows the runner finds the engine and the editor beside itself:
+If you run the desktop runner on Linux or Windows x64, its tray menu has an **Open editor** row, and the app window has an **Open editor** button at the top of its sidebar. Both do the same thing. One click starts the engine if it is not running, then opens the editor in a window of its own. It reads three settings. The Linux packages set them for you, and on Windows the runner finds the engine and the editor beside itself:
 
 | Variable | Meaning |
 | --- | --- |
@@ -74,7 +74,7 @@ If you run the desktop runner on Linux or Windows x64, its tray menu has an **Op
 | `REELBOLT_EDITOR_UI_DIR` | The folder of the local editor. |
 | `REELBOLT_ROOT` | Your ReelBolt folder. The default is `~/ReelBolt`. |
 
-If a setting is missing, the tray row shows the name of the problem, such as `engine_path_missing`. On Windows, the **Open editor** row appears only when the Microsoft Edge WebView2 runtime is installed.
+If a setting is missing, the tray row shows the name of the problem, such as `engine_path_missing`. On Windows, the **Open editor** row appears only when the Microsoft Edge WebView2 runtime is installed. The window button is always there: when the editor cannot open, it is greyed out or shows the reason under it.
 
 The runner and the engine are separate programs. Pairing the runner with a workspace is a different step from starting the engine: see [Pair the Runner](runner/pairing.md).
 

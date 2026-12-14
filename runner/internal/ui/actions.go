@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"runtime"
 	"time"
 
 	"github.com/ReelBolt/reelbolt/runner/internal/config"
@@ -54,6 +55,7 @@ type AppOptions struct {
 	// LocalModel overrides the host behind the Local model screen. Nil means
 	// the running daemon's relay.
 	LocalModel LocalModelHost
+	Editor     *EditorControl
 }
 
 // ActionResult is what the window gets back from an action: the view after it,
@@ -100,7 +102,14 @@ func NewApp(s *Shell, opts AppOptions) *App {
 func (a *App) Shell() *Shell { return a.shell }
 
 // View is the current document, which is what the Wails host binds.
-func (a *App) View() View { return a.shell.View() }
+func (a *App) View() View {
+	v := a.shell.View()
+	if e := a.opts.Editor; e != nil {
+		ev := EditorViewFor(e.Engine, runtime.GOOS, e.Opening())
+		v.Editor = &ev
+	}
+	return v
+}
 
 // Menu is the tray menu for the current view.
 func (a *App) Menu() []MenuItem { return Menu(a.shell.View()) }
@@ -346,6 +355,12 @@ func (a *App) Do(action, arg string) (ActionResult, error) {
 			a.opts.Quit()
 		}
 
+	case ActionOpenEditor:
+		err = a.openEditor()
+		if err == nil {
+			res.Message = "Opening the editor. It can take a few seconds."
+		}
+
 	default:
 		return res, fmt.Errorf("%q is not an action this build knows", action)
 	}
@@ -355,8 +370,20 @@ func (a *App) Do(action, arg string) (ActionResult, error) {
 		res.Message = userMessage(err)
 		return res, err
 	}
-	res.View = a.shell.View()
+	res.View = a.View()
 	return res, nil
+}
+
+func (a *App) openEditor() error {
+	e := a.opts.Editor
+	if e == nil {
+		return say(reasonEditorMissing)
+	}
+	if ev := EditorViewFor(e.Engine, runtime.GOOS, e.Opening()); !ev.Enabled {
+		return say(ev.Reason)
+	}
+	e.Open()
+	return nil
 }
 
 // downloadStartedMessage is what the window says when the download starts.
