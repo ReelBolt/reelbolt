@@ -1,3 +1,4 @@
+#!/bin/sh
 write_pe() {
 	perl -e '
 		my ($path, @types) = @ARGV;
