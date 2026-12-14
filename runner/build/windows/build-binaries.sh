@@ -97,9 +97,7 @@ daemon_icon="$runner/cmd/reelbolt-runner/rsrc_windows_amd64.syso"
 tray_icon="$runner/cmd/reelbolt-runner-desktop/rsrc_windows_amd64.syso"
 trap 'rm -f "$daemon_icon" "$tray_icon"' EXIT
 trap 'exit 1' INT TERM
-for syso in "$daemon_icon" "$tray_icon"; do
-	echo '3 ICON "app.ico"' | x86_64-w64-mingw32-windres --include-dir "$runner/assets/icons" -O coff -o "$syso"
-done
+sh "$here/embed-icon.sh" "$(dirname -- "$daemon_icon")" "$(dirname -- "$tray_icon")"
 
 echo "build-binaries.sh: daemon"
 (

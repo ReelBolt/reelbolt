@@ -8,8 +8,9 @@
 # throwaway Ed25519 key and the loopback release root
 # http://127.0.0.1:<port>/ReelBolt/reelbolt/releases/download. The desktop app
 # is e2e-stub (a real exe, stamped the same way, that publishes "idle" and keeps
-# running), so the relaunch after the update is real. The other files the MSI
-# carries (engine, ffmpeg, fonts, editor UI) are stubs: the test
+# running), so the relaunch after the update is real; the engine is a copy of it,
+# because the package check wants a real executable with the brand icon. The other
+# files the MSI carries (ffmpeg, fonts, editor UI) are text stubs: the test
 # exercises the update path, not the payload. Both MSIs are built by package.sh
 # --signing none and then signed with a throwaway self-signed code-signing
 # certificate, because a non-release build keeps the Authenticode check.
@@ -44,7 +45,7 @@ done
 [ -n "$out" ] || { echo "update-e2e-prepare.sh: --out is required" >&2; exit 2; }
 case "$port" in '' | *[!0-9]*) echo "update-e2e-prepare.sh: --port must be a number" >&2; exit 2 ;; esac
 case "$channel" in stable | beta) ;; *) echo "update-e2e-prepare.sh: --channel must be stable or beta" >&2; exit 2 ;; esac
-for t in go openssl osslsigncode wixl msiinfo; do
+for t in go openssl osslsigncode wixl msiinfo x86_64-w64-mingw32-windres; do
 	command -v "$t" >/dev/null 2>&1 || { echo "update-e2e-prepare.sh: $t is not on PATH (use the toolchain container)" >&2; exit 1; }
 done
 
@@ -58,6 +59,7 @@ cleanup() {
 		[ -f "$f" ] && { shred -u "$f" 2>/dev/null || rm -f "$f"; }
 	done
 	rm -rf "$secret" "$work"
+	rm -f "$runner/cmd/reelbolt-runner/rsrc_windows_amd64.syso" "$here/e2e-stub/rsrc_windows_amd64.syso"
 }
 trap cleanup EXIT INT TERM
 
@@ -95,6 +97,8 @@ openssl pkcs12 -export -inkey "$secret/sign.key" -in "$work/sign.pem" -certfile 
 	-passout "file:$secret/pfx.pass" -out "$secret/sign.pfx"
 openssl x509 -in "$work/ca.pem" -outform DER -out "$out/update-test-signing.cer"
 
+sh "$here/embed-icon.sh" "$runner/cmd/reelbolt-runner" "$here/e2e-stub"
+
 stub_pe() { printf 'MZ update-e2e stub %s\n' "$2" >"$1"; }
 
 stage() {
@@ -108,7 +112,7 @@ stage() {
 		-ldflags "$ldflags" -o "$dist/reelbolt-runner.exe" ./cmd/reelbolt-runner)
 	(cd "$runner" && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -mod=readonly -trimpath \
 		-ldflags "$ldflags -H=windowsgui" -o "$dist/reelbolt-runner-desktop.exe" ./build/windows/e2e-stub)
-	stub_pe "$dist/reelbolt-engine.exe" "engine $version"
+	cp "$dist/reelbolt-runner-desktop.exe" "$dist/reelbolt-engine.exe"
 	stub_pe "$dist/ffmpeg.exe" "ffmpeg $version"
 	stub_pe "$dist/ffprobe.exe" "ffprobe $version"
 	printf 'stub notices\n' >"$dist/THIRD_PARTY_NOTICES.md"

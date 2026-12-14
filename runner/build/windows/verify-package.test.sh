@@ -92,7 +92,7 @@ cat >"$work/bin/msiinfo" <<'STUB'
 #!/bin/sh
 case "$3" in
 Property) [ -z "${MSI_NO_ARP:-}" ] && printf 'ARPPRODUCTICON\tReelBoltIcon.ico\r\n' ;;
-Icon) [ -z "${MSI_NO_ICON_ROW:-}" ] && printf 'ReelBoltIcon.ico\tIcon.ReelBoltIcon.ico\r\n' ;;
+Icon) mkdir -p Icon && [ -z "${MSI_NO_ICON_ROW:-}" ] && printf 'ReelBoltIcon.ico\tIcon.ReelBoltIcon.ico\r\n' ;;
 *) cat "$MSI_FILES" ;;
 esac
 STUB
@@ -108,6 +108,9 @@ PATH=$work/bin:$PATH
 expect "an MSI without the engine licence" ENGINE_LICENSE_MISSING "$work/fake.msi"
 echo ENGINE_LICENSE.txt >>"$work/msi-files"
 expect "a complete MSI file table" PASS "$work/fake.msi"
+mkdir "$work/cwd"
+(cd "$work/cwd" && sh "$here/verify-package.sh" ../fake.msi >/dev/null 2>&1)
+if [ -z "$(ls -A "$work/cwd")" ]; then echo "ok   an MSI check leaves the current directory alone"; else echo "FAIL an MSI check wrote into the current directory"; fail=1; fi
 export MSI_NO_ARP=1
 expect "an MSI without ARPPRODUCTICON" INSTALLER_ICON_MISSING "$work/fake.msi"
 unset MSI_NO_ARP

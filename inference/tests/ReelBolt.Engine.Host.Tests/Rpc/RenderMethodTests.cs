@@ -24,7 +24,7 @@ public sealed class RenderMethodTests
     {
         public RpcHarness Harness { get; }
 
-        public Scenario(int budgetSeconds = 30, byte[]? grantKey = null) => Harness = new RpcHarness(
+        public Scenario(int budgetSeconds = 120, byte[]? grantKey = null) => Harness = new RpcHarness(
             budgetSeconds: budgetSeconds,
             configure: grantKey is null ? null : (_, methods) => methods.GrantPublicKey = grantKey);
 

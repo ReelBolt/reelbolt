@@ -265,7 +265,7 @@ elif [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
 	echo "::notice::no OIDC token in this job (needs id-token: write), so the installers are not cosign-signed"
 else
 	cosign_bin="$work/cosign"
-	if curl -fsSL --retry 3 -o "$cosign_bin" "https://github.com/sigstore/cosign/releases/download/$COSIGN_VERSION/cosign-linux-amd64" &&
+	if curl -fsSL --retry 5 --retry-all-errors -o "$cosign_bin" "https://github.com/sigstore/cosign/releases/download/$COSIGN_VERSION/cosign-linux-amd64" &&
 		echo "$COSIGN_SHA256_AMD64  $cosign_bin" | sha256sum -c - >/dev/null &&
 		chmod 0755 "$cosign_bin"; then
 		cosign_ok=yes
