@@ -44,7 +44,7 @@ case "$input" in
 	printf '%s\n' "$files" | grep -q "index.html" || fail EDITOR_UI_MISSING "no editor UI file (index.html) in the MSI file table"
 	case "$input" in /*) msi=$input ;; *) msi=$PWD/$input ;; esac
 	icon=$(msiinfo export "$input" Property 2>/dev/null | tr -d '\r' | awk -F '\t' '$1 == "ARPPRODUCTICON" { print $2 }')
-	if [ -z "$icon" ] || ! (cd "$work" && msiinfo export "$msi" Icon 2>/dev/null) | cut -f1 | grep -qxF "$icon"; then
+	if [ -z "$icon" ] || ! (cd "$work" && msiinfo export "$msi" Icon 2>/dev/null) | cut -f1 | grep -xF "$icon" >/dev/null; then
 		fail INSTALLER_ICON_MISSING "the MSI has no ARPPRODUCTICON naming an entry of its Icon table"
 	fi
 	if [ "$problems" -ne 0 ]; then
