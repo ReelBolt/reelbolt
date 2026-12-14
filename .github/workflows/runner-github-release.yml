@@ -500,6 +500,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Run the Windows update script against stubs
+        run: pwsh -NoProfile -File runner/build/windows/update-e2e.test.ps1
+
       - name: Build two test MSIs signed with a throwaway certificate
         run: runner/build/windows/run-in-container.sh -- runner/build/windows/update-e2e-prepare.sh --out e2e-windows --port 18080
 
