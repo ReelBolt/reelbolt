@@ -320,6 +320,8 @@ jobs:
             --engine-zip "in/engine/reelbolt-engine_${VERSION}_win-x64.zip" --ui in/editor-ui
 
       - name: Package the unsigned MSI
+        env:
+          RUNNER_UNSIGNED_UPDATE: "1"
         run: |
           runner/build/windows/run-in-container.sh -- \
             runner/build/windows/package.sh --version "$VERSION" \
