@@ -47,6 +47,8 @@ jobs:
 
       - name: Build a snapshot (dry run)
         if: github.event_name == 'workflow_dispatch'
+        env:
+          GORELEASER_CURRENT_TAG: v0.0.0
         run: go run github.com/goreleaser/goreleaser/v2@v2.20.4 release --snapshot --clean --skip=sign
 
       - name: Build the release
