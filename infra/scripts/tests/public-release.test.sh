@@ -493,15 +493,15 @@ fi
 job_block() { awk -v j="  $2:" '$0 == j { f=1; print; next } f && /^  [a-z0-9-]+:$/ { exit } f' "$1"; }
 publish_job="$(job_block "$unsigned_wf" publish)"
 e2e_ok=1
-for j in e2e-linux e2e-windows-build e2e-windows; do
+for j in e2e-linux e2e-windows-build e2e-windows e2e-editor-analysis e2e-editor-derivatives; do
   block="$(job_block "$unsigned_wf" "$j")"
   [ -n "$block" ] || e2e_ok=0
   grep -qE '^    if:|secrets\.|environment:' <<<"$block" && e2e_ok=0
 done
-for want in 'needs: \[prepare, sign, e2e-linux, e2e-windows\]' "needs.e2e-linux.result == 'success'" "needs.e2e-windows.result == 'success'" "needs.sign.result == 'success'"; do
+for want in 'needs: \[prepare, sign, e2e-linux, e2e-windows, e2e-editor-analysis, e2e-editor-derivatives\]' "needs.e2e-linux.result == 'success'" "needs.e2e-windows.result == 'success'" "needs.e2e-editor-analysis.result == 'success'" "needs.e2e-editor-derivatives.result == 'success'" "needs.sign.result == 'success'"; do
   grep -qE "$want" <<<"$publish_job" || e2e_ok=0
 done
 grep -qE 'always\(\)|!cancelled\(\)|failure\(\)' <<<"$publish_job" && e2e_ok=0
-[ "$e2e_ok" -eq 1 ] && check "publish waits for both update E2E jobs, which run on every event without secrets" ok || check "publish waits for both update E2E jobs, which run on every event without secrets" no
+[ "$e2e_ok" -eq 1 ] && check "publish waits for both update E2E jobs and the editor analysis and lighter-copy E2Es, which run on every event without secrets" ok || check "publish waits for both update E2E jobs and the editor analysis and lighter-copy E2Es, which run on every event without secrets" no
 
 [ "$failures" -eq 0 ]

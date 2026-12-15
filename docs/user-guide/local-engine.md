@@ -202,6 +202,7 @@ The hosted assistant and the hosted MCP endpoint are a different connection; see
 | `<root>/.reelbolt/engine.json` | The running engine's handshake: loopback address, token and process id. Removed on a clean shutdown. |
 | `<root>/.reelbolt/engine.log` | The engine log written by the command line when it starts the engine. |
 | `<root>/.reelbolt/scratch/` | Scratch space for a render; removed after it. |
+| `<root>/.reelbolt/derivatives/<project-id>/<file-id>/` | The lighter copies the editor plays and draws from: a small H.264 preview video, the waveform and the filmstrip of each video or audio file. They are made on demand, reused while the file is unchanged, and deleted when the file changes or leaves the project. |
 | `<root>/.reelbolt/cache/regions/<project-id>/` | The render cache. It is best effort and never breaks a render. |
 | `~/.config/reelbolt/config.toml` | The command line's targets (`%APPDATA%\reelbolt\config.toml` on Windows). |
 
@@ -227,6 +228,7 @@ The local engine serves only part of the hosted API. Anything outside that part 
 | Import from a URL, file uploads | No: put files in the project folder |
 | Export to OTIO, EDL or FCPXML, and the hand-off package | No |
 | Preview renders | No: delivery renders only |
+| Lighter copies for the editor: preview video, waveform, filmstrip | Yes, made one at a time at low priority with the engine's own `ffmpeg` |
 
 The MCP server publishes the timeline tools. Eight of them are refused by name because they need the hosted service or its analysis: `AskSpecialist`, `CreateEditTimelineFromRun`, `RenderTimeline`, `GetTimelineRender`, `FollowSubject`, `ApplyRegionEffect`, `PinScreen` and `ApplySilenceTrim`. `ReadProjectTranscript` also answers `not_available_locally` until a transcription provider exists locally. The other timeline tools work, including reading the analysis, staging changes, accepting or rejecting them, cutting, titles, sounds, music, looks, moves, ramps and flashes. Undoing an accepted change set is not available over MCP yet (`UNDO_NOT_AVAILABLE_LOCALLY`); with the command line, `timelines update` can undo it with the stored inverse.
 

@@ -411,6 +411,17 @@ public sealed class LocalStore
         transaction.Commit();
     }
 
+    public void DeleteAnalysis(string fileSha256, string kind, string version)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM analysis_results WHERE file_sha256 = $sha AND kind = $kind AND version = $version";
+        command.Parameters.AddWithValue("$sha", fileSha256);
+        command.Parameters.AddWithValue("$kind", kind);
+        command.Parameters.AddWithValue("$version", version);
+        command.ExecuteNonQuery();
+    }
+
     public void DeleteFile(Guid fileId)
     {
         using var connection = Open();

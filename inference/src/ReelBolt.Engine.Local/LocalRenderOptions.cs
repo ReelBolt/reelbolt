@@ -7,6 +7,8 @@ public sealed class LocalRenderOptions
 {
     public VideoEditingOptions Editing { get; set; } = new();
 
+    public IDerivativeProducer? DerivativeProducer { get; set; }
+
     public string? FontFilePath { get; set; }
 
     public string? CaptionFontsDir { get; set; }

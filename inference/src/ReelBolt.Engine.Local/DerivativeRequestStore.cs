@@ -1,6 +1,6 @@
 namespace ReelBolt.Engine.Local;
 
-/// <summary>The derivative kinds an editor may ask for; the local engine only records the ask until a producer exists.</summary>
+/// <summary>The derivative kinds an editor may ask for; the local engine makes the ones in <see cref="ProducedDerivativeKinds"/> and answers the others as not needed.</summary>
 public static class DerivativeKinds
 {
     public static readonly IReadOnlyList<string> Default =
@@ -12,7 +12,7 @@ public static class DerivativeKinds
         All.FirstOrDefault(known => string.Equals(known, kind, StringComparison.Ordinal));
 }
 
-/// <summary>Records which derivatives were asked for per source file; a repeated ask for the same file and kind changes nothing, so no second job can ever start from it.</summary>
+/// <summary>Records which derivatives were asked for per source file; a repeated ask for the same file and kind adds no row.</summary>
 public sealed class DerivativeRequestStore(LocalStore store)
 {
     /// <summary>Records the kinds not yet asked for this file and returns how many were new.</summary>

@@ -34,12 +34,12 @@ internal static partial class MediaRoutes
         app.MapMethods(Base + "/files/{fileId:guid}/media", ReadMethods, (LocalStore store, Guid projectId, Guid fileId) => Original(store, projectId, fileId, attachment: false));
         app.MapMethods(Base + "/files/{fileId:guid}/content", ReadMethods, (LocalStore store, Guid projectId, Guid fileId) => Original(store, projectId, fileId, attachment: false));
         app.MapMethods(Base + "/files/{fileId:guid}/download", ReadMethods, (LocalStore store, Guid projectId, Guid fileId) => Original(store, projectId, fileId, attachment: true));
-        app.MapGet(Base + "/media/{mediaRef}/derivatives", Derivatives);
+        DerivativeRoutes.Map(app);
         app.MapPost(Base + "/media/derivatives/request", RequestDerivatives);
-        app.MapGet(Base + "/media/{mediaRef}/filmstrip", Filmstrip);
         app.MapGet(Base + "/media/{mediaRef}/analysis", Analysis);
-        app.MapMethods(Base + "/media/derivatives/{derivativeId}/content", ReadMethods, DerivativeContent);
-        app.MapMethods(Base + "/media/derivatives/{derivativeId}/sheet/{sheet}/content", ReadMethods, DerivativeSheet);
+        app.MapGet(Base + "/media/{mediaRef}/analysis/{kind}", AnalysisData);
+        app.MapPost(Base + "/media/{mediaRef}/analysis", StartAnalysis);
+        app.MapPost(Base + "/media/{mediaRef}/analysis/estimate", EstimateAnalysis);
         app.MapGet(Base + "/media/bins", Empty);
         app.MapGet(Base + "/media/annotations", Empty);
         app.MapGet("/workflows/events", Events);
@@ -101,13 +101,6 @@ internal static partial class MediaRoutes
         return new MediaFileResult(opened.Stream, served.ContentType, Path.GetFileName(file.RelPath), attachment || !served.Inline);
     }
 
-    private static IResult Derivatives(LocalStore store, Guid projectId, string mediaRef) =>
-        Source(store, projectId, mediaRef, out _) ?? Results.Json(new JsonArray());
-
-    private static IResult Filmstrip(LocalStore store, Guid projectId, string mediaRef) =>
-        Source(store, projectId, mediaRef, out _)
-            ?? Results.Json(new JsonObject { ["filmstrip"] = new JsonObject { ["densities"] = new JsonArray() } });
-
     private static IResult Analysis(LocalStore store, AnalysisServices services, Guid projectId, string mediaRef)
     {
         if (Source(store, projectId, mediaRef, out var file) is { } failure)
@@ -115,25 +108,110 @@ internal static partial class MediaRoutes
             return failure;
         }
 
-        var states = services.Reader.States(file!);
         var kinds = new JsonObject();
         foreach (var kind in MediaAnalysisStates.Kinds)
         {
-            var state = states[kind];
+            var (state, summary) = services.Reader.StateWithSummary(file!, kind);
             kinds[kind] = new JsonObject
             {
                 ["state"] = state.State,
                 ["reason"] = state.Reason,
                 ["requestId"] = null,
                 ["updatedAt"] = state.UpdatedAt?.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", CultureInfo.InvariantCulture),
-                ["summary"] = null,
+                ["summary"] = summary,
             };
         }
 
         return Results.Json(new JsonObject { ["mediaRef"] = MediaRef.Of(file!.Id), ["kinds"] = kinds });
     }
 
-    private static async Task<IResult> RequestDerivatives(HttpContext context, LocalStore store, DerivativeRequestStore requests, Guid projectId)
+    private static IResult AnalysisData(LocalStore store, AnalysisServices services, Guid projectId, string mediaRef, string kind)
+    {
+        if (Source(store, projectId, mediaRef, out var file) is { } failure)
+        {
+            return failure;
+        }
+
+        if (AnalysisRequests.EditorKind(kind) is not { } known)
+        {
+            return InvalidRequest(AnalysisRequests.UnknownKindMessage(kind));
+        }
+
+        var stored = services.Reader.Stored(file!, known);
+        return stored switch
+        {
+            { State.State: MediaAnalysisStates.Ready, Json: { } json } => Results.Content(json, "application/json"),
+            { State.State: MediaAnalysisStates.NotApplicable } => Results.Json(new JsonObject { ["state"] = stored.State.State, ["reason"] = stored.State.Reason }),
+            _ => ApiResults.FlatWith(
+                StatusCodes.Status409Conflict, "analysis_not_ready", AnalysisRequests.NotReadyMessage(stored.State), new { state = stored.State.State, reason = stored.State.Reason }),
+        };
+    }
+
+    private static async Task<IResult> StartAnalysis(HttpContext context, LocalStore store, AnalysisServices services, Guid projectId, string mediaRef)
+    {
+        if (Source(store, projectId, mediaRef, out var file) is { } failure)
+        {
+            return failure;
+        }
+
+        var parsed = await AnalysisRequests.ReadAsync(context, file!).ConfigureAwait(false);
+        if (parsed.Refusal is { } refusal)
+        {
+            return refusal;
+        }
+
+        if (services.Indexer is null)
+        {
+            return ApiResults.Flat(StatusCodes.Status409Conflict, ApiResults.NotAvailableLocally, AnalysisRequests.NoAnalysisToolsMessage);
+        }
+
+        var states = services.Reader.States(file!);
+        var wanted = parsed.Kinds.Where(k => states[k].State is MediaAnalysisStates.None or MediaAnalysisStates.Failed).ToList();
+        if (wanted.Count > 0)
+        {
+            services.Reader.ForgetFailures(file!, wanted);
+            services.Indexer.Prioritise(file!.Id);
+        }
+
+        var after = services.Reader.States(file!);
+        var answered = new JsonObject();
+        foreach (var kind in parsed.Kinds)
+        {
+            answered[kind] = new JsonObject { ["state"] = after[kind].State, ["reason"] = after[kind].Reason };
+        }
+
+        return Results.Json(
+            new JsonObject { ["requestId"] = Guid.NewGuid().ToString("D"), ["mediaRef"] = MediaRef.Of(file!.Id), ["states"] = answered },
+            statusCode: StatusCodes.Status202Accepted);
+    }
+
+    private static async Task<IResult> EstimateAnalysis(HttpContext context, LocalStore store, Guid projectId, string mediaRef)
+    {
+        if (Source(store, projectId, mediaRef, out var file) is { } failure)
+        {
+            return failure;
+        }
+
+        var parsed = await AnalysisRequests.ReadAsync(context, file!, allowTranscript: true).ConfigureAwait(false);
+        if (parsed.Refusal is { } refusal)
+        {
+            return refusal;
+        }
+
+        var transcript = parsed.Kinds.Contains(MediaAnalysisStates.TranscriptKind);
+        return Results.Json(new JsonObject
+        {
+            ["billingEnabled"] = false,
+            ["credits"] = null,
+            ["seconds"] = null,
+            ["balanceCredits"] = null,
+            ["affordable"] = !transcript,
+            ["cached"] = false,
+            ["unavailableReason"] = transcript ? AnalysisRequests.TranscriptMessage : null,
+        });
+    }
+
+    private static async Task<IResult> RequestDerivatives(HttpContext context, LocalStore store, DerivativeRequestStore requests, DerivativeScheduler scheduler, Guid projectId)
     {
         if (FindProject(store, projectId) is null)
         {
@@ -161,12 +239,13 @@ internal static partial class MediaRoutes
             return InvalidRequest("kinds must be a list of derivative kinds and requestedBy a short token.");
         }
 
-        if (store.ListFiles(projectId).FirstOrDefault(f => f.Id == fileId) is null)
+        if (store.ListFiles(projectId).FirstOrDefault(f => f.Id == fileId) is not { } requested)
         {
             return SourceNotFound();
         }
 
         requests.Record(projectId, fileId, kinds, requestedBy, DateTimeOffset.UtcNow);
+        scheduler.Request(requested, kinds, retryFailed: requestedBy == DerivativeRequesters.ExplicitRetry);
         return Results.Json(
             new JsonObject
             {
@@ -177,19 +256,13 @@ internal static partial class MediaRoutes
             statusCode: StatusCodes.Status202Accepted);
     }
 
-    private static IResult DerivativeContent(LocalStore store, Guid projectId, string derivativeId) =>
-        FindProject(store, projectId) is null ? ProjectNotFound() : DerivativeNotFound();
-
-    private static IResult DerivativeSheet(LocalStore store, Guid projectId, string derivativeId, string sheet) =>
-        FindProject(store, projectId) is null ? ProjectNotFound() : DerivativeNotFound();
-
     private static IResult Empty(LocalStore store, Guid projectId) =>
         FindProject(store, projectId) is null ? ProjectNotFound() : Results.Json(new JsonArray());
 
     private static Task Events(HttpContext context, WorkflowStreams streams, IHostApplicationLifetime lifetime) =>
         streams.RunAsync(context, lifetime.ApplicationStopping);
 
-    private static IResult? Source(LocalStore store, Guid projectId, string mediaRef, out FileRecord? file)
+    internal static IResult? Source(LocalStore store, Guid projectId, string mediaRef, out FileRecord? file)
     {
         file = null;
         if (FindProject(store, projectId) is null)
@@ -330,10 +403,10 @@ internal static partial class MediaRoutes
         };
     }
 
-    private static ProjectRecord? FindProject(LocalStore store, Guid projectId) =>
+    internal static ProjectRecord? FindProject(LocalStore store, Guid projectId) =>
         store.ListProjects().FirstOrDefault(p => p.Id == projectId);
 
-    private static IResult ProjectNotFound() =>
+    internal static IResult ProjectNotFound() =>
         ApiResults.Flat(StatusCodes.Status404NotFound, "not_found", "The project was not found.");
 
     private static IResult FileNotFound() =>
@@ -342,7 +415,7 @@ internal static partial class MediaRoutes
     private static IResult SourceNotFound() =>
         ApiResults.Flat(StatusCodes.Status404NotFound, "not_found", "No media of this project matches that reference.");
 
-    private static IResult DerivativeNotFound() =>
+    internal static IResult DerivativeNotFound() =>
         ApiResults.Flat(StatusCodes.Status404NotFound, "not_found", "No derivative with that id exists yet.");
 
     private static IResult InvalidRequest(string message) =>

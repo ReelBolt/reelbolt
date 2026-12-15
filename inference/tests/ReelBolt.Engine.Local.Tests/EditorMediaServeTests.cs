@@ -879,7 +879,7 @@ public sealed class EditorMediaServeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_derivative_request_for_chosen_kinds_adds_only_the_new_kinds_and_starts_nothing()
+    public async Task A_derivative_request_for_chosen_kinds_adds_only_the_new_kinds_and_writes_no_cache()
     {
         await _cookie.SendAsync(Write(HttpMethod.Post, $"{Project}/media/derivatives/request", $"{{\"mediaRef\":\"file:{_clip1}\",\"kinds\":[\"proxy\"]}}"));
 
@@ -958,14 +958,10 @@ public sealed class EditorMediaServeTests : IAsyncLifetime
     public async Task Everything_else_the_editor_calls_stays_not_available_locally()
     {
         var put = await _cookie.SendAsync(Write(HttpMethod.Put, $"{Project}/media/bins", "[]"));
-        var post = await _cookie.SendAsync(Write(HttpMethod.Post, $"{Project}/media/file:{_clip1}/analysis", "{}"));
         var objects = await _cookie.GetAsync($"{Project}/media/file:{_clip1}/objects");
-        var slot = await _cookie.GetAsync($"{Project}/media/file:{_clip1}/analysis/shots");
 
         await AssertFlat(put, HttpStatusCode.NotFound, "not_available_locally");
-        await AssertFlat(post, HttpStatusCode.NotFound, "not_available_locally");
         await AssertFlat(objects, HttpStatusCode.NotFound, "not_available_locally");
-        await AssertFlat(slot, HttpStatusCode.NotFound, "not_available_locally");
     }
 
     [Fact]

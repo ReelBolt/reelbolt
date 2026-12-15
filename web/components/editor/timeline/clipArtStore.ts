@@ -97,6 +97,11 @@ export class ClipArtStore implements ClipArt {
     return this.sourceInfo?.(ref) ?? null;
   }
 
+  /** The source's waveform or filmstrip was made after it was first read: read its derivatives again on the next paint. */
+  refresh(ref: MediaRef): void {
+    if (this.sources.delete(ref)) this.bump();
+  }
+
   /** Starts loading a source once. Safe to call every paint. */
   ensure(ref: MediaRef): SourceState {
     const have = this.sources.get(ref);
