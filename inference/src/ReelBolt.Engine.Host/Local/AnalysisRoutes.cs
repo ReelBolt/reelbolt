@@ -4,7 +4,7 @@ using ReelBolt.Engine.Local;
 
 namespace ReelBolt.Engine.Host.Local;
 
-internal sealed record AnalysisServices(AnalysisReader Reader, FootageViews Views, FootageIndexer? Indexer);
+internal sealed record AnalysisServices(AnalysisReader Reader, FootageViews Views, FootageIndexer? Indexer, TranscriptionAccess Transcription);
 
 internal sealed record WindowRequest(string? FromEventId, string? ToEventId, Guid? ExecutionId);
 
@@ -69,18 +69,19 @@ internal static class AnalysisRoutes
             return InvalidMediaRef();
         }
 
-        if (store.ListFiles(projectId).FirstOrDefault(f => f.Id == fileId) is null)
+        if (store.ListFiles(projectId).FirstOrDefault(f => f.Id == fileId) is not { } file)
         {
             return ApiResults.Error(StatusCodes.Status404NotFound, "not_found", "No media of this project matches that reference.");
         }
 
         var kinds = body?.Kinds is { Count: > 0 } requested ? requested : AnalysisKinds.All.Where(k => k != "gaps").ToList();
-        if (kinds.Any(k => string.Equals(k, "transcript", StringComparison.OrdinalIgnoreCase)))
+        var transcript = kinds.Any(k => string.Equals(k, MediaAnalysisStates.TranscriptKind, StringComparison.OrdinalIgnoreCase));
+        if (transcript && services.Transcription.Refusal(projectId) is { } refusal)
         {
-            return ApiResults.Error(StatusCodes.Status409Conflict, ApiResults.NotAvailableLocally, AnalysisReader.NotAvailableLocallyNote);
+            return ApiResults.Error(StatusCodes.Status409Conflict, refusal.Code, refusal.Message);
         }
 
-        foreach (var kind in kinds)
+        foreach (var kind in kinds.Where(k => !string.Equals(k, MediaAnalysisStates.TranscriptKind, StringComparison.OrdinalIgnoreCase)))
         {
             var wire = AnalysisKinds.WireName(kind);
             if (wire is null)
@@ -94,7 +95,12 @@ internal static class AnalysisRoutes
             }
         }
 
-        services.Indexer?.Prioritise(fileId);
+        if (transcript)
+        {
+            services.Reader.ForgetFailures(file, [MediaAnalysisStates.TranscriptKind]);
+        }
+
+        services.Indexer?.Prioritise(fileId, transcript);
         return Results.Json(new { mediaRef = MediaRef.Of(fileId), kinds, state = "queued" }, statusCode: StatusCodes.Status202Accepted);
     }
 

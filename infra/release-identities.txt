@@ -1,3 +1,0 @@
-cli cli-release.yml cli/v
-engine engine-release.yml engine/v
-runner runner-github-release.yml runner/v

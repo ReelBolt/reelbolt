@@ -64,9 +64,8 @@ public sealed class UiSurfaceTests : IAsyncLifetime
         response.Headers.CacheControl!.NoStore.Should().BeTrue();
         var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsObject();
         body["engine"]!.GetValue<string>().Should().StartWith("reelbolt-engine/");
-        var fixture = Fixture("capabilities.unavailable.json");
-        JsonNode.DeepEquals(body["features"], fixture["features"]).Should().BeTrue();
-        body["features"]!.AsObject().Select(f => f.Key).Should().BeEquivalentTo(LocalCapabilitiesIds());
+        JsonNode.DeepEquals(body["features"], Fixture("capabilities.unavailable.json")["features"]).Should().BeTrue();
+        body["features"]!.AsObject().Select(f => f.Key).Should().BeEquivalentTo([.. LocalCapabilitiesIds(), "transcription"]);
     }
 
     [Fact]
@@ -129,10 +128,10 @@ public sealed class UiSurfaceTests : IAsyncLifetime
     }
 
     [Fact]
-    public void The_capability_ids_are_exactly_the_seven_of_the_contract()
+    public void The_capability_ids_are_the_seven_of_the_contract_and_transcription()
     {
         // Then the fixture and the engine agree on the ids
-        Fixture("capabilities.available.json")["features"]!.AsObject().Select(f => f.Key).Should().BeEquivalentTo(LocalCapabilitiesIds());
+        Fixture("capabilities.available.json")["features"]!.AsObject().Select(f => f.Key).Should().BeEquivalentTo([.. LocalCapabilitiesIds(), "transcription"]);
         LocalCapabilitiesIds().Should().HaveCount(7);
     }
 

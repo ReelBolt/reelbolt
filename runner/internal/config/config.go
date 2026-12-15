@@ -131,6 +131,8 @@ type Config struct {
 	// LocalLLM is the opt-in share-a-local-model setting (localllm.go). The zero
 	// value shares nothing.
 	LocalLLM LocalLLM `json:"localLlm"`
+
+	Transcription Transcription `json:"transcription"`
 }
 
 // Telemetry is this machine's crash-reporting consent.

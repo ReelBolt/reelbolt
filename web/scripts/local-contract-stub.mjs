@@ -83,7 +83,7 @@ export function createContractStub({ uiDir = '', capabilities = 'available', tok
   const base = fixture('edit-timeline');
   const files = fixture('files');
   const fileNames = new Map(files.map((entry) => [entry.id, entry.fileName]));
-  const state = { timeline: structuredClone(base), history: [], renders: [], requested: new Map(), log: [] };
+  const state = { timeline: structuredClone(base), history: [], renders: [], requested: new Map(), log: [], consent: null };
 
   const capabilityAnswer = (res) => {
     if (capabilities === 'down') return sendJson(res, 503, { code: 'not_available_locally', message: 'The local engine is not ready.' });
@@ -139,6 +139,17 @@ export function createContractStub({ uiDir = '', capabilities = 'available', tok
       if (rest === '/media' && method === 'GET') return sendJson(res, 200, fixture('media-pool'));
       if (rest === '/media/bins' && method === 'GET') return sendJson(res, 200, fixture('media-bins'));
       if (rest === '/media/annotations' && method === 'GET') return sendJson(res, 200, fixture('media-annotations'));
+      if (rest === '/local/transcription' && method === 'GET') {
+        return sendJson(res, 200, { ...fixture('transcription'), consent: state.consent !== null, consentedAt: state.consent });
+      }
+      if (rest === '/local/transcription-consent' && method === 'PUT') {
+        state.consent = new Date().toISOString();
+        return sendJson(res, 200, { ...fixture('transcription'), consent: true, consentedAt: state.consent });
+      }
+      if (rest === '/local/transcription-consent' && method === 'DELETE') {
+        state.consent = null;
+        return sendJson(res, 200, { ...fixture('transcription'), consent: false, consentedAt: null });
+      }
       if (rest === '/files' && method === 'GET') return sendJson(res, 200, fixture('files'));
       if (rest === '/media/derivatives/request' && method === 'POST') {
         const body = await readBody(req);

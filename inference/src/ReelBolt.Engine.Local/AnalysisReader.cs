@@ -145,7 +145,8 @@ public sealed record AnalysisAnswer(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<JsonElement>? Items = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AnalysisBeatGridView? BeatGrid = null,
     bool Truncated = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NextCursor = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NextCursor = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Language = null);
 
 /// <summary>A request to read one analysis kind of one file.</summary>
 public sealed record AnalysisRequest(
@@ -198,7 +199,7 @@ public static class MediaAnalysisStates
     public const string Ready = "ready";
     public const string Failed = "failed";
     public const string NotApplicable = "not_applicable";
-    public const string TranscriptKind = "transcript";
+    public const string TranscriptKind = FootageKinds.Transcript;
 
     public static readonly IReadOnlyList<string> Kinds =
         [FootageKinds.Silence, FootageKinds.Shots, FootageKinds.Motion, TranscriptKind, FootageKinds.Beats, FootageKinds.Events];
@@ -219,6 +220,9 @@ public sealed class AnalysisReader
 
     /// <summary>True when a background indexer exists to produce the missing kinds; without one nothing is ever queued.</summary>
     public bool IndexerRuns { get; init; }
+
+    /// <summary>True when the engine was started with a transcription provider; without one a transcript that was never made is not applicable.</summary>
+    public bool TranscriptionConfigured { get; init; }
 
     /// <summary>True while the indexer has been asked for a file and has not finished with it, so a kind without a row is queued and not idle.</summary>
     public Func<Guid, bool> IsRequested { get; init; } = static _ => false;
@@ -291,11 +295,6 @@ public sealed class AnalysisReader
 
     private MediaKindState StateOf(FileRecord file, string kind, IReadOnlyList<string> planned)
     {
-        if (kind == MediaAnalysisStates.TranscriptKind)
-        {
-            return new MediaKindState(MediaAnalysisStates.NotApplicable, "Transcription is not available on the local engine.", null);
-        }
-
         if (file.Kind is not (FileKinds.Video or FileKinds.Audio))
         {
             return new MediaKindState(MediaAnalysisStates.NotApplicable, NotAnalysableMessage, null);
@@ -306,7 +305,8 @@ public sealed class AnalysisReader
             return new MediaKindState(MediaAnalysisStates.Failed, "The file could not be probed, so it cannot be analysed.", null);
         }
 
-        if (!planned.Contains(kind))
+        var transcript = kind == MediaAnalysisStates.TranscriptKind;
+        if (!(transcript ? planned.Contains(FootageKinds.Silence) : planned.Contains(kind)))
         {
             return new MediaKindState(MediaAnalysisStates.NotApplicable, $"This file does not carry what {Label(kind)} needs.", null);
         }
@@ -314,6 +314,15 @@ public sealed class AnalysisReader
         var row = _store.GetAnalysis(file.Sha256, kind, _versionOf(kind));
         if (row is null)
         {
+            if (transcript)
+            {
+                return !TranscriptionConfigured
+                    ? new MediaKindState(MediaAnalysisStates.NotApplicable, TranscriptionAccess.NotConfiguredMessage, null)
+                    : IndexerRuns && IsRequested(file.Id)
+                        ? new MediaKindState(MediaAnalysisStates.Queued, null, null)
+                        : new MediaKindState(MediaAnalysisStates.None, null, null);
+            }
+
             return IndexerRuns && (file.State is FileStates.New or FileStates.Changed || IsRequested(file.Id))
                 ? new MediaKindState(MediaAnalysisStates.Queued, null, null)
                 : new MediaKindState(MediaAnalysisStates.None, null, null);
@@ -406,6 +415,92 @@ public sealed class AnalysisReader
 
         return new AnalysisAnswer(query.MediaRef, wire, status, note, null, items, parsed.Grid, hasMore || overCharacters, nextCursor);
     }
+
+    /// <summary>One window of the stored transcript, words in time order, paged by the same row and character bounds as every other analysis read.</summary>
+    public AnalysisAnswer ReadTranscript(Guid projectId, AnalysisRequest query)
+    {
+        const string wire = MediaAnalysisStates.TranscriptKind;
+        if (!AnalysisBounds.TryWindow(query.FromSec, query.ToSec, out var from, out var to, out var windowRefusal))
+        {
+            return Refused(query, windowRefusal!);
+        }
+
+        if (!AnalysisBounds.TryLimit(query.Limit, out var limit, out var limitRefusal))
+        {
+            return Refused(query, limitRefusal!);
+        }
+
+        if (!AnalysisBounds.TryCursor(query.Cursor, out var offset, out var cursorRefusal))
+        {
+            return Refused(query, cursorRefusal!);
+        }
+
+        if (!MediaRef.TryParse(query.MediaRef, out var fileId)
+            || _store.ListFiles(projectId).FirstOrDefault(f => f.Id == fileId) is not { } file)
+        {
+            return Answer(query, wire, AnalysisStatus.NotFound, "No media of this project matches that reference.");
+        }
+
+        if (file.Kind is not (FileKinds.Video or FileKinds.Audio))
+        {
+            return Answer(query, wire, AnalysisStatus.Unavailable, NotAnalysableMessage);
+        }
+
+        var row = _store.GetAnalysis(file.Sha256, wire, _versionOf(wire));
+        if (row is null)
+        {
+            return Answer(query, wire, AnalysisStatus.NotAnalysed, NoTranscriptNote, TranscriptNextStep);
+        }
+
+        if (row.ErrorCode == FootageErrorCodes.NotApplicable)
+        {
+            return Answer(query, wire, AnalysisStatus.NotApplicable, "This file has no audio, so there is no transcript.");
+        }
+
+        if (row.ErrorCode is not null)
+        {
+            return Answer(query, wire, AnalysisStatus.Failed, "The transcription did not finish for this file.", TranscriptNextStep);
+        }
+
+        AnalysisTranscriptResult? stored;
+        try
+        {
+            stored = JsonSerializer.Deserialize<AnalysisTranscriptResult>(row.Json, Json);
+        }
+        catch (JsonException)
+        {
+            stored = null;
+        }
+
+        if (stored?.Words is not { } words || words.Any(w => !double.IsFinite(w.StartSec) || !double.IsFinite(w.EndSec) || (w.Confidence is { } c && !double.IsFinite(c))))
+        {
+            return Answer(query, wire, AnalysisStatus.Degraded, "The stored transcript could not be read. Ask for the transcript again.", TranscriptNextStep);
+        }
+
+        var inWindow = words
+            .Where(w => !string.IsNullOrWhiteSpace(w.Text))
+            .Select(w => w with { Text = w.Text.Trim() })
+            .ToList();
+        var storedCount = inWindow.Count;
+        inWindow = [.. inWindow.Where(w => IsInWindow(w.StartSec, w.EndSec, from, to)).OrderBy(w => w.StartSec)];
+        var (items, hasMore, nextCursor, overCharacters) = AnalysisBounds.Take(inWindow, offset, limit, w => Element(w).GetRawText().Length);
+        var note = stored.Truncated
+            ? "The transcript was cut short when it was made, so later words may be missing."
+            : overCharacters
+                ? "One stored word is larger than one page's character cap; it is returned whole, so this page is not complete."
+                : items.Count == 0
+                    ? storedCount > 0 ? "The transcript has no words in this time window." : "The transcript was made and found no speech."
+                    : null;
+        return new AnalysisAnswer(
+            query.MediaRef, wire, stored.Truncated ? AnalysisStatus.Degraded : AnalysisStatus.Ready, note, null,
+            [.. items.Select(w => Element(w))], null, hasMore || overCharacters, nextCursor, stored.Language);
+    }
+
+    private const string NoTranscriptNote =
+        "No transcript has been made for this file, so there are no words to show yet. Transcription needs a key (Settings > AI keys) and this project's consent.";
+
+    private static readonly AnalysisNextStep TranscriptNextStep = new(
+        MediaAnalysisStates.TranscriptKind, "own-key", "Ask for the transcript in the editor or through the analysis route once the project allows it, then read the words here.");
 
     private static Parsed Parse(string json, string wire, double from, double to)
     {
@@ -573,6 +668,7 @@ public sealed class AnalysisReader
         "motion" => "motion analysis",
         "events" => "event detection",
         "beats" => "beat analysis",
+        "transcript" => "transcription",
         _ => "analysis",
     };
 

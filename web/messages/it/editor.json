@@ -589,7 +589,16 @@
       "tempoSlow": "lento",
       "tempoMedium": "medio",
       "tempoFast": "veloce",
-      "tempoVeryFast": "molto veloce"
+      "tempoVeryFast": "molto veloce",
+      "transcriptionNotConfigured": "Aggiungi una chiave di trascrizione nell'app ReelBolt: Settings > AI keys.",
+      "transcriptionConsentTitle": "Inviare l'audio di questo video per trascriverlo?",
+      "transcriptionConsentBody": "Per trascrivere, l'audio dei video di questo progetto esce dal tuo PC e va a {host}. Non va da nessun'altra parte.",
+      "transcriptionConsentCost": "Non si usano crediti ReelBolt. Paghi direttamente il tuo fornitore di trascrizione, con la tua chiave.",
+      "transcriptionConsentCheck": "Consento di inviare a {host} l'audio dei video di questo progetto",
+      "transcriptionConsentConfirm": "Consenti e trascrivi",
+      "transcriptionConsentRequired": "Per trascrivere, l'audio di questo progetto viene inviato al tuo fornitore di trascrizione. Consentilo prima per questo progetto.",
+      "transcriptionWithdraw": "Non consentire più la trascrizione per questo progetto",
+      "transcriptionKeyUnavailable": "L'app ReelBolt non è riuscita a leggere la tua chiave salvata dall'archivio delle credenziali del computer. Apri Settings > AI keys e inseriscila di nuovo."
     },
     "sequenceEditorModal": {
       "compoundClip": "Clip composta",

@@ -218,7 +218,8 @@ The local engine serves only part of the hosted API. Anything outside that part 
 | --- | --- |
 | Projects, indexed files, file content | Yes |
 | Footage analysis: shots, silence, motion, events, beats | Yes, provider-free and offline |
-| Transcripts, word timings, picture descriptions | No: they need a model provider, and answer `not_available_locally` (the editor reports the transcript as not applicable) |
+| Transcripts and word timings | Yes, with your own transcription key, allowed per project: [Transcribe with your own key](local-editor.md#transcribe-with-your-own-key). Without a key the editor says where to add one |
+| Picture descriptions | No: they need a model provider, and answer `not_available_locally` |
 | Timelines: create, read, edit, history, versions, change sets | Yes |
 | Renders of a stored timeline | Yes, on the machine |
 | Download links for a render | No: download the output file itself |

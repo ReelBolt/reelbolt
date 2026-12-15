@@ -347,11 +347,11 @@ public sealed class LocalMcpService
 
     private string ReadTranscript(IReadOnlyDictionary<string, JsonElement>? arguments)
     {
-        _ = _binder.Resolve(arguments) ?? throw new LocalProjectBindingException("no project is open");
+        Guid projectId = _binder.Resolve(arguments) ?? throw new LocalProjectBindingException("no project is open");
         string mediaRef = (ReadString(arguments, "mediaRef") ?? string.Empty).Trim();
         if (mediaRef.Length == 0)
             return TimelineAnswers.Fail("media_required");
-        if (!TryReadDouble(arguments, "fromSec", out _) || !TryReadDouble(arguments, "toSec", out _))
+        if (!TryReadDouble(arguments, "fromSec", out double from) || !TryReadDouble(arguments, "toSec", out double to))
         {
             return new JsonObject
             {
@@ -364,15 +364,14 @@ public sealed class LocalMcpService
             }.ToJsonString();
         }
 
-        return new JsonObject
-        {
-            ["ok"] = false,
-            ["error"] = AnalysisStatus.NotAvailableLocally,
-            ["mediaRef"] = mediaRef,
-            ["kind"] = "transcript",
-            ["status"] = AnalysisStatus.NotAvailableLocally,
-            ["note"] = AnalysisReader.NotAvailableLocallyNote
-        }.ToJsonString();
+        AnalysisAnswer answer = _reader.ReadTranscript(projectId, new AnalysisRequest(
+            mediaRef, "transcript", from, to,
+            ReadString(arguments, "cursor"),
+            TryReadInt(arguments, "limit", out int limit) ? limit : null));
+        JsonObject shaped = JsonNode.Parse(ShapeAnalysis(mediaRef, answer))!.AsObject();
+        if (answer.Language is { } language)
+            shaped["language"] = language;
+        return shaped.ToJsonString();
     }
 
     private async Task<string> ApplyAsync(IReadOnlyDictionary<string, JsonElement>? arguments, CancellationToken ct)

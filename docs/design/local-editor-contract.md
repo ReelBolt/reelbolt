@@ -55,13 +55,15 @@ PATCH rules the editor depends on:
 | core | `GET /api/v1/projects/{p}/media/{ref}/derivatives` | `MediaDerivativeRow[]`: `{ id, kind, mimeType, sizeBytes, durationSec, width, height, contentUrl, cameraProfile? }`. `kind` is `proxy, waveform, waveformPeaks, thumbnail, filmstrip, keyframeIndex, stills, stabilizedProxy`. An empty list is a normal answer ("none yet"); the editor then plays the original | `200` |
 | core | `POST /api/v1/projects/{p}/media/derivatives/request` | body `{ mediaRef, kinds?, requestedBy?, cameraProfile? }`; answer `{ mediaRef, kinds: string[], requestedBy }` | `202` (published, not ready); see below |
 | core | `GET /api/v1/projects/{p}/media/{ref}/filmstrip` | `{ filmstrip: { densities: FilmstripDensity[] } }`; an empty `densities` is a normal answer | `200` |
-| core | `GET /api/v1/projects/{p}/media/{ref}/analysis` | `MediaAnalysisStatus`: `{ mediaRef, kinds }` with one `KindStatus { state, reason, requestId, updatedAt, summary }` for each of `silence, shots, motion, transcript, beats, events`; `state` is `none, queued, running, ready, failed, not_applicable` | `200` |
+| core | `GET /api/v1/projects/{p}/media/{ref}/analysis` | `MediaAnalysisStatus`: `{ mediaRef, kinds }` with one `KindStatus { state, reason, requestId, updatedAt, summary }` for each of `silence, shots, motion, transcript, beats, events`; `state` is `none, queued, running, ready, failed, not_applicable`; `transcript` is `not_applicable` while no transcription key is configured, and its ready summary is `{ wordCount, estimatedWordCount, measuredWordCount, gapCount, language }` | `200` |
+| core | `GET /api/v1/projects/{p}/local/transcription` | `{ configured, providerHost, model, consent, consentedAt, consentedHost }`; `providerHost`, `model`, `consentedAt` and `consentedHost` are `null` when not set; consent counts only for the host it was given for, so a different configured host answers `consent: false` while `consentedHost` still names the old one | `200` |
+| core | `PUT` and `DELETE /api/v1/projects/{p}/local/transcription-consent` | give or withdraw this project's consent to send its audio to the provider; same-origin JSON like every write; answers the `transcription` body | `200`, `409 transcription_not_configured`, `404` |
 | core | `GET /api/v1/projects/{p}/media/derivatives/{id}/content` | the derivative bytes (`Range`) | `200`, `206`, `404` |
 | core | `GET /api/v1/projects/{p}/media/derivatives/{id}/sheet/{n}/content` | one filmstrip sheet image | `200`, `404` |
 | core | `GET /api/v1/projects/{p}/media/bins` and `GET .../media/annotations` | `[]` is a valid answer | `200` |
 | core | `GET /api/v1/workflows/events` | a server-sent-events stream (`text/event-stream`); the editor listens for `media.derivative.progress` and the render events. An open stream with only a comment line is a valid, quiet answer | `200` |
 | later | `GET /api/v1/projects/{p}/edit-timelines/{t}/object-requests` | `[]` | `200`, or `404 not_available_locally` |
-| later | `POST .../media/{ref}/analysis`, `POST .../media/{ref}/analysis/estimate`, `GET .../media/{ref}/analysis/{kind}` | start, price and read an analysis | `202`, `200`, `404` |
+| later | `POST .../media/{ref}/analysis`, `POST .../media/{ref}/analysis/estimate`, `GET .../media/{ref}/analysis/{kind}` | start, price and read an analysis; starting `transcript` is `409 transcription_not_configured` or `409 transcription_consent_required` (flat `{code, message}`) until a key is configured and the project consented; the estimate of a transcript is `{ billingEnabled: false, affordable, credits: null, unavailableReason }` | `202`, `200`, `404`, `409` |
 | later | bins, annotations and smart-filter writes under `.../media/bins/**` and `.../media/annotations` | `MediaBin`, `MediaAnnotation` | `200`, `204`, `400` |
 
 How the editor uses the cheap answers (the engine must keep them cheap, because the editor asks often):
@@ -147,8 +149,9 @@ Feature ids and what each one hides when it is unavailable:
 | `object-effects` | The region-effect consent read: no `object-effects/consent` request is made. |
 | `objects` | The per-source object list: no `media/{ref}/objects` request is made. |
 | `anchors` | The anchor catalogue in the attach picker: no `edit-timelines/{t}/anchors` request is made. |
+| `transcription` | The transcript action of the media panel. Available only when the engine was started with its own transcription key; otherwise unavailable with the reason "Add a transcription key in the ReelBolt app: Settings > AI keys.", or, when the app could not read its saved key, "The ReelBolt app could not read your saved key from the computer's credential store. Open Settings > AI keys and enter it again." (starting a transcript or giving consent is then `409 transcription_key_unavailable` with the same sentence, and the status adds `keyUnavailable: true`). The editor shows the engine's reason text. |
 
-That is 7 feature ids. They are the members of `CapabilityId` in `web/lib/editing/local/capabilities.ts`, and the contract fixtures test fails when the fixtures and that type disagree.
+That is 8 feature ids. They are the members of `CapabilityId` in `web/lib/editing/local/capabilities.ts`, and the contract fixtures test fails when the fixtures and that type disagree.
 
 Error state. When the answer fails, the page shows a panel titled "The local engine did not answer" with the code `LOCAL_CAPABILITIES_UNAVAILABLE`, one detail line (`the engine answered 503`, `the answer is not JSON`, `feature "ai-helpers" has no boolean "available"`, `the request failed`) and a **Retry** button that asks again. The editor itself is not rendered in this state. This applies on desktop and on a phone-sized window.
 

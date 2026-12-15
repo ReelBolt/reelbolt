@@ -21,6 +21,9 @@
     },
     "hub-links": {
       "available": true
+    },
+    "transcription": {
+      "available": true
     }
   }
 }

@@ -59,7 +59,7 @@ public sealed class LocalEngineServer : IAsyncDisposable
     public static async Task<LocalEngineServer> StartAsync(
         string root, int port, IFootageProbe probe, CancellationToken cancellationToken, TextWriter? errors = null,
         IFootagePasses? passes = null, WatchOptions? watch = null, string? uiDirectory = null,
-        UiBootstrapOptions? bootstrap = null, LocalRenderOptions? renderOptions = null)
+        UiBootstrapOptions? bootstrap = null, LocalRenderOptions? renderOptions = null, TranscriptionSettings? transcription = null, bool transcriptionKeyUnavailable = false)
     {
         var store = new LocalStore(root);
         var stateDirectory = Path.Combine(store.Root, LocalStore.StateDirectoryName);
@@ -127,8 +127,14 @@ public sealed class LocalEngineServer : IAsyncDisposable
         builder.Services.AddSingleton(provider => new ChangeSetStore(store, provider.GetRequiredService<TimelineStore>()));
         builder.Services.AddSingleton<IChangeSetStore>(provider => provider.GetRequiredService<ChangeSetStore>());
         Func<string, string> versionOf = passes is null ? (_ => "none") : passes.VersionOf;
-        var indexer = passes is null ? null : new FootageIndexer(store, passes, null, line => errorOutput.WriteLine(line), watch?.Idle);
-        builder.Services.AddSingleton(new AnalysisServices(new AnalysisReader(store, versionOf) { IndexerRuns = indexer is not null, IsRequested = id => indexer?.IsRequested(id) == true }, new FootageViews(store, versionOf), indexer));
+        var transcriptionAccess = new TranscriptionAccess(transcription, new TranscriptionConsentStore(store), transcriptionKeyUnavailable);
+        var indexer = passes is null ? null : new FootageIndexer(store, passes, null, line => errorOutput.WriteLine(line), watch?.Idle, transcriptionAccess);
+        builder.Services.AddSingleton(transcriptionAccess);
+        builder.Services.AddSingleton(new AnalysisServices(
+            new AnalysisReader(store, versionOf) { IndexerRuns = indexer is not null, IsRequested = id => indexer?.IsRequested(id) == true, TranscriptionConfigured = transcription is not null },
+            new FootageViews(store, versionOf),
+            indexer,
+            transcriptionAccess));
         builder.Services.Configure<JsonOptions>(options =>
         {
             options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
@@ -156,7 +162,7 @@ public sealed class LocalEngineServer : IAsyncDisposable
         {
             TimelineRoutes.MapEditor(app);
             MediaRoutes.Map(app, credential!);
-            LocalCapabilities.Map(app);
+            LocalCapabilities.Map(app, transcriptionAccess);
         }
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);

@@ -312,6 +312,11 @@ that needs frame accuracy must snap a word, not trust the flag. `confidence` is 
 recogniser's own per-word figure, absent (null) when it did not report one and on rows
 written before it was kept.
 
+On the local engine the same tool reads the transcript stored by a request that the project
+consented to (see `docs/local-engine.md`, "Transcription with your own key"). It never starts a
+transcription: with no stored transcript it answers `notAnalysed` and says a key and the
+project's consent are needed. The answer also carries the stored `language` when there is one.
+
 ### The analysis data contract: stored, exposed, step-executor-only
 
 The stored kinds divide into exactly three groups. These are the only kinds that exist;

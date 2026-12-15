@@ -8,7 +8,6 @@ internal sealed record ParsedAnalysisRequest(IReadOnlyList<string> Kinds, IResul
 
 internal static class AnalysisRequests
 {
-    public const string TranscriptMessage = "Transcription is not available on the local engine.";
     public const string NoAnalysisToolsMessage = "This engine was started without its analysis tools, so footage cannot be analysed.";
     private const int MaxLanguageLength = 16;
     private static readonly string[] HostedOnlyKinds = ["shot_look", "subtitle_track", "shot_captions"];
@@ -29,7 +28,7 @@ internal static class AnalysisRequests
         _ => "This analysis has not been run for this file yet.",
     };
 
-    public static async Task<ParsedAnalysisRequest> ReadAsync(HttpContext context, FileRecord file, bool allowTranscript = false)
+    public static async Task<ParsedAnalysisRequest> ReadAsync(HttpContext context, FileRecord file)
     {
         if (file.Kind is not (FileKinds.Video or FileKinds.Audio))
         {
@@ -75,10 +74,11 @@ internal static class AnalysisRequests
                 : Invalid(UnknownKindMessage(text)));
         }
 
-        return !allowTranscript && kinds.Contains(MediaAnalysisStates.TranscriptKind)
-            ? Refused(ApiResults.Flat(StatusCodes.Status409Conflict, ApiResults.NotAvailableLocally, TranscriptMessage))
-            : new ParsedAnalysisRequest(kinds, null);
+        return new ParsedAnalysisRequest(kinds, null);
     }
+
+    public static IResult Refuse(TranscriptionRefusal refusal) =>
+        ApiResults.Flat(StatusCodes.Status409Conflict, refusal.Code, refusal.Message);
 
     private static bool IsLanguage(string? code) =>
         code is { Length: <= MaxLanguageLength } && code.All(c => char.IsLetterOrDigit(c) || c is '-' or '_');

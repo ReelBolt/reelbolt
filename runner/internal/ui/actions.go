@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"runtime"
 	"time"
 
@@ -54,8 +55,10 @@ type AppOptions struct {
 	Ask FolderAsker
 	// LocalModel overrides the host behind the Local model screen. Nil means
 	// the running daemon's relay.
-	LocalModel LocalModelHost
-	Editor     *EditorControl
+	LocalModel   LocalModelHost
+	Editor       *EditorControl
+	AIKeys       AIKeysHost
+	AIKeysClient *http.Client
 }
 
 // ActionResult is what the window gets back from an action: the view after it,

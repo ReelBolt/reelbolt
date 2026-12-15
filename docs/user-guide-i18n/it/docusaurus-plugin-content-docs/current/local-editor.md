@@ -2,7 +2,7 @@
 title: Esegui il motore locale, il runner e l'editor locale
 sidebar_position: 12.6
 description: Scarica il motore locale e il runner desktop dalle versioni pubbliche, controllali, avvia il motore, apri l'editor locale e scopri cosa resta sulla tua macchina.
-i18n_source_sha: 8c1566dfacf5db8fcf989aaaec9c2985e973fe55
+i18n_source_sha: b2ac01a2a95f3b4eb55164885407c3ad6d559a4e
 ---
 
 # Esegui il motore locale, il runner e l'editor locale {#run-the-local-engine-the-runner-and-the-local-editor}
@@ -103,8 +103,22 @@ I tuoi media restano nelle cartelle dei progetti sotto la radice, per esempio `~
 
 ## Cosa resta sulla tua macchina e cosa viene inviato {#what-stays-on-your-machine-and-what-is-sent}
 
-- **Il motore locale** tiene progetti, analisi dei filmati, timeline e render sul tuo disco. Non viene inviato nulla a ReelBolt né a un provider di modelli. Non serve l'assistente, i flussi di lavoro degli agenti né le trascrizioni: rispondono `not_available_locally`.
-- **Un runner collegato** prende i passaggi media delle tue esecuzioni ospitate. Quei passaggi girano sulla tua macchina e i risultati tornano al servizio ospitato. Le chiamate ai modelli AI, la trascrizione e la fatturazione restano su ReelBolt. Dettagli: [Runner desktop](account/desktop-runner.md) e [Privacy del Runner](runner/privacy.md).
+- **Il motore locale** tiene progetti, analisi dei filmati, timeline e render sul tuo disco. Non viene inviato nulla a ReelBolt, e nulla a un provider di modelli a meno che tu non aggiunga la tua chiave di trascrizione e la consenta per un progetto (vedi [Trascrivi con la tua chiave](#transcribe-with-your-own-key)). Non serve l'assistente né i flussi di lavoro degli agenti: rispondono `not_available_locally`.
+- **Un runner collegato** prende i passaggi media delle tue esecuzioni ospitate. Quei passaggi girano sulla tua macchina e i risultati tornano al servizio ospitato. Le chiamate ai modelli AI e la fatturazione restano su ReelBolt. Dettagli: [Runner desktop](account/desktop-runner.md) e [Privacy del Runner](runner/privacy.md).
+
+## Trascrivi con la tua chiave {#transcribe-with-your-own-key}
+
+La scheda Analizza può trascrivere il parlato nell'editor locale con un fornitore di trascrizione che scegli e paghi tu.
+
+1. **Aggiungi la chiave.** Nell'app ReelBolt apri **Settings > AI keys** (l'app del Runner è solo in inglese) e aggiungi la chiave del tuo fornitore di trascrizione. Finché non c'è una chiave, il pulsante di trascrizione è spento e la scheda Analizza dice: "Aggiungi una chiave di trascrizione nell'app ReelBolt: Settings > AI keys."
+2. **Consentilo per il progetto.** La prima volta che trascrivi in un progetto, l'editor chiede conferma. Spunti la casella e scegli **Consenti e trascrivi**. La scelta riguarda l'audio dei video di quel progetto e vale solo per quel progetto. Annullando non viene inviato nulla. Per ritirarla, usa **Non consentire più la trascrizione per questo progetto** nella scheda Analizza.
+3. **Leggi il risultato.** Le parole compaiono negli strumenti Trascrizione e Sottotitoli come qualsiasi altra trascrizione.
+
+Cosa esce dal tuo PC: solo l'audio del video che trascrivi, inviato all'indirizzo del tuo fornitore, che la conferma mostra. La tua chiave è conservata nell'archivio delle credenziali del computer (per esempio Gestione credenziali di Windows) e mai in file, e l'editor non la mostra mai. Non viene inviato nulla a ReelBolt.
+
+Quanto costa: nessun credito ReelBolt. Paghi direttamente il tuo fornitore, al suo prezzo, per la durata dell'audio.
+
+Se avvii il motore da solo, all'avvio legge `REELBOLT_TRANSCRIPTION_ENDPOINT` (l'indirizzo base del fornitore, `https` a meno che non sia sulla tua macchina), `REELBOLT_TRANSCRIPTION_MODEL` (predefinito `whisper-1`) e `REELBOLT_TRANSCRIPTION_API_KEY`.
 
 ## Avanti {#next}
 

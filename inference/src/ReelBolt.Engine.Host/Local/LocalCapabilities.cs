@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using System.Text.Json.Nodes;
+using ReelBolt.Engine.Local;
 
 namespace ReelBolt.Engine.Host.Local;
 
@@ -11,6 +12,8 @@ internal static class LocalCapabilities
 
     public static readonly IReadOnlyList<string> FeatureIds =
         ["ai-helpers", "billing", "avatars", "object-effects", "objects", "anchors", "hub-links"];
+
+    public const string TranscriptionFeature = "transcription";
 
     private static readonly (string Feature, Regex Route)[] FeatureRoutes =
     [
@@ -24,7 +27,7 @@ internal static class LocalCapabilities
         ("ai-helpers", Route("^/api/v1/projects/[^/]+/edit-timelines/[^/]+/(assistant|proposals|suggestions)(/|$)")),
     ];
 
-    public static JsonObject Describe()
+    public static JsonObject Describe(TranscriptionAccess transcription)
     {
         var features = new JsonObject();
         foreach (var id in FeatureIds)
@@ -32,15 +35,18 @@ internal static class LocalCapabilities
             features[id] = new JsonObject { ["available"] = false, ["reason"] = UnavailableReason };
         }
 
+        features[TranscriptionFeature] = transcription.Configured
+            ? new JsonObject { ["available"] = true }
+            : new JsonObject { ["available"] = false, ["reason"] = transcription.UnavailableReason };
         return new JsonObject { ["engine"] = "reelbolt-engine/" + EngineVersion.Current, ["features"] = features };
     }
 
     public static string? FeatureOf(string path) =>
         FeatureRoutes.FirstOrDefault(entry => entry.Route.IsMatch(path)).Feature;
 
-    public static void Map(WebApplication app)
+    public static void Map(WebApplication app, TranscriptionAccess transcription)
     {
-        app.MapGet("/api/v1/local/capabilities", () => Results.Json(Describe()));
+        app.MapGet("/api/v1/local/capabilities", () => Results.Json(Describe(transcription)));
         app.Map("/api/v1/{**rest}", (HttpContext context) =>
         {
             var feature = FeatureOf(context.Request.Path.Value ?? string.Empty);

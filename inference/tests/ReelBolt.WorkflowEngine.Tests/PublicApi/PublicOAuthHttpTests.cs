@@ -236,7 +236,7 @@ public sealed partial class PublicOAuthHttpTests
         HttpResponseMessage response = await host.GetAsync(AuthorizeUrl(), session: null);
 
         response.StatusCode.Should().Be(HttpStatusCode.Redirect);
-        response.Headers.Location!.ToString().Should().StartWith("/login?next=").And.Contain("authorize");
+        response.Headers.Location!.ToString().Should().StartWith("/app/login?next=%2Fapi%2Fpublic%2Fv1%2Foauth%2Fauthorize%3F");
     }
 
     [Theory]
@@ -432,7 +432,8 @@ public sealed partial class PublicOAuthHttpTests
 
         HttpResponseMessage anonymous = await host.GetAsync($"{Base}/device?user_code={userCode}", session: null);
         anonymous.StatusCode.Should().Be(HttpStatusCode.Redirect);
-        anonymous.Headers.Location!.ToString().Should().StartWith("/login?next=");
+        anonymous.Headers.Location!.ToString().Should().Be(
+            "/app/login?next=" + Uri.EscapeDataString($"{Base}/device?user_code={userCode}"));
 
         HttpResponseMessage page = await host.GetAsync($"{Base}/device?user_code={userCode}");
         page.StatusCode.Should().Be(HttpStatusCode.OK);

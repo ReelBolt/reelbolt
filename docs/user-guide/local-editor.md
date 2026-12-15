@@ -102,8 +102,22 @@ Your media stays in your project folders under the root, for example `~/ReelBolt
 
 ## What stays on your machine and what is sent
 
-- **The local engine** keeps projects, footage analysis, timelines and renders on your disk. Nothing is sent to ReelBolt or to a model provider. It does not serve the assistant, agent workflows or transcripts: those answer `not_available_locally`.
-- **A paired runner** takes the media steps of your hosted runs. Those steps run on your machine, and their results go back to the hosted service. AI model calls, transcription and billing stay on ReelBolt. Details: [Desktop runner](account/desktop-runner.md) and [Runner privacy](runner/privacy.md).
+- **The local engine** keeps projects, footage analysis, timelines and renders on your disk. Nothing is sent to ReelBolt, and nothing is sent to a model provider unless you add your own transcription key and allow it for a project (see [Transcribe with your own key](#transcribe-with-your-own-key)). It does not serve the assistant or agent workflows: those answer `not_available_locally`.
+- **A paired runner** takes the media steps of your hosted runs. Those steps run on your machine, and their results go back to the hosted service. AI model calls and billing stay on ReelBolt. Details: [Desktop runner](account/desktop-runner.md) and [Runner privacy](runner/privacy.md).
+
+## Transcribe with your own key {#transcribe-with-your-own-key}
+
+The Analyse tab can transcribe speech in the local editor with a transcription provider you choose and pay yourself.
+
+1. **Add the key.** In the ReelBolt app, open **Settings > AI keys** and add the key for your transcription provider. Until a key is added, the transcribe button is off and the Analyse tab says: "Add a transcription key in the ReelBolt app: Settings > AI keys."
+2. **Allow it for the project.** The first time you transcribe in a project, the editor asks you to confirm. You tick the box and choose **Allow and transcribe**. The choice covers the audio of that project's videos and is saved for that project only. Cancelling sends nothing. To withdraw it, use **Stop allowing transcription for this project** in the Analyse tab.
+3. **Read the result.** The words appear in the Transcript and Subtitles tools like any other transcript.
+
+What leaves your PC: only the audio of the video you transcribe, sent to your provider's address, which the confirmation shows. Your key is kept in your computer's credential store (for example Windows Credential Manager) and never in files, and the editor never shows it. Nothing is sent to ReelBolt.
+
+What it costs: no ReelBolt credits. You pay your provider directly, at their price, for the audio length.
+
+If you run the engine yourself, it reads `REELBOLT_TRANSCRIPTION_ENDPOINT` (the provider's base address, `https` unless it is on your own machine), `REELBOLT_TRANSCRIPTION_MODEL` (default `whisper-1`) and `REELBOLT_TRANSCRIPTION_API_KEY` when it starts.
 
 ## Next
 

@@ -854,7 +854,7 @@ public sealed class EditorMediaServeTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         State(body, "shots").Should().Be("failed");
-        State(body, "transcript").Should().Be("not_applicable");
+        State(body, "transcript").Should().Be("failed");
     }
 
     [Fact]

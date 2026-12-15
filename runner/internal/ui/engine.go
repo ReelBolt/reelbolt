@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -106,6 +107,7 @@ type EngineConfig struct {
 	Client            *http.Client
 	Args              []string
 	Env               []string
+	EnvFunc           func() TranscriptionLaunch
 	PIDAlive          func(pid int) bool
 	PIDRunsEngine     func(pid int, enginePath string) bool
 	OnState           func(EngineState)
@@ -122,6 +124,7 @@ func engineConfigFrom(root, executable, goos string, getenv func(string) string)
 		EnginePath: getenv(EnginePathEnv),
 		UIDir:      getenv(EditorUIDirEnv),
 		Root:       root,
+		EnvFunc:    defaultTranscriptionEnv,
 	}
 	if executable == "" {
 		return cfg
@@ -264,11 +267,36 @@ func (e *Engine) Start(ctx context.Context) error {
 	return e.spawn(ctx)
 }
 
+func withoutTranscriptionEnv(env []string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "REELBOLT_TRANSCRIPTION_") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
+}
+
 func (e *Engine) spawn(ctx context.Context) error {
 	args := []string{"serve", "--root", e.cfg.Root, "--ui", e.cfg.UIDir, "--port", "0"}
 	args = append(args, e.cfg.Args...)
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), e.cfg.EnginePath, args...)
-	cmd.Env = append(os.Environ(), e.cfg.Env...)
+	cmd.Env = append(withoutTranscriptionEnv(os.Environ()), e.cfg.Env...)
+	var key string
+	if e.cfg.EnvFunc != nil {
+		launch := e.cfg.EnvFunc()
+		cmd.Env = append(cmd.Env, launch.Env...)
+		key = launch.Key
+	}
+	var stdin io.WriteCloser
+	if key != "" {
+		pipe, err := cmd.StdinPipe()
+		if err != nil {
+			return e.fail(engineErr(CodeEngineStartFailed, err.Error()))
+		}
+		stdin = pipe
+	}
 	stdout, w, err := os.Pipe()
 	if err != nil {
 		return e.fail(engineErr(CodeEngineStartFailed, err.Error()))
@@ -280,6 +308,10 @@ func (e *Engine) spawn(ctx context.Context) error {
 		return e.fail(engineErr(CodeEngineStartFailed, err.Error()))
 	}
 	w.Close()
+	if stdin != nil {
+		_, _ = io.WriteString(stdin, key+"\n")
+		_ = stdin.Close()
+	}
 	done := make(chan struct{})
 	e.mu.Lock()
 	e.cmd = cmd

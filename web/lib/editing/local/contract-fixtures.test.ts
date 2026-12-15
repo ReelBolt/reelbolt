@@ -10,7 +10,7 @@ import { ANALYSIS_KINDS } from '../api/media-analysis';
 import { DERIVATIVE_KINDS, MEDIA_CATEGORIES, MEDIA_KINDS } from '../media/types';
 import { isEditTimelineSeedWarning } from '../sync/api';
 import type { EditTimeline } from '../types';
-import { fetchLocalCapabilities, LOCAL_CAPABILITIES_UNAVAILABLE, parseLocalCapabilities, type CapabilityId } from './capabilities';
+import { fetchLocalCapabilities, LOCAL_CAPABILITIES_UNAVAILABLE, parseLocalCapabilities, TRANSCRIPTION_KEY_UNAVAILABLE_REASON, type CapabilityId } from './capabilities';
 import { createContractStub, FIXTURE_DIR, parseRange, TOKEN_COOKIE } from '../../../scripts/local-contract-stub.mjs';
 
 const SCHEMA_PATH = fileURLToPath(new URL('../../../../inference/src/ReelBolt.Engine.Core/Editing/EditTimeline.schema.json', import.meta.url));
@@ -23,6 +23,7 @@ const ALL_CAPABILITY_IDS: Record<CapabilityId, true> = {
   objects: true,
   anchors: true,
   'hub-links': true,
+  transcription: true,
 };
 
 const load = (name: string): unknown => JSON.parse(readFileSync(path.join(FIXTURE_DIR, `${name}.json`), 'utf8'));
@@ -93,6 +94,11 @@ const validators: Record<string, () => void> = {
     const parsed = parseLocalCapabilities(load('capabilities.unavailable'));
     expect(Object.keys(parsed.features).sort()).toEqual(Object.keys(ALL_CAPABILITY_IDS).sort());
     expect(Object.values(parsed.features).every((feature) => !feature.available && typeof feature.reason === 'string')).toBe(true);
+    expect(parsed.features.transcription.reason).toBe('Add a transcription key in the ReelBolt app: Settings > AI keys.');
+  },
+  'capabilities.transcription-key-unavailable': () => {
+    const parsed = parseLocalCapabilities(load('capabilities.transcription-key-unavailable'));
+    expect(parsed.features.transcription).toEqual({ available: false, reason: TRANSCRIPTION_KEY_UNAVAILABLE_REASON });
   },
   'capabilities.malformed': () => {
     expect(() => parseLocalCapabilities(load('capabilities.malformed'))).toThrow(LOCAL_CAPABILITIES_UNAVAILABLE);
@@ -162,6 +168,17 @@ const validators: Record<string, () => void> = {
   },
   'media-derivatives': () => list(load('media-derivatives')),
   'media-filmstrip': () => list(record(record(load('media-filmstrip')).filmstrip).densities),
+  transcription: () => {
+    const status = record(load('transcription'));
+    expect(typeof status.configured).toBe('boolean');
+    text(status.providerHost, 'providerHost');
+    text(status.model, 'model');
+    expect(typeof status.consent).toBe('boolean');
+    expect(status.consentedAt).toBeNull();
+    expect(status.consentedHost === null || typeof status.consentedHost === 'string').toBe(true);
+    expect('consentedHost' in status).toBe(true);
+    expect(typeof status.keyUnavailable).toBe('boolean');
+  },
   'media-analysis': () => {
     const status = record(load('media-analysis'));
     text(status.mediaRef, 'mediaRef');

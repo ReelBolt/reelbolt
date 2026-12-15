@@ -142,6 +142,31 @@ func Handler(app *App) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, app.CheckLocalModel(r.Context()))
 	})
+	mux.HandleFunc("/ai-keys", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, http.StatusOK, app.AIKeys())
+		case http.MethodPost:
+			var p AIKeysPatch
+			body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+			if err != nil || json.Unmarshal(body, &p) != nil {
+				writeJSON(w, http.StatusOK, AIKeysResult{Message: "Those settings couldn't be read. Check the values and try again.", Doc: app.AIKeys()})
+				return
+			}
+			writeJSON(w, http.StatusOK, app.SaveAIKeys(p))
+		case http.MethodDelete:
+			writeJSON(w, http.StatusOK, app.RemoveAIKey())
+		default:
+			methodNotAllowed(w, http.MethodGet, http.MethodPost, http.MethodDelete)
+		}
+	})
+	mux.HandleFunc("/ai-keys/test", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, http.MethodPost)
+			return
+		}
+		writeJSON(w, http.StatusOK, app.TestAIKeys(r.Context()))
+	})
 	mux.HandleFunc("/pairing", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:

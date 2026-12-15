@@ -18,6 +18,7 @@ public static class AnalysisSummaries
         FootageKinds.Motion => Motion(Read<AnalysisMotionResult>(json)),
         FootageKinds.Events => Events(Read<AnalysisEventsResult>(json)),
         FootageKinds.Beats => Beats(Read<AnalysisBeatsResult>(json)),
+        FootageKinds.Transcript => Transcript(Read<AnalysisTranscriptResult>(json)),
         _ => null,
     };
 
@@ -61,6 +62,19 @@ public static class AnalysisSummaries
         }
 
         return summary;
+    }
+
+    private static JsonObject Transcript(AnalysisTranscriptResult result)
+    {
+        var estimated = result.Words.Count(w => w.Estimated);
+        return new JsonObject
+        {
+            ["wordCount"] = result.Words.Count,
+            ["estimatedWordCount"] = estimated,
+            ["measuredWordCount"] = result.Words.Count - estimated,
+            ["gapCount"] = result.Gaps?.Count,
+            ["language"] = result.Language,
+        };
     }
 
     private static JsonObject Beats(AnalysisBeatsResult result) => new()

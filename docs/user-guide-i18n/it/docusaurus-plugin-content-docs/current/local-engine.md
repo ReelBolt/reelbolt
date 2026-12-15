@@ -2,7 +2,7 @@
 title: Esegui ReelBolt sulla tua macchina
 sidebar_position: 12.5
 description: Installa e collega un runner desktop, installa la riga di comando e il motore locale, avvia il motore, scegli un target locale, esegui il lavoro sulla tua macchina, trova i file e scopri cosa non è disponibile in locale.
-i18n_source_sha: d66e6630c59a620ee67830d92cc33a7b6cb7e7ad
+i18n_source_sha: 333b096ba034b82fb1fe18b0a38ce7e9a1126032
 ---
 
 # Esegui ReelBolt sulla tua macchina {#run-reelbolt-on-your-own-machine}
@@ -220,7 +220,8 @@ Il motore locale serve solo una parte dell'API ospitata. Tutto ciò che sta fuor
 | Progetti, file indicizzati, contenuto dei file | Sì |
 | Analisi del girato: inquadrature, silenzio, movimento, eventi, battiti | Sì, senza provider e offline |
 | Copie leggere per l'editor: video di anteprima, forma d'onda, striscia di fotogrammi | Sì, create una alla volta a bassa priorità con l'`ffmpeg` del motore |
-| Trascrizioni, tempi delle parole, descrizioni delle immagini | No: servono un provider di modelli e rispondono `not_available_locally` (l'editor riporta la trascrizione come non applicabile) |
+| Trascrizioni e tempi delle parole | Sì, con la tua chiave di trascrizione, consentita per progetto: [Trascrivi con la tua chiave](local-editor.md#transcribe-with-your-own-key). Senza chiave l'editor dice dove aggiungerla |
+| Descrizioni delle immagini | No: servono un provider di modelli e rispondono `not_available_locally` |
 | Timeline: crea, leggi, modifica, cronologia, versioni, set di modifiche | Sì |
 | Render di una timeline salvata | Sì, sulla macchina |
 | Link di download di un render | No: scarica il file di output stesso |

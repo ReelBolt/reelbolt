@@ -1,0 +1,30 @@
+{
+  "engine": "reelbolt-engine/0.1.0",
+  "features": {
+    "ai-helpers": {
+      "available": true
+    },
+    "billing": {
+      "available": true
+    },
+    "avatars": {
+      "available": true
+    },
+    "object-effects": {
+      "available": true
+    },
+    "objects": {
+      "available": true
+    },
+    "anchors": {
+      "available": true
+    },
+    "hub-links": {
+      "available": true
+    },
+    "transcription": {
+      "available": false,
+      "reason": "The ReelBolt app could not read your saved key from the computer's credential store. Open Settings > AI keys and enter it again."
+    }
+  }
+}
