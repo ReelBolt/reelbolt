@@ -28,6 +28,10 @@
     "hub-links": {
       "available": false,
       "reason": "Needs ReelBolt cloud or your own keys"
+    },
+    "transcription": {
+      "available": false,
+      "reason": "Add a transcription key in the ReelBolt app: Settings > AI keys."
     }
   }
 }

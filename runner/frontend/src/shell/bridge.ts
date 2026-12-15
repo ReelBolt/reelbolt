@@ -1,4 +1,6 @@
 import { EMPTY_LOCAL_MODEL } from "./localmodel";
+import { EMPTY_AI_KEYS } from "./aikeys";
+import type { AIKeysDoc, AIKeysPatch, AIKeysResult } from "./aikeys";
 import type { LocalModelPatch, LocalModelResult, LocalModelDoc } from "./localmodel";
 import type {
   ActionResult, FoldersView, MenuItem, PairingView, SettingsPatch, TelemetryPreview, View,
@@ -44,6 +46,10 @@ export interface Bridge {
   localModelDetect(): Promise<LocalModelResult>;
   localModelSave(patch: LocalModelPatch): Promise<LocalModelResult>;
   localModelCheck(): Promise<LocalModelResult>;
+  aiKeys(): Promise<AIKeysDoc>;
+  aiKeysSave(patch: AIKeysPatch): Promise<AIKeysResult>;
+  aiKeysTest(): Promise<AIKeysResult>;
+  aiKeysRemove(): Promise<AIKeysResult>;
 }
 
 export interface SaveResult {
@@ -84,6 +90,10 @@ export const httpBridge: Bridge = {
   localModelSave: (patch) =>
     call<LocalModelResult>("/api/local-model", { method: "POST", body: JSON.stringify(patch) }),
   localModelCheck: () => call<LocalModelResult>("/api/local-model/check", { method: "POST" }),
+  aiKeys: () => call<AIKeysDoc>("/api/ai-keys"),
+  aiKeysSave: (patch) => call<AIKeysResult>("/api/ai-keys", { method: "POST", body: JSON.stringify(patch) }),
+  aiKeysTest: () => call<AIKeysResult>("/api/ai-keys/test", { method: "POST" }),
+  aiKeysRemove: () => call<AIKeysResult>("/api/ai-keys", { method: "DELETE" }),
 };
 
 // demoBridge renders the screens from a fixed document.
@@ -127,6 +137,10 @@ export function demoBridge(view: View, folders?: FoldersView): Bridge {
     localModelDetect: async () => ({ ok: true, message: "Preview only.", doc: EMPTY_LOCAL_MODEL, servers: [] }),
     localModelSave: async () => ({ ok: true, message: "Preview only: nothing was saved.", doc: EMPTY_LOCAL_MODEL }),
     localModelCheck: async () => ({ ok: true, message: "Preview only.", doc: EMPTY_LOCAL_MODEL }),
+    aiKeys: async () => EMPTY_AI_KEYS,
+    aiKeysSave: async () => ({ ok: true, message: "Preview only: nothing was saved.", doc: EMPTY_AI_KEYS }),
+    aiKeysTest: async () => ({ ok: true, message: "Preview only.", doc: EMPTY_AI_KEYS }),
+    aiKeysRemove: async () => ({ ok: true, message: "Preview only.", doc: EMPTY_AI_KEYS }),
   };
 }
 

@@ -163,14 +163,14 @@ public sealed class EditorAnalysisServeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_transcript_is_refused_with_a_named_code_and_a_plain_message()
+    public async Task Without_a_provider_the_transcript_is_refused_with_a_named_code_and_a_plain_message()
     {
         var response = await _cookie.SendAsync(Write(HttpMethod.Post, $"{Project}/media/file:{_clip}/analysis", "{\"kinds\":[\"transcript\"]}"));
 
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
         var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsObject();
-        body["code"]!.GetValue<string>().Should().Be("not_available_locally");
-        body["message"]!.GetValue<string>().Should().Contain("not available on the local engine");
+        body["code"]!.GetValue<string>().Should().Be("transcription_not_configured");
+        body["message"]!.GetValue<string>().Should().Be("Add a transcription key in the ReelBolt app: Settings > AI keys.");
     }
 
     [Theory]
@@ -221,7 +221,7 @@ public sealed class EditorAnalysisServeTests : IAsyncLifetime
         transcript.StatusCode.Should().Be(HttpStatusCode.OK);
         var transcriptBody = JsonNode.Parse(await transcript.Content.ReadAsStringAsync())!.AsObject();
         transcriptBody["affordable"]!.GetValue<bool>().Should().BeFalse();
-        transcriptBody["unavailableReason"]!.GetValue<string>().Should().Contain("not available on the local engine");
+        transcriptBody["unavailableReason"]!.GetValue<string>().Should().Be("Add a transcription key in the ReelBolt app: Settings > AI keys.");
     }
 
     [Fact]

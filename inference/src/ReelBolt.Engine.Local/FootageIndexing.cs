@@ -12,6 +12,7 @@ public static class FootageKinds
     public const string Motion = "motion";
     public const string Events = "events";
     public const string Beats = "beats";
+    public const string Transcript = "transcript";
 }
 
 /// <summary>Stable error codes stored on analysis rows that carry no result.</summary>
@@ -23,6 +24,7 @@ public static class FootageErrorCodes
     public const string OutputTooLarge = "PASS_OUTPUT_TOO_LARGE";
     public const string OutputInvalid = "PASS_OUTPUT_INVALID";
     public const string ScratchUnavailable = "SCRATCH_UNAVAILABLE";
+    public const string TranscriptionNotConfigured = "TRANSCRIPTION_NOT_CONFIGURED";
 }
 
 /// <summary>Kind and version of the row that records a file whose probe could not be used.</summary>
@@ -35,7 +37,7 @@ public static class FootageProbeRow
 /// <summary>Result of one pass on one file; <see cref="Json"/> is null when <see cref="ErrorCode"/> is set.</summary>
 public sealed record FootagePassOutcome(string Kind, string Version, string? Json, string? ErrorCode);
 
-/// <summary>Seam over the provider-free analysis passes (silence, shots, motion, events, beats).</summary>
+/// <summary>Seam over the analysis passes: silence, shots, motion, events and beats, and the transcript when a transcription provider is configured.</summary>
 public interface IFootagePasses
 {
     string VersionOf(string kind);
@@ -55,13 +57,16 @@ public sealed class FootageIndexer
     private readonly IClock _clock;
     private readonly Action<string>? _log;
     private readonly Action? _idle;
+    private readonly TranscriptionAccess? _transcription;
     private readonly SemaphoreSlim _wake = new(0, int.MaxValue);
     private readonly ConcurrentQueue<Guid> _priority = new();
     private readonly ConcurrentDictionary<Guid, byte> _requested = new();
+    private readonly ConcurrentDictionary<Guid, byte> _transcriptRequested = new();
 
-    public FootageIndexer(LocalStore store, IFootagePasses passes, IClock? clock = null, Action<string>? log = null, Action? idle = null)
+    public FootageIndexer(LocalStore store, IFootagePasses passes, IClock? clock = null, Action<string>? log = null, Action? idle = null, TranscriptionAccess? transcription = null)
     {
         _idle = idle;
+        _transcription = transcription;
         _store = store;
         _passes = passes;
         _clock = clock ?? new SystemClock();
@@ -72,9 +77,14 @@ public sealed class FootageIndexer
 
     public bool IsRequested(Guid fileId) => _requested.ContainsKey(fileId);
 
-    public void Prioritise(Guid fileId)
+    public void Prioritise(Guid fileId, bool transcript = false)
     {
         _requested[fileId] = 0;
+        if (transcript)
+        {
+            _transcriptRequested[fileId] = 0;
+        }
+
         _priority.Enqueue(fileId);
         Wake();
     }
@@ -112,13 +122,14 @@ public sealed class FootageIndexer
         var projects = _store.ListProjects();
         while (_priority.TryDequeue(out var fileId))
         {
+            var transcript = _transcriptRequested.TryRemove(fileId, out _);
             try
             {
                 foreach (var project in projects)
                 {
                     if (_store.ListFiles(project.Id).FirstOrDefault(f => f.Id == fileId) is { } urgent)
                     {
-                        ran += await ProcessFileSafelyAsync(project, urgent, cancellationToken).ConfigureAwait(false);
+                        ran += await ProcessFileSafelyAsync(project, urgent, transcript, cancellationToken).ConfigureAwait(false);
                     }
                 }
             }
@@ -132,18 +143,18 @@ public sealed class FootageIndexer
         {
             foreach (var file in _store.ListFiles(project.Id))
             {
-                ran += await ProcessFileSafelyAsync(project, file, cancellationToken).ConfigureAwait(false);
+                ran += await ProcessFileSafelyAsync(project, file, false, cancellationToken).ConfigureAwait(false);
             }
         }
 
         return ran;
     }
 
-    private async Task<int> ProcessFileSafelyAsync(ProjectRecord project, FileRecord file, CancellationToken cancellationToken)
+    private async Task<int> ProcessFileSafelyAsync(ProjectRecord project, FileRecord file, bool transcript, CancellationToken cancellationToken)
     {
         try
         {
-            return await ProcessFileAsync(project, file, cancellationToken).ConfigureAwait(false);
+            return await ProcessFileAsync(project, file, transcript, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -152,7 +163,7 @@ public sealed class FootageIndexer
         }
     }
 
-    private async Task<int> ProcessFileAsync(ProjectRecord project, FileRecord file, CancellationToken cancellationToken)
+    private async Task<int> ProcessFileAsync(ProjectRecord project, FileRecord file, bool transcript, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (file.State is FileStates.ProbeUnavailable or FileStates.ProbeFailed)
@@ -174,6 +185,11 @@ public sealed class FootageIndexer
         {
             RecordUnreadableProbe(file);
             return 0;
+        }
+
+        if (transcript && expected.Contains(FootageKinds.Silence) && _transcription is not null && _transcription.Refusal(project.Id) is null)
+        {
+            expected = [.. expected, FootageKinds.Transcript];
         }
 
         for (var attempt = 0; attempt < 2; attempt++)

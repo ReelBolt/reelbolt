@@ -589,7 +589,16 @@
       "tempoSlow": "slow",
       "tempoMedium": "medium",
       "tempoFast": "fast",
-      "tempoVeryFast": "very fast"
+      "tempoVeryFast": "very fast",
+      "transcriptionNotConfigured": "Add a transcription key in the ReelBolt app: Settings > AI keys.",
+      "transcriptionConsentTitle": "Send this video's audio to be transcribed?",
+      "transcriptionConsentBody": "Transcribing sends the audio of this project's videos from your PC to {host}. It does not leave your PC for anywhere else.",
+      "transcriptionConsentCost": "No ReelBolt credits are used. You pay your transcription provider directly, with your own key.",
+      "transcriptionConsentCheck": "I allow sending the audio of this project's videos to {host}",
+      "transcriptionConsentConfirm": "Allow and transcribe",
+      "transcriptionConsentRequired": "Transcribing sends this project's audio to your transcription provider. Allow it for this project first.",
+      "transcriptionWithdraw": "Stop allowing transcription for this project",
+      "transcriptionKeyUnavailable": "The ReelBolt app could not read your saved key from the computer's credential store. Open Settings > AI keys and enter it again."
     },
     "sequenceEditorModal": {
       "compoundClip": "Compound clip",

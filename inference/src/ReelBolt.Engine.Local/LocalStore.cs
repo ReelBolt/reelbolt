@@ -204,6 +204,13 @@ public sealed class LocalStore
         CREATE INDEX ix_timeline_tool_change_sets_open ON timeline_tool_change_sets(timeline_id, user_id, agent, status, created_at);
         CREATE INDEX ix_timeline_tool_change_sets_window ON timeline_tool_change_sets(user_id, project_id, agent, updated_at);
         """,
+        """
+        CREATE TABLE transcription_consents (
+            project_id TEXT NOT NULL PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+            consented_at TEXT NOT NULL
+        );
+        """,
+        "ALTER TABLE transcription_consents ADD COLUMN provider_host TEXT NULL;",
     ];
 
     private readonly string _connectionString;

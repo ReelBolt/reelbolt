@@ -22,6 +22,10 @@ import {
   type AnalysisKind,
 } from '@/lib/editing/api/media-analysis';
 import { useT } from '@/i18n';
+import { useCapability, useCapabilityState } from '@/lib/editing/local/context';
+import { fetchTranscriptionStatus, grantTranscriptionConsent, revokeTranscriptionConsent, type TranscriptionStatus } from '@/lib/editing/local/transcription';
+import { TranscriptionConsentDialog } from './TranscriptionConsentDialog';
+import { ApiError } from '@/lib/api/client';
 import { useJobFor } from '@/lib/activity/ActivityProvider';
 import type { ActivityJobState } from '@/lib/activity/types';
 import { JobCost } from '@/components/activity/JobCost';
@@ -54,7 +58,37 @@ export function describeEstimate(estimate: AnalysisEstimate): string {
   return `The transcript costs about ${credits} credit${credits === 1 ? '' : 's'}${seconds}.${balance}`;
 }
 
-function FileRow({ projectId, fileId, name, readOnly, touch, focused }: { projectId: string; fileId: string; name: string; readOnly: boolean; touch: boolean; focused: boolean }) {
+interface TranscriptionConsent {
+  consented: boolean;
+  setConsented: (value: boolean) => void;
+  keyUnreadable: boolean;
+}
+
+function useTranscriptionConsent(projectId: string): TranscriptionConsent {
+  const isLocal = useCapabilityState().state !== null;
+  const capability = useCapability('transcription');
+  const known = isLocal && (capability.status === 'available' || capability.status === 'unavailable');
+  const [consented, setConsented] = useState(false);
+  const [keyUnreadable, setKeyUnreadable] = useState(false);
+  useEffect(() => {
+    if (!known) return;
+    let cancelled = false;
+    fetchTranscriptionStatus(projectId).then(
+      (local) => {
+        if (cancelled) return;
+        setConsented(local.consent);
+        setKeyUnreadable(local.keyUnavailable === true);
+      },
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [known, projectId]);
+  return { consented, setConsented, keyUnreadable };
+}
+
+function FileRow({ projectId, fileId, name, readOnly, touch, focused, setConsented, keyUnreadable }: { projectId: string; fileId: string; name: string; readOnly: boolean; touch: boolean; focused: boolean; setConsented: (value: boolean) => void; keyUnreadable: boolean }) {
   const t = useT('editor.panels.analysePanel');
   const { data: status, mutate, error } = useMediaAnalysisStatus(projectId, fileId);
   const transcriptJob = useJobFor((j) => j.origin === 'server' && j.type === 'mediaAnalysis' && j.state !== 'done' && j.state !== 'failed' && j.state !== 'cancelled' && j.subject.mediaRef === fileMediaRef(fileId) && j.subject.analysisKind === 'transcript');
@@ -62,6 +96,18 @@ function FileRow({ projectId, fileId, name, readOnly, touch, focused }: { projec
   const [message, setMessage] = useState<string | null>(null);
   const [estimate, setEstimate] = useState<AnalysisEstimate | null>(null);
   const working = isWorking(status);
+  const isLocal = useCapabilityState().state !== null;
+  const transcription = useCapability('transcription');
+  const transcriptionBlocked = isLocal && transcription.status !== 'available';
+  const transcriptionMissing = isLocal && transcription.status === 'unavailable';
+  const errorText = (e: unknown): string => {
+    if (e instanceof ApiError && e.code === 'transcription_not_configured') return t('transcriptionNotConfigured');
+    if (e instanceof ApiError && e.code === 'transcription_key_unavailable') return t('transcriptionKeyUnavailable');
+    if (e instanceof ApiError && e.code === 'transcription_consent_required') return t('transcriptionConsentRequired');
+    return t.msg(describeAnalysisErrorMsg(e));
+  };
+  const [consentFor, setConsentFor] = useState<TranscriptionStatus | null>(null);
+  const [consentError, setConsentError] = useState<string | null>(null);
   const size = touch ? 'md' : 'compact-xs';
   const style = touch ? { minHeight: TOUCH_TARGET } : undefined;
 
@@ -80,20 +126,57 @@ function FileRow({ projectId, fileId, name, readOnly, touch, focused }: { projec
       setEstimate(null);
       await mutate();
     } catch (e) {
-      setMessage(t.msg(describeAnalysisErrorMsg(e)));
+      setMessage(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const askLocalTranscript = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const local = await fetchTranscriptionStatus(projectId);
+      if (!local.configured) setMessage(t('transcriptionNotConfigured'));
+      else if (!local.consent) {
+        setConsentError(null);
+        setConsentFor(local);
+      } else {
+        setBusy(false);
+        await start(['transcript']);
+      }
+    } catch (e) {
+      setMessage(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmConsent = async () => {
+    setBusy(true);
+    setConsentError(null);
+    try {
+      await grantTranscriptionConsent(projectId);
+      setConsented(true);
+      setConsentFor(null);
+      setBusy(false);
+      await start(['transcript']);
+    } catch (e) {
+      setConsentError(errorText(e));
     } finally {
       setBusy(false);
     }
   };
 
   const askTranscript = async () => {
+    if (isLocal) return askLocalTranscript();
     setBusy(true);
     setMessage(null);
     try {
       const result = await estimateMediaAnalysis(projectId, fileMediaRef(fileId), ['transcript']);
       setEstimate(result);
     } catch (e) {
-      setMessage(t.msg(describeAnalysisErrorMsg(e)));
+      setMessage(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -139,10 +222,16 @@ function FileRow({ projectId, fileId, name, readOnly, touch, focused }: { projec
           <Button size={size} fz="xs" style={style} leftSection={<IconWaveSine size={14} />} disabled={readOnly || busy || working} loading={busy && estimate === null} onClick={() => void start(FREE_KINDS)} data-testid={`analyse-run-${fileId}`}>
             {freeDone ? t('analyseAgain') : t('analyse')}
           </Button>
-          <Button size={size} fz="xs" style={style} variant="light" disabled={readOnly || busy || working || transcriptState === 'ready'} onClick={() => void askTranscript()} data-testid={`analyse-transcribe-${fileId}`}>
+          <Button size={size} fz="xs" style={style} variant="light" disabled={readOnly || busy || working || transcriptionBlocked || transcriptState === 'ready'} onClick={() => void askTranscript()} data-testid={`analyse-transcribe-${fileId}`}>
             {transcriptState === 'ready' ? t('transcribed') : t('transcribeSpeech')}
           </Button>
         </Group>
+        {transcriptionMissing && transcriptState !== 'ready' && (
+          <Text size="xs" c="dimmed" role="note" data-testid={`analyse-transcribe-unavailable-${fileId}`}>
+            {keyUnreadable ? t('transcriptionKeyUnavailable') : t('transcriptionNotConfigured')}
+          </Text>
+        )}
+        <TranscriptionConsentDialog opened={consentFor !== null} busy={busy} providerHost={consentFor?.providerHost ?? ''} error={consentError} onCancel={() => setConsentFor(null)} onConfirm={() => void confirmConsent()} />
         {estimate && (
           <Alert color={canConfirm ? 'blue' : 'orange'} p="xs" data-testid={`analyse-estimate-${fileId}`}>
             <Stack gap={6}>
@@ -179,6 +268,21 @@ export function AnalysePanel({ doc, projectId, readOnly, focusFileId = null }: A
   const t = useT('editor.panels.analysePanel');
   const { data: pool } = useMediaPool(projectId);
   const touch = useIsTouchSurface();
+  const { consented, setConsented, keyUnreadable } = useTranscriptionConsent(projectId);
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [withdrawError, setWithdrawError] = useState<string | null>(null);
+  const withdrawConsent = async () => {
+    setWithdrawing(true);
+    setWithdrawError(null);
+    try {
+      await revokeTranscriptionConsent(projectId);
+      setConsented(false);
+    } catch (e) {
+      setWithdrawError(t.msg(describeAnalysisErrorMsg(e)));
+    } finally {
+      setWithdrawing(false);
+    }
+  };
   const ids = documentFileIds(doc);
   const ordered = focusFileId && ids.includes(focusFileId) ? [focusFileId, ...ids.filter((i) => i !== focusFileId)] : ids;
   const nameOf = (id: string): string => (pool ?? []).find((p) => p.mediaRef === fileMediaRef(id))?.fileName ?? t('mediaFile');
@@ -190,10 +294,22 @@ export function AnalysePanel({ doc, projectId, readOnly, focusFileId = null }: A
       <Text size="xs" c="dimmed">
         {t('findTheQuietStretches')}
       </Text>
+      {consented && (
+        <Group gap="xs" wrap="nowrap">
+          <Button size={touch ? 'md' : 'compact-xs'} fz="xs" style={touch ? { minHeight: TOUCH_TARGET } : undefined} variant="subtle" color="gray" disabled={readOnly || withdrawing} loading={withdrawing} onClick={() => void withdrawConsent()} data-testid="analyse-transcribe-withdraw">
+            {t('transcriptionWithdraw')}
+          </Button>
+          {withdrawError && (
+            <Text size="xs" c="red" role="alert" data-testid="analyse-transcribe-withdraw-error">
+              {withdrawError}
+            </Text>
+          )}
+        </Group>
+      )}
       {ordered.length === 0 ? (
         <Text size="xs" c="dimmed" data-testid="analyse-none">{t('putAVideoOr')}</Text>
       ) : (
-        ordered.map((id) => <FileRow key={id} projectId={projectId} fileId={id} name={nameOf(id)} readOnly={readOnly} touch={touch} focused={id === focusFileId} />)
+        ordered.map((id) => <FileRow key={id} projectId={projectId} fileId={id} name={nameOf(id)} readOnly={readOnly} touch={touch} focused={id === focusFileId} setConsented={setConsented} keyUnreadable={keyUnreadable} />)
       )}
     </Stack>
   );

@@ -1,12 +1,14 @@
 package ui
 
 import (
+	"bufio"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/ReelBolt/reelbolt/runner/internal/config"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -40,6 +42,16 @@ func TestMain(m *testing.M) {
 		time.Sleep(time.Minute)
 	case "exit":
 		os.Exit(3)
+	case "env":
+		line := ""
+		if os.Getenv("REELBOLT_TRANSCRIPTION_KEY_STDIN") == "1" {
+			line, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+		}
+		fmt.Printf("{\"url\":\"http://127.0.0.1:1\",\"token\":%q,\"pid\":1}\n", strings.Join([]string{
+			os.Getenv("REELBOLT_TRANSCRIPTION_ENDPOINT"), os.Getenv("REELBOLT_TRANSCRIPTION_MODEL"),
+			os.Getenv("REELBOLT_TRANSCRIPTION_API_KEY"), strings.TrimSpace(line), os.Getenv("REELBOLT_TRANSCRIPTION_KEY_UNAVAILABLE"),
+		}, "|"))
+		time.Sleep(time.Minute)
 	case "args":
 		fmt.Printf("{\"url\":\"http://127.0.0.1:1\",\"token\":%q,\"pid\":1}\n", strings.Join(os.Args[1:], " "))
 		time.Sleep(time.Minute)
@@ -415,5 +427,62 @@ func TestEngineConfigEnvBeatsTheFolderAndMissingStaysEmpty(t *testing.T) {
 	cfg := engineConfigFrom("root", filepath.Join(dir, "x"), "windows", func(k string) string { return env[k] })
 	if cfg.EnginePath != "/custom/engine" || cfg.UIDir != "" {
 		t.Fatalf("got %q %q", cfg.EnginePath, cfg.UIDir)
+	}
+}
+
+func TestEnginePassesTheKeyOnStdinNotInTheEnvironment(t *testing.T) {
+	cfg := fakeEngineConfig(t, "env")
+	cfg.EnvFunc = func() TranscriptionLaunch {
+		return TranscriptionLaunch{
+			Env: []string{
+				"REELBOLT_TRANSCRIPTION_ENDPOINT=https://api.example.com/v1",
+				"REELBOLT_TRANSCRIPTION_MODEL=whisper-1",
+				"REELBOLT_TRANSCRIPTION_KEY_STDIN=1",
+			},
+			Key: "k-1",
+		}
+	}
+	e := NewEngine(cfg)
+	if err := e.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer e.Stop()
+	if tok, _ := e.Token(); tok != "https://api.example.com/v1|whisper-1||k-1|" {
+		t.Fatalf("child saw %q", tok)
+	}
+}
+
+func TestEngineStripsInheritedTranscriptionEnvWhenUnconfigured(t *testing.T) {
+	t.Setenv("REELBOLT_TRANSCRIPTION_API_KEY", "inherited")
+	t.Setenv("REELBOLT_TRANSCRIPTION_ENDPOINT", "https://inherited.example.com")
+	t.Setenv("REELBOLT_TRANSCRIPTION_KEY_UNAVAILABLE", "1")
+	cfg := fakeEngineConfig(t, "env")
+	cfg.EnvFunc = func() TranscriptionLaunch { return TranscriptionLaunch{} }
+	e := NewEngine(cfg)
+	if err := e.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer e.Stop()
+	if tok, _ := e.Token(); tok != "||||" {
+		t.Fatalf("child saw %q", tok)
+	}
+}
+
+func TestEngineStartsWithoutTheKeyWhenTheStoreCannotBeRead(t *testing.T) {
+	cfg := fakeEngineConfig(t, "env")
+	cfg.EnvFunc = func() TranscriptionLaunch {
+		return transcriptionEnv(
+			func() (config.Transcription, error) {
+				return config.Transcription{Endpoint: "https://api.example.com/v1"}, nil
+			},
+			func(string) (string, error) { return "", errors.New("locked") })
+	}
+	e := NewEngine(cfg)
+	if err := e.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer e.Stop()
+	if tok, _ := e.Token(); tok != "||||1" {
+		t.Fatalf("child saw %q", tok)
 	}
 }

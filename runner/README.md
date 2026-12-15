@@ -268,6 +268,19 @@ binary handles the service stop signal the same way it handles SIGTERM. On a
 machine where the service cannot reach the user's keyring, the 0600 key file in
 the table above is used and the fallback is logged.
 
+## AI keys (transcription)
+
+Settings > AI keys lets you use your own transcription provider in the local editor. Three values are stored: the provider address (https to any public host, or http only for localhost, 127.0.0.0/8 or ::1; private and link-local IP addresses are refused), the model (default `whisper-1`, at most 128 characters) and the API key.
+
+- The address and model live in `runner.json` under `transcription`.
+- The API key lives only in the operating system credential store (macOS Keychain, Windows Credential Manager, Linux Secret Service) under the `reelbolt-runner` service. It is never written to `runner.json`, logs, telemetry or any HTTP response; the window shows only whether a key is saved and its last four characters.
+- Remove key deletes it from the credential store. Test sends one authenticated `GET <address>/models` and no audio.
+- When the address and key are both set, the editor engine starts with `REELBOLT_TRANSCRIPTION_ENDPOINT`, `REELBOLT_TRANSCRIPTION_MODEL` and `REELBOLT_TRANSCRIPTION_KEY_STDIN=1` in its environment, and the runner writes the key and a newline to the engine's standard input, then closes it. The key is never in the engine's environment or command line. Any `REELBOLT_TRANSCRIPTION_*` variable the runner itself inherited is removed first, so an unconfigured engine gets none of them.
+- The key is bound to the provider host it was saved for: changing the host removes it and you paste it again, and a key bound to a different host is never sent or passed on.
+- If the credential store cannot return a saved key, the engine still starts, without a key and with `REELBOLT_TRANSCRIPTION_KEY_UNAVAILABLE=1`; Settings > AI keys shows the error.
+- Test connects only to public addresses: the dialer refuses addresses that are private, link-local, carrier-grade NAT or unspecified, including ones a hostname resolves to, and it does not follow redirects. Loopback is allowed. A hostname that resolves to loopback is refused too; only a literal `localhost`, 127.0.0.0/8 or `::1` may be loopback. Addresses that embed an IPv4 address (IPv4-mapped, NAT64, IPv4-compatible, 6to4) are checked as that IPv4 address. The runner is stricter than the engine here: it refuses every IPv4-mapped IPv6 literal as an endpoint, including `[::ffff:127.0.0.1]`.
+- A change applies the next time the engine starts.
+
 ## Tests
 
 ```sh

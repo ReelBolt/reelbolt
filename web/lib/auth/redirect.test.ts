@@ -74,6 +74,16 @@ describe('loginDestination', () => {
     });
   });
 
+  it('honours the public OAuth device and authorize return paths with a full-document navigation', () => {
+    for (const path of [
+      '/api/public/v1/oauth/device?user_code=ABCD-EFGH',
+      '/api/public/v1/oauth/authorize?client_id=reelbolt-cli&state=x',
+    ]) {
+      expect(safeNextRedirect(path)).toBe(path);
+      expect(loginDestination(path)).toEqual({ href: path, fullDocument: true });
+    }
+  });
+
   it('routes a path under the dashboard basePath, with the basePath stripped (the router re-applies it)', () => {
     expect(loginDestination('/app/projects/123/workflows')).toEqual({
       href: '/projects/123/workflows',

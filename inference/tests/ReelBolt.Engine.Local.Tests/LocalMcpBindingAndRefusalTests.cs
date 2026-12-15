@@ -169,7 +169,7 @@ public sealed class LocalMcpBindingAndRefusalTests
     }
 
     [Fact]
-    public async Task Undo_and_transcript_answer_their_local_refusal_codes()
+    public async Task Undo_answers_its_local_refusal_code_and_an_unknown_transcript_media_is_not_found()
     {
         Seeded seeded = Seed();
         try
@@ -192,7 +192,7 @@ public sealed class LocalMcpBindingAndRefusalTests
                 ["toSec"] = JsonSerializer.SerializeToElement(1.0)
             }, CancellationToken.None));
             transcript["ok"]!.GetValue<bool>().Should().BeFalse();
-            transcript["status"]!.GetValue<string>().Should().Be(AnalysisStatus.NotAvailableLocally);
+            transcript["status"]!.GetValue<string>().Should().Be(AnalysisStatus.NotFound);
         }
         finally
         {

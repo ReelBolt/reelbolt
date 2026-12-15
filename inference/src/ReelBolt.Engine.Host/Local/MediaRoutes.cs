@@ -40,6 +40,9 @@ internal static partial class MediaRoutes
         app.MapGet(Base + "/media/{mediaRef}/analysis/{kind}", AnalysisData);
         app.MapPost(Base + "/media/{mediaRef}/analysis", StartAnalysis);
         app.MapPost(Base + "/media/{mediaRef}/analysis/estimate", EstimateAnalysis);
+        app.MapGet(Base + "/local/transcription", TranscriptionStatus);
+        app.MapPut(Base + "/local/transcription-consent", AllowTranscription);
+        app.MapDelete(Base + "/local/transcription-consent", RevokeTranscription);
         app.MapGet(Base + "/media/bins", Empty);
         app.MapGet(Base + "/media/annotations", Empty);
         app.MapGet("/workflows/events", Events);
@@ -160,6 +163,12 @@ internal static partial class MediaRoutes
             return refusal;
         }
 
+        var transcript = parsed.Kinds.Contains(MediaAnalysisStates.TranscriptKind);
+        if (transcript && services.Transcription.Refusal(projectId) is { } transcriptRefusal)
+        {
+            return AnalysisRequests.Refuse(transcriptRefusal);
+        }
+
         if (services.Indexer is null)
         {
             return ApiResults.Flat(StatusCodes.Status409Conflict, ApiResults.NotAvailableLocally, AnalysisRequests.NoAnalysisToolsMessage);
@@ -170,7 +179,7 @@ internal static partial class MediaRoutes
         if (wanted.Count > 0)
         {
             services.Reader.ForgetFailures(file!, wanted);
-            services.Indexer.Prioritise(file!.Id);
+            services.Indexer.Prioritise(file!.Id, wanted.Contains(MediaAnalysisStates.TranscriptKind));
         }
 
         var after = services.Reader.States(file!);
@@ -185,29 +194,70 @@ internal static partial class MediaRoutes
             statusCode: StatusCodes.Status202Accepted);
     }
 
-    private static async Task<IResult> EstimateAnalysis(HttpContext context, LocalStore store, Guid projectId, string mediaRef)
+    private static async Task<IResult> EstimateAnalysis(HttpContext context, LocalStore store, AnalysisServices services, Guid projectId, string mediaRef)
     {
         if (Source(store, projectId, mediaRef, out var file) is { } failure)
         {
             return failure;
         }
 
-        var parsed = await AnalysisRequests.ReadAsync(context, file!, allowTranscript: true).ConfigureAwait(false);
+        var parsed = await AnalysisRequests.ReadAsync(context, file!).ConfigureAwait(false);
         if (parsed.Refusal is { } refusal)
         {
             return refusal;
         }
 
-        var transcript = parsed.Kinds.Contains(MediaAnalysisStates.TranscriptKind);
+        var unavailable = parsed.Kinds.Contains(MediaAnalysisStates.TranscriptKind) ? services.Transcription.Refusal(projectId) : null;
         return Results.Json(new JsonObject
         {
             ["billingEnabled"] = false,
             ["credits"] = null,
             ["seconds"] = null,
             ["balanceCredits"] = null,
-            ["affordable"] = !transcript,
+            ["affordable"] = unavailable is null,
             ["cached"] = false,
-            ["unavailableReason"] = transcript ? AnalysisRequests.TranscriptMessage : null,
+            ["unavailableReason"] = unavailable?.Message,
+        });
+    }
+
+    private static IResult TranscriptionStatus(LocalStore store, AnalysisServices services, Guid projectId) =>
+        FindProject(store, projectId) is null ? ProjectNotFound() : TranscriptionBody(services.Transcription, projectId);
+
+    private static IResult AllowTranscription(LocalStore store, AnalysisServices services, Guid projectId)
+    {
+        if (FindProject(store, projectId) is null)
+        {
+            return ProjectNotFound();
+        }
+
+        return services.Transcription.Allow(projectId, DateTimeOffset.UtcNow) is { } refusal
+            ? AnalysisRequests.Refuse(refusal)
+            : TranscriptionBody(services.Transcription, projectId);
+    }
+
+    private static IResult RevokeTranscription(LocalStore store, AnalysisServices services, Guid projectId)
+    {
+        if (FindProject(store, projectId) is null)
+        {
+            return ProjectNotFound();
+        }
+
+        services.Transcription.Revoke(projectId);
+        return TranscriptionBody(services.Transcription, projectId);
+    }
+
+    private static IResult TranscriptionBody(TranscriptionAccess access, Guid projectId)
+    {
+        var status = access.Status(projectId);
+        return Results.Json(new JsonObject
+        {
+            ["configured"] = status.Configured,
+            ["providerHost"] = status.ProviderHost,
+            ["model"] = status.Model,
+            ["consent"] = status.Consent,
+            ["consentedHost"] = status.ConsentedHost,
+            ["keyUnavailable"] = access.KeyUnavailable,
+            ["consentedAt"] = status.ConsentedAt?.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", CultureInfo.InvariantCulture),
         });
     }
 

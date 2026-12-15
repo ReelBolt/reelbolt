@@ -12,6 +12,7 @@ import type { Bridge, SaveResult } from "../shell/bridge";
 import { DAYS, formatBytes, formatWhen, normalizeDay, scheduleSummary } from "../shell/derive";
 import type { LimitsConfig, Schedule, SettingsPatch, TelemetryPreview, View } from "../shell/types";
 import { LocalModelSection } from "./LocalModel";
+import { AIKeysSection } from "./AIKeys";
 import { Facts, Notice, Page, Row, Section, Surface } from "../ui/kit";
 
 interface Props {
@@ -47,6 +48,7 @@ export function Settings({ view, bridge, act, busy, onSaved }: Props) {
         <a href="#resources">How much to use</a>
         <a href="#storage">Storage</a>
         <a href="#local-model">Local model</a>
+        <a href="#ai-keys">AI keys</a>
         <a href="#general">Startup and updates</a>
         <a href="#privacy">Privacy</a>
       </nav>
@@ -56,6 +58,7 @@ export function Settings({ view, bridge, act, busy, onSaved }: Props) {
       <ResourcesSection view={view} save={save} />
       <StorageSection view={view} act={act} busy={busy} save={save} />
       <LocalModelSection bridge={bridge} paused={view.state === "paused"} />
+      <AIKeysSection bridge={bridge} />
       <GeneralSection view={view} act={act} busy={busy} save={save} />
       <PrivacySection view={view} bridge={bridge} act={act} busy={busy} save={save} />
     </Page>

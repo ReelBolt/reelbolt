@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using ReelBolt.Shared.Data.Models;
+using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.IntegrationEvents;
 using ReelBolt.WorkflowEngine.Services.Video;
 using ReelBolt.WorkflowEngine.Services.Video.Events;
@@ -11,8 +12,8 @@ namespace ReelBolt.Engine.Local.Bridge;
 public sealed record FootageToolPaths(string? Ffmpeg = null, string? Ffprobe = null);
 
 /// <summary>
-/// The provider-free passes of the hosted media analysis, run on a local file. Only silence, shots, motion, events and
-/// beats can be requested; no transcription or vision client is ever constructed.
+/// The passes of the hosted media analysis, run on a local file: silence, shots, motion, events and beats, and the transcript
+/// when a transcription provider was configured. No vision client is ever constructed.
 /// </summary>
 public sealed class MediaAnalysisFootagePasses : IFootagePasses
 {
@@ -23,17 +24,21 @@ public sealed class MediaAnalysisFootagePasses : IFootagePasses
         [FootageKinds.Motion] = "motion-1",
         [FootageKinds.Events] = MediaAnalysisJson.EventsVersion,
         [FootageKinds.Beats] = "beats-1",
+        [FootageKinds.Transcript] = "transcript-1",
     };
 
     private const string FrameGridVersion = "shot-look-1";
+    private const int TranscriptionTimeoutSeconds = 300;
 
     private readonly MediaAnalysisService _service;
     private readonly Lazy<MediaAnalysisService> _frameGridService;
     private readonly string _scratchRoot;
+    private readonly bool _transcribes;
 
-    public MediaAnalysisFootagePasses(FootageToolPaths? tools, string scratchRoot, bool resetScratch = true)
+    public MediaAnalysisFootagePasses(FootageToolPaths? tools, string scratchRoot, bool resetScratch = true, TranscriptionSettings? transcription = null)
     {
-        _service = Compose(tools ?? new FootageToolPaths());
+        _transcribes = transcription is not null;
+        _service = Compose(tools ?? new FootageToolPaths(), transcription: transcription);
         _frameGridService = new Lazy<MediaAnalysisService>(() => Compose(tools ?? new FootageToolPaths(), withFrameGrid: true));
         _scratchRoot = scratchRoot;
         if (resetScratch)
@@ -56,6 +61,11 @@ public sealed class MediaAnalysisFootagePasses : IFootagePasses
 
     private async Task<FootagePassOutcome> RunWithAsync(MediaAnalysisService service, string path, string kind, string version, CancellationToken cancellationToken)
     {
+        if (kind == FootageKinds.Transcript && !_transcribes)
+        {
+            return new FootagePassOutcome(kind, version, null, FootageErrorCodes.TranscriptionNotConfigured);
+        }
+
         using var scratch = ScratchLink.Create(path, _scratchRoot);
         if (scratch is null)
         {
@@ -72,7 +82,7 @@ public sealed class MediaAnalysisFootagePasses : IFootagePasses
         return new FootagePassOutcome(kind, version, null, outcome.NotApplicable ? FootageErrorCodes.NotApplicable : FootageErrorCodes.PassFailed);
     }
 
-    private static MediaAnalysisService Compose(FootageToolPaths tools, bool withFrameGrid = false)
+    private static MediaAnalysisService Compose(FootageToolPaths tools, bool withFrameGrid = false, TranscriptionSettings? transcription = null)
     {
         var editing = new VideoEditingOptions();
         if (!string.IsNullOrWhiteSpace(tools.Ffmpeg))
@@ -97,13 +107,16 @@ public sealed class MediaAnalysisFootagePasses : IFootagePasses
             new FfmpegShotDetector(runner, editing, NullLogger<FfmpegShotDetector>.Instance),
             runner,
             new FfmpegAudioExtractor(runner, editing, NullLogger<FfmpegAudioExtractor>.Instance),
-            NullProviderResolverProxy.Create(),
-            new NullTranscriptionClientFactory(),
+            NullProviderResolverProxy.Create(transcription is null ? null : TranscriptionProvider(transcription)),
+            transcription is null ? new NoTranscriptionClientFactory() : new OwnKeyTranscriptionClientFactory(transcription),
             options,
             NullLogger<MediaAnalysisService>.Instance,
             events,
             withFrameGrid ? new FfmpegFrameGridSampler(runner, editing, NullLogger<FfmpegFrameGridSampler>.Instance) : null);
     }
+
+    private static ResolvedTranscriptionProvider TranscriptionProvider(TranscriptionSettings settings) => new(
+        null, settings.ProviderHost, InferenceProviderKind.OpenAICompatible, settings.Endpoint.AbsoluteUri, settings.Model, settings.ApiKey, TranscriptionTimeoutSeconds);
 }
 
 internal sealed class ScratchLink : IDisposable

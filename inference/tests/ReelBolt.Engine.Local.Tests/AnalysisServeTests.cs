@@ -99,9 +99,9 @@ public sealed class AnalysisServeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Transcript_backed_kinds_are_not_available_locally()
+    public async Task Gaps_are_not_available_locally_and_a_transcript_needs_a_configured_provider()
     {
-        // Given any file
+        // Given any file on an engine started without a transcription provider
         var (projectId, clip, _) = await IdsAsync();
 
         // Then gaps and a transcript request are refused, never an empty success
@@ -110,7 +110,7 @@ public sealed class AnalysisServeTests : IAsyncLifetime
         (await gaps.Content.ReadAsStringAsync()).Should().Contain("not_available_locally");
         var request = await _client.PostAsJsonAsync($"/api/public/v1/projects/{projectId}/media/file:{clip}/analysis", new { kinds = new[] { "transcript" } });
         request.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await request.Content.ReadAsStringAsync()).Should().Contain("not_available_locally");
+        (await request.Content.ReadAsStringAsync()).Should().Contain("transcription_not_configured");
     }
 
     [Fact]

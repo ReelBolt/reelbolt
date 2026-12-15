@@ -50,6 +50,36 @@ public static class ServeCommand
             return 2;
         }
 
+        TranscriptionSettings? transcription;
+        var keyUnavailable = Environment.GetEnvironmentVariable(TranscriptionSettings.KeyUnavailableVariable) == "1";
+        try
+        {
+            string? stdinKey = null;
+            if (Environment.GetEnvironmentVariable(TranscriptionSettings.KeyStdinVariable) == "1")
+            {
+                stdinKey = await TranscriptionKeyInput.ReadFirstLineAsync(Console.OpenStandardInput(), TimeSpan.FromSeconds(10), stop).ConfigureAwait(false)
+                    ?? throw new TranscriptionSettingsException("transcription_key_stdin_missing", "No transcription key arrived on stdin.");
+            }
+
+            var hasKey = stdinKey is not null || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(TranscriptionSettings.ApiKeyVariable));
+            if (keyUnavailable && hasKey)
+            {
+                throw new TranscriptionSettingsException("transcription_config_conflict", "A transcription key was given and also reported unreadable.");
+            }
+
+            transcription = keyUnavailable
+                ? null
+                : TranscriptionSettings.FromEnvironment(name =>
+                    name == TranscriptionSettings.ApiKeyVariable && stdinKey is not null ? stdinKey : Environment.GetEnvironmentVariable(name));
+        }
+        catch (TranscriptionSettingsException ex)
+        {
+            Console.Error.WriteLine($"serve: {ex.Code}: {ex.Message}");
+            return 2;
+        }
+
+        Environment.SetEnvironmentVariable(TranscriptionSettings.ApiKeyVariable, null);
+
         var render = new LocalRenderOptions();
         render.Editing.FfmpegPath = packaged.Ffmpeg ?? render.Editing.FfmpegPath;
         render.Editing.FfprobePath = packaged.Ffprobe ?? render.Editing.FfprobePath;
@@ -58,7 +88,7 @@ public static class ServeCommand
         LocalEngineServer server;
         try
         {
-            server = await LocalEngineServer.StartAsync(root, port, new MediaAnalysisFootageProbe(packaged), stop, null, new MediaAnalysisFootagePasses(packaged, Path.Combine(root, ".reelbolt", "scratch")), null, ui, renderOptions: render).ConfigureAwait(false);
+            server = await LocalEngineServer.StartAsync(root, port, new MediaAnalysisFootageProbe(packaged), stop, null, new MediaAnalysisFootagePasses(packaged, Path.Combine(root, ".reelbolt", "scratch"), transcription: transcription), null, ui, renderOptions: render, transcription: transcription, transcriptionKeyUnavailable: keyUnavailable).ConfigureAwait(false);
         }
         catch (UiDirectoryOverlapsEngineException ex)
         {

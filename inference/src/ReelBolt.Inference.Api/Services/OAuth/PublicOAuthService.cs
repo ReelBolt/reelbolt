@@ -19,7 +19,7 @@ public static class PublicOAuthGrantTypes
     public const int DeviceIntervalSeconds = 5;
     public const int SlowDownIncrementSeconds = 5;
     public const string VerificationPath = "/api/public/v1/oauth/device";
-    public const string SignInPath = "/login";
+    public const string SignInPath = "/app/login";
 }
 
 public sealed record PublicOAuthError(string Code, string Description)

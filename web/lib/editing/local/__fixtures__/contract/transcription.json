@@ -1,0 +1,9 @@
+{
+  "configured": true,
+  "providerHost": "api.openai.com",
+  "model": "whisper-1",
+  "consent": false,
+  "consentedAt": null,
+  "consentedHost": null,
+  "keyUnavailable": false
+}

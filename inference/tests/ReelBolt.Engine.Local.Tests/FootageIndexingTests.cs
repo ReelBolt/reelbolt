@@ -234,7 +234,6 @@ public sealed class FootageIndexingTests : IDisposable
     }
 
     [Theory]
-    [InlineData("transcript")]
     [InlineData("shot_captions")]
     [InlineData("shot_look")]
     public async Task Bridge_refuses_kinds_that_need_a_provider(string kind)
