@@ -196,7 +196,7 @@ async function run() {
     step('the transcript is refused in plain words and never as a missing file');
     const transcript = settled.find((s) => s.kind === 'transcript');
     if (transcript.state !== 'not_applicable') fail('E2E_TRANSCRIPT_STATE', `transcript is ${transcript.state}`);
-    if (!/not available on the local engine/.test(transcript.text)) fail('E2E_TRANSCRIPT_TEXT', transcript.text);
+    if (!/Add a transcription key in the ReelBolt app: Settings > AI keys\./.test(transcript.text)) fail('E2E_TRANSCRIPT_TEXT', transcript.text);
 
     step('beats of the music through Cut to the music');
     await editor.page.getByText('Cut to the music', { exact: true }).first().click();
