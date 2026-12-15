@@ -57,6 +57,7 @@ public sealed class FootageIndexer
     private readonly Action? _idle;
     private readonly SemaphoreSlim _wake = new(0, int.MaxValue);
     private readonly ConcurrentQueue<Guid> _priority = new();
+    private readonly ConcurrentDictionary<Guid, byte> _requested = new();
 
     public FootageIndexer(LocalStore store, IFootagePasses passes, IClock? clock = null, Action<string>? log = null, Action? idle = null)
     {
@@ -69,8 +70,11 @@ public sealed class FootageIndexer
 
     public void Wake() => _wake.Release();
 
+    public bool IsRequested(Guid fileId) => _requested.ContainsKey(fileId);
+
     public void Prioritise(Guid fileId)
     {
+        _requested[fileId] = 0;
         _priority.Enqueue(fileId);
         Wake();
     }
@@ -108,12 +112,19 @@ public sealed class FootageIndexer
         var projects = _store.ListProjects();
         while (_priority.TryDequeue(out var fileId))
         {
-            foreach (var project in projects)
+            try
             {
-                if (_store.ListFiles(project.Id).FirstOrDefault(f => f.Id == fileId) is { } urgent)
+                foreach (var project in projects)
                 {
-                    ran += await ProcessFileSafelyAsync(project, urgent, cancellationToken).ConfigureAwait(false);
+                    if (_store.ListFiles(project.Id).FirstOrDefault(f => f.Id == fileId) is { } urgent)
+                    {
+                        ran += await ProcessFileSafelyAsync(project, urgent, cancellationToken).ConfigureAwait(false);
+                    }
                 }
+            }
+            finally
+            {
+                _requested.TryRemove(fileId, out _);
             }
         }
 

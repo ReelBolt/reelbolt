@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using ReelBolt.Shared.IntegrationEvents;
 
@@ -203,6 +204,9 @@ public static class MediaAnalysisStates
         [FootageKinds.Silence, FootageKinds.Shots, FootageKinds.Motion, TranscriptKind, FootageKinds.Beats, FootageKinds.Events];
 }
 
+/// <summary>One kind's state and, only when it is ready, its stored result JSON.</summary>
+public sealed record StoredAnalysis(MediaKindState State, string? Json);
+
 /// <summary>Reads stored analysis rows into hosted-shaped answers; a port of the hosted reader's pure parts over the local store.</summary>
 public sealed class AnalysisReader
 {
@@ -215,6 +219,9 @@ public sealed class AnalysisReader
 
     /// <summary>True when a background indexer exists to produce the missing kinds; without one nothing is ever queued.</summary>
     public bool IndexerRuns { get; init; }
+
+    /// <summary>True while the indexer has been asked for a file and has not finished with it, so a kind without a row is queued and not idle.</summary>
+    public Func<Guid, bool> IsRequested { get; init; } = static _ => false;
 
     public AnalysisReader(LocalStore store, Func<string, string> versionOf)
     {
@@ -233,6 +240,53 @@ public sealed class AnalysisReader
         }
 
         return states;
+    }
+
+    /// <summary>The state of one kind of a file and, when it is ready, the stored result exactly as the analysis wrote it.</summary>
+    public StoredAnalysis Stored(FileRecord file, string kind)
+    {
+        var state = StateOf(file, kind, FootageIndexer.PlannedKinds(file));
+        if (state.State != MediaAnalysisStates.Ready)
+        {
+            return new StoredAnalysis(state, null);
+        }
+
+        var row = _store.GetAnalysis(file.Sha256, kind, _versionOf(kind));
+        return row is { ErrorCode: null }
+            ? new StoredAnalysis(state, row.Json)
+            : new StoredAnalysis(new MediaKindState(MediaAnalysisStates.None, null, null), null);
+    }
+
+    /// <summary>The state of one kind with its summary when it is ready; a ready result that cannot be read is reported as failed, never as an empty success.</summary>
+    public (MediaKindState State, JsonObject? Summary) StateWithSummary(FileRecord file, string kind)
+    {
+        var stored = Stored(file, kind);
+        if (stored.Json is null)
+        {
+            return (stored.State, null);
+        }
+
+        try
+        {
+            return (stored.State, AnalysisSummaries.Of(kind, stored.Json));
+        }
+        catch (JsonException)
+        {
+            return (new MediaKindState(MediaAnalysisStates.Failed, $"The stored {Label(kind)} result could not be read. Analyse again.", stored.State.UpdatedAt), null);
+        }
+    }
+
+    /// <summary>Forgets the stored failure of each named kind, so the indexer makes it again; kinds that are not failed are left alone.</summary>
+    public void ForgetFailures(FileRecord file, IEnumerable<string> kinds)
+    {
+        foreach (var kind in kinds)
+        {
+            if (StateOf(file, kind, FootageIndexer.PlannedKinds(file)).State == MediaAnalysisStates.Failed
+                && _store.GetAnalysis(file.Sha256, kind, _versionOf(kind)) is { ErrorCode: not null })
+            {
+                _store.DeleteAnalysis(file.Sha256, kind, _versionOf(kind));
+            }
+        }
     }
 
     private MediaKindState StateOf(FileRecord file, string kind, IReadOnlyList<string> planned)
@@ -260,7 +314,7 @@ public sealed class AnalysisReader
         var row = _store.GetAnalysis(file.Sha256, kind, _versionOf(kind));
         if (row is null)
         {
-            return IndexerRuns && file.State is FileStates.New or FileStates.Changed
+            return IndexerRuns && (file.State is FileStates.New or FileStates.Changed || IsRequested(file.Id))
                 ? new MediaKindState(MediaAnalysisStates.Queued, null, null)
                 : new MediaKindState(MediaAnalysisStates.None, null, null);
         }

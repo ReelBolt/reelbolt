@@ -41,6 +41,10 @@ All under `e2e/tests/local-editor/`, with one config, `e2e/playwright.local-edit
 
 The contract stub and its fixtures stay the offline check for the editor's own tests; the acceptance run is the only place the real engine is involved.
 
+## The lighter-copy flow of the release dry-run
+
+`web/local-editor/e2e/derivatives-flow.mjs` runs in the release workflow as `e2e-editor-derivatives`, on every event, against the engine archive and the exported editor the same run built, with `ffmpeg` installed from the same script the analysis flow uses. It makes a 1080p video with sound, a 10-bit HLG video, an MPEG-4 file with PCM sound, a WAV file and a file `ffmpeg` cannot read, puts them on a timeline and checks, in a headless browser against the real engine: the viewer's "Preparing preview" appears and ends within two minutes; every kind of every file ends ready, failed with a `DERIVATIVE_` code or not needed with its code; the unreadable file shows "Preview failed" with its code; the proxies are H.264 `yuv420p` files and the viewer fetched one; play and scrub move the timecode; a reload and an engine restart write no derivative file again; a changed file has its proxy written again; a deleted file has its folder removed and answers `404 not_found`.
+
 ## What the run does not prove
 
 Windows and WebView2, packaged builds, the auto-update path, and the green-frame behaviour on WebKit engines other than Playwright's build. Each needs its own check on that platform.

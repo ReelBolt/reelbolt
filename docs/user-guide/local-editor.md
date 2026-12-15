@@ -88,9 +88,17 @@ The runner and the engine are separate programs. Pairing the runner with a works
 - **Keep folders private.** Use scratch and output folders that only your account can change, never a shared folder. A program that passes `ffmpeg` and `ffprobe` paths to the engine must name `.exe` files in a folder that other ordinary users cannot modify.
 - **Performance is not verified.** Graphics performance and timeline playback have not been tested on real GPU hardware.
 
+## How the editor prepares your footage
+
+When a video is on the timeline, the engine makes a lighter copy of it for playback: a small H.264 preview video, plus the waveform and the filmstrip of the timeline. It makes one at a time, at low priority, with the same `ffmpeg` it renders with. While a copy is being made the viewer says "Preparing preview"; it never says so for ever. Every file ends in one of three states:
+
+- **Ready.** The viewer plays the lighter copy. The copy is reused the next time you open the project, also after the engine restarts, and is made again only when the file changes. A file you delete or replace has its copies removed.
+- **Not needed.** A still image or a sound-only file has no picture to prepare, a video without sound has no waveform, and a very short clip has no filmstrip. The editor says so and plays the original.
+- **Failed.** The viewer says "Preview failed" and names the reason, for example `DERIVATIVE_TOOL_FAILED` when `ffmpeg` cannot read the file, or `DERIVATIVE_TIMEOUT` when making the copy took longer than the engine allows. Use **Try again** in the viewer's list to make the copy again.
+
 ## Where your files live
 
-Your media stays in your project folders under the root, for example `~/ReelBolt/<project-name>/`. The engine never copies or changes it. It keeps its database, handshake and logs in `<root>/.reelbolt/`, and writes finished renders to a project's `renders/` folder. The full list is in [Where your files land](local-engine.md#where-your-files-land).
+Your media stays in your project folders under the root, for example `~/ReelBolt/<project-name>/`. The engine never copies or changes it. It keeps its database, handshake, logs and lighter copies in `<root>/.reelbolt/`, and writes finished renders to a project's `renders/` folder. The full list is in [Where your files land](local-engine.md#where-your-files-land).
 
 ## What stays on your machine and what is sent
 

@@ -2,7 +2,7 @@
 title: Esegui ReelBolt sulla tua macchina
 sidebar_position: 12.5
 description: Installa e collega un runner desktop, installa la riga di comando e il motore locale, avvia il motore, scegli un target locale, esegui il lavoro sulla tua macchina, trova i file e scopri cosa non è disponibile in locale.
-i18n_source_sha: ee9c50798d9daf3b8970ec2cf393b9bb7b97b1e9
+i18n_source_sha: d66e6630c59a620ee67830d92cc33a7b6cb7e7ad
 ---
 
 # Esegui ReelBolt sulla tua macchina {#run-reelbolt-on-your-own-machine}
@@ -203,6 +203,7 @@ L'assistente ospitato e l'endpoint MCP ospitato sono una connessione diversa; ve
 | `<radice>/.reelbolt/engine.json` | L'handshake del motore in esecuzione: indirizzo loopback, token e id del processo. Rimosso a un arresto pulito. |
 | `<radice>/.reelbolt/engine.log` | Il log del motore scritto dalla riga di comando quando avvia il motore. |
 | `<radice>/.reelbolt/scratch/` | Spazio temporaneo per un render; rimosso dopo. |
+| `<radice>/.reelbolt/derivatives/<id-progetto>/<id-file>/` | Le copie leggere che l'editor riproduce e disegna: un piccolo video di anteprima H.264, la forma d'onda e la striscia di fotogrammi di ogni file video o audio. Vengono create su richiesta, riusate finché il file non cambia ed eliminate quando il file cambia o esce dal progetto. |
 | `<radice>/.reelbolt/cache/regions/<id-progetto>/` | La cache dei render. È best effort e non rompe mai un render. |
 | `~/.config/reelbolt/config.toml` | I target della riga di comando (`%APPDATA%\reelbolt\config.toml` su Windows). |
 
@@ -218,6 +219,7 @@ Il motore locale serve solo una parte dell'API ospitata. Tutto ciò che sta fuor
 | --- | --- |
 | Progetti, file indicizzati, contenuto dei file | Sì |
 | Analisi del girato: inquadrature, silenzio, movimento, eventi, battiti | Sì, senza provider e offline |
+| Copie leggere per l'editor: video di anteprima, forma d'onda, striscia di fotogrammi | Sì, create una alla volta a bassa priorità con l'`ffmpeg` del motore |
 | Trascrizioni, tempi delle parole, descrizioni delle immagini | No: servono un provider di modelli e rispondono `not_available_locally` (l'editor riporta la trascrizione come non applicabile) |
 | Timeline: crea, leggi, modifica, cronologia, versioni, set di modifiche | Sì |
 | Render di una timeline salvata | Sì, sulla macchina |

@@ -44,6 +44,26 @@ describe('R03.4 ClipArtStore', () => {
     const cell = store.thumb(clip, 1);
     expect(cell).toMatchObject({ sx: 160, sy: 0, sw: 160, sh: 90 });
   });
+  it('refresh makes a source read its waveform and filmstrip again after they were made', async () => {
+    const l = loaders({ derivatives: vi.fn(async () => []), filmstrip: vi.fn(async () => ({ filmstrip: { densities: [] } })) });
+    const store = new ClipArtStore('p1', l);
+    store.peaks(clip);
+    await flush();
+    await flush();
+    expect(store.peaks(clip)).toBeNull();
+    const seen = vi.fn();
+    store.subscribe(seen);
+
+    (l.derivatives as ReturnType<typeof vi.fn>).mockImplementation(async () => [{ id: 'd1', kind: 'waveformPeaks' as const, mimeType: null, sizeBytes: 16, durationSec: 4, width: null, height: null, contentUrl: '/peaks/d1' }]);
+    store.refresh(mediaRefOf(clip.assetRef)!);
+    store.peaks(clip);
+    await flush();
+    await flush();
+
+    expect(seen).toHaveBeenCalled();
+    expect(l.derivatives).toHaveBeenCalledTimes(2);
+    expect(store.peaks(clip)).not.toBeNull();
+  });
   it('T-023 a source whose length never arrives is "not checked" only once the lookup settled', async () => {
     const store = new ClipArtStore('p1', loaders({ derivatives: async () => [], filmstrip: async () => { throw new Error('none'); } }));
     expect(store.lengthUnchecked(clip)).toBe(false); // still loading

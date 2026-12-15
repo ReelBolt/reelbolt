@@ -285,12 +285,27 @@ Mapped only with `--ui`, cookie only (a bearer is a flat `401`), flat errors. Th
 | `GET projects/{p}/media` | `MediaPoolItem[]` for video, audio and image files; `probe` is the stored probe reduced to its known typed fields, or `null`; `hasAudio` is `true` only when the stored value is the JSON boolean `true`, and is `false` when it is absent, `null` or of any other type |
 | `GET projects/{p}/files` | `[{id, fileName, mimeType, sizeBytes, category}]` |
 | `GET`/`HEAD projects/{p}/files/{id}/media`, `/content`, `/download` | the original bytes with the Range rule below |
-| `GET projects/{p}/media/{ref}/derivatives`, `/filmstrip` | `[]` and `{filmstrip:{densities:[]}}` until derivatives are produced |
-| `POST projects/{p}/media/derivatives/request` | `202 {mediaRef, kinds, requestedBy}`; one row per file and kind in `derivative_requests`, so a repeat starts nothing |
+| `GET projects/{p}/media/{ref}/derivatives`, `/filmstrip` | The ready rows (`id`, `kind`, `mimeType`, `sizeBytes`, `durationSec`, `width`, `height`, `contentUrl`) and the filmstrip index with one density per supported interval, each with its sheets; `[]` and `{filmstrip:{densities:[]}}` while nothing is ready |
+| `GET projects/{p}/media/{ref}/derivatives/state` | `{mediaRef, kinds:{proxy, waveformPeaks, filmstrip}}`, each `{state, code, message, updatedAt}` with `state` one of `idle`, `pending`, `running`, `ready`, `failed`, `not_needed`; a failed or not needed kind carries its named `code` and one sentence |
+| `POST projects/{p}/media/derivatives/request` | `202 {mediaRef, kinds, requestedBy}`; one row per file and kind in `derivative_requests`. The kinds `proxy`, `waveformPeaks` and `filmstrip` are queued when they are idle; a ready, pending, running or not needed kind is left alone, and a failed one is queued again only when `requestedBy` is `preview-retry` (a person pressed Try again). Other kinds are recorded and answer `not_needed` with `NOT_PRODUCED_LOCALLY` |
 | `GET projects/{p}/media/{ref}/analysis` | six kinds with `none, queued, running, ready, failed, not_applicable`; `queued` only while an indexer runs and has not reached the file; transcript is always `not_applicable` |
-| `GET`/`HEAD projects/{p}/media/derivatives/{id}/content` and `/sheet/{n}/content` | `404 not_found` |
+| `GET`/`HEAD projects/{p}/media/derivatives/{id}/content` and `/sheet/{n}/content` | The stored file with the Range rule below (`video/mp4`, `application/octet-stream` for a waveform level, `image/jpeg` for a sheet; a filmstrip row's content is its first sheet); `404 not_found` for an id that is not ready |
 | `GET projects/{p}/media/bins`, `/annotations` | `[]` |
 | `GET /api/v1/workflows/events` | `text/event-stream` with a comment line and a keep-alive comment every 15 seconds; at most 8 open streams (`429 too_many_streams`); ends on engine shutdown |
+
+#### Lighter copies of the editor
+
+`DerivativeScheduler` (in `ReelBolt.Engine.Local`) makes the editor's lighter copies with the shared `MediaDerivativeService` through `MediaDerivativeProducer` (`ReelBolt.Engine.Local.Bridge`), using the engine's own `ffmpeg` and `ffprobe` (the packaged ones when the engine ships them, otherwise `PATH`), at low priority in the media lane, one job at a time:
+
+- `proxy`: a small H.264 file (`+faststart`, a key frame every half second, tone mapped from HLG or PQ when the build can), the copy the viewer plays.
+- `waveformPeaks`: three detail levels of 16-bit peaks, one row each, for sources with an audio stream.
+- `filmstrip`: sprite sheets at 1, 5 and 30 seconds for each interval the clip is long enough for, read from the finished proxy.
+
+The files live in `<root>/.reelbolt/derivatives/<project-id>/<file-id>/` with a `manifest.json` that records the file's SHA-256 and size and the settled state of each kind. A manifest is written only when a state is settled, so a stopped engine leaves nothing "running": the next request makes the copy again. A ready copy is reused after a restart while the file's digest and size are the same; when they change the folder is deleted and the kind is idle again. A file that leaves the project has its folder deleted by a sweep at start and every ten seconds while the engine is idle. A job whose file changes while it runs is discarded and queued again. Stopping the engine cancels the running tool.
+
+States: `idle` (never asked), `pending`, `running`, `ready`, `failed` and `not_needed`. Failure codes: `DERIVATIVE_SOURCE_MISSING`, `DERIVATIVE_SOURCE_UNREADABLE`, `DERIVATIVE_TOOL_NOT_FOUND`, `DERIVATIVE_TOOL_FAILED`, `DERIVATIVE_TIMEOUT`, `DERIVATIVE_NO_OUTPUT`, `PATH_OUTSIDE_PROJECT`, `NOT_REGULAR_FILE` and `PROJECT_FOLDER_REFUSED`. Not needed: `NO_VIDEO_STREAM`, `NO_AUDIO_STREAM`, `STILL_IMAGE`, `NOT_MEDIA`, `SOURCE_TOO_SHORT` and `NOT_PRODUCED_LOCALLY` (`thumbnail`, `waveform`, `keyframeIndex`, `stills` and `stabilizedProxy` are not made locally).
+
+The local editor follows the state route for the sources of the open timeline (`web/lib/editing/local/derivative-state.ts`, wired by the overlay of `usePreviewSources`): it polls every 1.5 seconds until each kind of each source is ready, failed or not needed, shows "Preparing preview" while the proxy is pending or running, the named failure with **Try again** when it failed, and nothing when it is ready or not needed. The release dry-run job `e2e-editor-derivatives` runs `web/local-editor/e2e/derivatives-flow.mjs` against the packaged engine and the exported editor.
 
 Range (one implementation, `MediaRange`, shared with `/api/public/v1/.../files/{id}/content`): `a-b`, `a-` and `-n` answer `206` with `Content-Range`; a start at or past the end, an inverted or malformed spec, two `Range` lines and a list of ranges answer `416` with `Content-Range: bytes */size`; a unit other than `bytes` and any `If-Range` serve the whole file. Files open once with the handle checks (`ResolvedPath`, `RegularFile`, `FolderAnchor`): a path outside the project is `404 path_outside_project`, a FIFO or device `404 not_regular_file`.
 

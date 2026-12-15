@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ReelBolt.Engine.Local;
+using ReelBolt.Engine.Local.Bridge;
 
 namespace ReelBolt.Engine.Host.Local;
 
@@ -102,7 +103,14 @@ public sealed class LocalEngineServer : IAsyncDisposable
         });
         var timelines = new TimelineStore(store);
         var renderJobs = new RenderJobStore(store);
-        var renderer = new LocalTimelineRender(store, timelines, renderOptions ?? new LocalRenderOptions());
+        var localRender = renderOptions ?? new LocalRenderOptions();
+        var renderer = new LocalTimelineRender(store, timelines, localRender);
+        var derivativeWork = Path.Combine(stateDirectory, "derivative-work");
+        var derivatives = new DerivativeScheduler(
+            store,
+            new DerivativeLibrary(Path.Combine(stateDirectory, "derivatives")),
+            localRender.DerivativeProducer ?? new MediaDerivativeProducer(new FootageToolPaths(localRender.Editing.FfmpegPath, localRender.Editing.FfprobePath), derivativeWork),
+            derivativeWork);
         var renderWorker = new LocalRenderWorker(renderJobs, renderer);
         renderJobs.FailStaleRunning(RenderJobStore.InterruptedCode, RenderJobStore.InterruptedMessage, DateTimeOffset.UtcNow);
         builder.Services.AddSingleton(store);
@@ -113,12 +121,14 @@ public sealed class LocalEngineServer : IAsyncDisposable
         builder.Services.AddSingleton(renderWorker);
         builder.Services.AddSingleton(new EditorPreferencesStore(store));
         builder.Services.AddSingleton(new DerivativeRequestStore(store));
+        builder.Services.AddSingleton(derivatives);
+        builder.Services.AddSingleton(provider => provider.GetRequiredService<DerivativeScheduler>().Library);
         builder.Services.AddSingleton(new WorkflowStreams(watch?.StreamClock ?? new SystemClock(), watch?.StreamsOpen));
         builder.Services.AddSingleton(provider => new ChangeSetStore(store, provider.GetRequiredService<TimelineStore>()));
         builder.Services.AddSingleton<IChangeSetStore>(provider => provider.GetRequiredService<ChangeSetStore>());
         Func<string, string> versionOf = passes is null ? (_ => "none") : passes.VersionOf;
         var indexer = passes is null ? null : new FootageIndexer(store, passes, null, line => errorOutput.WriteLine(line), watch?.Idle);
-        builder.Services.AddSingleton(new AnalysisServices(new AnalysisReader(store, versionOf) { IndexerRuns = indexer is not null }, new FootageViews(store, versionOf), indexer));
+        builder.Services.AddSingleton(new AnalysisServices(new AnalysisReader(store, versionOf) { IndexerRuns = indexer is not null, IsRequested = id => indexer?.IsRequested(id) == true }, new FootageViews(store, versionOf), indexer));
         builder.Services.Configure<JsonOptions>(options =>
         {
             options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
@@ -151,6 +161,7 @@ public sealed class LocalEngineServer : IAsyncDisposable
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
         renderWorker.Start();
+        derivatives.Start();
         foreach (var executionId in renderJobs.Queued())
         {
             renderWorker.Enqueue(executionId);
@@ -189,6 +200,7 @@ public sealed class LocalEngineServer : IAsyncDisposable
         {
         }
 
+        await _app.Services.GetRequiredService<DerivativeScheduler>().DisposeAsync().ConfigureAwait(false);
         await _renderWorker.DisposeAsync().ConfigureAwait(false);
         _background.Dispose();
         await _app.StopAsync().ConfigureAwait(false);

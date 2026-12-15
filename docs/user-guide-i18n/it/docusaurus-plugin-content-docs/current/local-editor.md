@@ -2,7 +2,7 @@
 title: Esegui il motore locale, il runner e l'editor locale
 sidebar_position: 12.6
 description: Scarica il motore locale e il runner desktop dalle versioni pubbliche, controllali, avvia il motore, apri l'editor locale e scopri cosa resta sulla tua macchina.
-i18n_source_sha: 407ce64064f54d4038f4411cd9403c1d39f58dce
+i18n_source_sha: 8c1566dfacf5db8fcf989aaaec9c2985e973fe55
 ---
 
 # Esegui il motore locale, il runner e l'editor locale {#run-the-local-engine-the-runner-and-the-local-editor}
@@ -89,9 +89,17 @@ Il runner e il motore sono programmi separati. Collegare il runner a uno spazio 
 - **Tieni private le cartelle.** Usa cartelle temporanee e di output che solo il tuo account può modificare, mai una cartella condivisa. Un programma che passa al motore i percorsi di `ffmpeg` e `ffprobe` deve indicare file `.exe` in una cartella che gli altri utenti ordinari non possono modificare.
 - **Le prestazioni non sono verificate.** Le prestazioni grafiche e la riproduzione della timeline non sono state provate su una GPU reale.
 
+## Come l'editor prepara il tuo girato {#how-the-editor-prepares-your-footage}
+
+Quando un video è sulla timeline, il motore ne crea una copia leggera per la riproduzione: un piccolo video di anteprima H.264, più la forma d'onda e la striscia di fotogrammi della timeline. Ne crea una alla volta, a bassa priorità, con lo stesso `ffmpeg` che usa per i render. Mentre una copia è in preparazione il visore dice "Preparing preview"; non lo dice mai per sempre. Ogni file finisce in uno di tre stati:
+
+- **Pronta.** Il visore riproduce la copia leggera. La copia viene riusata alla prossima apertura del progetto, anche dopo il riavvio del motore, e viene rifatta solo quando il file cambia. Di un file eliminato o sostituito le copie vengono rimosse.
+- **Non serve.** Un'immagine fissa o un file di solo audio non ha immagini da preparare, un video senza audio non ha forma d'onda e una clip molto breve non ha striscia di fotogrammi. L'editor lo dice e riproduce l'originale.
+- **Non riuscita.** Il visore dice "Preview failed" e ne indica il motivo, per esempio `DERIVATIVE_TOOL_FAILED` quando `ffmpeg` non riesce a leggere il file, oppure `DERIVATIVE_TIMEOUT` quando la copia ha richiesto più tempo di quanto il motore consenta. Usa **Try again** nell'elenco del visore per rifare la copia.
+
 ## Dove stanno i tuoi file {#where-your-files-live}
 
-I tuoi media restano nelle cartelle dei progetti sotto la radice, per esempio `~/ReelBolt/<nome-progetto>/`. Il motore non li copia e non li modifica. Tiene database, handshake e log in `<radice>/.reelbolt/` e scrive i render finiti nella cartella `renders/` del progetto. L'elenco completo è in [Dove finiscono i tuoi file](local-engine.md#where-your-files-land).
+I tuoi media restano nelle cartelle dei progetti sotto la radice, per esempio `~/ReelBolt/<nome-progetto>/`. Il motore non li copia e non li modifica. Tiene database, handshake, log e copie leggere in `<radice>/.reelbolt/` e scrive i render finiti nella cartella `renders/` del progetto. L'elenco completo è in [Dove finiscono i tuoi file](local-engine.md#where-your-files-land).
 
 ## Cosa resta sulla tua macchina e cosa viene inviato {#what-stays-on-your-machine-and-what-is-sent}
 
