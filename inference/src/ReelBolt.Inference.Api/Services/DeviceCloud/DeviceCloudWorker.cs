@@ -14,7 +14,11 @@ public sealed class DeviceCloudWorker(
     IOptions<DeviceCloudOptions> options,
     ILogger<DeviceCloudWorker> logger) : BackgroundService
 {
+    private static readonly TimeSpan StagedSweepEvery = TimeSpan.FromMinutes(1);
+
     private readonly ConcurrentDictionary<Guid, byte> _inFlight = new();
+    private DateTime _nextStagedSweep = DateTime.MinValue;
+    private DateTime? _stagedCursor;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -84,6 +88,28 @@ public sealed class DeviceCloudWorker(
         }
 
         await Task.WhenAll(running);
+        await SweepStagedSourcesAsync(ct);
+    }
+
+    private async Task SweepStagedSourcesAsync(CancellationToken ct)
+    {
+        DateTime now = DateTime.UtcNow;
+        if (now < _nextStagedSweep) return;
+        _nextStagedSweep = now + StagedSweepEvery;
+        try
+        {
+            using IServiceScope scope = scopes.CreateScope();
+            using (scope.ServiceProvider.GetService<ITenantContext>().System())
+            {
+                StagedSourcePage page = await scope.ServiceProvider.GetRequiredService<DeviceCloudJobProcessor>()
+                    .SweepStagedSourcesAsync(_stagedCursor, ct);
+                _stagedCursor = page.NextCursor;
+            }
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "The staged source sweep of device cloud failed; jobs are unaffected and it retries later");
+        }
     }
 
     private async Task RunOneAsync(Guid jobId, Guid organizationId, CancellationToken ct)

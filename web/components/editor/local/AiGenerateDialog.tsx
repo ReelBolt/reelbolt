@@ -18,6 +18,7 @@ import {
   type AiEstimate,
   type AiJob,
   type AiParams,
+  type ImageMode,
   type AiStatus,
 } from '@/lib/editing/local/ai';
 import { AiConsentDialog } from './AiConsentDialog';
@@ -25,12 +26,15 @@ import { AiConsentDialog } from './AiConsentDialog';
 const POLL_MS = 1500;
 const RESOLUTIONS = ['720p', '1080p'] as const;
 const ASPECT_RATIOS = ['16:9', '9:16', '1:1'] as const;
+const IMAGE_ASPECT_RATIOS = ['1:1', '16:9', '9:16', '4:3', '3:4'] as const;
 
 type Phase = 'form' | 'estimating' | 'estimated' | 'starting' | 'running' | 'succeeded' | 'failed';
 
 export interface AiGenerateDialogProps {
   projectId: string;
   capability: AiCapabilityKind;
+  imageMode?: ImageMode;
+  sourceFileId?: string;
   opened: boolean;
   onClose: () => void;
   onCreated: () => void;
@@ -38,6 +42,12 @@ export interface AiGenerateDialogProps {
 
 export function AiGenerateDialog(props: AiGenerateDialogProps) {
   return props.opened ? <OpenDialog {...props} /> : null;
+}
+
+function sourceTooLargeText(t: T, engineMessage: string): string {
+  const found = /(\d+(?:[.,]\d+)?)\s*MB\b/i.exec(engineMessage);
+  if (found === null) return t('refusal.ai_image_source_too_large');
+  return t('refusal.ai_image_source_too_large_limit', { mb: Number(found[1].replace(',', '.')) });
 }
 
 function refusalText(t: T, code: string | null | undefined, fallback: string): string {
@@ -65,6 +75,20 @@ function refusalText(t: T, code: string | null | undefined, fallback: string): s
       return t('refusal.INSUFFICIENT_CREDITS');
     case 'PLAN_NOT_ENTITLED':
       return t('refusal.PLAN_NOT_ENTITLED');
+    case 'ai_image_source_too_large':
+    case 'CLOUD_IMAGE_SOURCE_TOO_LARGE':
+      return sourceTooLargeText(t, fallback);
+    case 'ai_image_source_invalid':
+    case 'CLOUD_IMAGE_SOURCE_INVALID':
+      return t('refusal.ai_image_source_invalid');
+    case 'CONTENT_BLOCKED':
+      return t('refusal.CONTENT_BLOCKED');
+    case 'ai_price_unavailable':
+      return t('refusal.ai_price_unavailable');
+    case 'ai_image_source_too_many_pixels':
+      return t('refusal.ai_image_source_too_many_pixels');
+    case 'ai_image_converter_busy':
+      return t('refusal.ai_image_converter_busy');
   }
 }
 
@@ -91,19 +115,21 @@ function jobErrorText(t: T, code: string | null | undefined): string {
   }
 }
 
-function OpenDialog({ projectId, capability, onClose, onCreated }: AiGenerateDialogProps) {
+function OpenDialog({ projectId, capability, imageMode = 'generate', sourceFileId, onClose, onCreated }: AiGenerateDialogProps) {
   const t = useT('editorLocal.ai');
   const f = useFormat();
   const [status, setStatus] = useState<AiStatus | null>(null);
   const [text, setText] = useState('');
   const [durationSec, setDurationSec] = useState<number>(5);
   const [resolution, setResolution] = useState<string>('720p');
-  const [aspectRatio, setAspectRatio] = useState<string>('16:9');
+  const [aspectRatio, setAspectRatio] = useState<string>(capability === 'image' ? '1:1' : '16:9');
   const [freeResolution, setFreeResolution] = useState('');
   const [freeAspect, setFreeAspect] = useState('');
   const [phase, setPhase] = useState<Phase>('form');
   const [estimate, setEstimate] = useState<AiEstimate | null>(null);
   const [accepted, setAccepted] = useState(false);
+  const [doneNote, setDoneNote] = useState<string | null>(null);
+  const [pictureConfirmed, setPictureConfirmed] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [consentOpen, setConsentOpen] = useState(false);
   const [consentBusy, setConsentBusy] = useState(false);
@@ -160,6 +186,7 @@ function OpenDialog({ projectId, capability, onClose, onCreated }: AiGenerateDia
       activeJobRef.current = null;
       if (job.state === 'succeeded') {
         createdPendingRef.current = true;
+        setDoneNote(job.messageCode === 'ai_result_format_unrecognised' ? t('jobNote.ai_result_format_unrecognised') : (job.message ?? null));
         setPhase('succeeded');
       } else {
         setMessage(refusalText(t, job.errorCode, job.message ?? (job.state === 'cancelled' ? t('cancelled') : jobErrorText(t, job.errorCode))));
@@ -187,11 +214,22 @@ function OpenDialog({ projectId, capability, onClose, onCreated }: AiGenerateDia
     };
   }, [phase, jobId, projectId, t, failure]);
 
-  const params = (): AiParams => (capability === 'voice' ? { text: text.trim() } : { prompt: text.trim(), durationSec, resolution: chosenResolution, aspectRatio: chosenAspect });
+  const params = (): AiParams => {
+    if (capability === 'voice') return { text: text.trim() };
+    if (capability === 'image') {
+      return {
+        mode: imageMode,
+        prompt: text.trim(),
+        ...(chosenAspect === '' ? {} : { aspectRatio: chosenAspect }),
+        ...(imageMode === 'edit' && sourceFileId !== undefined ? { sourceFileId } : {}),
+      };
+    }
+    return { prompt: text.trim(), durationSec, resolution: chosenResolution, aspectRatio: chosenAspect };
+  };
   const destination = status ? aiDestination(status) : '';
   const cloud = status?.mode === 'cloud' || status?.cloud === true;
   const resolutionOptions: readonly string[] = status?.resolutions ?? RESOLUTIONS;
-  const aspectOptions: readonly string[] = status?.aspectRatios ?? ASPECT_RATIOS;
+  const aspectOptions: readonly string[] = status?.aspectRatios ?? (capability === 'image' ? IMAGE_ASPECT_RATIOS : ASPECT_RATIOS);
   const noAspectRatios = capability === 'video' && status !== null && aspectOptions.length === 0;
   const freeAspectList = status?.aspectRatios === null && !cloud;
   const chosenAspect = freeAspectList ? freeAspect.trim() : aspectOptions.includes(aspectRatio) ? aspectRatio : (aspectOptions[0] ?? aspectRatio);
@@ -223,7 +261,7 @@ function OpenDialog({ projectId, capability, onClose, onCreated }: AiGenerateDia
       }
       setEstimate(answer);
       setAccepted(false);
-      if (!answer.affordable) setMessage(refusalText(t, answer.code, answer.message ?? t('notAffordable')));
+      if (!answer.affordable && answer.code !== 'ai_price_unavailable') setMessage(refusalText(t, answer.code, answer.message ?? t('notAffordable')));
       setPhase('estimated');
     } catch (error) {
       setMessage(failure(error));
@@ -245,6 +283,12 @@ function OpenDialog({ projectId, capability, onClose, onCreated }: AiGenerateDia
       setJobId(started.jobId);
       setPhase('running');
     } catch (error) {
+      if (error instanceof ApiError && error.code === 'ai_price_unavailable') {
+        setMessage(null);
+        setEstimate((current) => (current ? { ...current, affordable: false, code: 'ai_price_unavailable' } : current));
+        setPhase('estimated');
+        return;
+      }
       if (error instanceof ApiError && error.code === 'ai_estimate_changed') {
         await runEstimate(failure(error));
         return;
@@ -319,12 +363,16 @@ function OpenDialog({ projectId, capability, onClose, onCreated }: AiGenerateDia
     onClose();
   };
 
+  const editsPicture = capability === 'image' && imageMode === 'edit';
   const formDisabled = phase !== 'form';
   const hasInput = text.trim().length > 0 && (capability !== 'video' || (chosenResolution !== '' && chosenAspect !== ''));
 
+  const dialogTitle = capability === 'voice' ? t('voiceTitle') : capability === 'image' ? (imageMode === 'edit' ? t('imageEditTitle') : t('imageTitle')) : t('videoTitle');
+  const inputLabel = capability === 'voice' ? t('voiceText') : capability === 'image' ? (imageMode === 'edit' ? t('imageEditPrompt') : t('imagePrompt')) : t('videoPrompt');
+
   return (
     <>
-      <Modal opened onClose={close} title={capability === 'voice' ? t('voiceTitle') : t('videoTitle')} centered trapFocus returnFocus data-testid={`ai-dialog-${capability}`}>
+      <Modal opened onClose={close} title={dialogTitle} centered trapFocus returnFocus data-testid={`ai-dialog-${capability}`}>
         <Stack gap="sm">
           {status !== null && !status.available && (
             <Alert color="yellow" data-testid="ai-unavailable">
@@ -351,8 +399,13 @@ function OpenDialog({ projectId, capability, onClose, onCreated }: AiGenerateDia
               {t('noResolutions')}
             </Text>
           )}
+          {capability === 'image' && imageMode === 'edit' && (
+            <Text size="xs" c="dimmed" data-testid="ai-image-edit-note">
+              {t('imageEditNote')}
+            </Text>
+          )}
           <Textarea
-            label={capability === 'voice' ? t('voiceText') : t('videoPrompt')}
+            label={inputLabel}
             value={text}
             onChange={(e) => setText(e.currentTarget.value)}
             minRows={3}
@@ -376,9 +429,36 @@ function OpenDialog({ projectId, capability, onClose, onCreated }: AiGenerateDia
               )}
             </Group>
           )}
+          {capability === 'image' && (
+            <Group grow align="flex-start">
+              {freeAspectList ? (
+                <TextInput label={t('aspectRatio')} value={freeAspect} onChange={(e) => setFreeAspect(e.currentTarget.value)} disabled={formDisabled || !usable} data-testid="ai-aspect" />
+              ) : (
+                <Select label={t('aspectRatio')} data={[...aspectOptions]} value={chosenAspect} onChange={(v) => setAspectRatio(v ?? '1:1')} allowDeselect={false} disabled={formDisabled || !usable} data-testid="ai-aspect" />
+              )}
+            </Group>
+          )}
+          {editsPicture && usable && (
+            <Checkbox
+              size="sm"
+              label={t('sendPicture', { destination: cloud ? t('consent.cloudName') : destination })}
+              checked={pictureConfirmed}
+              onChange={(e) => {
+                setPictureConfirmed(e.currentTarget.checked);
+                if (!e.currentTarget.checked && phase !== 'form') edit();
+              }}
+              disabled={phase === 'estimating' || phase === 'starting' || phase === 'running' || phase === 'succeeded'}
+              data-testid="ai-send-picture"
+            />
+          )}
+          {editsPicture && usable && !pictureConfirmed && (
+            <Text size="sm" c="dimmed" data-testid="ai-confirm-for-price">
+              {t('confirmForPrice')}
+            </Text>
+          )}
           {priceUnavailable && (phase === 'estimated' || phase === 'starting') && (
             <Text size="sm" c="red" role="alert" data-testid="ai-price-unavailable">
-              {t('priceUnavailable')}
+              {estimate?.code === 'ai_price_unavailable' ? refusalText(t, estimate.code, t('priceUnavailable')) : t('priceUnavailable')}
             </Text>
           )}
           {estimate?.estimate && !priceUnavailable && (phase === 'estimated' || phase === 'starting') && (
@@ -402,6 +482,11 @@ function OpenDialog({ projectId, capability, onClose, onCreated }: AiGenerateDia
           {phase === 'succeeded' && (
             <Alert color="green" data-testid="ai-done">
               {t('done')}
+              {doneNote && (
+                <Text size="sm" data-testid="ai-done-note">
+                  {doneNote}
+                </Text>
+              )}
             </Alert>
           )}
           {message && (
@@ -424,12 +509,12 @@ function OpenDialog({ projectId, capability, onClose, onCreated }: AiGenerateDia
               {phase === 'succeeded' ? t('close') : t('notNow')}
             </Button>
             {(phase === 'form' || phase === 'estimating') && (
-              <Button mih={44} disabled={!usable || !hasInput || noResolutions || noAspectRatios} loading={phase === 'estimating'} onClick={onEstimate} data-testid="ai-estimate-button">
+              <Button mih={44} disabled={!usable || !hasInput || noResolutions || noAspectRatios || (editsPicture && !pictureConfirmed)} loading={phase === 'estimating'} onClick={onEstimate} data-testid="ai-estimate-button">
                 {t('showEstimate')}
               </Button>
             )}
             {(phase === 'estimated' || phase === 'starting') && (
-              <Button mih={44} disabled={!estimate?.affordable || priceUnavailable || !accepted} loading={phase === 'starting'} onClick={onStart} data-testid="ai-start">
+              <Button mih={44} disabled={!estimate?.affordable || priceUnavailable || !accepted || (editsPicture && !pictureConfirmed)} loading={phase === 'starting'} onClick={onStart} data-testid="ai-start">
                 {t('start')}
               </Button>
             )}
@@ -440,6 +525,7 @@ function OpenDialog({ projectId, capability, onClose, onCreated }: AiGenerateDia
         opened={consentOpen}
         busy={consentBusy}
         capability={capability}
+        imageMode={imageMode}
         cloud={cloud}
         destination={destination}
         error={consentError}

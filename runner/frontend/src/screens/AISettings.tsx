@@ -10,7 +10,7 @@ import type {
 } from "../shell/aisettings";
 import { Notice, Row, Section, Surface } from "../ui/kit";
 
-const CAPABILITY_LABELS: Record<AICapability, string> = { voice: "Voice-over", video: "Video generation" };
+const CAPABILITY_LABELS: Record<AICapability, string> = { voice: "Voice-over", video: "Video generation", image: "Image generation" };
 
 const MODE_OPTIONS = [
   { value: "off", label: "Off" },
@@ -40,7 +40,8 @@ export function CloudAccountRow({ account }: { account: CloudAccountDoc }) {
         {account.billingEnabled ? <span>Balance: {formatCredits(account.balanceCredits)}</span> : null}
         <span>
           Voice-over {account.voice ? "included" : "not in your plan"}. Video generation{" "}
-          {account.videoGeneration ? "included" : "not in your plan"}.
+          {account.videoGeneration ? "included" : "not in your plan"}. Image generation{" "}
+          {account.imageGeneration ? "included" : "not in your plan"}.
         </span>
       </div>
     </Row>
@@ -161,7 +162,7 @@ export function AISettingsView(p: AISettingsViewProps) {
         ) : (
           <>
             <CloudAccountRow account={p.account} />
-            {(["voice", "video"] as AICapability[]).map((c) => (
+            {(["voice", "video", "image"] as AICapability[]).map((c) => (
               <CapabilityCard
                 key={c}
                 capability={c}
@@ -188,6 +189,7 @@ export function AISettingsSection({ bridge }: { bridge: Bridge }) {
   const [forms, setForms] = useState<Record<AICapability, AISettingsForm>>({
     voice: formFromDoc(EMPTY_AI_SETTINGS.voice),
     video: formFromDoc(EMPTY_AI_SETTINGS.video),
+    image: formFromDoc(EMPTY_AI_SETTINGS.image),
   });
   const [busy, setBusy] = useState<AICapability | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -197,6 +199,7 @@ export function AISettingsSection({ bridge }: { bridge: Bridge }) {
     setForms((f) => ({
       voice: { ...formFromDoc(d.voice), apiKey: keepKeyFor === "voice" ? f.voice.apiKey : "" },
       video: { ...formFromDoc(d.video), apiKey: keepKeyFor === "video" ? f.video.apiKey : "" },
+      image: { ...formFromDoc(d.image), apiKey: keepKeyFor === "image" ? f.image.apiKey : "" },
     }));
   }, []);
 

@@ -13,6 +13,7 @@ type CloudPlan struct {
 type CloudFeatures struct {
 	Voice           bool `json:"voice"`
 	VideoGeneration bool `json:"videoGeneration"`
+	ImageGeneration bool `json:"imageGeneration"`
 }
 
 type CloudAccount struct {

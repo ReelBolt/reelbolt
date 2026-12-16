@@ -61,6 +61,8 @@ public class PublicOAuthSessionTests
     {
         InferenceApiDbContext db = NewDb();
         (ApplicationUser user, Organization org) = await SeedCreatorAsync(db, OrganizationRole.Owner);
+        user.MustChangePassword = false;
+        await db.SaveChangesAsync();
         ServiceCollection services = new();
         services.AddLogging();
         services.AddSingleton<IHttpContextAccessor, HttpContextAccessor>();

@@ -1,0 +1,5 @@
+{
+  "acceptEstimate": true,
+  "acceptedEstimate": { "kind": "provider-usd", "high": 0.04 },
+  "params": { "mode": "generate", "prompt": "a fox in the snow", "aspectRatio": "16:9" }
+}

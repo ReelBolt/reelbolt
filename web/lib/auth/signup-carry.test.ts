@@ -104,16 +104,22 @@ describe('oauthStartHref', () => {
     const href = oauthStartHref('google', readSignupCarry(FULL));
     expect(href).toBe(
       '/api/v1/auth/oauth/google/start?for=creator&utm_source=hackernews&utm_medium=community' +
-        '&utm_campaign=launch-2026-11&utm_content=hn-launch&utm_term=video%2Bedit',
+        '&utm_campaign=launch-2026-11&utm_content=hn-launch&utm_term=video%2Bedit' +
+        '&next=%2Fapp%2Fprojects%2F123%3Ftab%3Dfiles',
     );
     expect(CAMPAIGN_PARAMS.map(([param]) => param)).toEqual([
       'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term',
     ]);
   });
 
-  it('never puts the plan or the return path on a provider link', () => {
-    const href = oauthStartHref('github', { campaign: {}, plan: 'pro', next: '/app/x' });
-    expect(href).toBe('/api/v1/auth/oauth/github/start');
+  it('puts the validated return path on a provider link, never the plan', () => {
+    expect(oauthStartHref('github', { campaign: {}, plan: 'pro', next: '/app/x?a=1' })).toBe(
+      '/api/v1/auth/oauth/github/start?next=%2Fapp%2Fx%3Fa%3D1',
+    );
+  });
+
+  it.each(['//evil.com', 'https://evil.com', '/\\evil.com', '/a b'])('drops an unsafe return path %j', (next) => {
+    expect(oauthStartHref('github', { campaign: {}, next })).toBe('/api/v1/auth/oauth/github/start');
   });
 });
 

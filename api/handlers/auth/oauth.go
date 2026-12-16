@@ -224,10 +224,14 @@ func handleOAuthStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	carry := oauthCarryFromQuery(r.URL.Query())
-	authorizeURL, err := beginOAuthFlow(w, p, nil, carry)
+	next := r.URL.Query().Get("next")
+	if !validOAuthNext(next) {
+		next = ""
+	}
+	authorizeURL, err := beginOAuthFlow(w, p, nil, carry, next)
 	if err != nil {
 		log.Printf("oauth start: %v", err)
-		oauthFail(w, r, "oauth_failed", carry)
+		oauthFail(w, r, "oauth_failed", carry, next)
 		return
 	}
 	http.Redirect(w, r, authorizeURL, http.StatusFound)
@@ -250,7 +254,7 @@ type oauthIntent struct {
 // trip. It goes into the state PARAMETER behind the random part, never into the
 // cookie: the cookie keeps the random part alone, which is all the callback
 // compares. A deletion confirmation carries nothing.
-func beginOAuthFlow(w http.ResponseWriter, p *oauthProvider, intention *oauthIntent, carry signupMarketing) (string, error) {
+func beginOAuthFlow(w http.ResponseWriter, p *oauthProvider, intention *oauthIntent, carry signupMarketing, next string) (string, error) {
 	clientID, _, _ := p.credentials()
 
 	state, verifier, err := newOAuthState()
@@ -270,6 +274,9 @@ func beginOAuthFlow(w http.ResponseWriter, p *oauthProvider, intention *oauthInt
 		Secure:   config.Cfg.CookieSecure,
 		SameSite: http.SameSiteLaxMode,
 	})
+	if intention == nil && next != "" {
+		setOAuthNextCookie(w, state, next)
+	}
 
 	stateParam := state
 	if suffix := encodeOAuthCarry(carry); suffix != "" {
@@ -302,7 +309,7 @@ func beginProviderConfirmation(w http.ResponseWriter, user *models.ApplicationUs
 	if !ok {
 		return providerConfirmationStart{}, nil
 	}
-	authorizeURL, err := beginOAuthFlow(w, p, &oauthIntent{deleteAccount: user.ID}, signupMarketing{})
+	authorizeURL, err := beginOAuthFlow(w, p, &oauthIntent{deleteAccount: user.ID}, signupMarketing{}, "")
 	if err != nil {
 		return providerConfirmationStart{}, err
 	}
@@ -324,10 +331,12 @@ func handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	// the login page rather than on a JSON body.
 	clearOAuthStateCookie(w)
 	provider := []string{"provider", p.name}
+	queryState, _ := splitOAuthState(r.URL.Query().Get("state"))
+	next := takeOAuthNext(w, r, p.name, queryState)
 	// Every failure from here on is one auth_event line (T-007); the user is not known yet.
 	fail := func(reason string, carry signupMarketing) {
 		logAuthEvent(r, "oauth_login", "failure", uuid.Nil, reason, provider...)
-		oauthFail(w, r, reason, carry)
+		oauthFail(w, r, reason, carry, next)
 	}
 
 	// The state is the random part the cookie also holds, optionally followed by what the start
@@ -443,11 +452,26 @@ func handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 			log.Printf("terms version lookup for %s: %v", user.ID, terr)
 		}
 		if terms == "" {
-			http.Redirect(w, r, config.Cfg.PublicBaseURL+"/app/accept-terms"+landingQuery, http.StatusFound)
+			http.Redirect(w, r, config.Cfg.PublicBaseURL+"/app/accept-terms"+acceptTermsQuery(landingQuery, deletionCancelled, next), http.StatusFound)
 			return
 		}
 	}
+	if next != "" {
+		http.Redirect(w, r, config.Cfg.PublicBaseURL+next, http.StatusFound)
+		return
+	}
 	http.Redirect(w, r, config.Cfg.PublicBaseURL+"/app/dashboard"+landingQuery, http.StatusFound)
+}
+
+func acceptTermsQuery(landingQuery string, deletionCancelled bool, next string) string {
+	if next == "" {
+		return landingQuery
+	}
+	q := url.Values{"next": {next}}
+	if deletionCancelled {
+		q.Set("deletion", "cancelled")
+	}
+	return "?" + q.Encode()
 }
 
 // resolveOAuthUser links the identity to an existing account by its verified
@@ -634,12 +658,12 @@ func handleOAuthDeletionConfirmation(w http.ResponseWriter, r *http.Request, p *
 	user, err := deletion.getUser(userID)
 	if err != nil || user == nil {
 		log.Printf("oauth %s: deletion confirmation for an unknown account %s: %v", p.name, userID, err)
-		oauthFail(w, r, "oauth_failed", signupMarketing{})
+		oauthFail(w, r, "oauth_failed", signupMarketing{}, "")
 		return
 	}
 	if normalizeEmail(user.Email) != normalizeEmail(ident.Email) {
 		log.Printf("oauth %s: deletion confirmation refused for %s: the provider authenticated a different address", p.name, userID)
-		oauthFail(w, r, "oauth_failed", signupMarketing{})
+		oauthFail(w, r, "oauth_failed", signupMarketing{}, "")
 		return
 	}
 
@@ -648,11 +672,11 @@ func handleOAuthDeletionConfirmation(w http.ResponseWriter, r *http.Request, p *
 		var blocked *soleOwnerError
 		if errors.As(err, &blocked) {
 			log.Printf("oauth %s: deletion confirmation for %s refused: sole owner of %s", p.name, userID, blocked.organization)
-			oauthFail(w, r, "oauth_delete_blocked", signupMarketing{})
+			oauthFail(w, r, "oauth_delete_blocked", signupMarketing{}, "")
 			return
 		}
 		log.Printf("oauth %s: deletion request for %s: %v", p.name, userID, err)
-		oauthFail(w, r, "oauth_failed", signupMarketing{})
+		oauthFail(w, r, "oauth_failed", signupMarketing{}, "")
 		return
 	}
 	log.Printf("oauth %s: account %s confirmed its own deletion", p.name, userID)
@@ -673,8 +697,11 @@ func handleOAuthDeletionConfirmation(w http.ResponseWriter, r *http.Request, p *
 // parameters and the landing path). The login page gets it back as `for`, utm_* and `lp` next to
 // `error`, sanitised (oauthCarryLoginQuery), so the person can still sign up another way without
 // losing it. A deletion confirmation passes an empty carry.
-func oauthFail(w http.ResponseWriter, r *http.Request, reason string, carry signupMarketing) {
+func oauthFail(w http.ResponseWriter, r *http.Request, reason string, carry signupMarketing, next string) {
 	q := url.Values{"error": {reason}}
+	if next != "" {
+		q.Set("next", next)
+	}
 	oauthCarryLoginQuery(q, carry)
 	// Encode sorts by key, so `error` stays first and an empty carry gives the URL it always was.
 	http.Redirect(w, r, config.Cfg.PublicBaseURL+"/app/login?"+q.Encode(), http.StatusFound)

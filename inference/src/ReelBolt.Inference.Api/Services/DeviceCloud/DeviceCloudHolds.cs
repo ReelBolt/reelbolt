@@ -20,7 +20,8 @@ public static class DeviceCloudHolds
     {
         if (job.HoldClosed) return;
         long? chargedMillis = job.CreditsChargedMillis > 0 ? job.CreditsChargedMillis : null;
-        await NonWorkflowChargeResults.CloseHoldAsync(charges, Of(job), chargedMillis, logger);
+        bool sizePriced = job.Capability == DeviceCloudCapabilities.Image && DeviceCloudWork.Read(job.RequestJson)?.SizePriced == true;
+        await NonWorkflowChargeResults.CloseHoldAsync(charges, Of(job), chargedMillis, logger, sizePriced);
         job.HoldClosed = true;
         await db.SaveChangesAsync(CancellationToken.None);
     }

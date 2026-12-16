@@ -1,6 +1,6 @@
 import { apiFetch } from '@/lib/api/client';
 
-export type AiCapabilityKind = 'voice' | 'video';
+export type AiCapabilityKind = 'voice' | 'video' | 'image';
 
 export type AiMode = 'key' | 'cloud' | 'off';
 
@@ -31,7 +31,16 @@ export interface VideoParams {
   aspectRatio: string;
 }
 
-export type AiParams = VoiceParams | VideoParams;
+export type ImageMode = 'generate' | 'edit';
+
+export interface ImageParams {
+  mode: ImageMode;
+  prompt: string;
+  aspectRatio?: string;
+  sourceFileId?: string;
+}
+
+export type AiParams = VoiceParams | VideoParams | ImageParams;
 
 export type AiEstimateKind = 'provider-usd' | 'credits';
 
@@ -50,10 +59,11 @@ export interface AiJob {
   state: AiJobState;
   errorCode?: string | null;
   message?: string | null;
+  messageCode?: string | null;
   fileId?: string | null;
 }
 
-export const AI_CAPABILITY_FEATURE = { voice: 'voice', video: 'video-generation' } as const;
+export const AI_CAPABILITY_FEATURE = { voice: 'voice', video: 'video-generation', image: 'image-generation' } as const;
 
 export const AI_JOB_TERMINAL: readonly AiJobState[] = ['succeeded', 'failed', 'cancelled'];
 
@@ -96,8 +106,16 @@ export type AiRefusalCode =
   | 'ai_busy'
   | 'ai_resolution_unsupported'
   | 'INSUFFICIENT_CREDITS'
-  | 'PLAN_NOT_ENTITLED';
+  | 'PLAN_NOT_ENTITLED'
+  | 'ai_image_source_too_large'
+  | 'ai_image_source_invalid'
+  | 'CLOUD_IMAGE_SOURCE_INVALID'
+  | 'CLOUD_IMAGE_SOURCE_TOO_LARGE'
+  | 'CONTENT_BLOCKED'
+  | 'ai_price_unavailable'
+  | 'ai_image_source_too_many_pixels'
+  | 'ai_image_converter_busy';
 
-const REFUSAL_CODES: readonly string[] = ['ai_not_configured', 'ai_consent_required', 'ai_not_signed_in', 'ai_spend_cap_exceeded', 'ai_estimate_changed', 'ai_estimate_not_accepted', 'ai_download_refused', 'ai_busy', 'ai_resolution_unsupported', 'INSUFFICIENT_CREDITS', 'PLAN_NOT_ENTITLED'];
+const REFUSAL_CODES: readonly string[] = ['ai_not_configured', 'ai_consent_required', 'ai_not_signed_in', 'ai_spend_cap_exceeded', 'ai_estimate_changed', 'ai_estimate_not_accepted', 'ai_download_refused', 'ai_busy', 'ai_resolution_unsupported', 'INSUFFICIENT_CREDITS', 'PLAN_NOT_ENTITLED', 'ai_image_source_too_large', 'ai_image_source_invalid', 'CLOUD_IMAGE_SOURCE_INVALID', 'CLOUD_IMAGE_SOURCE_TOO_LARGE', 'CONTENT_BLOCKED', 'ai_price_unavailable', 'ai_image_source_too_many_pixels', 'ai_image_converter_busy'];
 
 export const isAiRefusalCode = (code: string | null | undefined): code is AiRefusalCode => typeof code === 'string' && REFUSAL_CODES.includes(code);

@@ -71,3 +71,38 @@ Each item is its own PR (Security and QA verdicts each), stacked on the held tra
 - Whether voice-over has a hosted editor route to mirror; the web audit in PR 2 decides the local route.
 - Provider terms for voice cloning and the voice library through a customer's own key; cloning stays out until reviewed.
 - The hosted staging upload for source media needs its own retention and size limits, set in the cloud-link PR.
+
+## Addendum: phase 2 capabilities
+
+Every item below reuses the voice and video machinery unchanged: one capability id in `AiConfig`, one `IAiOperation` per mode (own key in `OwnKeyAi.cs`, cloud in `CloudAi.cs`), per-project and per-capability consent (`AiAccess`), estimate before start with `acceptedEstimate`, the spend cap, named refusals, in-memory job state, result in `<project>/AI/`, one runner settings section ("Voice and video" grows the new rows), one hosted DeviceCloud kind (`Services/DeviceCloud`), EN and IT guide pages, fake keys that read as fake, and no live provider call in any test.
+
+| Feature | Engine and web need | Own key route | Cloud route | Size |
+|---|---|---|---|---|
+| Image generation (text to picture) | capability `image`; `OwnKeyImageOperation`; image kind in `AiJobs` (`.png` or `.jpg` by content, size cap); web: "Image" in the create menu, same dialog with prompt, size, count | OpenAI-compatible `/images/generations`; fal text-to-image | DeviceCloud `image/estimate` and `image/start`, hosted `IImageClient` with the platform provider and price book | L |
+| AI picture edit of an existing picture | same capability, `mode: edit` with `sourceFileId`; engine reads the project file and sends bytes (no presigned URL locally); web: "Edit with AI" on a picture in the pool, instruction field | OpenAI-compatible `/images/edits`; fal edit endpoint | same cloud kind; the runner broker sends the source inside the signed request body (decoded cap 3,096,576 bytes, because the device body cap is 4 MiB and the base64 body must fit) and the hosted job stages it, never a public URL | M, on top of generation |
+| Music and sound effects | capability `audio`; kinds music and sfx; result an audio file in `AI/` | fal audio endpoints (own fal key) | DeviceCloud `audio` kind, plan feature `audio_generation` | M |
+| Audio cleanup (hosted ops) | local ops already run offline; add the hosted isolate and remove-music ops as capability `cleanup` over an existing clip; source consent text names the vendor | fal audio isolation | DeviceCloud `cleanup` kind, plan feature `audio_cleanup` | M |
+| Video enhance (upscale, interpolate) | capability `enhance` over an existing clip; result a new file | fal upscale and interpolation | DeviceCloud `enhance` kind, plan feature `video_enhance` | M |
+| Transcription through the cloud | engine `Transcription` gains a cloud mode next to the own key; same consent | existing (merged) | DeviceCloud `transcribe` kind, billed per audio second | S to M |
+| AI helpers panel | `ai-helpers` feature on; chat or vision call per proposal, so provider kind chat; proposals and change sets routes in the local engine; panel in the local editor | OpenAI-compatible chat, Anthropic | DeviceCloud `assistant` kind, billed per call with a hold | XL, last |
+
+Build order and why:
+
+1. Image generation then picture edit (one capability, two modes): nothing local exists for pictures, so this is the first new surface and sets the pattern for the file-in, file-out kinds.
+2. Music and sound effects: file-out only, no source upload.
+3. Audio cleanup and video enhance: reuse the source-upload path built for picture edit.
+4. Cloud transcription: small, reuses the consent and estimate of the own-key transcription.
+5. AI helpers panel: depends on provider chat plumbing and has the largest surface.
+
+Scope note for step 1: the local editor gets generation and edit as project files, not the layered picture document of the hosted editor (layers, mattes, erase, fill, expand, relight, replace background, remove background). Those operations stay `not_available_locally` with their named refusal until a later step, and the capability table says so.
+
+Image estimate notes: OpenAI image models have no price-book entry, so an own-key estimate for them is "price not available" and the job never starts; fal and cloud estimates come from the price book per output megapixel.
+
+Image rules settled in review:
+
+- Result types: a result is stored under its sniffed type (`.png`, `.jpg`, `.webp` and the other common picture types); a paid result is never discarded for its format.
+- Edit sources: PNG, JPEG and WebP; WebP is converted on the PC before it leaves, to JPEG, or to PNG if it has transparency. Cloud edit sources are capped at 3,096,576 bytes after conversion (the request body must fit the 4 MiB device limit once encoded); own-key edit sources at 12 MiB.
+- Unpriced own-key models (every OpenAI image model) never start: estimate and start both answer `ai_price_unavailable`, also when no estimate was accepted.
+- A picture edit asks for a per-use confirmation naming the destination, and the price is shown only after it.
+- Cloud charge: the hold is sized from the model's documented output (or the source for edits); the customer is never charged above the credits accepted at start.
+- Moderation: the hosted routes screen the prompt and a sample of the source; the local engine has no moderation of its own, so own-key edits go to the customer's own vendor unscreened.

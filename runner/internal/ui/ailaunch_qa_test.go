@@ -34,10 +34,10 @@ func TestQADocHasExactlyThePlanKeys(t *testing.T) {
 	for k := range got {
 		keys = append(keys, k)
 	}
-	if len(got) != 4 || got["voice"] == nil {
+	if len(got) != 5 || got["voice"] == nil {
 		t.Fatalf("keys %v", keys)
 	}
-	for _, k := range []string{"transcription", "voice", "video", "cloud"} {
+	for _, k := range []string{"transcription", "voice", "video", "image", "cloud"} {
 		if _, ok := got[k]; !ok {
 			t.Fatalf("missing %s", k)
 		}

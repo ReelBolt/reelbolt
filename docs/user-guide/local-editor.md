@@ -119,14 +119,14 @@ What it costs: no ReelBolt credits. You pay your provider directly, at their pri
 
 If you run the engine yourself, it reads `REELBOLT_TRANSCRIPTION_ENDPOINT` (the provider's base address, `https` unless it is on your own machine), `REELBOLT_TRANSCRIPTION_MODEL` (default `whisper-1`) and `REELBOLT_TRANSCRIPTION_API_KEY` when it starts.
 
-## Voice-overs and generated clips {#voice-overs-and-generated-clips}
+## Voice-overs, generated clips and pictures {#voice-overs-and-generated-clips}
 
-The Media pool has a **Create** menu with **Voice-over** and **Generate clip**. Each one runs either with your own key or on ReelBolt cloud, whichever you chose for it in the ReelBolt app under **Settings > Voice and video**. Signing in to ReelBolt for cloud is under **Settings > This computer**. An entry that cannot run is greyed out and says why.
+The Media pool has a **Create** menu with **Voice-over**, **Generate clip** and **Image**. Each one runs either with your own key or on ReelBolt cloud, whichever you chose for it in the ReelBolt app under **Settings > Voice and video**. Signing in to ReelBolt for cloud is under **Settings > This computer**. An entry that cannot run is greyed out and says why.
 
-1. **Describe it.** Type the text for the voice, or describe the clip and pick its length, resolution and shape.
+1. **Describe it.** Type the text for the voice, describe the clip and pick its length, resolution and shape, or describe the picture and pick its shape.
 2. **Allow it for the project.** Before the first estimate, the editor names where your request goes: your provider's address, or ReelBolt cloud. You tick the box and choose **Allow**. The choice is saved for that project and that feature only.
 3. **See the estimate and accept it.** Nothing is started before you do. With your own key the estimate is an approximate charge from your provider, in dollars, and no ReelBolt credits are used. On ReelBolt cloud it is a number of credits, with your balance. If you set a limit for one action in **Settings > Voice and video**, an estimate above it is refused.
-4. **Wait for it.** The dialog shows progress and a **Stop** button. When it finishes, the audio or the video is in your Media pool like any other file.
+4. **Wait for it.** The dialog shows progress and a **Stop** button. When it finishes, the audio, the video or the picture is in your Media pool like any other file.
 
 Refusals are named and say what to do:
 
@@ -136,8 +136,13 @@ Refusals are named and say what to do:
 - `ai_spend_cap_exceeded`: the estimate is above your limit for one action.
 - `INSUFFICIENT_CREDITS`: buy credits in the ReelBolt dashboard.
 - `PLAN_NOT_ENTITLED`: your plan does not include this; change plans in the ReelBolt dashboard.
+- `ai_image_source_too_large` and `ai_image_source_invalid`: the picture you chose to edit is too large, or is not a PNG, JPEG or WebP picture (a WebP picture is converted on your PC to JPEG, or to PNG if it has transparency, before it is sent).
+- `ai_price_unavailable`: with your own key, only models with a known price can run, so the spending limit can be checked; choose a priced model or use ReelBolt cloud.
+- `CONTENT_BLOCKED`: the description was blocked by the content rules; change it.
 
-What leaves your PC: only the text or the description you typed, sent to the address the confirmation shows. Your key stays in your computer's credential store and the editor never shows it.
+Pictures that come from a workflow step result cannot be edited this way. To change a picture you already have, open the menu on its tile in the Media pool and choose **Edit with AI**, describe the change, and follow the same steps. Each time you open it, you must also tick **This picture will be sent to** the address shown, even if you allowed generating before; The price is shown only after you tick it, and nothing is sent before then; Start stays off until you do. The result is a new picture in the project's `AI/` folder; your original is not changed. On ReelBolt cloud the picture to edit can be at most 2.95 MB.
+
+What leaves your PC: the text or the description you typed and, when you use **Edit with AI**, the picture you chose, sent to the address the confirmation shows. Your key stays in your computer's credential store and the editor never shows it.
 
 ## Next
 

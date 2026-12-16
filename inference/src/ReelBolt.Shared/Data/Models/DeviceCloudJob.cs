@@ -4,6 +4,7 @@ public static class DeviceCloudCapabilities
 {
     public const string Speech = "speech";
     public const string Video = "video";
+    public const string Image = "image";
 }
 
 public static class DeviceCloudJobStates

@@ -116,6 +116,7 @@ type AISettingsDoc struct {
 	SignedIn  bool            `json:"signedIn"`
 	Voice     AICapabilityDoc `json:"voice"`
 	Video     AICapabilityDoc `json:"video"`
+	Image     AICapabilityDoc `json:"image"`
 }
 
 type AISettingsPatch struct {
@@ -143,6 +144,7 @@ type CloudAccountDoc struct {
 	BalanceCredits  float64 `json:"balanceCredits"`
 	Voice           bool    `json:"voice"`
 	VideoGeneration bool    `json:"videoGeneration"`
+	ImageGeneration bool    `json:"imageGeneration"`
 }
 
 func (a *App) signInState() (signedIn, revoked bool) {
@@ -195,6 +197,7 @@ func (a *App) AISettings() AISettingsDoc {
 		SignedIn:  signedIn,
 		Voice:     a.capabilityDoc(h, config.AICapVoice, set.Voice),
 		Video:     a.capabilityDoc(h, config.AICapVideo, set.Video),
+		Image:     a.capabilityDoc(h, config.AICapImage, set.Image),
 	}
 }
 
@@ -218,7 +221,7 @@ func (a *App) SaveAISettings(p AISettingsPatch) AISettingsResult {
 	fail := func(msg string) AISettingsResult {
 		return AISettingsResult{Message: msg, Doc: a.AISettings()}
 	}
-	if p.Capability != config.AICapVoice && p.Capability != config.AICapVideo {
+	if !validAICapability(p.Capability) {
 		return fail(aiUnknownCapMsg)
 	}
 	prevSet, err := h.Settings()
@@ -263,7 +266,7 @@ func (a *App) SaveAISettings(p AISettingsPatch) AISettingsResult {
 }
 
 func (a *App) RemoveAICapabilityKey(capability string) AISettingsResult {
-	if capability != config.AICapVoice && capability != config.AICapVideo {
+	if !validAICapability(capability) {
 		return AISettingsResult{Message: aiUnknownCapMsg, Doc: a.AISettings()}
 	}
 	if err := a.aiSettings().DeleteKey(capability); err != nil {
@@ -277,7 +280,7 @@ func (a *App) TestAICapability(ctx context.Context, capability string) AISetting
 	fail := func(msg string) AISettingsResult {
 		return AISettingsResult{Message: msg, Doc: a.AISettings()}
 	}
-	if capability != config.AICapVoice && capability != config.AICapVideo {
+	if !validAICapability(capability) {
 		return fail(aiUnknownCapMsg)
 	}
 	set, err := h.Settings()
@@ -329,5 +332,10 @@ func (a *App) CloudAccount(ctx context.Context) CloudAccountDoc {
 		SignedIn: true, OK: true, BillingEnabled: acct.BillingEnabled,
 		PlanName: acct.Plan.Name, BalanceCredits: acct.BalanceCredits,
 		Voice: acct.Features.Voice, VideoGeneration: acct.Features.VideoGeneration,
+		ImageGeneration: acct.Features.ImageGeneration,
 	}
+}
+
+func validAICapability(capability string) bool {
+	return capability == config.AICapVoice || capability == config.AICapVideo || capability == config.AICapImage
 }

@@ -1,0 +1,9 @@
+{
+  "jobId": "3f2b1c9e-7a44-4c52-9d3b-0a5e6f7d8c10",
+  "capability": "image",
+  "state": "succeeded",
+  "errorCode": null,
+  "message": "The result was saved in the AI folder of the project, but its format is not recognised, so it is not listed as a picture.",
+  "fileId": "7b2a4c6e-1d3f-4a5b-9c8d-0e1f2a3b4c5d",
+  "messageCode": "ai_result_format_unrecognised"
+}

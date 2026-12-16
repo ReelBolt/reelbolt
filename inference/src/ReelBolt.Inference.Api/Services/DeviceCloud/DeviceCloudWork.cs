@@ -12,7 +12,12 @@ public sealed record DeviceCloudWork(
     int DurationSec,
     string? Resolution,
     string? AspectRatio,
-    Guid? ProjectVoiceId = null)
+    Guid? ProjectVoiceId = null,
+    string? ImageMode = null,
+    string? SourceKey = null,
+    long? ExpectedPixels = null,
+    bool SizePriced = false,
+    long? AcceptedMillis = null)
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 

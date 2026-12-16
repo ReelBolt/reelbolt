@@ -37,6 +37,8 @@ public class UsageAttributionDriftGuardTests
         ["ReelBolt.Shared/Inference/LocalRunnerEmbeddingGenerator.cs"] = "client decorator; callers own the scope",
         ["ReelBolt.Shared/Inference/FalScribeStreamTranscriptionClient.cs"] =
             "constructed only by TranscriptionClientFactory, whose MeteringTranscriptionClient records AsrAudioSeconds in the caller's UsageScope",
+        ["ReelBolt.Engine.Local.Bridge/OwnKeyAi.cs"] =
+            "image generation (not ASR/embedding) on the local engine with the customer's own key, billed by their provider; not ReelBolt usage and there is no organization",
     };
 
     [Fact]

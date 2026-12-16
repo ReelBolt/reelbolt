@@ -3,12 +3,13 @@
 import React, { useState } from "react";
 import { Button, Checkbox, Group, Modal, Stack, Text } from "@mantine/core";
 import { useT } from "@/i18n";
-import type { AiCapabilityKind } from "@/lib/editing/local/ai";
+import type { AiCapabilityKind, ImageMode } from "@/lib/editing/local/ai";
 
 export interface AiConsentDialogProps {
   opened: boolean;
   busy: boolean;
   capability: AiCapabilityKind;
+  imageMode?: ImageMode;
   cloud: boolean;
   destination: string;
   error: string | null;
@@ -24,6 +25,7 @@ function OpenDialog({
   opened,
   busy,
   capability,
+  imageMode = "generate",
   cloud,
   destination,
   error,
@@ -35,7 +37,13 @@ function OpenDialog({
   const noDestination = !cloud && destination.trim() === '';
   const shown = cloud ? t('cloudName') : destination;
   const material =
-    capability === "voice" ? t("voiceMaterial") : t("videoMaterial");
+    capability === "voice"
+      ? t("voiceMaterial")
+      : capability === "image"
+        ? imageMode === "edit"
+          ? t("imageEditMaterial")
+          : t("imageMaterial")
+        : t("videoMaterial");
   return (
     <Modal
       opened={opened}

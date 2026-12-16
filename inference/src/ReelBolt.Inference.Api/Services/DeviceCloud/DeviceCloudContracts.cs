@@ -22,17 +22,20 @@ public static class DeviceCloudCodes
     public const string VoiceNotAllowed = "CLOUD_VOICE_NOT_ALLOWED";
     public const string JobInterrupted = "CLOUD_JOB_INTERRUPTED";
     public const string ResultMissing = "CLOUD_RESULT_MISSING";
+    public const string ImageSourceInvalid = "CLOUD_IMAGE_SOURCE_INVALID";
+    public const string ImageSourceTooLarge = "CLOUD_IMAGE_SOURCE_TOO_LARGE";
 }
 
 public static class DeviceCloudFeatures
 {
     public const string Voice = "voice";
     public const string VideoGeneration = "videoGeneration";
+    public const string ImageGeneration = "imageGeneration";
 }
 
 public sealed record DeviceCloudPlan(string Id, string Name);
 
-public sealed record DeviceCloudFeatureFlags(bool Voice, bool VideoGeneration);
+public sealed record DeviceCloudFeatureFlags(bool Voice, bool VideoGeneration, bool ImageGeneration);
 
 public sealed record DeviceCloudAccountResponse(
     bool BillingEnabled, DeviceCloudPlan Plan, double? BalanceCredits, DeviceCloudFeatureFlags Features);
@@ -40,6 +43,10 @@ public sealed record DeviceCloudAccountResponse(
 public sealed record SpeechRequestBody(string? Text, string? VoiceId, string? Language, string? Format);
 
 public sealed record VideoRequestBody(string? Prompt, int? DurationSec, string? Resolution, string? AspectRatio);
+
+public sealed record ImageRequestBody(string? Mode, string? Prompt, string? AspectRatio, string? SourceImage);
+
+public sealed record ImageStartBody(string? Mode, string? Prompt, string? AspectRatio, string? SourceImage, double? AcceptCredits);
 
 public sealed record SpeechStartBody(string? Text, string? VoiceId, string? Language, string? Format, double? AcceptCredits);
 

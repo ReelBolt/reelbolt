@@ -61,6 +61,8 @@ export interface ClipGridProps {
   onPlace?: (item: MediaPoolItem, mode: PlaceChoice) => void;
   /** "Enhance..." on a video tile's menu (the new file is only added to the pool). */
   onEnhance?: (item: MediaPoolItem) => void;
+  /** "Edit with AI" on a picture tile's menu. */
+  onEditWithAi?: (item: MediaPoolItem) => void;
   placeDisabled?: boolean;
   /**
    * R04.6: a finger pressed on a tile and dragged sideways. `fraction` is 0..1 across the tile; the pool turns it into a
@@ -129,11 +131,12 @@ export function ClipGrid({
   onToggleFlag,
   onPlace,
   onEnhance,
+  onEditWithAi,
   placeDisabled,
   projectId,
   binNames,
 }: ClipGridProps) {
-  const tileExtras = { onTouchScrub, onTouchScrubEnd, touchScrubLabel, annotations, onToggleStar, onToggleFlag, onPlace, onEnhance, placeDisabled, projectId, binNames };
+  const tileExtras = { onTouchScrub, onTouchScrubEnd, touchScrubLabel, annotations, onToggleStar, onToggleFlag, onPlace, onEnhance, onEditWithAi, placeDisabled, projectId, binNames };
   const coarsePointer = useMediaQuery('(pointer: coarse)', false, { getInitialValueInEffect: true }) ?? false;
   if (viewMode === 'list') {
     return (
@@ -184,7 +187,7 @@ export function ClipGrid({
   );
 }
 
-type TileExtras = Pick<ClipGridProps, 'onTouchScrub' | 'onTouchScrubEnd' | 'touchScrubLabel' | 'annotations' | 'onToggleStar' | 'onToggleFlag' | 'onPlace' | 'onEnhance' | 'placeDisabled' | 'projectId' | 'binNames'>;
+type TileExtras = Pick<ClipGridProps, 'onTouchScrub' | 'onTouchScrubEnd' | 'touchScrubLabel' | 'annotations' | 'onToggleStar' | 'onToggleFlag' | 'onPlace' | 'onEnhance' | 'onEditWithAi' | 'placeDisabled' | 'projectId' | 'binNames'>;
 
 interface ClipTileProps extends TileExtras {
   item: MediaPoolItem;
@@ -209,10 +212,11 @@ const LABEL_COLOR: Record<string, string> = {
   grey: 'var(--mantine-color-gray-6)',
 };
 
-function ClipTile({ item, viewMode, selected, subject, onSelect, onHover, onFocusTile, addToBin, onTouchScrub, onTouchScrubEnd, touchScrubLabel, annotations, onToggleStar, onToggleFlag, onPlace, onEnhance, placeDisabled, projectId, binNames }: ClipTileProps) {
+function ClipTile({ item, viewMode, selected, subject, onSelect, onHover, onFocusTile, addToBin, onTouchScrub, onTouchScrubEnd, touchScrubLabel, annotations, onToggleStar, onToggleFlag, onPlace, onEnhance, onEditWithAi, placeDisabled, projectId, binNames }: ClipTileProps) {
   const t = useT('editor-media.tile');
   const tp = useT('editor-misc.place');
   const tEn = useT('editor-enhance');
+  const tAi = useT('editorLocal.ai');
   const tcl = useT('editor-media.colorLower');
   const Icon = KIND_ICON[item.kind];
   const isStrip = viewMode === 'filmstrip';
@@ -373,7 +377,8 @@ function ClipTile({ item, viewMode, selected, subject, onSelect, onHover, onFocu
   const showStar = Boolean(onToggleStar);
   const showFlag = Boolean(onToggleFlag);
   const canEnhance = Boolean(onEnhance) && item.kind === 'video';
-  const hasMenu = Boolean(addToBin) || Boolean(onPlace) || canEnhance;
+  const canEditWithAi = Boolean(onEditWithAi) && item.kind === 'image' && item.mediaRef.startsWith('file:');
+  const hasMenu = Boolean(addToBin) || Boolean(onPlace) || canEnhance || canEditWithAi;
 
   return (
     <Box
@@ -441,6 +446,11 @@ function ClipTile({ item, viewMode, selected, subject, onSelect, onHover, onFocu
             {canEnhance ? (
               <Menu.Item mih={44} onClick={() => onEnhance?.(item)} data-testid="tile-enhance">
                 {tEn('pool.action')}
+              </Menu.Item>
+            ) : null}
+            {canEditWithAi ? (
+              <Menu.Item mih={44} onClick={() => onEditWithAi?.(item)} data-testid="tile-edit-with-ai">
+                {tAi('editWithAi')}
               </Menu.Item>
             ) : null}
             {addToBin ? (

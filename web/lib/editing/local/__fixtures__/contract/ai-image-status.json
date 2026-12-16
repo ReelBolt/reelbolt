@@ -1,0 +1,12 @@
+{
+  "mode": "key",
+  "available": true,
+  "reason": null,
+  "providerHost": "api.openai.com",
+  "cloud": false,
+  "consent": false,
+  "consentedAt": null,
+  "consentedTo": null,
+  "capUsd": 0.5,
+  "aspectRatios": null
+}

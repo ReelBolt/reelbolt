@@ -76,16 +76,26 @@ public sealed class AiAccess(AiConfig config, AiConsentStore consents)
     public const string BusyMessage = "Another job of this kind is still running. Wait for it to finish.";
     public const string EndpointInternalCode = "ai_endpoint_internal";
     public const string EndpointInternalMessage = "The provider's address leads to a private or internal address on this network, so ReelBolt will not send anything to it.";
+    public const string PriceUnavailableCode = "ai_price_unavailable";
+    public const string PriceUnavailableMessage = "This model has no known price, so ReelBolt cannot check your spending limit. Choose a priced model or use ReelBolt cloud.";
     public const string ProviderFailedMessage = "The provider could not be reached or did not accept the request.";
 
     public AiConfig Config => config;
 
-    public static string Noun(string capability) => capability == AiCapabilityIds.Voice ? "voice-over" : "video generation";
+    public static string Noun(string capability) => capability switch
+    {
+        AiCapabilityIds.Voice => "voice-over",
+        AiCapabilityIds.Image => "image generation",
+        _ => "video generation",
+    };
 
-    public static string ConsentRequiredMessage(string capability, string destination) =>
-        capability == AiCapabilityIds.Voice
-            ? $"Voice-over sends your text to {DestinationLabel(destination)}. Allow it for this project first."
-            : $"Generating a clip sends your prompt to {DestinationLabel(destination)}. Allow it for this project first.";
+    public static string ConsentRequiredMessage(string capability, string destination) => capability switch
+    {
+        AiCapabilityIds.Voice => $"Voice-over sends your text to {DestinationLabel(destination)}. Allow it for this project first.",
+        AiCapabilityIds.Image =>
+            $"Generating or editing a picture sends your prompt, and for an edit the picture itself, to {DestinationLabel(destination)}. Allow it for this project first.",
+        _ => $"Generating a clip sends your prompt to {DestinationLabel(destination)}. Allow it for this project first.",
+    };
 
     public static string SpendCapExceededMessage(decimal estimate, decimal cap) =>
         $"This would cost about {FormatUsd(estimate)}, which is over your limit of {FormatUsd(cap)} per action. Change the limit in the ReelBolt app: Settings > Voice and video.";
@@ -137,6 +147,11 @@ public sealed class AiAccess(AiConfig config, AiConsentStore consents)
     public AiRefusal? SpendRefusal(string capability, AiEstimate estimate)
     {
         var setup = config.Capability(capability);
+        if (capability == AiCapabilityIds.Image && setup.Mode == AiModes.Key && estimate.High is null)
+        {
+            return new AiRefusal(PriceUnavailableCode, PriceUnavailableMessage);
+        }
+
         if (setup.Mode != AiModes.Key || setup.CapUsd is not { } cap)
         {
             return null;

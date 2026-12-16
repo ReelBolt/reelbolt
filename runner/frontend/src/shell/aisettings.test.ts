@@ -14,14 +14,14 @@ function capability(over: Partial<AICapabilityDoc> = {}): AICapabilityDoc {
 }
 
 function settings(over: Partial<AISettingsDoc> = {}): AISettingsDoc {
-  return { available: true, signedIn: true, voice: capability(), video: capability({ kinds: ["minimax", "comfyui"] }), ...over };
+  return { available: true, signedIn: true, voice: capability(), video: capability({ kinds: ["minimax", "comfyui"] }), image: capability({ kinds: ["openai-compatible", "fal"] }), ...over };
 }
 
 function html(over: Partial<AISettingsViewProps> = {}): string {
   const doc = over.doc ?? settings();
   const props: AISettingsViewProps = {
     doc, account: EMPTY_CLOUD_ACCOUNT,
-    forms: { voice: formFromDoc(doc.voice), video: formFromDoc(doc.video) },
+    forms: { voice: formFromDoc(doc.voice), video: formFromDoc(doc.video), image: formFromDoc(doc.image) },
     busy: null, message: null, onForm: noop, onAction: noop, ...over,
   };
   return renderToStaticMarkup(createElement(MantineProvider, null, createElement(AISettingsView, props)));
@@ -74,11 +74,13 @@ describe("voice and video settings view", () => {
   });
 
   it("shows plan and balance when signed in, and the sentence when not", () => {
-    const account: CloudAccountDoc = { signedIn: true, ok: true, billingEnabled: true, planName: "Pro", balanceCredits: 120.5, voice: true, videoGeneration: false };
+    const account: CloudAccountDoc = { signedIn: true, ok: true, billingEnabled: true, planName: "Pro", balanceCredits: 120.5, voice: true, videoGeneration: false, imageGeneration: true };
     const signedIn = html({ account });
     expect(signedIn).toContain("Plan: Pro");
     expect(signedIn).toContain("120.5 credits");
     expect(signedIn).toContain("Video generation not in your plan");
+    expect(signedIn).toContain("Image generation included");
+    expect(html({ doc: settings() })).toContain("Image generation");
     const out = html({ account: { ...EMPTY_CLOUD_ACCOUNT, message: "Sign in to ReelBolt to use the ReelBolt cloud." } });
     expect(out).toContain("Sign in to ReelBolt to use the ReelBolt cloud.");
   });

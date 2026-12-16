@@ -1,0 +1,10 @@
+{
+  "estimate": {
+    "kind": "provider-usd",
+    "low": null,
+    "high": null
+  },
+  "affordable": false,
+  "code": "ai_price_unavailable",
+  "message": "This model has no known price, so ReelBolt cannot check your spending limit. Choose a priced model or use ReelBolt cloud."
+}

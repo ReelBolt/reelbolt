@@ -27,9 +27,10 @@ const ALL_CAPABILITY_IDS: Record<CapabilityId, true> = {
   transcription: true,
   voice: true,
   'video-generation': true,
+  'image-generation': true,
 };
 
-const LEGACY_CAPABILITY_IDS = Object.keys(ALL_CAPABILITY_IDS).filter((id) => id !== 'voice' && id !== 'video-generation');
+const LEGACY_CAPABILITY_IDS = Object.keys(ALL_CAPABILITY_IDS).filter((id) => id !== 'voice' && id !== 'video-generation' && id !== 'image-generation');
 
 const load = (name: string): unknown => JSON.parse(readFileSync(path.join(FIXTURE_DIR, `${name}.json`), 'utf8'));
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -240,6 +241,74 @@ const validators: Record<string, () => void> = {
     const accepted = record(request.acceptedEstimate);
     expect(['provider-usd', 'credits']).toContain(accepted.kind);
     expect(typeof accepted.high).toBe('number');
+  },
+  'ai-image-start-request': () => {
+    const request = record(load('ai-image-start-request'));
+    const params = record(request.params);
+    expect(params.mode).toBe('generate');
+    text(params.prompt, 'prompt');
+    expect(params.sourceFileId).toBeUndefined();
+    expect(request.acceptEstimate).toBe(true);
+  },
+  'ai-image-edit-start-request': () => {
+    const request = record(load('ai-image-edit-start-request'));
+    const params = record(request.params);
+    expect(params.mode).toBe('edit');
+    text(params.prompt, 'prompt');
+    text(params.sourceFileId, 'sourceFileId');
+    expect(request.acceptEstimate).toBe(true);
+  },
+  'ai-image-status': () => {
+    const status = record(load('ai-image-status'));
+    expect(status.mode).toBe('key');
+    text(status.providerHost, 'providerHost');
+    expect(status.aspectRatios).toBeNull();
+  },
+  'ai-image-status-cloud': () => {
+    const status = record(load('ai-image-status-cloud'));
+    expect(status.mode).toBe('cloud');
+    expect(status.cloud).toBe(true);
+    expect(status.providerHost).toBeNull();
+  },
+  'ai-image-estimate-unpriced': () => {
+    const answer = record(load('ai-image-estimate-unpriced'));
+    const estimate = record(answer.estimate);
+    expect(estimate.low).toBeNull();
+    expect(estimate.high).toBeNull();
+  },
+  'ai-image-job': () => {
+    const job = record(load('ai-image-job'));
+    expect(job.capability).toBe('image');
+    expect(job.state).toBe('succeeded');
+    text(job.fileId, 'fileId');
+  },
+  'ai-image-job-unrecognised': () => {
+    const job = record(load('ai-image-job-unrecognised'));
+    expect(job.capability).toBe('image');
+    expect(job.state).toBe('succeeded');
+    expect(job.errorCode).toBeNull();
+    expect(job.messageCode).toBe('ai_result_format_unrecognised');
+    text(job.message, 'message');
+    text(job.fileId, 'fileId');
+  },
+  'ai-image-source-invalid': () => {
+    const refusal = record(load('ai-image-source-invalid'));
+    expect(isAiRefusalCode(text(refusal.code, 'code'))).toBe(true);
+    text(refusal.message, 'message');
+  },
+  'ai-image-source-too-large': () => {
+    const refusal = record(load('ai-image-source-too-large'));
+    expect(isAiRefusalCode(text(refusal.code, 'code'))).toBe(true);
+    text(refusal.message, 'message');
+  },
+  'capabilities.ai-image-available': () => {
+    const parsed = parseLocalCapabilities({ engine: 'test', features: load('capabilities.ai-image-available') });
+    expect(parsed.features['image-generation']).toEqual({ available: true, mode: 'key' });
+  },
+  'capabilities.ai-image-unavailable': () => {
+    const parsed = parseLocalCapabilities({ engine: 'test', features: load('capabilities.ai-image-unavailable') });
+    expect(parsed.features['image-generation']?.available).toBe(false);
+    text(parsed.features['image-generation']?.reason, 'reason');
   },
   'ai-estimate-changed': () => {
     const refusal = record(load('ai-estimate-changed'));

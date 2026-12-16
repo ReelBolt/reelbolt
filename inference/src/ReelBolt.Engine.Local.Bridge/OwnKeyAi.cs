@@ -407,3 +407,198 @@ public sealed class OwnKeyVideoOperation(AiProviderSettings settings, IVideoGene
         return new VideoGenerationRequest(model, prompt, duration, resolution, ratio);
     }
 }
+
+public sealed class OwnKeyImageClientFactory(AiProviderSettings settings, Func<string, CancellationToken, Task<IPAddress[]>>? resolve = null) : IImageClientFactory
+{
+    private const int TimeoutSeconds = 180;
+    private readonly Lazy<IImageClient> _client = new(() => Build(settings, resolve));
+
+    public IImageClient Get(ResolvedImageProvider provider) => _client.Value;
+
+    private static IImageClient Build(AiProviderSettings settings, Func<string, CancellationToken, Task<IPAddress[]>>? resolve)
+    {
+        var http = new HttpClient(new BoundedResponseHandler(OwnKeyHttp.CreateHandler("ai_endpoint_internal", resolve), BoundedResponseHandler.MaxImageResponseBytes))
+        {
+            BaseAddress = new Uri(settings.Endpoint.AbsoluteUri.TrimEnd('/') + "/"),
+            Timeout = TimeSpan.FromSeconds(TimeoutSeconds),
+        };
+        var download = new HttpClient(new BoundedResponseHandler(GeneratedClipUrlGuard.CreateUserUrlHandler(), BoundedResponseHandler.MaxImageDownloadBytes))
+        {
+            Timeout = TimeSpan.FromSeconds(TimeoutSeconds),
+        };
+        if (settings.Kind == AiProviderKinds.Fal)
+        {
+            return new FalAiImageClient(http, settings.ApiKey, download);
+        }
+
+        if (settings.ApiKey.Length > 0)
+        {
+            http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiKey);
+        }
+
+        return new OpenAICompatibleImageClient(http, download);
+    }
+}
+
+/// <summary>Image generation and editing with the customer's own key: one provider call, so the job holds the picture until the engine stores it.</summary>
+public sealed class OwnKeyImageOperation(AiProviderSettings settings, IImageClientFactory factory) : IAiOperation, IAiVideoOptions
+{
+    private readonly ConcurrentDictionary<string, Running> _running = new();
+    private readonly Lazy<IImageClient> _client = new(() => factory.Get(new ResolvedImageProvider(
+        null, settings.ProviderHost, ProviderKindOf(settings), InferenceProviderCapability.ImageGeneration, settings.Endpoint.AbsoluteUri, settings.Model!, settings.ApiKey, 180, IsPlatformManaged: false)));
+
+    public string Capability => AiCapabilityIds.Image;
+
+    public AiVideoOptions Options() => new(null, null);
+
+    public void Validate(JsonObject parameters) => Check(AiImageParameters.Read(parameters, null));
+
+    public Task<AiEstimate> EstimateAsync(JsonObject parameters, CancellationToken cancellationToken)
+    {
+        var request = AiImageParameters.Read(parameters, null);
+        Check(request);
+        var price = UnitPrice(request.IsEdit);
+        return Task.FromResult(new AiEstimate(AiEstimateKinds.ProviderUsd, price, price));
+    }
+
+    public Task<AiRemoteJob> StartAsync(JsonObject parameters, AiEstimate accepted, CancellationToken cancellationToken)
+    {
+        var request = AiImageParameters.Read(parameters, null);
+        Check(request);
+        var client = _client.Value;
+        var model = settings.Model!;
+        var id = Guid.NewGuid().ToString("N");
+        var cancel = new CancellationTokenSource();
+        var token = cancel.Token;
+        _running[id] = new Running(Task.Run(() => RunAsync(client, model, request, token), CancellationToken.None), cancel);
+        return Task.FromResult(new AiRemoteJob(id));
+    }
+
+    public Task<AiPoll> PollAsync(AiRemoteJob job, CancellationToken cancellationToken)
+    {
+        if (!_running.TryGetValue(job.Id, out var running))
+        {
+            return Task.FromResult(new AiPoll(AiJobStates.Failed, AiAccess.ProviderFailedCode, AiAccess.ProviderFailedMessage));
+        }
+
+        if (!running.Picture.IsCompleted)
+        {
+            return Task.FromResult(new AiPoll(AiJobStates.Running));
+        }
+
+        if (running.Picture.IsCompletedSuccessfully)
+        {
+            return Task.FromResult(new AiPoll(AiJobStates.Succeeded));
+        }
+
+        Forget(job);
+        if (running.Picture.IsCanceled)
+        {
+            return Task.FromResult(new AiPoll(AiJobStates.Cancelled));
+        }
+
+        var failure = AiFailures.Of(running.Picture.Exception!);
+        return Task.FromResult(new AiPoll(AiJobStates.Failed, failure.Code, failure.Message));
+    }
+
+    public async Task<AiOutput> ResultAsync(AiRemoteJob job, CancellationToken cancellationToken)
+    {
+        if (!_running.TryGetValue(job.Id, out var running))
+        {
+            throw new AiRefusalException(AiAccess.ProviderFailedCode, AiAccess.ProviderFailedMessage);
+        }
+
+        try
+        {
+            var bytes = await running.Picture.ConfigureAwait(false);
+            return new AiOutput(new MemoryStream(bytes, writable: false), AiImageParameters.ExtensionOf(bytes));
+        }
+        finally
+        {
+            Forget(job);
+        }
+    }
+
+    public Task CancelAsync(AiRemoteJob job, CancellationToken cancellationToken)
+    {
+        if (_running.TryRemove(job.Id, out var running))
+        {
+            running.Cancel.Cancel();
+            running.Cancel.Dispose();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static bool IsDownloadRefusal(Exception ex) => ex.GetBaseException() is NonPublicAddressException
+        || (ex is InvalidOperationException && ex.Message.StartsWith("Download URL", StringComparison.Ordinal));
+
+    private static InferenceProviderKind ProviderKindOf(AiProviderSettings settings) =>
+        settings.Kind == AiProviderKinds.Fal ? InferenceProviderKind.FalAi : InferenceProviderKind.OpenAICompatible;
+
+    private static async Task<byte[]> RunAsync(IImageClient client, string model, AiImageRequest request, CancellationToken token)
+    {
+        try
+        {
+            var bytes = await RequestAsync(client, model, request, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return bytes;
+        }
+        catch (Exception ex) when (IsDownloadRefusal(ex))
+        {
+            throw new AiRefusalException(AiAccess.DownloadRefusedCode, AiAccess.DownloadRefusedMessage);
+        }
+    }
+
+    private static async Task<byte[]> RequestAsync(IImageClient client, string model, AiImageRequest request, CancellationToken token)
+    {
+        var set = request.IsEdit
+            ? await client.EditAsync(new ImageEditRequest(model, request.Prompt, $"data:{AiImageParameters.ContentTypeOf(Convert.FromBase64String(request.SourceBase64!))};base64,{request.SourceBase64}", request.AspectRatio), token).ConfigureAwait(false)
+            : await client.GenerateAsync(new ImageGenerationRequest(model, request.Prompt, request.AspectRatio), token).ConfigureAwait(false);
+        return set.Images.Count > 0 ? set.Images[0].Bytes : throw new HttpRequestException("The provider returned no picture.");
+    }
+
+    private void Check(AiImageRequest request)
+    {
+        if (settings.Kind != AiProviderKinds.Fal)
+        {
+            return;
+        }
+
+        var edits = _client.Value.Describe(settings.Model!).SupportsInstructionEdit;
+        if (request.IsEdit && !edits)
+        {
+            throw new AiParameterException("The image model set in the ReelBolt app cannot edit pictures.");
+        }
+
+        if (!request.IsEdit && edits)
+        {
+            throw new AiParameterException("The image model set in the ReelBolt app only edits pictures. Choose a picture to edit.");
+        }
+    }
+
+    private decimal? UnitPrice(bool edit)
+    {
+        if (settings.IsLoopback)
+        {
+            return 0m;
+        }
+
+        var capability = edit ? InferenceProviderCapability.ImageEdit : InferenceProviderCapability.ImageGeneration;
+        var usage = edit ? UsageKind.ImageEditImages : UsageKind.ImageGenImages;
+        var entry = ModelPriceCatalog.All.FirstOrDefault(price =>
+            price.ProviderKind == ProviderKindOf(settings) && price.Capability == capability
+            && string.Equals(price.Model, settings.Model, StringComparison.OrdinalIgnoreCase) && price.IsPriced);
+        return entry is not null && entry.UsdPerUnit.TryGetValue(usage, out var perImage) ? perImage : null;
+    }
+
+    private void Forget(AiRemoteJob job)
+    {
+        if (_running.TryRemove(job.Id, out var running))
+        {
+            running.Cancel.Dispose();
+        }
+    }
+
+    private sealed record Running(Task<byte[]> Picture, CancellationTokenSource Cancel);
+}

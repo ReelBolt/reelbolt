@@ -190,13 +190,16 @@ fi
 # /api/promotions per run sit well inside it.
 E2E_AUTH_RATE="${E2E_AUTH_RATE:-100r/s}"
 E2E_SITE_FORM_RATE="${E2E_SITE_FORM_RATE:-100r/s}"
+E2E_PUBLIC_OAUTH_RATE="${E2E_PUBLIC_OAUTH_RATE:-100r/s}"
 NGINX_CONF="$STACK_DIR/nginx.conf"
 if ! grep -q 'zone=auth_public:10m rate=5r/m;' "$REPO_ROOT/nginx/nginx.conf" \
+   || ! grep -q 'zone=public_oauth:10m rate=30r/m;' "$REPO_ROOT/nginx/nginx.conf" \
    || ! grep -q 'zone=site_forms:10m rate=1r/m;' "$REPO_ROOT/nginx/nginx.conf"; then
-  echo "nginx/nginx.conf no longer has the auth_public/site_forms zone lines this script rewrites; update up-isolated.sh." >&2
+  echo "nginx/nginx.conf no longer has the auth_public/public_oauth/site_forms zone lines this script rewrites; update up-isolated.sh." >&2
   exit 1
 fi
 sed -e "s#zone=auth_public:10m rate=5r/m;#zone=auth_public:10m rate=$E2E_AUTH_RATE;#" \
+    -e "s#zone=public_oauth:10m rate=30r/m;#zone=public_oauth:10m rate=$E2E_PUBLIC_OAUTH_RATE;#" \
     -e "s#zone=site_forms:10m rate=1r/m;#zone=site_forms:10m rate=$E2E_SITE_FORM_RATE;#" \
     "$REPO_ROOT/nginx/nginx.conf" >"$NGINX_CONF"
 chmod 644 "$NGINX_CONF"

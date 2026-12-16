@@ -1,0 +1,12 @@
+{
+  "mode": "cloud",
+  "available": true,
+  "reason": null,
+  "providerHost": null,
+  "cloud": true,
+  "consent": true,
+  "consentedAt": "2026-12-16T09:30:00Z",
+  "consentedTo": "reelbolt-cloud",
+  "capUsd": null,
+  "aspectRatios": ["1:1", "16:9", "9:16", "4:3", "3:4"]
+}

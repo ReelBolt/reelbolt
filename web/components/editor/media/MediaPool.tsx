@@ -42,6 +42,9 @@ import { humanizeErrorT } from '@/components/editor/shell/humanize-error-t';
 import { useFormat, useT } from '@/i18n';
 import { PoolEnhanceDialog } from '../enhance/PoolEnhanceDialog';
 import { AiCreateMenu } from '../local/AiCreateMenu';
+import { AiGenerateDialog } from '../local/AiGenerateDialog';
+import { AI_CAPABILITY_FEATURE } from '@/lib/editing/local/ai';
+import { useCapability, useCapabilityState } from '@/lib/editing/local/context';
 import { SfxLibraryPanel } from './SfxLibraryPanel';
 import { SubjectsPanel } from './SubjectsPanel';
 import { useAvatarRequirements } from '@/lib/hooks/use-avatars';
@@ -262,6 +265,10 @@ export function MediaPool({ projectId, onSelectClip, detailPane, zoneTargets = n
     useMediaPool(projectId);
   const { data: swrBins, error: binsError, mutate: mutateBins } = useMediaBins(projectId);
   const [enhanceItem, setEnhanceItem] = useState<MediaPoolItem | null>(null);
+  const [aiEditItem, setAiEditItem] = useState<MediaPoolItem | null>(null);
+  const { state: localState } = useCapabilityState();
+  const imageAi = useCapability(AI_CAPABILITY_FEATURE.image);
+  const canEditWithAi = localState !== null && imageAi.status === 'available' && !readOnly;
   const [poolTab, setPoolTab] = useState<'media' | 'sfx' | 'avatars'>('media');
   // The Avatars tab exists only while the project's avatars answer: a 404 means the feature is off here, and the
   // pool then looks exactly as it did.
@@ -1016,10 +1023,22 @@ export function MediaPool({ projectId, onSelectClip, detailPane, zoneTargets = n
                   onToggleFlag={(item) => void toggleAnnotation(item, 'flag')}
                   onPlace={onPlace}
                   onEnhance={readOnly ? undefined : setEnhanceItem}
+                  onEditWithAi={canEditWithAi ? setAiEditItem : undefined}
                   placeDisabled={placeDisabled}
                   projectId={projectId}
                   binNames={binNames}
                 />
+                {aiEditItem && (
+                  <AiGenerateDialog
+                    projectId={projectId}
+                    capability="image"
+                    imageMode="edit"
+                    sourceFileId={aiEditItem.mediaRef}
+                    opened
+                    onClose={() => setAiEditItem(null)}
+                    onCreated={() => void mutatePool()}
+                  />
+                )}
                 <PoolEnhanceDialog projectId={projectId} item={enhanceItem} readOnly={readOnly} onClose={() => setEnhanceItem(null)} />
               </Box>
             )}

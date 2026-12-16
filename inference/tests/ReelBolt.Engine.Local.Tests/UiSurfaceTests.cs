@@ -68,6 +68,9 @@ public sealed class UiSurfaceTests : IAsyncLifetime
         var ai = new JsonObject { ["voice"] = features["voice"]!.DeepClone(), ["video-generation"] = features["video-generation"]!.DeepClone() };
         features.Remove("voice");
         features.Remove("video-generation");
+        var image = new JsonObject { ["image-generation"] = features["image-generation"]!.DeepClone() };
+        features.Remove("image-generation");
+        JsonNode.DeepEquals(image, Fixture("capabilities.ai-image-unavailable.json")).Should().BeTrue();
         JsonNode.DeepEquals(features, Fixture("capabilities.unavailable.json")["features"]).Should().BeTrue();
         JsonNode.DeepEquals(ai, Fixture("capabilities.ai-unavailable.json")).Should().BeTrue();
         features.Select(f => f.Key).Should().BeEquivalentTo([.. LocalCapabilitiesIds(), "transcription"]);

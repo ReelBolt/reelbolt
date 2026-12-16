@@ -55,7 +55,7 @@ type route struct {
 
 var allowed = []route{
 	{http.MethodGet, regexp.MustCompile(`^` + pathPrefix + `account$`)},
-	{http.MethodPost, regexp.MustCompile(`^` + pathPrefix + `(speech|video)/(estimate|start)$`)},
+	{http.MethodPost, regexp.MustCompile(`^` + pathPrefix + `(speech|video|image)/(estimate|start)$`)},
 	{http.MethodGet, regexp.MustCompile(`^` + pathPrefix + `jobs/[A-Za-z0-9_-]{1,64}$`)},
 	{http.MethodGet, regexp.MustCompile(`^` + pathPrefix + `jobs/[A-Za-z0-9_-]{1,64}/result$`)},
 	{http.MethodPost, regexp.MustCompile(`^` + pathPrefix + `jobs/[A-Za-z0-9_-]{1,64}/cancel$`)},

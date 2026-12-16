@@ -31,6 +31,9 @@ public sealed partial class AiRefusalPagesTests
             """{"voice":{"mode":"key","keyUnavailable":true},"video":{"mode":"key","keyUnavailable":true,"provider":{"kind":"minimax","endpoint":"","model":""}}}""",
             """{"voice":{"mode":"key","keyUnavailable":true,"provider":{"kind":"fish-audio","endpoint":""}},"transcription":{"endpoint":"","keyUnavailable":true}}""",
             """{"voice":{"mode":"off","reason":"ai_settings_invalid"}}""",
+            """{"image":{"mode":"key"},"voice":{"mode":"cloud"}}""",
+            """{"image":{"mode":"key","keyUnavailable":true,"provider":{"kind":"fal","endpoint":"","model":""}}}""",
+            """{"image":{"mode":"off","reason":"ai_settings_invalid"}}""",
         })
         {
             var access = new AiAccess(AiConfig.ParseLenient(json), null!);
