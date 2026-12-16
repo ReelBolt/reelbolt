@@ -122,6 +122,8 @@ public sealed partial class PublicOAuthHttpTests
             using (InferenceApiDbContext seed = NewDb(dbName))
             {
                 (ApplicationUser user, Organization org) = await SeedCreatorAsync(seed, OrganizationRole.Owner);
+                user.MustChangePassword = false;
+                await seed.SaveChangesAsync();
                 SessionHandler.UserId = user.Id;
                 SessionHandler.OrgId = org.Id;
             }

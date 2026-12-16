@@ -2,7 +2,7 @@
 title: Esegui il motore locale, il runner e l'editor locale
 sidebar_position: 12.6
 description: Scarica il motore locale e il runner desktop dalle versioni pubbliche, controllali, avvia il motore, apri l'editor locale e scopri cosa resta sulla tua macchina.
-i18n_source_sha: 53c463dc0bbeafb1dc1c12775a10ece68e0b0399
+i18n_source_sha: 5f071914d21c793225047c29e92b66370d6b5cd5
 ---
 
 # Esegui il motore locale, il runner e l'editor locale {#run-the-local-engine-the-runner-and-the-local-editor}
@@ -120,14 +120,14 @@ Quanto costa: nessun credito ReelBolt. Paghi direttamente il tuo fornitore, al s
 
 Se avvii il motore da solo, all'avvio legge `REELBOLT_TRANSCRIPTION_ENDPOINT` (l'indirizzo base del fornitore, `https` a meno che non sia sulla tua macchina), `REELBOLT_TRANSCRIPTION_MODEL` (predefinito `whisper-1`) e `REELBOLT_TRANSCRIPTION_API_KEY`.
 
-## Voci fuori campo e clip generate {#voice-overs-and-generated-clips}
+## Voci fuori campo, clip e immagini generate {#voice-overs-and-generated-clips}
 
-L'archivio media ha un menu **Crea** con **Voce fuori campo** e **Genera una clip**. Ognuna funziona con la tua chiave personale o sul cloud di ReelBolt, come hai scelto nell'app ReelBolt in **Settings > Voice and video** (l'app del Runner è solo in inglese). L'accesso a ReelBolt per il cloud è in **Settings > This computer**. Una voce che non può funzionare è disattivata e ne dice il motivo.
+L'archivio media ha un menu **Crea** con **Voce fuori campo**, **Genera una clip** e **Immagine**. Ognuna funziona con la tua chiave personale o sul cloud di ReelBolt, come hai scelto nell'app ReelBolt in **Settings > Voice and video** (l'app del Runner è solo in inglese). L'accesso a ReelBolt per il cloud è in **Settings > This computer**. Una voce che non può funzionare è disattivata e ne dice il motivo.
 
-1. **Descrivila.** Scrivi il testo per la voce, oppure descrivi la clip e scegli durata, risoluzione e formato.
+1. **Descrivila.** Scrivi il testo per la voce, descrivi la clip e scegli durata, risoluzione e formato, oppure descrivi l'immagine e scegli il formato.
 2. **Consentilo per il progetto.** Prima della prima stima l'editor indica dove va la tua richiesta: l'indirizzo del tuo fornitore oppure il cloud di ReelBolt. Spunti la casella e scegli **Consenti**. La scelta vale per quel progetto e solo per quella funzione.
 3. **Guarda la stima e accettala.** Nulla parte prima che tu lo faccia. Con la tua chiave la stima è un addebito approssimativo del tuo fornitore, in dollari, e non si usano crediti ReelBolt. Sul cloud di ReelBolt è un numero di crediti, con il tuo saldo. Se in **Settings > Voice and video** hai fissato un limite per una singola azione, una stima sopra il limite viene rifiutata.
-4. **Aspetta.** La finestra mostra l'avanzamento e un pulsante **Ferma**. Al termine l'audio o il video è nel tuo archivio media come qualsiasi altro file.
+4. **Aspetta.** La finestra mostra l'avanzamento e un pulsante **Ferma**. Al termine l'audio, il video o l'immagine è nel tuo archivio media come qualsiasi altro file.
 
 I rifiuti hanno un nome e dicono cosa fare:
 
@@ -137,8 +137,13 @@ I rifiuti hanno un nome e dicono cosa fare:
 - `ai_spend_cap_exceeded`: la stima supera il tuo limite per una singola azione.
 - `INSUFFICIENT_CREDITS`: acquista crediti nella dashboard di ReelBolt.
 - `PLAN_NOT_ENTITLED`: il tuo piano non lo include; cambia piano nella dashboard di ReelBolt.
+- `ai_image_source_too_large` e `ai_image_source_invalid`: l'immagine scelta da modificare è troppo grande, oppure non è un'immagine PNG, JPEG o WebP (un'immagine WebP viene convertita sul tuo PC in JPEG, o in PNG se ha trasparenze, prima dell'invio).
+- `ai_price_unavailable`: con la tua chiave possono funzionare solo modelli con un prezzo noto, così il limite di spesa si può controllare; scegli un modello con prezzo o usa il cloud di ReelBolt.
+- `CONTENT_BLOCKED`: la descrizione è stata bloccata dalle regole sui contenuti; cambiala.
 
-Cosa esce dal tuo PC: solo il testo o la descrizione che hai scritto, inviato all'indirizzo che la conferma mostra. La tua chiave resta nell'archivio delle credenziali del computer e l'editor non la mostra mai.
+Le immagini che arrivano dal risultato di un passaggio di workflow non si possono modificare così. Per modificare un'immagine che hai già, apri il menu sul suo riquadro nell'archivio media e scegli **Modifica con l'IA**, descrivi la modifica e segui gli stessi passaggi. Ogni volta che la apri devi anche spuntare **Questa immagine verrà inviata a** all'indirizzo mostrato, anche se avevi già consentito la generazione; Il prezzo appare solo dopo la spunta e prima non viene inviato nulla; Avvia resta disattivato finché non lo fai. Il risultato è una nuova immagine nella cartella `AI/` del progetto; l'originale non cambia. Sul cloud di ReelBolt l'immagine da modificare può pesare al massimo 2,95 MB.
+
+Cosa esce dal tuo PC: il testo o la descrizione che hai scritto e, con **Modifica con l'IA**, l'immagine scelta, inviati all'indirizzo che la conferma mostra. La tua chiave resta nell'archivio delle credenziali del computer e l'editor non la mostra mai.
 
 ## Avanti {#next}
 

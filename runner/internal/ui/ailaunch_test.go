@@ -31,7 +31,7 @@ func TestLaunchDocWithNothingConfiguredIsAllNull(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if line != `{"transcription":null,"voice":null,"video":null,"cloud":null}`+"\n" {
+	if line != `{"transcription":null,"voice":null,"video":null,"image":null,"cloud":null}`+"\n" {
 		t.Fatalf("got %q", line)
 	}
 }

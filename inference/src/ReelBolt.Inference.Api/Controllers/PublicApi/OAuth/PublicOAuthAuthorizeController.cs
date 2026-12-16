@@ -11,6 +11,7 @@ using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.Auth;
 using ReelBolt.Inference.Api.Services.OAuth;
 using ReelBolt.Shared.Auth;
+using ReelBolt.Shared.Data.Models;
 
 namespace ReelBolt.Inference.Api.Controllers.PublicApi.OAuth;
 
@@ -60,6 +61,7 @@ public sealed class PublicOAuthAuthorizeController(
         PublicOAuthSession? session = await SessionAsync(ct);
         if (session is null) return Redirect(SignInUrl());
         if (session.Refused) return SessionRefusal();
+        if (session.GatePath is { } gate) return GateRedirect(gate, OwnPathAndQuery());
         (Guid userId, Guid organizationId) = (session.UserId, session.OrganizationId);
 
         validation = await oauth.BeginConsentAsync(validation, userId, organizationId, ct);
@@ -75,6 +77,7 @@ public sealed class PublicOAuthAuthorizeController(
         if (session.Refused) return SessionRefusal();
         if (await CsrfRefusalAsync() is { } csrf) return csrf;
         Guid userId = session.UserId;
+        if (session.GatePath is { } gate) return GateRedirect(gate, await PendingAuthorizeUrlAsync(request_id, userId, ct));
 
         bool approve = string.Equals(decision, "approve", StringComparison.OrdinalIgnoreCase);
         PublicOAuthConsentResult result = await oauth.DecideConsentAsync(request_id, userId, approve, ct);
@@ -89,6 +92,7 @@ public sealed class PublicOAuthAuthorizeController(
         PublicOAuthSession? session = await SessionAsync(ct);
         if (session is null) return Redirect(SignInUrl());
         if (session.Refused) return SessionRefusal();
+        if (session.GatePath is { } gate) return GateRedirect(gate, OwnPathAndQuery());
         if (string.IsNullOrWhiteSpace(user_code))
             return Page(StatusCodes.Status200OK, DeviceEntryPage(notice: null));
         string code = PublicOAuthTokenCodec.NormalizeUserCode(user_code);
@@ -110,6 +114,7 @@ public sealed class PublicOAuthAuthorizeController(
         if (session is null) return Redirect(SignInUrl());
         if (session.Refused) return SessionRefusal();
         if (await CsrfRefusalAsync() is { } csrf) return csrf;
+        if (session.GatePath is { } gate) return GateRedirect(gate, DevicePath(user_code));
         (Guid userId, Guid organizationId) = (session.UserId, session.OrganizationId);
         string? codeHash = string.IsNullOrWhiteSpace(user_code) ? null : PublicOAuthTokenCodec.HashUserCode(user_code);
         if (!limiter.TryAcquire("verify-ip", CallerIp, 10, TimeSpan.FromMinutes(1))
@@ -133,7 +138,10 @@ public sealed class PublicOAuthAuthorizeController(
         return Page(StatusCodes.Status200OK, DeviceEntryPage(notice));
     }
 
-    private sealed record PublicOAuthSession(Guid UserId, Guid OrganizationId, bool Refused);
+    private const string ChangePasswordPath = "/app/change-password";
+    private const string AcceptTermsPath = "/app/accept-terms";
+
+    private sealed record PublicOAuthSession(Guid UserId, Guid OrganizationId, bool Refused, string? GatePath = null);
 
     private static readonly PublicOAuthSession RefusedSession = new(Guid.Empty, Guid.Empty, true);
 
@@ -151,15 +159,69 @@ public sealed class PublicOAuthAuthorizeController(
         AuthenticateResult jwt = await HttpContext.AuthenticateAsync(JwtBearerDefaults.AuthenticationScheme);
         if (!jwt.Succeeded || jwt.Principal is not { } principal) return null;
         if (IsNotADashboardSession(principal)) return RefusedSession;
-        if (!Guid.TryParse(principal.FindFirst("sub")?.Value, out Guid userId)) return null;
+        string? subject = principal.FindFirstValue("sub") ?? principal.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(subject, out Guid userId)) return null;
         if (AuthClaims.ReadOrganizationId(principal) is not Guid organizationId) return null;
 
-        bool? serviceAccount = await db.ApplicationUsers.AsNoTracking()
+        var user = await db.ApplicationUsers.AsNoTracking()
             .Where(u => u.Id == userId)
-            .Select(u => (bool?)u.IsServiceAccount)
+            .Select(u => new { u.IsServiceAccount, u.MustChangePassword })
             .FirstOrDefaultAsync(ct);
-        if (serviceAccount is null) return null;
-        return serviceAccount.Value ? RefusedSession : new PublicOAuthSession(userId, organizationId, false);
+        if (user is null) return null;
+        if (user.IsServiceAccount) return RefusedSession;
+        bool claimsPasswordChange = principal.FindAll("mustChangePassword")
+            .Any(c => string.Equals(c.Value, bool.TrueString, StringComparison.OrdinalIgnoreCase));
+        string? gatePath = claimsPasswordChange || user.MustChangePassword
+            ? ChangePasswordPath
+            : await TermsAcceptanceIsDueAsync(userId, ct) ? AcceptTermsPath : null;
+        return new PublicOAuthSession(userId, organizationId, false, gatePath);
+    }
+
+    private async Task<bool> TermsAcceptanceIsDueAsync(Guid userId, CancellationToken ct)
+    {
+        string? published = await db.LegalDocumentVersions.AsNoTracking()
+            .Where(d => d.Document == LegalDocument.Terms)
+            .Select(d => d.Version)
+            .FirstOrDefaultAsync(ct);
+        published = published?.Trim();
+        if (string.IsNullOrEmpty(published)) return false;
+        string? accepted = await db.LegalAcceptances.AsNoTracking()
+            .Where(a => a.UserId == userId && a.Document == LegalDocument.Terms)
+            .OrderByDescending(a => a.AcceptedAt).ThenByDescending(a => a.Id)
+            .Select(a => a.Version)
+            .FirstOrDefaultAsync(ct);
+        return !string.Equals(accepted, published, StringComparison.Ordinal);
+    }
+
+    private IActionResult GateRedirect(string gatePath, string? next) =>
+        Redirect(next is null ? gatePath : gatePath + "?next=" + Uri.EscapeDataString(next));
+
+    private string OwnPathAndQuery() => Request.Path + Request.QueryString;
+
+    private static string DevicePath(string? userCode)
+    {
+        string normalized = PublicOAuthTokenCodec.NormalizeUserCode(userCode);
+        return normalized.Length == 0
+            ? PublicOAuthGrantTypes.VerificationPath
+            : PublicOAuthGrantTypes.VerificationPath + "?user_code=" + Uri.EscapeDataString(normalized);
+    }
+
+    private async Task<string?> PendingAuthorizeUrlAsync(Guid requestId, Guid userId, CancellationToken ct)
+    {
+        DateTime now = DateTime.UtcNow;
+        var row = await db.PublicOAuthAuthorizationCodes.AsNoTracking()
+            .Where(r => r.Id == requestId && r.UserId == userId
+                && r.ConsumedAt == null && r.CodeHash == null && r.ExpiresAt > now)
+            .Select(r => new { r.ClientId, r.RedirectUri, r.Scope, r.State, r.CodeChallenge })
+            .FirstOrDefaultAsync(ct);
+        return row is null
+            ? null
+            : "/api/public/v1/oauth/authorize?response_type=code&client_id=" + Uri.EscapeDataString(row.ClientId)
+                + "&redirect_uri=" + Uri.EscapeDataString(row.RedirectUri)
+                + "&scope=" + Uri.EscapeDataString(row.Scope)
+                + "&state=" + Uri.EscapeDataString(row.State)
+                + "&code_challenge=" + Uri.EscapeDataString(row.CodeChallenge)
+                + "&code_challenge_method=S256";
     }
 
     private string FormToken() => antiforgery.GetAndStoreTokens(HttpContext).RequestToken ?? string.Empty;

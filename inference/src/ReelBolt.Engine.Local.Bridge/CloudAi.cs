@@ -25,6 +25,8 @@ public sealed class CloudBrokerClient : IDisposable
         _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", link.Token);
     }
 
+    public static readonly JsonSerializerOptions BodyOptions = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
     public async Task<JsonObject> SendAsync(HttpMethod method, string path, JsonObject? body, CancellationToken cancellationToken)
     {
         using var request = Request(method, path, body);
@@ -59,7 +61,7 @@ public sealed class CloudBrokerClient : IDisposable
         var request = new HttpRequestMessage(method, path.TrimStart('/'));
         if (body is not null)
         {
-            request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+            request.Content = new StringContent(body.ToJsonString(BodyOptions), Encoding.UTF8, "application/json");
         }
 
         return request;
@@ -92,7 +94,7 @@ public sealed class CloudBrokerClient : IDisposable
                 throw new AiRefusalException(code, message ?? "ReelBolt cloud has no provider for this yet.");
             case 409 when code is not null:
                 throw new AiRefusalException(code, message ?? "ReelBolt cloud refused the request.");
-            case 400 when code is "CONTENT_BLOCKED" or "CLOUD_REQUEST_INVALID" or "CLOUD_RESOLUTION_UNKNOWN" or "CLOUD_VOICE_NOT_ALLOWED":
+            case 400 when code is "CONTENT_BLOCKED" or "CLOUD_REQUEST_INVALID" or "CLOUD_RESOLUTION_UNKNOWN" or "CLOUD_VOICE_NOT_ALLOWED" or "CLOUD_IMAGE_SOURCE_INVALID" or "CLOUD_IMAGE_SOURCE_TOO_LARGE":
                 throw new AiRefusalException(code, message ?? "ReelBolt cloud refused this request.");
             case 503 when code == "CLOUD_CREDITS_UNAVAILABLE":
                 throw new AiRefusalException(code, message ?? "ReelBolt cloud cannot check your credits right now. Try again in a moment.");
@@ -155,11 +157,11 @@ public sealed partial class CloudAiOperation(string capability, CloudBrokerClien
 
     private static readonly string[] HostedKnownResolutions = ["480p", "512p", "720p", "768p", "1080p", "1440p", "2k", "2160p", "4k", "uhd"];
 
-    public AiVideoOptions Options() => new(HostedResolutions, null);
+    public AiVideoOptions Options() => capability == AiCapabilityIds.Image ? new AiVideoOptions(null, AiImageParameters.HostedRatios) : new AiVideoOptions(HostedResolutions, null);
 
     public void Validate(JsonObject parameters)
     {
-        if (capability == AiCapabilityIds.Video)
+        if (capability != AiCapabilityIds.Voice)
         {
             Body(parameters);
         }
@@ -167,6 +169,7 @@ public sealed partial class CloudAiOperation(string capability, CloudBrokerClien
 
     private const string VoiceRoute = "speech";
     private const string VideoRoute = "video";
+    private const string ImageRoute = "image";
 
     public string Capability => capability;
 
@@ -201,7 +204,34 @@ public sealed partial class CloudAiOperation(string capability, CloudBrokerClien
     public async Task<AiOutput> ResultAsync(AiRemoteJob job, CancellationToken cancellationToken)
     {
         var (content, contentType, owner) = await broker.OpenAsync($"{CloudBrokerClient.CloudPrefix}jobs/{JobId(job.Id)}/result", cancellationToken).ConfigureAwait(false);
-        return new AiOutput(content, ExtensionOf(contentType), owner);
+        if (capability != AiCapabilityIds.Image)
+        {
+            return new AiOutput(content, ExtensionOf(contentType), owner);
+        }
+
+        using (owner)
+        {
+            var picture = await ReadPictureAsync(content, cancellationToken).ConfigureAwait(false);
+            return new AiOutput(new MemoryStream(picture, writable: false), AiImageParameters.ExtensionOf(picture));
+        }
+    }
+
+    private static async Task<byte[]> ReadPictureAsync(Stream content, CancellationToken cancellationToken)
+    {
+        using var kept = new MemoryStream();
+        var buffer = new byte[81920];
+        int read;
+        while ((read = await content.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+        {
+            if (kept.Length + read > AiJobs.MaxImageBytes)
+            {
+                throw BoundedResponseHandler.TooLarge();
+            }
+
+            kept.Write(buffer, 0, read);
+        }
+
+        return kept.ToArray();
     }
 
     public async Task CancelAsync(AiRemoteJob job, CancellationToken cancellationToken) =>
@@ -210,7 +240,14 @@ public sealed partial class CloudAiOperation(string capability, CloudBrokerClien
     private static string JobId(string? id) =>
         id is not null && JobIdPattern().IsMatch(id) ? id : throw new HttpRequestException("The cloud answered with a job id the engine does not accept.");
 
-    private string Route(string action) => $"{CloudBrokerClient.CloudPrefix}{(capability == AiCapabilityIds.Voice ? VoiceRoute : VideoRoute)}/{action}";
+    private string Route(string action) => $"{CloudBrokerClient.CloudPrefix}{RouteName()}/{action}";
+
+    private string RouteName() => capability switch
+    {
+        AiCapabilityIds.Voice => VoiceRoute,
+        AiCapabilityIds.Image => ImageRoute,
+        _ => VideoRoute,
+    };
 
     private string ExtensionOf(string? contentType) => contentType?.ToLowerInvariant() switch
     {
@@ -234,6 +271,11 @@ public sealed partial class CloudAiOperation(string capability, CloudBrokerClien
             return body;
         }
 
+        if (capability == AiCapabilityIds.Image)
+        {
+            return ImageBody(parameters);
+        }
+
         return new JsonObject
         {
             ["prompt"] = AiParameters.RequiredText(parameters, "prompt", AiParameters.MaxPromptChars, $"Describe the clip, up to {AiParameters.MaxPromptChars} characters."),
@@ -241,6 +283,24 @@ public sealed partial class CloudAiOperation(string capability, CloudBrokerClien
             ["resolution"] = HostedResolution(AiParameters.Token(parameters, "resolution", 16) ?? throw new AiParameterException("'resolution' is required.")),
             ["aspectRatio"] = AiParameters.Ratio(parameters),
         };
+    }
+
+    private static JsonObject ImageBody(JsonObject parameters)
+    {
+        var request = AiImageParameters.Read(parameters, AiImageParameters.HostedRatios, AiImageLimits.CloudSourceBytes);
+        var body = new JsonObject
+        {
+            ["mode"] = request.Mode,
+            ["prompt"] = request.Prompt,
+        };
+        Copy(body, "aspectRatio", request.AspectRatio);
+        Copy(body, "sourceImage", request.SourceBase64);
+        if (Encoding.UTF8.GetByteCount(body.ToJsonString(CloudBrokerClient.BodyOptions)) + AiImageLimits.CloudBodyMargin > AiImageLimits.CloudBodyBytes)
+        {
+            throw new AiParameterException(AiImageLimits.TooLargeMessage(AiImageLimits.CloudSourceBytes), AiImageLimits.SourceTooLargeCode);
+        }
+
+        return body;
     }
 
     private static string HostedResolution(string label) =>
@@ -274,7 +334,7 @@ public sealed class AiOperationSet : IAiOperations, IDisposable
     private readonly Dictionary<string, IAiOperation> _operations = [];
     private readonly CloudBrokerClient? _broker;
 
-    public AiOperationSet(AiConfig config, ISpeechSynthesisClientFactory? speech = null, IVideoGenerationClientFactory? video = null, HttpMessageHandler? brokerHandler = null)
+    public AiOperationSet(AiConfig config, ISpeechSynthesisClientFactory? speech = null, IVideoGenerationClientFactory? video = null, HttpMessageHandler? brokerHandler = null, IImageClientFactory? image = null)
     {
         _broker = config.Cloud is null ? null : new CloudBrokerClient(config.Cloud, brokerHandler);
         foreach (var capability in AiCapabilityIds.All)
@@ -286,9 +346,12 @@ public sealed class AiOperationSet : IAiOperations, IDisposable
             }
             else if (setup.Mode == AiModes.Key && setup.Provider is { } provider)
             {
-                _operations[capability] = capability == AiCapabilityIds.Voice
-                    ? new OwnKeyVoiceOperation(provider, speech ?? new OwnKeySpeechClientFactory(provider))
-                    : new OwnKeyVideoOperation(provider, video ?? new OwnKeyVideoClientFactory(provider));
+                _operations[capability] = capability switch
+                {
+                    AiCapabilityIds.Voice => new OwnKeyVoiceOperation(provider, speech ?? new OwnKeySpeechClientFactory(provider)),
+                    AiCapabilityIds.Image => new OwnKeyImageOperation(provider, image ?? new OwnKeyImageClientFactory(provider)),
+                    _ => new OwnKeyVideoOperation(provider, video ?? new OwnKeyVideoClientFactory(provider)),
+                };
             }
         }
     }

@@ -70,7 +70,14 @@
       "ai_busy": "Another generation is already running. Wait for it to finish, then try again.",
       "ai_resolution_unsupported": "This video size is not available. Pick one of the sizes listed.",
       "INSUFFICIENT_CREDITS": "You do not have enough credits. Buy more in the ReelBolt dashboard.",
-      "PLAN_NOT_ENTITLED": "Your plan does not include this. Change plans in the ReelBolt dashboard."
+      "PLAN_NOT_ENTITLED": "Your plan does not include this. Change plans in the ReelBolt dashboard.",
+      "CONTENT_BLOCKED": "This description was blocked by the content rules. Change it and try again.",
+      "ai_price_unavailable": "This model has no known price, so ReelBolt cannot check your spending limit. Choose a priced model or use ReelBolt cloud.",
+      "ai_image_source_too_many_pixels": "This picture has too many pixels. Choose one of 40 megapixels or less.",
+      "ai_image_converter_busy": "The app is converting other pictures right now. Try again in a moment.",
+      "ai_image_source_too_large": "This picture is too large to send. Choose a smaller picture to edit.",
+      "ai_image_source_too_large_limit": "This picture is larger than {mb, number} MB. Choose a smaller picture to edit.",
+      "ai_image_source_invalid": "This file is not a picture that can be sent. Choose a PNG, JPEG or WebP picture from this project."
     },
     "consent": {
       "title": "Send this to {destination}?",
@@ -85,7 +92,21 @@
       "costCloud": "This uses ReelBolt credits from your account.",
       "check": "I allow sending this project's requests to {destination}",
       "cancel": "Not now",
-      "confirm": "Allow"
+      "confirm": "Allow",
+      "imageMaterial": "the description you type",
+      "imageEditMaterial": "the picture you chose and the description you type"
+    },
+    "imageMenu": "Image",
+    "editWithAi": "Edit with AI",
+    "imageTitle": "Create a picture",
+    "imageEditTitle": "Edit a picture with AI",
+    "imagePrompt": "Describe the picture",
+    "imageEditPrompt": "Describe the change",
+    "imageEditNote": "The picture you chose is sent along with your description.",
+    "sendPicture": "This picture will be sent to {destination}",
+    "confirmForPrice": "Confirm to see the price",
+    "jobNote": {
+      "ai_result_format_unrecognised": "The result was saved in the AI folder of the project, but its format is not recognised, so it is not listed as a picture."
     }
   }
 }

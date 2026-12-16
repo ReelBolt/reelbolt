@@ -24,9 +24,11 @@ function LocalMenu({ projectId, readOnly, onCreated }: AiCreateMenuProps) {
   const [open, setOpen] = useState<AiCapabilityKind | null>(null);
   const voice = useCapability(AI_CAPABILITY_FEATURE.voice);
   const video = useCapability(AI_CAPABILITY_FEATURE.video);
+  const image = useCapability(AI_CAPABILITY_FEATURE.image);
   const entries: { kind: AiCapabilityKind; label: string; answer: ReturnType<typeof useCapability> }[] = [
     { kind: 'voice', label: t('voiceMenu'), answer: voice },
     { kind: 'video', label: t('videoMenu'), answer: video },
+    { kind: 'image', label: t('imageMenu'), answer: image },
   ];
   return (
     <>

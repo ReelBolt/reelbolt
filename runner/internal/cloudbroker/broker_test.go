@@ -153,6 +153,8 @@ func TestForwardsAllowedRoutesSignedAsDevice(t *testing.T) {
 		{http.MethodPost, "/api/v1/device/cloud/speech/start", `{"text":"hi","acceptCredits":3}`},
 		{http.MethodPost, "/api/v1/device/cloud/video/estimate", `{"prompt":"x"}`},
 		{http.MethodPost, "/api/v1/device/cloud/video/start", `{"prompt":"x","acceptCredits":9}`},
+		{http.MethodPost, "/api/v1/device/cloud/image/estimate", `{"prompt":"x"}`},
+		{http.MethodPost, "/api/v1/device/cloud/image/start", `{"prompt":"x","acceptCredits":2}`},
 		{http.MethodGet, "/api/v1/device/cloud/jobs/job_1", ""},
 		{http.MethodPost, "/api/v1/device/cloud/jobs/job_1/cancel", ""},
 	}
@@ -217,7 +219,8 @@ func TestRefusesOtherPathsMethodsAndQueries(t *testing.T) {
 		{http.MethodGet, "/api/v1/device/cloud/account/extra", 404},
 		{http.MethodGet, "/api/v1/device/cloud/jobs/a%2Fb", 404},
 		{http.MethodGet, "/api/v1/device/cloud/jobs/a/b", 404},
-		{http.MethodGet, "/api/v1/device/cloud/image/start", 404},
+		{http.MethodPost, "/api/v1/device/cloud/image/other", 404},
+		{http.MethodPost, "/api/v1/device/cloud/images/start", 404},
 		{http.MethodDelete, "/api/v1/device/cloud/account", 405},
 		{http.MethodGet, "/api/v1/device/cloud/speech/start", 405},
 		{http.MethodPost, "/api/v1/device/cloud/jobs/job_1/result", 405},

@@ -11,7 +11,8 @@ export type CapabilityId =
   | 'hub-links'
   | 'transcription'
   | 'voice'
-  | 'video-generation';
+  | 'video-generation'
+  | 'image-generation';
 
 export const TRANSCRIPTION_KEY_UNAVAILABLE_REASON =
   "The ReelBolt app could not read your saved key from the computer's credential store. Open Settings > AI keys and enter it again.";

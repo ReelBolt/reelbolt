@@ -421,3 +421,49 @@ describe('proxy — names that survive Next decoding the cookie once', () => {
     expect(location(response)).toBe('/login');
   });
 });
+
+describe('proxy: the account gates keep a safe next', () => {
+  const next = '/oauth/authorize?client_id=cli&state=s';
+  const query = `?next=${encodeURIComponent(next)}`;
+  const stale = { termsVersion: '2020-01' };
+  const temporary = { mustChangePassword: true };
+  const redirectOf = async (path: string, extra: Record<string, unknown>) => {
+    const response = await proxy(request(path, signedIn(extra)));
+    return new URL(response.headers.get('location') ?? '', 'http://localhost');
+  };
+
+  it.each([
+    ['/accept-terms', stale, `/projects${query}`],
+    ['/accept-terms', stale, `/change-password${query}`],
+    ['/change-password', temporary, `/projects${query}`],
+    ['/change-password', temporary, `/accept-terms${query}`],
+  ])('to %s with %j from %s', async (gate, extra, path) => {
+    const url = await redirectOf(path, extra);
+    expect(url.pathname).toBe(gate);
+    expect(url.searchParams.get('next')).toBe(next);
+  });
+
+  it.each([
+    ['/accept-terms', stale],
+    ['/change-password', temporary],
+  ])('to %s remembers the page that was requested', async (gate, extra) => {
+    const url = await redirectOf('/projects/123?tab=runs', extra);
+    expect(url.pathname).toBe(gate);
+    expect([...url.searchParams]).toEqual([['next', '/app/projects/123?tab=runs']]);
+  });
+
+  it.each([
+    ['/dashboard?next=%2F%2Fevil.com', stale],
+    ['/dashboard?next=https%3A%2F%2Fevil.com', temporary],
+    ['/accept-terms?next=%2F%5Cevil.com', temporary],
+    ['/change-password?next=%2F%2Fevil.com', stale],
+    ['/dashboard', stale],
+  ])('adds no next for %s', async (path, extra) => {
+    expect((await redirectOf(path, extra)).search).toBe('');
+  });
+
+  it('a next does not bypass either gate', async () => {
+    expect((await redirectOf(`/oauth-target${query}`, { ...temporary, ...stale })).pathname).toBe('/change-password');
+    expect((await redirectOf(`/oauth-target${query}`, stale)).pathname).toBe('/accept-terms');
+  });
+});

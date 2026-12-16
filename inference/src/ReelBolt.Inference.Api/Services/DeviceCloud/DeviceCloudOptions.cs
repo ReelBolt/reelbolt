@@ -8,6 +8,20 @@ public sealed class DeviceCloudOptions
 
     public int MaxPromptCharacters { get; set; } = 2000;
 
+    public int MaxImagePromptCharacters { get; set; } = 4000;
+
+    public int MaxImageSourceBytes { get; set; } = 3_096_576;
+
+    public int MaxImageSourceSide { get; set; } = 8192;
+
+    public long MaxImageSourcePixels { get; set; } = 40_000_000;
+
+    public int ImageTimeoutSeconds { get; set; } = 180;
+
+    public int MaxModerationVerdicts { get; set; } = 2000;
+
+    public int StagedSourceSweepBatch { get; set; } = 200;
+
     public int MaxStartsPerMinute { get; set; } = 10;
 
     public int MaxEstimatesPerMinute { get; set; } = 60;
@@ -39,7 +53,9 @@ public sealed class DeviceCloudOptions
 
     public TimeSpan UploadLease => TimeSpan.FromMinutes(15);
 
-    public TimeSpan ClaimLease => SpeechTimeout + TimeSpan.FromMinutes(1);
+    public TimeSpan ClaimLease => (SpeechTimeout > ImageTimeout ? SpeechTimeout : ImageTimeout) + TimeSpan.FromMinutes(1);
+
+    public TimeSpan ImageTimeout => TimeSpan.FromSeconds(Math.Clamp(ImageTimeoutSeconds, 10, 900));
 
     public TimeSpan SpeechTimeout => TimeSpan.FromSeconds(Math.Clamp(SpeechTimeoutSeconds, 10, 900));
 }

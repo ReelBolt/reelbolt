@@ -53,6 +53,7 @@ type AIConfigDoc struct {
 	Transcription *AITranscriptionDoc `json:"transcription"`
 	Voice         *AICapabilityLaunch `json:"voice"`
 	Video         *AICapabilityLaunch `json:"video"`
+	Image         *AICapabilityLaunch `json:"image"`
 	Cloud         *AICloudDoc         `json:"cloud"`
 }
 
@@ -113,7 +114,7 @@ func providerUsable(capability string, c config.AICapability, endpoint, key stri
 	if strings.TrimSpace(endpoint) == "" {
 		return false
 	}
-	if capability == config.AICapVideo && strings.TrimSpace(c.Model) == "" {
+	if (capability == config.AICapVideo || capability == config.AICapImage) && strings.TrimSpace(c.Model) == "" {
 		return false
 	}
 	if strings.TrimSpace(key) != "" {
@@ -153,6 +154,7 @@ func buildAILaunch(src aiLaunchSource) TranscriptionLaunch {
 	if set, err := src.ai(); err == nil {
 		doc.Voice = capabilityLaunch(src, config.AICapVoice, set.Voice)
 		doc.Video = capabilityLaunch(src, config.AICapVideo, set.Video)
+		doc.Image = capabilityLaunch(src, config.AICapImage, set.Image)
 	}
 
 	if src.client != nil {

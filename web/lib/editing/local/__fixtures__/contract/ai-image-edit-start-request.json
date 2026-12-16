@@ -1,0 +1,5 @@
+{
+  "acceptEstimate": true,
+  "acceptedEstimate": { "kind": "credits", "high": 8 },
+  "params": { "mode": "edit", "prompt": "make the sky pink", "sourceFileId": "9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f" }
+}

@@ -234,6 +234,13 @@ Function both do.
   back to `/app/login?error=…` with the same carry in the address (`for`; `utm_*` and `lp` under the
   same switch), sanitized again, so a person who then signs up another way does not lose it. The
   login and signup pages pass `for`, `utm_*` and `lp` to each other and ignore `error`.
+- `.../start` also accepts `next`, the page to return to after a provider sign-in: a same-origin
+  absolute path of at most 2048 bytes (one leading `/`, no `//`, no backslash, no whitespace or
+  control characters), otherwise ignored. It does not ride `state`: it is kept in the HttpOnly,
+  `SameSite=Lax` cookie `reelbolt_oauth_next` together with the flow's random state, re-validated by
+  the callback and cleared whatever the outcome. Success lands on `next`, a first login on
+  `/app/accept-terms?next=…`, a failure on `/app/login?error=…&next=…`. A deletion confirmation
+  never carries it.
 - On account creation: `persona` -> `user_onboarding_profiles.suggested_persona`
   (`ON CONFLICT DO NOTHING`). Attribution: the consented `rb_ft` cookie wins (`capture = 'cookie'`)
   and is cleared by the request that used it; otherwise, only when

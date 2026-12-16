@@ -41,10 +41,10 @@ vi.stubGlobal(
 );
 Element.prototype.scrollIntoView = vi.fn();
 
-const renderForm = (termsVersion = '2026-10', privacyVersion = '2026-10', change: 'terms' | 'privacy' = 'terms') =>
+const renderForm = (termsVersion = '2026-10', privacyVersion = '2026-10', change: 'terms' | 'privacy' = 'terms', next?: string) =>
   render(
     <MantineProvider>
-      <AcceptTermsForm termsVersion={termsVersion} privacyVersion={privacyVersion} change={change} />
+      <AcceptTermsForm termsVersion={termsVersion} privacyVersion={privacyVersion} change={change} next={next} />
     </MantineProvider>,
   );
 
@@ -347,4 +347,26 @@ describe('AcceptTermsForm — privacy-only acknowledgement', () => {
     renderForm();
     expect(screen.getByRole('heading', { name: 'Updated terms' })).toBeTruthy();
   });
+
+  it('leaves for a dashboard next through the router', async () => {
+    renderForm('2026-10', '2026-11', 'privacy', '/app/projects/123');
+    fireEvent.click(screen.getByTestId('privacy-continue-button'));
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/projects/123'));
+    expect(push).not.toHaveBeenCalledWith('/dashboard');
+  });
+
+  it('leaves for a next outside the dashboard with a full-document navigation', async () => {
+    const assign = vi.fn();
+    const original = window.location;
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...original, assign } });
+    try {
+      renderForm('2026-10', '2026-11', 'privacy', '/oauth/authorize?client_id=cli');
+      fireEvent.click(screen.getByTestId('privacy-continue-button'));
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('/oauth/authorize?client_id=cli'));
+      expect(push).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original });
+    }
+  });
+
 });

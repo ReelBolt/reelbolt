@@ -70,7 +70,14 @@
       "ai_busy": "Un'altra generazione è già in corso. Attendi che finisca e riprova.",
       "ai_resolution_unsupported": "Questa dimensione video non è disponibile. Scegline una tra quelle elencate.",
       "INSUFFICIENT_CREDITS": "Non hai crediti sufficienti. Acquistane altri nella dashboard di ReelBolt.",
-      "PLAN_NOT_ENTITLED": "Il tuo piano non lo include. Cambia piano nella dashboard di ReelBolt."
+      "PLAN_NOT_ENTITLED": "Il tuo piano non lo include. Cambia piano nella dashboard di ReelBolt.",
+      "CONTENT_BLOCKED": "Questa descrizione è stata bloccata dalle regole sui contenuti. Cambiala e riprova.",
+      "ai_price_unavailable": "Questo modello non ha un prezzo noto, quindi ReelBolt non può controllare il tuo limite di spesa. Scegli un modello con prezzo o usa il cloud di ReelBolt.",
+      "ai_image_source_too_many_pixels": "Questa immagine ha troppi pixel. Scegline una da 40 megapixel o meno.",
+      "ai_image_converter_busy": "L'app sta convertendo altre immagini in questo momento. Riprova tra poco.",
+      "ai_image_source_too_large": "Questa immagine è troppo grande per essere inviata. Scegline una più piccola da modificare.",
+      "ai_image_source_too_large_limit": "Questa immagine supera i {mb, number} MB. Scegline una più piccola da modificare.",
+      "ai_image_source_invalid": "Questo file non è un'immagine che si può inviare. Scegli un'immagine PNG, JPEG o WebP di questo progetto."
     },
     "consent": {
       "title": "Inviare questo a {destination}?",
@@ -85,7 +92,21 @@
       "costCloud": "Questo usa i crediti ReelBolt del tuo account.",
       "check": "Consento l'invio delle richieste di questo progetto a {destination}",
       "cancel": "Non ora",
-      "confirm": "Consenti"
+      "confirm": "Consenti",
+      "imageMaterial": "la descrizione che scrivi",
+      "imageEditMaterial": "l'immagine scelta e la descrizione che scrivi"
+    },
+    "imageMenu": "Immagine",
+    "editWithAi": "Modifica con l'IA",
+    "imageTitle": "Crea un'immagine",
+    "imageEditTitle": "Modifica un'immagine con l'IA",
+    "imagePrompt": "Descrivi l'immagine",
+    "imageEditPrompt": "Descrivi la modifica",
+    "imageEditNote": "L'immagine scelta viene inviata insieme alla tua descrizione.",
+    "sendPicture": "Questa immagine verrà inviata a {destination}",
+    "confirmForPrice": "Conferma per vedere il prezzo",
+    "jobNote": {
+      "ai_result_format_unrecognised": "Il risultato è stato salvato nella cartella AI del progetto, ma il suo formato non è riconosciuto, quindi non compare tra le immagini."
     }
   }
 }

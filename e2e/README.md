@@ -400,6 +400,23 @@ Pick your own project name and ports; nothing else changes. For example:
 - estimate range: `E2E_PROJECT=reelbolt-saas-estimate-range APP_PORT=8116 HTTPS_PORT=9116 E2E_PROFILES=e2e-engine`
 - marketing refresh: `E2E_PROJECT=reelbolt-saas-marketing-refresh APP_PORT=8117 HTTPS_PORT=9117 E2E_PROFILES=e2e-site`
 
+## CLI sign-in
+
+`cli-login/auth-login.spec.ts` builds the CLI from `../cli` (needs Go) and signs it in through nginx in a
+real Chromium: password sign-in then consent, an already signed-in browser, the device flow, a user who
+must change their password first and a user who must accept the current Terms first. The stack
+must have been started with `PUBLIC_API_ENABLED=true` exported (`up-isolated.sh` raises nginx's
+`public_oauth` rate, `E2E_PUBLIC_OAUTH_RATE`, so back-to-back sign-ins do not get a 429). With it up, from the repository root:
+
+```bash
+(source e2e/.stack/<project>/env.sh && cd e2e && npx playwright test -c playwright.cli-login.config.ts)
+```
+
+The device verification address is printed without a non-default port; the spec re-bases it on `BASE_URL`.
+On Linux the spec points the CLI away from the session bus, so credentials go to a temporary file instead
+of the OS keyring. Sign-in through an OAuth provider with `next` is not covered here (the stack has no
+provider fake); it is unit-tested in `api/handlers/auth/oauth_next_test.go`.
+
 ## Soft-open rehearsal (signup switch)
 
 `tests/soft-open/signup-to-checkout.spec.ts` rehearses what the operator flips in production (`SIGNUP_ENABLED=true` on go-api

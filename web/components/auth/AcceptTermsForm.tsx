@@ -11,6 +11,7 @@ import { LEGAL_PRIVACY_URL, LEGAL_TERMS_URL, legalVersionsFromRefusal } from '@/
 import { useMarketingConsent, useMarketingWording } from '@/lib/hooks/use-marketing';
 import { notifyAuthChange } from '@/lib/hooks/use-auth';
 import { MarketingOptInCheckbox } from '@/components/marketing/MarketingOptInCheckbox';
+import { navigateToNext } from '@/lib/auth/redirect';
 import { useT } from '@/i18n';
 import { describeError } from '@/lib/api/describe-error';
 
@@ -54,7 +55,9 @@ export function AcceptTermsForm({
   privacyVersion,
   change = 'terms',
   firstAcceptance = false,
+  next,
 }: {
+  next?: string;
   termsVersion: string;
   privacyVersion: string;
   change?: LegalChange;
@@ -146,7 +149,8 @@ export function AcceptTermsForm({
       }
     }
     notifyAuthChange();
-    router.push('/dashboard');
+    if (next) navigateToNext(next, router);
+    else router.push('/dashboard');
   };
 
   const marketingBox = offerMarketing && wording.data ? (

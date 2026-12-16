@@ -6,8 +6,11 @@ using ReelBolt.Inference.Api.Services.Billing;
 using ReelBolt.Inference.Api.Services.Storage;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Inference;
+using ReelBolt.Shared.Metering;
 
 namespace ReelBolt.Inference.Api.Services.DeviceCloud;
+
+public sealed record StagedSourcePage(int Deleted, DateTime? NextCursor);
 
 public sealed class DeviceCloudJobProcessor(
     InferenceApiDbContext db,
@@ -18,7 +21,8 @@ public sealed class DeviceCloudJobProcessor(
     IOptions<DeviceCloudOptions> options,
     ILogger<DeviceCloudJobProcessor> logger,
     INonWorkflowChargeService? charges = null,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null,
+    IImageClientFactory? imageClients = null)
 {
     public const string ResultCategory = "outputFiles";
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
@@ -41,6 +45,7 @@ public sealed class DeviceCloudJobProcessor(
         try
         {
             if (job.Capability == DeviceCloudCapabilities.Speech) await RunSpeechAsync(job, work, ct);
+            else if (job.Capability == DeviceCloudCapabilities.Image) await RunImageAsync(job, work, ct);
             else await StepVideoAsync(job, work, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -107,6 +112,41 @@ public sealed class DeviceCloudJobProcessor(
         return expired.Count;
     }
 
+    public async Task<int> DeleteStagedSourcesAsync(CancellationToken ct) => (await SweepStagedSourcesAsync(null, ct)).Deleted;
+
+    public async Task<StagedSourcePage> SweepStagedSourcesAsync(DateTime? after, CancellationToken ct)
+    {
+        DateTime cutoff = _clock.GetUtcNow().UtcDateTime - options.Value.HoldReconcileAfter;
+        int batch = Math.Clamp(options.Value.StagedSourceSweepBatch, 1, 1000);
+        List<DeviceCloudJob> page = await FinishedImageJobs(db, cutoff, after).Take(batch).ToListAsync(ct);
+        int deleted = 0;
+        foreach (DeviceCloudJob job in page)
+        {
+            if (DeviceCloudWork.Read(job.RequestJson) is not { SourceKey: { } key } work) continue;
+            try
+            {
+                await storage.DeleteAsync(job.Id, key, ct);
+                job.RequestJson = (work with { SourceKey = null }).ToJson();
+                await CommitAsync(job, ct);
+                deleted++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Could not delete the staged source of device cloud job {JobId}; retrying next cycle", job.Id);
+            }
+        }
+
+        DateTime? next = page.Count < batch ? null : page[^1].CompletedAt;
+        return new StagedSourcePage(deleted, next);
+    }
+
+    public static IQueryable<DeviceCloudJob> FinishedImageJobs(InferenceApiDbContext db, DateTime cutoff, DateTime? after) =>
+        db.DeviceCloudJobs
+            .Where(j => j.Capability == DeviceCloudCapabilities.Image && j.CompletedAt != null && j.CompletedAt < cutoff
+                && (after == null || j.CompletedAt > after))
+            .OrderBy(j => j.CompletedAt)
+            .ThenBy(j => j.Id);
+
     private async Task RunSpeechAsync(DeviceCloudJob job, DeviceCloudWork work, CancellationToken ct)
     {
         if (!await ClaimAsync(job, ct)) return;
@@ -132,6 +172,72 @@ public sealed class DeviceCloudJobProcessor(
         await using Stream wav = speech.Wav;
         await using TempResult result = await TempResult.CopyAsync(wav, ct);
         await CompleteAsync(job, result, speech.ContentType, WavSeconds(result.Stream), "speech.wav", ct);
+    }
+
+    private async Task RunImageAsync(DeviceCloudJob job, DeviceCloudWork work, CancellationToken ct)
+    {
+        bool editing = work.ImageMode == DeviceCloudImages.EditMode;
+        if (editing && work.SourceKey is null)
+        {
+            if (_clock.GetUtcNow().UtcDateTime - job.CreatedAt >= options.Value.UploadLease)
+                await FailAsync(job, DeviceCloudCodes.ImageSourceInvalid, "The source picture was never stored, so nothing was charged.", ct);
+            return;
+        }
+
+        if (!await ClaimAsync(job, ct)) return;
+        ResolvedImageProvider? provider = editing
+            ? await providers.ResolveImageEditAsync(work.ProviderId, ct)
+            : await providers.ResolveImageGenerationAsync(work.ProviderId, ct);
+        if (provider is null || imageClients is null)
+        {
+            await FailAsync(job, DeviceCloudCodes.ProviderNotConfigured, "ReelBolt cloud has no image provider set up right now.", ct);
+            return;
+        }
+
+        string? sourceUri = null;
+        if (editing)
+        {
+            sourceUri = work.SourceKey is null ? null : await DeviceCloudImages.ReadDataUriAsync(storage, job.Id, work.SourceKey, ct);
+            if (sourceUri is null)
+            {
+                await FailAsync(job, DeviceCloudCodes.ImageSourceInvalid, "The source picture is no longer available, so nothing was charged.", ct);
+                return;
+            }
+        }
+
+        if (!await MarkProviderCallAsync(job, ct)) return;
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(options.Value.ImageTimeout);
+        IImageClient client = imageClients.Get(provider);
+        using IDisposable usage = UsageScope.Begin(job.OrganizationId, null, null, null, job.UserId, UsageSource.Editor);
+        GeneratedImageSet set = editing
+            ? await client.EditAsync(
+                new ImageEditRequest(work.Model, work.Prompt!, sourceUri!, work.AspectRatio)
+                {
+                    NoVendorRetention = true,
+                    ExpectedOutputPixels = work.ExpectedPixels
+                },
+                timeout.Token)
+            : await client.GenerateAsync(
+                new ImageGenerationRequest(work.Model, work.Prompt!, work.AspectRatio, Count: 1)
+                {
+                    ExpectedOutputPixels = work.ExpectedPixels
+                },
+                timeout.Token);
+        long metered = UsageScope.Current?.SawUnpricedPlatformUsage == true
+            ? Math.Max(UsageScope.RunningCreditsMillis, job.HoldMillis)
+            : UsageScope.RunningCreditsMillis;
+        GeneratedImage? image = set.Images.FirstOrDefault();
+        if (image is null || image.Bytes.Length == 0)
+        {
+            await FailAsync(job, DeviceCloudCodes.ResultMissing, "The provider finished without a picture. No credits were charged.", ct);
+            return;
+        }
+
+        string type = DeviceCloudImages.SniffResult(image.Bytes);
+        await using TempResult result = await TempResult.CopyAsync(new MemoryStream(image.Bytes), ct);
+        bool meteringFailed = metered <= 0 || (work.SizePriced && OutputSizePricing.MeasuredPixels(set.Images) is null);
+        await CompleteAsync(job, result, type, null, DeviceCloudImages.FileNameFor(type), ct, Math.Min(meteringFailed ? Math.Max(metered, job.HoldMillis) : metered, Math.Max(work.AcceptedMillis ?? job.HoldMillis, job.HoldMillis)));
     }
 
     private async Task StepVideoAsync(DeviceCloudJob job, DeviceCloudWork work, CancellationToken ct)
@@ -263,7 +369,8 @@ public sealed class DeviceCloudJobProcessor(
     }
 
     private async Task CompleteAsync(
-        DeviceCloudJob job, TempResult result, string contentType, double? durationSec, string fileName, CancellationToken ct)
+        DeviceCloudJob job, TempResult result, string contentType, double? durationSec, string fileName, CancellationToken ct,
+        long? chargedMillis = null)
     {
         if (!await StillOpenAsync(job, ct)) return;
         if (!await RenewLeaseAsync(job, ct)) return;
@@ -272,7 +379,7 @@ public sealed class DeviceCloudJobProcessor(
             job.Id, Guid.NewGuid(), result.Stream, fileName, contentType, null, ct, ResultCategory);
         DateTime now = _clock.GetUtcNow().UtcDateTime;
         job.State = DeviceCloudJobStates.Succeeded;
-        job.CreditsChargedMillis = job.HoldMillis;
+        job.CreditsChargedMillis = chargedMillis ?? job.HoldMillis;
         job.ResultStorageKey = stored.StorageKey;
         job.ContentType = contentType;
         job.SizeBytes = result.Stream.Length;
@@ -287,6 +394,7 @@ public sealed class DeviceCloudJobProcessor(
         }
 
         await DeviceCloudHolds.CloseAsync(db, charges, job, logger);
+        await DeviceCloudImages.DeleteSourceAsync(storage, DeviceCloudWork.Read(job.RequestJson), job.Id, logger);
     }
 
     private async Task FailAsync(DeviceCloudJob job, string code, string message, CancellationToken ct, long? chargedMillis = null)
@@ -301,6 +409,7 @@ public sealed class DeviceCloudJobProcessor(
         job.CompletedAt = now;
         if (!await CommitAsync(job, CancellationToken.None)) return;
         await DeviceCloudHolds.CloseAsync(db, charges, job, logger);
+        await DeviceCloudImages.DeleteSourceAsync(storage, DeviceCloudWork.Read(job.RequestJson), job.Id, logger);
     }
 
     private async Task DiscardUploadAsync(Guid jobId, string storageKey)

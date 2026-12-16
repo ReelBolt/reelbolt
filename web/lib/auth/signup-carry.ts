@@ -136,7 +136,10 @@ export function withCarry(href: string, carry: SignupCarry): string {
  * anything being stored on the device; a parameter it does not know is ignored.
  */
 export function oauthStartHref(provider: string, carry: SignupCarry = EMPTY_CARRY): string {
-  return appendQuery(`/api/v1/auth/oauth/${provider}/start`, marketingPairs(carry));
+  const pairs = marketingPairs(carry);
+  const next = safeNextRedirect(carry.next);
+  if (next) pairs.push(['next', next]);
+  return appendQuery(`/api/v1/auth/oauth/${provider}/start`, pairs);
 }
 
 /**

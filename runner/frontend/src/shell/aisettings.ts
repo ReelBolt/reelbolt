@@ -1,4 +1,4 @@
-export type AICapability = "voice" | "video";
+export type AICapability = "voice" | "video" | "image";
 export type AIMode = "off" | "key" | "cloud";
 
 export interface AICapabilityDoc {
@@ -19,6 +19,7 @@ export interface AISettingsDoc {
   signedIn: boolean;
   voice: AICapabilityDoc;
   video: AICapabilityDoc;
+  image: AICapabilityDoc;
 }
 
 export interface AISettingsPatch {
@@ -46,21 +47,23 @@ export interface CloudAccountDoc {
   balanceCredits: number;
   voice: boolean;
   videoGeneration: boolean;
+  imageGeneration: boolean;
 }
 
 const EMPTY_CAPABILITY: AICapabilityDoc = { mode: "off", capUsd: 0, kinds: [], keySaved: false };
 
 export const EMPTY_AI_SETTINGS: AISettingsDoc = {
-  available: false, signedIn: false, voice: EMPTY_CAPABILITY, video: EMPTY_CAPABILITY,
+  available: false, signedIn: false, voice: EMPTY_CAPABILITY, video: EMPTY_CAPABILITY, image: EMPTY_CAPABILITY,
 };
 
 export const EMPTY_CLOUD_ACCOUNT: CloudAccountDoc = {
-  signedIn: false, ok: false, billingEnabled: false, balanceCredits: 0, voice: false, videoGeneration: false,
+  signedIn: false, ok: false, billingEnabled: false, balanceCredits: 0, voice: false, videoGeneration: false, imageGeneration: false,
 };
 
 export const AI_KIND_LABELS: Record<string, string> = {
   "openai-compatible": "OpenAI-compatible",
   "fish-audio": "Fish Audio",
+  fal: "fal",
   minimax: "MiniMax",
   higgsfield: "Higgsfield",
   comfyui: "ComfyUI (your own server)",

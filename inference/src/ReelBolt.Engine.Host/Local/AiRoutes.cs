@@ -5,7 +5,7 @@ using ReelBolt.Engine.Local;
 
 namespace ReelBolt.Engine.Host.Local;
 
-internal sealed record AiServices(AiAccess Access, IAiOperations Operations, AiJobs Jobs);
+internal sealed record AiServices(AiAccess Access, IAiOperations Operations, AiJobs Jobs, IPictureConverter? Converter = null);
 
 internal static class AiRoutes
 {
@@ -67,6 +67,11 @@ internal static class AiRoutes
             return Results.Json(EstimateBody(null, false, refusal.Code, refusal.Message));
         }
 
+        if (await AiImageSources.AttachAsync(store, projectId, capability, parameters!, services.Access.Config.Capability(capability).Mode, services.Converter, context.RequestAborted).ConfigureAwait(false) is { } sourceFailure)
+        {
+            return sourceFailure;
+        }
+
         var outcome = await Priced(context, services, capability, parameters!).ConfigureAwait(false);
         return outcome.Failure is { } priced
             ? priced
@@ -91,6 +96,11 @@ internal static class AiRoutes
             return Refuse(refusal);
         }
 
+        if (await AiImageSources.AttachAsync(store, projectId, capability, parameters!, services.Access.Config.Capability(capability).Mode, services.Converter, context.RequestAborted).ConfigureAwait(false) is { } sourceFailure)
+        {
+            return sourceFailure;
+        }
+
         if ((services.Operations.For(capability) as IAiVideoOptions) is { } checkable)
         {
             try
@@ -109,6 +119,12 @@ internal static class AiRoutes
 
         if (accepted is null)
         {
+            if (capability == AiCapabilityIds.Image && services.Access.Config.Image.Mode == AiModes.Key
+                && (await Priced(context, services, capability, parameters!).ConfigureAwait(false)).Refusal is { Code: AiAccess.PriceUnavailableCode } unpriced)
+            {
+                return Refuse(unpriced);
+            }
+
             return Refuse(new AiRefusal(AiAccess.EstimateNotAcceptedCode, AiAccess.EstimateNotAcceptedMessage));
         }
 
@@ -279,7 +295,7 @@ internal static class AiRoutes
 
         return AiCapabilityIds.IsKnown(capability)
             ? null
-            : ApiResults.Flat(StatusCodes.Status404NotFound, "not_found", "That AI capability does not exist. Use voice or video.");
+            : ApiResults.Flat(StatusCodes.Status404NotFound, "not_found", "That AI capability does not exist. Use voice, video or image.");
     }
 
     private static IResult Refuse(AiRefusal refusal) =>
@@ -311,15 +327,24 @@ internal static class AiRoutes
         return node;
     }
 
-    private static JsonObject JobBody(AiJobView job) => new()
+    private static JsonObject JobBody(AiJobView job)
     {
-        ["jobId"] = job.Id.ToString("D"),
-        ["capability"] = job.Capability,
-        ["state"] = job.State,
-        ["errorCode"] = job.ErrorCode,
-        ["message"] = job.Message,
-        ["fileId"] = job.FileId?.ToString("D"),
-    };
+        var body = new JsonObject
+        {
+            ["jobId"] = job.Id.ToString("D"),
+            ["capability"] = job.Capability,
+            ["state"] = job.State,
+            ["errorCode"] = job.ErrorCode,
+            ["message"] = job.Message,
+            ["fileId"] = job.FileId?.ToString("D"),
+        };
+        if (job.MessageCode is { } code)
+        {
+            body["messageCode"] = code;
+        }
+
+        return body;
+    }
 
     private static IResult StatusBody(AiServices services, Guid projectId, string capability)
     {
@@ -336,6 +361,12 @@ internal static class AiRoutes
             ["consentedTo"] = status.ConsentedTo,
             ["capUsd"] = status.CapUsd,
         };
+        if (capability == AiCapabilityIds.Image)
+        {
+            var options = status.Available ? (services.Operations.For(capability) as IAiVideoOptions)?.Options() : null;
+            body["aspectRatios"] = Labels(options?.AspectRatios);
+        }
+
         if (capability == AiCapabilityIds.Video)
         {
             var options = status.Available ? (services.Operations.For(capability) as IAiVideoOptions)?.Options() : null;

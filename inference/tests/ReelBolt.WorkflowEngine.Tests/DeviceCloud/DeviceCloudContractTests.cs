@@ -211,6 +211,25 @@ public class DeviceCloudContractTests
     }
 
     [Fact]
+    public async Task A_pairing_user_who_may_no_longer_edit_is_refused_on_image_estimate_and_start_with_nothing_held()
+    {
+        Fixture f = new() { PairingUserRole = null };
+        DeviceCloudController controller = f.Controller();
+
+        foreach (IActionResult answer in new[]
+                 {
+                     await controller.EstimateImage(new ImageRequestBody("generate", "A red fox", "1:1", null), CancellationToken.None),
+                     await controller.StartImage(new ImageStartBody("generate", "A red fox", "1:1", null, 4), CancellationToken.None)
+                 })
+        {
+            answer.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(403);
+        }
+
+        f.Charges.Holds.Should().BeEmpty();
+        (await f.OtherContext().DeviceCloudJobs.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
     public async Task Start_answers_202_with_the_job_id_in_camel_case()
     {
         Fixture f = new();
@@ -295,7 +314,7 @@ public class DeviceCloudContractTests
 
         Names(Json(account)).Should().Equal("billingEnabled", "plan", "balanceCredits", "features");
         Names(Json(account).GetProperty("plan")).Should().Equal("id", "name");
-        Names(Json(account).GetProperty("features")).Should().Equal("voice", "videoGeneration");
+        Names(Json(account).GetProperty("features")).Should().Equal("voice", "videoGeneration", "imageGeneration");
         Names(Json(estimate)).Should().Equal("credits", "balanceCredits", "affordable");
         Names(Json(failed)).Should().Equal("state", "errorCode", "message");
     }

@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace ReelBolt.Engine.Local;
 
 /// <summary>What the editor reads about one job.</summary>
-public sealed record AiJobView(Guid Id, string Capability, string State, string? ErrorCode, string? Message, Guid? FileId);
+public sealed record AiJobView(Guid Id, string Capability, string State, string? ErrorCode, string? Message, Guid? FileId, string? MessageCode = null);
 
 /// <summary>The jobs the engine runs for AI capabilities: it polls each one, stores the produced media in the project folder and registers it as a project file.</summary>
 public sealed partial class AiJobs : IAsyncDisposable
@@ -14,10 +14,14 @@ public sealed partial class AiJobs : IAsyncDisposable
     public const int MaxRetained = 200;
     public const long MaxVoiceBytes = 100L * 1024 * 1024;
     public const long MaxVideoBytes = 1024L * 1024 * 1024;
+    public const long MaxImageBytes = 50L * 1024 * 1024;
     public const string OutputFolder = "AI";
     public const string TimedOutCode = "ai_timed_out";
     public const string OutputTooLargeCode = "ai_output_too_large";
     public const string OutputFailedCode = "ai_output_failed";
+    public const string UnrecognisedExtension = ".bin";
+    public const string UnrecognisedMessageCode = "ai_result_format_unrecognised";
+    public const string UnrecognisedNote = "The result was saved in the AI folder of the project, but its format is not recognised, so it is not listed as a picture.";
 
     private readonly LocalStore _store;
     private readonly ProjectScanner _scanner;
@@ -169,15 +173,25 @@ public sealed partial class AiJobs : IAsyncDisposable
         }
 
         await using var output = await job.Operation.ResultAsync(job.Remote, token).ConfigureAwait(false);
-        var extension = ExtensionPattern().IsMatch(output.Extension) ? output.Extension : job.Capability == AiCapabilityIds.Voice ? ".wav" : ".mp4";
-        var prefix = job.Capability == AiCapabilityIds.Voice ? "voice-over" : "generated-clip";
+        var extension = ExtensionPattern().IsMatch(output.Extension) ? output.Extension : DefaultExtension(job.Capability);
+        var prefix = job.Capability switch
+        {
+            AiCapabilityIds.Voice => "voice-over",
+            AiCapabilityIds.Image => "generated-image",
+            _ => "generated-clip",
+        };
         var name = $"{prefix}-{_clock.Now.UtcDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}-{job.Id.ToString("N")[..8]}{extension}";
         var staging = Path.Combine(_store.Root, LocalStore.StateDirectoryName, "ai-work");
         Directory.CreateDirectory(staging);
         var part = Path.Combine(staging, job.Id.ToString("N") + ".part");
         try
         {
-            var limit = job.Capability == AiCapabilityIds.Voice ? MaxVoiceBytes : MaxVideoBytes;
+            var limit = job.Capability switch
+            {
+                AiCapabilityIds.Voice => MaxVoiceBytes,
+                AiCapabilityIds.Image => MaxImageBytes,
+                _ => MaxVideoBytes,
+            };
             if (!await CopyBoundedAsync(output.Content, part, limit, token).ConfigureAwait(false))
             {
                 job.Fail(OutputTooLargeCode, "The result is larger than the engine accepts, so it was not stored.");
@@ -195,14 +209,27 @@ public sealed partial class AiJobs : IAsyncDisposable
 
         await _scanner.ScanProjectAsync(project.Path, token).ConfigureAwait(false);
         var registered = _store.ListFiles(project.Id).FirstOrDefault(file => file.RelPath == OutputFolder + "/" + name);
+        if (registered is null && extension == UnrecognisedExtension)
+        {
+            job.Succeed(null, UnrecognisedNote);
+            return;
+        }
+
         if (registered is null)
         {
             job.Fail(OutputFailedCode, "The result was stored but the project did not accept it as a file.");
             return;
         }
 
-        job.Succeed(registered.Id);
+        job.Succeed(registered.Id, extension == UnrecognisedExtension ? UnrecognisedNote : null);
     }
+
+    private static string DefaultExtension(string capability) => capability switch
+    {
+        AiCapabilityIds.Voice => ".wav",
+        AiCapabilityIds.Image => ".png",
+        _ => ".mp4",
+    };
 
     private static async Task<bool> CopyBoundedAsync(Stream source, string path, long limit, CancellationToken token)
     {
@@ -248,6 +275,7 @@ public sealed partial class AiJobs : IAsyncDisposable
         private string? _errorCode;
         private string? _message;
         private Guid? _fileId;
+        private string? _messageCode;
 
         public Guid Id { get; } = id;
 
@@ -269,7 +297,7 @@ public sealed partial class AiJobs : IAsyncDisposable
         {
             lock (_gate)
             {
-                return new AiJobView(Id, Capability, _state, _errorCode, _message, _fileId);
+                return new AiJobView(Id, Capability, _state, _errorCode, _message, _fileId, _messageCode);
             }
         }
 
@@ -284,7 +312,16 @@ public sealed partial class AiJobs : IAsyncDisposable
             }
         }
 
-        public void Succeed(Guid fileId) => Finish(AiJobStates.Succeeded, null, null, fileId);
+        public void Succeed(Guid? fileId, string? note = null)
+        {
+            lock (_gate)
+            {
+                if (Finish(AiJobStates.Succeeded, null, note, fileId) && note is not null)
+                {
+                    _messageCode = UnrecognisedMessageCode;
+                }
+            }
+        }
 
         public void Fail(string code, string message) => Finish(AiJobStates.Failed, code, message, null);
 

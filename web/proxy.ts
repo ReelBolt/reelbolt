@@ -173,6 +173,21 @@ function loginRedirectUrl(request: NextRequest): URL {
   return url;
 }
 
+const accountGatePaths = new Set(['/', '/dashboard', '/accept-terms', '/change-password']);
+
+function gateRedirectUrl(request: NextRequest, gate: '/accept-terms' | '/change-password'): URL {
+  const { pathname, search, searchParams } = request.nextUrl;
+  const values = searchParams.getAll('next');
+  const next =
+    safeNextRedirect(values.length === 1 ? values[0] : null) ??
+    (accountGatePaths.has(pathname) ? null : safeNextRedirect(`/app${pathname}${search}`));
+  const url = request.nextUrl.clone();
+  url.pathname = gate;
+  url.search = '';
+  if (next) url.searchParams.set('next', next);
+  return url;
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -206,9 +221,7 @@ export async function proxy(request: NextRequest) {
 
   // Must change password → force to change-password page
   if (user?.mustChangePassword && pathname !== '/change-password') {
-    const url = request.nextUrl.clone();
-    url.pathname = '/change-password';
-    return NextResponse.redirect(url);
+    return NextResponse.redirect(gateRedirectUrl(request, '/change-password'));
   }
 
   // Platform routes require a platform admin, read from the VERIFIED token. The reelbolt_user cookie
@@ -248,9 +261,7 @@ export async function proxy(request: NextRequest) {
   if (!legalGateExempt.has(pathname) && typeof user?.termsVersion === 'string') {
     const served = await servedLegalVersions();
     if (legalChangeFor(user, served) !== null) {
-      const url = request.nextUrl.clone();
-      url.pathname = '/accept-terms';
-      return NextResponse.redirect(url);
+      return NextResponse.redirect(gateRedirectUrl(request, '/accept-terms'));
     }
   }
 

@@ -15,16 +15,28 @@ public static class AiCapabilityIds
 {
     public const string Voice = "voice";
     public const string Video = "video";
+    public const string Image = "image";
     public const string VoiceFeature = "voice";
     public const string VideoFeature = "video-generation";
+    public const string ImageFeature = "image-generation";
 
-    public static readonly IReadOnlyList<string> All = [Voice, Video];
+    public static readonly IReadOnlyList<string> All = [Voice, Video, Image];
 
-    public static bool IsKnown(string capability) => capability is Voice or Video;
+    public static bool IsKnown(string capability) => capability is Voice or Video or Image;
 
-    public static string FeatureOf(string capability) => capability == Voice ? VoiceFeature : VideoFeature;
+    public static string FeatureOf(string capability) => capability switch
+    {
+        Voice => VoiceFeature,
+        Image => ImageFeature,
+        _ => VideoFeature,
+    };
 
-    public static string Label(string capability) => capability == Voice ? "Voice-over" : "Video generation";
+    public static string Label(string capability) => capability switch
+    {
+        Voice => "Voice-over",
+        Image => "Image generation",
+        _ => "Video generation",
+    };
 }
 
 /// <summary>The ways a capability can be run: not at all, with the customer's own key, or through ReelBolt cloud.</summary>
@@ -43,9 +55,14 @@ public static class AiProviderKinds
     public const string MiniMax = "minimax";
     public const string Higgsfield = "higgsfield";
     public const string ComfyUi = "comfyui";
+    public const string Fal = "fal";
 
-    public static IReadOnlyList<string> For(string capability) =>
-        capability == AiCapabilityIds.Voice ? [OpenAiCompatible, FishAudio] : [MiniMax, Higgsfield, ComfyUi];
+    public static IReadOnlyList<string> For(string capability) => capability switch
+    {
+        AiCapabilityIds.Voice => [OpenAiCompatible, FishAudio],
+        AiCapabilityIds.Image => [OpenAiCompatible, Fal],
+        _ => [MiniMax, Higgsfield, ComfyUi],
+    };
 }
 
 /// <summary>One own-key provider: where it is, which model, and the key to call it with.</summary>
@@ -105,9 +122,9 @@ public sealed class AiProviderSettings
             throw new AiConfigException("ai_model_invalid", $"The {capability} model name is not valid.");
         }
 
-        if (name is null && capability == AiCapabilityIds.Video)
+        if (name is null && capability is AiCapabilityIds.Video or AiCapabilityIds.Image)
         {
-            throw new AiConfigException("ai_model_invalid", "A video model is required.");
+            throw new AiConfigException("ai_model_invalid", $"A {capability} model is required.");
         }
 
         var key = apiKey?.Trim() ?? string.Empty;
@@ -163,7 +180,7 @@ public sealed class AiCloudLink
     public override string ToString() => BrokerUrl.Authority;
 }
 
-/// <summary>What the runner passes on stdin when it sets <c>REELBOLT_AI_CONFIG_STDIN=1</c>: transcription, voice, video and the cloud broker.</summary>
+/// <summary>What the runner passes on stdin when it sets <c>REELBOLT_AI_CONFIG_STDIN=1</c>: transcription, voice, video, image and the cloud broker.</summary>
 public sealed class AiConfig
 {
     public const string StdinVariable = "REELBOLT_AI_CONFIG_STDIN";
@@ -179,6 +196,8 @@ public sealed class AiConfig
     public AiCapabilityConfig Voice { get; private init; } = AiCapabilityConfig.Off;
 
     public AiCapabilityConfig Video { get; private init; } = AiCapabilityConfig.Off;
+
+    public AiCapabilityConfig Image { get; private init; } = AiCapabilityConfig.Off;
 
     public AiCloudLink? Cloud { get; private init; }
 
@@ -218,7 +237,12 @@ public sealed class AiConfig
         return parts.Count == 0 ? null : string.Join("; ", parts);
     }
 
-    public AiCapabilityConfig Capability(string capability) => capability == AiCapabilityIds.Voice ? Voice : Video;
+    public AiCapabilityConfig Capability(string capability) => capability switch
+    {
+        AiCapabilityIds.Voice => Voice,
+        AiCapabilityIds.Image => Image,
+        _ => Video,
+    };
 
     public static AiConfig Parse(string json)
     {
@@ -238,6 +262,7 @@ public sealed class AiConfig
             TranscriptionKeyUnavailable = FlaggedUnreadable(root["transcription"]),
             Voice = ParseCapability(AiCapabilityIds.Voice, root["voice"]),
             Video = ParseCapability(AiCapabilityIds.Video, root["video"]),
+            Image = ParseCapability(AiCapabilityIds.Image, root["image"]),
             Cloud = ParseCloud(root["cloud"]),
         };
     }
@@ -283,6 +308,7 @@ public sealed class AiConfig
             TranscriptionProblem = transcriptionProblem,
             Voice = LenientCapability(AiCapabilityIds.Voice, root["voice"], cloudProblem),
             Video = LenientCapability(AiCapabilityIds.Video, root["video"], cloudProblem),
+            Image = LenientCapability(AiCapabilityIds.Image, root["image"], cloudProblem),
             Cloud = cloud,
         };
     }
@@ -292,6 +318,7 @@ public sealed class AiConfig
         TranscriptionProblem = $"The transcription setup could not be read: {reason}",
         Voice = AiCapabilityConfig.Invalid(reason),
         Video = AiCapabilityConfig.Invalid(reason),
+        Image = AiCapabilityConfig.Invalid(reason),
     };
 
     private static AiCapabilityConfig LenientCapability(string capability, JsonNode? node, string? cloudProblem)
@@ -387,9 +414,9 @@ public sealed class AiConfig
                     throw new AiConfigException("ai_endpoint_invalid", EndpointMissingMessage(capability));
                 }
 
-                if (capability == AiCapabilityIds.Video && Text(carried, "model") is null)
+                if (capability is AiCapabilityIds.Video or AiCapabilityIds.Image && Text(carried, "model") is null)
                 {
-                    throw new AiConfigException("ai_model_invalid", "Provider model missing: choose a video model in the ReelBolt app: Settings > Voice and video.");
+                    throw new AiConfigException("ai_model_invalid", $"Provider model missing: choose a {capability} model in the ReelBolt app: Settings > Voice and video.");
                 }
             }
 

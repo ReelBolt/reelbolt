@@ -8,7 +8,7 @@ using ReelBolt.Shared.Data.Models;
 namespace ReelBolt.Inference.Api.Controllers;
 
 /// <summary>
-/// What a paired computer may ask of ReelBolt cloud: account facts, and speech and video generation with the workspace's
+/// What a paired computer may ask of ReelBolt cloud: account facts, and speech, video and picture generation with the workspace's
 /// credits (docs/runner-protocol.md, "Device cloud"). Signed like folder sync (<see cref="DeviceAuthenticationFilter"/>), acting
 /// as the pairing user inside the device's own organization; a computer sees only its own jobs.
 /// </summary>
@@ -37,6 +37,14 @@ public class DeviceCloudController(
     [HttpPost("video/estimate")]
     public async Task<IActionResult> EstimateVideo([FromBody] VideoRequestBody body, CancellationToken ct) =>
         !await access.PairingUserMayEditAsync(Device, ct) ? OwnerLacksAccess() : Answer(await cloud.EstimateVideoAsync(Device, body, ct), StatusCodes.Status200OK);
+
+    [HttpPost("image/estimate")]
+    public async Task<IActionResult> EstimateImage([FromBody] ImageRequestBody body, CancellationToken ct) =>
+        !await access.PairingUserMayEditAsync(Device, ct) ? OwnerLacksAccess() : Answer(await cloud.EstimateImageAsync(Device, body, ct), StatusCodes.Status200OK);
+
+    [HttpPost("image/start")]
+    public async Task<IActionResult> StartImage([FromBody] ImageStartBody body, CancellationToken ct) =>
+        !await access.PairingUserMayEditAsync(Device, ct) ? OwnerLacksAccess() : Answer(await cloud.StartImageAsync(Device, body, ct), StatusCodes.Status202Accepted);
 
     [HttpPost("speech/start")]
     public async Task<IActionResult> StartSpeech([FromBody] SpeechStartBody body, CancellationToken ct) =>
@@ -92,7 +100,12 @@ public class DeviceCloudController(
             });
         }
 
-        string fileName = job.Capability == DeviceCloudCapabilities.Video ? "clip.mp4" : "speech.wav";
+        string fileName = job.Capability switch
+        {
+            DeviceCloudCapabilities.Video => "clip.mp4",
+            DeviceCloudCapabilities.Image => DeviceCloudImages.FileNameFor(job.ContentType),
+            _ => "speech.wav"
+        };
         ServedContent served = SafeContentPolicy.Decide(job.ContentType, fileName);
         SafeContentPolicy.ApplySecurityHeaders(Response);
         Response.Headers.CacheControl = "no-store";

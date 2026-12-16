@@ -128,7 +128,7 @@ func TestSaveAISettingsRefusesBadValuesWithNamedSentences(t *testing.T) {
 		patch AISettingsPatch
 		want  string
 	}{
-		{"capability", AISettingsPatch{Capability: "image", Mode: "cloud"}, "isn't available"},
+		{"capability", AISettingsPatch{Capability: "audio", Mode: "cloud"}, "isn't available"},
 		{"mode", AISettingsPatch{Capability: "voice", Mode: "both"}, "off, your own key"},
 		{"kind", AISettingsPatch{Capability: "voice", Mode: "key", Kind: "minimax"}, "listed providers"},
 		{"http", AISettingsPatch{Capability: "voice", Mode: "key", Kind: "openai-compatible", Endpoint: "http://tts.example.com/v1"}, "https"},

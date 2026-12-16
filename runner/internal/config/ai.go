@@ -14,6 +14,7 @@ const (
 
 	AICapVoice = "voice"
 	AICapVideo = "video"
+	AICapImage = "image"
 
 	MaxAICapUSD = 1000.0
 )
@@ -21,12 +22,14 @@ const (
 var aiKinds = map[string][]string{
 	AICapVoice: {"openai-compatible", "fish-audio"},
 	AICapVideo: {"minimax", "higgsfield", "comfyui"},
+	AICapImage: {"openai-compatible", "fal"},
 }
 
 var aiDefaultEndpoints = map[string]string{
 	"fish-audio": "https://api.fish.audio",
 	"minimax":    "https://api.minimax.io",
 	"higgsfield": "https://api.higgsfield.ai",
+	"fal":        "https://queue.fal.run",
 }
 
 func AIDefaultEndpoint(kind string) string { return aiDefaultEndpoints[kind] }
@@ -47,6 +50,7 @@ type AICapability struct {
 type AISettings struct {
 	Voice AICapability `json:"voice"`
 	Video AICapability `json:"video"`
+	Image AICapability `json:"image"`
 }
 
 func AIKinds(capability string) []string {
@@ -70,8 +74,11 @@ func (a AICapability) KeyHost() string {
 }
 
 func (s AISettings) For(capability string) AICapability {
-	if capability == AICapVideo {
+	switch capability {
+	case AICapVideo:
 		return s.Video
+	case AICapImage:
+		return s.Image
 	}
 	return s.Voice
 }
@@ -109,8 +116,8 @@ func (a AICapability) validateProvider(capability string) error {
 	} else if aiKindsWithOwnEndpoint[a.Kind] {
 		return fmt.Errorf("endpoint needs a host")
 	}
-	if capability == AICapVideo && strings.TrimSpace(a.Model) == "" {
-		return fmt.Errorf("video needs a model")
+	if (capability == AICapVideo || capability == AICapImage) && strings.TrimSpace(a.Model) == "" {
+		return fmt.Errorf("%s needs a model", capability)
 	}
 	if len(a.Model) > maxTranscriptionModelLen {
 		return fmt.Errorf("model is longer than %d characters", maxTranscriptionModelLen)
@@ -133,16 +140,19 @@ func normalizeAICapability(a AICapability) AICapability {
 }
 
 func (c *Config) SetAI(capability string, a AICapability) error {
-	if capability != AICapVoice && capability != AICapVideo {
+	if capability != AICapVoice && capability != AICapVideo && capability != AICapImage {
 		return fmt.Errorf("ai: unknown capability")
 	}
 	a = normalizeAICapability(a)
 	if err := a.Validate(capability); err != nil {
 		return fmt.Errorf("ai %s: %w", capability, err)
 	}
-	if capability == AICapVideo {
+	switch capability {
+	case AICapVideo:
 		c.AI.Video = a
-	} else {
+	case AICapImage:
+		c.AI.Image = a
+	default:
 		c.AI.Voice = a
 	}
 	return nil

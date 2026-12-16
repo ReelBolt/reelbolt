@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using ReelBolt.Inference.Api.Data;
 using ReelBolt.Inference.Api.Services.Billing;
 using ReelBolt.Inference.Api.Services.FolderSync;
+using ReelBolt.Inference.Api.Services.Storage;
 using ReelBolt.Shared.Billing;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Inference;
@@ -16,7 +17,8 @@ namespace ReelBolt.Inference.Api.Services.DeviceCloud;
 public sealed record DeviceCloudVoice(string? VendorId, Guid? ProjectVoiceId);
 
 public sealed record DeviceCloudPriced(
-    DeviceCloudWork Work, string Capability, long Millis, bool BillingEnabled, long? AvailableMillis);
+    DeviceCloudWork Work, string Capability, long Millis, bool BillingEnabled, long? AvailableMillis,
+    DeviceCloudImageSource? Source = null);
 
 public sealed class DeviceCloudService(
     InferenceApiDbContext db,
@@ -29,7 +31,10 @@ public sealed class DeviceCloudService(
     ILogger<DeviceCloudService> logger,
     INonWorkflowChargeService? charges = null,
     IContentModerationGate? moderation = null,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null,
+    IFileStorageService? storage = null,
+    IModerationMediaSampler? sampler = null,
+    DeviceCloudModerationVerdicts? verdicts = null)
 {
     private const string WavFormat = "wav";
     private const double CreditTolerance = 0.0005;
@@ -47,7 +52,7 @@ public sealed class DeviceCloudService(
             billing,
             new DeviceCloudPlan(plan.Tier, name),
             available is { } millis ? Credits(Math.Max(0, millis)) : null,
-            new DeviceCloudFeatureFlags(true, plan.VideoGenAllowed));
+            new DeviceCloudFeatureFlags(true, plan.VideoGenAllowed, true));
     }
 
     public async Task<DeviceCloudOutcome<DeviceCloudEstimateResponse>> EstimateSpeechAsync(
@@ -66,6 +71,27 @@ public sealed class DeviceCloudService(
         if (RateRefusal(device, DeviceCloudRateKind.Estimate) is { } limited) return Refused<DeviceCloudEstimateResponse>(limited);
         DeviceCloudOutcome<DeviceCloudPriced> priced = await PriceVideoAsync(device, body, ct);
         return priced.Refusal is { } refusal ? Refused<DeviceCloudEstimateResponse>(refusal) : Of(await EstimateOfAsync(device, priced.Value!, ct));
+    }
+
+    public async Task<DeviceCloudOutcome<DeviceCloudEstimateResponse>> EstimateImageAsync(
+        DeviceContext device, ImageRequestBody body, CancellationToken ct)
+    {
+        if (charges is null) return Refused<DeviceCloudEstimateResponse>(CreditsUnavailable());
+        if (RateRefusal(device, DeviceCloudRateKind.Estimate) is { } limited) return Refused<DeviceCloudEstimateResponse>(limited);
+        DeviceCloudOutcome<DeviceCloudPriced> priced = await PriceImageAsync(device, body, ct);
+        return priced.Refusal is { } refusal ? Refused<DeviceCloudEstimateResponse>(refusal) : Of(await EstimateOfAsync(device, priced.Value!, ct));
+    }
+
+    public async Task<DeviceCloudOutcome<DeviceCloudStartedResponse>> StartImageAsync(
+        DeviceContext device, ImageStartBody body, CancellationToken ct)
+    {
+        if (charges is null) return Refused<DeviceCloudStartedResponse>(CreditsUnavailable());
+        if (RateRefusal(device, DeviceCloudRateKind.Start) is { } limited) return Refused<DeviceCloudStartedResponse>(limited);
+        DeviceCloudOutcome<DeviceCloudPriced> priced = await PriceImageAsync(
+            device, new ImageRequestBody(body.Mode, body.Prompt, body.AspectRatio, body.SourceImage), ct);
+        return priced.Refusal is { } refusal
+            ? Refused<DeviceCloudStartedResponse>(refusal)
+            : await StartAsync(device, priced.Value!, body.AcceptCredits, ct);
     }
 
     public async Task<DeviceCloudOutcome<DeviceCloudStartedResponse>> StartSpeechAsync(
@@ -115,6 +141,7 @@ public sealed class DeviceCloudService(
             bool cancelled = await CancelByTokenAsync(job, started, message, now, ct);
             if (!cancelled) continue;
             await DeviceCloudHolds.CloseAsync(db, charges, job, logger);
+            await DeviceCloudImages.DeleteSourceAsync(storage, DeviceCloudWork.Read(job.RequestJson), job.Id, logger);
         }
 
         return job;
@@ -153,13 +180,20 @@ public sealed class DeviceCloudService(
         }
 
         if (await OpenJobsRefusalAsync(device, ct) is { } tooMany) return Refused<DeviceCloudStartedResponse>(tooMany);
-        if (await ModerationRefusalAsync(device, priced.Work, ct) is { } blocked) return Refused<DeviceCloudStartedResponse>(blocked);
+        if (priced.Capability != DeviceCloudCapabilities.Image && await ModerationRefusalAsync(device, priced.Work, ct) is { } blocked) return Refused<DeviceCloudStartedResponse>(blocked);
 
         Guid jobId = Guid.NewGuid();
         ChargeHold hold = await charges!.BeginHoldAsync(
             device.OrganizationId, UsageSource.Editor, priced.Millis, jobId,
             new CreditLedgerContext(Note: $"device cloud {priced.Capability}"), ct);
         if (!hold.Allowed) return Refused<DeviceCloudStartedResponse>(HoldRefusal(hold));
+
+        DeviceCloudWork work = priced.Work with { AcceptedMillis = (long)Math.Round(accepted * 1000) };
+        if (priced.Source is not null && storage is null)
+        {
+            await NonWorkflowChargeResults.CloseHoldAsync(charges, HoldOf(device, jobId, hold, priced.Millis), null, logger);
+            return Refused<DeviceCloudStartedResponse>(CreditsUnavailable());
+        }
 
         DateTime now = _clock.GetUtcNow().UtcDateTime;
         DeviceCloudJob job = new()
@@ -170,7 +204,7 @@ public sealed class DeviceCloudService(
             UserId = device.PairingUserId,
             Capability = priced.Capability,
             State = DeviceCloudJobStates.Queued,
-            RequestJson = priced.Work.ToJson(),
+            RequestJson = work.ToJson(),
             HoldReservationId = hold.ReservationId,
             HoldMillis = priced.Millis,
             CreatedAt = now,
@@ -184,21 +218,51 @@ public sealed class DeviceCloudService(
         catch
         {
             await NonWorkflowChargeResults.CloseHoldAsync(charges, DeviceCloudHolds.Of(job), null, logger);
+            await DeviceCloudImages.DeleteSourceAsync(storage, work, jobId, logger);
             throw;
         }
 
-        if (await OpenJobsRefusalAsync(device, ct, 1) is { } lostRace && await WithdrawAsync(job, ct))
+        if (priced.Source is { } source) await StageSourceAsync(job, work, source, ct);
+
+        if (await OpenJobsRefusalAsync(device, ct, 1) is { } lostRace && await WithdrawAsync(job, TooManyMessage, ct))
             return Refused<DeviceCloudStartedResponse>(lostRace);
 
         signal.Notify();
         return Of(new DeviceCloudStartedResponse(job.Id));
     }
 
-    private async Task<bool> WithdrawAsync(DeviceCloudJob job, CancellationToken ct)
+    private const string TooManyMessage = "The job was not started because too many cloud jobs were open. No credits were charged.";
+
+    private const string StagingFailedMessage = "The job was not started because its source picture could not be stored. No credits were charged.";
+
+    private async Task StageSourceAsync(DeviceCloudJob job, DeviceCloudWork work, DeviceCloudImageSource source, CancellationToken ct)
+    {
+        string? key = null;
+        try
+        {
+            key = await DeviceCloudImages.StageAsync(storage!, job.Id, source, ct);
+            job.RequestJson = (work with { SourceKey = key }).ToJson();
+            job.UpdatedAt = _clock.GetUtcNow().UtcDateTime;
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await DeviceCloudImages.DeleteSourceAsync(storage, work with { SourceKey = key }, job.Id, logger);
+            await db.Entry(job).ReloadAsync(CancellationToken.None);
+        }
+        catch
+        {
+            await DeviceCloudImages.DeleteSourceAsync(storage, work with { SourceKey = key }, job.Id, logger);
+            await WithdrawAsync(job, StagingFailedMessage, CancellationToken.None);
+            throw;
+        }
+    }
+
+    private async Task<bool> WithdrawAsync(DeviceCloudJob job, string message, CancellationToken ct)
     {
         DateTime now = _clock.GetUtcNow().UtcDateTime;
         job.State = DeviceCloudJobStates.Cancelled;
-        job.Message = "The job was not started because too many cloud jobs were open. No credits were charged.";
+        job.Message = message;
         job.UpdatedAt = now;
         job.CompletedAt = now;
         try
@@ -212,6 +276,7 @@ public sealed class DeviceCloudService(
         }
 
         await DeviceCloudHolds.CloseAsync(db, charges, job, logger);
+        await DeviceCloudImages.DeleteSourceAsync(storage, DeviceCloudWork.Read(job.RequestJson), job.Id, logger);
         return true;
     }
 
@@ -273,6 +338,65 @@ public sealed class DeviceCloudService(
         DeviceCloudWork work = new(provider.ProviderId, provider.ModelName, null, null, null, prompt, duration, resolution, ratio);
         return Of(await WithBalanceAsync(device, work, DeviceCloudCapabilities.Video, millis, ct));
     }
+
+    private async Task<DeviceCloudOutcome<DeviceCloudPriced>> PriceImageAsync(
+        DeviceContext device, ImageRequestBody body, CancellationToken ct)
+    {
+        string mode = body.Mode?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (mode != DeviceCloudImages.GenerateMode && mode != DeviceCloudImages.EditMode)
+            return Invalid("The mode must be generate or edit.");
+        string prompt = body.Prompt?.Trim() ?? string.Empty;
+        if (prompt.Length == 0) return Invalid("Describe the picture to make.");
+        if (prompt.Length > options.Value.MaxImagePromptCharacters)
+            return Invalid($"The prompt is limited to {options.Value.MaxImagePromptCharacters} characters.");
+        string? ratio = Clean(body.AspectRatio);
+        if (ratio is not null && !DeviceCloudImages.AspectRatios.Contains(ratio))
+            return Invalid($"Aspect ratio must be one of: {string.Join(", ", DeviceCloudImages.AspectRatios)}.");
+
+        bool editing = mode == DeviceCloudImages.EditMode;
+        DeviceCloudImageSource? source = null;
+        if (editing)
+        {
+            if (string.IsNullOrWhiteSpace(body.SourceImage)) return Refused<DeviceCloudPriced>(DeviceCloudImages.Invalid());
+            DeviceCloudOutcome<DeviceCloudImageSource> decoded = DeviceCloudImages.DecodeSource(body.SourceImage, options.Value);
+            if (decoded.Refusal is { } sourceRefusal) return Refused<DeviceCloudPriced>(sourceRefusal);
+            source = decoded.Value;
+        }
+        else if (!string.IsNullOrWhiteSpace(body.SourceImage))
+        {
+            return Invalid("A source picture is only for edit.");
+        }
+
+        InferenceProviderCapability capability = editing ? InferenceProviderCapability.ImageEdit : InferenceProviderCapability.ImageGeneration;
+        ResolvedImageProvider? provider = editing
+            ? await providers.ResolveImageEditAsync(null, ct)
+            : await providers.ResolveImageGenerationAsync(null, ct);
+        if (provider is null) return Refused<DeviceCloudPriced>(ProviderMissing("image"));
+
+        string billedModel = DeviceCloudImages.ResolveModel(editing, provider);
+        (string priceModel, string? tier) = MeteringImageClient.SplitBillingKey(
+            ImageGenerateCreditPricing.BillingKey(provider.Kind, billedModel));
+        bool sizePriced = charges!.Options.Enabled && OutputSizePricing.PricesByOutputMegapixels(provider.Kind, billedModel, editing, 0);
+        long? expectedPixels = sizePriced ? DeviceCloudImages.ExpectedPixels(provider, billedModel, editing, source) : null;
+        long millis = await charges!.EstimateOneUnitAsync(new PriceRequest(
+            provider.ProviderId, provider.AccountId, provider.Kind, capability, priceModel,
+            editing ? UsageKind.ImageEditImages : UsageKind.ImageGenImages,
+            tier ?? (expectedPixels is { } pixels ? OutputSizePricing.MegapixelVariant(pixels) : null),
+            MeteringChatClient.BillingModeOf(provider.OrganizationId), 1m), ct);
+        DeviceCloudWork work = new(
+            provider.ProviderId, billedModel, null, null, null, prompt, 0, null, ratio, null, mode, null, expectedPixels, sizePriced);
+        if (await ModerationRefusalAsync(device, work, ct, source) is { } blocked) return Refused<DeviceCloudPriced>(blocked);
+        DeviceCloudPriced priced = await WithBalanceAsync(device, work, DeviceCloudCapabilities.Image, millis, ct);
+        return Of(priced with { Source = source });
+    }
+
+    private static ChargeHold HoldOf(DeviceContext device, Guid jobId, ChargeHold hold, long millis) =>
+        new(true, hold.ReservationId, millis, 0, null)
+        {
+            OrganizationId = device.OrganizationId,
+            Source = UsageSource.Editor,
+            RequestId = jobId
+        };
 
     private async Task<DeviceCloudPriced> WithBalanceAsync(
         DeviceContext device, DeviceCloudWork work, string capability, long millis, CancellationToken ct)
@@ -415,12 +539,18 @@ public sealed class DeviceCloudService(
             "Too many cloud jobs are running for this workspace. Wait for one to finish or cancel it.");
     }
 
-    private async Task<DeviceCloudRefusal?> ModerationRefusalAsync(DeviceContext device, DeviceCloudWork work, CancellationToken ct)
+    private async Task<DeviceCloudRefusal?> ModerationRefusalAsync(
+        DeviceContext device, DeviceCloudWork work, CancellationToken ct, DeviceCloudImageSource? source = null)
     {
         if (moderation is null) return null;
+        string? verdictKey = work.ImageMode is null || verdicts is null
+            ? null
+            : DeviceCloudModerationVerdicts.KeyOf(device.OrganizationId, work.Prompt ?? string.Empty, source?.Bytes);
+        if (verdictKey is not null && verdicts!.IsAllowed(verdictKey)) return null;
+        (List<ModerationImageInput> images, bool sampled) = await SampleAsync(source, ct);
         string text = work.Text ?? work.Prompt ?? string.Empty;
         ModerationDecision decision = await moderation.ModerateAsync(
-            new ModerationInput(text, [], ModerationContentKind.Text),
+            new ModerationInput(text, images, ModerationContentKind.Text),
             new ModerationAttribution(
                 device.OrganizationId, null, device.PairingUserId, null, null,
                 ModerationSurface.GenerationPrompt, ModerationContentKind.Text),
@@ -434,7 +564,35 @@ public sealed class DeviceCloudService(
         }
 
         if (!decision.Available) logger.LogWarning("Content moderation was unavailable for a device cloud request; generation fails open");
+        else if (verdictKey is not null && sampled) verdicts!.MarkAllowed(verdictKey);
         return null;
+    }
+
+    private async Task<(List<ModerationImageInput> Images, bool Complete)> SampleAsync(DeviceCloudImageSource? source, CancellationToken ct)
+    {
+        List<ModerationImageInput> images = [];
+        if (source is null) return (images, true);
+        if (sampler is null) return (images, false);
+        bool complete = false;
+        try
+        {
+            using MemoryStream stream = new(source.Bytes);
+            ModerationMediaSample sample = await sampler.SampleAsync(stream, source.ContentType, ct);
+            images.AddRange(sample.Images.Select(bytes => new ModerationImageInput("image/jpeg", bytes)));
+            complete = sample.Failure is null && sample.Images.Count > 0;
+            if (!complete)
+                logger.LogWarning("The source picture produced no moderation frames ({Failure}); screening the prompt only", sample.Failure ?? "empty sample");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not sample the source picture for moderation; screening the prompt only");
+        }
+
+        return (images, complete);
     }
 
     private async Task<DeviceCloudOutcome<DeviceCloudVoice>> ResolveVoiceAsync(DeviceContext device, string? requested, CancellationToken ct)

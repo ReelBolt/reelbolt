@@ -76,7 +76,7 @@ describe('OAuthButtons', () => {
       </MantineProvider>,
     );
     const query =
-      '?for=software&utm_source=hackernews&utm_medium=community&utm_campaign=launch-2026-11&utm_content=hn-launch&utm_term=ai%2Bvideo';
+      '?for=software&utm_source=hackernews&utm_medium=community&utm_campaign=launch-2026-11&utm_content=hn-launch&utm_term=ai%2Bvideo&next=%2Fapp%2Fprojects%2F1';
     expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual([
       `/api/v1/auth/oauth/google/start${query}`,
       `/api/v1/auth/oauth/github/start${query}`,

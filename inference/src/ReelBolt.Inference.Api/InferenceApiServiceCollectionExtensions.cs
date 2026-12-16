@@ -767,6 +767,7 @@ public static class InferenceApiServiceCollectionExtensions
             .BindConfiguration(ReelBolt.Inference.Api.Services.DeviceCloud.DeviceCloudOptions.SectionName);
         services.AddSingleton<ReelBolt.Inference.Api.Services.DeviceCloud.DeviceCloudRateLimiter>();
         services.AddSingleton<ReelBolt.Inference.Api.Services.DeviceCloud.DeviceCloudJobSignal>();
+        services.AddSingleton<ReelBolt.Inference.Api.Services.DeviceCloud.DeviceCloudModerationVerdicts>();
         services.AddScoped<ReelBolt.Inference.Api.Services.DeviceCloud.DeviceCloudService>();
         services.AddScoped<ReelBolt.Inference.Api.Services.DeviceCloud.DeviceCloudJobProcessor>();
         services.AddHostedService<ReelBolt.Inference.Api.Services.DeviceCloud.DeviceCloudWorker>();

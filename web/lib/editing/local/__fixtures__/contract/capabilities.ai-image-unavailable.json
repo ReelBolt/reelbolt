@@ -1,0 +1,7 @@
+{
+  "image-generation": {
+    "available": false,
+    "mode": "off",
+    "reason": "Image generation is switched off. Turn it on in the ReelBolt app: Settings > Voice and video."
+  }
+}
