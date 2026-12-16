@@ -1,0 +1,11 @@
+{
+  "estimate": {
+    "kind": "credits",
+    "low": 30,
+    "high": 40,
+    "balanceCredits": 10
+  },
+  "affordable": false,
+  "code": "INSUFFICIENT_CREDITS",
+  "message": "You need 30 more credits."
+}

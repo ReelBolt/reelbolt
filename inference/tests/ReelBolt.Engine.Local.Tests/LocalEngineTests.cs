@@ -28,8 +28,8 @@ public sealed class LocalEngineTests : IDisposable
         var second = new LocalStore(_root);
 
         // Then the schema version is stable and the tables exist
-        first.SchemaVersion().Should().Be(13);
-        second.SchemaVersion().Should().Be(13);
+        first.SchemaVersion().Should().Be(14);
+        second.SchemaVersion().Should().Be(14);
         File.Exists(Path.Combine(_root, ".reelbolt", "engine.db")).Should().BeTrue();
         using var connection = second.Open();
         using var command = connection.CreateCommand();

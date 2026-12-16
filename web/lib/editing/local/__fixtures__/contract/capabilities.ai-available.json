@@ -1,0 +1,10 @@
+{
+  "voice": {
+    "available": true,
+    "mode": "key"
+  },
+  "video-generation": {
+    "available": true,
+    "mode": "cloud"
+  }
+}

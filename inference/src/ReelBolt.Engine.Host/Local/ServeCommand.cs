@@ -51,14 +51,32 @@ public static class ServeCommand
         }
 
         TranscriptionSettings? transcription;
+        AiConfig? ai = null;
         var keyUnavailable = Environment.GetEnvironmentVariable(TranscriptionSettings.KeyUnavailableVariable) == "1";
         try
         {
             string? stdinKey = null;
-            if (Environment.GetEnvironmentVariable(TranscriptionSettings.KeyStdinVariable) == "1")
+            if (Environment.GetEnvironmentVariable(AiConfig.StdinVariable) == "1")
+            {
+                try
+                {
+                    var line = await TranscriptionKeyInput.ReadFirstLineAsync(Console.OpenStandardInput(), TimeSpan.FromSeconds(10), stop, AiConfig.MaxChars).ConfigureAwait(false);
+                    ai = line is null ? AiConfig.Unreadable("No AI configuration arrived on stdin.") : AiConfig.ParseLenient(line);
+                }
+                catch (TranscriptionSettingsException ex)
+                {
+                    ai = AiConfig.Unreadable(ex.Message);
+                }
+            }
+            else if (Environment.GetEnvironmentVariable(TranscriptionSettings.KeyStdinVariable) == "1")
             {
                 stdinKey = await TranscriptionKeyInput.ReadFirstLineAsync(Console.OpenStandardInput(), TimeSpan.FromSeconds(10), stop).ConfigureAwait(false)
                     ?? throw new TranscriptionSettingsException("transcription_key_stdin_missing", "No transcription key arrived on stdin.");
+            }
+
+            if (ai?.DegradedSummary() is { } degraded)
+            {
+                Console.Error.WriteLine($"serve: AI is degraded, serving without it: {degraded}");
             }
 
             var hasKey = stdinKey is not null || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(TranscriptionSettings.ApiKeyVariable));
@@ -67,12 +85,19 @@ public static class ServeCommand
                 throw new TranscriptionSettingsException("transcription_config_conflict", "A transcription key was given and also reported unreadable.");
             }
 
-            transcription = keyUnavailable
+            transcription = ai is not null
+                ? ai.Transcription
+                : keyUnavailable
                 ? null
                 : TranscriptionSettings.FromEnvironment(name =>
                     name == TranscriptionSettings.ApiKeyVariable && stdinKey is not null ? stdinKey : Environment.GetEnvironmentVariable(name));
         }
         catch (TranscriptionSettingsException ex)
+        {
+            Console.Error.WriteLine($"serve: {ex.Code}: {ex.Message}");
+            return 2;
+        }
+        catch (AiConfigException ex)
         {
             Console.Error.WriteLine($"serve: {ex.Code}: {ex.Message}");
             return 2;
@@ -88,7 +113,7 @@ public static class ServeCommand
         LocalEngineServer server;
         try
         {
-            server = await LocalEngineServer.StartAsync(root, port, new MediaAnalysisFootageProbe(packaged), stop, null, new MediaAnalysisFootagePasses(packaged, Path.Combine(root, ".reelbolt", "scratch"), transcription: transcription), null, ui, renderOptions: render, transcription: transcription, transcriptionKeyUnavailable: keyUnavailable).ConfigureAwait(false);
+            server = await LocalEngineServer.StartAsync(root, port, new MediaAnalysisFootageProbe(packaged), stop, null, new MediaAnalysisFootagePasses(packaged, Path.Combine(root, ".reelbolt", "scratch"), transcription: transcription), null, ui, renderOptions: render, transcription: transcription, transcriptionKeyUnavailable: keyUnavailable, ai: ai).ConfigureAwait(false);
         }
         catch (UiDirectoryOverlapsEngineException ex)
         {

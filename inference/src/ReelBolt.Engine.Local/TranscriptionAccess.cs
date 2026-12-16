@@ -50,11 +50,12 @@ public sealed class TranscriptionConsentStore(LocalStore store)
 }
 
 /// <summary>Decides whether a project may have its audio transcribed: a provider must be configured and the project must have agreed to send audio to it.</summary>
-public sealed class TranscriptionAccess(TranscriptionSettings? settings, TranscriptionConsentStore consents, bool keyUnavailable = false)
+public sealed class TranscriptionAccess(TranscriptionSettings? settings, TranscriptionConsentStore consents, bool keyUnavailable = false, string? configProblem = null)
 {
     public const string KeyUnavailableCode = "transcription_key_unavailable";
     public const string KeyUnavailableMessage = "The ReelBolt app could not read your saved key from the computer's credential store. Open Settings > AI keys and enter it again.";
 
+    public const string ConfigInvalidCode = "ai_config_invalid";
     public const string NotConfiguredCode = "transcription_not_configured";
     public const string ConsentRequiredCode = "transcription_consent_required";
     public const string NotConfiguredMessage = "Add a transcription key in the ReelBolt app: Settings > AI keys.";
@@ -63,18 +64,23 @@ public sealed class TranscriptionAccess(TranscriptionSettings? settings, Transcr
 
     public bool KeyUnavailable => settings is null && keyUnavailable;
 
-    public string UnavailableReason => KeyUnavailable ? KeyUnavailableMessage : NotConfiguredMessage;
+    public string UnavailableReason => configProblem is not null && settings is null ? configProblem : KeyUnavailable ? KeyUnavailableMessage : NotConfiguredMessage;
 
     public static string ConsentRequiredMessage(string host) =>
         $"Transcribing sends this video's audio to {host}. Allow it for this project first.";
+
+    private TranscriptionRefusal Unconfigured() =>
+        configProblem is not null
+            ? new TranscriptionRefusal(ConfigInvalidCode, configProblem)
+            : KeyUnavailable
+            ? new TranscriptionRefusal(KeyUnavailableCode, KeyUnavailableMessage)
+            : new TranscriptionRefusal(NotConfiguredCode, NotConfiguredMessage);
 
     public TranscriptionRefusal? Refusal(Guid projectId)
     {
         if (settings is null)
         {
-            return KeyUnavailable
-                ? new TranscriptionRefusal(KeyUnavailableCode, KeyUnavailableMessage)
-                : new TranscriptionRefusal(NotConfiguredCode, NotConfiguredMessage);
+            return Unconfigured();
         }
 
         return !Covers(consents.Get(projectId))
@@ -93,9 +99,7 @@ public sealed class TranscriptionAccess(TranscriptionSettings? settings, Transcr
     {
         if (settings is null)
         {
-            return KeyUnavailable
-                ? new TranscriptionRefusal(KeyUnavailableCode, KeyUnavailableMessage)
-                : new TranscriptionRefusal(NotConfiguredCode, NotConfiguredMessage);
+            return Unconfigured();
         }
 
         consents.Grant(projectId, settings.ProviderHost, now);

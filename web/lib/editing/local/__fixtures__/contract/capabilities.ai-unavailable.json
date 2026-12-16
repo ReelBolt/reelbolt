@@ -1,0 +1,12 @@
+{
+  "voice": {
+    "available": false,
+    "mode": "off",
+    "reason": "Voice-over is switched off. Turn it on in the ReelBolt app: Settings > Voice and video."
+  },
+  "video-generation": {
+    "available": false,
+    "mode": "off",
+    "reason": "Video generation is switched off. Turn it on in the ReelBolt app: Settings > Voice and video."
+  }
+}

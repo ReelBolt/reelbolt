@@ -1,0 +1,8 @@
+{
+  "estimate": {
+    "kind": "provider-usd",
+    "low": 0.08,
+    "high": 0.08
+  },
+  "affordable": true
+}

@@ -763,6 +763,13 @@ public static class InferenceApiServiceCollectionExtensions
             ReelBolt.Inference.Api.Services.Avatars.Builds.AvatarBuildService>();
         services.AddHostedService<ReelBolt.Inference.Api.Services.Avatars.Builds.AvatarBuildWorker>();
         services.AddHostedService<ReelBolt.Inference.Api.Services.Avatars.Builds.AvatarBuildSweeper>();
+        services.AddOptions<ReelBolt.Inference.Api.Services.DeviceCloud.DeviceCloudOptions>()
+            .BindConfiguration(ReelBolt.Inference.Api.Services.DeviceCloud.DeviceCloudOptions.SectionName);
+        services.AddSingleton<ReelBolt.Inference.Api.Services.DeviceCloud.DeviceCloudRateLimiter>();
+        services.AddSingleton<ReelBolt.Inference.Api.Services.DeviceCloud.DeviceCloudJobSignal>();
+        services.AddScoped<ReelBolt.Inference.Api.Services.DeviceCloud.DeviceCloudService>();
+        services.AddScoped<ReelBolt.Inference.Api.Services.DeviceCloud.DeviceCloudJobProcessor>();
+        services.AddHostedService<ReelBolt.Inference.Api.Services.DeviceCloud.DeviceCloudWorker>();
         // Guest review links (Wave 4, docs/design/guest-review-links.md): limits, the token-to-link resolver, the
         // pinned-render finder, the owner-notification coalescer, and the per-replica sliding write window.
         services.AddOptions<ReelBolt.Inference.Api.Services.Editing.ReviewLinks.ReviewLinkOptions>()

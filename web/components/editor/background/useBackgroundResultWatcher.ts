@@ -11,6 +11,7 @@ import { sweepInterruptedProposals } from '@/lib/editing/background/proposal';
 import { getResultsStore, setActiveTimeline, type BackgroundEntry } from '@/lib/editing/background/results-store';
 import type { EditorStore } from '@/lib/editing/store/editor-store';
 import { useT } from '@/i18n';
+import { useCapability } from '@/lib/editing/local/context';
 
 const POLL_MS = 1500;
 const POLL_MAX_MS = 12000;
@@ -28,6 +29,7 @@ export function useBackgroundResultWatcher(args: { store: EditorStore; projectId
   const { store: editor, projectId, timelineId } = args;
   const t = useT('editor.panels.objectEffects');
   const label = t('labelAdd');
+  const adoptAllowed = useCapability('objects').status === 'available';
   const labelRef = useRef(label);
   useEffect(() => {
     labelRef.current = label;
@@ -124,7 +126,7 @@ export function useBackgroundResultWatcher(args: { store: EditorStore; projectId
       }
       if (!disposed && !absent) adoptTimer = window.setTimeout(() => void adopt(), ADOPT_MS);
     };
-    void adopt();
+    if (adoptAllowed) void adopt();
 
     return () => {
       disposed = true;
@@ -132,5 +134,5 @@ export function useBackgroundResultWatcher(args: { store: EditorStore; projectId
       for (const id of timers.values()) window.clearTimeout(id);
       window.clearTimeout(adoptTimer);
     };
-  }, [editor, projectId, timelineId]);
+  }, [editor, projectId, timelineId, adoptAllowed]);
 }

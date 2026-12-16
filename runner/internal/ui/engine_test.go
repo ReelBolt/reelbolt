@@ -52,6 +52,19 @@ func TestMain(m *testing.M) {
 			os.Getenv("REELBOLT_TRANSCRIPTION_API_KEY"), strings.TrimSpace(line), os.Getenv("REELBOLT_TRANSCRIPTION_KEY_UNAVAILABLE"),
 		}, "|"))
 		time.Sleep(time.Minute)
+	case "aiconfig":
+		line := ""
+		if os.Getenv("REELBOLT_AI_CONFIG_STDIN") == "1" {
+			line, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+		}
+		leak := "no"
+		for _, kv := range os.Environ() {
+			if strings.Contains(kv, "sk-") || strings.Contains(kv, "brk-") {
+				leak = "yes"
+			}
+		}
+		fmt.Printf("{\"url\":\"http://127.0.0.1:1\",\"token\":%q,\"pid\":1}\n", leak+"|"+strings.TrimSpace(line))
+		time.Sleep(time.Minute)
 	case "args":
 		fmt.Printf("{\"url\":\"http://127.0.0.1:1\",\"token\":%q,\"pid\":1}\n", strings.Join(os.Args[1:], " "))
 		time.Sleep(time.Minute)

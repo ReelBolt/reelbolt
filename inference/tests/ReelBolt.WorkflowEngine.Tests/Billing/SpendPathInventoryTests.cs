@@ -99,6 +99,7 @@ public class SpendHoldCallSiteInventoryTests
         ["ReelBolt.Inference.Api/Controllers/PostTextsController.cs"] = "legacy: post-text estimate",
         ["ReelBolt.Inference.Api/Services/Avatars/Builds/AvatarBuildService.cs"] = "legacy: avatar build estimate",
         ["ReelBolt.Inference.Api/Services/Avatars/Builds/AvatarBuildService.Videos.cs"] = "legacy: avatar video estimate",
+        ["ReelBolt.Inference.Api/Services/DeviceCloud/DeviceCloudService.cs"] = "device cloud estimate: the accepted speech or video price, held once and settled at that price",
     };
 
     private static string SourceRoot()

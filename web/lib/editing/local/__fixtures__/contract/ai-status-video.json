@@ -1,0 +1,13 @@
+{
+  "mode": "key",
+  "available": true,
+  "reason": null,
+  "providerHost": "api.minimax.io",
+  "cloud": false,
+  "consent": false,
+  "consentedAt": null,
+  "consentedTo": null,
+  "capUsd": 0.5,
+  "resolutions": ["480p", "768p"],
+  "aspectRatios": ["16:9", "9:16", "1:1"]
+}

@@ -1,0 +1,5 @@
+{
+  "acceptEstimate": true,
+  "acceptedEstimate": { "kind": "credits", "high": 40 },
+  "params": { "prompt": "a fox", "durationSec": 5, "resolution": "768P", "aspectRatio": "16:9" }
+}

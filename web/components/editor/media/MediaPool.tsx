@@ -41,6 +41,7 @@ import { retryWhilePending } from '@/lib/outputs/output-check';
 import { humanizeErrorT } from '@/components/editor/shell/humanize-error-t';
 import { useFormat, useT } from '@/i18n';
 import { PoolEnhanceDialog } from '../enhance/PoolEnhanceDialog';
+import { AiCreateMenu } from '../local/AiCreateMenu';
 import { SfxLibraryPanel } from './SfxLibraryPanel';
 import { SubjectsPanel } from './SubjectsPanel';
 import { useAvatarRequirements } from '@/lib/hooks/use-avatars';
@@ -706,6 +707,7 @@ export function MediaPool({ projectId, onSelectClip, detailPane, zoneTargets = n
     return (
       <Stack gap="xs" data-testid="media-pool-empty">
         <PoolUploader variant="empty" entries={uploads.entries} onFiles={addFiles} onRetry={uploads.retry} onClearFinished={uploads.clearFinished} />
+        <AiCreateMenu projectId={projectId} readOnly={readOnly} onCreated={() => void mutatePool()} />
       </Stack>
     );
   }
@@ -869,6 +871,7 @@ export function MediaPool({ projectId, onSelectClip, detailPane, zoneTargets = n
         actions={
           <>
             <PoolUploader variant="header" entries={uploads.entries} onFiles={addFiles} onRetry={uploads.retry} onClearFinished={uploads.clearFinished} />
+            <AiCreateMenu projectId={projectId} readOnly={readOnly} onCreated={() => void mutatePool()} />
             <SegmentedControl
               size="xs"
               value={viewMode}

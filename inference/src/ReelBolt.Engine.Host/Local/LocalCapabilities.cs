@@ -27,7 +27,7 @@ internal static class LocalCapabilities
         ("ai-helpers", Route("^/api/v1/projects/[^/]+/edit-timelines/[^/]+/(assistant|proposals|suggestions)(/|$)")),
     ];
 
-    public static JsonObject Describe(TranscriptionAccess transcription)
+    public static JsonObject Describe(TranscriptionAccess transcription, AiAccess ai)
     {
         var features = new JsonObject();
         foreach (var id in FeatureIds)
@@ -38,15 +38,27 @@ internal static class LocalCapabilities
         features[TranscriptionFeature] = transcription.Configured
             ? new JsonObject { ["available"] = true }
             : new JsonObject { ["available"] = false, ["reason"] = transcription.UnavailableReason };
+        foreach (var capability in AiCapabilityIds.All)
+        {
+            var unavailable = ai.Unavailable(capability);
+            var feature = new JsonObject { ["available"] = unavailable is null, ["mode"] = ai.Config.Capability(capability).Mode };
+            if (unavailable is not null)
+            {
+                feature["reason"] = unavailable.Message;
+            }
+
+            features[AiCapabilityIds.FeatureOf(capability)] = feature;
+        }
+
         return new JsonObject { ["engine"] = "reelbolt-engine/" + EngineVersion.Current, ["features"] = features };
     }
 
     public static string? FeatureOf(string path) =>
         FeatureRoutes.FirstOrDefault(entry => entry.Route.IsMatch(path)).Feature;
 
-    public static void Map(WebApplication app, TranscriptionAccess transcription)
+    public static void Map(WebApplication app, TranscriptionAccess transcription, AiAccess ai)
     {
-        app.MapGet("/api/v1/local/capabilities", () => Results.Json(Describe(transcription)));
+        app.MapGet("/api/v1/local/capabilities", () => Results.Json(Describe(transcription, ai)));
         app.Map("/api/v1/{**rest}", (HttpContext context) =>
         {
             var feature = FeatureOf(context.Request.Path.Value ?? string.Empty);

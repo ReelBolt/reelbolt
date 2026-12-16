@@ -231,6 +231,7 @@ public class TenantBoundaryInventoryTests
     // GitHubAccountLink. Every read is keyed on the caller's own (user id, active organization) pair
     // as well as the id, and the background sync must find a link's connection under a system scope.
     [InlineData(typeof(CloudStorageConnection))]
+    [InlineData(typeof(DeviceCloudJob))]
     [InlineData(typeof(CloudStorageOAuthState))]
     // Social publishing: the OAuth ticket is single-use, hashed and bound to the user and organization that
     // started it (SocialConnectionService); a metric row is reached only through its (tenant-filtered) post.

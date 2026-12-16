@@ -5708,6 +5708,134 @@ namespace ReelBolt.Inference.Api.Migrations
                     b.ToTable("design_system_versions", (string)null);
                 });
 
+            modelBuilder.Entity("ReelBolt.Shared.Data.Models.DeviceCloudJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Capability")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("capability");
+
+                    b.Property<string>("ClaimedBy")
+                        .IsConcurrencyToken()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("claimed_by");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<string>("ContentType")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("content_type");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<long>("CreditsChargedMillis")
+                        .HasColumnType("bigint")
+                        .HasColumnName("credits_charged_millis");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("device_id");
+
+                    b.Property<double?>("DurationSec")
+                        .HasColumnType("double precision")
+                        .HasColumnName("duration_sec");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("error_code");
+
+                    b.Property<bool>("HoldClosed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("hold_closed");
+
+                    b.Property<long>("HoldMillis")
+                        .HasColumnType("bigint")
+                        .HasColumnName("hold_millis");
+
+                    b.Property<Guid?>("HoldReservationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("hold_reservation_id");
+
+                    b.Property<DateTime?>("LeaseExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lease_expires_at");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("message");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("RemoteJobId")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("remote_job_id");
+
+                    b.Property<string>("RequestJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("request_json");
+
+                    b.Property<DateTime?>("ResultDeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("result_deleted_at");
+
+                    b.Property<DateTime?>("ResultExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("result_expires_at");
+
+                    b.Property<string>("ResultStorageKey")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)")
+                        .HasColumnName("result_storage_key");
+
+                    b.Property<long?>("SizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size_bytes");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsConcurrencyToken()
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_device_cloud_jobs");
+
+                    b.HasIndex("ResultExpiresAt");
+
+                    b.HasIndex("DeviceId", "CreatedAt");
+
+                    b.HasIndex("State", "UpdatedAt");
+
+                    b.ToTable("device_cloud_jobs", (string)null);
+                });
+
             modelBuilder.Entity("ReelBolt.Shared.Data.Models.EditImageDocument", b =>
                 {
                     b.Property<Guid>("Id")

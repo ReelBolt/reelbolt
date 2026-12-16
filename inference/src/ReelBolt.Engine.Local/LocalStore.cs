@@ -211,6 +211,15 @@ public sealed class LocalStore
         );
         """,
         "ALTER TABLE transcription_consents ADD COLUMN provider_host TEXT NULL;",
+        """
+        CREATE TABLE ai_consents (
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            capability TEXT NOT NULL,
+            consented_at TEXT NOT NULL,
+            destination TEXT NOT NULL,
+            PRIMARY KEY (project_id, capability)
+        );
+        """,
     ];
 
     private readonly string _connectionString;

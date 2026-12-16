@@ -9,14 +9,19 @@ export type CapabilityId =
   | 'objects'
   | 'anchors'
   | 'hub-links'
-  | 'transcription';
+  | 'transcription'
+  | 'voice'
+  | 'video-generation';
 
 export const TRANSCRIPTION_KEY_UNAVAILABLE_REASON =
   "The ReelBolt app could not read your saved key from the computer's credential store. Open Settings > AI keys and enter it again.";
 
+export type CapabilityMode = 'key' | 'cloud' | 'off';
+
 export interface Capability {
   available: boolean;
   reason?: string;
+  mode?: CapabilityMode;
 }
 
 export interface LocalCapabilities {
@@ -48,7 +53,12 @@ export function parseLocalCapabilities(raw: unknown): LocalCapabilities {
     if (value.reason !== undefined && typeof value.reason !== 'string') {
       throw new LocalCapabilitiesError(`feature "${id}" has a non-text "reason"`);
     }
-    features[id] = value.reason === undefined ? { available: value.available } : { available: value.available, reason: value.reason };
+    const mode = value.mode === 'key' || value.mode === 'cloud' || value.mode === 'off' ? value.mode : undefined;
+    features[id] = {
+      available: value.available,
+      ...(value.reason === undefined ? {} : { reason: value.reason }),
+      ...(mode === undefined ? {} : { mode }),
+    };
   }
   return { engine: raw.engine, features };
 }

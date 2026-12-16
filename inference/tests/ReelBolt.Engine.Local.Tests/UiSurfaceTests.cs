@@ -64,8 +64,13 @@ public sealed class UiSurfaceTests : IAsyncLifetime
         response.Headers.CacheControl!.NoStore.Should().BeTrue();
         var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsObject();
         body["engine"]!.GetValue<string>().Should().StartWith("reelbolt-engine/");
-        JsonNode.DeepEquals(body["features"], Fixture("capabilities.unavailable.json")["features"]).Should().BeTrue();
-        body["features"]!.AsObject().Select(f => f.Key).Should().BeEquivalentTo([.. LocalCapabilitiesIds(), "transcription"]);
+        var features = body["features"]!.AsObject();
+        var ai = new JsonObject { ["voice"] = features["voice"]!.DeepClone(), ["video-generation"] = features["video-generation"]!.DeepClone() };
+        features.Remove("voice");
+        features.Remove("video-generation");
+        JsonNode.DeepEquals(features, Fixture("capabilities.unavailable.json")["features"]).Should().BeTrue();
+        JsonNode.DeepEquals(ai, Fixture("capabilities.ai-unavailable.json")).Should().BeTrue();
+        features.Select(f => f.Key).Should().BeEquivalentTo([.. LocalCapabilitiesIds(), "transcription"]);
     }
 
     [Fact]

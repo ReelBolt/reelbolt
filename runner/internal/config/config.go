@@ -133,6 +133,8 @@ type Config struct {
 	LocalLLM LocalLLM `json:"localLlm"`
 
 	Transcription Transcription `json:"transcription"`
+
+	AI AISettings `json:"ai"`
 }
 
 // Telemetry is this machine's crash-reporting consent.

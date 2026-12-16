@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ReelBolt/reelbolt/runner/internal/config"
+	"github.com/ReelBolt/reelbolt/runner/internal/deviceapi"
 	"github.com/ReelBolt/reelbolt/runner/internal/pairing"
 	"github.com/ReelBolt/reelbolt/runner/internal/telemetry"
 )
@@ -59,6 +60,8 @@ type AppOptions struct {
 	Editor       *EditorControl
 	AIKeys       AIKeysHost
 	AIKeysClient *http.Client
+	AISettings   AISettingsHost
+	CloudClient  func() (*deviceapi.Client, error)
 }
 
 // ActionResult is what the window gets back from an action: the view after it,

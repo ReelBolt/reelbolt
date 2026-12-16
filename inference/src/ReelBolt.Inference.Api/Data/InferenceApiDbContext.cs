@@ -262,6 +262,8 @@ public class InferenceApiDbContext : DbContext
     public DbSet<GitHubAccountLink> GitHubAccountLinks => Set<GitHubAccountLink>();
     public DbSet<GitHubOAuthState> GitHubOAuthStates => Set<GitHubOAuthState>();
     public DbSet<ProjectLocalFolderLink> ProjectLocalFolderLinks => Set<ProjectLocalFolderLink>();
+
+    public DbSet<DeviceCloudJob> DeviceCloudJobs => Set<DeviceCloudJob>();
     public DbSet<CloudStorageConnection> CloudStorageConnections => Set<CloudStorageConnection>();
     public DbSet<CloudStorageOAuthState> CloudStorageOAuthStates => Set<CloudStorageOAuthState>();
     public DbSet<SocialAccount> SocialAccounts => Set<SocialAccount>();
@@ -2605,6 +2607,24 @@ public class InferenceApiDbContext : DbContext
             entity.Property(e => e.DisplayPath).HasMaxLength(512);
             entity.Property(e => e.PauseReason).HasMaxLength(20);
             entity.Property(e => e.LastError).HasMaxLength(2000);
+        });
+
+        modelBuilder.Entity<DeviceCloudJob>(entity =>
+        {
+            entity.ToTable("device_cloud_jobs");
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.DeviceId, e.CreatedAt });
+            entity.HasIndex(e => new { e.State, e.UpdatedAt });
+            entity.HasIndex(e => e.ResultExpiresAt);
+            entity.Property(e => e.Capability).HasMaxLength(16).IsRequired();
+            entity.Property(e => e.State).HasMaxLength(16).IsRequired().IsConcurrencyToken();
+            entity.Property(e => e.RequestJson).HasColumnType("jsonb");
+            entity.Property(e => e.ErrorCode).HasMaxLength(64);
+            entity.Property(e => e.Message).HasMaxLength(2000);
+            entity.Property(e => e.RemoteJobId).HasMaxLength(512);
+            entity.Property(e => e.ClaimedBy).HasMaxLength(64).IsConcurrencyToken();
+            entity.Property(e => e.ResultStorageKey).HasMaxLength(1024);
+            entity.Property(e => e.ContentType).HasMaxLength(128);
         });
 
         // Cloud drive sync (docs/design/cloud-drive-sync.md). A person's connected Google Drive /

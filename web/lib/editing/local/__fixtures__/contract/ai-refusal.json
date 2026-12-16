@@ -1,0 +1,4 @@
+{
+  "code": "ai_consent_required",
+  "message": "Voice-over sends your text to api.openai.com. Allow it for this project first."
+}
