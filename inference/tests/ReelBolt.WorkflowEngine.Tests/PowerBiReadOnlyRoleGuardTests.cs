@@ -130,6 +130,7 @@ public class PowerBiReadOnlyRoleGuardTests
             ["avatar_build_jobs"] = "API-owned avatar build jobs (a member's instruction and object description in their own words); not in the BI extract scope",
             ["project_files"] = "engine-owned project file; not in the BI extract scope",
             ["project_archive_unpacks"] = "API-owned zip unpack request log; file names of customer uploads, not in the BI extract scope",
+            ["device_cloud_jobs"] = "API-owned device cloud job log (a customer's prompt and text); not in the BI extract scope",
             ["project_local_folder_links"] = "engine-owned project link; not in the BI extract scope",
             ["project_cloud_links"] = "engine-owned project link; not in the BI extract scope",
             ["project_github_links"] = "engine-owned project link; not in the BI extract scope",

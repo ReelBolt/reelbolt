@@ -435,6 +435,45 @@ Three Prometheus series carry the signal: `reelbolt_runner_queue_depth{target,jo
 read from `runner_jobs` on each reaper pass), `reelbolt_runner_free_slots{target}` and
 `reelbolt_runner_connected{kind}`.
 
+## Device cloud API
+
+A paired computer asks ReelBolt cloud to make speech or a video clip with the workspace's credits (`DeviceCloudController`, `/api/v1/device/cloud`; design: `docs/design/local-editor-ai-access.md`). Requests are signed exactly like folder sync (`X-ReelBolt-Device*` headers, `DeviceRequestAuthenticator`; a refused signature is `401 device_unauthorized`). The computer acts as its pairing user in its own organization: every route re-checks that the user is still a member who may edit (`403 device_owner_lacks_access` otherwise). A computer sees only the jobs it started; any other id is `404 CLOUD_JOB_NOT_FOUND`. The platform's own providers serve every request, nothing runs on the customer's key, and nothing falls back to another provider.
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET account` | none | `200 {billingEnabled, plan:{id,name}, balanceCredits, features:{voice,videoGeneration}}` (`balanceCredits` is null when billing is off or unreadable) |
+| `POST speech/estimate` | `{text, voiceId?, language?, format?}` | `200 {credits, creditsLow?, creditsHigh?, balanceCredits, affordable, code?, message?}` (`balanceCredits` is null when billing is off or unreadable) |
+| `POST video/estimate` | `{prompt, durationSec, resolution, aspectRatio}` | same shape |
+| `POST speech/start` | the speech body plus `acceptCredits` | `202 {jobId}` |
+| `POST video/start` | the video body plus `acceptCredits` | `202 {jobId}` |
+| `GET jobs/{id}` | none | `200 {state, errorCode?, message?, contentType?, sizeBytes?, durationSec?, creditsCharged?}`, `state` is `queued`, `running`, `succeeded`, `failed` or `cancelled` |
+| `GET jobs/{id}/result` | none | the media bytes with its `Content-Type` |
+| `POST jobs/{id}/cancel` | none | `200` with the job answer; an open job is cancelled and its hold released, a finished job is returned unchanged |
+
+Speech is delivered as `wav` (`format` omitted or `wav`). Text is at most `DeviceCloud:MaxSpeechCharacters` (5000), a video prompt at most `DeviceCloud:MaxPromptCharacters` (2000); duration, resolution and aspect ratio must be ones the resolved video model offers.
+
+**Estimate then accept.** `start` recomputes the estimate; an `acceptCredits` missing or below it is `409 ESTIMATE_NOT_ACCEPTED {credits}` and nothing is held. The credits are held with `INonWorkflowChargeService` before the job is created, settled at the accepted price when the result is stored, and released on failure, timeout or cancel. Billing off means every estimate is 0 and nothing is held.
+
+**Refusals** (body `{code, message, ...}`):
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `CLOUD_REQUEST_INVALID` | empty or too long text or prompt, unsupported format, duration, resolution or ratio |
+| 400 | `CONTENT_BLOCKED` | the prompt was blocked by content moderation (the same gate and surface as hosted generation; an unavailable gate lets the request through, like hosted) |
+| 402 | `INSUFFICIENT_CREDITS` | the hold was refused; carries `missing` (credits) and a pointer to the billing page |
+| 403 | `PLAN_NOT_ENTITLED` | the plan has no video generation; carries `feature: "videoGeneration"` |
+| 404 | `CLOUD_PROVIDER_NOT_CONFIGURED` | no platform speech or video provider is set up |
+| 409 | `ESTIMATE_NOT_ACCEPTED` | see above |
+| 409 | `CLOUD_RESULT_NOT_READY` | `result` of a job that has not succeeded |
+| 410 | `CLOUD_RESULT_EXPIRED` | the result was removed after its retention |
+| 429 | `CLOUD_RATE_LIMITED` | more than `DeviceCloud:MaxStartsPerMinute` (10) starts or `MaxEstimatesPerMinute` (60) estimates per computer per minute; `Retry-After` and `retryAfterSec` |
+| 429 | `CLOUD_TOO_MANY_JOBS` | `MaxOpenJobsPerDevice` (3) or `MaxOpenJobsPerOrganization` (8) open jobs |
+| 503 | `CLOUD_CREDITS_UNAVAILABLE` | the credit ledger could not be read; nothing was started |
+
+A failed job carries `errorCode` `CLOUD_PROVIDER_FAILED`, `CLOUD_PROVIDER_TIMED_OUT` (video past `DeviceCloud:VideoTimeoutMinutes`, 30), `CLOUD_PROVIDER_NOT_CONFIGURED` or `CLOUD_RESULT_MISSING`, with a plain `message`; provider detail is logged, never returned.
+
+Jobs live in `device_cloud_jobs` (API-owned, migration `AddDeviceCloudJobs`, expand-only). A hosted worker (`DeviceCloudWorker`) runs open jobs and survives a restart because the table, not memory, is the queue. Results are stored under the job's own storage prefix and deleted after `DeviceCloud:ResultRetentionHours` (24). Source-media staging for later capabilities is not part of this API yet.
+
 ## Versioning and compatibility
 
 The envelope field `v` is the **major** version. `hello.protocolVersion` is `"major.minor"`. The gateway accepts a runner whose major equals one it supports and closes others with `4400`, sending first (when it can) a `bye` whose `reason` names the supported versions. Within a major version, changes are additive only: new optional fields, new message types (ignored by old peers), new ops (answered `unsupported_op`), new `jobTypes` and new capability fields. A change that removes or reinterprets a field requires a new major version and a parallel `/v2/connect`.

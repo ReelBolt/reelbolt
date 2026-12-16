@@ -2,7 +2,7 @@
 title: Esegui il motore locale, il runner e l'editor locale
 sidebar_position: 12.6
 description: Scarica il motore locale e il runner desktop dalle versioni pubbliche, controllali, avvia il motore, apri l'editor locale e scopri cosa resta sulla tua macchina.
-i18n_source_sha: b2ac01a2a95f3b4eb55164885407c3ad6d559a4e
+i18n_source_sha: 53c463dc0bbeafb1dc1c12775a10ece68e0b0399
 ---
 
 # Esegui il motore locale, il runner e l'editor locale {#run-the-local-engine-the-runner-and-the-local-editor}
@@ -119,6 +119,26 @@ Cosa esce dal tuo PC: solo l'audio del video che trascrivi, inviato all'indirizz
 Quanto costa: nessun credito ReelBolt. Paghi direttamente il tuo fornitore, al suo prezzo, per la durata dell'audio.
 
 Se avvii il motore da solo, all'avvio legge `REELBOLT_TRANSCRIPTION_ENDPOINT` (l'indirizzo base del fornitore, `https` a meno che non sia sulla tua macchina), `REELBOLT_TRANSCRIPTION_MODEL` (predefinito `whisper-1`) e `REELBOLT_TRANSCRIPTION_API_KEY`.
+
+## Voci fuori campo e clip generate {#voice-overs-and-generated-clips}
+
+L'archivio media ha un menu **Crea** con **Voce fuori campo** e **Genera una clip**. Ognuna funziona con la tua chiave personale o sul cloud di ReelBolt, come hai scelto nell'app ReelBolt in **Settings > Voice and video** (l'app del Runner è solo in inglese). L'accesso a ReelBolt per il cloud è in **Settings > This computer**. Una voce che non può funzionare è disattivata e ne dice il motivo.
+
+1. **Descrivila.** Scrivi il testo per la voce, oppure descrivi la clip e scegli durata, risoluzione e formato.
+2. **Consentilo per il progetto.** Prima della prima stima l'editor indica dove va la tua richiesta: l'indirizzo del tuo fornitore oppure il cloud di ReelBolt. Spunti la casella e scegli **Consenti**. La scelta vale per quel progetto e solo per quella funzione.
+3. **Guarda la stima e accettala.** Nulla parte prima che tu lo faccia. Con la tua chiave la stima è un addebito approssimativo del tuo fornitore, in dollari, e non si usano crediti ReelBolt. Sul cloud di ReelBolt è un numero di crediti, con il tuo saldo. Se in **Settings > Voice and video** hai fissato un limite per una singola azione, una stima sopra il limite viene rifiutata.
+4. **Aspetta.** La finestra mostra l'avanzamento e un pulsante **Ferma**. Al termine l'audio o il video è nel tuo archivio media come qualsiasi altro file.
+
+I rifiuti hanno un nome e dicono cosa fare:
+
+- `ai_not_configured`: aggiungi una chiave nell'app ReelBolt (Settings > Voice and video).
+- `ai_not_signed_in`: accedi a ReelBolt nell'app ReelBolt (Settings > This computer) per usare il cloud di ReelBolt.
+- `ai_consent_required`: prima consentilo per questo progetto.
+- `ai_spend_cap_exceeded`: la stima supera il tuo limite per una singola azione.
+- `INSUFFICIENT_CREDITS`: acquista crediti nella dashboard di ReelBolt.
+- `PLAN_NOT_ENTITLED`: il tuo piano non lo include; cambia piano nella dashboard di ReelBolt.
+
+Cosa esce dal tuo PC: solo il testo o la descrizione che hai scritto, inviato all'indirizzo che la conferma mostra. La tua chiave resta nell'archivio delle credenziali del computer e l'editor non la mostra mai.
 
 ## Avanti {#next}
 

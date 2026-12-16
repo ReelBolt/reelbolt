@@ -234,7 +234,18 @@ func (a *App) TestAIKeys(ctx context.Context) AIKeysResult {
 	if key == "" {
 		return fail("Add the API key first.")
 	}
-	base, err := config.ParseTranscriptionEndpoint(set.Endpoint)
+	res := a.probeProvider(ctx, set.Endpoint, key)
+	return AIKeysResult{OK: res.OK, Message: res.Message, Doc: a.AIKeys()}
+}
+
+type probeResult struct {
+	OK      bool
+	Message string
+}
+
+func (a *App) probeProvider(ctx context.Context, endpoint, key string) probeResult {
+	fail := func(msg string) probeResult { return probeResult{Message: msg} }
+	base, err := config.ParseTranscriptionEndpoint(endpoint)
 	if err != nil {
 		return fail(aiKeysEndpointMessage(err))
 	}
@@ -263,7 +274,7 @@ func (a *App) TestAIKeys(ctx context.Context) AIKeysResult {
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
-		return AIKeysResult{OK: true, Message: "Connected. The provider accepted the key.", Doc: a.AIKeys()}
+		return probeResult{OK: true, Message: "Connected. The provider accepted the key."}
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		return fail("The provider rejected the key.")
 	default:
@@ -274,8 +285,10 @@ func (a *App) TestAIKeys(ctx context.Context) AIKeysResult {
 func hostOf(u *url.URL) string { return u.Host }
 
 type TranscriptionLaunch struct {
-	Env []string
-	Key string
+	Env    []string
+	Key    string
+	Config *AIConfigDoc
+	Close  func()
 }
 
 func transcriptionEnv(settings func() (config.Transcription, error), key func(host string) (string, error)) TranscriptionLaunch {
@@ -301,8 +314,7 @@ func transcriptionEnv(settings func() (config.Transcription, error), key func(ho
 }
 
 func defaultTranscriptionEnv() TranscriptionLaunch {
-	h := shellAIKeys{identity.NewSecretStore()}
-	return transcriptionEnv(h.Settings, h.Key)
+	return defaultAILaunch()
 }
 
 func refuseInternalDial(allowLoopback bool) func(network, address string, c syscall.RawConn) error {

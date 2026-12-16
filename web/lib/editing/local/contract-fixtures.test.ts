@@ -10,6 +10,7 @@ import { ANALYSIS_KINDS } from '../api/media-analysis';
 import { DERIVATIVE_KINDS, MEDIA_CATEGORIES, MEDIA_KINDS } from '../media/types';
 import { isEditTimelineSeedWarning } from '../sync/api';
 import type { EditTimeline } from '../types';
+import { isAiRefusalCode } from './ai';
 import { fetchLocalCapabilities, LOCAL_CAPABILITIES_UNAVAILABLE, parseLocalCapabilities, TRANSCRIPTION_KEY_UNAVAILABLE_REASON, type CapabilityId } from './capabilities';
 import { createContractStub, FIXTURE_DIR, parseRange, TOKEN_COOKIE } from '../../../scripts/local-contract-stub.mjs';
 
@@ -24,7 +25,11 @@ const ALL_CAPABILITY_IDS: Record<CapabilityId, true> = {
   anchors: true,
   'hub-links': true,
   transcription: true,
+  voice: true,
+  'video-generation': true,
 };
+
+const LEGACY_CAPABILITY_IDS = Object.keys(ALL_CAPABILITY_IDS).filter((id) => id !== 'voice' && id !== 'video-generation');
 
 const load = (name: string): unknown => JSON.parse(readFileSync(path.join(FIXTURE_DIR, `${name}.json`), 'utf8'));
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -87,12 +92,12 @@ const mediaSizes = new Map(readdirSync(path.join(FIXTURE_DIR, 'media')).map((nam
 const validators: Record<string, () => void> = {
   'capabilities.available': () => {
     const parsed = parseLocalCapabilities(load('capabilities.available'));
-    expect(Object.keys(parsed.features).sort()).toEqual(Object.keys(ALL_CAPABILITY_IDS).sort());
+    expect(Object.keys(parsed.features).sort()).toEqual([...LEGACY_CAPABILITY_IDS].sort());
     expect(Object.values(parsed.features).every((feature) => feature.available)).toBe(true);
   },
   'capabilities.unavailable': () => {
     const parsed = parseLocalCapabilities(load('capabilities.unavailable'));
-    expect(Object.keys(parsed.features).sort()).toEqual(Object.keys(ALL_CAPABILITY_IDS).sort());
+    expect(Object.keys(parsed.features).sort()).toEqual([...LEGACY_CAPABILITY_IDS].sort());
     expect(Object.values(parsed.features).every((feature) => !feature.available && typeof feature.reason === 'string')).toBe(true);
     expect(parsed.features.transcription.reason).toBe('Add a transcription key in the ReelBolt app: Settings > AI keys.');
   },
@@ -178,6 +183,99 @@ const validators: Record<string, () => void> = {
     expect(status.consentedHost === null || typeof status.consentedHost === 'string').toBe(true);
     expect('consentedHost' in status).toBe(true);
     expect(typeof status.keyUnavailable).toBe('boolean');
+  },
+  'ai-status': () => {
+    const status = record(load('ai-status'));
+    expect(['key', 'cloud', 'off']).toContain(status.mode);
+    expect(typeof status.available).toBe('boolean');
+    expect(status.reason).toBeNull();
+    text(status.providerHost, 'providerHost');
+    expect(status.cloud).toBe(false);
+    expect(status.consent).toBe(false);
+    expect(status.consentedAt).toBeNull();
+    expect(status.consentedTo).toBeNull();
+    expect(typeof status.capUsd).toBe('number');
+  },
+  'ai-status-video': () => {
+    const status = record(load('ai-status-video'));
+    expect(status.mode).toBe('key');
+    text(status.providerHost, 'providerHost');
+    for (const key of ['resolutions', 'aspectRatios']) {
+      const labels = list(status[key]);
+      expect(labels.length).toBeGreaterThan(0);
+      for (const label of labels) text(label, key);
+    }
+  },
+  'ai-estimate': () => {
+    const answer = record(load('ai-estimate'));
+    const estimate = record(answer.estimate);
+    expect(estimate.kind).toBe('provider-usd');
+    expect(typeof estimate.low).toBe('number');
+    expect(typeof estimate.high).toBe('number');
+    expect(answer.affordable).toBe(true);
+  },
+  'ai-estimate-cloud-refused': () => {
+    const answer = record(load('ai-estimate-cloud-refused'));
+    const estimate = record(answer.estimate);
+    expect(estimate.kind).toBe('credits');
+    expect(typeof estimate.balanceCredits).toBe('number');
+    expect(answer.affordable).toBe(false);
+    expect(isAiRefusalCode(text(answer.code, 'code'))).toBe(true);
+    text(answer.message, 'message');
+  },
+  'ai-estimate-refused': () => {
+    const answer = record(load('ai-estimate-refused'));
+    expect(answer.estimate).toBeNull();
+    expect(answer.affordable).toBe(false);
+    expect(isAiRefusalCode(text(answer.code, 'code'))).toBe(true);
+    text(answer.message, 'message');
+  },
+  'ai-start': () => {
+    text(record(load('ai-start')).jobId, 'jobId');
+  },
+  'ai-start-request': () => {
+    const request = record(load('ai-start-request'));
+    record(request.params);
+    expect(request.acceptEstimate).toBe(true);
+    const accepted = record(request.acceptedEstimate);
+    expect(['provider-usd', 'credits']).toContain(accepted.kind);
+    expect(typeof accepted.high).toBe('number');
+  },
+  'ai-estimate-changed': () => {
+    const refusal = record(load('ai-estimate-changed'));
+    expect(text(refusal.code, 'code')).toBe('ai_estimate_changed');
+    expect(isAiRefusalCode('ai_estimate_changed')).toBe(true);
+    text(refusal.message, 'message');
+    const estimate = record(refusal.estimate);
+    expect(['provider-usd', 'credits']).toContain(estimate.kind);
+    expect(typeof estimate.high).toBe('number');
+  },
+  'ai-job': () => {
+    const job = record(load('ai-job'));
+    text(job.jobId, 'jobId');
+    expect(['voice', 'video']).toContain(job.capability);
+    expect(job.state).toBe('succeeded');
+    expect(job.errorCode).toBeNull();
+    expect(job.message).toBeNull();
+    text(job.fileId, 'fileId');
+  },
+  'ai-refusal': () => {
+    const refusal = record(load('ai-refusal'));
+    expect(isAiRefusalCode(text(refusal.code, 'code'))).toBe(true);
+    text(refusal.message, 'message');
+  },
+  'capabilities.ai-available': () => {
+    const parsed = parseLocalCapabilities({ engine: 'test', features: load('capabilities.ai-available') });
+    expect(parsed.features.voice).toEqual({ available: true, mode: 'key' });
+    expect(parsed.features['video-generation']).toEqual({ available: true, mode: 'cloud' });
+  },
+  'capabilities.ai-unavailable': () => {
+    const parsed = parseLocalCapabilities({ engine: 'test', features: load('capabilities.ai-unavailable') });
+    for (const feature of Object.values(parsed.features)) {
+      expect(feature.available).toBe(false);
+      expect(feature.mode).toBe('off');
+      text(feature.reason, 'reason');
+    }
   },
   'media-analysis': () => {
     const status = record(load('media-analysis'));

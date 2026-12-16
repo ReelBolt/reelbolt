@@ -83,7 +83,7 @@ export function createContractStub({ uiDir = '', capabilities = 'available', tok
   const base = fixture('edit-timeline');
   const files = fixture('files');
   const fileNames = new Map(files.map((entry) => [entry.id, entry.fileName]));
-  const state = { timeline: structuredClone(base), history: [], renders: [], requested: new Map(), log: [], consent: null };
+  const state = { timeline: structuredClone(base), history: [], renders: [], requested: new Map(), log: [], consent: null, ai: { voice: false, video: false }, jobs: new Map() };
 
   const capabilityAnswer = (res) => {
     if (capabilities === 'down') return sendJson(res, 503, { code: 'not_available_locally', message: 'The local engine is not ready.' });
@@ -149,6 +149,43 @@ export function createContractStub({ uiDir = '', capabilities = 'available', tok
       if (rest === '/local/transcription-consent' && method === 'DELETE') {
         state.consent = null;
         return sendJson(res, 200, { ...fixture('transcription'), consent: false, consentedAt: null });
+      }
+      const aiRoute = /^\/local\/ai\/(voice|video)(\/.*)?$/.exec(rest);
+      if (aiRoute) {
+        const cap = aiRoute[1];
+        const sub = aiRoute[2] ?? '';
+        const status = () => ({ ...fixture('ai-status'), ...(cap === 'video' ? { mode: 'cloud', cloud: true, providerHost: null, capUsd: null } : {}), consent: state.ai[cap] });
+        if (sub === '' && method === 'GET') return sendJson(res, 200, status());
+        if (sub === '/consent' && method === 'PUT') {
+          state.ai[cap] = true;
+          return sendJson(res, 200, status());
+        }
+        if (sub === '/consent' && method === 'DELETE') {
+          state.ai[cap] = false;
+          return sendJson(res, 200, status());
+        }
+        if (sub === '/estimate' && method === 'POST') return sendJson(res, 200, cap === 'voice' ? fixture('ai-estimate') : { estimate: { kind: 'credits', low: 40, high: 60, balanceCredits: 500 }, affordable: true });
+        if (sub === '/start' && method === 'POST') {
+          const body = await readBody(req);
+          if (!state.ai[cap]) return sendJson(res, 409, fixture('ai-refusal'));
+          const accepted = body?.acceptedEstimate;
+          if (!body || body.acceptEstimate !== true || !accepted || typeof accepted.high !== 'number') return sendJson(res, 409, { code: 'ai_estimate_not_accepted', message: 'Accept the estimate first.' });
+          const started = fixture('ai-start');
+          state.jobs.set(started.jobId, 0);
+          return sendJson(res, 202, started);
+        }
+      }
+      const aiJob = /^\/local\/ai\/jobs\/([0-9a-f-]{36})(\/cancel)?$/.exec(rest);
+      if (aiJob && state.jobs.has(aiJob[1])) {
+        if (aiJob[2] && method === 'POST') {
+          state.jobs.delete(aiJob[1]);
+          return sendJson(res, 200, { state: 'cancelled' });
+        }
+        if (!aiJob[2] && method === 'GET') {
+          const polls = state.jobs.get(aiJob[1]) + 1;
+          state.jobs.set(aiJob[1], polls);
+          return sendJson(res, 200, polls < 2 ? { ...fixture('ai-job'), state: 'running', fileId: null } : fixture('ai-job'));
+        }
       }
       if (rest === '/files' && method === 'GET') return sendJson(res, 200, fixture('files'));
       if (rest === '/media/derivatives/request' && method === 'POST') {

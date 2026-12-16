@@ -1,0 +1,5 @@
+{
+  "code": "ai_estimate_changed",
+  "message": "The price is now 55 credits, above the 40 you accepted. Review the new estimate and accept it again.",
+  "estimate": { "kind": "credits", "high": 55 }
+}

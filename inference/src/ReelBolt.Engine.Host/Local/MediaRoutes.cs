@@ -35,6 +35,7 @@ internal static partial class MediaRoutes
         app.MapMethods(Base + "/files/{fileId:guid}/content", ReadMethods, (LocalStore store, Guid projectId, Guid fileId) => Original(store, projectId, fileId, attachment: false));
         app.MapMethods(Base + "/files/{fileId:guid}/download", ReadMethods, (LocalStore store, Guid projectId, Guid fileId) => Original(store, projectId, fileId, attachment: true));
         DerivativeRoutes.Map(app);
+        AiRoutes.Map(app);
         app.MapPost(Base + "/media/derivatives/request", RequestDerivatives);
         app.MapGet(Base + "/media/{mediaRef}/analysis", Analysis);
         app.MapGet(Base + "/media/{mediaRef}/analysis/{kind}", AnalysisData);

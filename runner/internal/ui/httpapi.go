@@ -167,6 +167,38 @@ func Handler(app *App) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, app.TestAIKeys(r.Context()))
 	})
+	mux.HandleFunc("/ai-settings", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, http.StatusOK, app.AISettings())
+		case http.MethodPost:
+			var p AISettingsPatch
+			body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+			if err != nil || json.Unmarshal(body, &p) != nil {
+				writeJSON(w, http.StatusOK, AISettingsResult{Message: "Those settings couldn't be read. Check the values and try again.", Doc: app.AISettings()})
+				return
+			}
+			writeJSON(w, http.StatusOK, app.SaveAISettings(p))
+		case http.MethodDelete:
+			writeJSON(w, http.StatusOK, app.RemoveAICapabilityKey(r.URL.Query().Get("capability")))
+		default:
+			methodNotAllowed(w, http.MethodGet, http.MethodPost, http.MethodDelete)
+		}
+	})
+	mux.HandleFunc("/ai-settings/test", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, http.MethodPost)
+			return
+		}
+		writeJSON(w, http.StatusOK, app.TestAICapability(r.Context(), r.URL.Query().Get("capability")))
+	})
+	mux.HandleFunc("/cloud/account", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, http.MethodGet)
+			return
+		}
+		writeJSON(w, http.StatusOK, app.CloudAccount(r.Context()))
+	})
 	mux.HandleFunc("/pairing", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:

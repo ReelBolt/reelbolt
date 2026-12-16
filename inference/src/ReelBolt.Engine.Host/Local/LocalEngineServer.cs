@@ -59,7 +59,8 @@ public sealed class LocalEngineServer : IAsyncDisposable
     public static async Task<LocalEngineServer> StartAsync(
         string root, int port, IFootageProbe probe, CancellationToken cancellationToken, TextWriter? errors = null,
         IFootagePasses? passes = null, WatchOptions? watch = null, string? uiDirectory = null,
-        UiBootstrapOptions? bootstrap = null, LocalRenderOptions? renderOptions = null, TranscriptionSettings? transcription = null, bool transcriptionKeyUnavailable = false)
+        UiBootstrapOptions? bootstrap = null, LocalRenderOptions? renderOptions = null, TranscriptionSettings? transcription = null, bool transcriptionKeyUnavailable = false,
+        AiConfig? ai = null, IAiOperations? aiOperations = null, TimeSpan? aiPollInterval = null)
     {
         var store = new LocalStore(root);
         var stateDirectory = Path.Combine(store.Root, LocalStore.StateDirectoryName);
@@ -127,9 +128,13 @@ public sealed class LocalEngineServer : IAsyncDisposable
         builder.Services.AddSingleton(provider => new ChangeSetStore(store, provider.GetRequiredService<TimelineStore>()));
         builder.Services.AddSingleton<IChangeSetStore>(provider => provider.GetRequiredService<ChangeSetStore>());
         Func<string, string> versionOf = passes is null ? (_ => "none") : passes.VersionOf;
-        var transcriptionAccess = new TranscriptionAccess(transcription, new TranscriptionConsentStore(store), transcriptionKeyUnavailable);
+        var transcriptionAccess = new TranscriptionAccess(transcription, new TranscriptionConsentStore(store), transcriptionKeyUnavailable || ai?.TranscriptionKeyUnavailable == true, ai?.TranscriptionProblem);
         var indexer = passes is null ? null : new FootageIndexer(store, passes, null, line => errorOutput.WriteLine(line), watch?.Idle, transcriptionAccess);
         builder.Services.AddSingleton(transcriptionAccess);
+        var aiConfig = ai ?? AiConfig.Empty;
+        var aiAccess = new AiAccess(aiConfig, new AiConsentStore(store));
+        var aiSet = aiOperations is null ? new AiOperationSet(aiConfig) : null;
+        builder.Services.AddSingleton(new AiServices(aiAccess, aiOperations ?? aiSet!, new AiJobs(store, scanner, watch?.Clock, aiPollInterval)));
         builder.Services.AddSingleton(new AnalysisServices(
             new AnalysisReader(store, versionOf) { IndexerRuns = indexer is not null, IsRequested = id => indexer?.IsRequested(id) == true, TranscriptionConfigured = transcription is not null },
             new FootageViews(store, versionOf),
@@ -162,7 +167,7 @@ public sealed class LocalEngineServer : IAsyncDisposable
         {
             TimelineRoutes.MapEditor(app);
             MediaRoutes.Map(app, credential!);
-            LocalCapabilities.Map(app, transcriptionAccess);
+            LocalCapabilities.Map(app, transcriptionAccess, aiAccess);
         }
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
@@ -206,6 +211,9 @@ public sealed class LocalEngineServer : IAsyncDisposable
         {
         }
 
+        var ai = _app.Services.GetRequiredService<AiServices>();
+        await ai.Jobs.DisposeAsync().ConfigureAwait(false);
+        (ai.Operations as IDisposable)?.Dispose();
         await _app.Services.GetRequiredService<DerivativeScheduler>().DisposeAsync().ConfigureAwait(false);
         await _renderWorker.DisposeAsync().ConfigureAwait(false);
         _background.Dispose();

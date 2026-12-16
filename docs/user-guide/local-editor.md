@@ -119,6 +119,26 @@ What it costs: no ReelBolt credits. You pay your provider directly, at their pri
 
 If you run the engine yourself, it reads `REELBOLT_TRANSCRIPTION_ENDPOINT` (the provider's base address, `https` unless it is on your own machine), `REELBOLT_TRANSCRIPTION_MODEL` (default `whisper-1`) and `REELBOLT_TRANSCRIPTION_API_KEY` when it starts.
 
+## Voice-overs and generated clips {#voice-overs-and-generated-clips}
+
+The Media pool has a **Create** menu with **Voice-over** and **Generate clip**. Each one runs either with your own key or on ReelBolt cloud, whichever you chose for it in the ReelBolt app under **Settings > Voice and video**. Signing in to ReelBolt for cloud is under **Settings > This computer**. An entry that cannot run is greyed out and says why.
+
+1. **Describe it.** Type the text for the voice, or describe the clip and pick its length, resolution and shape.
+2. **Allow it for the project.** Before the first estimate, the editor names where your request goes: your provider's address, or ReelBolt cloud. You tick the box and choose **Allow**. The choice is saved for that project and that feature only.
+3. **See the estimate and accept it.** Nothing is started before you do. With your own key the estimate is an approximate charge from your provider, in dollars, and no ReelBolt credits are used. On ReelBolt cloud it is a number of credits, with your balance. If you set a limit for one action in **Settings > Voice and video**, an estimate above it is refused.
+4. **Wait for it.** The dialog shows progress and a **Stop** button. When it finishes, the audio or the video is in your Media pool like any other file.
+
+Refusals are named and say what to do:
+
+- `ai_not_configured`: add a key in the ReelBolt app (Settings > Voice and video).
+- `ai_not_signed_in`: sign in to ReelBolt in the ReelBolt app (Settings > This computer) to use ReelBolt cloud.
+- `ai_consent_required`: allow it for this project first.
+- `ai_spend_cap_exceeded`: the estimate is above your limit for one action.
+- `INSUFFICIENT_CREDITS`: buy credits in the ReelBolt dashboard.
+- `PLAN_NOT_ENTITLED`: your plan does not include this; change plans in the ReelBolt dashboard.
+
+What leaves your PC: only the text or the description you typed, sent to the address the confirmation shows. Your key stays in your computer's credential store and the editor never shows it.
+
 ## Next
 
 - [Run ReelBolt on your own machine](local-engine.md) for targets, the MCP server and limits.

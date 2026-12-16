@@ -40,3 +40,7 @@ func (s *SecretStore) Delete(user string) error {
 	}
 	return err
 }
+
+func AIKeyUser(capability string) string { return "ai-" + capability + "-api-key" }
+
+func AIKeyHostUser(capability string) string { return "ai-" + capability + "-api-key-host" }

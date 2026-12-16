@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Sockets;
 using System.Text.Json;
 using ReelBolt.Shared.Inference;
 
@@ -22,40 +21,13 @@ public sealed class OwnKeyTranscriptionClient : ITranscriptionClient
     public OwnKeyTranscriptionClient(TranscriptionSettings settings, Func<string, CancellationToken, Task<IPAddress[]>>? resolve = null)
     {
         _model = settings.Model;
-        var resolver = resolve ?? ((host, token) => Dns.GetHostAddressesAsync(host, token));
-        var handler = new SocketsHttpHandler
-        {
-            AllowAutoRedirect = false,
-            UseProxy = false,
-            ConnectCallback = (context, token) => ConnectAsync(context.DnsEndPoint, resolver, token),
-        };
+        var handler = OwnKeyHttp.CreateHandler("transcription_endpoint_internal", resolve);
         _http = new HttpClient(handler)
         {
             BaseAddress = new Uri(settings.Endpoint.AbsoluteUri.TrimEnd('/') + "/"),
             Timeout = TimeSpan.FromSeconds(TimeoutSeconds),
         };
         _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiKey);
-    }
-
-    private static async ValueTask<Stream> ConnectAsync(DnsEndPoint endpoint, Func<string, CancellationToken, Task<IPAddress[]>> resolve, CancellationToken token)
-    {
-        var addresses = await resolve(endpoint.Host, token).ConfigureAwait(false);
-        if (!TranscriptionSettings.IsLocalName(endpoint.Host) && (addresses.Length == 0 || addresses.Any(TranscriptionSettings.IsInternal)))
-        {
-            throw new HttpRequestException("transcription_endpoint_internal: the provider host resolves to an internal address.");
-        }
-
-        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-        try
-        {
-            await socket.ConnectAsync(addresses, endpoint.Port, token).ConfigureAwait(false);
-            return new NetworkStream(socket, ownsSocket: true);
-        }
-        catch
-        {
-            socket.Dispose();
-            throw;
-        }
     }
 
     public async Task<TranscriptResult> TranscribeAsync(Stream wav, string fileName, string? language, bool wordTimestamps, CancellationToken ct)

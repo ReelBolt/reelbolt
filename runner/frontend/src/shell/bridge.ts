@@ -1,6 +1,8 @@
 import { EMPTY_LOCAL_MODEL } from "./localmodel";
 import { EMPTY_AI_KEYS } from "./aikeys";
 import type { AIKeysDoc, AIKeysPatch, AIKeysResult } from "./aikeys";
+import { EMPTY_AI_SETTINGS, EMPTY_CLOUD_ACCOUNT } from "./aisettings";
+import type { AICapability, AISettingsDoc, AISettingsPatch, AISettingsResult, CloudAccountDoc } from "./aisettings";
 import type { LocalModelPatch, LocalModelResult, LocalModelDoc } from "./localmodel";
 import type {
   ActionResult, FoldersView, MenuItem, PairingView, SettingsPatch, TelemetryPreview, View,
@@ -50,6 +52,11 @@ export interface Bridge {
   aiKeysSave(patch: AIKeysPatch): Promise<AIKeysResult>;
   aiKeysTest(): Promise<AIKeysResult>;
   aiKeysRemove(): Promise<AIKeysResult>;
+  aiSettings(): Promise<AISettingsDoc>;
+  aiSettingsSave(patch: AISettingsPatch): Promise<AISettingsResult>;
+  aiSettingsTest(capability: AICapability): Promise<AISettingsResult>;
+  aiSettingsRemoveKey(capability: AICapability): Promise<AISettingsResult>;
+  cloudAccount(): Promise<CloudAccountDoc>;
 }
 
 export interface SaveResult {
@@ -94,6 +101,14 @@ export const httpBridge: Bridge = {
   aiKeysSave: (patch) => call<AIKeysResult>("/api/ai-keys", { method: "POST", body: JSON.stringify(patch) }),
   aiKeysTest: () => call<AIKeysResult>("/api/ai-keys/test", { method: "POST" }),
   aiKeysRemove: () => call<AIKeysResult>("/api/ai-keys", { method: "DELETE" }),
+  aiSettings: () => call<AISettingsDoc>("/api/ai-settings"),
+  aiSettingsSave: (patch) =>
+    call<AISettingsResult>("/api/ai-settings", { method: "POST", body: JSON.stringify(patch) }),
+  aiSettingsTest: (capability) =>
+    call<AISettingsResult>("/api/ai-settings/test?capability=" + encodeURIComponent(capability), { method: "POST" }),
+  aiSettingsRemoveKey: (capability) =>
+    call<AISettingsResult>("/api/ai-settings?capability=" + encodeURIComponent(capability), { method: "DELETE" }),
+  cloudAccount: () => call<CloudAccountDoc>("/api/cloud/account"),
 };
 
 // demoBridge renders the screens from a fixed document.
@@ -141,6 +156,11 @@ export function demoBridge(view: View, folders?: FoldersView): Bridge {
     aiKeysSave: async () => ({ ok: true, message: "Preview only: nothing was saved.", doc: EMPTY_AI_KEYS }),
     aiKeysTest: async () => ({ ok: true, message: "Preview only.", doc: EMPTY_AI_KEYS }),
     aiKeysRemove: async () => ({ ok: true, message: "Preview only.", doc: EMPTY_AI_KEYS }),
+    aiSettings: async () => EMPTY_AI_SETTINGS,
+    aiSettingsSave: async () => ({ ok: true, message: "Preview only: nothing was saved.", doc: EMPTY_AI_SETTINGS }),
+    aiSettingsTest: async () => ({ ok: true, message: "Preview only.", doc: EMPTY_AI_SETTINGS }),
+    aiSettingsRemoveKey: async () => ({ ok: true, message: "Preview only.", doc: EMPTY_AI_SETTINGS }),
+    cloudAccount: async () => EMPTY_CLOUD_ACCOUNT,
   };
 }
 

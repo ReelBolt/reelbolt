@@ -150,19 +150,19 @@ public static class TranscriptionKeyInput
 {
     public const int MaxChars = 4096;
 
-    public static async Task<string?> ReadFirstLineAsync(Stream input, TimeSpan timeout, CancellationToken cancellationToken)
+    public static async Task<string?> ReadFirstLineAsync(Stream input, TimeSpan timeout, CancellationToken cancellationToken, int maxChars = MaxChars)
     {
-        var read = ReadLineAsync(input, cancellationToken);
+        var read = ReadLineAsync(input, maxChars, cancellationToken);
         var finished = await Task.WhenAny(read, Task.Delay(timeout, cancellationToken)).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         return finished == read ? await read.ConfigureAwait(false) : null;
     }
 
-    private static async Task<string?> ReadLineAsync(Stream input, CancellationToken cancellationToken)
+    private static async Task<string?> ReadLineAsync(Stream input, int maxChars, CancellationToken cancellationToken)
     {
         var bytes = new List<byte>();
         var one = new byte[1];
-        while (bytes.Count <= MaxChars)
+        while (bytes.Count <= maxChars)
         {
             if (await input.ReadAsync(one, cancellationToken).ConfigureAwait(false) == 0)
             {
@@ -177,7 +177,7 @@ public static class TranscriptionKeyInput
             bytes.Add(one[0]);
         }
 
-        return bytes.Count > MaxChars ? null : Clean(bytes);
+        return bytes.Count > maxChars ? null : Clean(bytes);
     }
 
     private static string? Clean(List<byte> bytes)

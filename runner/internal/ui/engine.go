@@ -270,7 +270,7 @@ func (e *Engine) Start(ctx context.Context) error {
 func withoutTranscriptionEnv(env []string) []string {
 	out := make([]string, 0, len(env))
 	for _, kv := range env {
-		if strings.HasPrefix(kv, "REELBOLT_TRANSCRIPTION_") {
+		if strings.HasPrefix(kv, "REELBOLT_TRANSCRIPTION_") || strings.HasPrefix(kv, "REELBOLT_AI_") {
 			continue
 		}
 		out = append(out, kv)
@@ -284,32 +284,54 @@ func (e *Engine) spawn(ctx context.Context) error {
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), e.cfg.EnginePath, args...)
 	cmd.Env = append(withoutTranscriptionEnv(os.Environ()), e.cfg.Env...)
 	var key string
+	var launch TranscriptionLaunch
 	if e.cfg.EnvFunc != nil {
-		launch := e.cfg.EnvFunc()
+		launch = e.cfg.EnvFunc()
 		cmd.Env = append(cmd.Env, launch.Env...)
 		key = launch.Key
 	}
-	var stdin io.WriteCloser
+	closeLaunch := func() {
+		if launch.Close != nil {
+			launch.Close()
+		}
+	}
+	stdinLine := ""
 	if key != "" {
+		stdinLine = key + "\n"
+	}
+	if launch.Config != nil {
+		line, err := launch.Config.line()
+		if err != nil {
+			closeLaunch()
+			return e.fail(engineErr(CodeEngineStartFailed, err.Error()))
+		}
+		cmd.Env = append(cmd.Env, envAIConfigStdin+"=1")
+		stdinLine = line
+	}
+	var stdin io.WriteCloser
+	if stdinLine != "" {
 		pipe, err := cmd.StdinPipe()
 		if err != nil {
+			closeLaunch()
 			return e.fail(engineErr(CodeEngineStartFailed, err.Error()))
 		}
 		stdin = pipe
 	}
 	stdout, w, err := os.Pipe()
 	if err != nil {
+		closeLaunch()
 		return e.fail(engineErr(CodeEngineStartFailed, err.Error()))
 	}
 	cmd.Stdout = w
 	if err := cmd.Start(); err != nil {
 		stdout.Close()
 		w.Close()
+		closeLaunch()
 		return e.fail(engineErr(CodeEngineStartFailed, err.Error()))
 	}
 	w.Close()
 	if stdin != nil {
-		_, _ = io.WriteString(stdin, key+"\n")
+		_, _ = io.WriteString(stdin, stdinLine)
 		_ = stdin.Close()
 	}
 	done := make(chan struct{})
@@ -333,7 +355,9 @@ func (e *Engine) spawn(ctx context.Context) error {
 
 	waitErr := make(chan error, 1)
 	go func() {
-		waitErr <- cmd.Wait()
+		err := cmd.Wait()
+		closeLaunch()
+		waitErr <- err
 	}()
 
 	timer := time.NewTimer(e.cfg.HandshakeTimeout)
