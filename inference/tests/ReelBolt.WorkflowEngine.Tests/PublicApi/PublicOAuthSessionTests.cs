@@ -245,4 +245,101 @@ public class PublicOAuthSessionTests
 
         (await controller.Consent(Guid.NewGuid(), "approve", default)).Should().BeOfType<RedirectResult>();
     }
+
+    private static async Task<string> ConsentHtmlAsync(Rig rig, Action<HttpRequest>? shape = null)
+    {
+        PublicOAuthAuthorizeController controller = Controller(rig, Principal(rig));
+        shape?.Invoke(controller.HttpContext.Request);
+        IActionResult page = await controller.Authorize(
+            "code", PublicOAuthTokenCodec.ClientId, Redirect, "projects.read", "s",
+            PublicOAuthTokenCodec.ChallengeFor(Verifier), "S256", default);
+        return page.Should().BeOfType<ContentResult>().Subject.Content!;
+    }
+
+    [Fact]
+    public async Task The_consent_page_stays_english_with_no_locale_signal()
+    {
+        Rig rig = await NewRigAsync();
+
+        string html = await ConsentHtmlAsync(rig);
+
+        html.Should().Contain("<html lang=\"en\">").And.Contain("Authorize ReelBolt CLI").And.Contain(">Approve<").And.Contain(">Deny<");
+    }
+
+    [Fact]
+    public async Task The_consent_page_follows_the_locale_cookie()
+    {
+        Rig rig = await NewRigAsync();
+
+        string html = await ConsentHtmlAsync(rig, r => r.Headers.Cookie = "rb_locale=it");
+
+        html.Should().Contain("<html lang=\"it\">").And.Contain("Autorizza la CLI di ReelBolt").And.Contain(">Approva<").And.Contain(">Nega<")
+            .And.NotContain("Authorize ReelBolt CLI");
+    }
+
+    [Fact]
+    public async Task The_consent_page_follows_accept_language_when_there_is_no_cookie()
+    {
+        Rig rig = await NewRigAsync();
+
+        string html = await ConsentHtmlAsync(rig, r => r.Headers.AcceptLanguage = "it-IT,it;q=0.9,en;q=0.8");
+
+        html.Should().Contain("<html lang=\"it\">").And.Contain(">Approva<");
+    }
+
+    [Fact]
+    public async Task The_saved_user_locale_beats_the_cookie()
+    {
+        Rig rig = await NewRigAsync();
+        rig.User.Locale = "it";
+        await rig.Db.SaveChangesAsync();
+
+        string html = await ConsentHtmlAsync(rig, r => r.Headers.Cookie = "rb_locale=en");
+
+        html.Should().Contain("<html lang=\"it\">").And.Contain(">Approva<");
+    }
+
+    [Fact]
+    public async Task An_unsupported_locale_cookie_falls_back_to_english()
+    {
+        Rig rig = await NewRigAsync();
+
+        string html = await ConsentHtmlAsync(rig, r => r.Headers.Cookie = "rb_locale=xx");
+
+        html.Should().Contain("<html lang=\"en\">").And.Contain(">Approve<");
+    }
+
+    [Fact]
+    public async Task The_device_pages_are_italian_for_an_italian_locale()
+    {
+        Rig rig = await NewRigAsync();
+        (PublicOAuthDeviceCodeResponse? device, _) = await rig.OAuth.CreateDeviceCodeAsync(
+            PublicOAuthTokenCodec.ClientId, "projects.read", "https://reelbolt.example/api/public/v1/oauth/device", default);
+        PublicOAuthAuthorizeController controller = Controller(rig, Principal(rig));
+        controller.HttpContext.Request.Headers.Cookie = "rb_locale=it";
+
+        string entry = ((ContentResult)await controller.Device(null, default)).Content!;
+        string confirm = ((ContentResult)await controller.Device(device!.UserCode, default)).Content!;
+        string unconfirmed = ((ContentResult)await controller.DecideDevice(device.UserCode, "approve", null, default)).Content!;
+        string approved = ((ContentResult)await controller.DecideDevice(device.UserCode, "approve", "yes", default)).Content!;
+
+        entry.Should().Contain("<html lang=\"it\">").And.Contain("Collega un dispositivo").And.Contain("Continua").And.NotContain("Connect a device");
+        confirm.Should().Contain("<html lang=\"it\">").And.Contain("Richiesta il").And.Contain(">Approva<").And.NotContain("Requested at");
+        unconfirmed.Should().Contain("Conferma che il codice corrisponda");
+        approved.Should().Contain("Approvato. Puoi tornare al terminale.");
+    }
+
+    [Fact]
+    public async Task The_authorization_error_page_is_italian_for_an_italian_locale()
+    {
+        Rig rig = await NewRigAsync();
+        PublicOAuthAuthorizeController controller = Controller(rig, Principal(rig));
+        controller.HttpContext.Request.Headers.Cookie = "rb_locale=it";
+
+        string html = ((ContentResult)await controller.Authorize(
+            "code", "unknown-client", Redirect, "projects.read", "s",
+            PublicOAuthTokenCodec.ChallengeFor(Verifier), "S256", default)).Content!;
+
+        html.Should().Contain("<html lang=\"it\">").And.Contain("Autorizzazione non riuscita");
+    }
 }

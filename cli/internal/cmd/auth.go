@@ -191,6 +191,24 @@ func (a *app) Token(ctx context.Context, cfg config.Config) (string, error) {
 	return session.Token(ctx)
 }
 
+func (a *app) refreshedToken(ctx context.Context, cfg config.Config) (string, bool, error) {
+	if cfg.Target.Kind == targets.KindLocal || cfg.DryRun {
+		return "", false, nil
+	}
+	session, err := a.session(cfg)
+	if err != nil {
+		return "", false, err
+	}
+	if session.EnvKey() != "" {
+		return "", false, nil
+	}
+	return session.ForceRefresh(ctx)
+}
+
+func loginRequiredFailure() error {
+	return exitcode.New(exitcode.Auth, "login_required", "the sign-in expired or was revoked; run reelbolt auth login")
+}
+
 func (a *app) clientWith(cfg config.Config, token string) (*httpx.Client, error) {
 	return httpx.New(httpx.Options{Server: cfg.Server, Proxy: cfg.Proxy, NoProxy: cfg.NoProxy, CACert: cfg.CACert, APIKey: token, Trace: a.trace})
 }

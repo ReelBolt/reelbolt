@@ -15,7 +15,7 @@ Set-Content -Path (Join-Path $stage 'reelbolt.exe') -Value 'fake reelbolt'
 Compress-Archive -Path (Join-Path $stage 'reelbolt.exe') -DestinationPath (Join-Path $release $archive)
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $release $archive)).Hash.ToLowerInvariant()
 Set-Content -Path (Join-Path $release 'SHA256SUMS') -Value "$hash  $archive"
-Set-Content -Path (Join-Path $root 'listing.json') -Value '[{"tag_name": "runner-v0.3.0"}, {"tag_name": "cli/v9.9.9"}, {"tag_name": "cli/v9.9.8"}]'
+Set-Content -Path (Join-Path $root 'listing.json') -Value '[{"tag_name": "runner-v0.3.0"}, {"tag_name": "cli/v9.9.8"}, {"tag_name": "cli/v9.9.5+build"}, {"tag_name": "cli/v10.0.0-rc.1"}, {"tag_name": "cli/v9.9.9"}]'
 Set-Content -Path (Join-Path $root 'listing-nocli.json') -Value '[{"tag_name": "runner-v0.3.0"}]'
 
 Set-Content -Path (Join-Path $release 'SHA256SUMS.sigstore.bundle') -Value 'fake sigstore bundle'

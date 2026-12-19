@@ -25,7 +25,7 @@ import type { Project } from '@/lib/types/project';
 import { TrySampleProject } from '@/components/onboarding/TrySampleProject';
 import { Panel, QuietText } from './Panel';
 import classes from './dashboard.module.css';
-import { useT, msg, type Msg } from '@/i18n';
+import { useFormat, useT, msg, type Msg } from '@/i18n';
 
 const STATUS_COLOR: Record<string, string> = {
   Queued: 'gray', Running: 'blue', Passed: 'green', Failed: 'red', Cancelled: 'gray', Stopped: 'gray',
@@ -104,6 +104,8 @@ export function LiveRuns({
 
 export function NeedsAttention({ runs }: { runs: DashboardExecution[] }) {
   const t = useT('dashboard.attention');
+  const tr = useT();
+  const fm = useFormat();
   const { openWithPrompt } = useAssistantShell();
   // Dismissed failures stay gone across pages and reloads; a NEW failure still surfaces, and the
   // panel lists only what is left, so closing it never hides a run the viewer has not seen yet.
@@ -125,7 +127,7 @@ export function NeedsAttention({ runs }: { runs: DashboardExecution[] }) {
         {visible.map((r) => (
           <div key={r.id} className={classes.row} style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
             <div className={classes.rowMain} style={{ minWidth: 200 }}>
-              <Text size="sm" fw={600}>{r.workflowName} <Text span size="xs" c="dimmed" fw={400}>{t('inProject', { project: r.projectName, ago: timeAgo(r.completedAt ?? r.startedAt) })}</Text></Text>
+              <Text size="sm" fw={600}>{r.workflowName} <Text span size="xs" c="dimmed" fw={400}>{t('inProject', { project: r.projectName, ago: timeAgo(r.completedAt ?? r.startedAt, undefined, tr, fm.locale) })}</Text></Text>
               <Text size="xs" c="dimmed" lineClamp={3} title={runFailureText(r.errorMessage).summary} style={{ color: 'light-dark(var(--mantine-color-gray-7), var(--mantine-color-dark-1))' }}>{runFailureText(r.errorMessage).summary}</Text>
             </div>
             <Group gap={8} wrap="nowrap">
@@ -180,6 +182,8 @@ export function RecentRuns({ runs, loading }: { runs: DashboardExecution[]; load
   // would still be listed here (with its red "Failed" badge) — and again after a refresh, which is
   // the "the alert came back" the viewer reported. A failure they have NOT dismissed still shows.
   const t = useT('dashboard.recent');
+  const tr = useT();
+  const fm = useFormat();
   const { dismissed } = useDismissedRunFailures();
   const visible = runs.filter((r) => !dismissed.has(r.id));
   // Every recent run dismissed: the panel has nothing left to say. "No finished runs yet." would be
@@ -198,7 +202,7 @@ export function RecentRuns({ runs, loading }: { runs: DashboardExecution[]; load
             <Link key={r.id} href={executionHref(r)} className={classes.row}>
               <div className={classes.rowMain}>
                 <Text size="sm" fw={600} truncate>{r.workflowName}</Text>
-                <Text size="xs" c="dimmed" truncate>{r.projectName} - {timeAgo(r.completedAt ?? r.startedAt)}</Text>
+                <Text size="xs" c="dimmed" truncate>{r.projectName} - {timeAgo(r.completedAt ?? r.startedAt, undefined, tr, fm.locale)}</Text>
               </div>
               {r.outputFileName && <IconMovie size={16} aria-label={t('produced')} style={{ opacity: 0.6 }} />}
               <ExecStatus status={r.status} needsAttention={r.runAttention} />
@@ -218,6 +222,8 @@ export function ContinueProjects({
   loading: boolean;
 }) {
   const t = useT('dashboard.continue');
+  const tr = useT();
+  const fm = useFormat();
   const sorted = useMemo(
     () => [...projects].sort((a, b) =>
       Date.parse(overview.get(b.id)?.lastActivityAt ?? b.updatedAt) - Date.parse(overview.get(a.id)?.lastActivityAt ?? a.updatedAt)),
@@ -248,7 +254,7 @@ export function ContinueProjects({
                       summary: o
                         ? t('stats', { files: o.sourceFileCount, workflows: o.workflowCount, renders: o.renderCount })
                         : t('empty'),
-                      ago: timeAgo(o?.lastActivityAt ?? p.updatedAt),
+                      ago: timeAgo(o?.lastActivityAt ?? p.updatedAt, undefined, tr, fm.locale),
                     })}
                   </Text>
                 </div>

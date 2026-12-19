@@ -146,7 +146,8 @@ public sealed record AnalysisAnswer(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AnalysisBeatGridView? BeatGrid = null,
     bool Truncated = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NextCursor = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Language = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Language = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Code = null);
 
 /// <summary>A request to read one analysis kind of one file.</summary>
 public sealed record AnalysisRequest(
@@ -155,7 +156,8 @@ public sealed record AnalysisRequest(
     double? FromSec = null,
     double? ToSec = null,
     string? Cursor = null,
-    int? Limit = null);
+    int? Limit = null,
+    string? MinGrade = null);
 
 /// <summary>Parses the <c>file:&lt;guid&gt;</c> media reference.</summary>
 public static class MediaRef
@@ -209,7 +211,7 @@ public static class MediaAnalysisStates
 public sealed record StoredAnalysis(MediaKindState State, string? Json);
 
 /// <summary>Reads stored analysis rows into hosted-shaped answers; a port of the hosted reader's pure parts over the local store.</summary>
-public sealed class AnalysisReader
+public sealed partial class AnalysisReader
 {
     public const string NotAnalysableMessage = "Only video and audio files can be analysed.";
     public const string NotAvailableLocallyNote = "This analysis needs a transcript, and transcription is not available on the local engine.";
@@ -340,6 +342,11 @@ public sealed class AnalysisReader
 
     public AnalysisAnswer Read(Guid projectId, AnalysisRequest query)
     {
+        if (ReadScreening(projectId, query) is { } screened)
+        {
+            return screened;
+        }
+
         var wire = AnalysisKinds.WireName(query.Kind ?? string.Empty);
         if (wire is null)
         {

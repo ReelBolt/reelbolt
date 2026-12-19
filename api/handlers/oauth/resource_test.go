@@ -48,6 +48,21 @@ func TestParseResourceTable(t *testing.T) {
 		{"upper case host", "https://REELBOLT.test/mcp/claude", true, "", false},
 		{"nested path", testMCPURL + "/claude/x", true, "", false},
 		{"empty present", "", true, "", false},
+		{"variant t5-flat", testMCPURL + "/microsoft/t5-flat", true, "microsoft", true},
+		{"variant t5-full", testMCPURL + "/microsoft/t5-full", true, "microsoft", true},
+		{"variant all-flat", testMCPURL + "/microsoft/all-flat", true, "microsoft", true},
+		{"variant all-json", testMCPURL + "/microsoft/all-json", true, "microsoft", true},
+		{"variant all", testMCPURL + "/microsoft/all", true, "microsoft", true},
+		{"sixth variant", testMCPURL + "/microsoft/made-up", true, "", false},
+		{"variant of another listing", testMCPURL + "/claude/all", true, "", false},
+		{"variant without listing", testMCPURL + "/all", true, "", false},
+		{"variant trailing slash", testMCPURL + "/microsoft/all/", true, "", false},
+		{"variant nested", testMCPURL + "/microsoft/all/x", true, "", false},
+		{"variant query", testMCPURL + "/microsoft/all?x=1", true, "", false},
+		{"variant fragment", testMCPURL + "/microsoft/all#f", true, "", false},
+		{"variant upper case", testMCPURL + "/microsoft/All", true, "", false},
+		{"variant encoded slash", testMCPURL + "/microsoft%2Fall", true, "", false},
+		{"variant other host", "https://evil.test/mcp/microsoft/all", true, "", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -113,6 +128,12 @@ func TestResourceCarriesThroughAuthorizeTokenAndRefresh(t *testing.T) {
 		{"bare", testMCPURL, ""},
 		{"claude", testMCPURL + "/claude", "claude"},
 		{"vscode", testMCPURL + "/vscode", "vscode"},
+		{"microsoft", testMCPURL + "/microsoft", "microsoft"},
+		{"t5-flat", testMCPURL + "/microsoft/t5-flat", "microsoft"},
+		{"t5-full", testMCPURL + "/microsoft/t5-full", "microsoft"},
+		{"all-flat", testMCPURL + "/microsoft/all-flat", "microsoft"},
+		{"all-json", testMCPURL + "/microsoft/all-json", "microsoft"},
+		{"all", testMCPURL + "/microsoft/all", "microsoft"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -181,7 +202,7 @@ func TestAuthorizeRefusesInvalidTarget(t *testing.T) {
 	h := newHarness(t)
 	config.Cfg.MCPPublicURL = testMCPURL
 	client := h.registerClient("none")
-	for _, bad := range []string{testMCPURL + "/nope", testMCPURL + "/", "https://evil.test/mcp", testMCPURL + "/claude?x=1"} {
+	for _, bad := range []string{testMCPURL + "/nope", testMCPURL + "/", "https://evil.test/mcp", testMCPURL + "/claude?x=1", testMCPURL + "/microsoft/made-up"} {
 		page, _, status := h.authorizeWithResource(t, client, bad)
 		if status != http.StatusBadRequest || !strings.Contains(page, "invalid_target") {
 			t.Fatalf("resource %q: status %d, body %q; want 400 invalid_target", bad, status, page)
@@ -194,7 +215,7 @@ func TestTokenAndRefreshRefuseAMismatchedResource(t *testing.T) {
 	config.Cfg.MCPPublicURL = testMCPURL
 	client := h.registerClient("none")
 
-	for _, mismatch := range []string{testMCPURL, testMCPURL + "/chatgpt", testMCPURL + "/bogus", "https://evil.test/mcp"} {
+	for _, mismatch := range []string{testMCPURL, testMCPURL + "/chatgpt", testMCPURL + "/bogus", "https://evil.test/mcp", testMCPURL + "/microsoft/all", testMCPURL + "/microsoft/made-up"} {
 		_, code, _ := h.authorizeWithResource(t, client, testMCPURL+"/claude")
 		form := tokenForm(client, url.Values{"code": {code}, "resource": {mismatch}})
 		rec := h.token(form)

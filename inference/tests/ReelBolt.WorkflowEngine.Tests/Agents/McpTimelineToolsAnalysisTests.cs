@@ -272,6 +272,28 @@ public sealed class McpTimelineToolsAnalysisTests
         }
     }
 
+    [Theory]
+    [InlineData(false, "screening_disabled")]
+    [InlineData(true, "screening_kind_not_built")]
+    public async Task A_screening_kind_is_refused_by_name_through_the_tool(bool enabled, string code)
+    {
+        using World w = new();
+        McpTimelineToolFactory factory = new(
+            w.Db, new FakeAccess(new() { [w.ProjectId] = ProjectPermission.Edit }, Guid.NewGuid()), new McpTimelineSessions(),
+            NullLogger<McpTimelineToolFactory>.Instance,
+            screening: Microsoft.Extensions.Options.Options.Create(new ReelBolt.Shared.Analysis.ScreeningOptions { Enabled = enabled }));
+
+        foreach (string kind in MediaAnalysisKinds.Screening.Where(k => !enabled || ScreeningKindReaders.Find(k) is null))
+        {
+            JsonObject answer = await CallAsync(factory, w.UserId, w.ProjectId, McpTimelineCatalog.GetMediaAnalysis,
+                new() { ["mediaRef"] = w.MediaRef, ["kind"] = kind });
+            answer["ok"]!.GetValue<bool>().Should().BeFalse();
+            answer["error"]!.ToString().Should().Be(code);
+            answer["code"]!.ToString().Should().Be(code);
+            answer["items"].Should().BeNull();
+        }
+    }
+
     [Fact]
     public async Task Shots_are_numbered_s1_s2_and_a_window_filters_them()
     {

@@ -1151,7 +1151,15 @@ func (s *Shell) saveConfig(next *config.Config) error {
 	if path == "" {
 		return errors.New("this machine has no configuration file to write")
 	}
-	return next.SaveTo(path)
+	_, err := config.UpdateAt(path, func(disk *config.Config) error {
+		merged := *next
+		merged.AI = disk.AI
+		merged.Transcription = disk.Transcription
+		merged.LocalLLM = disk.LocalLLM
+		*disk = merged
+		return nil
+	})
+	return err
 }
 
 func (s *Shell) scratchRoot() string {

@@ -103,7 +103,7 @@ func embeddedIPv4(ip net.IP) net.IP {
 	switch {
 	case b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b && zero(4, 12):
 		return net.IPv4(b[12], b[13], b[14], b[15])
-	case zero(0, 12) && !zero(12, 16) && !(zero(12, 15) && b[15] == 1):
+	case zero(0, 12) && !zero(12, 16) && (!zero(12, 15) || b[15] != 1):
 		return net.IPv4(b[12], b[13], b[14], b[15])
 	case b[0] == 0x20 && b[1] == 0x02:
 		return net.IPv4(b[2], b[3], b[4], b[5])

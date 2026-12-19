@@ -134,6 +134,9 @@ func normalizeAICapability(a AICapability) AICapability {
 	a.Mode = strings.TrimSpace(a.Mode)
 	a.Kind = strings.TrimSpace(a.Kind)
 	a.Endpoint = strings.TrimRight(strings.TrimSpace(a.Endpoint), "/")
+	if !aiKindsWithOwnEndpoint[a.Kind] {
+		a.Endpoint = ""
+	}
 	a.Model = strings.TrimSpace(a.Model)
 	a.CapUSD = math.Round(a.CapUSD*100) / 100
 	return a
@@ -142,6 +145,9 @@ func normalizeAICapability(a AICapability) AICapability {
 func (c *Config) SetAI(capability string, a AICapability) error {
 	if capability != AICapVoice && capability != AICapVideo && capability != AICapImage {
 		return fmt.Errorf("ai: unknown capability")
+	}
+	if a.CapUSD > 0 && math.Round(a.CapUSD*100)/100 == 0 {
+		return fmt.Errorf("ai %s: spend cap rounds to zero; use 0 for no cap", capability)
 	}
 	a = normalizeAICapability(a)
 	if err := a.Validate(capability); err != nil {

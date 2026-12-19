@@ -477,6 +477,7 @@ services:
       # Apps and agents on a timeline or a span of it (docs/design/apps-on-timeline.md). Off by default: a timeline source is refused
       # with TIMELINE_SOURCE_DISABLED. The Inference API and the workflow engine must match.
       AppsOnTimeline__Enabled: ${APPS_ON_TIMELINE_ENABLED:-false}
+      MediaAnalysis__Screening__Enabled: ${MEDIA_ANALYSIS_SCREENING_ENABLED:-false}
       # Avatars of objects (products, vehicles, places; docs/design/avatar-objects.md): their own switch, so they can
       # be switched on or off apart from avatars of people. Off by default. With either switch on the
       # avatar routes answer; a row of the kind that is off is treated as absent.
@@ -831,6 +832,7 @@ services:
       Avatars__Enabled: ${AVATARS_ENABLED:-false}
       Avatars__Generation: ${AVATARS_GENERATION:-Off}
       AppsOnTimeline__Enabled: ${APPS_ON_TIMELINE_ENABLED:-false}
+      MediaAnalysis__Screening__Enabled: ${MEDIA_ANALYSIS_SCREENING_ENABLED:-false}
       # Avatars of objects (docs/design/avatar-objects.md): a clip that shows an object needs only this switch, not
       # the two above (those gate avatars of people).
       Avatars__Objects__Enabled: ${AVATAR_OBJECTS_ENABLED:-false}
@@ -1153,7 +1155,7 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-      
+
     healthcheck:
       test: ["CMD-SHELL", "wget -qO/dev/null http://localhost:8080/health || exit 1"]
       interval: 10s

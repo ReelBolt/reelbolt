@@ -612,6 +612,14 @@
     "analysisOrder": "L'analisi con un passaggio specifico richiede un numero d'ordine del passaggio",
     "stepPrefix": "Passaggio {number}: {error}"
   },
+  "localDerivative": {
+    "withCode": "{sentence} ({code}).",
+    "sourceGone": "il file non è più nel progetto, quindi non c'è nulla da preparare",
+    "notStarted": "il motore non ha iniziato a preparare il file",
+    "engineUnreachable": "il motore non ha risposto mentre si creava la copia più leggera",
+    "waitLimit": "la copia più leggera non era ancora pronta dopo mezz'ora",
+    "copyFailed": "non è stato possibile creare la copia più leggera"
+  },
   "hooks": {
     "prefsFailTitle": "Non è stato possibile cambiare l'impostazione",
     "prefsFailBody": "Non è cambiato nulla. Riprova tra un attimo.",

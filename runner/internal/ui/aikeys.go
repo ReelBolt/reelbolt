@@ -74,14 +74,10 @@ func (h shellAIKeys) Settings() (config.Transcription, error) {
 }
 
 func (h shellAIKeys) Save(t config.Transcription) error {
-	c, err := config.Load()
-	if err != nil {
-		return err
-	}
-	if err := c.SetTranscription(t); err != nil {
-		return err
-	}
-	return c.Save()
+	_, err := config.Update(func(c *config.Config) error {
+		return c.SetTranscription(t)
+	})
+	return err
 }
 
 func (h shellAIKeys) Key(host string) (string, error) {

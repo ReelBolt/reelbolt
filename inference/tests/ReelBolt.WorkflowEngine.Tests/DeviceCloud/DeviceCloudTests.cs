@@ -282,6 +282,86 @@ public class DeviceCloudTests
     }
 
     [Fact]
+    public async Task A_poll_that_throws_once_keeps_the_video_open_and_it_then_succeeds_and_is_charged()
+    {
+        Fixture f = new();
+        Guid jobId = (await f.Service().StartVideoAsync(
+            f.Device, new VideoStartBody("A boat", 5, "720p", "16:9", 4), CancellationToken.None)).Value!.JobId;
+        await f.Processor().StepAsync(jobId, CancellationToken.None);
+        f.VideoClient.SetupSequence(c => c.PollAsync(It.IsAny<ExternalJobHandle>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new IOException("503"))
+            .ReturnsAsync(new ExternalJobStatus(ExternalJobState.Succeeded, "https://provider.invalid/clip.mp4", null));
+
+        await f.Processor().StepAsync(jobId, CancellationToken.None);
+        (await f.Db.DeviceCloudJobs.SingleAsync()).State.Should().Be("running");
+        f.Charges.Released.Should().BeEmpty();
+        f.Charges.Settled.Should().BeEmpty();
+
+        await f.Processor().StepAsync(jobId, CancellationToken.None);
+
+        (await f.Db.DeviceCloudJobs.SingleAsync()).State.Should().Be("succeeded");
+        f.Charges.Settled.Should().ContainSingle().Which.ActualMillis.Should().Be(4_000);
+        f.Charges.Released.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_download_that_throws_once_keeps_the_video_open_and_it_then_succeeds_and_is_charged()
+    {
+        Fixture f = new();
+        Guid jobId = (await f.Service().StartVideoAsync(
+            f.Device, new VideoStartBody("A boat", 5, "720p", "16:9", 4), CancellationToken.None)).Value!.JobId;
+        await f.Processor().StepAsync(jobId, CancellationToken.None);
+        f.Poll = new ExternalJobStatus(ExternalJobState.Succeeded, "https://provider.invalid/clip.mp4", null);
+        f.VideoClient.SetupSequence(c => c.DownloadAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new IOException("502"))
+            .Returns(Task.FromResult<Stream>(new MemoryStream(f.Clip)));
+
+        await f.Processor().StepAsync(jobId, CancellationToken.None);
+        (await f.Db.DeviceCloudJobs.SingleAsync()).State.Should().Be("running");
+        f.Charges.Released.Should().BeEmpty();
+
+        await f.Processor().StepAsync(jobId, CancellationToken.None);
+
+        (await f.Db.DeviceCloudJobs.SingleAsync()).State.Should().Be("succeeded");
+        f.Charges.Settled.Should().ContainSingle().Which.ActualMillis.Should().Be(4_000);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_vendor_http_timeout_during_poll_or_download_keeps_the_video_open_and_it_then_succeeds_charged_once(bool duringPoll)
+    {
+        Fixture f = new();
+        Guid jobId = (await f.Service().StartVideoAsync(
+            f.Device, new VideoStartBody("A boat", 5, "720p", "16:9", 4), CancellationToken.None)).Value!.JobId;
+        await f.Processor().StepAsync(jobId, CancellationToken.None);
+        ExternalJobStatus done = new(ExternalJobState.Succeeded, "https://provider.invalid/clip.mp4", null);
+        if (duringPoll)
+        {
+            f.VideoClient.SetupSequence(c => c.PollAsync(It.IsAny<ExternalJobHandle>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout"))
+                .ReturnsAsync(done);
+        }
+        else
+        {
+            f.Poll = done;
+            f.VideoClient.SetupSequence(c => c.DownloadAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout"))
+                .Returns(Task.FromResult<Stream>(new MemoryStream(f.Clip)));
+        }
+
+        await f.Processor().StepAsync(jobId, CancellationToken.None);
+        (await f.Db.DeviceCloudJobs.SingleAsync()).State.Should().Be("running");
+        f.Charges.Released.Should().BeEmpty();
+
+        await f.Processor().StepAsync(jobId, CancellationToken.None);
+
+        (await f.Db.DeviceCloudJobs.SingleAsync()).State.Should().Be("succeeded");
+        f.Charges.Settled.Should().ContainSingle().Which.ActualMillis.Should().Be(4_000);
+        f.Charges.Released.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_video_the_provider_fails_releases_the_hold_and_shows_no_provider_detail()
     {
         Fixture f = new();

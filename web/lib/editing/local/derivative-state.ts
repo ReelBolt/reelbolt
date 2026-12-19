@@ -1,4 +1,6 @@
 import { ApiError, apiFetch } from '@/lib/api/client';
+import type { T } from '@/i18n/translator';
+import { enT } from '@/lib/i18n-default';
 import type { MediaDerivativeProgressEvent } from '@/lib/hooks/use-media-derivatives';
 
 export const LOCAL_DERIVATIVE_POLL_MS = 1500;
@@ -28,12 +30,17 @@ export const NOT_STARTED_CODE = 'EDITOR_NOT_STARTED';
 export const ENGINE_UNREACHABLE_CODE = 'EDITOR_ENGINE_UNREACHABLE';
 export const WAIT_LIMIT_CODE = 'EDITOR_PREPARE_TIMEOUT';
 
-const named = (sentence: string, code: string): string => `${sentence.replace(/\.$/, '')} (${code}).`;
+const named = (t: T, key: string, code: string): string => t('libLabels.localDerivative.withCode', { sentence: t(key), code });
 
-export const SOURCE_GONE_REASON = named('the file is no longer in the project, so there is nothing to prepare', SOURCE_GONE_CODE);
-export const NOT_STARTED_REASON = named('the engine did not start preparing the file', NOT_STARTED_CODE);
-export const ENGINE_UNREACHABLE_REASON = named('the engine did not answer while the lighter copy was being made', ENGINE_UNREACHABLE_CODE);
-export const WAIT_LIMIT_REASON = named('the lighter copy was still not ready after half an hour', WAIT_LIMIT_CODE);
+export const sourceGoneReason = (t: T): string => named(t, 'libLabels.localDerivative.sourceGone', SOURCE_GONE_CODE);
+export const notStartedReason = (t: T): string => named(t, 'libLabels.localDerivative.notStarted', NOT_STARTED_CODE);
+export const engineUnreachableReason = (t: T): string => named(t, 'libLabels.localDerivative.engineUnreachable', ENGINE_UNREACHABLE_CODE);
+export const waitLimitReason = (t: T): string => named(t, 'libLabels.localDerivative.waitLimit', WAIT_LIMIT_CODE);
+
+export const SOURCE_GONE_REASON = sourceGoneReason(enT);
+export const NOT_STARTED_REASON = notStartedReason(enT);
+export const ENGINE_UNREACHABLE_REASON = engineUnreachableReason(enT);
+export const WAIT_LIMIT_REASON = waitLimitReason(enT);
 
 export const derivativeStatePath = (projectId: string, mediaRef: string): string => `/api/v1/projects/${projectId}/media/${mediaRef}/derivatives/state`;
 
@@ -48,8 +55,8 @@ export const requestLocalDerivatives = (projectId: string, mediaRef: string): Pr
 
 const isSettled = (state: LocalDerivativeStateName | undefined): boolean => state === 'ready' || state === 'failed' || state === 'not_needed';
 
-export function failureReason(state: LocalDerivativeKindState): string {
-  const sentence = (state.message ?? 'the lighter copy could not be made.').replace(/\.$/, '');
+export function failureReason(state: LocalDerivativeKindState, t: T = enT): string {
+  const sentence = (state.message ?? t('libLabels.localDerivative.copyFailed')).replace(/\.$/, '');
   const lowered = sentence.charAt(0).toLowerCase() + sentence.slice(1);
   return state.code ? `${lowered} (${state.code}).` : `${lowered}.`;
 }
@@ -105,6 +112,7 @@ export class LocalDerivativeWatcher {
     private readonly deps: LocalDerivativeDeps,
     private readonly sink: LocalDerivativeSink,
     private readonly pollMs: number = LOCAL_DERIVATIVE_POLL_MS,
+    private readonly t: T = enT,
   ) {}
 
   watch(refs: Iterable<string>): void {
@@ -175,7 +183,7 @@ export class LocalDerivativeWatcher {
     entry.failedPolls = 0;
     const proxy = states.kinds.proxy;
     if (Date.now() - entry.since > LOCAL_DERIVATIVE_MAX_WAIT_MS && !LOCAL_DERIVATIVE_KINDS.every((kind) => isSettled(states.kinds[kind]?.state))) {
-      this.give(ref, WAIT_LIMIT_REASON);
+      this.give(ref, waitLimitReason(this.t));
       return;
     }
     if (proxy?.state === 'idle') {
@@ -189,7 +197,7 @@ export class LocalDerivativeWatcher {
 
   private async askOnce(ref: string, entry: Watched): Promise<void> {
     if (entry.asked) {
-      this.give(ref, NOT_STARTED_REASON);
+      this.give(ref, notStartedReason(this.t));
       return;
     }
     entry.asked = true;
@@ -213,7 +221,7 @@ export class LocalDerivativeWatcher {
     entry.lastProxy = signature;
     if (proxy?.state === 'failed') {
       this.settledNoProxy.add(ref);
-      this.sink.failed(ref, failureReason(proxy));
+      this.sink.failed(ref, failureReason(proxy, this.t));
       this.sink.changed();
       return;
     }
@@ -235,10 +243,10 @@ export class LocalDerivativeWatcher {
 
   private onFetchFailed(ref: string, entry: Watched, error: unknown): void {
     if (error instanceof ApiError && error.status === 404) {
-      this.give(ref, SOURCE_GONE_REASON);
+      this.give(ref, sourceGoneReason(this.t));
       return;
     }
     entry.failedPolls += 1;
-    if (entry.failedPolls >= LOCAL_DERIVATIVE_MAX_FAILED_POLLS) this.give(ref, ENGINE_UNREACHABLE_REASON);
+    if (entry.failedPolls >= LOCAL_DERIVATIVE_MAX_FAILED_POLLS) this.give(ref, engineUnreachableReason(this.t));
   }
 }

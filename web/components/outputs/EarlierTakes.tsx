@@ -9,7 +9,7 @@ import { deleteOutputTake, getOutputDownloadUrl, pruneOutputTakes, setOutputTake
 import { plainErrorMessage } from '@/lib/api/network-error';
 import { timeAgo } from '@/lib/files/model';
 import { isInProgress, type TakeGroup } from '@/lib/outputs/takes';
-import { useT, type T } from '@/i18n';
+import { useFormat, useT, type T } from '@/i18n';
 import { useDownloadGuard } from '@/lib/outputs/output-check';
 
 function takeLabel(o: OutputVideo, t: T): string {
@@ -31,6 +31,8 @@ export function EarlierTakes({
   onChanged: () => void | Promise<unknown>;
 }) {
   const t = useT('outputs.takes');
+  const tr = useT();
+  const fm = useFormat();
   const guardDownload = useDownloadGuard();
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState<{ kind: 'one'; take: OutputVideo } | { kind: 'all' } | null>(null);
@@ -72,7 +74,7 @@ export function EarlierTakes({
               <div style={{ minWidth: 0 }}>
                 <Text size="sm" lineClamp={1}>{takeLabel(o, t)}</Text>
                 <Group gap={6}>
-                  <Text size="xs" c="dimmed">{timeAgo(o.producedAt)}</Text>
+                  <Text size="xs" c="dimmed">{timeAgo(o.producedAt, undefined, tr, fm.locale)}</Text>
                   {isInProgress(o) && <Badge size="xs" variant="light" color="blue">{t('stillGoing')}</Badge>}
                   {o.isIntermediate && <Badge size="xs" variant="light" color="gray">{t('inProgressTake')}</Badge>}
                   {o.isPinned && <Badge size="xs" variant="light">{t('pinned')}</Badge>}

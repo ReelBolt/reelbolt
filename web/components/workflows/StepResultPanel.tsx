@@ -149,7 +149,7 @@ export function StepResultPanel({
             </Tooltip>
           )}
         </Group>
-        <Text size="sm" c="dimmed">{formatDate(stepResult.executedAt)}</Text>
+        <Text size="sm" c="dimmed">{formatDate(stepResult.executedAt, f.locale)}</Text>
       </Group>
 
       {warnings.length > 0 && <RunWarningsAlert warnings={warnings} compact />}
@@ -271,7 +271,7 @@ export function StepResultPanel({
                     {stepResult.completedAt && (
                       <Group justify="space-between">
                         <Text size="sm" c="dimmed">{t('finished')}</Text>
-                        <Text size="sm" fw={500}>{formatDate(stepResult.completedAt)}</Text>
+                        <Text size="sm" fw={500}>{formatDate(stepResult.completedAt, f.locale)}</Text>
                       </Group>
                     )}
                   </Stack>

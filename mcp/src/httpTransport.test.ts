@@ -10,7 +10,13 @@
 import { strict as assert } from "node:assert";
 import * as http from "node:http";
 import { mock, test } from "node:test";
-import { ReelBoltApiError, type CallResult, type ReelBoltApiClient } from "./apiClient.js";
+import {
+  createApiClient,
+  ReelBoltApiError,
+  type CallResult,
+  type McpClientIdentity,
+  type ReelBoltApiClient,
+} from "./apiClient.js";
 import {
   AUTH_FAILURE_BODY,
   clientAddressKey,
@@ -60,6 +66,8 @@ interface StubApi {
   tokens: (string | undefined)[];
   /** The listing each catalog call carried (undefined on plain /mcp). */
   listings: (string | undefined)[];
+  /** The client identity each tool call carried (the initialize clientInfo, display only). */
+  clients: (McpClientIdentity | undefined)[];
   /** The `instructions` the catalog answers with (the API's per-listing text); unset = none. */
   setInstructions(text: string | undefined): void;
   /** The prompts the catalog answers with; unset = none. */
@@ -73,6 +81,7 @@ function makeStubApiClient(): StubApi {
   const tokenVerdicts = new Map<string, Behavior>();
   const tokens: (string | undefined)[] = [];
   const listings: (string | undefined)[] = [];
+  const clients: (McpClientIdentity | undefined)[] = [];
   const verdictFor = (token: string | undefined): Behavior =>
     (token === undefined ? undefined : tokenVerdicts.get(token)) ?? behavior;
   /**
@@ -92,6 +101,7 @@ function makeStubApiClient(): StubApi {
   return {
     tokens,
     listings,
+    clients,
     setInstructions(text) {
       instructions = text;
     },
@@ -122,8 +132,9 @@ function makeStubApiClient(): StubApi {
           ...(prompts !== undefined ? { prompts: prompts as never } : {}),
         };
       },
-      async callTool(_name, _arguments, _context, token): Promise<CallResult> {
+      async callTool(_name, _arguments, _context, token, _listing, client): Promise<CallResult> {
         tokens.push(token);
+        clients.push(client);
         const verdict = verdictFor(token);
         if (verdict !== "ok") await fail("tool-call", verdict);
         return { content: [{ type: "text", text: "ok" }], isError: false };
@@ -218,10 +229,19 @@ async function initializeSession(baseUrl: string, token: string): Promise<string
  * 0. Which requests wait for an API verdict (the response-head hold)
  * ------------------------------------------------------------------------- */
 
-test("expectsApiCall is true exactly for the two proxied tool methods", () => {
+test("expectsApiCall is true for every method that reaches the Inference API", () => {
   assert.equal(expectsApiCall(LIST_TOOLS), true);
   assert.equal(
     expectsApiCall({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "x" } }),
+    true
+  );
+  const RUN_URI = "reelbolt://runs/11111111-2222-3333-4444-555555555555";
+  assert.equal(
+    expectsApiCall({ jsonrpc: "2.0", id: 5, method: "resources/read", params: { uri: RUN_URI } }),
+    true
+  );
+  assert.equal(
+    expectsApiCall({ jsonrpc: "2.0", id: 6, method: "resources/subscribe", params: { uri: RUN_URI } }),
     true
   );
   // A batch is held if any message in it reaches the API.
@@ -231,6 +251,8 @@ test("expectsApiCall is true exactly for the two proxied tool methods", () => {
     INITIALIZE,
     { jsonrpc: "2.0", id: 9, method: "ping" },
     { jsonrpc: "2.0", method: "notifications/initialized" },
+    { jsonrpc: "2.0", id: 7, method: "resources/list" },
+    { jsonrpc: "2.0", id: 8, method: "resources/unsubscribe", params: { uri: RUN_URI } },
     [{ jsonrpc: "2.0", id: 9, method: "ping" }],
     undefined,
     null,
@@ -553,6 +575,45 @@ test("an API 401 on tools/call becomes the same challenge", async (t) => {
   assert.equal(res.headers.get("www-authenticate"), CHALLENGE);
 });
 
+const RUN_URI = "reelbolt://runs/11111111-2222-3333-4444-555555555555";
+
+test("an API 401 on resources/read becomes the challenge, not a torn response", async (t) => {
+  const api = makeStubApiClient();
+  const { baseUrl, close } = await startServer(api.client);
+  t.after(close);
+
+  const sessionId = await initializeSession(baseUrl, "rejected-token");
+  api.setTokenVerdict("rejected-token", "unauthorized");
+
+  const res = await rpc(
+    baseUrl,
+    { jsonrpc: "2.0", id: 5, method: "resources/read", params: { uri: RUN_URI } },
+    "rejected-token",
+    sessionId
+  );
+  assert.equal(res.status, 401);
+  assert.equal(res.headers.get("www-authenticate"), CHALLENGE);
+  assert.equal(res.body, AUTH_FAILURE_BODY);
+});
+
+test("an API 401 on resources/subscribe becomes the challenge", async (t) => {
+  const api = makeStubApiClient();
+  const { baseUrl, close } = await startServer(api.client);
+  t.after(close);
+
+  const sessionId = await initializeSession(baseUrl, "rejected-token");
+  api.setTokenVerdict("rejected-token", "unauthorized");
+
+  const res = await rpc(
+    baseUrl,
+    { jsonrpc: "2.0", id: 6, method: "resources/subscribe", params: { uri: RUN_URI } },
+    "rejected-token",
+    sessionId
+  );
+  assert.equal(res.status, 401);
+  assert.equal(res.headers.get("www-authenticate"), CHALLENGE);
+});
+
 test("a rejected token cannot challenge a concurrent, authorized request", async (t) => {
   const api = makeStubApiClient();
   const { baseUrl, close } = await startServer(api.client);
@@ -613,6 +674,80 @@ test("an unreachable API stays a JSON-RPC error", async (t) => {
   assert.ok(res.messages.at(-1)?.error);
 });
 
+test("a non-initialize request with no session id is 400 before any session is built", async (t) => {
+  const api = makeStubApiClient();
+  const { baseUrl, close } = await startServer(api.client);
+  t.after(close);
+
+  const res = await rpc(
+    baseUrl,
+    { jsonrpc: "2.0", id: 9, method: "ping" },
+    "good-token",
+    undefined,
+    "/mcp/claude"
+  );
+  assert.equal(res.status, 400);
+  const error = res.messages.at(-1)?.error as { message?: string } | undefined;
+  assert.equal(error?.message, "Mcp-Session-Id header is required");
+  assert.deepEqual(api.tokens, []);
+  assert.deepEqual(api.listings, []);
+});
+
+test("a GET with no session id is the same 400, with no catalog read", async (t) => {
+  const api = makeStubApiClient();
+  const { baseUrl, close } = await startServer(api.client);
+  t.after(close);
+
+  const res = await fetch(`${baseUrl}/mcp/claude`, {
+    headers: { Authorization: "Bearer good-token", Accept: "text/event-stream" },
+  });
+  assert.equal(res.status, 400);
+  const body = JSON.parse(await res.text());
+  assert.equal(body.error.message, "Mcp-Session-Id header is required");
+  assert.deepEqual(api.tokens, []);
+  assert.deepEqual(api.listings, []);
+});
+
+test("a 5xx from the API reaches the client as a fixed message, never the raw body", async (t) => {
+  const realClient = createApiClient({
+    apiBaseUrl: "http://inference.internal:8080",
+    fetchImpl: (async () => ({
+      status: 500,
+      statusText: "Internal Server Error",
+      ok: false,
+      text: async () => "System.Data.SqlException: secret internal detail",
+    })) as unknown as typeof fetch,
+  });
+  const { baseUrl, close } = await startServer(realClient);
+  t.after(close);
+
+  const sessionId = await initializeSession(baseUrl, "good-token");
+  const res = await rpc(baseUrl, LIST_TOOLS, "good-token", sessionId);
+  assert.equal(res.status, 200);
+  assert.ok(res.messages.at(-1)?.error, `expected a JSON-RPC error, got: ${res.body}`);
+  assert.match(res.body, /Inference API returned 500 Internal Server Error/);
+  assert.doesNotMatch(res.body, /SqlException|secret internal detail/);
+  assert.doesNotMatch(res.body, /inference\.internal/);
+});
+
+test("an unreachable API reaches the client as a fixed message, never the internal URL", async (t) => {
+  const realClient = createApiClient({
+    apiBaseUrl: "http://inference.internal:8080",
+    fetchImpl: (async () => {
+      throw new Error("connect ECONNREFUSED 10.1.2.3:8080");
+    }) as unknown as typeof fetch,
+  });
+  const { baseUrl, close } = await startServer(realClient);
+  t.after(close);
+
+  const sessionId = await initializeSession(baseUrl, "good-token");
+  const res = await rpc(baseUrl, LIST_TOOLS, "good-token", sessionId);
+  assert.equal(res.status, 200);
+  assert.ok(res.messages.at(-1)?.error, `expected a JSON-RPC error, got: ${res.body}`);
+  assert.match(res.body, /Inference API unreachable/);
+  assert.doesNotMatch(res.body, /inference\.internal|ECONNREFUSED|10\.1\.2\.3/);
+});
+
 /* ---------------------------------------------------------------------------
  * 5. The transport itself is unchanged: a good token still round-trips
  * ------------------------------------------------------------------------- */
@@ -640,6 +775,22 @@ test("a good token still lists tools over /mcp, with the token forwarded verbati
   assert.ok((tools[0].inputSchema.properties as Record<string, unknown>).context);
   // Forwarded verbatim, never parsed or verified (contract §9).
   assert.deepEqual(api.tokens, ["good-token"]);
+});
+
+test("tools/call names the connected assistant to the API from the initialize clientInfo", async (t) => {
+  const api = makeStubApiClient();
+  const { baseUrl, close } = await startServer(api.client);
+  t.after(close);
+
+  const sessionId = await initializeSession(baseUrl, "good-token");
+  const res = await rpc(
+    baseUrl,
+    { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "ListProjects", arguments: {} } },
+    "good-token",
+    sessionId
+  );
+  assert.equal(res.status, 200);
+  assert.deepEqual(api.clients.at(-1), { name: "reelbolt-test" });
 });
 
 test("initialize is answered without waiting for any API verdict", async (t) => {

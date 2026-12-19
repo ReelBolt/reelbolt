@@ -266,6 +266,12 @@ export function MediaPool({ projectId, onSelectClip, detailPane, zoneTargets = n
   const { data: swrBins, error: binsError, mutate: mutateBins } = useMediaBins(projectId);
   const [enhanceItem, setEnhanceItem] = useState<MediaPoolItem | null>(null);
   const [aiEditItem, setAiEditItem] = useState<MediaPoolItem | null>(null);
+  const [aiBackground, setAiBackground] = useState(false);
+  const [aiReveal, setAiReveal] = useState(0);
+  const pickAiEdit = (item: MediaPoolItem) => {
+    if (aiBackground) setAiReveal((n) => n + 1);
+    else setAiEditItem(item);
+  };
   const { state: localState } = useCapabilityState();
   const imageAi = useCapability(AI_CAPABILITY_FEATURE.image);
   const canEditWithAi = localState !== null && imageAi.status === 'available' && !readOnly;
@@ -1023,7 +1029,7 @@ export function MediaPool({ projectId, onSelectClip, detailPane, zoneTargets = n
                   onToggleFlag={(item) => void toggleAnnotation(item, 'flag')}
                   onPlace={onPlace}
                   onEnhance={readOnly ? undefined : setEnhanceItem}
-                  onEditWithAi={canEditWithAi ? setAiEditItem : undefined}
+                  onEditWithAi={canEditWithAi ? pickAiEdit : undefined}
                   placeDisabled={placeDisabled}
                   projectId={projectId}
                   binNames={binNames}
@@ -1037,6 +1043,8 @@ export function MediaPool({ projectId, onSelectClip, detailPane, zoneTargets = n
                     opened
                     onClose={() => setAiEditItem(null)}
                     onCreated={() => void mutatePool()}
+                    revealToken={aiReveal}
+                    onBackground={setAiBackground}
                   />
                 )}
                 <PoolEnhanceDialog projectId={projectId} item={enhanceItem} readOnly={readOnly} onClose={() => setEnhanceItem(null)} />

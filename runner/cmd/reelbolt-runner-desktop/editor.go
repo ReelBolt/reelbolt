@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ReelBolt/reelbolt/runner/cmd/reelbolt-runner-desktop/lifecycle"
 	"github.com/ReelBolt/reelbolt/runner/internal/ui"
 )
 
@@ -75,14 +76,7 @@ func (e *editorHost) idle() bool {
 	e.mu.Lock()
 	open := e.child != nil
 	e.mu.Unlock()
-	if open {
-		return false
-	}
-	switch e.engine.State().Status {
-	case ui.EngineStarting, ui.EngineReady:
-		return false
-	}
-	return true
+	return lifecycle.EditorIdle(open, e.engine.State().Status)
 }
 
 func (e *editorHost) close() {

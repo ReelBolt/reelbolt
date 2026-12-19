@@ -4,8 +4,8 @@ import { MantineProvider } from "@mantine/core";
 import { describe, expect, it } from "vitest";
 import { AIKeysView } from "../screens/AIKeys";
 import type { AIKeysViewProps } from "../screens/AIKeys";
-import { EMPTY_AI_KEYS, performAIKeysAction } from "./aikeys";
-import type { AIKeysDoc, AIKeysPatch, AIKeysResult } from "./aikeys";
+import { EMPTY_AI_KEYS, performAIKeysAction, applyAIKeysAction } from "./aikeys";
+import type { AIKeysDoc, AIKeysForm, AIKeysPatch, AIKeysResult } from "./aikeys";
 
 const noop = () => {};
 
@@ -99,5 +99,25 @@ describe("AI keys actions", () => {
     const out = await performAIKeysAction(c, "test", form);
     expect(out.result).toBeNull();
     expect(out.error).toBe("offline");
+  });
+});
+
+describe("applyAIKeysAction rebuilds the form only on a successful save", () => {
+  const saved: AIKeysDoc = { available: true, endpoint: "https://saved.example.com/v1", model: "whisper-1", keySaved: true, keyHint: "...1234" };
+
+  it("keeps the typed address and model when a save fails", () => {
+    const prev: AIKeysForm = { endpoint: "https://typed.example.com/v1", model: "typed-model", apiKey: "secret" };
+    expect(applyAIKeysAction(prev, saved, "save", false, false)).toBe(prev);
+  });
+
+  it("rebuilds the form from the saved doc on a successful save", () => {
+    const prev: AIKeysForm = { endpoint: "https://typed.example.com/v1", model: "typed-model", apiKey: "secret" };
+    expect(applyAIKeysAction(prev, saved, "save", true, true)).toEqual({ endpoint: "https://saved.example.com/v1", model: "whisper-1", apiKey: "" });
+  });
+
+  it("keeps the form after a test and clears the key on a remove", () => {
+    const prev: AIKeysForm = { endpoint: "https://saved.example.com/v1", model: "whisper-1", apiKey: "secret" };
+    expect(applyAIKeysAction(prev, saved, "test", true, false)).toBe(prev);
+    expect(applyAIKeysAction(prev, saved, "remove", true, true)).toEqual({ endpoint: "https://saved.example.com/v1", model: "whisper-1", apiKey: "" });
   });
 });

@@ -88,7 +88,8 @@ internal sealed class EngineRuntime : IDisposable
                 return passes ??= new MediaAnalysisFootagePasses(
                     new FootageToolPaths(Parameters.FfmpegPath, Parameters.FfprobePath),
                     Scratch.PrepareWorkDirectory(),
-                    resetScratch: Scratch.BridgeClearsWork);
+                    resetScratch: Scratch.BridgeClearsWork,
+                    screeningEnabled: ReelBolt.Shared.Analysis.ScreeningOptions.EnabledInEnvironment());
             }
         }
     }

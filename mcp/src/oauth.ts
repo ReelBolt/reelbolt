@@ -173,8 +173,8 @@ export function bearerChallengeValue(metadataUrl: string): string {
  */
 export interface ApiAuthFailureState {
   /**
-   * True when the request's body asks for a tool (`tools/list` / `tools/call`), so an
-   * Inference API verdict is on its way.
+   * True when the request's body reaches the Inference API (`tools/list`, `tools/call`,
+   * `resources/read` or `resources/subscribe`), so a verdict is on its way.
    */
   readonly expectedApiCall: boolean;
   /** The API rejected the presented token with 401. */
@@ -234,9 +234,9 @@ export function withAuthFailureTracking(client: ReelBoltApiClient): ReelBoltApiC
     }
   }
   return {
-    catalog: (token, listing) => track(() => client.catalog(token, listing)),
-    callTool: (name, toolArguments, context, token, listing) =>
-      track(() => client.callTool(name, toolArguments, context, token, listing)),
+    catalog: (token, listing, signal) => track(() => client.catalog(token, listing, signal)),
+    callTool: (name, toolArguments, context, token, listing, identity) =>
+      track(() => client.callTool(name, toolArguments, context, token, listing, identity)),
   };
 }
 

@@ -102,7 +102,9 @@ if [ -z "$VERSION" ]; then
     http://* | https://*) download "$RELEASES_API" "$WORK/releases.json" || fail "could not read the release list from $RELEASES_API" ;;
     *) cp "$RELEASES_API" "$WORK/releases.json" || fail "could not read $RELEASES_API" ;;
   esac
-  VERSION="$(grep -o '"tag_name"[[:space:]]*:[[:space:]]*"cli/v[^"]*"' "$WORK/releases.json" | sed -n '1p' | sed 's|.*"cli/v\([^"]*\)"|\1|')"
+  VERSION="$(grep -o '"tag_name"[[:space:]]*:[[:space:]]*"cli/v[^"]*"' "$WORK/releases.json" \
+    | sed 's|.*"cli/v\([^"]*\)"|\1|' \
+    | awk '{ if (index($0, "-") > 0) next; n=split($0, p, "."); k=""; for (i=1; i<=n; i++) { k=k sprintf("%010d", p[i]+0) "." }; if (k > maxk) { maxk=k; maxv=$0 } } END { print maxv }')"
   [ -n "$VERSION" ] || fail "no CLI release found; pass --version X.Y.Z" 2
 fi
 VERSION="${VERSION#v}"

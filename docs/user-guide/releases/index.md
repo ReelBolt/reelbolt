@@ -10,6 +10,7 @@ These pages describe what each ReelBolt release contains. The user guide itself 
 released version: use the version menu in the documentation header to switch between the current working
 copy and a release.
 
+- [ReelBolt 0.8.0](./0.8.0.md) — 18 December 2026. Cloud AI in the local editor, a sturdier command-line sign-in, and the command line, engine and runner released together.
 - [ReelBolt 0.6.1](./0.6.1.md) — 7 December 2026. A patch release: every image is published again, plus fixes since 0.6.0.
 - [ReelBolt 0.6.0](./0.6.0.md) — 6 December 2026. The reelbolt command line, public runner downloads, a much larger public API and a faster editor preview.
 - [ReelBolt 0.5.0](./0.5.0.md) — 3 December 2026. A timeline you can keep editing, the timeline API and new editor tools.

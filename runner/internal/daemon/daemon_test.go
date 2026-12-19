@@ -484,6 +484,54 @@ func TestARevokedDeviceIsUnpairedButKeepsItsKey(t *testing.T) {
 	}
 }
 
+func TestRevocationKeepsSettingsSavedAfterStartup(t *testing.T) {
+	isolatedConfigDir(t)
+	cfg := pairedConfig(t)
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.SaveTo(path); err != nil {
+		t.Fatal(err)
+	}
+	onDisk, err := config.LoadFrom(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := onDisk.SetAI(config.AICapVoice, config.AICapability{Mode: config.AIModeCloud}); err != nil {
+		t.Fatal(err)
+	}
+	if err := onDisk.SaveTo(path); err != nil {
+		t.Fatal(err)
+	}
+
+	runner := newFakeRunner(fmt.Errorf("closed: %w", agent.ErrUnauthenticated))
+	keys := identity.NewWithRing(t.TempDir(), &memRing{}, nil)
+	d, err := New(Options{
+		Config: cfg,
+		Keys:   keys,
+		Logger: log.New(os.Stderr, "test: ", 0),
+		Prober: &fakeProber{result: mediaOnlyResult()},
+		Agent:  runner,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.serve(context.Background(), make(chan os.Signal, 1)); !errors.Is(err, ErrUnpaired) {
+		t.Fatalf("serve = %v, want ErrUnpaired", err)
+	}
+	reloaded, err := config.LoadFrom(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.AI.Voice.Mode != config.AIModeCloud {
+		t.Errorf("the revocation erased the AI settings: %+v", reloaded.AI)
+	}
+	if reloaded.DeviceID != "" {
+		t.Errorf("the device id survived: %q", reloaded.DeviceID)
+	}
+}
+
 func TestATerminalRefusalOtherThanRevocationIsReported(t *testing.T) {
 	runner := newFakeRunner(fmt.Errorf("closed: %w", agent.ErrUnsupportedVersion))
 	d := newTestDaemon(t, pairedConfig(t), mediaOnlyResult(), runner)

@@ -36,3 +36,11 @@ export function previewText(text: string, tm: (m: Msg) => string): string {
   }
   return text;
 }
+
+const SOFTWARE_ONLY = /because the browser draws with software graphics\.$/;
+
+export function reducedLineSources(reducedQuality: string | null, adaptive: boolean, simpleReason: string | null | undefined, forceFallback: boolean): string[] {
+  const own = reducedQuality && !adaptive ? reducedQuality : null;
+  const plan = !forceFallback && simpleReason && !(own && SOFTWARE_ONLY.test(simpleReason)) ? simpleReason : null;
+  return [own, plan].filter((part): part is string => part !== null);
+}

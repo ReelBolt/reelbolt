@@ -77,7 +77,6 @@ func TestHandEditedInvalidCapabilitiesAreSentOffWithAReason(t *testing.T) {
 	}
 	for _, c := range bad {
 		src := baseSource()
-		c := c
 		src.ai = func() (config.AISettings, error) { return config.AISettings{Voice: c}, nil }
 		src.aiKey = func(string, string) (string, error) { return fakeKey("sk-v"), nil }
 		voice := launchLine(t, src)["voice"].(map[string]any)

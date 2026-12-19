@@ -60,7 +60,7 @@ public sealed class LocalEngineServer : IAsyncDisposable
         string root, int port, IFootageProbe probe, CancellationToken cancellationToken, TextWriter? errors = null,
         IFootagePasses? passes = null, WatchOptions? watch = null, string? uiDirectory = null,
         UiBootstrapOptions? bootstrap = null, LocalRenderOptions? renderOptions = null, TranscriptionSettings? transcription = null, bool transcriptionKeyUnavailable = false,
-        AiConfig? ai = null, IAiOperations? aiOperations = null, TimeSpan? aiPollInterval = null, IPictureConverter? pictureConverter = null)
+        AiConfig? ai = null, IAiOperations? aiOperations = null, TimeSpan? aiPollInterval = null, IPictureConverter? pictureConverter = null, bool screeningEnabled = false)
     {
         var store = new LocalStore(root);
         var stateDirectory = Path.Combine(store.Root, LocalStore.StateDirectoryName);
@@ -137,7 +137,7 @@ public sealed class LocalEngineServer : IAsyncDisposable
         builder.Services.AddSingleton(new AiServices(aiAccess, aiOperations ?? aiSet!, new AiJobs(store, scanner, watch?.Clock, aiPollInterval),
             pictureConverter ?? new FfmpegPictureConverter(localRender.Editing.FfmpegPath, Path.Combine(stateDirectory, "ai-work"), new ReelBolt.Shared.Moderation.SystemProcessRunner())));
         builder.Services.AddSingleton(new AnalysisServices(
-            new AnalysisReader(store, versionOf) { IndexerRuns = indexer is not null, IsRequested = id => indexer?.IsRequested(id) == true, TranscriptionConfigured = transcription is not null },
+            new AnalysisReader(store, versionOf) { IndexerRuns = indexer is not null, IsRequested = id => indexer?.IsRequested(id) == true, TranscriptionConfigured = transcription is not null, ScreeningEnabled = screeningEnabled },
             new FootageViews(store, versionOf),
             indexer,
             transcriptionAccess));

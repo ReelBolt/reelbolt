@@ -401,6 +401,7 @@ public static class InferenceApiServiceCollectionExtensions
         services.AddScoped<ReelBolt.Inference.Api.Services.Uploads.IUploadAnalysisSetting, ReelBolt.Inference.Api.Services.Uploads.UploadAnalysisSetting>();
         services.AddScoped<ReelBolt.Inference.Api.Services.Uploads.UploadTranscriptDecision>();
         services.AddScoped<ReelBolt.Inference.Api.Services.Uploads.IUploadAutoAnalysis, ReelBolt.Inference.Api.Services.Uploads.UploadAutoAnalysis>();
+        ReelBolt.Shared.Analysis.ScreeningOptionsRegistration.AddScreeningSwitch(services, configuration);
         services.AddScoped<ReelBolt.Inference.Api.Services.Analysis.MediaAnalysisReader>();
         services.AddScoped<ReelBolt.Inference.Api.Services.Analysis.ProjectTranscriptReader>();
         services.AddSingleton<ReelBolt.Inference.Api.Services.Uploads.DeferredUploadTranscriptService>();

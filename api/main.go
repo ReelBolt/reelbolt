@@ -16,7 +16,7 @@ import (
 	"github.com/ReelBolt/reelbolt/telemetry"
 )
 
-var Version = "0.6.1"
+var Version = "0.8.0"
 
 func main() {
 	os.Exit(run())

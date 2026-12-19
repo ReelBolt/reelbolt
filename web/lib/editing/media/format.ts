@@ -90,7 +90,7 @@ export function formatFrameRate(fpsNum: number | null, fpsDen: number | null): s
   const den = fpsDen / divisor;
   const decimal = trimNumber(fpsNum / fpsDen, 2);
 
-  return den === 1 ? `${trimNumber(num, 0)} fps (${decimal} fps)` : `${trimNumber(num, 0)}/${trimNumber(den, 3)} (${decimal} fps)`;
+  return den === 1 ? `${trimNumber(num, 0)} fps` : `${trimNumber(num, 0)}/${trimNumber(den, 3)} (${decimal} fps)`;
 }
 
 /**

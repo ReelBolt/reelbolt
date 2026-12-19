@@ -6,7 +6,7 @@ import { StatusBadge } from '@/components/projects/StatusBadge';
 import { formatDate, formatDurationLong } from '@/lib/utils/format';
 import { EmptyState } from '@/components/shared/EmptyState';
 import Link from 'next/link';
-import { useT } from '@/i18n';
+import { useLocale, useT } from '@/i18n';
 import { RUN_FORMAT_OPTIONS, resolutionLabel } from '@/components/styles/style-options';
 import { executionComputeChip } from '@/lib/utils/compute-target';
 import { runInputsSummary } from '@/components/workflow-apps/run-app-inputs';
@@ -32,6 +32,7 @@ function briefPreview(brief: string | null | undefined): string | null {
 export function ExecutionHistory({ projectId, workflowId, compact = false }: ExecutionHistoryProps) {
   const t = useT('execution.history');
   const tRoot = useT();
+  const locale = useLocale();
   const { data: executions, isLoading } = useExecutions(projectId, workflowId);
 
   if (isLoading) return <Center py="md"><Loader size="sm" /></Center>;
@@ -60,7 +61,7 @@ export function ExecutionHistory({ projectId, workflowId, compact = false }: Exe
         const computeChip = executionComputeChip(exec);
         const hasBadges = Boolean(exec.styleName || exec.outputFormat || exec.outputResolution || computeChip);
         const hasTiming = exec.iterationCount > 0 || duration !== null;
-        const started = exec.startedAt ? formatDate(exec.startedAt) : t('starting');
+        const started = exec.startedAt ? formatDate(exec.startedAt, locale) : t('starting');
 
         const badges = (
           <>

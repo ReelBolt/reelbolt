@@ -9,7 +9,6 @@
   "app/(app)/dashboard/page.tsx": 2,
   "app/(app)/editor/[id]/timeline/[timelineId]/page.tsx": 2,
   "app/(app)/editor/thumbnails/[documentId]/page.tsx": 1,
-  "app/(app)/projects/[id]/page.tsx": 1,
   "app/(app)/projects/[id]/workflows/[workflowId]/executions/[executionId]/page.tsx": 13,
   "app/(app)/projects/page.tsx": 2,
   "app/(app)/settings/billing/page.tsx": 2,

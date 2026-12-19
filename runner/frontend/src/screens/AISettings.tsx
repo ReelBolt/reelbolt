@@ -1,16 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, PasswordInput, SegmentedControl, Select, TextInput } from "@mantine/core";
 import type { Bridge } from "../shell/bridge";
 import {
-  AI_KINDS_WITH_ENDPOINT, AI_KIND_LABELS, EMPTY_AI_SETTINGS, EMPTY_CLOUD_ACCOUNT,
-  formFromDoc, formatCredits, performAISettingsAction,
+  AI_KINDS_WITH_ENDPOINT, AI_KIND_LABELS, CAPABILITY_LABELS, EMPTY_AI_SETTINGS, EMPTY_CLOUD_ACCOUNT,
+  adoptAllForms, applyActionResult, cardText, formatCredits, isFormDirty, performAISettingsAction, withKind,
 } from "../shell/aisettings";
 import type {
   AICapability, AICapabilityDoc, AIMode, AISettingsAction, AISettingsDoc, AISettingsForm, CloudAccountDoc,
 } from "../shell/aisettings";
 import { Notice, Row, Section, Surface } from "../ui/kit";
-
-const CAPABILITY_LABELS: Record<AICapability, string> = { voice: "Voice-over", video: "Video generation", image: "Image generation" };
 
 const MODE_OPTIONS = [
   { value: "off", label: "Off" },
@@ -79,7 +77,7 @@ export function CapabilityCard(p: CapabilityCardProps) {
               label="Provider"
               data={doc.kinds.map((k) => ({ value: k, label: AI_KIND_LABELS[k] ?? k }))}
               value={form.kind}
-              onChange={(v) => p.onForm({ ...form, kind: v ?? form.kind })}
+              onChange={(v) => p.onForm(withKind(form, v ?? form.kind))}
               allowDeselect={false}
             />
             {needsEndpoint ? (
@@ -120,9 +118,14 @@ export function CapabilityCard(p: CapabilityCardProps) {
           </Button>
           {form.mode === "key" ? (
             <>
-              <Button variant="default" size="sm" disabled={p.busy} onClick={() => p.onAction("test")}>
-                Test
-              </Button>
+              {form.kind === "openai-compatible" ? (
+                <Button
+                  variant="default" size="sm" disabled={p.busy || isFormDirty(form, doc)}
+                  onClick={() => p.onAction("test")}
+                >
+                  Test
+                </Button>
+              ) : null}
               <Button
                 variant="default" size="sm" disabled={p.busy || !doc.keySaved}
                 onClick={() => p.onAction("remove")}
@@ -151,7 +154,7 @@ export function AISettingsView(p: AISettingsViewProps) {
   return (
     <Section
       id="ai-settings"
-      title="Voice and video"
+      title="AI providers"
       lead="Choose, for each, whether the editor uses your own provider key or your ReelBolt account. Each action shows its price first. Changes apply the next time the editor engine starts: quit and reopen the ReelBolt app to apply them now."
     >
       <Surface>
@@ -186,41 +189,35 @@ export function AISettingsView(p: AISettingsViewProps) {
 export function AISettingsSection({ bridge }: { bridge: Bridge }) {
   const [doc, setDoc] = useState<AISettingsDoc>(EMPTY_AI_SETTINGS);
   const [account, setAccount] = useState<CloudAccountDoc>(EMPTY_CLOUD_ACCOUNT);
-  const [forms, setForms] = useState<Record<AICapability, AISettingsForm>>({
-    voice: formFromDoc(EMPTY_AI_SETTINGS.voice),
-    video: formFromDoc(EMPTY_AI_SETTINGS.video),
-    image: formFromDoc(EMPTY_AI_SETTINGS.image),
-  });
+  const [forms, setForms] = useState<Record<AICapability, AISettingsForm>>(() => adoptAllForms(EMPTY_AI_SETTINGS));
   const [busy, setBusy] = useState<AICapability | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const adopt = useCallback((d: AISettingsDoc, keepKeyFor: AICapability | null) => {
-    setDoc(d);
-    setForms((f) => ({
-      voice: { ...formFromDoc(d.voice), apiKey: keepKeyFor === "voice" ? f.voice.apiKey : "" },
-      video: { ...formFromDoc(d.video), apiKey: keepKeyFor === "video" ? f.video.apiKey : "" },
-      image: { ...formFromDoc(d.image), apiKey: keepKeyFor === "image" ? f.image.apiKey : "" },
-    }));
-  }, []);
-
   useEffect(() => {
     let live = true;
-    bridge.aiSettings().then((d) => live && adopt(d, null)).catch(() => undefined);
+    bridge.aiSettings().then((d) => {
+      if (live) {
+        setDoc(d);
+        setForms(adoptAllForms(d));
+      }
+    }).catch(() => undefined);
     bridge.cloudAccount().then((a) => live && setAccount(a)).catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [bridge, adopt]);
+  }, [bridge]);
 
   const onAction = async (capability: AICapability, action: AISettingsAction) => {
     setBusy(capability);
     const out = await performAISettingsAction(bridge, capability, action, forms[capability]);
     if (out.result) {
-      adopt(out.result.doc, out.clearKey ? null : capability);
-      setMessage(out.result.message ? { ok: out.result.ok, text: out.result.message } : null);
+      const result = out.result;
+      setDoc(result.doc);
+      setForms((f) => applyActionResult(f, result.doc, capability, action, result.ok));
+      setMessage(result.message ? { ok: result.ok, text: cardText(capability, result.message) } : null);
       if (action === "save") bridge.cloudAccount().then(setAccount).catch(() => undefined);
     } else if (out.error) {
-      setMessage({ ok: false, text: out.error });
+      setMessage({ ok: false, text: cardText(capability, out.error) });
     }
     setBusy(null);
   };

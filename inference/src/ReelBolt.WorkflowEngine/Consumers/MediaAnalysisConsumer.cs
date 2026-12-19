@@ -75,7 +75,7 @@ public class MediaAnalysisConsumer : IConsumer<MediaAnalysisRequested>
 
     private async Task ConsumeCoreAsync(ConsumeContext<MediaAnalysisRequested> context, MediaAnalysisRequested message)
     {
-        IReadOnlyList<string> kinds = message.Kinds.Where(k => MediaAnalysisKinds.All.Contains(k)).Distinct().ToList();
+        IReadOnlyList<string> kinds = message.Kinds.Where(k => MediaAnalysisKinds.All.Contains(k) || MediaAnalysisKinds.IsScreening(k)).Distinct().ToList();
         string language = NormalizeLanguage(message.Language);
         string? directory = null;
         string? digest = null;

@@ -108,24 +108,16 @@ var consentScopeDescriptions = map[string]string{
 	services.OAuthScopeRunsWatch:      "See whether your runs are waiting, running, finished or failed, and how far they have got. It cannot start runs, change anything or read your files.",
 }
 
-func describeScopes(granted []string) []consentScope {
-	out := make([]consentScope, 0, len(granted))
-	for _, s := range granted {
-		out = append(out, consentScope{Name: s, Description: consentScopeDescriptions[s]})
-	}
-	return out
-}
-
 // consentTemplate is deliberately small and self-contained: it is served by the Go API on a browser
 // navigation, has no client-side JavaScript, and posts one hidden value back. No third-party asset is
 // referenced, so the page cannot leak the authorization request through a referrer.
 var consentTemplate = template.Must(template.New("consent").Parse(`<!DOCTYPE html>
-<html lang="en">
+<html lang="{{.T.Lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Authorize {{.ClientName}} - ReelBolt</title>
+<title>{{.T.TitlePrefix}} {{.ClientName}} - ReelBolt</title>
 <style>
   /* One accent (the brand violet), one radius scale, one type system. Light and dark are both
      first-class and the system preference decides. No third-party asset is referenced anywhere on
@@ -323,25 +315,25 @@ var consentTemplate = template.Must(template.New("consent").Parse(`<!DOCTYPE htm
   <div class="core">
     <p class="wordmark"><b>ReelBolt</b></p>
 
-    <h1>Connect {{.ClientName}}</h1>
-    {{if .ListingName}}<p class="lede">Connecting through the {{.ListingName}} connector directory.</p>{{end}}
-    <p class="lede">This application is asking to connect to ReelBolt. It will act as you, and everything it does is recorded against your account.</p>
+    <h1>{{.T.ConnectPrefix}} {{.ClientName}}</h1>
+    {{if .ListingName}}<p class="lede">{{.ListingLine}}</p>{{end}}
+    <p class="lede">{{.T.Lede}}</p>
 
     <section class="org" aria-labelledby="org-label">
-      <p class="label" id="org-label">Authorizing as</p>
+      <p class="label" id="org-label">{{.T.OrgLabel}}</p>
       <p class="org-name">{{.Org.Name}}</p>
       <p class="org-meta">
-        <span class="chip">{{.Org.KindLabel}}</span>
-        <span>Your role: {{.Org.RoleLabel}}</span>
+        <span class="chip">{{.KindLabel}}</span>
+        <span>{{.T.RoleLabel}} {{.RoleLabel}}</span>
       </p>
     </section>
 
     <section class="grants">
-      <p class="grants-intro">It will be able to:</p>
+      <p class="grants-intro">{{.T.GrantsIntro}}</p>
       <ul>
         {{range .Scopes}}
         <li>
-          <span class="scope">{{.Name}}</span>{{if .IsAdmin}} <span class="chip">Admin</span>{{end}}
+          <span class="scope">{{.Name}}</span>{{if .IsAdmin}} <span class="chip">{{$.T.AdminChip}}</span>{{end}}
           <p>{{.Description}}</p>
         </li>
         {{end}}
@@ -349,20 +341,20 @@ var consentTemplate = template.Must(template.New("consent").Parse(`<!DOCTYPE htm
     </section>
 
     {{if .AdminGranted}}
-    <p class="notice"><strong>This includes administrative access.</strong> You switched admin tools on for MCP in your settings, so this application can also change your workspace's agents and, on a deployment you administer, its inference providers.</p>
+    <p class="notice"><strong>{{.T.AdminGrantedLead}}</strong> {{.T.AdminGrantedBody}}</p>
     {{else if .AdminRequested}}
-    <p class="notice">It also asked for administrative access, which is <strong>not</strong> being granted: admin tools are switched off in your settings.</p>
+    <p class="notice">{{.T.AdminRequestedPre}} <strong>{{.T.AdminRequestedNot}}</strong> {{.T.AdminRequestedPost}}</p>
     {{end}}
 
     <form method="post" action="/oauth/authorize">
       <input type="hidden" name="consent" value="{{.Consent}}">
       <div class="actions">
-        <button class="allow" type="submit" name="decision" value="allow">Allow</button>
-        <button class="deny" type="submit" name="decision" value="deny">Deny</button>
+        <button class="allow" type="submit" name="decision" value="allow">{{.T.Allow}}</button>
+        <button class="deny" type="submit" name="decision" value="deny">{{.T.Deny}}</button>
       </div>
     </form>
 
-    <p class="foot">Signed in as {{.UserEmail}}. Approving sends you back to {{.RedirectHost}}. You can revoke this access at any time in your ReelBolt settings.</p>
+    <p class="foot">{{.FootLine}}</p>
   </div>
 </main>
 </body>
@@ -379,24 +371,6 @@ type consentOrg struct {
 	Role string
 }
 
-// KindLabel names the workspace kind in words a person reads, without a second source of truth to
-// keep in step with the model's constants.
-func (o consentOrg) KindLabel() string {
-	if o.Kind == "" {
-		return "Workspace"
-	}
-	return o.Kind + " workspace"
-}
-
-// RoleLabel is the caller's role in that workspace, or plain "unknown" when the lookup did not
-// complete. Never a guess.
-func (o consentOrg) RoleLabel() string {
-	if o.Role == "" {
-		return "unknown"
-	}
-	return o.Role
-}
-
 // consentPage is the template's data.
 type consentPage struct {
 	ClientName string
@@ -411,6 +385,11 @@ type consentPage struct {
 	// can say so rather than silently showing a shorter list.
 	AdminRequested bool
 	Consent        string
+	T              consentText
+	ListingLine    template.HTML
+	KindLabel      string
+	RoleLabel      string
+	FootLine       template.HTML
 }
 
 type consentPageScope struct {
@@ -421,8 +400,9 @@ type consentPageScope struct {
 
 // renderConsent writes the consent screen. A template failure is a 500: the page is the only place the
 // request can be approved, so rendering a half page would offer a button that grants the wrong thing.
-func renderConsent(w http.ResponseWriter, req consentRequest, sealed, userEmail string, org consentOrg, granted []string, adminRequested bool) {
-	scopes := describeScopes(granted)
+func renderConsent(w http.ResponseWriter, req consentRequest, sealed, userEmail string, org consentOrg, granted []string, adminRequested bool, lang string) {
+	text := consentTextFor(lang)
+	scopes := text.describe(granted)
 	pageScopes := make([]consentPageScope, 0, len(scopes))
 	adminGranted := false
 	for _, s := range scopes {
@@ -443,6 +423,13 @@ func renderConsent(w http.ResponseWriter, req consentRequest, sealed, userEmail 
 		AdminGranted:   adminGranted,
 		AdminRequested: adminRequested && !adminGranted,
 		Consent:        sealed,
+		T:              text,
+		KindLabel:      text.kindLabel(org.Kind),
+		RoleLabel:      text.roleLabel(org.Role),
+		FootLine:       fillHTML(text.FootFormat, userEmail, redirectHost(req.RedirectURI)),
+	}
+	if page.ListingName != "" {
+		page.ListingLine = fillHTML(text.ListingFormat, page.ListingName)
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
