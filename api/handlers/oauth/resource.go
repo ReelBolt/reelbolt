@@ -19,11 +19,22 @@ var mcpListingNames = map[string]string{
 	"community": "Community",
 }
 
+// diagnosticResourceListings maps each diagnostic MCP endpoint, as a path under the public MCP URL,
+// to the listing its tokens are bound to. The set is closed and must match the MCP server's variants.
+var diagnosticResourceListings = map[string]string{
+	"microsoft/t5-flat":  "microsoft",
+	"microsoft/t5-full":  "microsoft",
+	"microsoft/all-flat": "microsoft",
+	"microsoft/all-json": "microsoft",
+	"microsoft/all":      "microsoft",
+}
+
 // listingDisplayName is the consent-screen name of a listing id, empty for none or unknown.
 func listingDisplayName(id string) string { return mcpListingNames[id] }
 
 // parseResource interprets an RFC 8707 `resource` value against the configured public MCP URL.
-// Valid: exactly that URL (listing "") or exactly "{url}/{id}" with id in the closed set. The
+// Valid: exactly that URL (listing ""), exactly "{url}/{id}" with id in the closed set, or exactly
+// "{url}/{path}" for a path in diagnosticResourceListings. The
 // comparison is an exact string compare against constructed values, so a trailing slash, different
 // case, query, fragment or another host can never match. An absent resource is valid (no listing).
 func parseResource(raw string, present bool) (listing string, ok bool) {
@@ -40,6 +51,9 @@ func parseResource(raw string, present bool) (listing string, ok bool) {
 	id, found := strings.CutPrefix(raw, base+"/")
 	if !found {
 		return "", false
+	}
+	if listing, known := diagnosticResourceListings[id]; known {
+		return listing, true
 	}
 	if _, known := mcpListingNames[id]; !known {
 		return "", false

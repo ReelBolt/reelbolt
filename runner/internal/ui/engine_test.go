@@ -253,6 +253,22 @@ func TestEngineReusesLiveEngine(t *testing.T) {
 	e.Stop()
 }
 
+func TestEngineRefusesLiveEngineItCannotHandTheCurrentAIConfiguration(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("trusted handshake reads are unavailable on windows (readTrustedHandshake returns false)")
+	}
+	srv := liveEngineServer(t, "live")
+	defer srv.Close()
+	cfg := fakeEngineConfig(t, "exit")
+	cfg.EnginePath = ""
+	cfg.PIDAlive = func(int) bool { return true }
+	cfg.PIDRunsEngine = func(int, string) bool { return true }
+	cfg.EnvFunc = func() TranscriptionLaunch { return TranscriptionLaunch{} }
+	writeHandshake(t, cfg.Root, Handshake{URL: srv.URL, Token: "live", PID: 42})
+	e := NewEngine(cfg)
+	assertCode(t, e, e.Start(t.Context()), CodeEngineStaleConfig)
+}
+
 func TestEngineIgnoresStaleHandshake(t *testing.T) {
 	srv := liveEngineServer(t, "live")
 	defer srv.Close()
@@ -350,6 +366,19 @@ func TestLoopbackURL(t *testing.T) {
 func TestUICookieKnownAnswer(t *testing.T) {
 	if got := UICookieValue("abc"); got != "XdUzpFoOP9FWZDRwFPp8lcUa9WvJmPsizMblBHjDnZc" {
 		t.Fatalf("cookie %q", got)
+	}
+}
+
+func TestEngineStopAfterExitBeforeHandshakeReturnsAtOnce(t *testing.T) {
+	prev := stopGrace
+	stopGrace = 5 * time.Second
+	defer func() { stopGrace = prev }()
+	e := NewEngine(fakeEngineConfig(t, "exit"))
+	assertCode(t, e, e.Start(t.Context()), CodeEngineExited)
+	began := time.Now()
+	e.Stop()
+	if took := time.Since(began); took > time.Second {
+		t.Fatalf("Stop took %v after the engine had already exited", took)
 	}
 }
 

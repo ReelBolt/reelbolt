@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 
@@ -41,14 +42,10 @@ func (h shellAISettings) Settings() (config.AISettings, error) {
 }
 
 func (h shellAISettings) Save(capability string, a config.AICapability) error {
-	c, err := config.Load()
-	if err != nil {
-		return err
-	}
-	if err := c.SetAI(capability, a); err != nil {
-		return err
-	}
-	return c.Save()
+	_, err := config.Update(func(c *config.Config) error {
+		return c.SetAI(capability, a)
+	})
+	return err
 }
 
 func (h shellAISettings) Key(capability, host string) (string, error) {
@@ -209,7 +206,7 @@ func aiEndpointMessage(err error) string {
 	case strings.Contains(m, "mode must"):
 		return "Choose off, your own key, or the ReelBolt cloud."
 	case strings.Contains(m, "spend cap"):
-		return "The spend cap must be a dollar amount between 0 and 10000. Use 0 for no cap."
+		return fmt.Sprintf("The spend cap must be a dollar amount between 0 and %d. Use 0 for no cap.", int(config.MaxAICapUSD))
 	case strings.Contains(m, "endpoint needs a host"):
 		return "This provider needs an address, for example https://api.openai.com/v1."
 	}

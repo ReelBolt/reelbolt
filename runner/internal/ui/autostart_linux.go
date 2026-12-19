@@ -124,14 +124,33 @@ func (l linuxAutostart) Disable() error {
 }
 
 // DesktopEntryQuote applies the Desktop Entry specification's reserved
-// character rule: a value containing a space or a reserved character is quoted,
-// and a backslash inside it is doubled. A path with a space in it is the normal
-// case on a Linux desktop, so this is not theoretical.
+// character rule: a value containing a space or a reserved character is quoted.
+// The Exec value is unescaped twice - once as a string value and once as a
+// command line - so a reserved character inside the quotes is escaped with a
+// doubled backslash (\\, \\", \\$, \\`) and a newline as \\n, and a path that
+// carries any of them - possible in a $APPIMAGE location - is read back
+// literally instead of being expanded, executed or split across the Exec line.
+// A path with a space is the normal case on a Linux desktop, so this is not
+// theoretical.
 func DesktopEntryQuote(s string) string {
 	if !strings.ContainsAny(s, " \t\n\"'\\><~|&;$*?#()`") {
 		return s
 	}
-	s = strings.ReplaceAll(s, "\\", "\\\\")
-	s = strings.ReplaceAll(s, "\"", "\\\"")
-	return "\"" + s + "\""
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '\\':
+			b.WriteString(`\\\\`)
+		case '"', '$', '`':
+			b.WriteString(`\\`)
+			b.WriteRune(r)
+		case '\n':
+			b.WriteString(`\\n`)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
 }

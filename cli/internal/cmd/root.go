@@ -155,10 +155,7 @@ func (a *app) authenticatedClient(ctx context.Context, cfg config.Config) (*http
 	} else if !cfg.DryRun {
 		stored, err := a.Token(ctx, cfg)
 		if err != nil {
-			if failure := exitcode.As(err); failure == nil || failure.Code != "not_signed_in" {
-				return nil, err
-			}
-			stored = ""
+			return nil, err
 		}
 		token = stored
 	}

@@ -13,7 +13,7 @@ import (
 
 func rawRequest(t *testing.T, b *Broker, requestLine string, headers ...string) int {
 	t.Helper()
-	conn, err := net.Dial("tcp", strings.TrimPrefix(b.URL(), "http://"))
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", strings.TrimPrefix(b.URL(), "http://"))
 	if err != nil {
 		t.Fatal(err)
 	}

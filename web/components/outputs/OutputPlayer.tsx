@@ -16,7 +16,7 @@ import {
   type RunWarning,
 } from '@/lib/utils/run-summary';
 import { RunWarningsAlert } from './RunWarningsAlert';
-import { useT, type T } from '@/i18n';
+import { useFormat, useT, type T } from '@/i18n';
 import classes from './outputs.module.css';
 
 export interface PlayableOutput {
@@ -104,6 +104,8 @@ export async function shareRenderLink(title: string, url: string, t: T): Promise
  */
 export function OutputPlayer({ output, autoPlay = false }: { output: PlayableOutput; autoPlay?: boolean }) {
   const t = useT('outputs');
+  const tr = useT();
+  const fm = useFormat();
   const { user } = useAuth();
   const src = getOutputVideoUrl(output.projectId, output.stepResultId);
   // Silent while the video is healthy; once it errors, the reason is probed before any copy is shown —
@@ -207,7 +209,7 @@ export function OutputPlayer({ output, autoPlay = false }: { output: PlayableOut
           )}
           <Text fw={600} size="sm" truncate>{title}</Text>
         </Group>
-        <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>{timeAgo(output.producedAt)}</Text>
+        <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>{timeAgo(output.producedAt, undefined, tr, fm.locale)}</Text>
       </Group>
       {facts && <Text size="xs" c="dimmed">{facts}</Text>}
       {output.warnings && output.warnings.length > 0 && <RunWarningsAlert warnings={output.warnings} compact />}

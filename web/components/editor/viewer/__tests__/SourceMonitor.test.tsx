@@ -10,6 +10,12 @@ vi.mock('@/lib/editing/api/media', () => ({
   originalContentUrl: (_p: string, ref: string) => (ref === 'file:none' ? null : `/original/${ref}`),
 }));
 
+const probe = vi.hoisted(() => ({ probeOutput: vi.fn(async (): Promise<{ kind: string }> => ({ kind: 'network' })) }));
+vi.mock('@/lib/outputs/output-check', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/outputs/output-check')>()),
+  probeOutput: probe.probeOutput,
+}));
+
 import { SourceMonitorPicture, SourceMonitorTransport, ViewerModeSwitch, useSourceMonitor, type SourceMonitorController } from '../SourceMonitor';
 
 global.matchMedia = (query: string): MediaQueryList =>
@@ -69,6 +75,13 @@ describe('Source monitor (T-017)', () => {
     expect(video.getAttribute('src')).toBe('/original/file:a');
     fireEvent.error(video);
     expect(screen.getByTestId('source-monitor-unplayable').textContent).toMatch(/cannot be played/i);
+  });
+
+  it('says the file is not in storage when the file is gone', async () => {
+    probe.probeOutput.mockResolvedValueOnce({ kind: 'missing' });
+    render(<Harness it={item()} />);
+    fireEvent.error(await screen.findByTestId('source-monitor-video'));
+    expect((await screen.findByTestId('source-monitor-unplayable')).textContent).toMatch(/not available in storage/i);
   });
 
   it('a source with no file says so', async () => {

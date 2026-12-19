@@ -26,8 +26,31 @@ public static class MediaAnalysisKinds
 
     public static readonly IReadOnlyList<string> All = [Silence, Shots, Motion, Transcript, Beats, Events, ShotLook, SubtitleTrack, ShotCaptions];
 
+    public const string ScreeningScan = "screening";
+    public const string Audio = "audio";
+    public const string Transitions = "transitions";
+    public const string Cutpoints = "cutpoints";
+    public const string Text = "text";
+
+    /// <summary>The kinds the screening switch gates. They are not in <see cref="All"/>: nothing that enumerates the stored kinds sees them.</summary>
+    public static readonly IReadOnlyList<string> Screening = [ScreeningScan, Audio, Transitions, Cutpoints, Text];
+
+    /// <summary>Stored kinds the readers name only while the screening switch is on.</summary>
+    public static readonly IReadOnlyList<string> ScreeningReadable = [ShotCaptions, ShotLook, SubtitleTrack];
+
+    public static bool IsScreening(string? kind) => kind is not null && Screening.Contains(kind.Trim().ToLowerInvariant());
+
     /// <summary>The transcript and the shot captions call a paid provider; the rest is deterministic ffmpeg and free.</summary>
     public static bool IsMetered(string kind) => kind is Transcript or ShotCaptions;
+
+    /// <summary>Screening kinds that call a paid provider. Empty until such a kind is built; a layer adds its constant here.</summary>
+    public static readonly IReadOnlyList<string> MeteredScreening = [];
+
+    /// <summary>As <see cref="IsMetered(string)"/>, plus the metered screening kinds while the screening switch is on. With the switch off it answers exactly as the one-argument form.</summary>
+    public static bool IsMetered(string kind, bool screeningEnabled) => IsMetered(kind, screeningEnabled, MeteredScreening);
+
+    internal static bool IsMetered(string kind, bool screeningEnabled, IReadOnlyCollection<string> meteredScreening) =>
+        IsMetered(kind) || (screeningEnabled && meteredScreening.Contains(kind.Trim().ToLowerInvariant()));
 }
 
 /// <summary>The states a kind moves through. Stored as the lower-case word.</summary>

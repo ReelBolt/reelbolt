@@ -109,7 +109,7 @@ func TestLaunchStartsBrokerAndClosesIt(t *testing.T) {
 	if signedOut.Config.Cloud == nil || signedOut.Close == nil {
 		t.Fatal("no broker for a signed-out computer")
 	}
-	req, _ := http.NewRequest(http.MethodGet, signedOut.Config.Cloud.BrokerURL+"/api/v1/device/cloud/account", nil)
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, signedOut.Config.Cloud.BrokerURL+"/api/v1/device/cloud/account", nil)
 	req.Header.Set("Authorization", "Bearer "+signedOut.Config.Cloud.BrokerToken)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -128,7 +128,9 @@ func TestLaunchStartsBrokerAndClosesIt(t *testing.T) {
 		t.Fatalf("cloud %+v", cloud)
 	}
 	launch.Close()
-	if _, err := http.Get(cloud.BrokerURL + "/api/v1/device/cloud/account"); err == nil {
+	probe, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, cloud.BrokerURL+"/api/v1/device/cloud/account", nil)
+	if resp, err := http.DefaultClient.Do(probe); err == nil {
+		resp.Body.Close()
 		t.Fatal("broker still answering after Close")
 	}
 }

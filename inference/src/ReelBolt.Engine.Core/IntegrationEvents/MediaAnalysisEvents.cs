@@ -188,7 +188,8 @@ public sealed record AnalysisBeatsResult(
 
 public sealed record AnalysisWord(
     string Text, double StartSec, double EndSec, bool Estimated,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? Confidence = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? Confidence = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Speaker = null);
 
 /// <summary>
 /// A silence the recogniser measured between spoken words, in absolute seconds. Only a reported silence is ever stored:
@@ -203,10 +204,13 @@ public sealed record AnalysisGap(double StartSec, double EndSec)
 /// <summary>
 /// The stored transcript of one media file. <c>Gaps</c> is <c>null</c> when the recogniser reported no measured silences
 /// (an older row, or a provider that does not measure them), and a (possibly empty) list when it did: an empty list means
-/// the recogniser looked and found none, which is not the same as not reporting gaps at all.
+/// the recogniser looked and found none, which is not the same as not reporting gaps at all. <c>SpeakerLabelsProvided</c>
+/// is <c>null</c> on a row written before speaker labels were stored, and otherwise true when the recogniser labelled at
+/// least one word (so "no speaker data" reads as <c>false</c>, distinct from a transcript that has exactly one speaker).
 /// </summary>
 public sealed record AnalysisTranscriptResult(
     string? Language,
     IReadOnlyList<AnalysisWord> Words,
     bool Truncated,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<AnalysisGap>? Gaps = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<AnalysisGap>? Gaps = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SpeakerLabelsProvided = null);

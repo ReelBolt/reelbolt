@@ -467,3 +467,121 @@ func TestDefaultScopesExcludeWebhookAdministration(t *testing.T) {
 		}
 	}
 }
+
+func TestTokenEndpointRedirectIsNamedAndSaysWhere(t *testing.T) {
+	redirecting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "https://login.example/elsewhere")
+		w.WriteHeader(http.StatusMovedPermanently)
+	}))
+	defer redirecting.Close()
+	server, _ := url.Parse(redirecting.URL)
+	client := &Client{Server: server, HTTP: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	if _, err := client.Refresh(context.Background(), "r"); exitcode.CodeOf(err) != "server_redirected" || exitcode.From(err) != exitcode.Network || !strings.Contains(err.Error(), "login.example/elsewhere") {
+		t.Fatalf("redirect: %v", err)
+	}
+}
+
+func TestDevicePollingSurvivesTransientTokenFailures(t *testing.T) {
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/public/v1/oauth/device/code":
+			writeJSON(w, http.StatusOK, map[string]any{
+				"device_code": "dev-secret", "user_code": "ABCD-1234", "verification_uri": "https://verify.example/device",
+				"verification_uri_complete": "https://verify.example/device?c=ABCD-1234", "expires_in": 600, "interval": 1,
+			})
+		case "/api/public/v1/oauth/token":
+			calls++
+			switch calls {
+			case 1:
+				w.WriteHeader(http.StatusServiceUnavailable)
+			case 2:
+				w.WriteHeader(http.StatusTooManyRequests)
+			default:
+				writeJSON(w, http.StatusOK, map[string]any{"access_token": "a1", "token_type": "Bearer", "expires_in": 3600, "refresh_token": "r1", "scope": "projects.read"})
+			}
+		}
+	}))
+	defer server.Close()
+	parsed, _ := url.Parse(server.URL)
+	client := &Client{Server: parsed, HTTP: server.Client(), Sleep: func(context.Context, time.Duration) error { return nil }}
+	var out strings.Builder
+	tokens, err := client.DeviceLogin(context.Background(), DeviceFlowSettings{Scope: "x", Out: &out})
+	if err != nil || tokens.AccessToken != "a1" {
+		t.Fatalf("device: %v token %q", err, tokens.AccessToken)
+	}
+	if calls != 3 {
+		t.Fatalf("polled %d times, want 3", calls)
+	}
+}
+
+func TestLoopbackAlwaysPrintsTheAuthorizeAddress(t *testing.T) {
+	fake := newFakeServer(t)
+	client, _ := fake.client(t)
+	var out strings.Builder
+	tokens, err := client.LoopbackLogin(context.Background(), LoopbackOptions{
+		Scope: "x", Open: func(string) error { return nil }, Out: &out, Timeout: 100 * time.Millisecond,
+	})
+	if err == nil || exitcode.CodeOf(err) != "login_timeout" {
+		t.Fatalf("expected a timeout, got token %q err %v", tokens.AccessToken, err)
+	}
+	if !strings.Contains(out.String(), "/api/public/v1/oauth/authorize") {
+		t.Fatalf("the authorize address was not printed: %q", out.String())
+	}
+}
+
+func TestDevicePollingStopsAtATokenRedirect(t *testing.T) {
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/public/v1/oauth/device/code":
+			writeJSON(w, http.StatusOK, map[string]any{
+				"device_code": "dev-secret", "user_code": "ABCD-1234", "verification_uri": "https://verify.example/device",
+				"verification_uri_complete": "https://verify.example/device?c=ABCD-1234", "expires_in": 600, "interval": 1,
+			})
+		case "/api/public/v1/oauth/token":
+			calls++
+			w.Header().Set("Location", "https://login.example/elsewhere")
+			w.WriteHeader(http.StatusMovedPermanently)
+		}
+	}))
+	defer server.Close()
+	parsed, _ := url.Parse(server.URL)
+	client := &Client{
+		Server: parsed,
+		HTTP:   &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		Sleep:  func(context.Context, time.Duration) error { return nil },
+	}
+	var out strings.Builder
+	if _, err := client.DeviceLogin(context.Background(), DeviceFlowSettings{Scope: "x", Out: &out}); exitcode.CodeOf(err) != "server_redirected" {
+		t.Fatalf("a redirect must stop the poll at once: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("a redirect must not be retried; polled %d times", calls)
+	}
+}
+
+func TestDevicePollingIsBoundedWhenTheServerOmitsExpiry(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/public/v1/oauth/device/code":
+			writeJSON(w, http.StatusOK, map[string]any{
+				"device_code": "dev-secret", "user_code": "ABCD-1234", "verification_uri": "https://verify.example/device",
+				"verification_uri_complete": "https://verify.example/device?c=ABCD-1234", "interval": 1,
+			})
+		case "/api/public/v1/oauth/token":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	}))
+	defer server.Close()
+	parsed, _ := url.Parse(server.URL)
+	client := &Client{
+		Server: parsed, HTTP: server.Client(),
+		Sleep:        func(context.Context, time.Duration) error { return nil },
+		DeviceExpiry: 2 * time.Second,
+	}
+	var out strings.Builder
+	if _, err := client.DeviceLogin(context.Background(), DeviceFlowSettings{Scope: "x", Out: &out}); exitcode.CodeOf(err) != "device_code_expired" {
+		t.Fatalf("a poll without an expiry must stop at the default bound: %v", err)
+	}
+}

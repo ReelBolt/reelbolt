@@ -279,7 +279,11 @@ function ProjectDetail({ id }: { id: string }) {
         {/* Mounted even while another tab is showing, so a file dropped anywhere on the page uploads. */}
         <Tabs.Panel value="files">
           {hiddenTakeCount > 0 && (
-            <Button variant="subtle" size="compact-sm" mb="xs" onClick={() => setShowEarlierTakes((v) => !v)}>
+            <Button
+              variant="subtle" size="compact-sm" mb="xs"
+              style={{ maxWidth: '100%', height: 'auto', whiteSpace: 'normal' }}
+              styles={{ label: { whiteSpace: 'normal', textAlign: 'left' } }}
+              onClick={() => setShowEarlierTakes((v) => !v)}>
               {showEarlierTakes
                 ? t('hideEarlierTakes')
                 : t('showEarlierTakes', { count: hiddenTakeCount })}

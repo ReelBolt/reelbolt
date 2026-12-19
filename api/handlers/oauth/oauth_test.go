@@ -1949,3 +1949,88 @@ func TestRefreshRefusedWhenUserOrOrganizationIsSuspended(t *testing.T) {
 		})
 	}
 }
+
+func consentBodyFor(t *testing.T, h *harness, client *models.OAuthClient, shape func(*http.Request)) string {
+	t.Helper()
+	req := h.request(http.MethodGet, "/oauth/authorize?"+authorizeQuery(client), nil, "")
+	if shape != nil {
+		shape(req)
+	}
+	rec := httptest.NewRecorder()
+	handleAuthorize(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	return html.UnescapeString(rec.Body.String())
+}
+
+func TestConsentPageIsEnglishWithNoLocaleSignal(t *testing.T) {
+	h := newHarness(t)
+	body := consentBodyFor(t, h, h.registerClient("none"), nil)
+	for _, want := range []string{`<html lang="en">`, ">Allow<", ">Deny<", "Authorizing as", "Personal workspace"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("english consent page is missing %q", want)
+		}
+	}
+}
+
+func TestConsentPageFollowsTheLocaleCookie(t *testing.T) {
+	h := newHarness(t)
+	body := consentBodyFor(t, h, h.registerClient("none"), func(r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: "rb_locale", Value: "it"})
+	})
+	for _, want := range []string{`<html lang="it">`, ">Consenti<", ">Nega<", "Autorizzazione come", "Spazio di lavoro personale"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("italian consent page is missing %q", want)
+		}
+	}
+	for _, unwanted := range []string{">Allow<", "Authorizing as"} {
+		if strings.Contains(body, unwanted) {
+			t.Fatalf("italian consent page still contains %q", unwanted)
+		}
+	}
+}
+
+func TestConsentPageFollowsAcceptLanguage(t *testing.T) {
+	h := newHarness(t)
+	body := consentBodyFor(t, h, h.registerClient("none"), func(r *http.Request) {
+		r.Header.Set("Accept-Language", "it-IT,it;q=0.9,en;q=0.8")
+	})
+	if !strings.Contains(body, `<html lang="it">`) || !strings.Contains(body, ">Consenti<") {
+		t.Fatal("accept-language it must render the italian consent page")
+	}
+}
+
+func TestSavedUserLocaleBeatsTheCookieOnTheConsentPage(t *testing.T) {
+	h := newHarness(t)
+	saved := "it"
+	h.user.Locale = &saved
+	body := consentBodyFor(t, h, h.registerClient("none"), func(r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: "rb_locale", Value: "en"})
+	})
+	if !strings.Contains(body, `<html lang="it">`) {
+		t.Fatal("the saved user locale must win over the cookie")
+	}
+}
+
+func TestUnsupportedLocaleCookieFallsBackToEnglishOnTheConsentPage(t *testing.T) {
+	h := newHarness(t)
+	body := consentBodyFor(t, h, h.registerClient("none"), func(r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: "rb_locale", Value: "xx"})
+	})
+	if !strings.Contains(body, `<html lang="en">`) {
+		t.Fatal("an unsupported locale must fall back to english")
+	}
+}
+
+func TestFillHTMLEscapesHostileValues(t *testing.T) {
+	got := string(fillHTML("Signed in as %s via %s.", `<script>alert("x")</script>`, `a'b"c<d>`))
+	for _, bad := range []string{"<script>", "</script>", `"x"`, "<d>"} {
+		if strings.Contains(got, bad) {
+			t.Fatalf("fillHTML left %q unescaped in %q", bad, got)
+		}
+	}
+	if !strings.Contains(got, "&lt;script&gt;") {
+		t.Fatalf("fillHTML did not escape angle brackets: %q", got)
+	}
+}

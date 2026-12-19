@@ -21,7 +21,7 @@ import {
   type AnalysisEstimate,
   type AnalysisKind,
 } from '@/lib/editing/api/media-analysis';
-import { useT } from '@/i18n';
+import { useT, type T } from '@/i18n';
 import { useCapability, useCapabilityState } from '@/lib/editing/local/context';
 import { fetchTranscriptionStatus, grantTranscriptionConsent, revokeTranscriptionConsent, type TranscriptionStatus } from '@/lib/editing/local/transcription';
 import { TranscriptionConsentDialog } from './TranscriptionConsentDialog';
@@ -47,15 +47,13 @@ export interface AnalysePanelProps {
 /** A kind's state in the activity vocabulary; `none` has no job and shows no badge. */
 const KIND_ACTIVITY_STATE: Record<string, ActivityJobState | undefined> = { queued: 'waiting', running: 'running', ready: 'done', failed: 'failed' };
 
-/** What the transcript will cost, in plain words, from the estimate. */
-export function describeEstimate(estimate: AnalysisEstimate): string {
+export function describeEstimate(t: T, estimate: AnalysisEstimate): string {
   if (estimate.unavailableReason) return estimate.unavailableReason;
-  if (!estimate.billingEnabled) return 'The transcript is free on this account.';
-  if (estimate.cached) return 'This file was already transcribed, so it costs nothing.';
+  if (!estimate.billingEnabled) return t('estimateFree');
+  if (estimate.cached) return t('estimateCached');
   const credits = estimate.credits ?? 0;
-  const seconds = estimate.seconds === null ? '' : ` for ${Math.round(estimate.seconds)} s of audio`;
-  const balance = estimate.balanceCredits === null ? '' : ` You have ${estimate.balanceCredits} credits.`;
-  return `The transcript costs about ${credits} credit${credits === 1 ? '' : 's'}${seconds}.${balance}`;
+  const cost = estimate.seconds === null ? t('estimateCost', { credits }) : t('estimateCostSeconds', { credits, seconds: Math.round(estimate.seconds) });
+  return estimate.balanceCredits === null ? cost : `${cost} ${t('estimateBalance', { balance: estimate.balanceCredits })}`;
 }
 
 interface TranscriptionConsent {
@@ -235,7 +233,7 @@ function FileRow({ projectId, fileId, name, readOnly, touch, focused, setConsent
         {estimate && (
           <Alert color={canConfirm ? 'blue' : 'orange'} p="xs" data-testid={`analyse-estimate-${fileId}`}>
             <Stack gap={6}>
-              <Text size="xs">{describeEstimate(estimate)}</Text>
+              <Text size="xs">{describeEstimate(t, estimate)}</Text>
               {!estimate.affordable && estimate.unavailableReason === null && <Text size="xs">{t('thatIsMoreThan')}</Text>}
               <Group gap="xs">
                 <Button size={size} fz="xs" style={style} disabled={!canConfirm || busy} loading={busy} onClick={() => void start(['transcript'])} data-testid={`analyse-transcribe-confirm-${fileId}`}>

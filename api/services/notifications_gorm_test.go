@@ -33,6 +33,29 @@ func connectTestDB(t *testing.T) {
 	}
 }
 
+// preferencesTestUserID returns a user id the preferences table accepts. On a database that has the
+// EF-owned schema the table references application_users, so a random id violates the foreign key:
+// the test then borrows an existing user that has no preferences row yet and deletes the row it
+// creates. On a database without that table it uses a random id.
+func preferencesTestUserID(t *testing.T) uuid.UUID {
+	t.Helper()
+	var hasUsers bool
+	if err := database.DB.Raw("SELECT to_regclass('application_users') IS NOT NULL").Scan(&hasUsers).Error; err != nil || !hasUsers {
+		return uuid.New()
+	}
+	var raw string
+	err := database.DB.Raw(`SELECT u.id::text FROM application_users u
+		WHERE NOT EXISTS (SELECT 1 FROM user_notification_preferences p WHERE p.user_id = u.id) LIMIT 1`).Scan(&raw).Error
+	id, perr := uuid.Parse(raw)
+	if err != nil || perr != nil {
+		t.Skipf("the database has application_users but no user without a preferences row to borrow: %v", err)
+	}
+	t.Cleanup(func() {
+		database.DB.Exec("DELETE FROM user_notification_preferences WHERE user_id = ?", id)
+	})
+	return id
+}
+
 // TestGormNotificationStore_SavePreferencesUpserts is the regression test for the
 // old FirstOrCreate behaviour, where a second save was a no-op because
 // FirstOrCreate never applied the Assign map on the found-row path. It proves a
@@ -42,7 +65,7 @@ func TestGormNotificationStore_SavePreferencesUpserts(t *testing.T) {
 	connectTestDB(t)
 	ctx := context.Background()
 	store := GormNotificationStore{}
-	userID := uuid.New()
+	userID := preferencesTestUserID(t)
 
 	// First save: all on.
 	first := NotificationPreferences{JobSucceeded: true, JobFailed: true, FileCreated: true, GraphicsEdited: true}

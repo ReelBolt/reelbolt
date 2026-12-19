@@ -9,7 +9,7 @@ import type { EditTimelineRenderSummary } from '@/lib/editing/sync/api';
 import { formatBytes, timeAgo } from '@/lib/files/model';
 import { shareModeOf, type ShareMode } from './deliver-phone';
 import { formatLength, formatNameMsg, renderStatusLineMsg } from './deliver-model';
-import { useT } from '@/i18n';
+import { useFormat, useT } from '@/i18n';
 import { PostTextButton } from '@/components/outputs/PostTextDialog';
 import { PublishButton } from '@/components/publishing/PublishDialog';
 import { CheckedAudio, CheckedVideo } from '@/components/outputs/CheckedVideo';
@@ -52,6 +52,8 @@ export const filesPath = (projectId: string, fileId: string): string => `/projec
  */
 export function FilmCard({ projectId, render, revision, playUrl, downloadUrl, onDelete, onCopyLink, share = false, readOnly = false }: FilmCardProps) {
   const t = useT('editor.deliver.filmCard');
+  const tr = useT();
+  const fm = useFormat();
   const guardDownload = useDownloadGuard();
   const [sharing, setSharing] = useState(false);
   const fileName = render.outputFileName;
@@ -89,7 +91,7 @@ export function FilmCard({ projectId, render, revision, playUrl, downloadUrl, on
     formatLength(render.durationSec),
     render.sizeBytes ? formatBytes(render.sizeBytes) : null,
     ((name) => (typeof name === 'string' ? name : t.msg(name)))(formatNameMsg(render.preset)),
-    timeAgo(render.completedAt ?? render.createdAt ?? render.startedAt),
+    timeAgo(render.completedAt ?? render.createdAt ?? render.startedAt, undefined, tr, fm.locale),
   ].filter((x): x is string => x !== null);
 
   const confirmDelete = async () => {

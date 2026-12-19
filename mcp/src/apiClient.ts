@@ -194,7 +194,8 @@ export function createApiClient(options: ApiClientOptions): ReelBoltApiClient {
     listing?: string,
     signal?: AbortSignal,
     client?: McpClientIdentity
-  ): Promise<{ status: number; statusText: string; ok: boolean; text: () => Promise<string> }> {
+  ): Promise<{ status: number; statusText: string; ok: boolean; url: string; text: () => Promise<string> }> {
+    const url = `${base}${path}`;
     const headers: Record<string, string> = { Accept: "application/json" };
     // A JSON body MUST declare its own media type. Without this, fetch falls back to
     // `Content-Type: text/plain;charset=UTF-8`, and the API's [ApiController] + [FromBody]
@@ -231,38 +232,38 @@ export function createApiClient(options: ApiClientOptions): ReelBoltApiClient {
     if (nameHeader) headers[MCP_CLIENT_NAME_HEADER] = nameHeader;
     let res: Response;
     try {
-      res = await doFetch(`${base}${path}`, {
+      res = await doFetch(url, {
         method,
         headers,
         body: body !== undefined ? JSON.stringify(body) : undefined,
         ...(signal ? { signal } : {}),
       });
     } catch (err) {
-      // Unreachable API (DNS, connection refused, timeout, ...).
-      const msg = err instanceof Error ? err.message : String(err);
-      throw new ReelBoltApiError(`Inference API unreachable at ${base}${path}: ${msg}`);
+      const detail = err instanceof Error ? err.message : String(err);
+      console.error(`Inference API unreachable: ${url}`, detail);
+      throw new ReelBoltApiError("Inference API unreachable");
     }
     const status = res.status;
     const statusText = res.statusText ?? "";
-    return { status, statusText, ok: res.ok, text: () => res.text() };
+    return { status, statusText, ok: res.ok, url, text: () => res.text() };
   }
 
   async function readBody(
-    res: { status: number; statusText: string; ok: boolean; text: () => Promise<string> }
+    res: { status: number; statusText: string; ok: boolean; url: string; text: () => Promise<string> }
   ): Promise<Record<string, unknown>> {
     if (!res.ok) {
-      // Non-2xx: transport-level failure (401/403, 404 unknown tool, 5xx).
-      // Read a short snippet (e.g. the 404 body carries the tool name) to make the
-      // JSON-RPC error actionable, but never trust it.
-      let snippet = "";
+      let detail = "";
       try {
-        const raw = await res.text();
-        snippet = raw.slice(0, 200);
+        detail = (await res.text()).slice(0, 200);
       } catch {
-        // body not readable; ignore
+        detail = "";
+      }
+      if (res.status >= 500) {
+        console.error(`Inference API returned ${res.status} ${res.statusText} for ${res.url}`, detail);
+        throw new ReelBoltApiError(`Inference API returned ${res.status} ${res.statusText}`, res.status);
       }
       throw new ReelBoltApiError(
-        `Inference API returned ${res.status} ${res.statusText}${snippet ? `: ${snippet}` : ""}`,
+        `Inference API returned ${res.status} ${res.statusText}${detail ? `: ${detail}` : ""}`,
         res.status
       );
     }

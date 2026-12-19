@@ -13,7 +13,7 @@ import (
 // a ui.MenuItem into a Wails MenuItem and a click into ui.App.Do. A tray whose
 // contents were decided here could disagree with the window, and that is the
 // one thing this design exists to prevent.
-func buildTray(app *application.App, shell *ui.Shell, uiApp *ui.App, showWindow func(), editor *editorHost, openFolder func()) func() {
+func buildTray(app *application.App, shell *ui.Shell, uiApp *ui.App, showWindow func(), editor *editorHost, openFolder func(), logf func(format string, args ...any)) func() {
 	tray := app.SystemTray.New()
 
 	// 24 px is the size docs/brand.md names for a tray; Wails scales it.
@@ -42,9 +42,7 @@ func buildTray(app *application.App, shell *ui.Shell, uiApp *ui.App, showWindow 
 			entry.OnClick(func(*application.Context) {
 				res, err := uiApp.Do(action, "")
 				if err != nil {
-					// The tray has nowhere to show a sentence, so the window
-					// does. A refusal a user cannot read is a refusal they
-					// will repeat.
+					logf("tray: %s: %v", action, err)
 					showWindow()
 				}
 				_ = res
@@ -58,6 +56,7 @@ func buildTray(app *application.App, shell *ui.Shell, uiApp *ui.App, showWindow 
 			case ui.ActionOpenEditor:
 				entry.OnClick(func(*application.Context) {
 					if _, err := uiApp.Do(ui.ActionOpenEditor, ""); err != nil {
+						logf("tray: %s: %v", ui.ActionOpenEditor, err)
 						showWindow()
 					}
 				})

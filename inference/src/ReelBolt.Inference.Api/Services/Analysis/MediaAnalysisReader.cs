@@ -18,7 +18,7 @@ namespace ReelBolt.Inference.Api.Services.Analysis;
 /// here genuinely means the detector found nothing), working or failed. Pages are
 /// bounded by rows and characters. No answer carries a storage key. Scenes are not modelled and are not a kind.
 /// </summary>
-public sealed class MediaAnalysisReader
+public sealed partial class MediaAnalysisReader
 {
     private static readonly JsonSerializerOptions Json = MediaAnalysisJson.Options;
 
@@ -34,6 +34,8 @@ public sealed class MediaAnalysisReader
     public async Task<MediaAnalysisAnswer> GetMediaAnalysisAsync(
         Guid projectId, MediaAnalysisQuery query, CancellationToken ct = default)
     {
+        if (await ReadScreeningAsync(projectId, query, ct) is { } screened)
+            return screened;
         if (!MediaAnalysisKindNames.TryParse(query.Kind, out MediaAnalysisKind kind))
             return Refused(query, $"'{query.Kind}' is not an analysis kind. Use one of: {string.Join(", ", MediaAnalysisKindNames.All)}.");
         if (!AnalysisReaderBounds.TryWindow(query.FromSec, query.ToSec, out double from, out double to, out string? windowRefusal))

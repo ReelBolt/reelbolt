@@ -136,6 +136,11 @@ internal static partial class MediaRoutes
             return failure;
         }
 
+        if (services.Reader.ScreeningRefusalFor(kind) is { } screening)
+        {
+            return AnalysisRequests.Refuse(screening);
+        }
+
         if (AnalysisRequests.EditorKind(kind) is not { } known)
         {
             return InvalidRequest(AnalysisRequests.UnknownKindMessage(kind));

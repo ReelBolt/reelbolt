@@ -24,6 +24,8 @@ import {
 import { AiConsentDialog } from './AiConsentDialog';
 
 const POLL_MS = 1500;
+const POLL_RETRY_MS = 500;
+const POLL_ATTEMPTS = 3;
 const RESOLUTIONS = ['720p', '1080p'] as const;
 const ASPECT_RATIOS = ['16:9', '9:16', '1:1'] as const;
 const IMAGE_ASPECT_RATIOS = ['1:1', '16:9', '9:16', '4:3', '3:4'] as const;
@@ -38,6 +40,8 @@ export interface AiGenerateDialogProps {
   opened: boolean;
   onClose: () => void;
   onCreated: () => void;
+  revealToken?: number;
+  onBackground?: (background: boolean) => void;
 }
 
 export function AiGenerateDialog(props: AiGenerateDialogProps) {
@@ -115,7 +119,7 @@ function jobErrorText(t: T, code: string | null | undefined): string {
   }
 }
 
-function OpenDialog({ projectId, capability, imageMode = 'generate', sourceFileId, onClose, onCreated }: AiGenerateDialogProps) {
+function OpenDialog({ projectId, capability, imageMode = 'generate', sourceFileId, onClose, onCreated, revealToken = 0, onBackground }: AiGenerateDialogProps) {
   const t = useT('editorLocal.ai');
   const f = useFormat();
   const [status, setStatus] = useState<AiStatus | null>(null);
@@ -135,6 +139,25 @@ function OpenDialog({ projectId, capability, imageMode = 'generate', sourceFileI
   const [consentBusy, setConsentBusy] = useState(false);
   const [consentError, setConsentError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
+  const revealKey = `${revealToken}:${sourceFileId ?? ''}`;
+  const [hiddenKey, setHiddenKey] = useState<string | null>(null);
+  const hidden = hiddenKey === revealKey;
+  const hiddenRef = useRef(false);
+  const backgroundRef = useRef(onBackground);
+  useEffect(() => {
+    backgroundRef.current = onBackground;
+  }, [onBackground]);
+  useEffect(() => {
+    backgroundRef.current?.(hidden);
+    return () => backgroundRef.current?.(false);
+  }, [hidden]);
+  useEffect(() => {
+    hiddenRef.current = hidden;
+  }, [hidden]);
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  }, [onClose]);
   const createdRef = useRef(onCreated);
   const createdPendingRef = useRef(false);
   const grantedRef = useRef(false);
@@ -156,7 +179,15 @@ function OpenDialog({ projectId, capability, imageMode = 'generate', sourceFileI
       const active = activeJobRef.current;
       if (active !== null) {
         activeJobRef.current = null;
-        void cancelAiJob(projectRef.current, active).catch(() => undefined);
+        const project = projectRef.current;
+        const created = createdRef.current;
+        fetchAiJob(project, active).then(
+          (job) => {
+            if (job.state === 'succeeded') created();
+            else if (!AI_JOB_TERMINAL.includes(job.state)) void cancelAiJob(project, active).catch(() => undefined);
+          },
+          () => void cancelAiJob(project, active).catch(() => undefined),
+        );
       }
     };
   }, []);
@@ -184,26 +215,44 @@ function OpenDialog({ projectId, capability, imageMode = 'generate', sourceFileI
     let timer: ReturnType<typeof setTimeout> | null = null;
     const settle = (job: AiJob) => {
       activeJobRef.current = null;
+      if (job.state === 'succeeded' && hiddenRef.current) {
+        createdRef.current();
+        closeRef.current();
+        return;
+      }
+      hiddenRef.current = false;
+      setHiddenKey(null);
       if (job.state === 'succeeded') {
         createdPendingRef.current = true;
         setDoneNote(job.messageCode === 'ai_result_format_unrecognised' ? t('jobNote.ai_result_format_unrecognised') : (job.message ?? null));
         setPhase('succeeded');
       } else {
-        setMessage(refusalText(t, job.errorCode, job.message ?? (job.state === 'cancelled' ? t('cancelled') : jobErrorText(t, job.errorCode))));
+        setMessage(refusalText(t, job.errorCode, isAiRefusalCode(job.errorCode) ? (job.message ?? '') : job.state === 'cancelled' ? t('cancelled') : jobErrorText(t, job.errorCode)));
         setPhase('failed');
       }
+    };
+    let failures = 0;
+    const giveUp = (error: unknown) => {
+      activeJobRef.current = null;
+      void cancelAiJob(projectId, jobId).catch(() => undefined);
+      hiddenRef.current = false;
+      setHiddenKey(null);
+      setMessage(failure(error));
+      setPhase('failed');
     };
     const poll = () => {
       fetchAiJob(projectId, jobId).then(
         (job) => {
           if (cancelled) return;
+          failures = 0;
           if (AI_JOB_TERMINAL.includes(job.state)) settle(job);
           else timer = setTimeout(poll, POLL_MS);
         },
         (error: unknown) => {
           if (cancelled) return;
-          setMessage(failure(error));
-          setPhase('failed');
+          failures += 1;
+          if (failures >= POLL_ATTEMPTS) giveUp(error);
+          else timer = setTimeout(poll, POLL_RETRY_MS * 2 ** (failures - 1));
         },
       );
     };
@@ -353,6 +402,11 @@ function OpenDialog({ projectId, capability, imageMode = 'generate', sourceFileI
   };
 
   const close = () => {
+    if (phase === 'running' && jobId !== null) {
+      hiddenRef.current = true;
+      setHiddenKey(revealKey);
+      return;
+    }
     closedRef.current = true;
     activeJobRef.current = null;
     if (phase === 'running' && jobId !== null) void cancelAiJob(projectId, jobId).catch(() => undefined);
@@ -372,11 +426,11 @@ function OpenDialog({ projectId, capability, imageMode = 'generate', sourceFileI
 
   return (
     <>
-      <Modal opened onClose={close} title={dialogTitle} centered trapFocus returnFocus data-testid={`ai-dialog-${capability}`}>
+      <Modal opened={!hidden} onClose={close} title={dialogTitle} centered trapFocus returnFocus data-testid={`ai-dialog-${capability}`}>
         <Stack gap="sm">
           {status !== null && !status.available && (
             <Alert color="yellow" data-testid="ai-unavailable">
-              {status.reason ?? t('refusal.ai_not_configured')}
+              {status.mode === 'off' ? t('turnedOff') : t('refusal.ai_not_configured')}
             </Alert>
           )}
           {usable && (
@@ -506,7 +560,7 @@ function OpenDialog({ projectId, capability, imageMode = 'generate', sourceFileI
               </Button>
             )}
             <Button variant="default" mih={44} onClick={close} data-testid="ai-close">
-              {phase === 'succeeded' ? t('close') : t('notNow')}
+              {phase === 'succeeded' ? t('close') : phase === 'running' ? t('hide') : t('notNow')}
             </Button>
             {(phase === 'form' || phase === 'estimating') && (
               <Button mih={44} disabled={!usable || !hasInput || noResolutions || noAspectRatios || (editsPicture && !pictureConfirmed)} loading={phase === 'estimating'} onClick={onEstimate} data-testid="ai-estimate-button">

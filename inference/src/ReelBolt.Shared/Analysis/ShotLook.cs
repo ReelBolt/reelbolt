@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ReelBolt.Shared.Editing.Proposals;
 using ReelBolt.Shared.Workflows;
 
@@ -82,8 +83,25 @@ public static class SrtLines
     }
 }
 
-/// <summary>What a vision model said one shot shows, in words. Untrusted text: readers sanitize it before it reaches a prompt.</summary>
-public sealed record AnalysisShotCaption(double StartSec, double EndSec, string Summary, IReadOnlyList<string> Subjects, string Mood);
+/// <summary>
+/// What a vision model said one shot shows, in words. Untrusted text: readers sanitize it before it reaches a prompt. The
+/// fields beside <see cref="Summary"/>/<see cref="Subjects"/>/<see cref="Mood"/> are the rest of the captioner's answer,
+/// stored only while the screening switch is on; each is null (and left out of the stored JSON) on a row written with the
+/// switch off, so an off row is byte-identical to one written before they existed.
+/// </summary>
+public sealed record AnalysisShotCaption(
+    double StartSec, double EndSec, string Summary, IReadOnlyList<string> Subjects, string Mood,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Action = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Setting = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ShotScale = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CameraAngle = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? OnScreenText = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Tags = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TimeOfDay = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Lighting = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VisualStyle = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Framing = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? TechnicalIssues = null);
 
 /// <summary>The stored <c>shot_captions</c> result (metered kind).</summary>
 public sealed record AnalysisShotCaptionsResult(IReadOnlyList<AnalysisShotCaption> Shots, bool Truncated);

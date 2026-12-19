@@ -125,14 +125,12 @@ func TestEnvKeyIsHiddenFromAConfiguredHostedTarget(t *testing.T) {
 	if got := run(env, "target", "add", "lab", "--kind", "hosted", "--server", server.URL); got.code != 0 {
 		t.Fatalf("%d %s", got.code, got.stderr)
 	}
-	run(env, "--target", "lab", "projects", "list")
-	if len(server.requests) == 0 {
-		t.Fatal("the verb never reached the server")
+	hidden := run(env, "--target", "lab", "projects", "list")
+	if hidden.code != exitcode.Auth || !strings.Contains(hidden.stderr, "not_signed_in") {
+		t.Fatalf("the env key must be hidden from a configured target: %d %q", hidden.code, hidden.stderr)
 	}
-	for _, request := range server.requests {
-		if strings.Contains(request.header.Get("Authorization"), "rbk_secretvalue") {
-			t.Fatal("the env key reached a configured server")
-		}
+	if len(server.requests) != 0 {
+		t.Fatalf("a request reached the configured server without a credential: %+v", server.requests)
 	}
 	server.requests = nil
 	env["REELBOLT_URL"] = server.URL

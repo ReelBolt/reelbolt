@@ -16,7 +16,7 @@ This folder is the single source of truth for ReelBolt's documentation. It is us
 |------|----------|-----------------------|---------------------------|
 | `user-guide/**` | People using ReelBolt — plain language, no internals | `/docs/` | Yes (preferred) |
 | `*.md` (this folder) | Developers and operators — architecture, design decisions, configuration | No — repository only | Yes, as internal background (no public link) |
-| `archive/` | Historical implementation notes kept for context; may be out of date | No | No |
+| `archive/` | Historical implementation notes kept for context; may be out of date. `archive/claude-md/` holds the detail moved out of `CLAUDE.md` (index in its `README.md`), kept verbatim | No | No |
 | `design/`, `marketing/`, `screenshots/`, `research/` | Internal working material (reviews, research, QA notes) | No | No |
 | `legal/drafts/` | Proposed legal text and DPIA drafts, not in force, each marked NEEDS COUNSEL (today: avatars) | No | No |
 
@@ -107,3 +107,5 @@ Data Processing Agreement: `dpa.md` covers the GDPR Article 28 agreement publish
 - **MCP directory listings:** `mcp-directories.md` is internal and unpublished — per-directory submission rules, the tools each listing serves, and prepared submission material (nothing submitted).
 
 The editor's local build (static export for the local app, capability gates) is described in [`editor.md`](editor.md#local-build-of-the-editor).
+
+The screening analysis kinds (what an agent that cannot watch a video can read about it, and their one switch) are described in [`analysis-engine.md`](analysis-engine.md).

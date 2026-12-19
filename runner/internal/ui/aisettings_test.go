@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -141,6 +142,21 @@ func TestSaveAISettingsRefusesBadValuesWithNamedSentences(t *testing.T) {
 		if res.OK || !strings.Contains(res.Message, c.want) {
 			t.Fatalf("%s: got %+v", c.name, res)
 		}
+	}
+}
+
+func TestSpendCapErrorNamesTheLimitFromTheConstant(t *testing.T) {
+	app, _ := aiSettingsApp(t, false, nil)
+	res := app.SaveAISettings(AISettingsPatch{Capability: "voice", Mode: "cloud", CapUSD: -1})
+	if res.OK {
+		t.Fatalf("a negative cap must be refused, got %+v", res)
+	}
+	limit := strconv.Itoa(int(config.MaxAICapUSD))
+	if !strings.Contains(res.Message, "and "+limit+".") {
+		t.Fatalf("message must range to the %s dollar limit: %q", limit, res.Message)
+	}
+	if strings.Contains(res.Message, "10000") {
+		t.Fatalf("message still names the stale 10000 limit: %q", res.Message)
 	}
 }
 

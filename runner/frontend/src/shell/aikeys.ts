@@ -60,3 +60,20 @@ export async function performAIKeysAction(
     return { result: null, error: err instanceof Error ? err.message : String(err), clearKey: false };
   }
 }
+
+export function applyAIKeysAction(
+  prev: AIKeysForm,
+  doc: AIKeysDoc,
+  action: AIKeysAction,
+  ok: boolean,
+  clearKey: boolean,
+): AIKeysForm {
+  if (!ok || action === "test") {
+    return prev;
+  }
+  const apiKey = clearKey ? "" : prev.apiKey;
+  if (action === "save") {
+    return { endpoint: doc.endpoint, model: doc.model, apiKey };
+  }
+  return { ...prev, apiKey };
+}

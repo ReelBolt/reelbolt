@@ -24,8 +24,10 @@ done
 cat > "$ROOT/listing.json" <<LISTING
 [
   {"tag_name": "runner-v0.3.0", "prerelease": true},
-  {"tag_name": "cli/v${VERSION}", "prerelease": true},
-  {"tag_name": "cli/v9.9.8", "prerelease": true}
+  {"tag_name": "cli/v9.9.8", "prerelease": false},
+  {"tag_name": "cli/v10.0.0-rc.1", "prerelease": true},
+  {"tag_name": "cli/v9.9.7", "prerelease": false},
+  {"tag_name": "cli/v${VERSION}", "prerelease": false}
 ]
 LISTING
 printf '[{"tag_name": "runner-v0.3.0"}]' > "$ROOT/listing-nocli.json"

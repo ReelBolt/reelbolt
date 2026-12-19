@@ -171,11 +171,8 @@ func announceLogin(options LoopbackOptions, target string) error {
 		return nil
 	}
 	if options.Open != nil {
-		if err := options.Open(target); err == nil {
-			fmt.Fprintln(options.Out, "Waiting for the browser to approve the sign-in. If no browser opened, rerun with --no-browser or --device.")
-			return nil
-		}
+		_ = options.Open(target)
 	}
-	fmt.Fprintf(options.Out, "No browser could be opened. Open this address to approve the sign-in:\n\n%s\n", target)
+	fmt.Fprintf(options.Out, "Open this address in a browser to approve the sign-in:\n\n%s\n\nIf no browser opened, rerun with --no-browser or --device.\n", target)
 	return nil
 }

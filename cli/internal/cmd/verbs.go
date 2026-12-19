@@ -81,10 +81,47 @@ func (s *apiSession) send(ctx context.Context, name string, options callOptions)
 	if err != nil {
 		return nil, err
 	}
+	if response.Status == http.StatusUnauthorized {
+		return s.retryAfterRefresh(ctx, request, response)
+	}
 	if failure := response.Err(); failure != nil {
 		return nil, failure
 	}
 	return response, nil
+}
+
+func (s *apiSession) retryAfterRefresh(ctx context.Context, request httpx.Request, denied *httpx.Response) (*httpx.Response, error) {
+	token, refreshed, err := s.app.refreshedToken(ctx, s.cfg)
+	switch {
+	case err != nil && exitcode.CodeOf(err) == "not_signed_in":
+		return deniedResponse(denied)
+	case err != nil:
+		return nil, err
+	case !refreshed:
+		return deniedResponse(denied)
+	}
+	client, err := s.app.clientWith(s.cfg, token)
+	if err != nil {
+		return nil, err
+	}
+	response, err := client.Do(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	if response.Status == http.StatusUnauthorized {
+		return nil, loginRequiredFailure()
+	}
+	if failure := response.Err(); failure != nil {
+		return nil, failure
+	}
+	return response, nil
+}
+
+func deniedResponse(denied *httpx.Response) (*httpx.Response, error) {
+	if failure := denied.Err(); failure != nil {
+		return nil, failure
+	}
+	return nil, loginRequiredFailure()
 }
 
 func asCallOptions(options verbs.CallOptions) callOptions {

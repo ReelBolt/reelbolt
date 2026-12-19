@@ -50,7 +50,7 @@ export function Settings({ view, bridge, act, busy, onSaved }: Props) {
         <a href="#storage">Storage</a>
         <a href="#local-model">Local model</a>
         <a href="#ai-keys">AI keys</a>
-        <a href="#ai-settings">Voice and video</a>
+        <a href="#ai-settings">AI providers</a>
         <a href="#general">Startup and updates</a>
         <a href="#privacy">Privacy</a>
       </nav>

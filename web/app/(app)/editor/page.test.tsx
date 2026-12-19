@@ -69,6 +69,13 @@ describe('Editor hub', () => {
     expect(screen.getByRole('heading', { name: 'Editor' })).toBeTruthy();
   });
 
+  it('makes the page title the single h1', () => {
+    renderPage();
+    const h1s = screen.getAllByRole('heading', { level: 1 });
+    expect(h1s).toHaveLength(1);
+    expect(h1s[0].textContent).toContain('Editor');
+  });
+
   it('labels the editor an early preview beside its title, never "beta"', async () => {
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Early preview' }));

@@ -52,7 +52,7 @@ func TestImageBodyOverFourMiBIsRefusedWithNamedError(t *testing.T) {
 
 	resp, body := call(t, b, http.MethodPost, imageStartPath, strings.Repeat("a", deviceapi.MaxBodyBytes+1), nil)
 
-	if resp.StatusCode != http.StatusRequestEntityTooLarge || !strings.Contains(string(body), "too_large") || f.count() != 0 {
+	if resp.StatusCode != http.StatusRequestEntityTooLarge || !strings.Contains(body, "too_large") || f.count() != 0 {
 		t.Fatalf("got %d %s, forwarded %d calls", resp.StatusCode, body, f.count())
 	}
 }

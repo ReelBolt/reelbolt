@@ -71,6 +71,16 @@ export const AI_KIND_LABELS: Record<string, string> = {
 
 export const AI_KINDS_WITH_ENDPOINT = ["openai-compatible", "comfyui"];
 
+export const CAPABILITY_LABELS: Record<AICapability, string> = {
+  voice: "Voice-over",
+  video: "Video generation",
+  image: "Image generation",
+};
+
+export function cardText(capability: AICapability, message: string): string {
+  return CAPABILITY_LABELS[capability] + ": " + message;
+}
+
 export type AISettingsAction = "save" | "test" | "remove";
 
 export interface AISettingsForm {
@@ -93,9 +103,63 @@ export function formFromDoc(doc: AICapabilityDoc): AISettingsForm {
   };
 }
 
-export function parseCapUsd(raw: string): number {
-  const n = Number(raw.trim());
-  return raw.trim() === "" || !Number.isFinite(n) ? 0 : n;
+export const CAP_READABLE_ERROR = "That spend cap isn't a dollar amount. Use a number like 2.50, or leave it empty for no limit.";
+
+const CAP_PATTERN = /^\d+(\.\d{0,2})?$/;
+
+export type CapUsdParse = { ok: true; value: number } | { ok: false };
+
+export function parseCapUsd(raw: string): CapUsdParse {
+  const s = raw.trim();
+  if (s === "") {
+    return { ok: true, value: 0 };
+  }
+  const normalized = s.replace(",", ".");
+  if (!CAP_PATTERN.test(normalized)) {
+    return { ok: false };
+  }
+  const n = Number(normalized);
+  if (!Number.isFinite(n) || n < 0 || (n > 0 && Math.round(n * 100) / 100 === 0)) {
+    return { ok: false };
+  }
+  return { ok: true, value: Math.round(n * 100) / 100 };
+}
+
+export function withKind(form: AISettingsForm, kind: string): AISettingsForm {
+  const endpoint = AI_KINDS_WITH_ENDPOINT.includes(kind) ? form.endpoint : "";
+  return { ...form, kind, endpoint };
+}
+
+export function isFormDirty(form: AISettingsForm, doc: AICapabilityDoc): boolean {
+  const fresh = formFromDoc(doc);
+  if (form.mode !== fresh.mode) return true;
+  if (form.kind !== fresh.kind) return true;
+  if (form.endpoint !== fresh.endpoint) return true;
+  if (form.model !== fresh.model) return true;
+  const cap = parseCapUsd(form.capUsd);
+  if (!cap.ok) return true;
+  return cap.value !== doc.capUsd;
+}
+
+export function adoptAllForms(doc: AISettingsDoc): Record<AICapability, AISettingsForm> {
+  return {
+    voice: formFromDoc(doc.voice),
+    video: formFromDoc(doc.video),
+    image: formFromDoc(doc.image),
+  };
+}
+
+export function applyActionResult(
+  prev: Record<AICapability, AISettingsForm>,
+  doc: AISettingsDoc,
+  capability: AICapability,
+  action: AISettingsAction,
+  ok: boolean,
+): Record<AICapability, AISettingsForm> {
+  if (!ok || action === "test") {
+    return prev;
+  }
+  return { ...prev, [capability]: formFromDoc(doc[capability]) };
 }
 
 interface AISettingsCalls {
@@ -116,9 +180,13 @@ export async function performAISettingsAction(
   try {
     let result: AISettingsResult;
     if (action === "save") {
+      const cap = parseCapUsd(form.capUsd);
+      if (!cap.ok) {
+        return { result: null, error: CAP_READABLE_ERROR, clearKey: false };
+      }
       result = await calls.aiSettingsSave({
         capability, mode: form.mode, kind: form.kind, endpoint: form.endpoint, model: form.model,
-        capUsd: parseCapUsd(form.capUsd), apiKey: form.apiKey || undefined,
+        capUsd: cap.value, apiKey: form.apiKey || undefined,
       });
     } else if (action === "test") {
       result = await calls.aiSettingsTest(capability);

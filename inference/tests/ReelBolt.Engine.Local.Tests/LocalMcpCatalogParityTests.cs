@@ -34,8 +34,11 @@ public sealed class LocalMcpCatalogParityTests
                 var tool = local.Single(t => t.ProtocolTool.Name == name).ProtocolTool;
                 AssistantToolAnnotation annotation = McpTimelineCatalog.Annotation(name)!;
 
+                string expectedDescription = LocalTimelineToolCatalog.RefusedLocally(name)
+                    ? declaration.Description + " " + LocalTimelineToolCatalog.LocalUnavailableNote
+                    : declaration.Description;
                 tool.Title.Should().Be(annotation.Title);
-                tool.Description.Should().Be(declaration.Description);
+                tool.Description.Should().Be(expectedDescription);
                 tool.Annotations!.ReadOnlyHint.Should().Be(annotation.ReadOnlyHint);
                 tool.Annotations.DestructiveHint.Should().Be(annotation.DestructiveHint);
                 tool.Annotations.IdempotentHint.Should().Be(annotation.IdempotentHint);
@@ -64,12 +67,18 @@ public sealed class LocalMcpCatalogParityTests
 
             foreach (string name in LocalTimelineToolCatalog.HostedOnly)
             {
+                service.Tools.Single(tool => tool.ProtocolTool.Name == name).ProtocolTool.Description
+                    .Should().Contain("Not available in the local editor");
+
                 string text = await service.InvokeAsync(name, null, CancellationToken.None);
                 JsonObject answer = JsonNode.Parse(text)!.AsObject();
                 answer["ok"]!.GetValue<bool>().Should().BeFalse();
                 answer["error"]!.GetValue<string>().Should().Be(LocalTimelineToolCatalog.NotAvailableLocally);
                 answer["tool"]!.GetValue<string>().Should().Be(name);
             }
+
+            service.Tools.Single(tool => tool.ProtocolTool.Name == TimelineToolNames.ApplySilenceTrim).ProtocolTool.Description
+                .Should().Contain("Not available in the local editor");
 
             JsonObject silence = JsonNode.Parse(await service.InvokeAsync(
                 TimelineToolNames.ApplySilenceTrim, null, CancellationToken.None))!.AsObject();

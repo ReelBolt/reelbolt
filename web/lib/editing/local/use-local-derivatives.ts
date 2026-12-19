@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useT } from '@/i18n';
 import { fetchLocalDerivativeStates, LocalDerivativeWatcher, requestLocalDerivatives, type LocalDerivativeSink } from './derivative-state';
 
 export interface LocalDerivativeTargets {
@@ -24,6 +25,7 @@ export interface LocalDerivatives {
  * waveform and filmstrip all come from the engine's own answer, and polling stops once every kind of a source is settled.
  */
 export function useLocalDerivatives(projectId: string | null | undefined, refs: readonly string[], targets: LocalDerivativeTargets): LocalDerivatives {
+  const t = useT();
   const [version, setVersion] = useState(0);
   const latest = useRef(targets);
   const watcherRef = useRef<LocalDerivativeWatcher | null>(null);
@@ -42,13 +44,13 @@ export function useLocalDerivatives(projectId: string | null | undefined, refs: 
       sidecarsReady: (ref) => latest.current.art?.refresh(ref),
       changed: () => setVersion((v) => v + 1),
     };
-    const watcher = new LocalDerivativeWatcher({ fetchStates: (ref) => fetchLocalDerivativeStates(projectId, ref), requestKinds: (ref) => requestLocalDerivatives(projectId, ref) }, sink);
+    const watcher = new LocalDerivativeWatcher({ fetchStates: (ref) => fetchLocalDerivativeStates(projectId, ref), requestKinds: (ref) => requestLocalDerivatives(projectId, ref) }, sink, undefined, t);
     watcherRef.current = watcher;
     return () => {
       watcher.stop();
       watcherRef.current = null;
     };
-  }, [projectId]);
+  }, [projectId, t]);
   useEffect(() => {
     watcherRef.current?.watch(key === '' ? [] : key.split('\n'));
   }, [projectId, key]);

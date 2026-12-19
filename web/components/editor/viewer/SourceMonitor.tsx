@@ -37,6 +37,7 @@ import { framesToTimecode } from '@/lib/editing/time';
 import { shuttle } from '@/lib/editing/transport';
 import type { SourceTransport } from '@/lib/editing/commands';
 import type { KeyAction } from '@/lib/editing/keymap';
+import { probeOutput } from '@/lib/outputs/output-check';
 import { useT } from '@/i18n';
 
 /** The step used when the source has no frame rate on record (a decoded-frame source): one frame at 30 fps. */
@@ -226,6 +227,7 @@ export function SourceMonitorPicture({ monitor }: { monitor: SourceMonitorContro
   const { attachVideo, videoUrl, originalUrl, effectiveSource, refreshPlayhead, handleLoadedMetadata } = monitor.playback;
   // A failed load is remembered with the URL it failed on, so another source (or the proxy arriving) tries again.
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [missingUrl, setMissingUrl] = useState<string | null>(null);
   // The source's picture takes the program frame's own rectangle, so switching never moves or resizes the picture box.
   const boxRef = useRef<HTMLDivElement>(null);
   const [rect, setRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
@@ -283,7 +285,7 @@ export function SourceMonitorPicture({ monitor }: { monitor: SourceMonitorContro
         </Text>
       ) : failedUrl === playable ? (
         <Text size="sm" c="dimmed" ta="center" maw={360} role="status" data-testid="source-monitor-unplayable">
-          {t('unplayable')}
+          {missingUrl === playable ? t('missing') : t('unplayable')}
         </Text>
       ) : (
         <video
@@ -301,7 +303,12 @@ export function SourceMonitorPicture({ monitor }: { monitor: SourceMonitorContro
             handleLoadedMetadata();
           }}
           onDurationChange={(event) => monitor.onDuration(event.currentTarget.duration)}
-          onError={() => setFailedUrl(playable)}
+          onError={() => {
+            setFailedUrl(playable);
+            void probeOutput(playable).then((result) => {
+              if (result.kind === 'missing') setMissingUrl(playable);
+            });
+          }}
           style={{ width: '100%', height: '100%', objectFit: 'contain', background: '#000' }}
         />
       );

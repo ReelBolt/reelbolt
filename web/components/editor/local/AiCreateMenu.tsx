@@ -22,6 +22,9 @@ export function AiCreateMenu(props: AiCreateMenuProps) {
 function LocalMenu({ projectId, readOnly, onCreated }: AiCreateMenuProps) {
   const t = useT('editorLocal.ai');
   const [open, setOpen] = useState<AiCapabilityKind | null>(null);
+  const [background, setBackground] = useState(false);
+  const [reveal, setReveal] = useState(0);
+  const choose = (kind: AiCapabilityKind) => (background ? setReveal((n) => n + 1) : setOpen(kind));
   const voice = useCapability(AI_CAPABILITY_FEATURE.voice);
   const video = useCapability(AI_CAPABILITY_FEATURE.video);
   const image = useCapability(AI_CAPABILITY_FEATURE.image);
@@ -39,19 +42,30 @@ function LocalMenu({ projectId, readOnly, onCreated }: AiCreateMenuProps) {
           </Button>
         </Menu.Target>
         <Menu.Dropdown data-testid="media-create-menu">
-          {entries.map(({ kind, label, answer }) => (
-            <Menu.Item key={kind} disabled={answer.status !== 'available'} onClick={() => setOpen(kind)} data-testid={`media-create-${kind}`}>
-              {label}
-              {answer.status === 'unavailable' && answer.reason && (
-                <Text size="xs" c="dimmed" data-testid={`media-create-${kind}-reason`}>
-                  {answer.reason}
-                </Text>
-              )}
-            </Menu.Item>
-          ))}
+          {entries.map(({ kind, label, answer }) => {
+            const note = answer.status === 'unavailable' ? answer.reason : answer.status === 'loading' ? t('checking') : undefined;
+            const noteId = `media-create-${kind}-note`;
+            return (
+              <React.Fragment key={kind}>
+                <Menu.Item disabled={answer.status !== 'available'} onClick={() => choose(kind)} aria-describedby={note ? noteId : undefined} data-testid={`media-create-${kind}`}>
+                  {label}
+                </Menu.Item>
+                {note && (
+                  <Text id={noteId} size="xs" c="dimmed" px="sm" pb={4} data-testid={`media-create-${kind}-reason`}>
+                    {note}
+                  </Text>
+                )}
+              </React.Fragment>
+            );
+          })}
         </Menu.Dropdown>
       </Menu>
-      {open && <AiGenerateDialog projectId={projectId} capability={open} opened onClose={() => setOpen(null)} onCreated={onCreated} />}
+      {background && (
+        <Text size="xs" c="dimmed" role="status" data-testid="media-create-background">
+          {t('runningInBackground')}
+        </Text>
+      )}
+      {open && <AiGenerateDialog projectId={projectId} capability={open} opened onClose={() => setOpen(null)} onCreated={onCreated} revealToken={reveal} onBackground={setBackground} />}
     </>
   );
 }

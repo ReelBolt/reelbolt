@@ -191,7 +191,7 @@ export function RevisionHistoryPanel({ projectId, timelineId, readOnly, onRestor
                       </Text>
                       <Text size="xs" c="dimmed" data-testid={`version-meta-${v.revision}`}>
                         {v.name ? `${t.msg(causeLabelMsg(v))} · ` : ''}
-                        {formatDate(v.createdAt)}
+                        {formatDate(v.createdAt, f.locale)}
                         {v.createdByName ? ` · ${v.actorKind === 'apiKey' ? `${t('apiKeyPrefix')} ` : ''}${v.createdByName}` : ''}
                       </Text>
                       <Text size="xs" c="dimmed" data-testid={`version-retention-${v.revision}`}>
@@ -235,7 +235,7 @@ export function RevisionHistoryPanel({ projectId, timelineId, readOnly, onRestor
       <Modal opened={confirming !== null} onClose={() => setConfirming(null)} title={t('restoreThisVersion')} radius="md" centered zIndex={EDITOR_MODAL_Z}>
         <Stack gap="md">
           <Text size="sm" data-testid="version-restore-text">
-            {t('restore2')} {confirming?.name ? `“${confirming.name}”` : t.msg(causeLabelMsg(confirming ?? { cause: 'auto' })).toLowerCase()} {t('from')} {confirming ? formatDate(confirming.createdAt) : ''}{t('yourCurrentStateIs')}
+            {t('restore2')} {confirming?.name ? `“${confirming.name}”` : t.msg(causeLabelMsg(confirming ?? { cause: 'auto' })).toLowerCase()} {t('from')} {confirming ? formatDate(confirming.createdAt, f.locale) : ''}{t('yourCurrentStateIs')}
           </Text>
           <Group justify="flex-end" gap="xs">
             <Button variant="default" style={TOUCH} onClick={() => setConfirming(null)} data-testid={`revision-restore-cancel-${confirming?.revision ?? 0}`}>
