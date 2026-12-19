@@ -89,7 +89,8 @@ public sealed partial class McpTimelineToolFactory(
     IWorkflowCostEstimator? costEstimator = null,
     TimeProvider? clock = null,
     IOutputLinkService? outputLinks = null,
-    ITimelineToolStore? toolStore = null)
+    ITimelineToolStore? toolStore = null,
+    Microsoft.Extensions.Options.IOptions<ReelBolt.Shared.Analysis.ScreeningOptions>? screening = null)
 {
     private readonly ITimelineToolStore _toolStore = toolStore ?? new EfTimelineToolStore(db, storage, logger, retention);
 
@@ -186,7 +187,7 @@ public sealed partial class McpTimelineToolFactory(
 
     /// <summary>The thirty timeline tools, bound to this call's user and page context.</summary>
     public IReadOnlyList<AIFunction> Create(AssistantToolContext context) =>
-        [.. McpTimelineCatalog.All.Select(name => (AIFunction)new McpTimelineFunction(Builder(name)(), name, context, this))];
+        [.. McpTimelineCatalog.All.Select(name => (AIFunction)new McpTimelineFunction(BuilderFor(name)(), name, context, this))];
 
     private const string StagedKey = TimelineStagedSet.StagedKey;
     private const string WritesKey = TimelineStagedSet.WritesKey;

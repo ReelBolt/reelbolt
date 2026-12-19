@@ -35,7 +35,7 @@ import { ViewingLutBadge } from './ViewingLutMenu';
 import { RenderRequiredBadge } from './RenderRequiredBadge';
 import { createRecentDrops } from '@/lib/editing/preview/recent-drops';
 import { ToolDockContext } from './tool-dock';
-import { previewText } from './preview-text';
+import { previewText, reducedLineSources } from './preview-text';
 import { REDUCED_QUALITY_ADAPTIVE } from '@/lib/editing/preview/live-session';
 import { GradeFilterDefs } from './GradeFilterDefs';
 import { ContextLossOverlay, DroppedFramesChip, LivePreviewAction, ReadinessChip, SimplePreviewLabel, ViewerReasonOverlay } from './ViewerStatus';
@@ -511,7 +511,8 @@ export function ProgramViewer(props: ProgramViewerProps) {
   const statusFor = proxyStatusFor ?? PENDING_STATUS;
   // Auto on a weak desktop starts live at quarter size: its sentence (the plan's) joins the session's own reduced-quality line.
   const adaptiveNote = kind === 'live' && reducedQuality === REDUCED_QUALITY_ADAPTIVE;
-  const reducedLine = kind === 'live' ? [adaptiveNote ? null : reducedQuality, !forceFallback ? simpleReason : null].filter((part): part is string => Boolean(part)).map((part) => previewText(part, t.msg)).join(' ') || null : null;
+  const reducedSources = kind === 'live' ? reducedLineSources(reducedQuality, adaptiveNote, simpleReason, forceFallback) : [];
+  const reducedLine = reducedSources.map((part) => previewText(part, t.msg)).join(' ') || null;
   const retryLive = () => setAttempt((n) => n + 1);
   // While the Source monitor shows, the program viewer's picture, tools and notes are inert; only the switch in `lead` stays live.
   const inertWhen = suspended ? { inert: true } : {};

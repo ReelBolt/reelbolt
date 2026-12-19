@@ -102,6 +102,7 @@ public class UserMediaInputCoverageTests : IDisposable
         ("Services/Video/Cleanup/AudioCleanupArgv.cs", "stemPath", 1, "the cleanup stem: its own StemFormatWhitelist"),
         ("Services/Video/Cleanup/AudioCleanupArgv.cs", "cleanWavPath", 1, "the engine's cleaned WAV: -format_whitelist wav"),
         ("Services/Video/Cleanup/LocalAudioCleaner.cs", "sourcePath", 1, DERIV),
+        ("Services/Video/MediaAnalysisService.TextFrames.cs", "inputRaw", 1, "the engine's own raw crop: -format_whitelist rawvideo"),
         ("Services/Video/Cleanup/MainsFrequencyProbe.cs", "sourcePath", 1, DERIV),
         ("Services/Avatars/AvatarStillThenAnimate.cs", "input", 2, "the avatar picture: its own protocol and picture-format whitelists"),
         ("Services/Video/Enhance/EnhanceBoundedCopy.cs", "inputPath", 1, ENH),

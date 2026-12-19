@@ -116,6 +116,33 @@ func (s *Session) refresh(ctx context.Context) (string, error) {
 	if s.fresh(record) {
 		return record.AccessToken, nil
 	}
+	return s.exchange(ctx, record)
+}
+
+func (s *Session) ForceRefresh(ctx context.Context) (string, bool, error) {
+	release, err := s.Store.Lock(ctx, s.lockTimeout())
+	if err != nil {
+		return "", false, err
+	}
+	defer release()
+	record, _, err := s.Store.Load(s.Origin)
+	if errors.Is(err, credstore.ErrNotFound) {
+		return "", false, notSignedIn()
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if record.Method != credstore.MethodOAuth || record.RefreshToken == "" {
+		return record.AccessToken, false, nil
+	}
+	token, err := s.exchange(ctx, record)
+	if err != nil {
+		return "", false, err
+	}
+	return token, true, nil
+}
+
+func (s *Session) exchange(ctx context.Context, record credstore.Record) (string, error) {
 	tokens, err := s.Client.Refresh(ctx, record.RefreshToken)
 	if err != nil {
 		var refused *ServerError

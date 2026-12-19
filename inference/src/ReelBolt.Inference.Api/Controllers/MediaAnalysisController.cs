@@ -2,8 +2,10 @@ using MassTransit;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using ReelBolt.Inference.Api.Controllers.Dto;
 using ReelBolt.Inference.Api.Data;
+using ReelBolt.Inference.Api.Services.Analysis;
 using ReelBolt.Inference.Api.Services.Auth;
 using ReelBolt.Inference.Api.Services.Billing;
 using ReelBolt.Inference.Api.Services.Editing;
@@ -44,6 +46,7 @@ public class MediaAnalysisController : ControllerBase
     private readonly ILogger<MediaAnalysisController> _logger;
     private readonly INonWorkflowChargeService? _charges;
     private readonly IWorkflowCostEstimator? _costEstimator;
+    private readonly bool _screeningEnabled;
 
     public MediaAnalysisController(
         InferenceApiDbContext db,
@@ -53,8 +56,10 @@ public class MediaAnalysisController : ControllerBase
         IInferenceProviderResolver providers,
         ILogger<MediaAnalysisController> logger,
         INonWorkflowChargeService? charges = null,
-        IWorkflowCostEstimator? costEstimator = null)
+        IWorkflowCostEstimator? costEstimator = null,
+        IOptions<ScreeningOptions>? screening = null)
     {
+        _screeningEnabled = screening?.Value.Enabled == true;
         _db = db;
         _projectAccess = projectAccess;
         _publish = publish;
@@ -64,6 +69,10 @@ public class MediaAnalysisController : ControllerBase
         _charges = charges;
         _costEstimator = costEstimator;
     }
+
+    internal Func<string, bool> ScreeningBuilt { get; set; } = kind => BuiltScreeningKinds.Contains(kind);
+
+    internal Func<string?, IScreeningKindReader?> FindScreeningReader { get; set; } = ScreeningKindReaders.Find;
 
     internal const string ShotCaptionsUnavailable = "Picture descriptions aren't available for this file right now. You were not charged.";
 
@@ -75,7 +84,7 @@ public class MediaAnalysisController : ControllerBase
     {
         ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.Edit, ct);
         if (access.Failure is { } denied) return denied;
-        if (!TryReadBody(body, out IReadOnlyList<string> kinds, out string language, out IActionResult? bad)) return bad!;
+        if (!TryReadBody(body, _screeningEnabled, ScreeningBuilt, out IReadOnlyList<string> kinds, out string language, out IActionResult? bad)) return bad!;
 
         if (await MediaAnalysisAccess.IsHeldAsync(_db, projectId, mediaRef, ct)) return ReelBolt.Inference.Api.Services.Outputs.OutputGate.Unavailable();
         MediaAnalysisAccess.SourceLookup lookup = await MediaAnalysisAccess.FindSourceAsync(_db, projectId, mediaRef, ct);
@@ -290,7 +299,7 @@ public class MediaAnalysisController : ControllerBase
     {
         ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.Edit, ct);
         if (access.Failure is { } denied) return denied;
-        if (!TryReadBody(body, out IReadOnlyList<string> kinds, out string language, out IActionResult? bad)) return bad!;
+        if (!TryReadBody(body, _screeningEnabled, ScreeningBuilt, out IReadOnlyList<string> kinds, out string language, out IActionResult? bad)) return bad!;
 
         if (await MediaAnalysisAccess.IsHeldAsync(_db, projectId, mediaRef, ct)) return ReelBolt.Inference.Api.Services.Outputs.OutputGate.Unavailable();
         MediaAnalysisAccess.SourceLookup lookup = await MediaAnalysisAccess.FindSourceAsync(_db, projectId, mediaRef, ct);
@@ -384,7 +393,14 @@ public class MediaAnalysisController : ControllerBase
     {
         ProjectAccessResult access = await _projectAccess.GetAsync(projectId, ProjectPermission.View, ct);
         if (access.Failure is { } denied) return denied;
-        if (!MediaAnalysisKinds.All.Contains(kind)) return NotFound();
+        if (MediaAnalysisKinds.IsScreening(kind))
+        {
+            ScreeningRefusal? refusal = ScreeningGate.RefuseWhenOff(kind, _screeningEnabled)
+                ?? ScreeningGate.RefuseUnbuilt(kind)
+                ?? (FindScreeningReader(kind) is null ? ScreeningRefusal.KindNotBuilt : null);
+            if (refusal is not null) return ScreeningConflict(refusal);
+        }
+        else if (!MediaAnalysisKinds.All.Contains(kind)) return NotFound();
         if (await MediaAnalysisAccess.IsHeldAsync(_db, projectId, mediaRef, ct)) return ReelBolt.Inference.Api.Services.Outputs.OutputGate.Unavailable();
         if ((await MediaAnalysisAccess.FindSourceAsync(_db, projectId, mediaRef, ct)).Source is null) return NotFound();
 
@@ -405,7 +421,7 @@ public class MediaAnalysisController : ControllerBase
     // ---------------------------------------------------------------------------------------------
 
     private static bool TryReadBody(
-        MediaAnalysisRequestBody? body, out IReadOnlyList<string> kinds, out string language, out IActionResult? bad)
+        MediaAnalysisRequestBody? body, bool screeningEnabled, Func<string, bool> screeningBuilt, out IReadOnlyList<string> kinds, out string language, out IActionResult? bad)
     {
         kinds = [];
         language = string.Empty;
@@ -420,6 +436,19 @@ public class MediaAnalysisController : ControllerBase
         foreach (string raw in body.Kinds)
         {
             string kind = (raw ?? string.Empty).Trim().ToLowerInvariant();
+            if (MediaAnalysisKinds.IsScreening(kind))
+            {
+                ScreeningRefusal? refusal = ScreeningGate.RefuseStart(kind, screeningEnabled, screeningBuilt(kind));
+                if (refusal is not null)
+                {
+                    bad = ScreeningConflict(refusal);
+                    return false;
+                }
+
+                if (!parsed.Contains(kind)) parsed.Add(kind);
+                continue;
+            }
+
             if (!MediaAnalysisKinds.All.Contains(kind))
             {
                 bad = new BadRequestObjectResult(new { message = $"'{raw}' is not an analysis kind. Use silence, shots, motion, events, transcript, beats, shot_look, subtitle_track or shot_captions." });
@@ -440,6 +469,9 @@ public class MediaAnalysisController : ControllerBase
         language = lang;
         return true;
     }
+
+    private static IActionResult ScreeningConflict(ScreeningRefusal refusal) =>
+        new ConflictObjectResult(new { code = refusal.Code, message = refusal.Message });
 
     private static string LanguageFor(string kind, string language) => kind == MediaAnalysisKinds.Transcript ? language : string.Empty;
 

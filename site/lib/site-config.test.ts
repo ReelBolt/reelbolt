@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import { ALPHA_NOTICE, SIGNUP_PATH, productVersion, siteCtas, siteConfig } from './site-config.ts';
 
@@ -9,12 +10,14 @@ import { ALPHA_NOTICE, SIGNUP_PATH, productVersion, siteCtas, siteConfig } from 
 // string is asserted here, where the runner does reach it, so the notice cannot drift untested.
 // `AlphaBanner.tsx` renders this same constant rather than a second copy of the sentence.
 
-test('the shipped version is the pinned alpha literal', () => {
-  assert.equal(productVersion, '0.6.1');
+const repoVersion = readFileSync(new URL('../../VERSION', import.meta.url), 'utf8').trim();
+
+test('the shipped version is the repo-root VERSION', () => {
+  assert.equal(productVersion, repoVersion);
 });
 
 test('the alpha notice names the version and the early-access state', () => {
-  assert.match(ALPHA_NOTICE, /0\.6\.1/);
+  assert.ok(ALPHA_NOTICE.includes(repoVersion));
   assert.match(ALPHA_NOTICE, /public alpha/);
 });
 

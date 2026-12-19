@@ -49,6 +49,7 @@ Response 200 OK
 | `beatGrid.durationSec` | number (double) |  |
 | `beatGrid.outroSec` | number (double) | nullable |
 | `beatGrid.steady` | boolean |  |
+| `code` | string | nullable |
 | `items` | array of any | nullable |
 | `kind` | string | nullable |
 | `mediaRef` | string | nullable |

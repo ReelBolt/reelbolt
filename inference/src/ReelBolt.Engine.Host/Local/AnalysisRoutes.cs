@@ -83,6 +83,11 @@ internal static class AnalysisRoutes
 
         foreach (var kind in kinds.Where(k => !string.Equals(k, MediaAnalysisStates.TranscriptKind, StringComparison.OrdinalIgnoreCase)))
         {
+            if (services.Reader.ScreeningStartRefusalFor(kind) is { } screening)
+            {
+                return ApiResults.Error(StatusCodes.Status409Conflict, screening.Code, screening.Message);
+            }
+
             var wire = AnalysisKinds.WireName(kind);
             if (wire is null)
             {
@@ -179,6 +184,7 @@ internal static class AnalysisRoutes
         AnalysisStatus.Ready or AnalysisStatus.Degraded => Results.Json(answer),
         AnalysisStatus.NotApplicable => Results.Json(new { state = answer.Status, reason = answer.Note }),
         AnalysisStatus.NotFound => ApiResults.Error(StatusCodes.Status404NotFound, "not_found", answer.Note ?? "No media of this project matches that reference."),
+        AnalysisStatus.Refused when answer.Code is { } code => ApiResults.Error(StatusCodes.Status409Conflict, code, answer.Note ?? code),
         AnalysisStatus.Refused => ApiResults.Error(StatusCodes.Status400BadRequest, "invalid_request", answer.Note ?? "The analysis query is not valid."),
         AnalysisStatus.NotAvailableLocally => ApiResults.Error(StatusCodes.Status409Conflict, ApiResults.NotAvailableLocally, answer.Note ?? AnalysisReader.NotAvailableLocallyNote),
         _ => ApiResults.Error(

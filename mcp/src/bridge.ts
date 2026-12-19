@@ -46,6 +46,13 @@ import {
   UnsubscribeRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import type { CatalogPrompt, McpClientIdentity, ReelBoltApiClient } from "./apiClient.js";
+import { shortenDescription, toMicrosoftSchema } from "./clientCompat.js";
+import {
+  SHORT_DESCRIPTION_CHARS,
+  flattenInputSchema,
+  unflattenArguments,
+  type DiagnosticVariant,
+} from "./diagnosticVariants.js";
 import { RUN_URI_TEMPLATE, RunSubscriptions, type SubscriptionCounter, type SubscriptionLimits } from "./runSubscriptions.js";
 
 /**
@@ -450,6 +457,10 @@ export interface ProxyServerOptions {
    * (and false) mean no, so HTTP refuses by name. Only stdio passes true.
    */
   localFileAccess?: boolean;
+  /** Publish tool schemas in the subset Microsoft's clients read, without output schemas. Default off. */
+  microsoftSchemas?: boolean;
+  /** Narrows or flattens the published tool list for one diagnostic endpoint. */
+  variant?: DiagnosticVariant;
   /** Filled by makeProxyServer: lets the HTTP transport ask whether the session has live subscriptions. */
   probe?: { hasLiveSubscriptions?: () => boolean };
 }
@@ -469,8 +480,19 @@ export function clientIdentity(info: { name?: unknown; title?: unknown } | undef
 }
 
 export function makeProxyServer(options: ProxyServerOptions): Server {
-  const serverInfo = options.serverInfo ?? { name: "reelbolt", version: "0.6.1" };
+  const serverInfo = options.serverInfo ?? { name: "reelbolt", version: "0.8.0" };
   const prompts = options.prompts ?? [];
+  const variant = options.variant;
+  const listed = (name: string): boolean => !variant?.tools || variant.tools.has(name);
+  function publishedInputSchema(inputSchema: unknown): Tool["inputSchema"] {
+    if (variant?.flat) return flattenInputSchema(inputSchema) as Tool["inputSchema"];
+    if (options.microsoftSchemas) return toMicrosoftSchema(injectContextWrapper(inputSchema)) as Tool["inputSchema"];
+    return injectPayloadFile(injectContextWrapper(inputSchema));
+  }
+  function publishedDescription(description: string | undefined): string | undefined {
+    if (!options.microsoftSchemas || typeof description !== "string") return description;
+    return shortenDescription(description, variant?.flat ? SHORT_DESCRIPTION_CHARS : undefined);
+  }
   const knownToolProperties = new Map<string, Set<string>>();
 
   async function ensureToolProperties(token: string | undefined): Promise<void> {
@@ -530,19 +552,19 @@ export function makeProxyServer(options: ProxyServerOptions): Server {
       const catalog = await options.apiClient.catalog(token);
       knownToolProperties.clear();
       const result: ListToolsResult = {
-        tools: catalog.tools.map((tool) => {
+        tools: catalog.tools.filter((tool) => listed(tool.name)).map((tool) => {
           const propertyNames = schemaPropertyNames(tool.inputSchema);
           if (propertyNames) knownToolProperties.set(tool.name, propertyNames);
           return {
             name: tool.name,
-            description: tool.description,
+            description: publishedDescription(tool.description),
             // Directory-facing metadata is forwarded verbatim: the C# catalog decides the
             // title and every hint; this layer never invents, renames or infers one.
             title: tool.title,
             annotations: tool.annotations,
-            inputSchema: injectPayloadFile(injectContextWrapper(tool.inputSchema)),
+            inputSchema: publishedInputSchema(tool.inputSchema),
             // F10: the API decides which tools publish an output schema; forwarded verbatim, never invented here.
-            ...(tool.outputSchema && typeof tool.outputSchema === "object"
+            ...(!options.microsoftSchemas && tool.outputSchema && typeof tool.outputSchema === "object"
               ? { outputSchema: tool.outputSchema }
               : {}),
           };
@@ -558,6 +580,9 @@ export function makeProxyServer(options: ProxyServerOptions): Server {
       request: CallToolRequest,
       extra: RequestHandlerExtra<ServerRequest, ServerNotification>
     ) => {
+      if (!listed(request.params.name)) {
+        throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${request.params.name}`);
+      }
       const token = options.getAuthToken(extra);
       const rawArgs = request.params.arguments ?? {};
       const { context, arguments: forwarded } = splitContext(rawArgs);
@@ -585,6 +610,11 @@ export function makeProxyServer(options: ProxyServerOptions): Server {
         }
         forwardedArguments = resolution.arguments;
         payload = resolution.digest;
+      }
+      if (variant?.flat) {
+        const catalog = await options.apiClient.catalog(token);
+        const declared = catalog.tools.find((tool) => tool.name === request.params.name);
+        forwardedArguments = unflattenArguments(forwardedArguments, declared?.inputSchema);
       }
       const result = await options.apiClient.callTool(
         request.params.name,

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using ReelBolt.Shared.Analysis;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.IntegrationEvents;
@@ -27,6 +28,7 @@ public sealed class MediaAnalysisFootagePasses : IFootagePasses
         [FootageKinds.Transcript] = "transcript-1",
     };
 
+    private const string ScreeningVersion = "screening-0";
     private const string FrameGridVersion = "shot-look-1";
     private const int TranscriptionTimeoutSeconds = 300;
 
@@ -34,10 +36,12 @@ public sealed class MediaAnalysisFootagePasses : IFootagePasses
     private readonly Lazy<MediaAnalysisService> _frameGridService;
     private readonly string _scratchRoot;
     private readonly bool _transcribes;
+    private readonly bool _screeningEnabled;
 
-    public MediaAnalysisFootagePasses(FootageToolPaths? tools, string scratchRoot, bool resetScratch = true, TranscriptionSettings? transcription = null)
+    public MediaAnalysisFootagePasses(FootageToolPaths? tools, string scratchRoot, bool resetScratch = true, TranscriptionSettings? transcription = null, bool screeningEnabled = false)
     {
         _transcribes = transcription is not null;
+        _screeningEnabled = screeningEnabled;
         _service = Compose(tools ?? new FootageToolPaths(), transcription: transcription);
         _frameGridService = new Lazy<MediaAnalysisService>(() => Compose(tools ?? new FootageToolPaths(), withFrameGrid: true));
         _scratchRoot = scratchRoot;
@@ -57,7 +61,12 @@ public sealed class MediaAnalysisFootagePasses : IFootagePasses
         RunWithAsync(_frameGridService.Value, path, MediaAnalysisKinds.ShotLook, FrameGridVersion, cancellationToken);
 
     public Task<FootagePassOutcome> RunAsync(string path, string probeJson, string kind, CancellationToken cancellationToken) =>
-        RunWithAsync(_service, path, kind, VersionOf(kind), cancellationToken);
+        MediaAnalysisKinds.IsScreening(kind)
+            ? Task.FromResult(ScreeningOutcome(kind))
+            : RunWithAsync(_service, path, kind, VersionOf(kind), cancellationToken);
+
+    private FootagePassOutcome ScreeningOutcome(string kind) => new(
+        kind, ScreeningVersion, null, (ScreeningGate.RefuseWhenOff(kind, _screeningEnabled) ?? ScreeningGate.RefuseStart(kind, true, false))!.Code);
 
     private async Task<FootagePassOutcome> RunWithAsync(MediaAnalysisService service, string path, string kind, string version, CancellationToken cancellationToken)
     {

@@ -5,7 +5,7 @@ import { getOutputPreviewUrl, getOutputVideoUrl } from '@/lib/api/outputs';
 import { timeAgo } from '@/lib/files/model';
 import { formatVideoLength, renderStage, renderTitle } from '@/lib/utils/run-summary';
 import { outputMediaKind } from '@/lib/outputs/media-kind';
-import { useT } from '@/i18n';
+import { useFormat, useT } from '@/i18n';
 import { VideoThumb } from './VideoThumb';
 import type { PlayableOutput } from './OutputPlayer';
 import classes from './outputs.module.css';
@@ -23,6 +23,8 @@ export function OutputRail({
   showProject?: boolean;
 }) {
   const t = useT('outputs');
+  const tr = useT();
+  const fm = useFormat();
   return (
     <div className={classes.rail} role="list" aria-label={t('rail.label')}>
       {outputs.map((o) => {
@@ -50,7 +52,7 @@ export function OutputRail({
                 </Badge>
               )}
               <Text size="xs" c="dimmed" lineClamp={1}>
-                {showProject && o.projectName ? `${o.projectName} - ` : ''}{timeAgo(o.producedAt)}{length ? ` · ${length}` : ''}
+                {showProject && o.projectName ? `${o.projectName} - ` : ''}{timeAgo(o.producedAt, undefined, tr, fm.locale)}{length ? ` · ${length}` : ''}
               </Text>
             </Group>
           </div>

@@ -18,6 +18,7 @@ const (
 	deviceGrant         = "urn:ietf:params:oauth:grant-type:device_code"
 	defaultPollInterval = 5
 	slowDownStep        = 5 * time.Second
+	defaultDeviceExpiry = 15 * time.Minute
 )
 
 type DeviceFlowSettings struct {
@@ -64,9 +65,12 @@ func (c *Client) DeviceLogin(ctx context.Context, options DeviceFlowSettings) (T
 		interval = defaultPollInterval * time.Second
 	}
 	expiry := time.Duration(code.ExpiresIn) * time.Second
+	if expiry <= 0 {
+		expiry = c.deviceExpiry()
+	}
 	var waited time.Duration
 	for {
-		if expiry > 0 && waited >= expiry {
+		if waited >= expiry {
 			return Tokens{}, expiredDevice()
 		}
 		if err := c.sleep(ctx, interval); err != nil {
@@ -76,6 +80,10 @@ func (c *Client) DeviceLogin(ctx context.Context, options DeviceFlowSettings) (T
 		tokens, err := c.tokenRequest(ctx, url.Values{"grant_type": {deviceGrant}, "device_code": {code.DeviceCode}})
 		if err == nil {
 			return tokens, nil
+		}
+		if transientTokenError(err) {
+			interval += slowDownStep
+			continue
 		}
 		var refused *ServerError
 		if !errors.As(err, &refused) {
@@ -95,6 +103,28 @@ func (c *Client) DeviceLogin(ctx context.Context, options DeviceFlowSettings) (T
 	}
 }
 
+func (c *Client) deviceExpiry() time.Duration {
+	if c.DeviceExpiry > 0 {
+		return c.DeviceExpiry
+	}
+	return defaultDeviceExpiry
+}
+
 func expiredDevice() error {
 	return exitcode.New(exitcode.Auth, "device_code_expired", "the device code expired before it was approved; run reelbolt auth login --device again")
+}
+
+func transientTokenError(err error) bool {
+	var typed *exitcode.Error
+	if !errors.As(err, &typed) || typed == nil {
+		return false
+	}
+	if typed.Code == "server_redirected" {
+		return false
+	}
+	var refusal *ServerError
+	if errors.As(err, &refusal) {
+		return refusal.Status == http.StatusTooManyRequests || refusal.Status >= http.StatusInternalServerError
+	}
+	return typed.Exit == exitcode.Network
 }

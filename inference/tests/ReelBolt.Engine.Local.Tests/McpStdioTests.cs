@@ -58,9 +58,18 @@ public sealed class McpStdioTests
             JsonArray tools = listed["result"]!["tools"]!.AsArray();
             tools.Should().HaveCount(31);
             tools.Select(t => t!["name"]!.GetValue<string>()).Should().Contain("ReadTimeline").And.Contain("AskSpecialist");
+            tools.Single(t => t!["name"]!.GetValue<string>() == "AskSpecialist")!["description"]!.GetValue<string>()
+                .Should().Contain("Not available in the local editor");
+            tools.Single(t => t!["name"]!.GetValue<string>() == "ReadTimeline")!["description"]!.GetValue<string>()
+                .Should().NotContain("Not available in the local editor");
 
             await Send(stdin, Call(3, "ReadTimeline", new JsonObject()));
-            JsonObject read = ToolText(await Read(stdout, 3, timeout.Token));
+            JsonObject readResponse = await Read(stdout, 3, timeout.Token);
+            bool? readIsError = readResponse["result"]?["isError"] is JsonValue readErrorValue
+                ? readErrorValue.GetValue<bool>()
+                : null;
+            Assert.False(readIsError is true, "a successful answer is not an error");
+            JsonObject read = ToolText(readResponse);
             read["ok"]!.GetValue<bool>().Should().BeTrue();
             read["items"].Should().BeOfType<JsonArray>();
             read["total"]!.GetValue<int>().Should().Be(0);
@@ -75,7 +84,9 @@ public sealed class McpStdioTests
             appliedAnswer["revision"]!.GetValue<int>().Should().Be(2);
 
             await Send(stdin, Call(6, "AskSpecialist", new JsonObject { ["craft"] = "colour", ["instruction"] = "warm it up" }));
-            JsonObject unavailable = ToolText(await Read(stdout, 6, timeout.Token));
+            JsonObject unavailableResponse = await Read(stdout, 6, timeout.Token);
+            unavailableResponse["result"]!["isError"]!.GetValue<bool>().Should().BeTrue();
+            JsonObject unavailable = ToolText(unavailableResponse);
             unavailable["ok"]!.GetValue<bool>().Should().BeFalse();
             unavailable["error"]!.GetValue<string>().Should().Be(LocalTimelineToolCatalog.NotAvailableLocally);
 

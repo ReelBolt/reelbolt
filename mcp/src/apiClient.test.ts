@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { createApiClient, ReelBoltApiError } from "./apiClient.js";
 
 /**
@@ -156,6 +156,60 @@ test("callTool: non-2xx (404 unknown tool) -> throws with status, never a crash"
   await assert.rejects(client.callTool("NoSuchTool", {}, undefined, "tok"), (err: unknown) => {
     assert.ok(err instanceof ReelBoltApiError);
     assert.equal(err.status, 404);
+    return true;
+  });
+});
+
+test("callTool: a 5xx answer throws a fixed message; the raw body goes to the log only", async (t) => {
+  const logged: unknown[][] = [];
+  const restore = mock.method(console, "error", (...args: unknown[]) => {
+    logged.push(args);
+  });
+  t.after(restore);
+  const secret = "System.Data.SqlException: SELECT * FROM users -- secret-leak";
+  const { fn } = makeFetch({ status: 500, statusText: "Internal Server Error", body: secret });
+  const client = createApiClient({ ...base, fetchImpl: fn });
+  await assert.rejects(client.callTool("GetProject", {}, undefined, "tok"), (err: unknown) => {
+    assert.ok(err instanceof ReelBoltApiError);
+    assert.equal(err.status, 500);
+    assert.equal(err.message, "Inference API returned 500 Internal Server Error");
+    assert.doesNotMatch(err.message, /secret-leak|SqlException/);
+    assert.doesNotMatch(err.message, /inference\.test/);
+    return true;
+  });
+  const joined = logged.map((args) => args.join(" ")).join("\n");
+  assert.match(joined, /secret-leak/);
+  assert.match(joined, /http:\/\/inference\.test\/api\/v1\/assistant\/tool-call/);
+});
+
+test("catalog: an unreachable API throws a fixed message without the internal URL; the detail goes to the log only", async (t) => {
+  const logged: unknown[][] = [];
+  const restore = mock.method(console, "error", (...args: unknown[]) => {
+    logged.push(args);
+  });
+  t.after(restore);
+  const throwing = (async () => {
+    throw new Error("connect ECONNREFUSED 10.0.0.4:8080");
+  }) as typeof fetch;
+  const client = createApiClient({ ...base, fetchImpl: throwing });
+  await assert.rejects(client.catalog("tok"), (err: unknown) => {
+    assert.ok(err instanceof ReelBoltApiError);
+    assert.equal(err.message, "Inference API unreachable");
+    assert.doesNotMatch(err.message, /inference\.test|ECONNREFUSED|10\.0\.0\.4/);
+    return true;
+  });
+  const joined = logged.map((args) => args.join(" ")).join("\n");
+  assert.match(joined, /http:\/\/inference\.test\/api\/v1\/assistant\/tool-catalog/);
+  assert.match(joined, /ECONNREFUSED/);
+});
+
+test("callTool: a 4xx answer keeps its body in the message, so a 404 still carries the tool name", async () => {
+  const { fn } = makeFetch({ status: 404, statusText: "Not Found", body: "unknown tool: NoSuchTool" });
+  const client = createApiClient({ ...base, fetchImpl: fn });
+  await assert.rejects(client.callTool("NoSuchTool", {}, undefined, "tok"), (err: unknown) => {
+    assert.ok(err instanceof ReelBoltApiError);
+    assert.equal(err.status, 404);
+    assert.match(err.message, /unknown tool: NoSuchTool/);
     return true;
   });
 });

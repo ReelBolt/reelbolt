@@ -2,7 +2,7 @@
 title: Esegui il motore locale, il runner e l'editor locale
 sidebar_position: 12.6
 description: Scarica il motore locale e il runner desktop dalle versioni pubbliche, controllali, avvia il motore, apri l'editor locale e scopri cosa resta sulla tua macchina.
-i18n_source_sha: 5f071914d21c793225047c29e92b66370d6b5cd5
+i18n_source_sha: 087c9ea513f98fd05e0733a327cbf30909d01344
 ---
 
 # Esegui il motore locale, il runner e l'editor locale {#run-the-local-engine-the-runner-and-the-local-editor}
@@ -21,7 +21,7 @@ Ogni file è nelle [versioni pubbliche di ReelBolt su GitHub](https://github.com
 
 La prima versione pubblica include la riga di comando per macOS, Linux e Windows; il motore locale per Linux (`linux-x64`, `linux-arm64`, `linux-musl-x64`) e Windows x64 (`win-x64`); e il runner desktop per Linux e Windows x64. Il pacchetto del runner per Windows contiene anche il motore e l'editor locali. I download per Windows non sono firmati. Non ci sono un runner o un motore per macOS.
 
-Le release `engine/v*` e `runner/v*` non esistono finché non sono pubblicate, quindi quegli elenchi restano vuoti fino ad allora. Le release esistenti `cli/v0.6.0` e `runner-v0.6.0` hanno solo la firma precedente e nessun bundle cosign, quindi gli installer non possono verificarle. Installa la versione successiva (per esempio `cli/v0.6.1`); finché non esiste, gli installer non possono verificare un download.
+La riga di comando, l'engine e il runner sono pubblicati come release `cli/v*`, `engine/v*` e `runner/v*` (dalla 0.7.0 alla 0.7.2 e la 0.8.0), costruite e firmate dai workflow di rilascio pubblici, ciascuna con un bundle cosign. Le release precedenti `cli/v0.6.0` e `runner-v0.6.0` hanno solo la firma precedente e nessun bundle cosign, quindi gli installer non possono verificarle. Installa la 0.7.0 o successiva.
 
 ## Controlla cosa hai scaricato {#check-what-you-downloaded}
 

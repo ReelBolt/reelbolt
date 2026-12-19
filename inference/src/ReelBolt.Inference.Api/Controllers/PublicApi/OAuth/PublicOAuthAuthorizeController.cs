@@ -35,6 +35,14 @@ public sealed class PublicOAuthAuthorizeController(
     public const string SessionRequiredCode = "dashboard_session_required";
     public const string CsrfFailedCode = "csrf_validation_failed";
 
+    private PublicOAuthPageText? pageText;
+
+    private PublicOAuthPageText Text => pageText ??= PublicOAuthPageText.For(RequestLocale());
+
+    private string? RequestLocale() =>
+        (Request.Cookies.TryGetValue(PublicOAuthPageText.CookieName, out string? cookie) ? PublicOAuthPageText.Normalize(cookie) : null)
+        ?? PublicOAuthPageText.FromAcceptLanguage(Request.Headers.AcceptLanguage.ToString());
+
     private string CallerIp => PublicOAuthClientAddress.From(HttpContext, trustedProxies);
 
     [HttpGet("authorize")]
@@ -65,7 +73,8 @@ public sealed class PublicOAuthAuthorizeController(
         (Guid userId, Guid organizationId) = (session.UserId, session.OrganizationId);
 
         validation = await oauth.BeginConsentAsync(validation, userId, organizationId, ct);
-        return Page(StatusCodes.Status200OK, ConsentPage(validation.RequestId, validation.Scopes, FormToken()));
+        return Page(StatusCodes.Status200OK, ConsentPage(validation.RequestId, validation.Scopes, FormToken()),
+            PublicOAuthPageTheme.LoopbackForms(validation.RedirectUri));
     }
 
     [HttpPost("authorize/consent")]
@@ -73,7 +82,7 @@ public sealed class PublicOAuthAuthorizeController(
         [FromForm] Guid request_id, [FromForm] string? decision, CancellationToken ct)
     {
         PublicOAuthSession? session = await SessionAsync(ct);
-        if (session is null) return Redirect(SignInUrl());
+        if (session is null) return Redirect(SignInUrl(await PendingAuthorizeUrlAsync(request_id, null, ct)));
         if (session.Refused) return SessionRefusal();
         if (await CsrfRefusalAsync() is { } csrf) return csrf;
         Guid userId = session.UserId;
@@ -94,7 +103,7 @@ public sealed class PublicOAuthAuthorizeController(
         if (session.Refused) return SessionRefusal();
         if (session.GatePath is { } gate) return GateRedirect(gate, OwnPathAndQuery());
         if (string.IsNullOrWhiteSpace(user_code))
-            return Page(StatusCodes.Status200OK, DeviceEntryPage(notice: null));
+            return Page(StatusCodes.Status200OK, DeviceEntryPage(notice: null), PublicOAuthPageTheme.SameOriginForms);
         string code = PublicOAuthTokenCodec.NormalizeUserCode(user_code);
         string? codeHash = PublicOAuthTokenCodec.HashUserCode(code);
         if (!limiter.TryAcquire("verify-ip", CallerIp, 20, TimeSpan.FromMinutes(1))
@@ -102,8 +111,8 @@ public sealed class PublicOAuthAuthorizeController(
             return Page(StatusCodes.Status429TooManyRequests, ErrorPage("too_many_requests"));
         PublicOAuthDeviceGrant? grant = await oauth.FindDeviceGrantAsync(code, ct);
         return grant is null
-            ? Page(StatusCodes.Status200OK, DeviceEntryPage("That code is not valid, or it has expired. Check the code and try again."))
-            : Page(StatusCodes.Status200OK, DeviceConfirmPage(grant, code, FormToken()));
+            ? Page(StatusCodes.Status200OK, DeviceEntryPage(Text.InvalidCode), PublicOAuthPageTheme.SameOriginForms)
+            : Page(StatusCodes.Status200OK, DeviceConfirmPage(grant, code, FormToken()), PublicOAuthPageTheme.SameOriginForms);
     }
 
     [HttpPost("device")]
@@ -111,7 +120,7 @@ public sealed class PublicOAuthAuthorizeController(
         [FromForm] string? user_code, [FromForm] string? decision, [FromForm] string? confirm_code, CancellationToken ct)
     {
         PublicOAuthSession? session = await SessionAsync(ct);
-        if (session is null) return Redirect(SignInUrl());
+        if (session is null) return Redirect(SignInUrl(DevicePath(user_code)));
         if (session.Refused) return SessionRefusal();
         if (await CsrfRefusalAsync() is { } csrf) return csrf;
         if (session.GatePath is { } gate) return GateRedirect(gate, DevicePath(user_code));
@@ -126,16 +135,19 @@ public sealed class PublicOAuthAuthorizeController(
         {
             PublicOAuthDeviceGrant? pending = await oauth.FindDeviceGrantAsync(normalized, ct);
             return pending is null
-                ? Page(StatusCodes.Status200OK, DeviceEntryPage("That code is not valid, or it has expired. Check the code and try again."))
+                ? Page(StatusCodes.Status200OK, DeviceEntryPage(Text.InvalidCode), PublicOAuthPageTheme.SameOriginForms)
                 : Page(StatusCodes.Status400BadRequest,
-                    DeviceConfirmPage(pending, normalized, FormToken(), "Confirm that the code matches the one in your terminal before approving."));
+                    DeviceConfirmPage(pending, normalized, FormToken(), Text.ConfirmMatch), PublicOAuthPageTheme.SameOriginForms);
         }
 
         bool decided = await oauth.DecideDeviceAsync(user_code, userId, organizationId, approve, ct);
+        bool roleRefused = !decided && approve && await oauth.RoleRefusesDeviceAsync(user_code, userId, organizationId, ct);
         string notice = decided
-            ? approve ? "Approved. You can return to your terminal." : "Denied. You can return to your terminal."
-            : "That code is not valid, or it has expired. Check the code and try again.";
-        return Page(StatusCodes.Status200OK, DeviceEntryPage(notice));
+            ? approve ? Text.Approved : Text.Denied
+            : roleRefused
+                ? Text.RoleRefused
+                : Text.InvalidCode;
+        return Page(StatusCodes.Status200OK, DeviceEntryPage(notice), PublicOAuthPageTheme.SameOriginForms);
     }
 
     private const string ChangePasswordPath = "/app/change-password";
@@ -165,10 +177,11 @@ public sealed class PublicOAuthAuthorizeController(
 
         var user = await db.ApplicationUsers.AsNoTracking()
             .Where(u => u.Id == userId)
-            .Select(u => new { u.IsServiceAccount, u.MustChangePassword })
+            .Select(u => new { u.IsServiceAccount, u.MustChangePassword, u.Locale })
             .FirstOrDefaultAsync(ct);
         if (user is null) return null;
         if (user.IsServiceAccount) return RefusedSession;
+        if (PublicOAuthPageText.Normalize(user.Locale) is { } savedLocale) pageText = PublicOAuthPageText.For(savedLocale);
         bool claimsPasswordChange = principal.FindAll("mustChangePassword")
             .Any(c => string.Equals(c.Value, bool.TrueString, StringComparison.OrdinalIgnoreCase));
         string? gatePath = claimsPasswordChange || user.MustChangePassword
@@ -206,11 +219,11 @@ public sealed class PublicOAuthAuthorizeController(
             : PublicOAuthGrantTypes.VerificationPath + "?user_code=" + Uri.EscapeDataString(normalized);
     }
 
-    private async Task<string?> PendingAuthorizeUrlAsync(Guid requestId, Guid userId, CancellationToken ct)
+    private async Task<string?> PendingAuthorizeUrlAsync(Guid requestId, Guid? userId, CancellationToken ct)
     {
         DateTime now = DateTime.UtcNow;
         var row = await db.PublicOAuthAuthorizationCodes.AsNoTracking()
-            .Where(r => r.Id == requestId && r.UserId == userId
+            .Where(r => r.Id == requestId && (userId == null || r.UserId == userId)
                 && r.ConsumedAt == null && r.CodeHash == null && r.ExpiresAt > now)
             .Select(r => new { r.ClientId, r.RedirectUri, r.Scope, r.State, r.CodeChallenge })
             .FirstOrDefaultAsync(ct);
@@ -230,8 +243,32 @@ public sealed class PublicOAuthAuthorizeController(
     {
         string origin = Request.Headers.Origin.ToString();
         string source = origin.Length > 0 ? origin : Request.Headers.Referer.ToString();
-        return Uri.TryCreate(source, UriKind.Absolute, out Uri? uri)
-            && string.Equals(uri.Host, Request.Host.Host, StringComparison.OrdinalIgnoreCase);
+        if (!Uri.TryCreate(source, UriKind.Absolute, out Uri? uri)) return false;
+        if (ConfiguredPublicOrigin() is { } expected)
+        {
+            return string.Equals(uri.Scheme, expected.Scheme, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(uri.Host, expected.Host, StringComparison.OrdinalIgnoreCase)
+                && uri.Port == expected.Port;
+        }
+        if (!string.Equals(uri.Host, Request.Host.Host, StringComparison.OrdinalIgnoreCase)) return false;
+        if (uri.Scheme == Uri.UriSchemeHttp && Request.IsHttps) return false;
+        int expectedPort = Request.Host.Port ?? (uri.Scheme == Uri.UriSchemeHttps ? 443 : 80);
+        return uri.Port == expectedPort;
+    }
+
+    private Uri? ConfiguredPublicOrigin()
+    {
+        IConfiguration? configuration = HttpContext.RequestServices.GetService<IConfiguration>();
+        if (configuration is null) return null;
+        foreach (string key in new[] { "OutputLinks:PublicBaseUrl", "CloudStorage:PublicBaseUrl" })
+        {
+            string? value = configuration[key];
+            if (string.IsNullOrWhiteSpace(value)) continue;
+            if (Uri.TryCreate(value.Trim(), UriKind.Absolute, out Uri? uri)
+                && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))
+                return uri;
+        }
+        return null;
     }
 
     private async Task<IActionResult?> CsrfRefusalAsync()
@@ -250,56 +287,60 @@ public sealed class PublicOAuthAuthorizeController(
 
     private IActionResult SessionRefusal() => Page(StatusCodes.Status403Forbidden, ErrorPage(SessionRequiredCode));
 
-    private string SignInUrl() =>
-        PublicOAuthGrantTypes.SignInPath + "?next=" + Uri.EscapeDataString(Request.Path + Request.QueryString);
+    private string SignInUrl(string? returnTo = null) =>
+        PublicOAuthGrantTypes.SignInPath + "?next=" + Uri.EscapeDataString(returnTo ?? Request.Path + Request.QueryString);
 
     private static string AddError(string redirectUri, string state, string error) =>
         redirectUri + "?error=" + Uri.EscapeDataString(error) + "&state=" + Uri.EscapeDataString(state);
 
     private IActionResult Redirect(string location) => new RedirectResult(location, permanent: false);
 
-    private IActionResult Page(int status, string html) =>
-        new ContentResult { StatusCode = status, Content = html, ContentType = "text/html; charset=utf-8" };
+    private IActionResult Page(int status, string html, string formAction = PublicOAuthPageTheme.NoForms)
+    {
+        Response.Headers.ContentSecurityPolicy = PublicOAuthPageTheme.ContentSecurityPolicy(formAction);
+        return new ContentResult { StatusCode = status, Content = html, ContentType = "text/html; charset=utf-8" };
+    }
 
-    private static string Layout(string title, string body) => $"""
+    private string Layout(string title, string body) => $"""
         <!doctype html>
-        <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>{Html(title)}</title></head>
-        <body><h1>{Html(title)}</h1>{body}</body></html>
+        <html lang="{Text.HtmlLang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="color-scheme" content="light dark">
+        <title>{Html(title)}</title><style>{PublicOAuthPageTheme.Style}</style></head>
+        <body><main>{PublicOAuthPageTheme.BrandMark}<h1>ReelBolt</h1><h2>{Html(title)}</h2>{body}</main></body></html>
         """;
 
-    private static string ConsentPage(Guid requestId, IReadOnlyList<string> scopes, string formToken)
+    private string ConsentPage(Guid requestId, IReadOnlyList<string> scopes, string formToken)
     {
         string items = string.Join("", scopes.Select(s => $"<li><code>{Html(s)}</code></li>"));
         string form = $"""
             <form method="post" action="/api/public/v1/oauth/authorize/consent">
             <input type="hidden" name="__RequestVerificationToken" value="{Html(formToken)}">
             <input type="hidden" name="request_id" value="{requestId}">
-            <p>ReelBolt CLI is asking for access to your workspace with these scopes:</p>
+            <p>{Text.ConsentAsking}</p>
             <ul>{items}</ul>
-            <button type="submit" name="decision" value="approve">Approve</button>
-            <button type="submit" name="decision" value="deny">Deny</button>
+            <button type="submit" name="decision" value="approve">{Text.Approve}</button>
+            <button type="submit" class="quiet" name="decision" value="deny">{Text.Deny}</button>
             </form>
             """;
-        return Layout("Authorize ReelBolt CLI", $"<p>You are signed in. Approving sends a single-use code to the CLI.</p>{form}");
+        return Layout(Text.ConsentTitle, $"<p>{Text.ConsentSignedIn}</p>{form}");
     }
 
-    private static string DeviceEntryPage(string? notice)
+    private string DeviceEntryPage(string? notice)
     {
-        string noticeHtml = notice is null ? "" : $"<p><strong>{Html(notice)}</strong></p>";
-        string form = """
+        string noticeHtml = notice is null ? "" : $"<p class='notice'><strong>{Html(notice)}</strong></p>";
+        string form = $"""
             <form method="get" action="/api/public/v1/oauth/device">
-            <p><label>Code shown in your terminal<br>
+            <p><label>{Text.DeviceCodeLabel}<br>
             <input name="user_code" autocomplete="off" required></label></p>
-            <button type="submit">Continue</button>
+            <button type="submit">{Text.Continue}</button>
             </form>
             """;
-        return Layout("Connect a device", $"{noticeHtml}<p>The code is shown by the command that is waiting to sign in.</p>{form}");
+        return Layout(Text.DeviceTitle, $"{noticeHtml}<p>{Text.DeviceCodeIntro}</p>{form}");
     }
 
-    private static string DeviceConfirmPage(PublicOAuthDeviceGrant grant, string userCode, string formToken, string? notice = null)
+    private string DeviceConfirmPage(PublicOAuthDeviceGrant grant, string userCode, string formToken, string? notice = null)
     {
-        string noticeHtml = notice is null ? "" : $"<p><strong>{Html(notice)}</strong></p>";
+        string noticeHtml = notice is null ? "" : $"<p class='notice'><strong>{Html(notice)}</strong></p>";
         string clientName = string.Equals(grant.ClientId, PublicOAuthTokenCodec.ClientId, StringComparison.Ordinal)
             ? "ReelBolt CLI"
             : grant.ClientId;
@@ -309,24 +350,24 @@ public sealed class PublicOAuthAuthorizeController(
         string created = DateTime.SpecifyKind(grant.CreatedAt, DateTimeKind.Utc).ToString("u", CultureInfo.InvariantCulture);
         string body = $"""
             {noticeHtml}
-            <p><strong>{Html(clientName)}</strong> is asking to sign in to your workspace.</p>
-            <p>Requested at {Html(created)}.</p>
-            <p>It asks for these permissions:</p><ul>{scopes}</ul>
-            <p><strong>Only approve a code you started yourself.</strong> If you did not just run a sign-in command, deny this request.</p>
+            <p><strong>{Html(clientName)}</strong> {Text.SignInRequest}</p>
+            <p>{Text.RequestedAt} {Html(created)}.</p>
+            <p>{Text.PermissionsIntro}</p><ul>{scopes}</ul>
+            <p><strong>{Text.OnlyApprove}</strong> {Text.DenyHint}</p>
             <form method="post" action="/api/public/v1/oauth/device">
             <input type="hidden" name="__RequestVerificationToken" value="{Html(formToken)}">
             <input type="hidden" name="user_code" value="{Html(userCode)}">
-            <p>Code: <code>{Html(userCode)}</code></p>
-            <p><label><input type="checkbox" name="confirm_code" value="yes"> This code matches the one shown in my terminal</label></p>
-            <button type="submit" name="decision" value="approve">Approve</button>
-            <button type="submit" name="decision" value="deny">Deny</button>
+            <p>{Text.CodeLabel} <code>{Html(userCode)}</code></p>
+            <p><label><input type="checkbox" name="confirm_code" value="yes"> {Text.CodeMatches}</label></p>
+            <button type="submit" name="decision" value="approve">{Text.Approve}</button>
+            <button type="submit" class="quiet" name="decision" value="deny">{Text.Deny}</button>
             </form>
             """;
-        return Layout("Connect a device", body);
+        return Layout(Text.DeviceTitle, body);
     }
 
-    private static string ErrorPage(string code) =>
-        Layout("Authorization failed", $"<p>This request cannot be authorized.</p><p><code>{Html(code)}</code></p>");
+    private string ErrorPage(string code) =>
+        Layout(Text.ErrorTitle, $"<p>{Text.ErrorBody}</p><p><code>{Html(code)}</code></p>");
 
     private static string Html(string value) => WebUtility.HtmlEncode(value);
 }

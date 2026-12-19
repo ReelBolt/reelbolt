@@ -641,3 +641,30 @@ func TestNewVerbsReachTheirRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestUnsignedCommandFailsBeforeItSendsARequest(t *testing.T) {
+	server := newVerbServer(t)
+	var stdout, stderr bytes.Buffer
+	code := Execute([]string{"me", "get"}, Env{
+		Stdout: &stdout, Stderr: &stderr,
+		Getenv: func(name string) string {
+			switch name {
+			case "REELBOLT_URL":
+				return server.URL
+			case "REELBOLT_NO_KEYRING":
+				return "1"
+			case "REELBOLT_CONFIG_DIR":
+				return filepath.Join(t.TempDir(), "cfg")
+			}
+			return ""
+		},
+	})
+	if code != exitcode.Auth || !strings.Contains(stderr.String(), "not_signed_in") {
+		t.Fatalf("exit %d stderr %q", code, stderr.String())
+	}
+	for _, request := range server.requests {
+		if request.path == "/api/public/v1/me" {
+			t.Fatalf("a request went out while unsigned: %+v", request)
+		}
+	}
+}

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/ReelBolt/reelbolt/runner/internal/governor"
 	"time"
@@ -305,6 +306,36 @@ func LoadFrom(path string) (*Config, error) {
 		return nil, fmt.Errorf("config: %s: %w", path, err)
 	}
 	return &c, nil
+}
+
+var updateMu sync.Mutex
+
+// Update re-reads the configuration file, applies change and writes it back,
+// all under one process-wide lock, so concurrent writers never overwrite each
+// other with a stale copy.
+func Update(change func(*Config) error) (*Config, error) {
+	path, err := Path()
+	if err != nil {
+		return nil, err
+	}
+	return UpdateAt(path, change)
+}
+
+// UpdateAt is Update for one explicit path.
+func UpdateAt(path string, change func(*Config) error) (*Config, error) {
+	updateMu.Lock()
+	defer updateMu.Unlock()
+	c, err := LoadFrom(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := change(c); err != nil {
+		return nil, err
+	}
+	if err := c.SaveTo(path); err != nil {
+		return nil, err
+	}
+	return c, nil
 }
 
 // Save writes the configuration to the standard path, creating the directory.

@@ -9,7 +9,7 @@ export const LOGIN_PATH = '/app/login';
  * cannot drift from the repo-root `VERSION` file that `infra/scripts/check-version.sh` asserts
  * against.
  */
-export const productVersion = '0.6.1';
+export const productVersion = '0.8.0';
 
 /**
  * The alpha notice, verbatim as the launch plan pins it, built from `productVersion` so the

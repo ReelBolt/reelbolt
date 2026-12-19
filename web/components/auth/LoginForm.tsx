@@ -77,6 +77,7 @@ export function LoginForm({ signupEnabled = false, oauthProviders = [], next, ca
       const res = await login(values);
       // Cookies are set by the Go API via Set-Cookie headers
       notifyAuthChange();
+      router.refresh();
       // Signing in during the grace period cancelled a pending deletion: say so, once. The
       // notification outlives the client-side navigation below.
       if (res.deletionCancelled) notifyDeletionCancelled();

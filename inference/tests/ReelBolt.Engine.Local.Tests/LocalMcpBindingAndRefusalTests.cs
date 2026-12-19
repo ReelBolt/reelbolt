@@ -131,13 +131,21 @@ public sealed class LocalMcpBindingAndRefusalTests
             JsonObject read = Parse(await service.InvokeAsync(
                 TimelineToolNames.ReadTools[0], TimelineArgs(seeded.BetaTimeline), CancellationToken.None));
             read["ok"]!.GetValue<bool>().Should().BeFalse();
-            read["error"]!.GetValue<string>().Should().Be("not_found");
+            read["error"]!.GetValue<string>().Should().Be("bound_to_other_project");
+            read["project"]!.GetValue<string>().Should().Be("Beta");
+            read["projectId"]!.GetValue<string>().Should().Be(seeded.Beta.ToString());
 
             var addNote = TimelineArgs(seeded.BetaTimeline);
             addNote["text"] = JsonSerializer.SerializeToElement("does not belong to the bound project");
             JsonObject staged = Parse(await service.InvokeAsync("AddNote", addNote, CancellationToken.None));
             staged["ok"]!.GetValue<bool>().Should().BeFalse();
-            staged["error"]!.GetValue<string>().Should().Be("not_found");
+            staged["error"]!.GetValue<string>().Should().Be("bound_to_other_project");
+            staged["project"]!.GetValue<string>().Should().Be("Beta");
+
+            JsonObject missing = Parse(await service.InvokeAsync(
+                TimelineToolNames.ReadTools[0], TimelineArgs(Guid.NewGuid()), CancellationToken.None));
+            missing["ok"]!.GetValue<bool>().Should().BeFalse();
+            missing["error"]!.GetValue<string>().Should().Be("not_found");
             service.Binder.Bound.Should().Be(seeded.Alpha);
             ChangeSetRows(seeded.Root, seeded.BetaTimeline).Should().Be(0);
         }

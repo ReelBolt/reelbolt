@@ -15,7 +15,12 @@ import {
   runInAuthFailureScope,
   withAuthFailureTracking,
 } from "./oauth.js";
-import { ReelBoltApiError, type CallResult, type ReelBoltApiClient } from "./apiClient.js";
+import {
+  ReelBoltApiError,
+  type CallResult,
+  type McpClientIdentity,
+  type ReelBoltApiClient,
+} from "./apiClient.js";
 
 const ENV = {
   [MCP_PUBLIC_URL_ENV]: "https://reelbolt.example.com/mcp",
@@ -164,6 +169,32 @@ test("withAuthFailureTracking leaves every other failure alone", async () => {
     (err: unknown) => err instanceof ReelBoltApiError && err.status === 500
   );
   assert.equal(state.unauthorized, false);
+});
+
+test("withAuthFailureTracking forwards the client identity and the abort signal to the API client", async () => {
+  const seen: { identity?: McpClientIdentity; signal?: AbortSignal; listing?: string } = {};
+  const wrapped = withAuthFailureTracking({
+    async catalog(_token, listing, signal) {
+      seen.listing = listing;
+      seen.signal = signal;
+      return { tools: [] };
+    },
+    async callTool(_name, _arguments, _context, _token, _listing, identity) {
+      seen.identity = identity;
+      return { content: [] };
+    },
+  });
+  const state = createApiAuthFailureState(true);
+  const controller = new AbortController();
+
+  await runInAuthFailureScope(state, () => wrapped.catalog("tok", "claude", controller.signal));
+  assert.equal(seen.listing, "claude");
+  assert.equal(seen.signal, controller.signal);
+
+  await runInAuthFailureScope(state, () =>
+    wrapped.callTool("ListProjects", {}, undefined, "tok", undefined, { name: "reelbolt-test" })
+  );
+  assert.deepEqual(seen.identity, { name: "reelbolt-test" });
 });
 
 test("withAuthFailureTracking does not leak one request's 401 into another", async () => {

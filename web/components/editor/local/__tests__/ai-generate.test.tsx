@@ -93,6 +93,25 @@ describe('the media pool create menu', () => {
     expect((await screen.findByTestId('media-create-voice')).hasAttribute('data-disabled')).toBe(true);
     expect(screen.getByTestId('media-create-voice-reason').textContent).toBe('Add a voice key');
   });
+
+  it('keeps the reason outside the disabled entry and ties it to the entry', async () => {
+    mocks.voice = { status: 'unavailable', reason: 'Add a voice key' };
+    ui();
+    fireEvent.click(screen.getByTestId('media-create'));
+    const entry = await screen.findByTestId('media-create-voice');
+    const reason = screen.getByTestId('media-create-voice-reason');
+    expect(entry.contains(reason)).toBe(false);
+    expect(entry.getAttribute('aria-describedby')).toBe(reason.id);
+    expect(reason.id).not.toBe('');
+  });
+
+  it('says it is still checking while an entry loads', async () => {
+    mocks.video = { status: 'loading' };
+    ui();
+    fireEvent.click(screen.getByTestId('media-create'));
+    await screen.findByTestId('media-create-video');
+    expect(screen.getByTestId('media-create-video-reason').textContent).toBe(en.ai.checking);
+  });
 });
 
 describe('a voice-over with your own key', () => {
@@ -384,10 +403,10 @@ describe('a price the engine could not quote', () => {
 });
 
 describe('closing the dialog while a job runs', () => {
-  it('cancels the job', async () => {
+  it('cancels the job when the editor unmounts', async () => {
     mocks.status.mockImplementation(async () => ({ ...voiceStatus, consent: true }));
     mocks.job.mockResolvedValue(running);
-    ui();
+    const view = ui();
     await open('voice');
     typeText('Hi');
     fireEvent.click(screen.getByTestId('ai-estimate-button'));
@@ -395,7 +414,7 @@ describe('closing the dialog while a job runs', () => {
     fireEvent.click(screen.getByTestId('ai-accept'));
     fireEvent.click(screen.getByTestId('ai-start'));
     await screen.findByTestId('ai-progress');
-    fireEvent.click(screen.getByTestId('ai-close'));
+    view.unmount();
     await waitFor(() => expect(mocks.cancel).toHaveBeenCalledWith('p1', started.jobId));
   });
 });
@@ -430,7 +449,7 @@ describe('a start that outlives the dialog', () => {
     fireEvent.click(screen.getByTestId('ai-start'));
     await screen.findByTestId('ai-progress');
     view.unmount();
-    expect(mocks.cancel).toHaveBeenCalledWith('p1', started.jobId);
+    await waitFor(() => expect(mocks.cancel).toHaveBeenCalledWith('p1', started.jobId));
   });
 });
 

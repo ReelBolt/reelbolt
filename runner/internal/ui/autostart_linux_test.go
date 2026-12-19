@@ -67,6 +67,18 @@ func TestDesktopEntryQuote(t *testing.T) {
 	if got := DesktopEntryQuote("/opt/my runner/bin"); got != want {
 		t.Errorf("a path with a space = %q, want %q", got, want)
 	}
+	if got := DesktopEntryQuote("/opt/a$b"); got != quote+"/opt/a\\\\$b"+quote {
+		t.Errorf("a path with a dollar sign = %q, want it escaped with a doubled backslash so a session cannot expand it", got)
+	}
+	if got := DesktopEntryQuote("/opt/a`b"); got != quote+"/opt/a\\\\`b"+quote {
+		t.Errorf("a path with a backtick = %q, want it escaped with a doubled backslash so a session cannot run it", got)
+	}
+	if got := DesktopEntryQuote("/opt/a\nb"); got != quote+"/opt/a\\\\nb"+quote {
+		t.Errorf("a path with a newline = %q, want it escaped with a doubled backslash so the Exec line stays one line", got)
+	}
+	if got := DesktopEntryQuote("/opt/a\\b"); got != quote+"/opt/a\\\\\\\\b"+quote {
+		t.Errorf("a path with a backslash = %q, want four backslashes in the file", got)
+	}
 }
 
 // TestSupportedPlatforms is the D26 check: this WP ships for Windows and Linux,

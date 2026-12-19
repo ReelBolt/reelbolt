@@ -98,6 +98,134 @@ public class MediaAnalysisEngineTests
     }
 
     [Fact]
+    public void Transcript_keeps_normalized_speakers_for_a_single_chunk_when_the_switch_is_on()
+    {
+        MediaAnalysisKindOutcome outcome = MediaAnalysisService.TranscriptOutcome(
+            [], [new TranscriptWord("hi", 0.1, 0.4, Speaker: "spk_1"), new TranscriptWord("there", 0.5, 0.9, Speaker: "spk_2")],
+            "en", 10, speakersEnabled: true);
+
+        AnalysisTranscriptResult stored = JsonSerializer.Deserialize<AnalysisTranscriptResult>(outcome.ResultJson!, MediaAnalysisJson.Options)!;
+        stored.Words.Select(w => w.Speaker).Should().Equal("S1", "S2");
+        stored.SpeakerLabelsProvided.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Transcript_prefixes_speaker_labels_with_their_chunk_when_more_than_one_chunk_was_used()
+    {
+        MediaAnalysisKindOutcome outcome = MediaAnalysisService.TranscriptOutcome(
+            [], [new TranscriptWord("hi", 0.1, 0.4, Speaker: "spk_1"), new TranscriptWord("there", 5.5, 5.9, Speaker: "spk_1")],
+            "en", 10, speakersEnabled: true, measuredChunks: [0, 1]);
+
+        AnalysisTranscriptResult stored = JsonSerializer.Deserialize<AnalysisTranscriptResult>(outcome.ResultJson!, MediaAnalysisJson.Options)!;
+        stored.Words.Select(w => w.Speaker).Should().Equal("c1:S1", "c2:S2");
+        stored.SpeakerLabelsProvided.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Transcript_records_no_speaker_labels_when_the_recogniser_gave_none()
+    {
+        MediaAnalysisKindOutcome outcome = MediaAnalysisService.TranscriptOutcome(
+            [], [new TranscriptWord("hi", 0.1, 0.4), new TranscriptWord("there", 0.5, 0.9)], "en", 10, speakersEnabled: true);
+
+        AnalysisTranscriptResult stored = JsonSerializer.Deserialize<AnalysisTranscriptResult>(outcome.ResultJson!, MediaAnalysisJson.Options)!;
+        stored.Words.Should().OnlyContain(w => w.Speaker == null);
+        stored.SpeakerLabelsProvided.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Transcript_stores_no_speaker_fields_and_byte_identical_json_when_the_switch_is_off()
+    {
+        MediaAnalysisKindOutcome outcome = MediaAnalysisService.TranscriptOutcome(
+            [], [new TranscriptWord("hi", 0.1, 0.4, Speaker: "spk_1"), new TranscriptWord("there", 0.5, 0.9)], "en", 10);
+
+        string offJson = outcome.ResultJson!;
+        AnalysisTranscriptResult stored = JsonSerializer.Deserialize<AnalysisTranscriptResult>(offJson, MediaAnalysisJson.Options)!;
+        stored.Words.Should().OnlyContain(w => w.Speaker == null);
+        stored.SpeakerLabelsProvided.Should().BeNull();
+
+        string today = MediaAnalysisJson.Serialize(new AnalysisTranscriptResult(
+            "en", [new AnalysisWord("hi", 0.1, 0.4, false), new AnalysisWord("there", 0.5, 0.9, false)], false));
+        offJson.Should().Be(today);
+        offJson.Should().NotContain("speaker");
+    }
+
+    [Fact]
+    public async Task An_on_mode_transcript_row_still_reads_through_the_existing_transcript_reader()
+    {
+        string onJson = MediaAnalysisService.TranscriptOutcome(
+            [], [new TranscriptWord("hi", 0.1, 0.4, Speaker: "spk_1"), new TranscriptWord("there", 0.5, 0.9, Speaker: "spk_1")],
+            "en", 10, speakersEnabled: true).ResultJson!;
+
+        using ReelBolt.Inference.Api.Data.InferenceApiDbContext db = new(new DbContextOptionsBuilder<ReelBolt.Inference.Api.Data.InferenceApiDbContext>()
+            .UseInMemoryDatabase($"analysis-compat-{Guid.NewGuid()}")
+            .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.InMemoryEventId.TransactionIgnoredWarning))
+            .Options);
+        Guid owner = Guid.NewGuid();
+        Guid org = TestTenancy.OrgOf(owner);
+        Project project = new() { Id = Guid.NewGuid(), Name = "P", OwnerId = owner, OrganizationId = org, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
+        db.Projects.Add(project);
+        ProjectFile file = new() { Id = Guid.NewGuid(), ProjectId = project.Id, OriginalFileName = "talk.mp4", MimeType = "video/mp4", StorageKey = $"projects/{project.Id}/userFiles/talk.mp4", StorageBucket = "b", SizeBytes = 10, CsamStatus = CsamScanStatus.Clean };
+        db.ProjectFiles.Add(file);
+        db.MediaDerivatives.Add(new MediaDerivative
+        {
+            Id = Guid.NewGuid(),
+            ProjectId = project.Id,
+            SourceProjectFileId = file.Id,
+            SourceKind = MediaSourceKind.ProjectFile,
+            SourceStorageKey = file.StorageKey,
+            CacheKey = Guid.NewGuid().ToString("N"),
+            Kind = MediaDerivativeKind.Thumbnail,
+            StorageKey = "x",
+            StorageBucket = "b",
+            SourceProbeJson = new MediaSourceProbe(90, 30, 1, 1920, 1080, "h264", "aac", "mp4", 2, 48000, null, true).ToJson()
+        });
+        MediaAnalysisResult result = new()
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = org,
+            Digest = Guid.NewGuid().ToString("N"),
+            Kind = MediaAnalysisKinds.Transcript,
+            Language = "en",
+            ResultJson = onJson,
+            SummaryJson = "{}",
+            CreatedAt = DateTime.UtcNow
+        };
+        db.MediaAnalysisResults.Add(result);
+        db.MediaAnalysisRequests.Add(new MediaAnalysisRequest
+        {
+            Id = Guid.NewGuid(),
+            RequestId = Guid.NewGuid(),
+            ProjectId = project.Id,
+            OrganizationId = org,
+            MediaRef = $"file:{file.Id}",
+            Kind = MediaAnalysisKinds.Transcript,
+            Language = "en",
+            State = MediaAnalysisStates.Ready,
+            ResultId = result.Id,
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        });
+        db.SaveChanges();
+
+        Mock<ReelBolt.Shared.Auth.ICurrentUser> user = new();
+        user.SetupGet(u => u.UserId).Returns(owner);
+        user.SetupGet(u => u.OrganizationId).Returns(org);
+        user.SetupGet(u => u.OrgRole).Returns(ReelBolt.Shared.Tenancy.OrganizationRole.Owner);
+        user.SetupGet(u => u.Email).Returns("owner@example.com");
+        user.SetupGet(u => u.IsAuthenticated).Returns(true);
+        user.SetupGet(u => u.EmailVerified).Returns(true);
+        ReelBolt.Inference.Api.Services.Analysis.ProjectTranscriptReader reader = new(db, TestTenancy.Access(db, user.Object));
+
+        ReelBolt.Inference.Api.Services.Analysis.TranscriptAnswer answer =
+            await reader.ReadProjectTranscriptAsync(project.Id, new ReelBolt.Inference.Api.Services.Analysis.TranscriptQuery($"file:{file.Id}", 0, 10));
+
+        answer.Status.Should().Be(ReelBolt.Inference.Api.Services.Analysis.AnalysisAnswerStatus.Ready);
+        answer.Words.Should().NotBeNull().And.HaveCount(2);
+        (answer.Words![0].Text, answer.Words[0].StartSec, answer.Words[0].EndSec).Should().Be(("hi", 0.1, 0.4));
+        (answer.Words[1].Text, answer.Words[1].StartSec, answer.Words[1].EndSec).Should().Be(("there", 0.5, 0.9));
+    }
+
+    [Fact]
     public async Task Chunked_measured_gaps_are_stored_at_absolute_times()
     {
         string dir = Directory.CreateTempSubdirectory("analysis-test").FullName;
@@ -142,6 +270,24 @@ public class MediaAnalysisEngineTests
         outcomes[0].SummaryJson.Should().Contain("\"rangeCount\":2").And.Contain("\"totalSeconds\":3.5");
         outcomes[1].SummaryJson.Should().Contain("\"shotCount\":2");
         rig.Providers.Verify(p => p.ResolveTranscriptionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(false, "screening", "screening_disabled")]
+    [InlineData(false, "audio", "screening_disabled")]
+    [InlineData(false, "transitions", "screening_disabled")]
+    [InlineData(false, "cutpoints", "screening_disabled")]
+    [InlineData(true, "screening", "screening_kind_read_only")]
+    [InlineData(true, "audio", "screening_kind_not_built")]
+    [InlineData(true, "transitions", "screening_kind_not_built")]
+    [InlineData(true, "cutpoints", "screening_kind_not_built")]
+    public async Task A_screening_kind_answers_a_named_code_and_never_an_empty_result(bool enabled, string kind, string code)
+    {
+        Rig rig = new(VideoWithAudio) { Screening = Options.Create(new ReelBolt.Shared.Analysis.ScreeningOptions { Enabled = enabled }) };
+        MediaAnalysisKindOutcome outcome = (await rig.Service.AnalyseAsync("/tmp/x.mp4", [kind], null, null, null, default)).Single();
+        outcome.Ok.Should().BeFalse();
+        outcome.ResultJson.Should().BeNull();
+        outcome.Reason.Should().Be(code);
     }
 
     [Theory]
@@ -652,9 +798,9 @@ public class MediaAnalysisEngineTests
         return new ShotCaptionRun(o, ambient ?? o, new ShotCaptionPricing(billing, held, p.ProviderId, p.ModelName, p.IsPlatformManaged));
     }
 
-    private static Rig CaptionRig(int shotCount)
+    private static Rig CaptionRig(int shotCount, bool screeningOn = false)
     {
-        Rig rig = new(VideoWithAudio);
+        Rig rig = new(VideoWithAudio) { Screening = Options.Create(new ReelBolt.Shared.Analysis.ScreeningOptions { Enabled = screeningOn }) };
         rig.Providers.Setup(p => p.ResolveVisionAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(PlatformVision);
         rig.Shots.Setup(s => s.DetectShotsAsync(It.IsAny<string>(), It.IsAny<double>(), It.IsAny<double>(), It.IsAny<CancellationToken>()))
@@ -821,6 +967,60 @@ public class MediaAnalysisEngineTests
         rig.Captioner.Verify(c => c.CaptionAsync(platform, It.IsAny<ShotCaptionRequest>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.AtLeastOnce);
     }
 
+    private static async Task<ReelBolt.Shared.Analysis.AnalysisShotCaption> CaptionOfAsync(Rig rig)
+    {
+        MediaAnalysisKindOutcome outcome = (await rig.Service.AnalyseAsync(
+            NewLocalVideo(), ["shot_captions"], null, null, null, default, 5, HeldRun())).Single();
+        outcome.Ok.Should().BeTrue();
+        ReelBolt.Shared.Analysis.AnalysisShotCaptionsResult stored =
+            JsonSerializer.Deserialize<ReelBolt.Shared.Analysis.AnalysisShotCaptionsResult>(outcome.ResultJson!, MediaAnalysisJson.Options)!;
+        return stored.Shots.Single();
+    }
+
+    [Fact]
+    public async Task Shot_captions_store_the_whole_captioner_answer_when_the_switch_is_on()
+    {
+        ReelBolt.Shared.Analysis.AnalysisShotCaption caption = await CaptionOfAsync(CaptionRig(1, screeningOn: true));
+
+        caption.Summary.Should().Be("A person talks.");
+        caption.Subjects.Should().Equal(["person"]);
+        caption.Mood.Should().Be("calm");
+        (caption.Action, caption.Setting, caption.ShotScale, caption.CameraAngle).Should().Be(("talks", "room", "Medium", "Eye"));
+        (caption.TimeOfDay, caption.Lighting, caption.VisualStyle, caption.Framing).Should().Be(("Day", "Soft", "Plain", "Centered"));
+        caption.OnScreenText.Should().BeEmpty();
+        caption.Tags.Should().BeEmpty();
+        caption.TechnicalIssues.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Shot_captions_store_only_the_three_fields_and_byte_identical_json_when_the_switch_is_off()
+    {
+        Rig rig = CaptionRig(1);
+        MediaAnalysisKindOutcome outcome = (await rig.Service.AnalyseAsync(
+            NewLocalVideo(), ["shot_captions"], null, null, null, default, 5, HeldRun())).Single();
+        outcome.Ok.Should().BeTrue();
+        string offJson = outcome.ResultJson!;
+
+        ReelBolt.Shared.Analysis.AnalysisShotCaptionsResult stored =
+            JsonSerializer.Deserialize<ReelBolt.Shared.Analysis.AnalysisShotCaptionsResult>(offJson, MediaAnalysisJson.Options)!;
+        ReelBolt.Shared.Analysis.AnalysisShotCaption caption = stored.Shots.Single();
+        caption.Summary.Should().Be("A person talks.");
+        caption.Subjects.Should().Equal(["person"]);
+        caption.Mood.Should().Be("calm");
+        caption.Action.Should().BeNull();
+        caption.Setting.Should().BeNull();
+        caption.ShotScale.Should().BeNull();
+        caption.CameraAngle.Should().BeNull();
+        caption.OnScreenText.Should().BeNull();
+        caption.Tags.Should().BeNull();
+        caption.TechnicalIssues.Should().BeNull();
+
+        string today = MediaAnalysisJson.Serialize(new ReelBolt.Shared.Analysis.AnalysisShotCaptionsResult(
+            [new ReelBolt.Shared.Analysis.AnalysisShotCaption(caption.StartSec, caption.EndSec, caption.Summary, caption.Subjects, caption.Mood)], false));
+        offJson.Should().Be(today);
+        offJson.Should().NotContain("\"action\"").And.NotContain("\"technicalIssues\"");
+    }
+
     private sealed class Rig
     {
         public Mock<IMediaProbe> Probe { get; } = new();
@@ -833,6 +1033,7 @@ public class MediaAnalysisEngineTests
         public Mock<IKeyframeExtractor> Keyframes { get; } = new();
         public bool ProviderResolved { get; init; } = true;
         public ReelBolt.WorkflowEngine.Services.Video.Events.IVideoEventDetector? Events { get; init; }
+        public IOptions<ReelBolt.Shared.Analysis.ScreeningOptions>? Screening { get; init; }
         private readonly MediaProbeResult? _probe;
 
         public Rig(MediaProbeResult? probe)
@@ -857,7 +1058,7 @@ public class MediaAnalysisEngineTests
                 return new MediaAnalysisService(
                     Probe.Object, Silence.Object, Shots.Object, new Mock<IVideoToolRunner>().Object, Audio.Object,
                     Providers.Object, factory.Object, Options.Create(new VideoEditingOptions()), NullLogger<MediaAnalysisService>.Instance, Events,
-                    captioner: Captioner.Object, keyframes: Keyframes.Object);
+                    captioner: Captioner.Object, keyframes: Keyframes.Object, screening: Screening);
             }
         }
     }

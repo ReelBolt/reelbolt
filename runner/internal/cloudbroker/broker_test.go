@@ -89,7 +89,7 @@ func startBrokerLimits(t *testing.T, f *fakeHosted, l limits) *Broker {
 
 func call(t *testing.T, b *Broker, method, path, body string, headers map[string]string) (*http.Response, string) {
 	t.Helper()
-	req, err := http.NewRequest(method, b.URL()+path, strings.NewReader(body))
+	req, err := http.NewRequestWithContext(t.Context(), method, b.URL()+path, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestRejectsMissingAndWrongToken(t *testing.T) {
 	f := newFakeHosted(t)
 	b := startBroker(t, f)
 	for _, auth := range []string{"", "Bearer wrong", "Basic " + b.Token(), b.Token()} {
-		req, _ := http.NewRequest(http.MethodGet, b.URL()+"/api/v1/device/cloud/account", nil)
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, b.URL()+"/api/v1/device/cloud/account", nil)
 		if auth != "" {
 			req.Header.Set("Authorization", auth)
 		}
@@ -282,7 +282,7 @@ func TestCloseStopsListening(t *testing.T) {
 	b := startBroker(t, newFakeHosted(t))
 	addr := strings.TrimPrefix(b.URL(), "http://")
 	b.Close()
-	if c, err := net.Dial("tcp", addr); err == nil {
+	if c, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr); err == nil {
 		c.Close()
 		t.Fatal("still listening after Close")
 	}
@@ -314,7 +314,7 @@ func TestStreamedOversizedResultIsCutOff(t *testing.T) {
 			fl.Flush()
 		}
 	}, limits{maxBytes: 1000, header: time.Second, idle: time.Second, total: time.Minute})
-	req, _ := http.NewRequest(http.MethodGet, b.URL()+"/api/v1/device/cloud/jobs/job_1/result", nil)
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, b.URL()+"/api/v1/device/cloud/jobs/job_1/result", nil)
 	req.Header.Set("Authorization", "Bearer "+b.Token())
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -336,7 +336,7 @@ func TestStalledResultIsCutOff(t *testing.T) {
 		case <-time.After(5 * time.Second):
 		}
 	}, limits{maxBytes: 1 << 20, header: time.Second, idle: 200 * time.Millisecond, total: time.Minute})
-	req, _ := http.NewRequest(http.MethodGet, b.URL()+"/api/v1/device/cloud/jobs/job_1/result", nil)
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, b.URL()+"/api/v1/device/cloud/jobs/job_1/result", nil)
 	req.Header.Set("Authorization", "Bearer "+b.Token())
 	start := time.Now()
 	resp, err := http.DefaultClient.Do(req)

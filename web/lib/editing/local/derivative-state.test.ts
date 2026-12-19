@@ -1,3 +1,4 @@
+import type { T } from '@/i18n/translator';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api/client';
 import type { MediaDerivativeProgressEvent } from '@/lib/hooks/use-media-derivatives';
@@ -9,6 +10,7 @@ import {
   WAIT_LIMIT_REASON,
   LOCAL_DERIVATIVE_POLL_MS,
   LocalDerivativeWatcher,
+  NOT_STARTED_CODE,
   NOT_STARTED_REASON,
   proxyEvent,
   SOURCE_GONE_REASON,
@@ -195,5 +197,31 @@ describe('derivative state texts', () => {
     expect(proxyEvent(REF, kind('failed'))).toBeNull();
     expect(proxyEvent(REF, undefined)).toBeNull();
     expect(proxyEvent(REF, kind('running'))?.stage).toBe('Proxy');
+  });
+});
+
+describe('derivative state texts follow the translator', () => {
+  const tagged = ((key: string, values?: Record<string, unknown>) => `[${key}${values ? ` ${JSON.stringify(values)}` : ''}]`) as unknown as T;
+
+  it('words the engine-silent reasons through the translator', async () => {
+    const failures: string[] = [];
+    const watcher = new LocalDerivativeWatcher(
+      { fetchStates: async () => states(kind('idle'), kind('idle'), kind('idle')), requestKinds: async () => undefined },
+      { progress: () => undefined, failed: (_ref, reason) => failures.push(reason), sidecarsReady: () => undefined, changed: () => undefined },
+      LOCAL_DERIVATIVE_POLL_MS,
+      tagged,
+    );
+    vi.useFakeTimers();
+    watcher.watch([REF]);
+    await tick(0);
+    await tick();
+    vi.useRealTimers();
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain('libLabels.localDerivative.notStarted');
+    expect(failures[0]).toContain(NOT_STARTED_CODE);
+  });
+
+  it('words the fallback failure sentence through the translator', () => {
+    expect(failureReason(kind('failed'), tagged)).toContain('libLabels.localDerivative.copyFailed');
   });
 });

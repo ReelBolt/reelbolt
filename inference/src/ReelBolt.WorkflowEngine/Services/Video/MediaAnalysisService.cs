@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Options;
+using ReelBolt.Shared.Analysis;
 using ReelBolt.Shared.Data.Models;
 using ReelBolt.Shared.Inference;
 using ReelBolt.Shared.IntegrationEvents;
+using ReelBolt.Shared.Workflows;
 using ReelBolt.Shared.Workflows.VideoEvents;
 using ReelBolt.WorkflowEngine.Services.Video.Events;
 
@@ -15,7 +17,7 @@ public sealed record ShotCaptionRun(Guid OrganizationId, Guid? AmbientOrganizati
 /// credits); the transcript calls the default Transcription provider. Every failure becomes an outcome with a plain
 /// sentence, never an exception (except a real cancellation), so one failing kind never costs the others.
 /// </summary>
-public sealed class MediaAnalysisService(
+public sealed partial class MediaAnalysisService(
     IMediaProbe probe,
     ISilenceDetector silence,
     IShotDetector shots,
@@ -28,7 +30,9 @@ public sealed class MediaAnalysisService(
     IVideoEventDetector? events = null,
     IFrameGridSampler? grids = null,
     IShotCaptioner? captioner = null,
-    IKeyframeExtractor? keyframes = null)
+    IKeyframeExtractor? keyframes = null,
+    IEnumerable<IScreeningProducer>? screeningProducers = null,
+    IOptions<ScreeningOptions>? screening = null)
 {
     /// <summary>The detector thresholds the VideoAnalyze defaults use (silence -34 dB / 350 ms, scene 0.30).</summary>
     public const double SilenceThresholdDb = -34.0;
@@ -148,6 +152,9 @@ public sealed class MediaAnalysisService(
                         silenceSpans ??= await SilenceForChunkingAsync(localPath, source.DurationSec, ct).ConfigureAwait(false);
                         outcome = await TranscriptAsync(localPath, source.DurationSec, heldSeconds, silenceSpans, language, ct).ConfigureAwait(false);
                         break;
+                    case var screeningKind when MediaAnalysisKinds.IsScreening(screeningKind):
+                        outcome = await ScreeningAsync(screeningKind, localPath, source, ct).ConfigureAwait(false);
+                        break;
                     default:
                         outcome = Fail(kind, Generic);
                         break;
@@ -254,6 +261,7 @@ public sealed class MediaAnalysisService(
     private async Task<MediaAnalysisKindOutcome> ShotCaptionsAsync(string localPath, MediaProbeResult source, int? heldCalls, ShotCaptionRun? run, CancellationToken ct)
     {
         if (captioner is null || keyframes is null) return Fail(MediaAnalysisKinds.ShotCaptions, Generic);
+        bool keepFull = screening?.Value.Enabled == true;
         // The calls were held (and priced) before the run: never make more, and with none held make none at all.
         int allowed = ReelBolt.Shared.Analysis.ShotCaptionLimits.CallsAllowed(heldCalls);
         if (allowed == 0) return Fail(MediaAnalysisKinds.ShotCaptions, Generic);
@@ -306,7 +314,12 @@ public sealed class MediaAnalysisService(
                 ReelBolt.Shared.Workflows.VideoShotCaption caption = await captioner.CaptionAsync(
                     provider, new ShotCaptionRequest(id, path, 0), MaxCaptionChars, ct).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(caption.Summary))
-                    found.Add(new(Round(shot.StartSec), Round(shot.EndSec), caption.Summary.Trim(), caption.Subjects, caption.Mood));
+                    found.Add(keepFull
+                        ? new AnalysisShotCaption(Round(shot.StartSec), Round(shot.EndSec), caption.Summary.Trim(), caption.Subjects, caption.Mood,
+                            Action: caption.Action, Setting: caption.Setting, ShotScale: caption.ShotScale, CameraAngle: caption.CameraAngle,
+                            OnScreenText: caption.OnScreenText, Tags: caption.Tags, TimeOfDay: caption.TimeOfDay, Lighting: caption.Lighting,
+                            VisualStyle: caption.VisualStyle, Framing: caption.Framing, TechnicalIssues: caption.TechnicalIssues)
+                        : new AnalysisShotCaption(Round(shot.StartSec), Round(shot.EndSec), caption.Summary.Trim(), caption.Subjects, caption.Mood));
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -466,9 +479,12 @@ public sealed class MediaAnalysisService(
                 TranscriptChunkPlanner.PlanChunks(durationSec, wavBytes, silenceSpans, MaxAsrChunkBytes);
 
             ITranscriptionClient client = transcription.Get(provider);
+            bool speakersEnabled = screening?.Value.Enabled == true;
             List<TranscriptSegment> segments = [];
             List<TranscriptWord> words = [];
             List<TranscriptGap>? gaps = null;
+            List<int>? segmentChunks = null;
+            List<int>? wordChunks = null;
             if (chunks.Count <= 1)
             {
                 TranscriptResult one = await TranscribeWithRetryAsync(client, wav, language, ct).ConfigureAwait(false);
@@ -478,12 +494,16 @@ public sealed class MediaAnalysisService(
             }
             else
             {
-                int index = 0;
+                segmentChunks = [];
+                wordChunks = [];
+                int chunkIndex = 0;
                 foreach ((double startSec, double endSec) in chunks)
                 {
-                    string chunkPath = Path.Combine(Path.GetDirectoryName(localPath)!, $"analysis-chunk-{index++}.wav");
+                    string chunkPath = Path.Combine(Path.GetDirectoryName(localPath)!, $"analysis-chunk-{chunkIndex}.wav");
                     await audio.ExtractWavRangeAsync(wav, chunkPath, startSec, endSec, ct).ConfigureAwait(false);
                     TranscriptResult part = await TranscribeWithRetryAsync(client, chunkPath, language, ct).ConfigureAwait(false);
+                    segmentChunks.AddRange(Enumerable.Repeat(chunkIndex, part.Segments.Count));
+                    wordChunks.AddRange(Enumerable.Repeat(chunkIndex, part.Words.Count));
                     segments.AddRange(part.Segments.Select(s => s with { StartSec = s.StartSec + startSec, EndSec = s.EndSec + startSec }));
                     words.AddRange(part.Words.Select(w => w with { StartSec = w.StartSec + startSec, EndSec = w.EndSec + startSec }));
                     if (part.Gaps is not null)
@@ -491,10 +511,11 @@ public sealed class MediaAnalysisService(
                         gaps ??= [];
                         gaps.AddRange(part.Gaps.Select(g => g with { StartSec = g.StartSec + startSec, EndSec = g.EndSec + startSec }));
                     }
+                    chunkIndex++;
                 }
             }
 
-            return TranscriptOutcome(segments, words, language, durationSec, gaps);
+            return TranscriptOutcome(segments, words, language, durationSec, gaps, speakersEnabled, segmentChunks, wordChunks);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -536,21 +557,43 @@ public sealed class MediaAnalysisService(
     /// Measured words come straight from the recogniser, with their own confidence when it reported one. When it returned
     /// segments only, each segment's words are spread over the segment in proportion to their length and flagged
     /// <c>estimated</c> (the editor shows them as approximate), with no confidence. Measured gaps are stored as reported.
+    /// When <paramref name="speakersEnabled"/> is set, each word keeps the recogniser's speaker label, normalized with
+    /// <see cref="SpeakerIdNormalizer"/> and, across more than one recognition chunk, prefixed with its chunk so chunk-local
+    /// labels are never read as global; the result then records whether any label was provided at all.
     /// </summary>
     public static MediaAnalysisKindOutcome TranscriptOutcome(
         IReadOnlyList<TranscriptSegment> segments, IReadOnlyList<TranscriptWord> measured, string? language, double durationSec,
-        IReadOnlyList<TranscriptGap>? measuredGaps = null)
+        IReadOnlyList<TranscriptGap>? measuredGaps = null, bool speakersEnabled = false,
+        IReadOnlyList<int>? segmentChunks = null, IReadOnlyList<int>? measuredChunks = null)
     {
         List<AnalysisWord> all = [];
+        SpeakerIdNormalizer speakers = new();
+        int maxChunk = -1;
+        if (measuredChunks is { Count: > 0 }) maxChunk = Math.Max(maxChunk, measuredChunks.Max());
+        if (segmentChunks is { Count: > 0 }) maxChunk = Math.Max(maxChunk, segmentChunks.Max());
+        int chunkCount = maxChunk + 1;
+
+        string? ResolveSpeaker(int chunk, string? raw)
+        {
+            if (!speakersEnabled || string.IsNullOrWhiteSpace(raw)) return null;
+            string id = speakers.Normalize(chunk, raw);
+            return chunkCount > 1 ? $"c{chunk + 1}:{id}" : id;
+        }
+
         if (measured.Count > 0)
         {
-            all.AddRange(measured.Where(w => !string.IsNullOrWhiteSpace(w.Text))
-                .Select(w => new AnalysisWord(w.Text.Trim(), Round(w.StartSec), Round(Math.Max(w.EndSec, w.StartSec)), false, w.Confidence)));
+            all.AddRange(measured
+                .Select((w, i) => (w, i))
+                .Where(t => !string.IsNullOrWhiteSpace(t.w.Text))
+                .Select(t => new AnalysisWord(t.w.Text.Trim(), Round(t.w.StartSec), Round(Math.Max(t.w.EndSec, t.w.StartSec)), false, t.w.Confidence,
+                    ResolveSpeaker(measuredChunks is null ? 0 : measuredChunks[t.i], t.w.Speaker))));
         }
         else
         {
-            foreach (TranscriptSegment segment in segments)
+            for (int si = 0; si < segments.Count; si++)
             {
+                TranscriptSegment segment = segments[si];
+                string? speaker = ResolveSpeaker(segmentChunks is null ? 0 : segmentChunks[si], segment.Speaker);
                 string[] parts = (segment.Text ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
                 int totalChars = parts.Sum(p => p.Length);
                 if (parts.Length == 0 || totalChars == 0) continue;
@@ -559,7 +602,7 @@ public sealed class MediaAnalysisService(
                 foreach (string part in parts)
                 {
                     double end = cursor + span * part.Length / totalChars;
-                    all.Add(new AnalysisWord(part, Round(cursor), Round(end), true));
+                    all.Add(new AnalysisWord(part, Round(cursor), Round(end), true, null, speaker));
                     cursor = end;
                 }
             }
@@ -568,8 +611,9 @@ public sealed class MediaAnalysisService(
         bool truncated = all.Count > MediaAnalysisJson.MaxWords;
         int estimated = all.Count(w => w.Estimated);
         List<AnalysisGap>? gaps = measuredGaps?.Select(g => new AnalysisGap(Round(g.StartSec), Round(g.EndSec))).ToList();
+        bool? speakerLabelsProvided = speakersEnabled ? all.Any(w => w.Speaker is not null) : null;
         return new(MediaAnalysisKinds.Transcript, true,
-            MediaAnalysisJson.Serialize(new AnalysisTranscriptResult(language, all.Take(MediaAnalysisJson.MaxWords).ToList(), truncated, gaps)),
+            MediaAnalysisJson.Serialize(new AnalysisTranscriptResult(language, all.Take(MediaAnalysisJson.MaxWords).ToList(), truncated, gaps, speakerLabelsProvided)),
             MediaAnalysisJson.Serialize(new { wordCount = all.Count, estimatedWordCount = estimated, measuredWordCount = all.Count - estimated, gapCount = gaps?.Count, language }),
             null, durationSec, false);
     }

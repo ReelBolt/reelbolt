@@ -40,13 +40,13 @@ var ErrAutostartUnsupported = errors.New("autostart is not supported on this pla
 // --background, so logging in starts the runner and the tray without throwing a
 // window in the user's face.
 //
-// It is built from the RUNNING executable rather than a configured path, so the
-// entry follows the binary the user actually has - including a per-user install
-// that E10b has not produced yet.
+// It is built from the running install rather than a configured path, so the
+// entry follows the binary the user actually has - an AppImage by the stable
+// $APPIMAGE path, otherwise the executable itself.
 func AutostartCommand(exe string) ([]string, error) {
 	if exe == "" {
 		var err error
-		exe, err = os.Executable()
+		exe, err = appImageOrExecutable()
 		if err != nil {
 			return nil, fmt.Errorf("find this program's own path: %w", err)
 		}
@@ -65,6 +65,15 @@ func AutostartCommand(exe string) ([]string, error) {
 		return nil, fmt.Errorf("the login item would point at %s, which is not there: %w", exe, err)
 	}
 	return []string{exe, "--background"}, nil
+}
+
+func appImageOrExecutable() (string, error) {
+	if appImage := strings.TrimSpace(os.Getenv("APPIMAGE")); appImage != "" {
+		if info, err := os.Stat(appImage); err == nil && info.Mode().IsRegular() {
+			return appImage, nil
+		}
+	}
+	return os.Executable()
 }
 
 // QuoteWindowsCommand renders argv as a command line for a registry Run value.

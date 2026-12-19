@@ -20,6 +20,9 @@ import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import type { ReelBoltApiClient } from "./apiClient.js";
 import { fetchGuidance, makeProxyServer, readBearerToken } from "./bridge.js";
 import { principalOf } from "./runSubscriptions.js";
+import { isSessionlessBody, negotiatePostAccept } from "./clientCompat.js";
+import { diagnosticVariant, isDiagnosticVariant } from "./diagnosticVariants.js";
+import { startRequestLog, type LogSink, type RequestLogEntry } from "./requestLog.js";
 import {
   PROTECTED_RESOURCE_METADATA_PATH,
   bearerChallengeValue,
@@ -58,6 +61,8 @@ export interface HttpTransportOptions {
   maxSessionsPerIp?: number;
   /** Largest request body buffered, in bytes. Default `MCP_MAX_BODY_BYTES`, else 1 MiB. */
   maxBodyBytes?: number;
+  /** Receives one JSON line per logged request. Default: stdout. */
+  log?: LogSink;
 }
 
 function positiveEnv(name: string, fallback: number): number {
@@ -126,8 +131,9 @@ function sendUnauthorized(
 /**
  * Does this request body ask the Inference API for something?
  *
- * `tools/list` and `tools/call` are the only two methods the bridge proxies (they are the
- * only ones that reach the API at all), so they are the only requests whose response head
+ * `tools/list`, `tools/call` and the two run-resource reads (`resources/read` and
+ * `resources/subscribe`, each of which makes an authorized `GetExecutionStatus` call)
+ * are the methods that reach the API, so they are the requests whose response head
  * has to wait for a verdict. `initialize`, `ping`, `notifications/*` and the standalone
  * GET stream are answered by the SDK alone and are left exactly as they were.
  */
@@ -138,7 +144,12 @@ export function expectsApiCall(body: unknown): boolean {
       return false;
     }
     const method = (message as { method?: unknown }).method;
-    return method === "tools/list" || method === "tools/call";
+    return (
+      method === "tools/list" ||
+      method === "tools/call" ||
+      method === "resources/read" ||
+      method === "resources/subscribe"
+    );
   });
 }
 
@@ -346,8 +357,8 @@ export function installAuthAwareResponse(
  */
 /** Where a raw request path goes. Exact matches only, at most one trailing slash. */
 export type Route =
-  | { kind: "mcp"; listing?: string }
-  | { kind: "metadata"; listing?: string }
+  | { kind: "mcp"; listing?: string; variant?: string }
+  | { kind: "metadata"; listing?: string; variant?: string }
   | { kind: "health" }
   | { kind: "none" };
 
@@ -357,6 +368,13 @@ export function routeOf(rawPath: string): Route {
   const under = (prefix: string): string | undefined =>
     p.startsWith(`${prefix}/`) ? p.slice(prefix.length + 1) : undefined;
   if (p === "/health") return { kind: "health" };
+  for (const [prefix, kind] of [
+    [`${MCP_PATH}/microsoft`, "mcp"],
+    [`${PROTECTED_RESOURCE_METADATA_PATH}${MCP_PATH}/microsoft`, "metadata"],
+  ] as const) {
+    const variant = under(prefix);
+    if (variant !== undefined && isDiagnosticVariant(variant)) return { kind, listing: "microsoft", variant };
+  }
   if (p === MCP_PATH) return { kind: "mcp" };
   const id = under(MCP_PATH);
   if (id !== undefined) return isListingId(id) ? { kind: "mcp", listing: id } : { kind: "none" };
@@ -369,10 +387,13 @@ export function routeOf(rawPath: string): Route {
 }
 
 export function createHttpServer(options: HttpTransportOptions): http.Server {
+  const log: LogSink = options.log ?? ((line) => void process.stdout.write(`${line}\n`));
   const challenge = bearerChallengeValue(protectedResourceMetadataUrl(options.oauth));
   const metadataDocument = JSON.stringify(buildProtectedResourceMetadata(options.oauth));
-  const listingChallenge = (listing: string): string =>
-    bearerChallengeValue(listingMetadataUrl(options.oauth, listing));
+  const listingChallenge = (listing: string, variant?: string): string =>
+    bearerChallengeValue(listingMetadataUrl(options.oauth, listing) + (variant ? `/${variant}` : ""));
+  const bindingOf = (listing: string | undefined, variant: string | undefined): string | undefined =>
+    variant ? `${listing}/${variant}` : listing;
 
   // Wrapped HERE, not by the caller: the 401 challenge is this transport's behaviour, so
   // "an API 401 marks the request" must not depend on someone remembering to wrap the
@@ -391,7 +412,7 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
   // Session -> principal (hash of the initialize request's bearer token), for the per-principal
   // session cap. Only the hash is kept. Concurrent initializes can briefly overshoot the cap.
   const sessionPrincipals = new Map<string, string>();
-  // Session -> the listing endpoint it was created on (undefined for plain /mcp). A session id
+  // Session -> the listing (and diagnostic variant) endpoint it was created on (undefined for plain /mcp). A session id
   // presented on any other path is "Session not found".
   const sessionListings = new Map<string, string | undefined>();
   const maxSessionsPerPrincipal = (() => {
@@ -451,6 +472,7 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
     principal: string | undefined,
     address: string,
     listing: string | undefined,
+    variant: string | undefined,
     bearer: string | undefined,
     onRegistered: () => void
   ): Promise<StreamableHTTPServerTransport> {
@@ -461,7 +483,7 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
       onsessioninitialized: (sid) => {
         sessions.set(sid, transport);
         if (principal) sessionPrincipals.set(sid, principal);
-        sessionListings.set(sid, listing);
+        sessionListings.set(sid, bindingOf(listing, variant));
         // The slot the opening request held now belongs to the session, until it closes.
         sessionAddresses.set(sid, address);
         onRegistered();
@@ -479,6 +501,8 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
       instructions: guidance.instructions,
       prompts: guidance.prompts,
       localFileAccess: false,
+      microsoftSchemas: listing === "microsoft",
+      variant: diagnosticVariant(variant),
       // Every API call of a listing session (catalog, tool calls, run subscriptions) carries
       // the listing header; plain /mcp passes the client through untouched.
       apiClient: listing ? listingClient(listing) : apiClient,
@@ -508,6 +532,30 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
     return transport;
   }
 
+  async function createSessionlessTransport(
+    listing: string | undefined,
+    variant: string | undefined,
+    res: http.ServerResponse,
+    onClosed: () => void
+  ): Promise<StreamableHTTPServerTransport> {
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    const server = makeProxyServer({
+      localFileAccess: false,
+      microsoftSchemas: listing === "microsoft",
+      variant: diagnosticVariant(variant),
+      apiClient: listing ? listingClient(listing) : apiClient,
+      getAuthToken: (extra) => readBearerToken(extra?.requestInfo?.headers),
+    });
+    await server.connect(transport);
+    const close = (): void => {
+      onClosed();
+      void server.close().catch(() => undefined);
+    };
+    if (res.closed) close();
+    else res.once("close", close);
+    return transport;
+  }
+
   function isInitializeBody(body: unknown): boolean {
     return Array.isArray(body) ? body.some((m) => isInitializeRequest(m)) : isInitializeRequest(body);
   }
@@ -523,7 +571,9 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
     req: http.IncomingMessage,
     res: http.ServerResponse,
     raw: string,
-    listing: string | undefined
+    listing: string | undefined,
+    variant: string | undefined,
+    requestLog: RequestLogEntry
   ): Promise<void> {
     let parsedBody: unknown = undefined;
     if (raw) {
@@ -534,6 +584,8 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
       }
     }
 
+    requestLog.setBody(parsedBody);
+
     const headerSessionId = req.headers["mcp-session-id"];
     const sessionId = Array.isArray(headerSessionId) ? headerSessionId[0] : headerSessionId;
 
@@ -541,7 +593,8 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
     // transport can write anything. `expectedApiCall` decides whether the head has to be
     // held until the API's verdict lands (see installAuthAwareResponse).
     const state = createApiAuthFailureState(expectsApiCall(parsedBody));
-    installAuthAwareResponse(res, state, listing ? listingChallenge(listing) : challenge);
+    negotiatePostAccept(req, res, parsedBody, diagnosticVariant(variant)?.json);
+    installAuthAwareResponse(res, state, listing ? listingChallenge(listing, variant) : challenge);
 
     // Set while this request holds a session slot that no session owns yet.
     let pendingSlot: string | undefined;
@@ -551,7 +604,7 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
       // signal that makes a compliant client re-initialise; only an `initialize` may open a
       // new session, and never an orphan transport for anything else.
       let transport = sessionId ? sessions.get(sessionId) : undefined;
-      if (sessionId && transport && sessionListings.get(sessionId) !== listing) {
+      if (sessionId && transport && sessionListings.get(sessionId) !== bindingOf(listing, variant)) {
         // Bound to the endpoint it was created on; another path never sees it.
         sendSessionNotFound(res);
         return;
@@ -564,8 +617,13 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
         }
         // Cap open sessions per authenticated principal (known from the initialize request's
         // Authorization header). Nothing is evicted; the caller is told plainly.
+        const sessionless = !sessionId && req.method === "POST" && isSessionlessBody(parsedBody);
+        if (!sessionless && !isInitializeBody(parsedBody)) {
+          sendJsonRpcError(res, 400, "Mcp-Session-Id header is required");
+          return;
+        }
         const bearer = readBearerToken(req.headers);
-        const principal = bearer ? principalOf(bearer) : undefined;
+        const principal = bearer && !sessionless ? principalOf(bearer) : undefined;
         if (principal) {
           let open = 0;
           for (const p of sessionPrincipals.values()) if (p === principal) open++;
@@ -594,9 +652,14 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
         }
         holdSlot(address);
         pendingSlot = address;
-        transport = await createSession(principal, address, listing, bearer, () => {
+        if (sessionless) {
+          transport = await createSessionlessTransport(listing, variant, res, () => freeSlot(address));
           pendingSlot = undefined;
-        });
+        } else {
+          transport = await createSession(principal, address, listing, variant, bearer, () => {
+            pendingSlot = undefined;
+          });
+        }
       }
       await runInAuthFailureScope(state, () => transport.handleRequest(req, res, parsedBody));
     } catch (err) {
@@ -616,7 +679,9 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
     // compares the RAW path, exactly, and never decodes or normalises into a listing. So
     // `//mcp/claude`, `/./mcp/claude`, `/x/../mcp/claude` and `/mcp%2Fclaude` match nothing
     // and are 404s, never the full surface.
-    const route = routeOf((req.url ?? "/").split("?")[0]);
+    const rawPath = (req.url ?? "/").split("?")[0];
+    const route = routeOf(rawPath);
+    const requestLog = startRequestLog(req, res, rawPath, route, log);
     const notFound = (): void => sendJson(res, 404, JSON.stringify({ error: "not_found" }));
 
     if (route.kind === "metadata") {
@@ -627,7 +692,9 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
         res,
         200,
         route.listing
-          ? JSON.stringify(buildListingProtectedResourceMetadata(options.oauth, route.listing))
+          ? JSON.stringify(
+              buildListingProtectedResourceMetadata(options.oauth, bindingOf(route.listing, route.variant)!)
+            )
           : metadataDocument
       );
       return;
@@ -639,13 +706,13 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
       return;
     }
     if (route.kind === "none") return notFound();
-    const listing = route.listing;
+    const { listing, variant } = route;
 
     // Contract §7 (amending mcp-tool-bridge.md §5): asked to do anything with no bearer
     // token at all, the answer is the challenge, never a JSON-RPC error. No session and
     // no transport is created for such a request.
     if (!readBearerToken(req.headers)) {
-      sendUnauthorized(res, listing ? listingChallenge(listing) : challenge, undefined);
+      sendUnauthorized(res, listing ? listingChallenge(listing, variant) : challenge, undefined);
       return;
     }
 
@@ -675,7 +742,7 @@ export function createHttpServer(options: HttpTransportOptions): http.Server {
     });
     req.on("end", () => {
       if (refused) return;
-      void dispatch(req, res, Buffer.concat(chunks).toString(), listing);
+      void dispatch(req, res, Buffer.concat(chunks).toString(), listing, variant, requestLog);
     });
     req.on("error", (err) => {
       console.error("Request error:", err);

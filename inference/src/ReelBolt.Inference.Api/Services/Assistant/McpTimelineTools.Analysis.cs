@@ -43,6 +43,13 @@ public sealed partial class McpTimelineToolFactory
     private static Func<AIFunction> Builder(string name) =>
         AnalysisBuilders.TryGetValue(name, out Func<AIFunction>? build) ? build : Builders[name];
 
+    private Func<AIFunction> BuilderFor(string name) =>
+        name == McpTimelineCatalog.GetMediaAnalysis && screening?.Value.Enabled == true
+            ? () => AIFunctionFactory.Create(
+                TimelineToolShapes.GetMediaAnalysisShape, McpTimelineCatalog.GetMediaAnalysis,
+                GetMediaAnalysisDescription + " " + ReelBolt.Shared.Analysis.ScreeningToolText.GetMediaAnalysis)
+            : Builder(name);
+
     internal static bool IsAnalysisTool(string? name) =>
         name is McpTimelineCatalog.GetMediaAnalysis or McpTimelineCatalog.ReadProjectTranscript;
 
@@ -82,7 +89,7 @@ public sealed partial class McpTimelineToolFactory
         if (MediaAnalysisKindNames.TryParse(kind, out MediaAnalysisKind parsed) && parsed == MediaAnalysisKind.Beats)
             return await BeatsAsync(projectId, mediaRef, fromSec, toSec, cursor, limit, ct);
 
-        MediaAnalysisReader reader = new(db, access);
+        MediaAnalysisReader reader = new(db, access, screening);
         MediaAnalysisAnswer answer = await reader.GetMediaAnalysisAsync(
             projectId, new MediaAnalysisQuery(mediaRef, kind, fromSec, toSec, cursor, limit), ct);
         return await ShapeAnalysisAsync(projectId, mediaRef, answer, cursor, context, ct);
@@ -101,7 +108,9 @@ public sealed partial class McpTimelineToolFactory
             ["status"] = answer.Status
         };
         if (failed)
-            o["error"] = answer.Status;
+            o["error"] = answer.Code ?? answer.Status;
+        if (answer.Code is { } code)
+            o["code"] = code;
         if (answer.Note is { } note)
             o["note"] = note;
         if (answer.NextStep is { } step)
@@ -137,7 +146,11 @@ public sealed partial class McpTimelineToolFactory
         }
 
         foreach (JsonElement element in items)
-            shaped.Add(JsonNode.Parse(element.GetRawText()));
+        {
+            JsonNode? node = JsonNode.Parse(element.GetRawText());
+            shaped.Add(TimelineAnalysisFence.Fences(kind) ? TimelineAnalysisFence.Item(kind, node) : node);
+        }
+
         return shaped;
     }
 

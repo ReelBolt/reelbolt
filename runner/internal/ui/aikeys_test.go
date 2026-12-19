@@ -99,7 +99,7 @@ func TestAIKeyNeverLeavesTheCredentialStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
+	walkErr := filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
 		if err == nil && !info.IsDir() {
 			b, _ := os.ReadFile(p)
 			if strings.Contains(string(b), testSecret) {
@@ -108,6 +108,9 @@ func TestAIKeyNeverLeavesTheCredentialStore(t *testing.T) {
 		}
 		return nil
 	})
+	if walkErr != nil {
+		t.Fatal(walkErr)
+	}
 
 	srv := httptest.NewServer(Handler(app))
 	defer srv.Close()
@@ -118,13 +121,15 @@ func TestAIKeyNeverLeavesTheCredentialStore(t *testing.T) {
 		{"POST", "/ai-keys/test", ""},
 		{"DELETE", "/ai-keys", ""},
 	} {
-		req, _ := http.NewRequest(call.method, srv.URL+call.path, strings.NewReader(call.body))
+		req, _ := http.NewRequestWithContext(t.Context(), call.method, srv.URL+call.path, strings.NewReader(call.body))
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var buf bytes.Buffer
-		buf.ReadFrom(resp.Body)
+		if _, err := buf.ReadFrom(resp.Body); err != nil {
+			t.Fatal(err)
+		}
 		resp.Body.Close()
 		if strings.Contains(buf.String(), testSecret) {
 			t.Errorf("%s %s echoed the key: %s", call.method, call.path, buf.String())
@@ -321,7 +326,7 @@ func TestAIKeysHandlersRoundTrip(t *testing.T) {
 	srv := httptest.NewServer(Handler(app))
 	defer srv.Close()
 	do := func(method, path, body string) AIKeysResult {
-		req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
+		req, _ := http.NewRequestWithContext(t.Context(), method, srv.URL+path, strings.NewReader(body))
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -329,10 +334,14 @@ func TestAIKeysHandlersRoundTrip(t *testing.T) {
 		defer resp.Body.Close()
 		var r AIKeysResult
 		if method == "GET" {
-			json.NewDecoder(resp.Body).Decode(&r.Doc)
+			if err := json.NewDecoder(resp.Body).Decode(&r.Doc); err != nil {
+				t.Fatal(err)
+			}
 			return r
 		}
-		json.NewDecoder(resp.Body).Decode(&r)
+		if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+			t.Fatal(err)
+		}
 		return r
 	}
 	if r := do("POST", "/ai-keys", `{"endpoint":"http://api.example.com","apiKey":"`+testSecret+`"}`); r.OK {

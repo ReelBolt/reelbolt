@@ -59,6 +59,11 @@ internal static class AnalysisRequests
         foreach (var name in names)
         {
             var text = name is JsonValue value && value.TryGetValue<string>(out var word) ? word : null;
+            if (context.RequestServices.GetRequiredService<AnalysisServices>().Reader.ScreeningStartRefusalFor(text) is { } screening)
+            {
+                return Refused(Refuse(screening));
+            }
+
             if (EditorKind(text) is { } kind)
             {
                 if (!kinds.Contains(kind))
@@ -78,6 +83,9 @@ internal static class AnalysisRequests
     }
 
     public static IResult Refuse(TranscriptionRefusal refusal) =>
+        ApiResults.Flat(StatusCodes.Status409Conflict, refusal.Code, refusal.Message);
+
+    public static IResult Refuse(ReelBolt.Shared.Analysis.ScreeningRefusal refusal) =>
         ApiResults.Flat(StatusCodes.Status409Conflict, refusal.Code, refusal.Message);
 
     private static bool IsLanguage(string? code) =>

@@ -363,6 +363,17 @@ describe('Project page Files — earlier versions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show 1 earlier version of your videos' }));
     expect(screen.getByText('files-panel: Reel - run 2.mp4, Reel - run 1.mp4, logo.png')).toBeTruthy();
   });
+
+  it('lets the earlier-versions toggle wrap inside a narrow viewport', async () => {
+    data.outputs = [render2('r2', 'k2', '2026-10-05T11:00:00Z', 2), render2('r1', 'k1', '2026-10-05T09:00:00Z', 1)];
+    data.files = [file('Reel - run 2.mp4', 'k2'), file('Reel - run 1.mp4', 'k1')];
+    currentSearch = 'tab=files';
+    await renderPage();
+
+    const toggle = screen.getByRole('button', { name: 'Show 1 earlier version of your videos' });
+    expect(toggle.style.maxWidth).toBe('100%');
+    expect(toggle.style.height).toBe('auto');
+  });
 });
 
 describe('Project page Avatars tab', () => {

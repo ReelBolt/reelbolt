@@ -269,15 +269,38 @@ public sealed class DeviceCloudJobProcessor(
             return;
         }
 
-        ExternalJobStatus status = await client.PollAsync(new ExternalJobHandle(job.RemoteJobId), ct);
+        ExternalJobStatus status;
+        try
+        {
+            status = await client.PollAsync(new ExternalJobHandle(job.RemoteJobId), ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            await KeepOpenAfterTransientErrorAsync(job, ex, "poll", ct);
+            return;
+        }
+
         switch (status.State)
         {
             case ExternalJobState.Succeeded when !string.IsNullOrWhiteSpace(status.DownloadUrl):
                 if (!await ClaimCompletionAsync(job, ct)) return;
-                await using (Stream video = await client.DownloadAsync(status.DownloadUrl, ct))
-                await using (TempResult result = await TempResult.CopyAsync(video, ct))
+                TempResult clip;
+                try
                 {
-                    await CompleteAsync(job, result, "video/mp4", work.DurationSec, "clip.mp4", ct);
+                    await using Stream video = await client.DownloadAsync(status.DownloadUrl, ct);
+                    clip = await TempResult.CopyAsync(video, ct);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    job.ClaimedBy = _workerId + DeviceCloudJobStates.ProviderCalledSuffix;
+                    job.LeaseExpiresAt = _clock.GetUtcNow().UtcDateTime;
+                    await KeepOpenAfterTransientErrorAsync(job, ex, "download", ct);
+                    return;
+                }
+
+                await using (clip)
+                {
+                    await CompleteAsync(job, clip, "video/mp4", work.DurationSec, "clip.mp4", ct);
                 }
 
                 return;
@@ -298,6 +321,21 @@ public sealed class DeviceCloudJobProcessor(
         }
 
         job.UpdatedAt = _clock.GetUtcNow().UtcDateTime;
+        await CommitAsync(job, ct);
+    }
+
+    private async Task KeepOpenAfterTransientErrorAsync(DeviceCloudJob job, Exception error, string stage, CancellationToken ct)
+    {
+        DateTime now = _clock.GetUtcNow().UtcDateTime;
+        if (now - job.CreatedAt > options.Value.VideoTimeout)
+        {
+            logger.LogWarning(error, "Device cloud job {JobId} could not {Stage} before the deadline", job.Id, stage);
+            await FailAsync(job, DeviceCloudCodes.ProviderTimedOut, "The clip took too long. No credits were charged.", ct);
+            return;
+        }
+
+        logger.LogWarning(error, "Device cloud job {JobId} hit a transient error during {Stage}; it stays open and retries", job.Id, stage);
+        job.UpdatedAt = now;
         await CommitAsync(job, ct);
     }
 

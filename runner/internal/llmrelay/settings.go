@@ -15,12 +15,8 @@ func GetSettings() (Settings, error) {
 // leaving every other setting as it was. A running daemon picks it up through
 // Daemon.ApplyLocalLLM.
 func SaveSettings(s Settings) error {
-	c, err := config.Load()
-	if err != nil {
-		return err
-	}
-	if err := c.SetLocalLLM(s); err != nil {
-		return err
-	}
-	return c.Save()
+	_, err := config.Update(func(c *config.Config) error {
+		return c.SetLocalLLM(s)
+	})
+	return err
 }

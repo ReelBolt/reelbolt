@@ -73,9 +73,9 @@ if ($archKind -and $archKind -notin @('AMD64', 'ARM64')) {
 
 if (-not $Version) {
   $listing = Get-Text $ReleasesApi
-  $match = [regex]::Match($listing, '"tag_name"\s*:\s*"cli/v([^"]+)"')
-  if (-not $match.Success) { throw 'no CLI release found; pass -Version X.Y.Z' }
-  $Version = $match.Groups[1].Value
+  $candidates = @([regex]::Matches($listing, '"tag_name"\s*:\s*"cli/v([^"]+)"') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -notmatch '-' })
+  if ($candidates.Count -eq 0) { throw 'no CLI release found; pass -Version X.Y.Z' }
+  $Version = ($candidates | Sort-Object { [version]($_ -replace '\+.*', '') } -Descending | Select-Object -First 1)
 }
 $Version = $Version -replace '^v', ''
 if ($Version -notmatch '^[0-9A-Za-z.+-]+$') { throw "version '$Version' has unexpected characters" }

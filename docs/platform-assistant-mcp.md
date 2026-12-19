@@ -1871,7 +1871,31 @@ every call against nothing.
 
 ### Sessions and expiry
 
-In HTTP mode the server keeps its streamable-HTTP sessions in memory, so a restart forgets them. A request that carries an `mcp-session-id` the server does not know is answered according to what it is: an `initialize` request starts a new session as usual; any other request (a `POST` such as `tools/call`, a `GET` for the event stream or a `DELETE`) is answered **HTTP 404** with the JSON-RPC error `{"jsonrpc":"2.0","error":{"code":-32001,"message":"Session not found"},"id":null}`, which makes a client following the Streamable HTTP specification initialise again by itself. No transport is created for the unknown id. Authentication (the `401` challenge) still runs first, and a request without a session id behaves as before. This replaces the earlier `400 Server not initialized`, which clients did not read as an expired session.
+In HTTP mode the server keeps its streamable-HTTP sessions in memory, so a restart forgets them. A request that carries an `mcp-session-id` the server does not know is answered according to what it is: an `initialize` request starts a new session as usual; any other request (a `POST` such as `tools/call`, a `GET` for the event stream or a `DELETE`) is answered **HTTP 404** with the JSON-RPC error `{"jsonrpc":"2.0","error":{"code":-32001,"message":"Session not found"},"id":null}`, which makes a client following the Streamable HTTP specification initialise again by itself. No transport is created for the unknown id. Authentication (the `401` challenge) still runs first. A request that carries no session id at all is served only as an `initialize` or one of the stateless methods (below); any other such request — a `POST` of another method or a `GET` for the event stream — is answered **HTTP 400** with the JSON-RPC error `{"jsonrpc":"2.0","error":{"code":-32000,"message":"Mcp-Session-Id header is required"},"id":null}` before a session, or the listing's catalog read, is built. This replaces the earlier `400 Server not initialized`, which clients did not read as an expired session.
+
+### Client compatibility
+
+- A `POST` whose `Accept` is absent, `*/*` or names only `application/json` is answered as `application/json`. An `Accept` naming `text/event-stream` gets an event stream; one that admits neither is still `406`.
+- A `POST` with no `mcp-session-id` whose methods are all among `notifications/initialized`, `tools/list`, `tools/call`, `resources/list` and `resources/templates/list` is served statelessly, for clients that do not echo the session id. It needs a bearer token, holds a slot under the address and process session caps until the response closes, and creates no session. Any other method without a session id is answered **HTTP 400** with the JSON-RPC error `Mcp-Session-Id header is required`, before a session or a catalog read is started.
+- `/mcp/microsoft` publishes input schemas with one `type` per node, no `null` branches, string-only enums and no `format`, `additionalProperties`, `minimum`, `maximum` or `minItems`, shortens descriptions to 1024 characters and omits output schemas. The other endpoints publish the catalog's schemas and descriptions unchanged.
+
+### Diagnostic URLs for Microsoft Copilot
+
+Five extra endpoints under `/mcp/microsoft/` vary one property of the tool list each, to find out what a client refuses to load. All are the `microsoft` listing: same authentication, session caps and tool policy. Each has its own metadata document at `/.well-known/oauth-protected-resource/mcp/microsoft/{variant}`, whose `resource` is the variant's own URL. The authorization server accepts exactly these five URLs as `resource` values and binds the token to the `microsoft` listing.
+
+| Path | Tools | Schemas and descriptions | Response |
+|---|---|---|---|
+| `/mcp/microsoft/t5-flat` | 5 read-only | flat, 200 characters | event stream |
+| `/mcp/microsoft/t5-full` | the same 5 | as `/mcp/microsoft` | event stream |
+| `/mcp/microsoft/all-flat` | all | flat, 200 characters | event stream |
+| `/mcp/microsoft/all-json` | all | as `/mcp/microsoft` | `application/json` |
+| `/mcp/microsoft/all` | all | as `/mcp/microsoft` (control) | event stream |
+
+The `t5-*` endpoints refuse calls to tools they do not list. The `*-flat` endpoints declare object and array parameters as JSON text and decode them before the call is forwarded; a parameter the catalog does not declare an object or an array (for example one without a declared type) is declared as plain text and reaches the API unchanged.
+
+### Request log
+
+In HTTP mode the server writes one JSON line to stdout for each request to `/mcp`, `/mcp/*` and `/.well-known/oauth-protected-resource*` (never for `/health`), when the response finishes or the client disconnects. Fields: `ts`, `method`, `path` (the matched route, without the query string), `rpc` (JSON-RPC method names; `other` when a name is not a plain identifier), `status`, `rpcError` (the JSON-RPC error code, when the response is short enough to read it), `durationMs`, `userAgent`, `accept`, `protocolVersion`, `hasSession`, `responseBytes` and `toolCount` (on `tools/list`), and `aborted: true` when the client left first. Tokens, session ids, query strings, params, tool arguments and message bodies are not logged.
 
 ### It never verifies the token
 

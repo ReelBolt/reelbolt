@@ -109,11 +109,12 @@ public static class ServeCommand
         render.Editing.FfmpegPath = packaged.Ffmpeg ?? render.Editing.FfmpegPath;
         render.Editing.FfprobePath = packaged.Ffprobe ?? render.Editing.FfprobePath;
 
+        var screeningEnabled = ReelBolt.Shared.Analysis.ScreeningOptions.EnabledInEnvironment();
         Directory.CreateDirectory(root);
         LocalEngineServer server;
         try
         {
-            server = await LocalEngineServer.StartAsync(root, port, new MediaAnalysisFootageProbe(packaged), stop, null, new MediaAnalysisFootagePasses(packaged, Path.Combine(root, ".reelbolt", "scratch"), transcription: transcription), null, ui, renderOptions: render, transcription: transcription, transcriptionKeyUnavailable: keyUnavailable, ai: ai).ConfigureAwait(false);
+            server = await LocalEngineServer.StartAsync(root, port, new MediaAnalysisFootageProbe(packaged), stop, null, new MediaAnalysisFootagePasses(packaged, Path.Combine(root, ".reelbolt", "scratch"), transcription: transcription, screeningEnabled: screeningEnabled), null, ui, renderOptions: render, transcription: transcription, transcriptionKeyUnavailable: keyUnavailable, ai: ai, screeningEnabled: screeningEnabled).ConfigureAwait(false);
         }
         catch (UiDirectoryOverlapsEngineException ex)
         {

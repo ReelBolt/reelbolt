@@ -25,7 +25,8 @@ description of the server; they need no sign-in and never touch the stored crede
 ### Sign-in
 
 - `auth login` opens the browser (loopback authorization code with PKCE on `127.0.0.1`, path
-  `/callback`). `--no-browser` prints the address and also accepts the pasted callback address.
+  `/callback`) and always prints the authorize address, so a browser that fails to open still
+  leaves the address on screen. `--no-browser` additionally accepts the pasted callback address.
 - `auth login --device` prints a verification address and a code, for machines without a browser.
 - `auth login --api-key` prompts for a key without echo, or reads one line with `--token-stdin`.
   Keys are never accepted in arguments. `REELBOLT_API_KEY` always wins when set.
