@@ -612,6 +612,14 @@
     "analysisOrder": "Analysis with a specific step requires a step order",
     "stepPrefix": "Step {number}: {error}"
   },
+  "localDerivative": {
+    "withCode": "{sentence} ({code}).",
+    "sourceGone": "the file is no longer in the project, so there is nothing to prepare",
+    "notStarted": "the engine did not start preparing the file",
+    "engineUnreachable": "the engine did not answer while the lighter copy was being made",
+    "waitLimit": "the lighter copy was still not ready after half an hour",
+    "copyFailed": "the lighter copy could not be made"
+  },
   "hooks": {
     "prefsFailTitle": "Couldn't change that setting",
     "prefsFailBody": "Nothing was changed. Please try again in a moment.",

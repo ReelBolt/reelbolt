@@ -56,9 +56,10 @@ func (e *ServerError) Error() string {
 }
 
 type Client struct {
-	Server *url.URL
-	HTTP   *http.Client
-	Sleep  func(ctx context.Context, d time.Duration) error
+	Server       *url.URL
+	HTTP         *http.Client
+	Sleep        func(ctx context.Context, d time.Duration) error
+	DeviceExpiry time.Duration
 }
 
 type HTTPOptions struct {
@@ -131,6 +132,13 @@ func (c *Client) post(ctx context.Context, name string, form url.Values) (int, [
 		return 0, nil, networkError(err)
 	}
 	defer reply.Body.Close()
+	if reply.StatusCode >= 300 && reply.StatusCode < 400 {
+		location := reply.Header.Get("Location")
+		if location == "" {
+			location = fmt.Sprintf("HTTP %d", reply.StatusCode)
+		}
+		return reply.StatusCode, nil, exitcode.New(exitcode.Network, "server_redirected", "the server redirected the request to "+location)
+	}
 	body, err := io.ReadAll(io.LimitReader(reply.Body, maxResponseBytes))
 	if err != nil {
 		return 0, nil, networkError(err)

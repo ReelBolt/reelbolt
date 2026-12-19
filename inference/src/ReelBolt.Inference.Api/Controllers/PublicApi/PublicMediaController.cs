@@ -197,6 +197,7 @@ public sealed class PublicMediaController : PublicResourceControllerBase
         AnalysisAnswerStatus.NotFound => NotFoundError(answer.Note ?? "No media of this project matches that reference."),
         AnalysisAnswerStatus.Forbidden => PublicError(
             StatusCodes.Status403Forbidden, PublicApiErrorCodes.Forbidden, answer.Note ?? PublicApiErrorCodes.MessageForStatus(403)),
+        AnalysisAnswerStatus.Refused when answer.Code is { } code => PublicError(StatusCodes.Status409Conflict, code, answer.Note ?? code),
         AnalysisAnswerStatus.Refused => InvalidRequest(answer.Note ?? "The analysis query is not valid."),
         _ => PublicError(StatusCodes.Status409Conflict, "analysis_not_ready",
             answer.Note ?? "This analysis is not ready yet.", new { state = answer.Status, nextStep = answer.NextStep })

@@ -32,8 +32,10 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/ReelBolt/reelbolt/runner/cmd/reelbolt-runner-desktop/internal/editorhost"
+	"github.com/ReelBolt/reelbolt/runner/cmd/reelbolt-runner-desktop/lifecycle"
 	"github.com/ReelBolt/reelbolt/runner/internal/config"
 	"github.com/ReelBolt/reelbolt/runner/internal/identity"
 	"github.com/ReelBolt/reelbolt/runner/internal/telemetry"
@@ -222,6 +224,17 @@ func main() {
 		FontsetVersion: FontsetVersion,
 		Autostart:      ui.PlatformAutostart(),
 		Folders:        folders,
+		ReleaseCheck: func(ctx context.Context) (ui.UpdateView, error) {
+			up, err := update.NewConfiguredUpdater(cfg, Version, log.Printf)
+			if err != nil {
+				return ui.UpdateView{}, err
+			}
+			_, d, err := up.Check(ctx)
+			if err != nil {
+				return ui.UpdateView{}, err
+			}
+			return lifecycle.UpdateViewFromDecision(d, Version, cfg.UpdateChannelOr(), time.Now()), nil
+		},
 	})
 	if err != nil {
 		fatal(err)
@@ -261,6 +274,7 @@ func main() {
 		},
 	})
 
+	closePolicy := lifecycle.WindowClosePolicy()
 	app := application.New(application.Options{
 		Name:        "ReelBolt Runner",
 		Description: "Lets ReelBolt make your videos on this computer.",
@@ -275,7 +289,9 @@ func main() {
 				Route: "/api",
 			}),
 		},
-		Assets: application.AssetOptions{Handler: assetHandler(*assetsDir)},
+		Assets:  application.AssetOptions{Handler: assetHandler(*assetsDir)},
+		Linux:   application.LinuxOptions{DisableQuitOnLastWindowClosed: closePolicy.LinuxDisableQuit},
+		Windows: application.WindowsOptions{DisableQuitOnLastWindowClosed: closePolicy.WindowsDisableQuit},
 		OnShutdown: func() {
 			editor.close()
 			engine.Stop()
@@ -297,6 +313,12 @@ func main() {
 		BackgroundColour: application.NewRGB(0x0b, 0x0b, 0x12),
 		Windows:          application.WindowsWindow{Theme: application.Dark},
 	})
+	if closePolicy.HideOnClose {
+		h.window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+			h.window.Hide()
+			e.Cancel()
+		})
+	}
 
 	editor = newEditorHost(engine, func(err error) {
 		h.editorErr(err)
@@ -305,7 +327,7 @@ func main() {
 		if err := ui.OpenInSystem(engine.Root()); err != nil {
 			h.editorErr(err)
 		}
-	})
+	}, func(format string, args ...any) { log.Printf(format, args...) })
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -395,41 +417,35 @@ func (f *folderAsk) ConfirmRemove(ctx context.Context, link ui.FolderLink) (bool
 
 // chooseFromList shows a list dialog and returns the chosen entry.
 func chooseFromList(ctx context.Context, title string, options []string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
-	switch runtimeOS() {
-	case "linux":
-		args := []string{"--list", "--title=" + title, "--column=Project", "--hide-header"}
-		args = append(args, options...)
-		if _, err := exec.LookPath("zenity"); err == nil {
-			out, err := exec.CommandContext(ctx, "zenity", args...).Output()
-			if err != nil {
-				return "", errNoFolderChoice
-			}
-			return strings.TrimSpace(string(out)), nil
-		}
-		if _, err := exec.LookPath("kdialog"); err == nil {
-			args := []string{"--menu", title}
-			for i, o := range options {
-				args = append(args, strconv.Itoa(i), o)
-			}
-			out, err := exec.CommandContext(ctx, "kdialog", args...).Output()
-			if err != nil {
-				return "", errNoFolderChoice
-			}
-			if i, err := strconv.Atoi(strings.TrimSpace(string(out))); err == nil && i >= 0 && i < len(options) {
-				return options[i], nil
-			}
-			return "", errNoFolderChoice
-		}
-		return "", errNoFolderChoice
-	case "windows":
-		// A message box cannot offer a choice; the picker is the project list
-		// the webview renders, and this fallback names the first project.
-		return options[0], nil
-	default:
+	if !lifecycle.CanAskProject(runtimeOS()) {
 		return "", errNoFolderChoice
 	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	args := []string{"--list", "--title=" + title, "--column=Project", "--hide-header"}
+	args = append(args, options...)
+	if _, err := exec.LookPath("zenity"); err == nil {
+		out, err := exec.CommandContext(ctx, "zenity", args...).Output()
+		if err != nil {
+			return "", errNoFolderChoice
+		}
+		return strings.TrimSpace(string(out)), nil
+	}
+	if _, err := exec.LookPath("kdialog"); err == nil {
+		args := []string{"--menu", title}
+		for i, o := range options {
+			args = append(args, strconv.Itoa(i), o)
+		}
+		out, err := exec.CommandContext(ctx, "kdialog", args...).Output()
+		if err != nil {
+			return "", errNoFolderChoice
+		}
+		if i, err := strconv.Atoi(strings.TrimSpace(string(out))); err == nil && i >= 0 && i < len(options) {
+			return options[i], nil
+		}
+		return "", errNoFolderChoice
+	}
+	return "", errNoFolderChoice
 }
 
 // confirmDialog asks a yes/no question with the platform's own dialog.

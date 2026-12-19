@@ -188,16 +188,18 @@ public sealed class LocalMcpService
 
     public LocalProjectBinder Binder => _binder;
 
+    internal AnalysisReader Analysis => _reader;
+
     public IReadOnlyList<McpServerTool> Tools => LocalMcpTools.Build(this);
 
-    public static LocalMcpService Open(string root, string? project = null)
+    public static LocalMcpService Open(string root, string? project = null, bool? screeningEnabled = null)
     {
         var store = new LocalStore(root);
         var timelines = new TimelineStore(store);
         var toolStore = new SqliteTimelineToolStore(store, timelines);
         Func<string, string> versionOf = ReelBolt.Engine.Local.Bridge.MediaAnalysisFootagePasses.VersionOfKind;
         var binder = new LocalProjectBinder(store, timelines, ResolveFixedProject(store, project));
-        return new LocalMcpService(store, timelines, toolStore, new AnalysisReader(store, versionOf), new FootageViews(store, versionOf), binder);
+        return new LocalMcpService(store, timelines, toolStore, new AnalysisReader(store, versionOf) { ScreeningEnabled = screeningEnabled ?? ReelBolt.Shared.Analysis.ScreeningOptions.EnabledInEnvironment() }, new FootageViews(store, versionOf), binder);
     }
 
     private static Guid? ResolveFixedProject(LocalStore store, string? project)
@@ -330,7 +332,9 @@ public sealed class LocalMcpService
             ["status"] = answer.Status
         };
         if (failed)
-            o["error"] = answer.Status;
+            o["error"] = answer.Code ?? answer.Status;
+        if (answer.Code is { } code)
+            o["code"] = code;
         if (answer.Note is { } note)
             o["note"] = note;
         if (answer.NextStep is { } step)
@@ -338,7 +342,7 @@ public sealed class LocalMcpService
         if (answer.BeatGrid is { } grid)
             o["beatGrid"] = JsonSerializer.SerializeToNode(grid, Web);
         if (answer.Items is { } items)
-            o["items"] = new JsonArray([.. items.Select(item => (JsonNode?)JsonNode.Parse(item.GetRawText()))]);
+            o["items"] = new JsonArray([.. items.Select(item => TimelineAnalysisFence.Item(answer.Kind, JsonNode.Parse(item.GetRawText())))]);
         o["truncated"] = answer.Truncated;
         if (answer.NextCursor is { } next)
             o["nextCursor"] = next;
@@ -557,12 +561,30 @@ public sealed class LocalMcpService
         TimelineToolDocument? found = _toolStore.FindTimelineAsync(projectId, requested, CancellationToken.None).GetAwaiter().GetResult();
         if (found is null)
         {
+            if (requested is { } id && _timelines.FindById(id) is { } owner && owner.ProjectId != projectId)
+            {
+                refusal = BoundToOtherProject(owner.ProjectId);
+                return false;
+            }
+
             refusal = TimelineAnswers.Fail("not_found");
             return false;
         }
 
         timeline = found;
         return true;
+    }
+
+    private string BoundToOtherProject(Guid ownerProjectId)
+    {
+        ProjectRecord owner = _store.ListProjects().FirstOrDefault(p => p.Id == ownerProjectId);
+        return new JsonObject
+        {
+            ["ok"] = false,
+            ["error"] = "bound_to_other_project",
+            ["project"] = owner?.Name ?? ownerProjectId.ToString(),
+            ["projectId"] = ownerProjectId.ToString()
+        }.ToJsonString();
     }
 
     private async Task<string> RunStagedOrReadAsync(
@@ -739,7 +761,11 @@ public sealed class LocalMcpTool(string name, AIFunction declaration, LocalMcpSe
     {
         Name = name,
         Title = TimelineToolNames.Titles[name],
-        Description = declaration.Description,
+        Description = LocalTimelineToolCatalog.RefusedLocally(name)
+            ? declaration.Description + " " + LocalTimelineToolCatalog.LocalUnavailableNote
+            : name == TimelineToolNames.GetMediaAnalysis && service.Analysis.ScreeningEnabled
+                ? declaration.Description + " " + ReelBolt.Shared.Analysis.ScreeningToolText.GetMediaAnalysis
+                : declaration.Description,
         InputSchema = TimelineToolShapes.WithTimelineArgument(declaration.JsonSchema),
         Annotations = new ToolAnnotations
         {
@@ -760,6 +786,27 @@ public sealed class LocalMcpTool(string name, AIFunction declaration, LocalMcpSe
         IReadOnlyDictionary<string, JsonElement>? arguments =
             request.Params.Arguments is { } given ? new Dictionary<string, JsonElement>(given) : null;
         string text = await service.InvokeAsync(name, arguments, cancellationToken).ConfigureAwait(false);
-        return new CallToolResult { Content = [new TextContentBlock { Text = text }] };
+        return new CallToolResult
+        {
+            Content = [new TextContentBlock { Text = text }],
+            IsError = ErrorFlag(text)
+        };
+    }
+
+    private static bool? ErrorFlag(string text)
+    {
+        try
+        {
+            if (JsonNode.Parse(text) is not JsonObject answer)
+                return true;
+            JsonNode? ok = answer["ok"];
+            if (ok is not JsonValue)
+                return null;
+            return ok.ToJsonString() == "false" ? true : null;
+        }
+        catch (JsonException)
+        {
+            return true;
+        }
     }
 }

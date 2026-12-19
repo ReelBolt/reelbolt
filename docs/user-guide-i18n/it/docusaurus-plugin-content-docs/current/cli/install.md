@@ -2,7 +2,7 @@
 title: Installare la riga di comando
 sidebar_position: 2
 description: Installa reelbolt su Linux, macOS o Windows con una riga, scegli una versione, controlla il download, accedi, aggiorna e disinstalla.
-i18n_source_sha: af74cda8c3046decec6e02ab1b646b13e6b82879
+i18n_source_sha: 40a0ac29df089ea9f24f0a38b9cf00deb72c3987
 ---
 
 # Installare la riga di comando {#install-the-command-line}
@@ -28,7 +28,7 @@ Lo script installa l'ultima versione di `reelbolt` per il tuo computer (Intel o 
 
 I file arrivano dalle [versioni pubbliche di ReelBolt su GitHub](https://github.com/ReelBolt/reelbolt/releases) (tag `cli/vX.Y.Z`, file `reelbolt_<versione>_<os>_<arch>.tar.gz`, o `.zip` su Windows). Ogni versione ha un elenco `SHA256SUMS`. Lo script verifica con cosign la firma di quell'elenco, poi controlla il tuo file con l'elenco, e non installa nulla se un controllo fallisce. Puoi fare gli stessi controlli tu: vedi [Controlla tu il download](#check-the-download-yourself).
 
-Le release `engine/v*` e `runner/v*` non esistono finché non sono pubblicate, quindi quegli elenchi restano vuoti fino ad allora. Le release esistenti `cli/v0.6.0` e `runner-v0.6.0` hanno solo la firma precedente e nessun bundle cosign, quindi gli installer non possono verificarle. Installa la versione successiva (per esempio `cli/v0.6.1`); finché non esiste, gli installer non possono verificare un download.
+La riga di comando, l'engine e il runner sono pubblicati come release `cli/v*`, `engine/v*` e `runner/v*` (dalla 0.7.0 alla 0.7.2 e la 0.8.0), costruite e firmate dai workflow di rilascio pubblici, ciascuna con un bundle cosign. Le release precedenti `cli/v0.6.0` e `runner-v0.6.0` hanno solo la firma precedente e nessun bundle cosign, quindi gli installer non possono verificarle. Installa la 0.7.0 o successiva.
 
 La prima versione pubblica include la riga di comando per macOS, Linux e Windows; il motore locale per Linux (`linux-x64`, `linux-arm64`, `linux-musl-x64`) e Windows x64 (`win-x64`); e il runner desktop per Linux e Windows x64. Il pacchetto del runner per Windows contiene anche il motore e l'editor locali. I download per Windows non sono firmati. Non ci sono un runner o un motore per macOS.
 

@@ -539,7 +539,8 @@ func handleAuthorize(w http.ResponseWriter, r *http.Request) {
 	}
 
 	renderConsent(w, req, sealed, user.Email, org,
-		granted, requestedScopeIncludesAdmin(requestedScope))
+		granted, requestedScopeIncludesAdmin(requestedScope),
+		services.LocaleFromRequest(r, services.UserLocale(user.Locale)))
 }
 
 // clientAllowsRedirectURI is the whole redirect-URI rule: exact string equality against a registered
@@ -778,6 +779,7 @@ func handleToken(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
 
+	recordGrantType(r, params.Get("grant_type"))
 	switch params.Get("grant_type") {
 	case "authorization_code":
 		exchangeAuthorizationCode(w, r, params)

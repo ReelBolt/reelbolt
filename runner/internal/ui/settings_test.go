@@ -64,6 +64,29 @@ func TestSettingsMergeALimitsPatchAndRestartTheRunner(t *testing.T) {
 	}
 }
 
+func TestGeneralSettingsSaveKeepsAISettingsSavedLater(t *testing.T) {
+	app, cleanup := settingsApp(t, nil)
+	defer cleanup()
+	s := app.Shell()
+	_, err := config.UpdateAt(s.ConfigPath(), func(c *config.Config) error {
+		return c.SetAI(config.AICapVoice, config.AICapability{Mode: config.AIModeCloud})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	off := false
+	if _, err := app.SaveSettings(SettingsPatch{AutoUpdate: &off}); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	onDisk, err := config.LoadFrom(s.ConfigPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if onDisk.AI.Voice.Mode != config.AIModeCloud {
+		t.Errorf("the general settings save erased the AI settings: %+v", onDisk.AI)
+	}
+}
+
 func TestSettingsWaitForTheJobInFlight(t *testing.T) {
 	app, cleanup := settingsApp(t, nil)
 	defer cleanup()

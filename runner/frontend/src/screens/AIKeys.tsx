@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, PasswordInput, TextInput } from "@mantine/core";
 import type { Bridge } from "../shell/bridge";
-import { EMPTY_AI_KEYS, performAIKeysAction } from "../shell/aikeys";
+import { EMPTY_AI_KEYS, applyAIKeysAction, performAIKeysAction } from "../shell/aikeys";
 import type { AIKeysAction, AIKeysDoc, AIKeysForm } from "../shell/aikeys";
 import { Notice, Row, Section, Surface } from "../ui/kit";
 
@@ -86,25 +86,27 @@ export function AIKeysSection({ bridge }: { bridge: Bridge }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const adopt = useCallback((d: AIKeysDoc, keepKey: boolean) => {
-    setDoc(d);
-    setForm((f) => ({ endpoint: d.endpoint, model: d.model, apiKey: keepKey ? f.apiKey : "" }));
-  }, []);
-
   useEffect(() => {
     let live = true;
-    bridge.aiKeys().then((d) => live && adopt(d, true)).catch(() => undefined);
+    bridge.aiKeys().then((d) => {
+      if (live) {
+        setDoc(d);
+        setForm({ endpoint: d.endpoint, model: d.model, apiKey: "" });
+      }
+    }).catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [bridge, adopt]);
+  }, [bridge]);
 
   const onAction = async (action: AIKeysAction) => {
     setBusy(true);
     const out = await performAIKeysAction(bridge, action, form);
     if (out.result) {
-      adopt(out.result.doc, !out.clearKey);
-      setMessage(out.result.message ? { ok: out.result.ok, text: out.result.message } : null);
+      const result = out.result;
+      setDoc(result.doc);
+      setForm((f) => applyAIKeysAction(f, result.doc, action, result.ok, out.clearKey));
+      setMessage(result.message ? { ok: result.ok, text: result.message } : null);
     } else if (out.error) {
       setMessage({ ok: false, text: out.error });
     }

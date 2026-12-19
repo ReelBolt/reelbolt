@@ -34,6 +34,10 @@ linters:
       - path: _test\.go
         linters:
           - bodyclose
+      # consent_text.go holds the Italian consent copy; misspell checks English only.
+      - path: consent_text\.go
+        linters:
+          - misspell
     presets:
       - comments
       - common-false-positives

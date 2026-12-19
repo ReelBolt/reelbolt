@@ -46,6 +46,7 @@ func RegisterHandlers() {
 	// registration, token and revocation endpoints are public; /oauth/authorize is a browser
 	// navigation and gets its own auth middleware below, because a JSON 401 on a page navigation is a
 	// dead end for a human.
+	Router.Use(oauth.RequestLog)
 	oauth.RegisterRoutes(Router)
 	oauthAuthorize := Router.PathPrefix("").Subrouter()
 	oauthAuthorize.Use(oauth.AuthorizeAuthMiddleware())

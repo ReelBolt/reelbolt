@@ -10,9 +10,21 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/ReelBolt/reelbolt/cli/internal/credstore"
 	"github.com/ReelBolt/reelbolt/cli/internal/exitcode"
+	"github.com/ReelBolt/reelbolt/cli/internal/oauth"
 )
+
+func seedOAuthCredential(t *testing.T, dir, origin, access, refresh string) {
+	t.Helper()
+	store := credstore.New(credstore.Options{Dir: dir, NoKeyring: true})
+	record := oauth.RecordFromTokens(origin, oauth.Tokens{AccessToken: access, RefreshToken: refresh, ExpiresIn: 3600}, time.Now())
+	if _, err := store.Save(record); err != nil {
+		t.Fatal(err)
+	}
+}
 
 var (
 	issuedAccess  = strings.Join([]string{"rbo", "access", "fixture", "1"}, "_")
@@ -265,5 +277,98 @@ func TestFailedRevokeIsNeverSilentUnderQuiet(t *testing.T) {
 	logout := runWithStdin(env, "", "--quiet", "auth", "logout")
 	if logout.code != 0 || logout.stdout != "" || !strings.Contains(logout.stderr, "revoking the grant on the server failed") {
 		t.Fatalf("logout %+v", logout)
+	}
+}
+
+func TestRejectedTokenIsRefreshedOnceThenRetried(t *testing.T) {
+	server := newVerbServer(t)
+	server.respond = func(r *http.Request, _ []byte) (int, string) {
+		switch r.URL.Path {
+		case "/api/public/v1/oauth/token":
+			return 200, `{"access_token":"fresh-token","token_type":"Bearer","expires_in":3600,"refresh_token":"rotated-refresh","scope":"projects.read"}`
+		case "/api/public/v1/me":
+			if r.Header.Get("Authorization") == "Bearer fresh-token" {
+				return 200, `{"scopes":["projects.read"]}`
+			}
+			return 401, `{"error":{"code":"unauthorized","message":"denied"}}`
+		default:
+			return 200, `{"items":[]}`
+		}
+	}
+	dir := filepath.Join(t.TempDir(), "cfg")
+	origin, _ := url.Parse(server.URL)
+	seedOAuthCredential(t, dir, credstore.Origin(origin), "stale-token", "good-refresh")
+	env := map[string]string{"REELBOLT_URL": server.URL, "REELBOLT_NO_KEYRING": "1", "REELBOLT_CONFIG_DIR": dir}
+	got := runWithStdin(env, "", "me", "get")
+	if got.code != 0 {
+		t.Fatalf("exit %d stderr %q", got.code, got.stderr)
+	}
+	meAuth := []string{}
+	tokenCalls := 0
+	for _, request := range server.requests {
+		switch request.path {
+		case "/api/public/v1/me":
+			meAuth = append(meAuth, request.header.Get("Authorization"))
+		case "/api/public/v1/oauth/token":
+			tokenCalls++
+		}
+	}
+	if len(meAuth) != 2 || tokenCalls != 1 {
+		t.Fatalf("me calls %d token calls %d", len(meAuth), tokenCalls)
+	}
+	if meAuth[0] != "Bearer stale-token" || meAuth[1] != "Bearer fresh-token" {
+		t.Fatalf("the rejected token was not retried with the refreshed one: %q", meAuth)
+	}
+}
+
+func TestRejectedTokenWithDeadRefreshAsksForLogin(t *testing.T) {
+	server := newVerbServer(t)
+	server.respond = func(r *http.Request, _ []byte) (int, string) {
+		if r.URL.Path == "/api/public/v1/oauth/token" {
+			return 400, `{"error":"invalid_grant"}`
+		}
+		return 401, `{"error":{"code":"unauthorized","message":"denied"}}`
+	}
+	dir := filepath.Join(t.TempDir(), "cfg")
+	origin, _ := url.Parse(server.URL)
+	seedOAuthCredential(t, dir, credstore.Origin(origin), "stale-token", "dead-refresh")
+	env := map[string]string{"REELBOLT_URL": server.URL, "REELBOLT_NO_KEYRING": "1", "REELBOLT_CONFIG_DIR": dir}
+	got := runWithStdin(env, "", "me", "get")
+	if got.code != exitcode.Auth || !strings.Contains(got.stderr, "login_required") {
+		t.Fatalf("exit %d stderr %q", got.code, got.stderr)
+	}
+}
+
+func TestEnvKeyIsNeverRefreshedBackToStoredOAuth(t *testing.T) {
+	server := newVerbServer(t)
+	server.respond = func(r *http.Request, _ []byte) (int, string) {
+		switch r.URL.Path {
+		case "/api/public/v1/oauth/token":
+			return 200, `{"access_token":"fresh-token","token_type":"Bearer","expires_in":3600,"refresh_token":"rotated-refresh","scope":"projects.read"}`
+		default:
+			return 401, `{"error":{"code":"unauthorized","message":"denied"}}`
+		}
+	}
+	dir := filepath.Join(t.TempDir(), "cfg")
+	origin, _ := url.Parse(server.URL)
+	seedOAuthCredential(t, dir, credstore.Origin(origin), "stale-token", "good-refresh")
+	env := map[string]string{
+		"REELBOLT_URL":        server.URL,
+		"REELBOLT_NO_KEYRING": "1",
+		"REELBOLT_CONFIG_DIR": dir,
+		"REELBOLT_API_KEY":    "rbk_envkey",
+	}
+	got := runWithStdin(env, "", "me", "get")
+	if got.code != exitcode.Auth {
+		t.Fatalf("exit %d stderr %q", got.code, got.stderr)
+	}
+	tokenCalls := 0
+	for _, request := range server.requests {
+		if request.path == "/api/public/v1/oauth/token" {
+			tokenCalls++
+		}
+	}
+	if tokenCalls != 0 {
+		t.Fatalf("an env key must never fall back to the stored sign-in: %d refresh calls", tokenCalls)
 	}
 }

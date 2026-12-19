@@ -41,12 +41,12 @@ public static class SpectralFluxBeatDetector
     /// cell music. Measured: speech, plosive-heavy speech and recorded interview audio top out at 0.19; noise 0.09;
     /// kick-and-pad music 0.75+ and music under loud speech 0.26+ (low band). 0.28 sits between with a margin on each side.
     /// </summary>
-    internal const double PulseThreshold = 0.28;
+    public const double PulseThreshold = 0.28;
     /// <summary>Low band for the kick pulse: FFT bins 2..6 (62..187 Hz), where music under speech still pulses.</summary>
     private const int LowBandFirst = 1;
     private const int LowBandLast = 5;
     /// <summary>Windows with a mean frame rms below this (about -50 dBFS) are silence, never music.</summary>
-    private const double SilenceRms = 0.003;
+    public const double SilenceRms = 0.003;
     /// <summary>
     /// A frame is near-silent below 10% of the window's 90th-percentile frame rms; a window with more than 20% such frames
     /// has dead air between phrases (speech with pauses, a bare click track), which music with any sustained bed never has.
@@ -74,14 +74,14 @@ public static class SpectralFluxBeatDetector
     }
 
     /// <summary>Per-frame curves: broadband flux, low-band flux and frame rms, one float each per 10 ms.</summary>
-    internal sealed record Features(List<float> Flux, List<float> LowFlux, List<float> Rms);
+    public sealed record Features(List<float> Flux, List<float> LowFlux, List<float> Rms);
 
     /// <summary>
     /// One pulse confidence per 1 s cell, 0 where the cell is not music. A cell is music when the 6 s window around it holds
     /// audible sound with a steady pulse (broadband or kick-band onset envelope) and it belongs to a run of at least
     /// <see cref="MinMusicCells"/> such cells.
     /// </summary>
-    internal static double[] MusicCells(Features features)
+    public static double[] MusicCells(Features features)
     {
         int n = features.Flux.Count;
         double[] cells = new double[(n + CellFrames - 1) / CellFrames];
@@ -194,7 +194,7 @@ public static class SpectralFluxBeatDetector
         return Math.Clamp(best, 0.0, 1.0);
     }
 
-    internal static Features ComputeFeatures(Stream pcm)
+    public static Features ComputeFeatures(Stream pcm)
     {
         float[] hann = new float[Window];
         for (int i = 0; i < Window; i++)
@@ -261,7 +261,7 @@ public static class SpectralFluxBeatDetector
         return new Features(flux, lowFlux, rms);
     }
 
-    internal static IReadOnlyList<(double TimeSec, double Strength)> PickPeaks(List<float> flux)
+    public static IReadOnlyList<(double TimeSec, double Strength)> PickPeaks(List<float> flux)
     {
         List<(double, double)> beats = [];
         int n = flux.Count;

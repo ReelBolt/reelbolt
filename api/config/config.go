@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-var Version = "0.6.1"
+var Version = "0.8.0"
 
 type AppConfig struct {
 	DatabaseURL  string

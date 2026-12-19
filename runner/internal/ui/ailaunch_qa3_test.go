@@ -39,7 +39,6 @@ func TestQAHandEditedMissingEndpointOrVideoModelIsSentAsInvalidSettingsNotAsAnUn
 		{"video", config.AICapability{Mode: "key", Kind: "minimax"}},
 	} {
 		src := baseSource()
-		c := c
 		src.ai = func() (config.AISettings, error) {
 			if c.capability == "video" {
 				return config.AISettings{Video: c.setting}, nil

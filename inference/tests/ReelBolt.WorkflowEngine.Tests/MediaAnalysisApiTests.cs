@@ -68,6 +68,119 @@ public class MediaAnalysisApiTests
         h.Published.Should().ContainSingle().Which.Kinds.Should().BeEquivalentTo("silence", "shots", "motion");
     }
 
+    [Theory]
+    [InlineData(null, "screening_disabled")]
+    [InlineData(false, "screening_disabled")]
+    public async Task A_screening_kind_is_refused_by_name_while_the_switch_is_off(bool? screening, string code)
+    {
+        using Harness h = await Harness.CreateAsync();
+        foreach (string kind in MediaAnalysisKinds.Screening)
+        {
+            MediaAnalysisController controller = h.Controller(screening: screening);
+            AssertConflict(await controller.Start(h.ProjectId, h.MediaRef, new([kind], null), default), code);
+            AssertConflict(await controller.Estimate(h.ProjectId, h.MediaRef, new([kind], null), default), code);
+            AssertConflict(await controller.GetData(h.ProjectId, h.MediaRef, kind, default), code);
+        }
+
+        h.Published.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_screening_kind_with_the_switch_on_and_no_reader_is_read_as_not_built()
+    {
+        using Harness h = await Harness.CreateAsync();
+        foreach (string kind in MediaAnalysisKinds.Screening)
+        {
+            MediaAnalysisController controller = h.Controller(screening: true);
+            controller.FindScreeningReader = _ => null;
+            AssertConflict(await controller.GetData(h.ProjectId, h.MediaRef, kind, default), "screening_kind_not_built");
+        }
+    }
+
+    [Fact]
+    public async Task Text_with_the_switch_on_is_refused_as_not_built_on_start_estimate_and_read_even_with_a_producer_and_a_reader()
+    {
+        using Harness h = await Harness.CreateAsync();
+        MediaAnalysisController controller = h.Controller(screening: true);
+        controller.ScreeningBuilt = _ => true;
+
+        AssertConflict(await controller.Start(h.ProjectId, h.MediaRef, new(["text"], null), default), "screening_kind_not_built");
+        AssertConflict(await controller.Estimate(h.ProjectId, h.MediaRef, new(["text"], null), default), "screening_kind_not_built");
+        AssertConflict(await controller.GetData(h.ProjectId, h.MediaRef, "text", default), "screening_kind_not_built");
+    }
+
+    [Fact]
+    public async Task A_screening_kind_with_no_producer_is_refused_at_the_api_on_start_and_estimate_while_on()
+    {
+        using Harness h = await Harness.CreateAsync();
+        MediaAnalysisController controller = h.Controller(screening: true);
+        controller.ScreeningBuilt = _ => false;
+
+        foreach (string kind in MediaAnalysisKinds.Screening.Where(k => !ScreeningGate.IsReadOnly(k)))
+        {
+            AssertConflict(await controller.Start(h.ProjectId, h.MediaRef, new([kind], null), default), "screening_kind_not_built");
+            AssertConflict(await controller.Estimate(h.ProjectId, h.MediaRef, new([kind], null), default), "screening_kind_not_built");
+        }
+
+        AssertConflict(await controller.Start(h.ProjectId, h.MediaRef, new(["silence", "audio"], null), default), "screening_kind_not_built");
+        h.Published.Should().BeEmpty("a kind nothing runs must never be queued");
+        h.Db.MediaAnalysisRequests.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_screening_join_is_read_only_and_a_start_or_estimate_of_it_is_refused_by_name_even_with_a_producer_list_that_names_it(bool built)
+    {
+        using Harness h = await Harness.CreateAsync();
+        MediaAnalysisController controller = h.Controller(screening: true);
+        controller.ScreeningBuilt = _ => built;
+
+        AssertConflict(await controller.Start(h.ProjectId, h.MediaRef, new(["screening"], null), default), "screening_kind_read_only");
+        AssertConflict(await controller.Estimate(h.ProjectId, h.MediaRef, new(["screening"], null), default), "screening_kind_read_only");
+        AssertConflict(await controller.Start(h.ProjectId, h.MediaRef, new(["silence", "screening"], null), default), "screening_kind_read_only");
+        ScreeningRefusal.ReadOnly.Message.Should().Contain("read-only");
+        h.Published.Should().BeEmpty();
+        h.Db.MediaAnalysisRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_built_screening_kinds_never_include_the_read_only_join()
+    {
+        BuiltScreeningKinds.All.Should().NotContain(MediaAnalysisKinds.ScreeningScan);
+    }
+
+    [Fact]
+    public async Task A_screening_kind_with_a_producer_is_accepted_while_on()
+    {
+        using Harness h = await Harness.CreateAsync();
+        MediaAnalysisController controller = h.Controller(screening: true);
+        controller.ScreeningBuilt = kind => kind == MediaAnalysisKinds.Audio;
+
+        Accepted(await controller.Start(h.ProjectId, h.MediaRef, new(["audio"], null), default));
+
+        h.Published.Should().ContainSingle().Which.Kinds.Should().BeEquivalentTo("audio");
+        (await controller.Estimate(h.ProjectId, h.MediaRef, new(["audio"], null), default)).Should().NotBeOfType<ConflictObjectResult>();
+    }
+
+    [Fact]
+    public void The_built_screening_kinds_are_exactly_the_kinds_with_a_producer()
+    {
+        System.Collections.Generic.HashSet<string> produced = ScreeningHandlers
+            .TypesOf<ReelBolt.WorkflowEngine.Services.Video.IScreeningProducer>(typeof(ReelBolt.WorkflowEngine.Services.Video.IScreeningProducer).Assembly)
+            .Select(t => ((ReelBolt.WorkflowEngine.Services.Video.IScreeningProducer)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(t)).Kind)
+            .ToHashSet();
+
+        BuiltScreeningKinds.All.Should().BeEquivalentTo(produced.Where(k => k != MediaAnalysisKinds.Text));
+        BuiltScreeningKinds.All.Should().OnlyContain(k => MediaAnalysisKinds.IsScreening(k));
+    }
+
+    private static void AssertConflict(IActionResult result, string code)
+    {
+        ConflictObjectResult conflict = result.Should().BeOfType<ConflictObjectResult>().Subject;
+        JsonSerializer.Serialize(conflict.Value).Should().Contain($"\"code\":\"{code}\"");
+    }
+
     [Fact]
     public async Task A_second_request_for_the_same_kind_reuses_the_queued_job()
     {
@@ -793,7 +906,7 @@ public class MediaAnalysisApiTests
             return (second.Id, $"file:{file.Id}");
         }
 
-        public MediaAnalysisController Controller(bool billing = false, Guid? userId = null, bool emailVerified = true)
+        public MediaAnalysisController Controller(bool billing = false, Guid? userId = null, bool emailVerified = true, bool? screening = null)
         {
             Guid user = userId ?? OwnerId;
             Mock<ICurrentUser> current = new();
@@ -821,7 +934,8 @@ public class MediaAnalysisApiTests
 
             return new MediaAnalysisController(
                 Db, TestTenancy.Access(Db, current.Object), publish.Object, current.Object, providers.Object,
-                NullLogger<MediaAnalysisController>.Instance, Charges, estimator.Object);
+                NullLogger<MediaAnalysisController>.Instance, Charges, estimator.Object,
+                screening is null ? null : Microsoft.Extensions.Options.Options.Create(new ScreeningOptions { Enabled = screening.Value }));
         }
 
         public ResolvedInferenceProvider? VisionProvider { get; set; } = new(

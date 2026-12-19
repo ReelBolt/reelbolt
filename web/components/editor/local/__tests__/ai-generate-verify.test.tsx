@@ -153,7 +153,7 @@ describe('an engine that reports the feature unavailable', () => {
     mocks.status.mockImplementation(async () => ({ mode: 'off', available: false, reason: 'Voice is turned off in Settings > Voice and video.', consent: false, capUsd: null }));
     ui();
     await open('voice');
-    expect((await screen.findByTestId('ai-unavailable')).textContent).toBe('Voice is turned off in Settings > Voice and video.');
+    expect((await screen.findByTestId('ai-unavailable')).textContent).toBe(en.ai.turnedOff);
     expect((screen.getByTestId('ai-estimate-button') as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByTestId('ai-input') as HTMLTextAreaElement).disabled).toBe(true);
     expect(mocks.estimate).not.toHaveBeenCalled();

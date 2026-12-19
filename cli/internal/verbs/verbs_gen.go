@@ -4,7 +4,7 @@ package verbs
 
 const SpecVersion = "1.0.0"
 
-const SpecDigest = "sha256:cd9a37da733e11103cd49826a9c56a67bf791fc9ad62f181ce775bc44e27e77d"
+const SpecDigest = "sha256:d98a25573f57171cbf914291d2a071062f53549a544b9e0b02d9a78ac2089a02"
 
 var Operations = []Operation{
 	{

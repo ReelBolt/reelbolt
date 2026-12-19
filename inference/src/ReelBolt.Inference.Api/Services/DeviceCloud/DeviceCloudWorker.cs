@@ -68,12 +68,11 @@ public sealed class DeviceCloudWorker(
             await processor.ReconcileHoldsAsync(ct);
         }
 
-        List<Task> running = [];
         foreach ((Guid id, Guid organizationId) in open)
         {
             if (!_inFlight.TryAdd(id, 0)) continue;
             await slots.WaitAsync(ct);
-            running.Add(Task.Run(async () =>
+            _ = Task.Run(async () =>
             {
                 try
                 {
@@ -84,10 +83,9 @@ public sealed class DeviceCloudWorker(
                     _inFlight.TryRemove(id, out _);
                     slots.Release();
                 }
-            }, ct));
+            }, ct);
         }
 
-        await Task.WhenAll(running);
         await SweepStagedSourcesAsync(ct);
     }
 

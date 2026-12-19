@@ -355,6 +355,7 @@ var errorMessages = map[string]string{
 	CodeEngineExited:      "The ReelBolt engine stopped unexpectedly.",
 	CodeEngineNoHandshake: "The ReelBolt engine closed without saying it was ready.",
 	CodeEngineWithoutUI:   "A ReelBolt engine is already running without the editor. Stop it and try again.",
+	CodeEngineStaleConfig: "A ReelBolt engine from an earlier session is still running with its old settings. Stop it and try again.",
 	CodeNoProject:         "There is no project yet. Add a project folder inside your ReelBolt folder.",
 	CodeNoTimeline:        "This project has no timeline yet. Create one first.",
 	CodeBootstrapFail:     "The engine did not let the editor window start a session.",

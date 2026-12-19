@@ -344,6 +344,8 @@ public static class WorkflowEngineServiceCollectionExtensions
         // tied to the process lifetime rather than to the transport's. Registered as BOTH so the
         // consumer can inject it directly and the host still drives Start/Stop on that one instance.
         services.AddSingleton<MediaDerivativeDispatcher>();
+        ReelBolt.Shared.Analysis.ScreeningOptionsRegistration.AddScreeningSwitch(services, configuration);
+        services.AddScreeningProducers();
         services.AddSingleton<MediaAnalysisService>();
         services.AddSingleton<ReelBolt.WorkflowEngine.Services.Segmentation.SegmentationMaskPreviewService>();
         services.AddSingleton<ReelBolt.WorkflowEngine.Services.Segmentation.SegmentationMaskPreviewDispatcher>();

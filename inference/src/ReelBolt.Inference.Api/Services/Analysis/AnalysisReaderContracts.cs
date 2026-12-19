@@ -132,13 +132,15 @@ public static class AnalysisCost
 /// <param name="ToSec">The second the window ends; null is the end of the file.</param>
 /// <param name="Cursor">The <see cref="MediaAnalysisAnswer.NextCursor"/> of the previous page.</param>
 /// <param name="Limit">The most items one page returns; null is <see cref="AnalysisReaderBounds.DefaultLimit"/> and more is capped.</param>
+/// <param name="MinGrade">Cut points only: <c>clean</c>, <c>usable</c> or <c>risky</c>; null shows clean candidates and shot boundaries. Any other value is refused by name.</param>
 public sealed record MediaAnalysisQuery(
     string MediaRef,
     string Kind,
     double? FromSec = null,
     double? ToSec = null,
     string? Cursor = null,
-    int? Limit = null);
+    int? Limit = null,
+    string? MinGrade = null);
 
 /// <summary>
 /// The items of one stored analysis kind, bounded by rows and characters. Item shapes follow the stored result:
@@ -160,7 +162,8 @@ public sealed record MediaAnalysisAnswer(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MediaAnalysisBeatGrid? BeatGrid = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Summary = null,
     bool Truncated = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NextCursor = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NextCursor = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Code = null);
 
 /// <summary>The grid fields of a stored <c>beats</c> result, beside its beat times in <see cref="MediaAnalysisAnswer.Items"/>.</summary>
 public sealed record MediaAnalysisBeatGrid(

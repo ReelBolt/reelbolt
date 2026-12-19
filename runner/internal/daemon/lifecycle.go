@@ -469,7 +469,12 @@ func (d *Daemon) newRunner() (Runner, error) {
 func (d *Daemon) wipeDeviceID() {
 	d.cfg.DeviceID = ""
 	d.cfg.OrganizationID = ""
-	if err := d.cfg.Save(); err != nil {
+	_, err := config.Update(func(c *config.Config) error {
+		c.DeviceID = ""
+		c.OrganizationID = ""
+		return nil
+	})
+	if err != nil {
 		d.logf("could not record the unpaired state: %v", err)
 		return
 	}

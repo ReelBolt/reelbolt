@@ -28,6 +28,7 @@ var stopGrace = 5 * time.Second
 const (
 	CodeEngineNoHandshake = "engine_no_handshake"
 	CodeEngineWithoutUI   = "engine_without_ui"
+	CodeEngineStaleConfig = "engine_stale_config"
 )
 
 const (
@@ -252,6 +253,9 @@ func (e *Engine) Start(ctx context.Context) error {
 	e.set(EngineState{Status: EngineStarting}, nil)
 
 	if hs, ok := e.reusable(ctx); ok {
+		if e.cfg.EnvFunc != nil {
+			return e.fail(engineErr(CodeEngineStaleConfig, "a running engine was started with an earlier configuration; stop it and try again"))
+		}
 		if !e.servesUI(ctx, hs) {
 			return e.fail(engineErr(CodeEngineWithoutUI, "a running engine was started without the editor; stop it and try again"))
 		}
@@ -339,6 +343,16 @@ func (e *Engine) spawn(ctx context.Context) error {
 	e.cmd = cmd
 	e.done = done
 	e.mu.Unlock()
+	handshaken := false
+	defer func() {
+		if handshaken {
+			return
+		}
+		e.mu.Lock()
+		e.cmd = nil
+		e.mu.Unlock()
+		close(done)
+	}()
 
 	lines := make(chan string, 1)
 	go func() {
@@ -391,6 +405,7 @@ func (e *Engine) spawn(ctx context.Context) error {
 	e.mu.Lock()
 	e.hs = hs
 	e.mu.Unlock()
+	handshaken = true
 	e.set(EngineState{Status: EngineReady, URL: hs.URL}, nil)
 
 	go func() {

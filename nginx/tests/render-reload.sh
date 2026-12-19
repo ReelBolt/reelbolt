@@ -34,7 +34,7 @@ if ! docker build -q -t "$IMG" nginx >/dev/null 2>&1; then
   base="$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -- '-nginx:' | sed -n '1p')"
   [ -n "$base" ] || { echo "image build failed and no local nginx image to reuse"; exit 2; }
   echo "note: offline build, reusing $base for openssl/envsubst/curl"
-  sed -e "s#^FROM .*#FROM $base#" -e '/apk add/d' nginx/Dockerfile >"$work/Dockerfile"
+  sed -e "/^FROM .* AS legal$/!s#^FROM .*#FROM $base#" -e '/apk add/d' nginx/Dockerfile >"$work/Dockerfile"
   docker build -q -t "$IMG" -f "$work/Dockerfile" nginx >/dev/null || { echo "image build failed"; exit 2; }
 fi
 

@@ -19,6 +19,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -105,6 +106,8 @@ public sealed partial class PublicOAuthHttpTests
         public Guid UserId { get; }
         public Guid OrgId { get; }
         public string Origin { get; }
+        public string? HostHeader { get; set; }
+        public string? Locale { get; set; }
 
         private Host(WebApplication app, HttpClient client, ConcurrentQueue<string> logs, Guid userId, Guid orgId, string origin)
         {
@@ -116,12 +119,12 @@ public sealed partial class PublicOAuthHttpTests
             Origin = origin;
         }
 
-        public static async Task<Host> StartAsync()
+        public static async Task<Host> StartAsync(Dictionary<string, string?>? settings = null, OrganizationRole role = OrganizationRole.Owner)
         {
             string dbName = Guid.NewGuid().ToString();
             using (InferenceApiDbContext seed = NewDb(dbName))
             {
-                (ApplicationUser user, Organization org) = await SeedCreatorAsync(seed, OrganizationRole.Owner);
+                (ApplicationUser user, Organization org) = await SeedCreatorAsync(seed, role);
                 user.MustChangePassword = false;
                 await seed.SaveChangesAsync();
                 SessionHandler.UserId = user.Id;
@@ -134,6 +137,7 @@ public sealed partial class PublicOAuthHttpTests
                 EnvironmentName = "Test",
                 ContentRootPath = AppContext.BaseDirectory
             });
+            if (settings is not null) builder.Configuration.AddInMemoryCollection(settings);
             builder.Logging.ClearProviders();
             builder.Logging.SetMinimumLevel(LogLevel.Trace);
             builder.Logging.AddProvider(new CaptureProvider(logs));
@@ -171,6 +175,7 @@ public sealed partial class PublicOAuthHttpTests
         {
             HttpRequestMessage request = new(HttpMethod.Get, url);
             if (session is not null) request.Headers.Add("X-Test-Session", session);
+            Decorate(request);
             return Client.SendAsync(request);
         }
 
@@ -181,7 +186,14 @@ public sealed partial class PublicOAuthHttpTests
             if (session is not null) request.Headers.Add("X-Test-Session", session);
             if (origin is not null) request.Headers.Add("Origin", origin == "same" ? Origin : origin);
             if (referer is not null) request.Headers.Add("Referer", referer);
+            Decorate(request);
             return Client.SendAsync(request);
+        }
+
+        private void Decorate(HttpRequestMessage request)
+        {
+            if (HostHeader is not null) request.Headers.Host = HostHeader;
+            if (Locale is not null) request.Headers.Add("Cookie", $"rb_locale={Locale}");
         }
 
         public async Task<JsonNode> PostJsonAsync(string url, Dictionary<string, string> form, int expected)

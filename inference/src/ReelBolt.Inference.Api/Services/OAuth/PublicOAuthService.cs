@@ -96,6 +96,8 @@ public interface IPublicOAuthService
 
     Task<PublicOAuthDeviceGrant?> FindDeviceGrantAsync(string? userCode, CancellationToken ct);
 
+    Task<bool> RoleRefusesDeviceAsync(string? userCode, Guid userId, Guid organizationId, CancellationToken ct);
+
     Task<bool> DecideDeviceAsync(string? userCode, Guid userId, Guid organizationId, bool approve, CancellationToken ct);
 
     Task<(PublicOAuthTokenSet? Tokens, PublicOAuthError? Error)> PollDeviceCodeAsync(
@@ -370,6 +372,17 @@ public sealed class PublicOAuthService(InferenceApiDbContext db, TimeProvider? t
             .FirstOrDefaultAsync(d => d.UserCodeHash == hash && d.Status == "pending", ct);
         if (row is null || row.ExpiresAt <= _time.GetUtcNow().UtcDateTime) return null;
         return new PublicOAuthDeviceGrant(row.Id, row.Status, row.ExpiresAt, row.ClientId, row.Scope, row.CreatedAt);
+    }
+
+    public async Task<bool> RoleRefusesDeviceAsync(
+        string? userCode, Guid userId, Guid organizationId, CancellationToken ct)
+    {
+        string hash = PublicOAuthTokenCodec.HashUserCode(userCode);
+        if (hash == PublicOAuthTokenCodec.Hash(string.Empty)) return false;
+        DateTime now = _time.GetUtcNow().UtcDateTime;
+        PublicOAuthDeviceCode? row = await db.PublicOAuthDeviceCodes.AsNoTracking()
+            .FirstOrDefaultAsync(d => d.UserCodeHash == hash && d.Status == "pending", ct);
+        return row is not null && row.ExpiresAt > now && !await RoleMayHoldAsync(row.Scope, userId, organizationId, ct);
     }
 
     public async Task<bool> DecideDeviceAsync(

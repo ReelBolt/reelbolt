@@ -27,7 +27,7 @@ The script installs the latest release of `reelbolt` for your computer (64-bit I
 
 The files come from the public [ReelBolt releases on GitHub](https://github.com/ReelBolt/reelbolt/releases) (tag `cli/vX.Y.Z`, files `reelbolt_<version>_<os>_<arch>.tar.gz`, or `.zip` on Windows). Every release has a `SHA256SUMS` list. The script verifies the signature of that list with cosign, then checks your file against it, and installs nothing if a check fails. You can run the same checks yourself: see [Check the download yourself](#check-the-download-yourself).
 
-The `engine/v*` and `runner/v*` releases do not exist until they are published, so those lists are empty until then. The existing `cli/v0.6.0` and `runner-v0.6.0` releases carry only the older signature and no cosign bundle, so the installers cannot verify them. Install the next version (for example `cli/v0.6.1`); until it exists, the installers cannot verify a download.
+The command line, engine and runner are published as `cli/v*`, `engine/v*` and `runner/v*` releases (0.7.0 to 0.7.2 and 0.8.0), built and signed by the public release workflows, each with a cosign bundle. The older `cli/v0.6.0` and `runner-v0.6.0` releases carry only the older signature and no cosign bundle, so the installers cannot verify them. Install 0.7.0 or later.
 
 The first public release ships the command line for macOS, Linux and Windows; the local engine for Linux (`linux-x64`, `linux-arm64`, `linux-musl-x64`) and Windows x64 (`win-x64`); and the desktop runner for Linux and Windows x64. The Windows runner package also holds the local engine and the local editor. The Windows downloads are unsigned. There is no macOS runner or engine.
 

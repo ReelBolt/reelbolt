@@ -5,8 +5,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MantineProvider } from '@mantine/core';
 import { LoginForm } from './LoginForm';
 
-const push = vi.fn();
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+const calls: string[] = [];
+const push = vi.fn((to: string) => void calls.push(`push:${to}`));
+const refresh = vi.fn(() => void calls.push('refresh'));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push, refresh }) }));
 vi.mock('@/lib/hooks/use-auth', () => ({ notifyAuthChange: vi.fn() }));
 
 const login = vi.fn();
@@ -38,7 +40,9 @@ const submit = async () => {
 describe('LoginForm', () => {
   beforeEach(() => {
     login.mockReset();
-    push.mockReset();
+    push.mockClear();
+    refresh.mockClear();
+    calls.length = 0;
     // jsdom has no real navigation; the full-document branch calls window.location.assign.
     Object.defineProperty(window, 'location', {
       configurable: true,
@@ -94,7 +98,7 @@ describe('LoginForm', () => {
       '/signup?for=creator&utm_source=reddit&utm_content=r-videoediting&plan=creator&next=%2Fapp%2Fprojects%2F123',
     );
     expect(screen.getByRole('link', { name: 'Continue with Google' }).getAttribute('href')).toBe(
-      '/api/v1/auth/oauth/google/start?for=creator&utm_source=reddit&utm_content=r-videoediting',
+      '/api/v1/auth/oauth/google/start?for=creator&utm_source=reddit&utm_content=r-videoediting&next=%2Fapp%2Fprojects%2F123',
     );
   });
 
@@ -134,6 +138,14 @@ describe('LoginForm', () => {
     await submit();
     await waitFor(() => expect(login).toHaveBeenCalledTimes(1));
     expect(login.mock.calls[0][0]).toEqual({ email: 'ada@example.com', password: 'correct horse battery' });
+  });
+
+  it('re-renders the server tree before navigating so the saved language applies at once', async () => {
+    login.mockResolvedValue({ accessToken: 'jwt', mustChangePassword: false });
+    renderForm();
+    await submit();
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/dashboard'));
+    expect(calls).toEqual(['refresh', 'push:/dashboard']);
   });
 
   it('still logs in', async () => {

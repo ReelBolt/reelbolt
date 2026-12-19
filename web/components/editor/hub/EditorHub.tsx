@@ -86,7 +86,7 @@ export function EditorHub() {
         <Group justify="space-between" align="flex-end" wrap="wrap" gap="md">
           <Stack gap={4} className={classes.headerTitle}>
             <Group gap="xs" wrap="nowrap">
-              <Title order={2}>{t('editor')}</Title>
+              <Title order={1} size="h2">{t('editor')}</Title>
               <EarlyPreviewLabel />
             </Group>
             <Text size="sm" c="dimmed" maw={520} visibleFrom="sm">

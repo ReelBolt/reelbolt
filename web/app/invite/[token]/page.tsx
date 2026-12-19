@@ -11,7 +11,7 @@ import { BrandMark } from '@/components/shell/BrandMark';
 import { useAuth } from '@/lib/hooks/use-auth';
 import { useAcceptInvite, useInvitationPreview } from '@/lib/hooks/use-orgs';
 import { formatDate } from '@/lib/utils/format';
-import { useT } from '@/i18n';
+import { useLocale, useT } from '@/i18n';
 import { describeError } from '@/lib/api/describe-error';
 
 /**
@@ -32,6 +32,7 @@ function InviteView({ token }: { token: string }) {
   const router = useRouter();
   const t = useT('misc.invite');
   const tAll = useT();
+  const locale = useLocale();
   const { user, logout } = useAuth();
   const { data: invite, error, isLoading, mutate } = useInvitationPreview(token);
   const acceptInvite = useAcceptInvite();
@@ -126,7 +127,7 @@ function InviteView({ token }: { token: string }) {
           })}
         </Text>
         <Text size="xs" c="dimmed">
-          {t('openUntil', { date: formatDate(invite.expiresAt) })}
+          {t('openUntil', { date: formatDate(invite.expiresAt, locale) })}
         </Text>
 
         {signedInAs ? (

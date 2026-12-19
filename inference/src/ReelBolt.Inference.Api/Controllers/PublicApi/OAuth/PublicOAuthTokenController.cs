@@ -18,7 +18,8 @@ namespace ReelBolt.Inference.Api.Controllers.PublicApi.OAuth;
 public sealed class PublicOAuthTokenController(
     IPublicOAuthService oauth,
     PublicOAuthAttemptLimiter limiter,
-    PublicApiTrustedProxies trustedProxies) : ControllerBase
+    PublicApiTrustedProxies trustedProxies,
+    IConfiguration configuration) : ControllerBase
 {
     private string CallerIp => PublicOAuthClientAddress.From(HttpContext, trustedProxies);
 
@@ -31,13 +32,28 @@ public sealed class PublicOAuthTokenController(
     {
         NoStore();
         if (!limiter.TryAcquire("device", CallerIp, 10, TimeSpan.FromMinutes(1))) return RateLimited();
-        string verificationUri = $"{Request.Scheme}://{Request.Host}{PublicOAuthGrantTypes.VerificationPath}";
+        string verificationUri = $"{PublicOrigin()}{PublicOAuthGrantTypes.VerificationPath}";
         (PublicOAuthDeviceCodeResponse? response, PublicOAuthError? error) =
             await oauth.CreateDeviceCodeAsync(client_id, scope, verificationUri, ct);
         if (error is not null) return Error(error);
         return new JsonResult(new PublicOAuthDeviceCodeBody(
             response!.DeviceCode, response.UserCode, response.VerificationUri,
             response.VerificationUriComplete, response.ExpiresIn, response.Interval));
+    }
+
+    private string PublicOrigin() =>
+        AbsoluteOrigin(configuration["OutputLinks:PublicBaseUrl"])
+        ?? AbsoluteOrigin(configuration["CloudStorage:PublicBaseUrl"])
+        ?? $"{Request.Scheme}://{Request.Host}";
+
+    private static string? AbsoluteOrigin(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        string trimmed = value.Trim().TrimEnd('/');
+        return Uri.TryCreate(trimmed, UriKind.Absolute, out Uri? uri)
+            && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
+            ? trimmed
+            : null;
     }
 
     [PublicOperationId("oauth.token.create")]

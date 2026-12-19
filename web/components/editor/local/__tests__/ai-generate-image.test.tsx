@@ -130,9 +130,9 @@ describe('generating a picture', () => {
     expect((screen.getByTestId('ai-start') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('cancels a running job when the dialog closes', async () => {
+  it('cancels a running job when the editor unmounts', async () => {
     mocks.job.mockResolvedValue({ ...imageJob, state: 'running', fileId: null });
-    dialog({});
+    const view = dialog({});
     await screen.findByTestId('ai-destination');
     typeText('a fox');
     fireEvent.click(screen.getByTestId('ai-estimate-button'));
@@ -140,7 +140,7 @@ describe('generating a picture', () => {
     fireEvent.click(screen.getByTestId('ai-accept'));
     fireEvent.click(screen.getByTestId('ai-start'));
     await screen.findByTestId('ai-progress');
-    fireEvent.click(screen.getByTestId('ai-close'));
+    view.unmount();
     await waitFor(() => expect(mocks.cancel).toHaveBeenCalledWith('p1', started.jobId));
   });
 });

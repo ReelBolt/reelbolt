@@ -188,9 +188,91 @@ public class DeviceCloudStagedSweepTests
         Func<Task> sweep = () => worker.SweepAsync(slots, CancellationToken.None);
 
         await sweep.Should().NotThrowAsync();
-        using IServiceScope check = provider.CreateScope();
-        (await check.ServiceProvider.GetRequiredService<InferenceApiDbContext>().DeviceCloudJobs.SingleAsync(j => j.Id == queuedId))
-            .State.Should().Be(DeviceCloudJobStates.Failed);
+        (await StateOfAsync(provider, queuedId, DeviceCloudJobStates.Failed)).Should().Be(DeviceCloudJobStates.Failed);
+    }
+
+    private static async Task<string> StateOfAsync(IServiceProvider provider, Guid jobId, string awaited)
+    {
+        string state = string.Empty;
+        for (int i = 0; i < 200 && state != awaited; i++)
+        {
+            using IServiceScope scope = provider.CreateScope();
+            state = (await scope.ServiceProvider.GetRequiredService<InferenceApiDbContext>().DeviceCloudJobs.AsNoTracking().SingleAsync(j => j.Id == jobId)).State;
+            if (state != awaited) await Task.Delay(25);
+        }
+
+        return state;
+    }
+
+    private static DeviceCloudJob QueuedSpeech() => new()
+    {
+        Id = Guid.NewGuid(),
+        OrganizationId = Guid.NewGuid(),
+        DeviceId = Guid.NewGuid(),
+        UserId = Guid.NewGuid(),
+        Capability = DeviceCloudCapabilities.Speech,
+        State = DeviceCloudJobStates.Queued,
+        RequestJson = new DeviceCloudWork(null, "tts", "Hello", null, null, null, 0, null, null).ToJson(),
+        CreatedAt = DateTime.UtcNow,
+        UpdatedAt = DateTime.UtcNow
+    };
+
+    [Fact]
+    public async Task A_long_running_job_never_holds_a_new_queued_job_past_the_next_sweep()
+    {
+        TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        string dbName = Guid.NewGuid().ToString();
+        Mock<IInferenceProviderResolver> providers = new();
+        providers.Setup(p => p.ResolveSpeechSynthesisAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                if (Interlocked.Increment(ref calls) == 1) await gate.Task;
+                return (ResolvedSpeechSynthesisProvider?)null;
+            });
+        ServiceCollection services = new();
+        services.AddDbContext<InferenceApiDbContext>(o => o.UseInMemoryDatabase(dbName));
+        services.AddSingleton(providers.Object);
+        services.AddSingleton(new Mock<ISpeechSynthesisClientFactory>().Object);
+        services.AddSingleton(new Mock<IVideoGenerationClientFactory>().Object);
+        services.AddSingleton(new Mock<IFileStorageService>().Object);
+        services.AddSingleton(Options.Create(new DeviceCloudOptions()));
+        services.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>));
+        services.AddScoped<DeviceCloudJobProcessor>();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        DeviceCloudJob slow = QueuedSpeech();
+        DeviceCloudJob fresh = QueuedSpeech();
+        using (IServiceScope seed = provider.CreateScope())
+        {
+            InferenceApiDbContext db = seed.ServiceProvider.GetRequiredService<InferenceApiDbContext>();
+            db.DeviceCloudJobs.Add(slow);
+            await db.SaveChangesAsync();
+        }
+
+        DeviceCloudWorker worker = new(
+            provider.GetRequiredService<IServiceScopeFactory>(), new DeviceCloudJobSignal(), Options.Create(new DeviceCloudOptions()),
+            NullLogger<DeviceCloudWorker>.Instance);
+        using SemaphoreSlim slots = new(2);
+        Task firstSweep = worker.SweepAsync(slots, CancellationToken.None);
+        Task finished = await Task.WhenAny(firstSweep, Task.Delay(TimeSpan.FromSeconds(5)));
+        for (int i = 0; i < 1200 && Volatile.Read(ref calls) == 0; i++) await Task.Delay(25);
+        Volatile.Read(ref calls).Should().Be(1);
+        using (IServiceScope seed = provider.CreateScope())
+        {
+            InferenceApiDbContext db = seed.ServiceProvider.GetRequiredService<InferenceApiDbContext>();
+            db.DeviceCloudJobs.Add(fresh);
+            await db.SaveChangesAsync();
+        }
+
+        bool firstSweepReturned = finished == firstSweep;
+        if (firstSweepReturned) await worker.SweepAsync(slots, CancellationToken.None);
+
+        string freshState = await StateOfAsync(provider, fresh.Id, DeviceCloudJobStates.Failed);
+        gate.SetResult();
+        await firstSweep;
+
+        firstSweepReturned.Should().BeTrue();
+        freshState.Should().Be(DeviceCloudJobStates.Failed);
     }
 
     [PostgresFact]
