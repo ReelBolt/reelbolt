@@ -14,7 +14,7 @@
     "@react-three/drei": "10.7.9",
     "@react-three/fiber": "9.8.2",
     "@remotion/captions": "4.0.547",
-    "@remotion/cli": "4.0.547",
+    "@remotion/cli": "4.0.551",
     "@remotion/fonts": "4.0.547",
     "@remotion/gif": "4.0.547",
     "@remotion/layout-utils": "4.0.547",
